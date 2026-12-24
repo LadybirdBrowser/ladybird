@@ -54,11 +54,6 @@ WEB_API void record_document_tree_tracked(DOM::Document&);
 
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 
-// A slottable's assigned slot is its parent in the flat tree, and a slot's name changing reassigns
-// it there without any DOM mutation. Nothing else says so: the element did not move, so no tree
-// delta carries it.
-WEB_API void record_element_assigned_slot_changed(DOM::Element&, DOM::Element* old_slot);
-
 // Called once every element of a shadow tree has recorded its own removal, so nothing still names
 // the root as a parent. A shadow root's identity follows its host's lifetime: keeping it across a
 // move to another document would name an identity that document's engine never minted.

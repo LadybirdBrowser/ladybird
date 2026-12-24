@@ -17,7 +17,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
@@ -512,11 +511,6 @@ void StyleEngineFFI::web_css_mark_boxes_after_language_change(DOM::Node const* n
     element.for_each_synthetic_pseudo_element([&](PseudoElement pseudo_element, DOM::SyntheticPseudoElement const&) {
         Layout::RustFFI::render_state_mark_pseudo_element_box(arena->host(), element.style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element), marks);
     });
-}
-
-void record_element_assigned_slot_changed(DOM::Element& element, DOM::Element* old_slot)
-{
-    StyleEngineFFI::style_engine_record_element_assigned_slot_changed(&element, old_slot);
 }
 
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)

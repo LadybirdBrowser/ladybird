@@ -23,7 +23,6 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/FragmentSerializationMode.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/TraversalDecision.h>
@@ -363,7 +362,6 @@ public:
     // OPTIMIZATION: Ancestor walks and removals ask this of every node they pass, and almost none are assigned to a slot,
     //               so a node of any kind answers it without finding the core that holds its assigned slot.
     bool has_assigned_slot() const { return m_core.cpp_flags.has_assigned_slot; }
-    void set_has_assigned_slot(Badge<SlottableMixin>, bool value) { m_core.cpp_flags.has_assigned_slot = value; }
 
     bool inside_blocking_wheel_event_handler() const { return m_core.cpp_flags.inside_blocking_wheel_event_handler; }
     bool update_inside_blocking_wheel_event_handler_state();

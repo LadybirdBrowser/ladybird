@@ -279,6 +279,12 @@ impl ElementMember {
     }
 }
 
+impl Default for ElementMember {
+    fn default() -> Self {
+        Self::new(None)
+    }
+}
+
 /// A field that holds a Window or null, laid out as C++'s GC::Member<HTML::Window>, which is what C++ sees it as. A
 /// Window starts with its event target, so it reads as one.
 #[derive(Trace)]
@@ -310,16 +316,14 @@ impl StyleEngineHostField {
     }
 }
 
-/// The state of a Text node beyond that of every CharacterData node, which C++ embeds in DOM::Text::RareData as its only
-/// storage of it, at TEXT_RARE_DATA_CORE_OFFSET. A Text node without rare data has no assigned slot and no maximum
-/// length.
+/// The state of a Text node beyond that of every CharacterData node. A Text node without extras has no assigned slot and
+/// no maximum length.
 /// https://dom.spec.whatwg.org/#text
 ///
 /// OPTIMIZATION: Only a Text node assigned to a slot, or the text node of a text control, has any of this state, so it
-///               lives in the rare data, and every Text node is a smaller cell.
+///               lives in the extras of the node, see rare_extras.rs, and every Text node is a smaller cell.
 #[derive(Trace)]
-#[repr(C)]
-pub struct TextCore {
+pub(super) struct TextCore {
     assigned_slot: ElementMember,
     /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none.
     max_length: Cell<u32>,
@@ -327,16 +331,26 @@ pub struct TextCore {
 }
 
 /// What a Text node's max_length holds where it has no maximum length.
-pub const TEXT_NO_MAX_LENGTH: u32 = u32::MAX;
+const TEXT_NO_MAX_LENGTH: u32 = u32::MAX;
 
-/// Where DOM::Text::RareData keeps its TextCore, in bytes from its start, which Text.cpp asserts.
-pub const TEXT_RARE_DATA_CORE_OFFSET: usize = 48;
+impl Default for TextCore {
+    fn default() -> Self {
+        Self {
+            assigned_slot: ElementMember::new(None),
+            max_length: Cell::new(TEXT_NO_MAX_LENGTH),
+        }
+    }
+}
 
 impl TextCore {
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
     #[inline(always)]
-    pub fn assigned_slot(&self) -> Option<NodePointer> {
+    pub(super) fn assigned_slot(&self) -> Option<NodePointer> {
         self.assigned_slot.get()
+    }
+
+    pub(super) fn set_assigned_slot(&self, slot: Option<NodePointer>) {
+        self.assigned_slot.set(slot);
     }
 
     /// The maximum length of the text of the form control whose value the node holds, if it has one.
@@ -1616,7 +1630,7 @@ impl CppNodeFlags {
     }
 }
 
-/// Whether an element or Text node holds an assigned slot, see DOM::SlottableMixin::set_assigned_slot().
+/// Whether an element or Text node holds an assigned slot, see NodeRef::set_assigned_slot().
 pub(crate) const CPP_NODE_HAS_ASSIGNED_SLOT: u8 = 1 << 2;
 /// Whether the node and its subtree wait to arrive in the style engine, see DOM::Node::style_arrival_pending().
 pub(crate) const CPP_NODE_STYLE_ARRIVAL_PENDING: u8 = 1 << 4;
@@ -2131,19 +2145,10 @@ impl ElementMember {
 
 #[cfg(test)]
 impl TextCore {
-    pub(crate) fn null_for_test() -> Self {
-        Self {
-            assigned_slot: ElementMember::null_for_test(),
-            max_length: Cell::new(TEXT_NO_MAX_LENGTH),
-        }
-    }
-
     pub(crate) fn set_assigned_slot_for_test(&self, slot: Option<NodePointer>) {
         self.assigned_slot.set_for_test(slot);
     }
 }
-
-const _: () = assert!(size_of::<TextCore>() == 8 && align_of::<TextCore>() == 4);
 
 #[cfg(test)]
 impl TreeVersions {

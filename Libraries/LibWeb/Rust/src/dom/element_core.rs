@@ -1677,6 +1677,10 @@ impl ElementCore {
         self.assigned_slot.get()
     }
 
+    pub(super) fn set_assigned_slot(&self, slot: Option<NodePointer>) {
+        self.assigned_slot.set(slot);
+    }
+
     #[inline(always)]
     pub(super) fn parent_child_index_generation(&self) -> &Cell<u32> {
         &self.parent_child_index_generation

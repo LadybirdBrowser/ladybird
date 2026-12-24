@@ -246,9 +246,6 @@ pub struct MoveHooks {
 /// The callbacks of slots, which fire only where a slot assignment changes.
 #[repr(C)]
 pub struct SlotHooks {
-    /// See [`assigned_slot_changed`].
-    pub assigned_slot_changed:
-        extern "C" fn(slottable: RawNodeRef, old_slot: RawNullableNodeRef, new_slot: RawNullableNodeRef),
     /// See [`signal_a_slot_change`].
     pub signal_a_slot_change: extern "C" fn(slot: RawNodeRef),
     /// See [`slot_assignment_changed`].
@@ -599,6 +596,10 @@ pub struct ElementStepHooks {
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
     /// See [`detach_remaining_layout_nodes_for_removal`].
     pub detach_remaining_layout_nodes_for_removal: extern "C" fn(node: RawNodeRef),
+    /// See [`keyboard_scroll_dom_tree_changed`].
+    pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
+    /// See [`update_inside_blocking_wheel_event_handler_state_for_subtree`].
+    pub update_inside_blocking_wheel_event_handler_state_for_subtree: extern "C" fn(node: RawNodeRef),
     /// See [`note_element_assigned_slot_changed`].
     pub note_element_assigned_slot_changed: extern "C" fn(element: RawNodeRef),
     /// See [`obtain_theme_color`].
@@ -622,10 +623,6 @@ pub struct ElementStepHooks {
     pub navigable_container: extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
     /// See [`appropriate_template_contents_owner_document`].
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
-    /// See [`manual_slot_assignment`].
-    pub manual_slot_assignment: extern "C" fn(slottable: RawNodeRef) -> RawNullableNodeRef,
-    /// See [`set_manual_slot_assignment`].
-    pub set_manual_slot_assignment: extern "C" fn(slottable: RawNodeRef, slot: RawNullableNodeRef),
     /// See [`accessibility_tree_changed`].
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
     /// See [`update_known_stale_layout`].
@@ -2486,6 +2483,28 @@ pub(crate) fn detach_remaining_layout_nodes_for_removal(main_thread: &mut MainTh
         .detach_remaining_layout_nodes_for_removal)(node);
 }
 
+/// Tells the page that the subtree of `node` changes, which can change what the compositor scrolls for a typed key.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn keyboard_scroll_dom_tree_changed(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    (hooks(main_thread).element_steps.keyboard_scroll_dom_tree_changed)(node);
+}
+
+/// Derives again which nodes of the shadow-including inclusive subtree of `node` are inside a blocking wheel event
+/// handler.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn update_inside_blocking_wheel_event_handler_state_for_subtree(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+) {
+    (hooks(main_thread)
+        .element_steps
+        .update_inside_blocking_wheel_event_handler_state_for_subtree)(node);
+}
+
 /// Has the next style update settle the animations of `element`, whose place in the flat tree changed.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -3062,24 +3081,6 @@ pub(crate) fn appropriate_template_contents_owner_document(
     (hooks(main_thread)
         .element_steps
         .appropriate_template_contents_owner_document)(document)
-}
-
-/// The manual slot assignment of `slottable`, which C++ keeps in the rare data of the node.
-/// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn manual_slot_assignment(main_thread: &mut MainThread<'_>, slottable: NodeRef) -> Option<NodeRef> {
-    (hooks(main_thread).element_steps.manual_slot_assignment)(slottable).into()
-}
-
-/// Sets the manual slot assignment of `slottable` to `slot`, or to null.
-/// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
-///
-/// May allocate. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_manual_slot_assignment(main_thread: &mut MainThread<'_>, slottable: NodeRef, slot: Option<NodeRef>) {
-    (hooks(main_thread).element_steps.set_manual_slot_assignment)(slottable, slot.into());
 }
 
 /// Tells whoever reads the accessibility tree of the document of `node` that it changed, where an assistive technology
@@ -3780,20 +3781,6 @@ pub(crate) fn throw_not_supported_error(
     message: &str,
 ) {
     (hooks(main_thread).cloning.throw_not_supported_error)(exception, ak::Span::new(message.as_bytes()));
-}
-
-/// Has `slottable`'s assigned slot go from `old_slot` to `new_slot`, and tells the systems whose state C++ keeps,
-/// the page, the document and the style engine, of the change.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn assigned_slot_changed(
-    main_thread: &mut MainThread<'_>,
-    slottable: NodeRef,
-    old_slot: Option<NodeRef>,
-    new_slot: Option<NodeRef>,
-) {
-    (hooks(main_thread).slots.assigned_slot_changed)(slottable, old_slot.into(), new_slot.into());
 }
 
 /// Appends `slot` to its relevant agent's signal slots, and queues a mutation observer microtask.

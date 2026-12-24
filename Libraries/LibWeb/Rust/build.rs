@@ -814,7 +814,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "SheetEngineState".to_string(),
         "TreeVersions".to_string(),
         "CharacterDataCore".to_string(),
-        "TextCore".to_string(),
         "DocumentFragmentCore".to_string(),
         "DocumentCore".to_string(),
         "DocumentLifecycleFlag".to_string(),

@@ -24,7 +24,6 @@ use crate::dom::hooks::LinkColor;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::pre_insert;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -33,11 +32,6 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::html_element::the_html_element;
 use crate::stage::MainThread;
-
-unsafe extern "C" {
-    // Defined in Page/Page.cpp.
-    fn web_page_keyboard_scroll_dom_tree_changed(node: RawNodeRef);
-}
 
 /// The local names of the event handler content attributes of the WindowEventHandlers interface mixin, which a body
 /// element and a frameset element have as the event handlers of the window of their node document.
@@ -114,8 +108,7 @@ pub(crate) fn moving_steps(
     old_ancestor: NodeRef,
 ) {
     // NB: Moving a body element within its parent can change the default target of keyboard events.
-    // SAFETY: The element is live.
-    unsafe { web_page_keyboard_scroll_dom_tree_changed(element) };
+    hooks::keyboard_scroll_dom_tree_changed(main_thread, element);
 
     if is_subtree_root == IsSubtreeRoot::No {
         return;

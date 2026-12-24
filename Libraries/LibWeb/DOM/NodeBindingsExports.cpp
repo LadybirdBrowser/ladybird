@@ -15,19 +15,12 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLSlotElement.h>
 
 // NB: The engine functions that the Rust bindings of the members that several node interfaces share, those of the
 //     ParentNode and DocumentOrShadowRoot mixins among them, call. The Rust bindings check the this value and pass the
 //     start of its cell, the DOM::Node.
 
 namespace Web::DOM {
-
-// The elements of a node that web_dom_node_element() reads.
-enum class NodeElement : u8 {
-    Active,
-    AssignedSlot,
-};
 
 // The objects of a node that web_dom_node_object() reads.
 enum class NodeObject : u8 {
@@ -37,31 +30,15 @@ enum class NodeObject : u8 {
 extern "C" {
 
 // Called by the Rust bindings of the node interfaces.
-Element* web_dom_node_element(Node*, NodeElement);
+Element* web_dom_active_element(Node* document_or_shadow_root);
 void* web_dom_node_object(Node*, NodeObject);
 bool web_dom_parent_node_move_before(RustFFI::HookException*, Node*, Node* node, Node* child);
 
-Element* web_dom_node_element(Node* node, NodeElement which)
+Element* web_dom_active_element(Node* document_or_shadow_root)
 {
-    if (which == NodeElement::AssignedSlot)
-        return SlottableMixin::assigned_slot(*node).ptr();
-    if (auto* document = as_if<Document>(*node)) {
-        switch (which) {
-        case NodeElement::Active:
-            return const_cast<Element*>(document->active_element());
-        case NodeElement::AssignedSlot:
-            break;
-        }
-        VERIFY_NOT_REACHED();
-    }
-    auto& shadow_root = as<ShadowRoot>(*node);
-    switch (which) {
-    case NodeElement::Active:
-        return calculate_active_element(shadow_root).ptr();
-    case NodeElement::AssignedSlot:
-        break;
-    }
-    VERIFY_NOT_REACHED();
+    if (auto* document = as_if<Document>(*document_or_shadow_root))
+        return const_cast<Element*>(document->active_element());
+    return calculate_active_element(as<ShadowRoot>(*document_or_shadow_root)).ptr();
 }
 
 void* web_dom_node_object(Node* node, NodeObject which)

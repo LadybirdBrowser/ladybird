@@ -151,7 +151,6 @@ Element::RareData::~RareData() = default;
 void Element::RareData::visit_edges(Cell::Visitor& visitor)
 {
     Node::RareData::visit_edges(visitor);
-    SlottableMixin::RareData::visit_edges(visitor);
     visitor.visit(class_list);
     visitor.visit(attribute_style_map);
     if (pseudo_element_data) {
@@ -175,16 +174,6 @@ OwnPtr<Node::RareData> Element::create_rare_data() const
     static_assert(sizeof(RareData) <= 128);
 #endif
     return make<RareData>();
-}
-
-SlottableMixin::RareData* Element::slottable_rare_data()
-{
-    return element_rare_data();
-}
-
-SlottableMixin::RareData& Element::ensure_slottable_rare_data()
-{
-    return ensure_element_rare_data();
 }
 
 Element::RareData& Element::ensure_element_rare_data() const

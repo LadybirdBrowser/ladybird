@@ -15,9 +15,7 @@
 
 namespace Web::DOM {
 
-struct Element::RareData
-    : Node::RareData
-    , SlottableMixin::RareData {
+struct Element::RareData : Node::RareData {
     AK_ALLOC_WITH_KMALLOC;
 
     virtual ~RareData() override;

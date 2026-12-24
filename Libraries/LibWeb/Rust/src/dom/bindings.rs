@@ -192,6 +192,7 @@ use super::slots::SHADOW_ROOT_CLONABLE;
 use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::slots::ShadowRootCore;
+use super::slots::find_a_slot;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
@@ -844,6 +845,12 @@ pub fn contains(cx: impl OnMainThread, this: &NodeCell, other: Option<&NodeCell>
     };
     let [this, other] = [this, other].map(|cell| node(cx, cell));
     core::iter::successors(Some(other), |node| node.parent()).any(|ancestor| ancestor == this)
+}
+
+/// https://dom.spec.whatwg.org/#dom-slotable-assignedslot
+pub fn assigned_slot(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
+    // The assignedSlot getter steps are to return the result of find a slot given this and true.
+    find_a_slot(node(cx, this), true)
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild

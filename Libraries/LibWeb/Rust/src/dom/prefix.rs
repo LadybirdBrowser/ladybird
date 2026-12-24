@@ -319,22 +319,11 @@ pub struct CharacterDataPrefix {
     pub(super) core: CharacterDataCore,
 }
 
-/// The start of every DOM::Text node, which keeps the rest of its state in the TextCore of its rare data.
+/// The start of every DOM::Text node, which keeps the rest of its state in its extras, see rare_extras.rs.
+#[derive(Trace)]
 #[repr(C)]
 pub struct TextPrefix {
     pub(super) character_data: CharacterDataPrefix,
-}
-
-// SAFETY: Traces the fields of the prefix, and the TextCore in the node's rare data, which lives as long as the node.
-unsafe impl Trace for TextPrefix {
-    #[inline(always)]
-    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
-        self.character_data.trace(visitor);
-        // SAFETY: The prefix is that of a Text node, whose rare data is a DOM::Text::RareData.
-        if let Some(core) = unsafe { self.character_data.node.rare_data.text_core() } {
-            core.trace(visitor);
-        }
-    }
 }
 
 /// The start of every DOM::DocumentFragment.

@@ -353,7 +353,6 @@ class ProcessingInstruction;
 class PseudoElement;
 class Range;
 class ShadowRoot;
-class SlottableMixin;
 class StaticRange;
 class SubtreeInsertionScope;
 class SyntheticPseudoElement;

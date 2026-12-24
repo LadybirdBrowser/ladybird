@@ -113,7 +113,6 @@ set(SOURCES
     DOM/QualifiedName.cpp
     DOM/Range.cpp
     DOM/RootedNodeList.cpp
-    DOM/Slottable.cpp
     DOM/StaticRange.cpp
     DOM/SubtreeInsertionScope.cpp
     DOM/Text.cpp
