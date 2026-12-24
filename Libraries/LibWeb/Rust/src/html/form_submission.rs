@@ -60,6 +60,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::hyperlink::link_types_include;
 use crate::html::navigable::{LocalNavigableRef, NavigableRef, UserNavigationInvolvement};
 use crate::html::option;
 use crate::html::option::first_ancestor_of_class;
@@ -450,24 +451,6 @@ pub(crate) fn pick_an_encoding(main_thread: &mut MainThread<'_>, form: NodeRef) 
 
     // 3. Return the result of getting an output encoding from encoding.
     get_an_encoding(&encoding, true).unwrap_or_else(utf_8)
-}
-
-/// Whether the link types of `form` include `link_type`.
-/// https://html.spec.whatwg.org/multipage/links.html#linkTypes
-fn link_types_include(main_thread: &MainThread<'_>, form: NodeRef, link_type: &str) -> bool {
-    let Some(rel) = attribute(as_element(main_thread, form), ak::fly_string_raw!("rel")) else {
-        return false;
-    };
-    rel.to_utf16_string()
-        .to_utf16()
-        .split(|&unit| is_ascii_whitespace(unit))
-        .any(|token| {
-            token.len() == link_type.len()
-                && token
-                    .iter()
-                    .zip(link_type.bytes())
-                    .all(|(&unit, byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&byte)))
-        })
 }
 
 /// The steps of the form submission algorithm that follow working out the action, and the behaviors that they jump to.

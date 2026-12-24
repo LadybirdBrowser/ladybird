@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2018-2024, Andreas Kling <andreas@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -21,10 +22,15 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use libgc_api::Trace;
+use liburl_rust::BasicParseOptions;
+use liburl_rust::RustUrl;
 use liburl_rust::State;
 use liburl_rust::Url;
+use liburl_rust::basic_parse;
+use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::url::UrlInput;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use smallvec::SmallVec;
 
 use crate::dom::attributes::changed_attribute_value;
@@ -38,7 +44,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::TokenListAttribute;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_interface::string_replace_all;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::descendant_text_content;
 use crate::dom::rare_extras::ensure_rare_extras;
@@ -51,8 +57,13 @@ use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::html::focus::is_html_element_focusable;
 use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::hover_link::update_hover_link;
+use crate::html::image::referrer_policy_attribute_state;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
+use crate::html::navigable::{
+    ActivateTab, NavigateParams, ReceiveLentValue, UserNavigationInvolvement, navigate, receive_from, receive_origin,
+};
+use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::node_data::NodeSlotId;
@@ -62,6 +73,21 @@ use crate::painting::paint_changes::publish_image_map_areas;
 use crate::render_state::BegunRead;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    /// The first base element with a target attribute in tree order, or null.
+    fn web_dom_document_first_base_element_with_target(document: RawNodeRef) -> RawNullableNodeRef;
+    /// Calls `receive` with the origin of the environment of the blob URL entry of `url`, a URL::FFI::RustUrl, if it has
+    /// one.
+    fn web_dom_document_blob_url_entry_origin(
+        document: RawNodeRef,
+        url: *const c_void,
+        context: *mut c_void,
+        receive: ReceiveLentValue,
+    );
+    /// Calls `receive` with the top-level origin of the relevant settings object of `element`, if it has one.
+    fn web_dom_element_top_level_origin(element: RawNodeRef, context: *mut c_void, receive: ReceiveLentValue);
+}
 
 /// The raw word of the interned string of the href attribute.
 const HREF: BorrowedString<'static> = BorrowedString::constant("href");
@@ -862,6 +888,211 @@ pub(crate) fn creates_a_hyperlink(main_thread: &MainThread<'_>, element: NodeRef
     ) && has_href_attribute(main_thread, element)
 }
 
+/// https://html.spec.whatwg.org/multipage/links.html#linkTypes
+pub(super) fn link_types_include(main_thread: &MainThread<'_>, element: NodeRef, link_type: &str) -> bool {
+    let Some(rel) = attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("rel")) else {
+        return false;
+    };
+    code_units(rel.units())
+        .split(|&unit| is_ascii_whitespace(unit))
+        .any(|token| Utf16StringUnits::Utf16(token).eq_ignore_ascii_case(link_type))
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#get-an-element's-target
+fn get_an_elements_target(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    mut target: Option<ak::Utf16String>,
+) -> ak::Utf16String {
+    let target_attribute = |element: NodeRef| {
+        attribute(as_element(main_thread, element), ak::fly_string_raw!("target")).map(StringField::to_utf16_string)
+    };
+
+    // 1. If target is null:
+    if target.is_none() {
+        // 1. If element has a target attribute, then set target to that attribute's value.
+        // 2. Otherwise, if element's node document contains a base element with a target attribute, set target to the
+        //    value of the target attribute of the first such base element.
+        target = target_attribute(element).or_else(|| {
+            // SAFETY: The document is live.
+            let base = unsafe { web_dom_document_first_base_element_with_target(element.document()) };
+            Option::<NodeRef>::from(base).and_then(target_attribute)
+        });
+    }
+
+    // 2. If target is not null, and contains an ASCII tab or newline and a U+003C (<), then set target to "_blank".
+    if target.as_ref().is_some_and(|target| {
+        let units = code_units(target.as_units());
+        units.iter().any(|&unit| matches!(unit, 0x09 | 0x0A | 0x0D)) && units.contains(&0x3C)
+    }) {
+        target = Some(dom_string("_blank"));
+    }
+
+    // 3. Return target.
+    // NB: The callers treat null as the empty string.
+    target.unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#get-an-element's-noopener
+fn get_an_elements_noopener(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    url: &Url,
+    target: &ak::Utf16String,
+) -> bool {
+    // 1. If element's link types include the noopener or noreferrer keyword, then return true.
+    if link_types_include(main_thread, element, "noopener") || link_types_include(main_thread, element, "noreferrer") {
+        return true;
+    }
+
+    // 2. If element's link types do not include the opener keyword and target is an ASCII case-insensitive match for
+    //    "_blank", then return true.
+    if !link_types_include(main_thread, element, "opener") && target.as_units().eq_ignore_ascii_case("_blank") {
+        return true;
+    }
+
+    // 3. If url's blob URL entry is not null:
+    //    1. Let blobOrigin be url's blob URL entry's environment's origin.
+    let rust_url = RustUrl::from_url(url);
+    // SAFETY: The document is live, and the URL lives for the call.
+    let blob_origin: Option<Origin> = receive_from(|context| unsafe {
+        web_dom_document_blob_url_entry_origin(
+            element.document(),
+            (&raw const rust_url).cast(),
+            context,
+            receive_origin,
+        );
+    });
+    if let Some(blob_origin) = blob_origin {
+        // 2. Let topLevelOrigin be element's relevant settings object's top-level origin.
+        // SAFETY: The element is live.
+        let top_level_origin: Origin =
+            receive_from(|context| unsafe { web_dom_element_top_level_origin(element, context, receive_origin) })
+                .expect("the settings object of a Window has a top-level origin");
+
+        // 3. If blobOrigin is not same site with topLevelOrigin, then return true.
+        if !blob_origin.is_same_site(&top_level_origin) {
+            return true;
+        }
+    }
+
+    // 4. Return false.
+    false
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#cannot-navigate
+pub(super) fn cannot_navigate(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // An element element cannot navigate if any of the following are true:
+
+    // - element's node document is not fully active; or
+    if !hooks::is_fully_active(main_thread, element.document()) {
+        return true;
+    }
+
+    // - element is not an a element and is not connected.
+    !matches!(
+        element.class_id(),
+        NodeClassId::HTMLAnchorElement | NodeClassId::SVGAElement | NodeClassId::MathMLAnchorElement
+    ) && !element.is_connected()
+}
+
+/// Whether a hyperlink is followed as if it had target="_blank" and rel="noopener", as a popup that script opens is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InNewTopLevelTraversable {
+    No,
+    InForeground,
+    InBackground,
+}
+
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/links.html#following-hyperlinks-2
+fn follow_the_hyperlink(
+    main_thread: &mut MainThread<'_>,
+    subject: NodeRef,
+    hyperlink_suffix: Option<&str>,
+    user_involvement: UserNavigationInvolvement,
+    in_new_top_level_traversable: InNewTopLevelTraversable,
+) {
+    // 1. If subject cannot navigate, then return.
+    if cannot_navigate(main_thread, subject) {
+        return;
+    }
+
+    // 2. Let targetAttributeValue be the empty string.
+    // 3. If subject is an a or area element, then set targetAttributeValue to the result of getting an element's target
+    //    given subject.
+    // NB: Every subject is an a, area, SVG a or MathML a element.
+    let target_attribute_value = if in_new_top_level_traversable == InNewTopLevelTraversable::No {
+        get_an_elements_target(main_thread, subject, None)
+    } else {
+        dom_string("_blank")
+    };
+
+    // 4. Let urlRecord be the result of encoding-parsing a URL given subject's href attribute value, relative to
+    //    subject's node document.
+    // 5. If urlRecord is failure, then return.
+    let Some(url_record) =
+        href_value(main_thread, subject).and_then(|href| subject.document_object().encoding_parse_url(href.units()))
+    else {
+        return;
+    };
+
+    // INTEROP: Other browsers do not open a javascript: URL in a new top-level traversable for a link.
+    if in_new_top_level_traversable != InNewTopLevelTraversable::No && url_record.scheme() == "javascript" {
+        return;
+    }
+
+    // 6. Let noopener be the result of getting an element's noopener with subject, urlRecord, and targetAttributeValue.
+    let noopener = in_new_top_level_traversable != InNewTopLevelTraversable::No
+        || get_an_elements_noopener(main_thread, subject, &url_record, &target_attribute_value);
+
+    // 7. Let targetNavigable be the first return value of applying the rules for choosing a navigable given
+    //    targetAttributeValue, subject's node navigable, and noopener.
+    // 8. If targetNavigable is null, then return.
+    let activate_tab = match in_new_top_level_traversable {
+        InNewTopLevelTraversable::InBackground => ActivateTab::No,
+        InNewTopLevelTraversable::No | InNewTopLevelTraversable::InForeground => ActivateTab::Yes,
+    };
+    let Some(target_navigable) = node_navigable(subject)
+        .expect("a fully active document has a node navigable")
+        .choose_a_navigable(main_thread, &target_attribute_value, noopener, activate_tab)
+    else {
+        return;
+    };
+
+    // 9. Let urlString be the result of applying the URL serializer to urlRecord.
+    let mut url_string = url_record.serialize(ExcludeFragment::No).to_owned();
+
+    // 10. If hyperlinkSuffix is non-null, then append it to urlString.
+    if let Some(hyperlink_suffix) = hyperlink_suffix {
+        url_string.push_str(hyperlink_suffix);
+    }
+
+    // 11. Navigate targetNavigable to urlString using subject's node document, with referrerPolicy set to subject's
+    //     hyperlink referrer policy, userInvolvement set to userInvolvement, and sourceElement set to subject.
+    let url = basic_parse(url_string.as_str(), BasicParseOptions::new()).expect("a serialized URL is valid");
+    let params = NavigateParams {
+        referrer_policy: hyperlink_referrer_policy(main_thread, subject),
+        source_element: Some(subject).into(),
+        user_involvement,
+        ..NavigateParams::default()
+    };
+    navigate(main_thread, target_navigable, &url, Some(subject.document()), &params)
+        .expect("navigate only throws if exceptionsEnabled is true");
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#hyperlink-referrer-policy
+fn hyperlink_referrer_policy(main_thread: &MainThread<'_>, subject: NodeRef) -> usize {
+    // 1. If subject's link types includes the noreferrer keyword, then return "no-referrer".
+    if link_types_include(main_thread, subject, "noreferrer") {
+        return referrer_policy_attribute_state(Some(Utf16StringUnits::Ascii(b"no-referrer")));
+    }
+
+    // 2. Return the current state of subject's referrerpolicy content attribute.
+    let value = attribute(as_element(main_thread, subject), ak::fly_string_raw!("referrerpolicy"));
+    referrer_policy_attribute_state(value.map(StringField::units))
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element
 pub(crate) fn is_anchor_focusable(main_thread: &mut MainThread<'_>, anchor: NodeRef) -> bool {
     // a elements that have an href attribute
@@ -914,13 +1145,13 @@ fn activate_the_hyperlink(
     //          background for the same modifier keys as the user's own click, but only if script of another world
     //          dispatched the click, or the page handles such a click of the user.
     let in_new_top_level_traversable = if !(facts.is_mouse_event && facts.platform_ctrl_key) {
-        hooks::InNewTopLevelTraversable::No
+        InNewTopLevelTraversable::No
     } else if facts.opens_in_background_tab {
-        hooks::InNewTopLevelTraversable::InBackground
+        InNewTopLevelTraversable::InBackground
     } else {
-        hooks::InNewTopLevelTraversable::InForeground
+        InNewTopLevelTraversable::InForeground
     };
-    if in_new_top_level_traversable != hooks::InNewTopLevelTraversable::No && event.is_trusted() {
+    if in_new_top_level_traversable != InNewTopLevelTraversable::No && event.is_trusted() {
         return;
     }
 
@@ -950,7 +1181,7 @@ fn activate_the_hyperlink(
 
         // 5. Set hyperlinkSuffix to the concatenation of U+003F (?), the value of x expressed as a base-ten integer using
         //    ASCII digits, U+002C (,), and the value of y expressed as a base-ten integer using ASCII digits.
-        hyperlink_suffix = Some(dom_string(&format!("?{x},{y}")));
+        hyperlink_suffix = Some(format!("?{x},{y}"));
     }
 
     // 4. Let userInvolvement be event's user navigation involvement.
@@ -965,16 +1196,17 @@ fn activate_the_hyperlink(
     //    then download the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
     //    userInvolvement set to userInvolvement.
     if attribute(as_element(main_thread, element), ak::fly_string_raw!("download")).is_some() {
+        let hyperlink_suffix = hyperlink_suffix.as_deref().map(dom_string);
         hooks::download_the_hyperlink(main_thread, element, hyperlink_suffix.as_ref(), user_involvement);
         return;
     }
 
     // 7. Otherwise, follow the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
     //    userInvolvement set to userInvolvement.
-    hooks::follow_the_hyperlink(
+    follow_the_hyperlink(
         main_thread,
         element,
-        hyperlink_suffix.as_ref(),
+        hyperlink_suffix.as_deref(),
         user_involvement,
         in_new_top_level_traversable,
     );
@@ -1134,6 +1366,13 @@ pub(crate) fn publish_image_map_areas_if_needed(
 pub extern "C" fn rust_html_hyperlink_href(element: EntryNode<'_>) -> usize {
     let (mut main_thread, element) = element.enter();
     href(&mut main_thread, element).into_raw()
+}
+
+/// The hyperlink referrer policy of `element`, as a ReferrerPolicy::ReferrerPolicy.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_hyperlink_referrer_policy(element: EntryNode<'_>) -> usize {
+    let (main_thread, element) = element.enter();
+    hyperlink_referrer_policy(&main_thread, element)
 }
 
 /// Lends the url of `element`, an element that creates hyperlinks, once it is reinitialized, to `on_url`, with `context`,
