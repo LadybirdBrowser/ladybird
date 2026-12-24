@@ -827,6 +827,23 @@ impl CalcNode {
             _ => false,
         }
     }
+
+    /// The pixels and the percentage that the node adds up, if it is a sum of only those.
+    pub fn px_and_percentage(&self) -> Option<(f64, f64)> {
+        match self {
+            CalcNode::Numeric(CalcNumericValue::Percentage(percentage)) => Some((0.0, *percentage)),
+            CalcNode::Numeric(CalcNumericValue::Length { value, unit })
+                if *unit == canonical_unit_code(&crate::css::style_compute::LENGTH_UNIT_CANONICAL_PX_RATIOS) =>
+            {
+                Some((*value, 0.0))
+            }
+            CalcNode::Sum(children) => children.iter().try_fold((0.0, 0.0), |(px, percentage), child| {
+                let (child_px, child_percentage) = child.px_and_percentage()?;
+                Some((px + child_px, percentage + child_percentage))
+            }),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
