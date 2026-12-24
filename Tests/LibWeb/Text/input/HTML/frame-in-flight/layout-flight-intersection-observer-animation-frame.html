@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #spacer { white-space: pre; line-height: 20px; }
+    #target { width: 20px; height: 20px; }
+    #tail { height: 8000px; }
+</style>
+<div id="spacer">x</div>
+<div id="target"></div>
+<div id="tail"></div>
+<script>
+    // The animation frame callbacks of the next rendering update run beside the last one's layout. The observer sees
+    // where that layout left the target before they moved it back, whether or not they wait for it.
+    async function run(name, callback) {
+        const entries = [];
+        const observer = new IntersectionObserver(observed => {
+            for (const entry of observed)
+                entries.push(entry.isIntersecting);
+        });
+        observer.observe(target);
+        await twoFramesLanded();
+        await nextTask();
+        entries.length = 0;
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                internals.holdNextFrame("");
+                internals.setManualRenderingOpportunities(true);
+                spacer.firstChild.data = "x\n".repeat(200) + "x";
+                requestAnimationFrame(() => {
+                    spacer.firstChild.data = "x";
+                    callback();
+                    resolve();
+                });
+                internals.injectRenderingOpportunity(performance.now() + 16);
+            });
+        });
+        internals.releaseHeldFrame();
+        internals.setManualRenderingOpportunities(false);
+        await twoFramesLanded();
+        await nextTask();
+        observer.disconnect();
+        println(`${name}: ${entries.join(", ")}`);
+    }
+
+    promiseTest(async () => {
+        await run("moved back", () => {});
+        await run("moved back and layout read", () => target.getBoundingClientRect());
+        await run("moved back and style read", () => getComputedStyle(target).color);
+        await run("moved back and scrolled", () => scrollTo(0, 0));
+    });
+</script>

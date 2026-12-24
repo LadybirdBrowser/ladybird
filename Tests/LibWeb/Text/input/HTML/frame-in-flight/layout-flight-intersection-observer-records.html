@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #spacer { white-space: pre; line-height: 20px; }
+    #target { width: 20px; height: 20px; }
+    #tail { height: 8000px; }
+</style>
+<div id="spacer">x</div>
+<div id="target"></div>
+<div id="tail"></div>
+<script>
+    // A rendering update observes intersections before any task after it, and before the animation frame callbacks of
+    // the next update, even while its layout is in flight: the records are there to take.
+    async function recordsTaken(take) {
+        const observer = new IntersectionObserver(() => {});
+        observer.observe(target);
+        await twoFramesLanded();
+        await nextTask();
+        const records = await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                internals.holdNextFrame("");
+                internals.setManualRenderingOpportunities(true);
+                spacer.firstChild.data = "x\n".repeat(200) + "x";
+                take(() => resolve(observer.takeRecords().map(record => record.isIntersecting)));
+            });
+        });
+        internals.releaseHeldFrame();
+        internals.setManualRenderingOpportunities(false);
+        observer.disconnect();
+        spacer.firstChild.data = "x";
+        await twoFramesLanded();
+        return records.join(", ");
+    }
+
+    promiseTest(async () => {
+        println(`in a task: ${await recordsTaken(take => setTimeout(take, 0))}`);
+        println(`in the next animation frame: ${await recordsTaken(take => {
+            requestAnimationFrame(take);
+            internals.injectRenderingOpportunity(performance.now() + 16);
+        })}`);
+    });
+</script>

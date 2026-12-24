@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #spacer { white-space: pre; line-height: 20px; }
+    #target { width: 20px; height: 20px; }
+    #tail { height: 8000px; }
+</style>
+<div id="spacer">x</div>
+<div id="target"></div>
+<div id="tail"></div>
+<script>
+    // The entry a layout that flew gives has the geometry of that layout, comes once, and reaches the observer behind
+    // the task that ran beside the update, whichever way the update ends.
+    async function run(name, during, after = () => {}) {
+        const log = [];
+        const observer = new IntersectionObserver(observed => {
+            for (const entry of observed)
+                log.push(`top ${entry.boundingClientRect.top} ratio ${entry.intersectionRatio}`);
+        });
+        observer.observe(target);
+        await twoFramesLanded();
+        await nextTask();
+        log.length = 0;
+        await whileRecordingInFlight(() => {
+            spacer.firstChild.data = "x\n".repeat(100) + "x";
+        }, () => {
+            log.push("task");
+            during(observer, log);
+            log.push("task ends");
+        });
+        after(observer, log);
+        await twoFramesLanded();
+        await nextTask();
+        observer.disconnect();
+        println(`${name}: ${log.join("; ")}`);
+        spacer.firstChild.data = "x";
+        await twoFramesLanded();
+    }
+
+    promiseTest(async () => {
+        await run("nothing written", () => {});
+        await run("moved elsewhere", () => { spacer.firstChild.data = "x\n".repeat(200) + "x"; });
+        await run("moved back and read twice", () => {
+            spacer.firstChild.data = "x";
+            target.getBoundingClientRect();
+            spacer.firstChild.data = "x\n".repeat(150) + "x";
+            target.getBoundingClientRect();
+            spacer.firstChild.data = "x";
+        });
+        await run("records taken after a read", (observer, log) => {
+            target.getBoundingClientRect();
+            log.push(`took ${observer.takeRecords().length}`);
+        });
+        await run("disconnected", observer => observer.disconnect());
+        await run("observed again", observer => {
+            observer.unobserve(target);
+            observer.observe(target);
+        });
+        await run("another frame first", () => { spacer.firstChild.data = "x"; }, () => {
+            requestAnimationFrame(() => { spacer.firstChild.data = "x\n".repeat(50) + "x"; });
+        });
+    });
+</script>

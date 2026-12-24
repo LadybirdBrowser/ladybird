@@ -199,6 +199,13 @@ enum FlownStyle {
     Draining,
 }
 
+/// Whether a frame in flight that the host waits for skips the layout round it has not begun.
+#[derive(Clone, Copy)]
+enum SkipsUnbegunRound {
+    Yes,
+    No,
+}
+
 impl DocumentHost {
     fn new() -> Self {
         let shared = SharedWithHost::new();
@@ -589,7 +596,14 @@ impl DocumentHost {
     #[inline]
     fn take_frame_in(&self, read: impl RenderWait) {
         if self.away.borrow().is_some() {
-            self.land(read.into_forced_read());
+            self.land(read.into_forced_read(), SkipsUnbegunRound::Yes);
+        }
+    }
+
+    /// Takes the frame in flight in, where one flies, waiting for the whole of it, its layout round included.
+    fn take_whole_frame_in(&self, read: impl RenderWait) {
+        if self.away.borrow().is_some() {
+            self.land(read.into_forced_read(), SkipsUnbegunRound::No);
         }
     }
 
@@ -725,7 +739,7 @@ impl DocumentHost {
 
     /// Lands the frame in flight, waiting for it, spending `read`: the style update that flew with it waits to be
     /// drained.
-    fn land(&self, read: ForcedRead) {
+    fn land(&self, read: ForcedRead, skips_unbegun_round: SkipsUnbegunRound) {
         if let Some(flight) = self.away.take() {
             // A frame the Render thread has not begun the host takes back and runs itself, rather than waiting for
             // the thread to wake for it.
@@ -736,9 +750,15 @@ impl DocumentHost {
             }
             let landing = match reclaimed {
                 Some(job) => super::on_render_side(self.away_tree_depth.get(), move || {
-                    job(&crate::stage_thread::StopWord::said())
+                    job(&match skips_unbegun_round {
+                        SkipsUnbegunRound::Yes => crate::stage_thread::StopWord::said(),
+                        SkipsUnbegunRound::No => crate::stage_thread::StopWord::default(),
+                    })
                 }),
-                None => flight.join(read),
+                None => match skips_unbegun_round {
+                    SkipsUnbegunRound::Yes => flight.join(read),
+                    SkipsUnbegunRound::No => flight.join_whole(read),
+                },
             };
             self.landed(landing);
         }
@@ -1826,6 +1846,17 @@ pub extern "C" fn document_host_read_scope_view(host: &DocumentHost) -> FfiReadS
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_frame_flies(host: &DocumentHost) -> bool {
     host.frame_flies()
+}
+
+/// Takes the frame of `host`'s document in flight in, where one flies, once the whole of it has run: a read that waits
+/// for it otherwise has it skip the layout round it has not begun.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_take_whole_frame_in(host: &DocumentHost, read: &BegunRead) {
+    assert!(
+        read.reaches(host),
+        "a begun read reaches only the render state of its own document"
+    );
+    host.take_whole_frame_in(read);
 }
 
 /// Sets the writes `host` queued aside, for the host to read its document's render state as the frame that flew last

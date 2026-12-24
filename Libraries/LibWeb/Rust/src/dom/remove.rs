@@ -47,6 +47,9 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
     // 2. Assert: parent is non-null.
     let parent = parent.expect("a removed node has a parent");
 
+    hooks::prepare_to_change_children(main_thread, parent);
+    hooks::prepare_to_disconnect(main_thread, node);
+
     // NB: The callback does what the removal does for the editing history, the page, list numbering, slots, layout and
     //     the style engine while the subtree still stands where it did, see hooks::prepare_removal().
     let facts = hooks::prepare_removal(main_thread, node, parent, None);
@@ -130,6 +133,9 @@ pub(super) fn remove_all_children_with_steps(
     if parent.first_child().is_none() {
         return;
     }
+
+    hooks::prepare_to_change_children(main_thread, parent);
+    hooks::prepare_to_disconnect(main_thread, parent);
 
     // NB: The callback tells the editing history and consumes the deferred style change events, once for all of the
     //     children.

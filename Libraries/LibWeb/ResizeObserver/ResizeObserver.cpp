@@ -28,7 +28,7 @@ void web_dom_element_set_resize_observer_registrations(DOM::Element*, GC::Foreig
 
 u64 web_resize_observer_first_rendering_update_to_gather(DOM::Document* document)
 {
-    return HTML::main_thread_event_loop().first_rendering_update_to_gather_resize_observations_of(*document);
+    return HTML::main_thread_event_loop().first_rendering_update_to_observe_targets_of(*document);
 }
 
 void web_resize_observer_request_rendering_update(DOM::Document* document)

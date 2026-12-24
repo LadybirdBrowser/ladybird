@@ -1216,15 +1216,19 @@ pub extern "C" fn style_engine_has_size_containers_needing_evaluation_after_layo
 
 /// Whether some element is a size container, or a size query or a container-relative unit resolved against one: the
 /// style that such a query or unit decides moves with the layout of the container.
+pub(crate) fn may_have_styles_decided_by_size_containers(host: &DocumentHost, read: &BegunRead) -> bool {
+    match host.known_engine_facts() {
+        Some(facts) => facts.may_have_styles_decided_by_size_containers,
+        None => with_engine(read, host, |engine| engine.may_have_styles_decided_by_size_containers()),
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_may_have_styles_decided_by_size_containers(
     host: &DocumentHost,
     read: &BegunRead,
 ) -> bool {
-    match host.known_engine_facts() {
-        Some(facts) => facts.may_have_styles_decided_by_size_containers,
-        None => with_engine(read, host, |engine| engine.may_have_styles_decided_by_size_containers()),
-    }
+    may_have_styles_decided_by_size_containers(host, read)
 }
 
 /// What the document's style engine holds on the heap, by owner, with the elements the document holds and those of them

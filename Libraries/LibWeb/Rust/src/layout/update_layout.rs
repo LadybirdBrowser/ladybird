@@ -24,7 +24,9 @@ use super::{ArenaHandle, LayoutNodeArena};
 use crate::abort_on_panic;
 use crate::css::computed_value_views::StyleRecordGroups;
 use crate::css::css_pixels::CssPixelPoint;
-use crate::css::style::engine_calls::{has_size_containers_needing_evaluation_after_layout, with_engine};
+use crate::css::style::engine_calls::{
+    has_size_containers_needing_evaluation_after_layout, may_have_styles_decided_by_size_containers, with_engine,
+};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
 use crate::dom::node::NodeCell;
@@ -806,6 +808,17 @@ impl SealedRound {
     }
 }
 
+/// Whether the first layout round of a rendering update flies, and what is known of the rounds after it as it does.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FfiFirstLayoutRoundFlight {
+    DoesNotFly,
+    /// The round lays the document out: no round comes after it, unless a web font it reaches is there at once.
+    FliesAsTheLast,
+    /// What the round builds or resizes may ask for another round.
+    FliesAndMayNotBeTheLast,
+}
+
 /// What a round that flew owes the host, which the layout update after the frame's landing pays first.
 pub(crate) struct FlownRound {
     answer: LayoutRoundAnswer,
@@ -1263,17 +1276,17 @@ fn layout_update_host(document_host: &DocumentHost) -> FfiLayoutUpdateHostCallba
 
 /// Lets the first round of a rendering update's layout of `document_host`'s document fly beside the host, once the
 /// host's style is up to date, where the document is active, its layout is not up to date, and no round that flew
-/// before waits to be taken in. The host's next layout update pays it first. Answers whether it flies.
+/// before waits to be taken in. The host's next layout update pays it first.
 fn fly_first_round(
     main_thread: &MainThread,
     document_host: &DocumentHost,
     read: &BegunRead,
     inputs: &FfiLayoutUpdateInputs,
     license: &FlightLicense,
-) -> bool {
+) -> FfiFirstLayoutRoundFlight {
     // A round that flew before is the layout update's first: the update takes it in and goes on from it here.
     if document_host.has_flown_round() {
-        return false;
+        return FfiFirstLayoutRoundFlight::DoesNotFly;
     }
     // Otherwise the round goes on from the style as the layout update's first round would: list items that wait to be
     // renumbered, and top layer changes, are the host's to take in first.
@@ -1285,11 +1298,18 @@ fn fly_first_round(
         || inputs.is_template_contents_document
         || host_layout_is_up_to_date(document_host, read, &facts)
     {
-        return false;
+        return FfiFirstLayoutRoundFlight::DoesNotFly;
     }
     let round = next_round(main_thread, document_host, read, &host, facts, false);
+    // A build may ask for another pass, for list item counters to be reconciled, or for the images of the boxes it
+    // builds, and a size container that the round resizes restyles what its queries decide.
+    let may_not_be_the_last = round.rebuilds_tree || may_have_styles_decided_by_size_containers(document_host, read);
     crate::render_state::fly(document_host, crate::render_state::FrameJob::Round(round), license);
-    true
+    if may_not_be_the_last {
+        FfiFirstLayoutRoundFlight::FliesAndMayNotBeTheLast
+    } else {
+        FfiFirstLayoutRoundFlight::FliesAsTheLast
+    }
 }
 
 /// Takes in the layout round that flew in the frame of `document_host`'s document, waiting for it to land, and pays it as

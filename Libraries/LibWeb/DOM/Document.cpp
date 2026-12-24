@@ -264,7 +264,9 @@ void web_rust_document_resize_observers_document_was_destroyed(GC::ForeignCell*)
 // Defined in Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
 bool web_rust_document_intersection_observers_has_observers(GC::ForeignCell*);
 bool web_rust_document_intersection_observers_has_observation_targets(GC::ForeignCell*);
-bool web_rust_document_intersection_observers_run_update_steps(void* document, GC::ForeignCell*, double time, i64 visual_animation_sample_time_ns);
+bool web_rust_document_intersection_observers_any_target(void* observers, void const* context, bool (*matches)(void const*, void*));
+bool web_rust_document_intersection_observers_any_root(void* observers, void const* context, bool (*matches)(void const*, void*));
+bool web_rust_document_intersection_observers_run_update_steps(void* document, GC::ForeignCell*, double time, u64 rendering_update_serial, i64 visual_animation_sample_time_ns);
 void web_rust_document_intersection_observers_collect(void* observers, void* collector);
 
 // Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
@@ -1979,6 +1981,7 @@ void Document::relayout_position_options_after_scroll()
 
 LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, Layout::BegunRead const& read)
 {
+    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
     // NB: The first steps are those of Document::update_layout_if_needed_for_node(), which a read that stops here
     //     does not call.
     if (!element.is_connected())
@@ -2156,6 +2159,8 @@ void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutRe
 {
     if (!node.is_connected())
         return;
+
+    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
 
     // NB: Whether the read finds style or layout pending is asked behind the style update that flew, which lands
     //     for the read.
@@ -5677,6 +5682,34 @@ bool Document::has_intersection_observation_targets() const
     return m_intersection_observers && web_rust_document_intersection_observers_has_observation_targets(m_intersection_observers.ptr());
 }
 
+bool Document::observes_intersections_within(Node const& node) const
+{
+    if (!m_intersection_observers)
+        return false;
+    // NB: Script may remove many nodes in a row, so this looks for targets and roots in what it removes, not through all
+    //     of them.
+    bool has_root = false;
+    bool has_target = const_cast<Node&>(node).for_each_shadow_including_inclusive_descendant([&](Node& descendant) {
+        auto const* element = as_if<Element>(descendant);
+        if (!element)
+            return TraversalDecision::Continue;
+        has_root |= element->is_intersection_observer_root();
+        return element->is_intersection_observation_target() ? TraversalDecision::Break : TraversalDecision::Continue;
+    }) == TraversalDecision::Break;
+    if (has_target || !has_root)
+        return has_target;
+    return web_rust_document_intersection_observers_any_root(m_intersection_observers.ptr(), &node, [](void const* node, void* root) {
+        return as<Node>(*static_cast<GC::Cell*>(root)).is_shadow_including_inclusive_descendant_of(*static_cast<Node const*>(node));
+    });
+}
+
+bool Document::observes_intersections_in_other_documents() const
+{
+    return m_intersection_observers && web_rust_document_intersection_observers_any_target(m_intersection_observers.ptr(), this, [](void const* document, void* target) {
+        return &as<Node>(*static_cast<GC::Cell*>(target)).document() != document;
+    });
+}
+
 bool Document::has_intersection_observers() const
 {
     return m_intersection_observers && web_rust_document_intersection_observers_has_observers(m_intersection_observers.ptr());
@@ -5688,7 +5721,7 @@ bool Document::has_resize_observers() const
 }
 
 // https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
-void Document::run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time)
+void Document::run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time, u64 rendering_update_serial)
 {
     // AD-HOC: With no observer there is nothing to observe, and nothing to prepare the paint state for: the rendering
     //         update prepares it when it paints.
@@ -5702,7 +5735,7 @@ void Document::run_the_update_intersection_observations_steps(HighResolutionTime
     // NB: The steps run in Bindings/Rust/src/intersection_observer, which reads the geometry of the observers through
     //     IntersectionObserver/IntersectionObserver.cpp. A document whose intersection observers are all gone lets go
     //     of their cell, so that its rendering updates make no call into Rust until another observer is registered.
-    if (!web_rust_document_intersection_observers_run_update_steps(static_cast<GC::Cell*>(this), m_intersection_observers.ptr(), time, visual_animation_sample_time.nanoseconds()))
+    if (!web_rust_document_intersection_observers_run_update_steps(static_cast<GC::Cell*>(this), m_intersection_observers.ptr(), time, rendering_update_serial, visual_animation_sample_time.nanoseconds()))
         m_intersection_observers = nullptr;
 }
 

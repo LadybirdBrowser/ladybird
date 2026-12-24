@@ -764,6 +764,22 @@ struct EventLoop::RenderingUpdateInFlight {
         VERIFY_NOT_REACHED();
     }
 
+    // Observes the intersections of the doc, whose layout that flew was taken in as `flown_layout` says, while the doc
+    // reads as that layout left it.
+    void observe_intersections_in(DOM::Document::FlownLayout flown_layout)
+    {
+        if (flown_layout == DOM::Document::FlownLayout::GoesOn)
+            return;
+        // NB: A document that lays out again for a web font is observed again then, as the font may have moved a target.
+        //     It is observed here only for what script writes beside the update, which that layout takes in.
+        if (flown_layout == DOM::Document::FlownLayout::RequestedFontFaces && !script_ran_beside)
+            return;
+        // NB: What script wrote beside the update is the next one's to observe, and so is what the font moves then.
+        observed_intersections = flown_layout == DOM::Document::FlownLayout::LaidOut || script_ran_beside;
+        auto now = max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_settings_object(document())));
+        document().run_the_update_intersection_observations_steps(now, serial);
+    }
+
     Vector<GC::Root<DOM::Document>> docs;
     double frame_timestamp { 0 };
     // The serial number of the update, which the plans it seals carry.
@@ -779,6 +795,10 @@ struct EventLoop::RenderingUpdateInFlight {
     HeldTasks least_held_tasks { HeldTasks::None };
     // Whether a task, or a step of the next rendering update that runs script, ran beside the update.
     bool script_ran_beside { false };
+    // Whether the layout that flew was taken in to observe the intersections of the doc in it, ahead of the update's
+    // later steps, and whether they were observed: a layout that has to go on, as container queries make it, is not.
+    bool took_layout_in_to_observe_intersections { false };
+    bool observed_intersections { false };
 };
 
 // The end of a rendering update, once its last step has run.
@@ -841,7 +861,13 @@ enum class LayoutHeldForTesting : bool {
 
 static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> const& docs, StyleTakenIn style_taken_in, LayoutHeldForTesting layout_held_for_testing)
 {
-    if (any_of(docs, [](auto const& document) { return document->has_intersection_observation_targets(); }))
+    // The layout of an update of one doc is observed as it flew, whatever script writes beside it. The style it flies
+    // with, the layout of an earlier doc, or the rounds of a layout that goes on after the one that flew, are not kept
+    // apart from what script writes.
+    if ((style_taken_in == StyleTakenIn::No || docs.size() > 1 || docs.last()->flown_layout_may_go_on()) && any_of(docs, [](auto const& document) { return document->has_intersection_observation_targets(); }))
+        return HeldTasks::All;
+    // Only the writes to the docs of the update are kept apart from its layout.
+    if (docs.last()->observes_intersections_in_other_documents())
         return HeldTasks::All;
     // The focus fixup of every doc whose focused area is not its viewport reads that area as the update leaves it, and
     // the Event Timing entries pending for a doc are reported as the update reaches them.
@@ -855,18 +881,21 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
     if (any_of(docs.span().slice(0, docs.size() - 1), [&](auto const& document) { return lanes_wait(*document); }))
         return HeldTasks::All;
     auto& document = *docs.last();
+    // NB: Only an update that holds no tasks is observed before script changes what it observes, and script of any doc may.
+    auto held_tasks = document.has_intersection_observation_targets() ? HeldTasks::All : HeldTasks::OfLastDocument;
     if (document.has_resize_observers() || EventTiming::has_pending_event_timing_entries(document))
-        return HeldTasks::OfLastDocument;
+        return held_tasks;
     if (lanes_wait(document))
-        return HeldTasks::OfLastDocument;
+        return held_tasks;
     if (Animations::RustFFI::animations_document_timelines_hold_rendering_update_tasks(&document.document_animations(), style_taken_in == StyleTakenIn::Yes))
-        return HeldTasks::OfLastDocument;
+        return held_tasks;
     if (style_taken_in == StyleTakenIn::No && document.style_computer().style_engine().css_transitions_may_observe_style_changes())
-        return HeldTasks::OfLastDocument;
+        return held_tasks;
     // Whether the focused area stays focusable is only known once its style is taken in. From then on, the update holds
     // the tasks of the doc only where it has a focused area to fix up, or where that takes its layout to tell.
-    if (style_taken_in == StyleTakenIn::Yes ? document.focus_fixup_rule_may_apply_after_flown_layout() : DOM::RustFFI::rust_html_focus_fixup_rule_may_apply(document.focused_area().ptr()))
-        return HeldTasks::OfLastDocument;
+    // NB: A layout that may go on after the one that flew may restyle the focused area, as a container query it resolves does.
+    if (style_taken_in == StyleTakenIn::Yes && !document.flown_layout_may_go_on() ? document.focus_fixup_rule_may_apply_after_flown_layout() : DOM::RustFFI::rust_html_focus_fixup_rule_may_apply(document.focused_area().ptr()))
+        return held_tasks;
     return HeldTasks::None;
 }
 
@@ -1070,6 +1099,11 @@ void EventLoop::update_the_rendering()
     if (m_rendering_update_in_flight && !m_rendering_update_in_flight->held_for_testing && !m_rendering_update_in_flight->layout_flew
         && !let_layout_of_rendering_update_fly())
         finish_rendering_update_in_flight();
+
+    // The last rendering update observes intersections before any script of this one runs, so that the task it queues to
+    // notify the observers comes before the tasks that script queues.
+    if (m_rendering_update_in_flight)
+        observe_intersections_in_layout_in_flight_of(m_rendering_update_in_flight->document());
 
     m_input_events_wait_for_rendering_update_in_flight = false;
     auto documents_with_lanes = take_clock_lanes_and_input_events_in(m_rendering_update_serial);
@@ -1503,10 +1537,6 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
 
     // 19. For each doc of docs, run the update intersection observations steps for doc, passing in the relative high resolution time given now and doc's relevant global object as the timestamp. [INTERSECTIONOBSERVER]
     for (auto& document : docs) {
-        // NB: An update whose layout flew had nothing to observe as it ended: what was observed since is the next update's.
-        if (taken_layout == TakenLayout::AsItFlew)
-            break;
-
         // AD-HOC: Script that ran earlier in this rendering update may have detached document from its navigable, as
         //         in step 16. Its layout and paint state stay behind, but nothing is rendered for it anymore.
         if (!document->navigable() || document->navigable()->active_document().ptr() != document.ptr())
@@ -1516,8 +1546,13 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
         //     Re-run layout here since intersection observations need up-to-date geometry.
         document->update_layout(DOM::UpdateLayoutReason::HTMLEventLoopRenderingUpdate);
 
-        auto now = relative_frame_timestamp_for(*document);
-        document->run_the_update_intersection_observations_steps(now);
+        // NB: A layout that flew is observed as it flew, which may have been done before script's writes reached it.
+        if (!update_in_flight || !update_in_flight->observed_intersections) {
+            auto now = relative_frame_timestamp_for(*document);
+            document->run_the_update_intersection_observations_steps(now, update_serial);
+        }
+        if (taken_layout == TakenLayout::AsItFlew)
+            continue;
 
         // AD-HOC: The hover and the cursor follow a style the update applied to what the pointer is over.
         document->navigable()->event_handler().update_hover_after_rendering_update();
@@ -1653,8 +1688,32 @@ static void take_viewport_sizes_held_for_rendering_update_in_flight()
     }
 }
 
+void EventLoop::observe_intersections_in_layout_in_flight_of(DOM::Document& document)
+{
+    if (!has_rendering_update_in_flight_of(document))
+        return;
+    auto& update = *m_rendering_update_in_flight;
+    if (!update.layout_flew || !update.ended() || update.took_layout_in_to_observe_intersections
+        || document.reads_layout_as_it_flew() || !document.has_intersection_observation_targets())
+        return;
+
+    // NB: Taking the layout in may update style, which comes here again.
+    update.took_layout_in_to_observe_intersections = true;
+    DOM::Document::LayoutAsItFlew layout_as_it_flew { document };
+    update.observe_intersections_in(document.take_flown_layout_in());
+}
+
+void EventLoop::prepare_to_disconnect(DOM::Node& node)
+{
+    // NB: Intersections are observed through the boxes of the targets and roots, which they lose as they leave the tree.
+    auto& document = node.document();
+    if (has_rendering_update_in_flight_of(document) && m_rendering_update_in_flight->layout_flew && document.observes_intersections_within(node))
+        observe_intersections_in_layout_in_flight_of(document);
+}
+
 void EventLoop::resume_rendering_update_in_flight()
 {
+    observe_intersections_in_layout_in_flight_of(m_rendering_update_in_flight->document());
     auto update = m_rendering_update_in_flight.release_nonnull();
     {
         TemporaryChange running { m_running_rendering_task, true };
@@ -1694,8 +1753,10 @@ bool EventLoop::finish_ended_rendering_update_as_its_layout_flew()
     OwnPtr<RenderingUpdateInFlight> update;
     {
         DOM::Document::LayoutAsItFlew layout_as_it_flew { document };
-        if (!document.take_flown_layout_in())
+        if (auto flown_layout = document.take_flown_layout_in(); flown_layout != DOM::Document::FlownLayout::LaidOut) {
+            m_rendering_update_in_flight->observe_intersections_in(flown_layout);
             return false;
+        }
         update = m_rendering_update_in_flight.release_nonnull();
         if (auto navigable = document.navigable())
             navigable->clamp_viewport_scroll_offset();
@@ -1718,9 +1779,17 @@ bool EventLoop::has_rendering_update_in_flight_of(DOM::Document const& document)
     return m_rendering_update_in_flight && &m_rendering_update_in_flight->document() == &document;
 }
 
-u64 EventLoop::first_rendering_update_to_gather_resize_observations_of(DOM::Document const& document) const
+u64 EventLoop::first_rendering_update_to_observe_targets_of(DOM::Document const& document) const
 {
     if (has_rendering_update_in_flight_of(document))
+        return m_rendering_update_in_flight->serial + 1;
+    return 0;
+}
+
+u64 EventLoop::first_rendering_update_to_observe_intersections_of(DOM::Document const& document) const
+{
+    // NB: The intersections of every doc are observed once the last one is laid out.
+    if (m_rendering_update_in_flight && any_of(m_rendering_update_in_flight->docs, [&](auto const& doc) { return doc.ptr() == &document; }))
         return m_rendering_update_in_flight->serial + 1;
     return 0;
 }
@@ -1793,6 +1862,15 @@ bool EventLoop::rendering_task_yields_to_document_loading() const
             && !document->is_initial_about_blank()
             && document->is_fully_active();
     });
+}
+
+bool EventLoop::rendering_task_yields_to_intersection_observations() const
+{
+    if (!m_rendering_update_in_flight || m_rendering_update_in_flight->held_for_testing)
+        return false;
+    auto const& update = *m_rendering_update_in_flight;
+    return update.layout_flew && update.ended() && !update.took_layout_in_to_observe_intersections
+        && update.docs.last()->has_intersection_observation_targets();
 }
 
 bool EventLoop::holds_rendering_opportunity() const

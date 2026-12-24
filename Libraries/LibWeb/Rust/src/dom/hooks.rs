@@ -29,6 +29,7 @@ use super::event_target::RawEventTargetRef;
 use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
 use super::node::NodeCell;
+use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
@@ -874,6 +875,29 @@ fn notify_editing_history_and_check_deferred_style_change_event(document: NodeRe
         crate::editing::history::notify_dom_mutation(document);
     }
     document.document_core().may_have_deferred_style_change_event()
+}
+
+/// Lets the event loop take the layout in flight of the document of `parent` in, ahead of a change of its children:
+/// the steps that follow a change of the children of an html element ask which box is the body element's, which takes a
+/// frame in flight in where the tree is in the middle of the change.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn prepare_to_change_children(_: &mut MainThread<'_>, parent: NodeRef) {
+    if parent.class_id() == NodeClassId::HTMLHtmlElement && parent.is_connected() {
+        crate::css::style::computed_style_read::prepare_to_take_frame_in(parent);
+    }
+}
+
+/// Lets the event loop observe the intersections of the layout in flight ahead of the removal or the move of `node`, or of
+/// its children.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn prepare_to_disconnect(_: &mut MainThread<'_>, node: NodeRef) {
+    if node.is_connected() {
+        crate::css::style::computed_style_read::prepare_to_disconnect(node);
+    }
 }
 
 #[inline]

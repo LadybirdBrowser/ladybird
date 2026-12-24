@@ -150,6 +150,16 @@ fn dom_rect(vm: &Vm, rect: Rect) -> Ref<DOMRectReadOnly> {
     allocate(vm, |_| DOMRectReadOnly::new(rect.x, rect.y, rect.width, rect.height))
 }
 
+/// When a rendering update observes intersections.
+struct ObservationUpdate {
+    /// The time of the entries it queues.
+    time: f64,
+    /// Its serial number, which targets that script began to observe beside it wait for a later one of.
+    rendering_update_serial: u64,
+    /// The time the compositor's animations are sampled at.
+    visual_animation_sample_time_ns: i64,
+}
+
 impl DocumentIntersectionObservers {
     fn has_observers(&self) -> bool {
         self.observers.borrow().iter().any(|observer| observer.get().is_some())
@@ -236,8 +246,7 @@ impl DocumentIntersectionObservers {
         &self,
         vm: &Vm,
         document: &CppDocument,
-        time: f64,
-        visual_animation_sample_time_ns: i64,
+        update: &ObservationUpdate,
     ) -> bool {
         // 1. Let observer list be a list of all IntersectionObservers whose root is in the DOM tree of document.
         //    For the top-level browsing context, this includes implicit root observers.
@@ -261,14 +270,7 @@ impl DocumentIntersectionObservers {
         let observer_count = self.scratch_observers.borrow().len();
         for observer_index in 0..observer_count {
             let observer = self.scratch_observers.borrow()[observer_index];
-            self.update_observations_of(
-                vm,
-                document,
-                observer,
-                time,
-                visual_animation_sample_time_ns,
-                &mut facts,
-            );
+            self.update_observations_of(vm, document, observer, update, &mut facts);
         }
 
         self.scratch_observers.borrow_mut(vm).clear();
@@ -281,8 +283,7 @@ impl DocumentIntersectionObservers {
         vm: &Vm,
         document: &CppDocument,
         observer: Ref<IntersectionObserver>,
-        time: f64,
-        visual_animation_sample_time_ns: i64,
+        update: &ObservationUpdate,
         facts: &mut ObservationFacts,
     ) {
         observer.remove_dead_observation_targets();
@@ -293,6 +294,9 @@ impl DocumentIntersectionObservers {
             let mut scratch_targets = self.scratch_targets.borrow_mut(vm);
             scratch_targets.clear();
             for (index, observed_target) in observer.observation_targets().borrow().iter().enumerate() {
+                if observed_target.first_rendering_update > update.rendering_update_serial {
+                    continue;
+                }
                 let Some(target) = observed_target.target.get() else {
                     continue;
                 };
@@ -317,7 +321,7 @@ impl DocumentIntersectionObservers {
         // 1. Let rootBounds be observer’s root intersection rectangle.
         // NB: The geometry of the root and of each target, steps 2 to 10, is read from layout.
         let Some(observer_geometry) =
-            observer.with_view(|view| ObserverGeometry::of(cx, facts, view, visual_animation_sample_time_ns))
+            observer.with_view(|view| ObserverGeometry::of(cx, facts, view, update.visual_animation_sample_time_ns))
         else {
             self.scratch_targets.borrow_mut(vm).clear();
             return;
@@ -389,7 +393,7 @@ impl DocumentIntersectionObservers {
                     vm,
                     document,
                     observer,
-                    time,
+                    update.time,
                     root_bounds,
                     Rect::from(target_geometry.target_rect),
                     Rect::from(target_geometry.intersection_rect),
@@ -463,6 +467,38 @@ pub extern "C" fn web_rust_document_intersection_observers_has_observation_targe
     unsafe { observers_from_abi(observers) }.has_observation_targets()
 }
 
+/// Whether `matches`, called with `context`, answers yes for a target of an observer of the document.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_document_intersection_observers_any_target(
+    observers: *mut c_void,
+    context: *const c_void,
+    matches: extern "C" fn(*const c_void, *mut c_void) -> bool,
+) -> bool {
+    // SAFETY: The document lends its live intersection observers.
+    unsafe { observers_from_abi(observers) }
+        .observers
+        .borrow()
+        .iter()
+        .filter_map(|observer| observer.get())
+        .any(|observer| observer.any_target(|node| matches(context, node)))
+}
+
+/// Whether `matches`, called with `context`, answers yes for the root of an observer of the document that has a target.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_document_intersection_observers_any_root(
+    observers: *mut c_void,
+    context: *const c_void,
+    matches: extern "C" fn(*const c_void, *mut c_void) -> bool,
+) -> bool {
+    // SAFETY: The document lends its live intersection observers.
+    unsafe { observers_from_abi(observers) }
+        .observers
+        .borrow()
+        .iter()
+        .filter_map(|observer| observer.get())
+        .any(|observer| observer.root_of_targets_matches(|node| matches(context, node)))
+}
+
 /// Runs the update intersection observations steps for the document, which lends its intersection observers, and says
 /// whether the document still needs them. A document that does not lets go of the cell, so that its rendering updates
 /// make no call here.
@@ -471,6 +507,7 @@ pub extern "C" fn web_rust_document_intersection_observers_run_update_steps(
     document: &LentCppCell<cpp_class::Document>,
     observers: *mut c_void,
     time: f64,
+    rendering_update_serial: u64,
     visual_animation_sample_time_ns: i64,
 ) -> bool {
     let vm = document.vm();
@@ -479,8 +516,11 @@ pub extern "C" fn web_rust_document_intersection_observers_run_update_steps(
     unsafe { observers_from_abi(observers) }.run_the_update_intersection_observations_steps(
         vm,
         &document,
-        time,
-        visual_animation_sample_time_ns,
+        &ObservationUpdate {
+            time,
+            rendering_update_serial,
+            visual_animation_sample_time_ns,
+        },
     )
 }
 

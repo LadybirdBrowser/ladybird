@@ -1,0 +1,58 @@
+getBoundingClientRect before moving back: false, true
+getBoundingClientRect after moving back: false, true
+getClientRects before moving back: false, true
+getClientRects after moving back: false, true
+offsetTop before moving back: false, true
+offsetTop after moving back: false, true
+offsetWidth before moving back: false, true
+offsetWidth after moving back: false, true
+clientWidth before moving back: false, true
+clientWidth after moving back: false, true
+scrollHeight before moving back: false, true
+scrollHeight after moving back: false, true
+scrollY before moving back: false, true
+scrollY after moving back: false, true
+scrollTo before moving back: false, true
+scrollTo after moving back: false, true
+scrollIntoView before moving back: false
+scrollIntoView after moving back: false, true
+elementFromPoint before moving back: false, true
+elementFromPoint after moving back: false, true
+caretPositionFromPoint before moving back: false, true
+caretPositionFromPoint after moving back: false, true
+innerText before moving back: false, true
+innerText after moving back: false, true
+checkVisibility before moving back: false, true
+checkVisibility after moving back: false, true
+focus before moving back: false
+focus after moving back: false, true
+select before moving back: false, true
+select after moving back: false, true
+computed color before moving back: false, true
+computed color after moving back: false, true
+computed width before moving back: false, true
+computed width after moving back: false, true
+computed style of a pseudo-element before moving back: false, true
+computed style of a pseudo-element after moving back: false, true
+Range.getBoundingClientRect before moving back: false, true
+Range.getBoundingClientRect after moving back: false, true
+Selection.toString before moving back: false, true
+Selection.toString after moving back: false, true
+matchMedia before moving back: false, true
+matchMedia after moving back: false, true
+getAnimations before moving back: false, true
+getAnimations after moving back: false, true
+animate before moving back: false, true
+animate after moving back: false, true
+Animation.currentTime before moving back: false, true
+Animation.currentTime after moving back: false, true
+computedStyleMap before moving back: false, true
+computedStyleMap after moving back: false, true
+mouse move before moving back: false, true
+mouse move after moving back: false, true
+append to the html element before moving back: false, true
+append to the html element after moving back: false, true
+replace a child of the html element before moving back: false, true
+replace a child of the html element after moving back: false, true
+move the body element before moving back: false, true
+move the body element after moving back: false, true

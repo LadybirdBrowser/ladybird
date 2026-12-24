@@ -1,0 +1,9 @@
+nothing written: laying-out: target false
+moved back: laying-out: target false, target true
+viewport scrolled: laying-out: target false, target true
+scroller scrolled: laying-out: innerTarget false, innerTarget true
+layout read: laying-out: target false, target true
+style read: laying-out: target false, target true
+observed: laying-out: target false, other false
+unobserved: laying-out: target false
+removed: laying-out: other false

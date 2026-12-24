@@ -440,6 +440,9 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
         auto keyframe_effect = animation.effect();
         if (!keyframe_effect.has_value())
             return;
+        // NB: Whether the style update can be skipped is a question about the target's box.
+        if (auto* target = keyframe_effect->target())
+            HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(target->document());
         if (keyframe_effect->can_skip_per_frame_style_update()) {
             if (auto* target = keyframe_effect->target())
                 target->document().note_throttled_animation_style_update();
@@ -455,6 +458,9 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
         static_cast<DOM::Element*>(effect.element)->disassociate_with_animation(animation, EffectRef { *effect.effect });
         return;
     case Kind::RecomputeEffectStyle: {
+        // NB: Sampling the effect looks up its target's box.
+        if (auto* target = EffectRef { *effect.effect }.target())
+            HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(target->document());
         AnimationUpdateContext context;
         EffectRef { *effect.effect }.update_computed_properties(context);
         return;
@@ -477,6 +483,7 @@ extern "C" {
 // Declared in Rust/src/animations/timeline_host.rs.
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document*);
 RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document*);
+void web_animation_prepare_to_take_frame_in(DOM::Document*);
 
 // Declared in Rust/src/animations/timeline_source.rs.
 void web_animation_update_layout_for_timeline_source(DOM::Element*, bool is_view);
@@ -486,6 +493,11 @@ DOM::Element* web_animation_referenced_element(DOM::Element*, u8 pseudo_element)
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document* document)
 {
     return &document->document_animations();
+}
+
+void web_animation_prepare_to_take_frame_in(DOM::Document* document)
+{
+    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
 }
 
 RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document* document)

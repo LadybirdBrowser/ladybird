@@ -804,6 +804,14 @@ impl<R> InFlight<R> {
         self.flight.wait_for_answer()
     }
 
+    /// Waits for the job as [`Self::join`] does, but has it run to its end: it hears no stop word.
+    pub(crate) fn join_whole(self, _right: R::JoinRight) -> R
+    where
+        R: Flown,
+    {
+        self.flight.wait_for_answer()
+    }
+
     /// Takes the job back where it was submitted with [`StageThread::submit_reclaimable`] and the thread has not
     /// claimed it yet, for the submitting thread to run it itself. The flight never lands then, so its thread is told as
     /// it would be of a landing: what waits behind the flight on its event loop goes on only once that wakes.

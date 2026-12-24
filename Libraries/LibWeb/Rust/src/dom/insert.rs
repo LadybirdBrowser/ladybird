@@ -195,6 +195,8 @@ fn insert_nodes<I: Inserter>(
     child: Option<NodeRef>,
     suppress_observers: bool,
 ) {
+    hooks::prepare_to_change_children(main_thread, parent);
+
     // 6. Let previousSibling be child’s previous sibling or parent’s last child if child is null.
     let previous_sibling = match child {
         Some(child) => child.previous_sibling(),

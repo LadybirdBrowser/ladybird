@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<div id="text">x</div>
+<div id="target">target</div>
+<div id="container"></div>
+<div id="size-container"></div>
+<iframe id="hiddenFrame" style="display: none"></iframe>
+<script>
+    // A rendering update of one document observes intersections in its layout as it flew, so it holds no task back for
+    // them. One whose layout may go on after the round that flies does, as that takes in what script wrote beside it:
+    // one that builds boxes, or that may resize a container that a container query asks about.
+    let count = 0;
+    async function report(name, mutate = () => {}, tasksOf = document) {
+        const [state, holds] = await whileRecordingInFlight(() => {
+            text.firstChild.data = `text ${++count}`;
+            mutate();
+        }, state => [state, internals.renderingUpdateHoldsTasksOf(tasksOf)]);
+        println(`${name}: ${state}, holds tasks: ${holds}`);
+    }
+
+    promiseTest(async () => {
+        await report("no observer");
+        const observer = new IntersectionObserver(() => {});
+        await report("observer without a target");
+        observer.observe(target);
+        await twoFramesLanded();
+        await report("observed target");
+        const other = new IntersectionObserver(() => {}, { root: container, threshold: [0, 0.5, 1] });
+        other.observe(target);
+        await twoFramesLanded();
+        await report("two observers");
+        other.disconnect();
+
+        await report("box built", () => {
+            // NB: The read brings the style up to date, so that the layout is what flies.
+            container.append("text");
+            getComputedStyle(container).color;
+        });
+        await report("box built before");
+        const sizeContainer = document.getElementById("size-container");
+        sizeContainer.style.containerType = "inline-size";
+        await report("size container");
+        await report("size container before");
+        sizeContainer.style.containerType = "";
+        await twoFramesLanded();
+        await report("no size container");
+
+        // Script of a document that is not rendered can reach the observer as well.
+        const hiddenDocument = hiddenFrame.contentDocument;
+        await report("observed target, other document", undefined, hiddenDocument);
+        const resizeObserver = new ResizeObserver(() => {});
+        resizeObserver.observe(target);
+        await twoFramesLanded();
+        await report("resize observer too, other document", undefined, hiddenDocument);
+        observer.unobserve(target);
+        await report("target unobserved, other document", undefined, hiddenDocument);
+        resizeObserver.disconnect();
+        await twoFramesLanded();
+        await report("target unobserved");
+
+        // What script writes to another document is not kept apart from the layout.
+        observer.observe(hiddenDocument.body);
+        await twoFramesLanded();
+        await report("target in other document", undefined, hiddenDocument);
+        observer.disconnect();
+        await twoFramesLanded();
+        await report("target in other document unobserved", undefined, hiddenDocument);
+    });
+</script>

@@ -155,6 +155,10 @@ pub(crate) fn move_node(
 
     let old_parent_root = old_parent.root();
 
+    hooks::prepare_to_change_children(main_thread, old_parent);
+    hooks::prepare_to_change_children(main_thread, new_parent);
+    hooks::prepare_to_disconnect(main_thread, node);
+
     // NB: The callback does what the move does for the page, the style engine, layout, slots and the C++ state that
     //     follows the children of oldParent while the subtree still stands where it did, see hooks::begin_move().
     let holds_a_propagating_state_source =

@@ -37,6 +37,7 @@ unsafe extern "C" {
     fn web_animation_document_animations(document: NonNull<c_void>) -> NonNull<c_void>;
     /// The clock of the host's `DOM::Document` `document`.
     fn web_animation_document_clock(document: NonNull<c_void>) -> FfiDocumentClock;
+    fn web_animation_prepare_to_take_frame_in(document: NonNull<c_void>);
 }
 
 /// What the host's `DOM::Document` `document` knows of animations, which lives as long as the document.
@@ -50,6 +51,13 @@ pub(crate) unsafe fn document_animations<'a>(document: NonNull<c_void>) -> &'a m
             .cast::<DocumentAnimations>()
             .as_mut()
     }
+}
+
+/// Lets the event loop take the layout in flight of the document of `timeline` in, ahead of a script call that asks
+/// about the boxes of its animations' targets, which takes a frame in flight in.
+pub(crate) fn prepare_to_take_frame_in(timeline: &TimelineCell) {
+    // SAFETY: The document of a timeline that is observed is live.
+    unsafe { web_animation_prepare_to_take_frame_in(timeline.document()) };
 }
 
 fn document_clock(document: NonNull<c_void>) -> FfiDocumentClock {
@@ -463,6 +471,11 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_animation_document_clock(_document: NonNull<c_void>) -> FfiDocumentClock {
+        unreachable!("the tests observe no document clocks")
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_animation_prepare_to_take_frame_in(_document: NonNull<c_void>) {
         unreachable!("the tests observe no document clocks")
     }
 }
