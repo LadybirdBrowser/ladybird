@@ -696,10 +696,14 @@ fn collapse_block_start_margin_of_reused_child(
     margin_state: &mut BlockMarginState,
     sizes: &BlockAxisSizes,
     margin_top_is_quirky: bool,
-    margins_left_by_contents: &mut BlockMarginState,
+    margins_left_by_contents: Option<&mut BlockMarginState>,
 ) -> CssPixels {
     margin_state.add_margin_of_box(sizes.margin_top, margin_top_is_quirky);
     margin_state.update_open_top_margin_group();
+    let Some(margins_left_by_contents) = margins_left_by_contents else {
+        // The block end resets the margins, so only the distance to the block start matters.
+        return margin_state.pending_margin_for_next_box();
+    };
     if sizes.border_top > CssPixels::default() || sizes.padding_top > CssPixels::default() {
         let margin = margin_state.pending_margin_for_next_box();
         margin_state.reset();
@@ -6543,14 +6547,15 @@ impl<'pass> BlockFormattingContext<'pass> {
         &self,
         child: Node,
         clean: &CleanFlowChild,
-    ) -> (BlockMarginState, BlockMarginState, CssPixels) {
+    ) -> (BlockMarginState, Option<BlockMarginState>, CssPixels) {
         let mut margin_state = self.margin_state().clone();
-        let mut margins_left_by_contents = clean.memo.margins_left_by_contents(child);
+        let mut margins_left_by_contents =
+            (!clean.memo.contents_leave_no_adjoining_margins()).then(|| clean.memo.margins_left_by_contents(child));
         let block_start_margin = collapse_block_start_margin_of_reused_child(
             &mut margin_state,
             &clean.sizes,
             clean.memo.holds(FlowMemoFlags::HAS_QUIRKY_BLOCK_START_MARGIN),
-            &mut margins_left_by_contents,
+            margins_left_by_contents.as_mut(),
         );
         (margin_state, margins_left_by_contents, block_start_margin)
     }
@@ -6581,7 +6586,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         };
         let collapses_through = memo.holds(FlowMemoFlags::COLLAPSES_THROUGH_WITHOUT_CLEARANCE);
         let block_end_margin_collapsed_in_flow = margin_state.collapse_margins_after_block_level_box(
-            Some(&margins_left_by_contents),
+            margins_left_by_contents.as_ref(),
             collapses_through,
             false,
             sizes.margin_bottom,

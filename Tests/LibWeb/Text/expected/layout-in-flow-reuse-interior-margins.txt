@@ -1,0 +1,3 @@
+margin 0: middle at 18, after at 54
+margin 20: middle at 30, after at 66
+margin -4: middle at 14, after at 50

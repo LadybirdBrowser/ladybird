@@ -421,6 +421,17 @@ impl FlowMemo {
         }
     }
 
+    /// No interior margin joins the block-start margin, and the block end resets the flow's margins.
+    pub(super) fn contents_leave_no_adjoining_margins(&self) -> bool {
+        let [_, _, group_positive, group_negative] = self.contents_margins;
+        self.holds(FlowMemoFlags::MARGINS_COMPACT)
+            && !self.holds(
+                FlowMemoFlags::COLLAPSES_THROUGH_WITHOUT_CLEARANCE | FlowMemoFlags::LAST_CHILD_MARGIN_BOTTOM_COLLAPSED,
+            )
+            && group_positive == CssPixels::default()
+            && group_negative == CssPixels::default()
+    }
+
     /// What the contents of `node`, the child, left in their margin state.
     pub(super) fn margins_left_by_contents(&self, node: Node) -> block_formatting_context::BlockMarginState {
         if self.holds(FlowMemoFlags::MARGINS_COMPACT) {

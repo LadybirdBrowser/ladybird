@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    #before, #after { height: 10px; }
+    #middle { margin: 8px 0 6px; height: 30px; }
+    #inside { height: 5px; margin-bottom: 50px; }
+</style>
+<div id="before"></div>
+<div id="middle"><div id="inside"></div></div>
+<div id="after"></div>
+<script>
+    test(() => {
+        const before = document.getElementById("before");
+        const middle = document.getElementById("middle");
+        const after = document.getElementById("after");
+        for (const margin of [0, 20, -4]) {
+            before.style.marginBottom = margin + "px";
+            println(`margin ${margin}: middle at ${middle.offsetTop}, after at ${after.offsetTop}`);
+        }
+    });
+</script>
