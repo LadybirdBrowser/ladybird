@@ -16,7 +16,7 @@ use super::css_rule::RuleText;
 use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue};
 use super::css_variable_reference_value::CSSVariableReferenceValue;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -28,6 +28,7 @@ pub(crate) enum CSSUnparsedSegment {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSUnparsedValue {
     style_value: CSSStyleValue,
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssunparsedvalue-tokens-slot
@@ -36,11 +37,7 @@ pub(crate) struct CSSUnparsedValue {
 
 impl Wrappable for CSSUnparsedValue {}
 
-impl Inherits<CSSStyleValue> for CSSUnparsedValue {
-    fn parent(&self) -> &CSSStyleValue {
-        &self.style_value
-    }
-}
+inherits!(CSSUnparsedValue, CSSStyleValue, style_value);
 
 impl CSSUnparsedValue {
     pub(crate) fn create(vm: &Vm, members: &MarkedVec<'_, CSSUnparsedSegment>) -> Ref<Self> {

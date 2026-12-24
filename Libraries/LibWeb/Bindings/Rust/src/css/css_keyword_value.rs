@@ -15,7 +15,7 @@ use libweb_rust::typed_om::{RetainedStyleValue, serialize_an_identifier};
 use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue, PerformTypeCheck};
 use super::typed_om;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -27,6 +27,7 @@ pub(crate) enum CSSKeywordish {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSKeywordValue {
     style_value: CSSStyleValue,
     #[gc(untraced)]
@@ -35,11 +36,7 @@ pub(crate) struct CSSKeywordValue {
 
 impl Wrappable for CSSKeywordValue {}
 
-impl Inherits<CSSStyleValue> for CSSKeywordValue {
-    fn parent(&self) -> &CSSStyleValue {
-        &self.style_value
-    }
-}
+inherits!(CSSKeywordValue, CSSStyleValue, style_value);
 
 impl CSSKeywordValue {
     pub(crate) fn create(vm: &Vm, value: Utf16String) -> Ref<Self> {

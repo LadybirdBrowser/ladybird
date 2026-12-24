@@ -14,13 +14,14 @@ use super::css_numeric_value::{AnyCSSNumericValue, SerializationParams};
 use super::css_transform_component::{
     AnyCSSTransformComponent, CSSTransformComponent, Is2D, argument_style_value, create_dom_matrix, matches_angle,
 };
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::matrix::Matrix4;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSSkew {
     transform_component: CSSTransformComponent,
     ax: GcRefCell<AnyCSSNumericValue>,
@@ -29,11 +30,7 @@ pub(crate) struct CSSSkew {
 
 impl Wrappable for CSSSkew {}
 
-impl Inherits<CSSTransformComponent> for CSSSkew {
-    fn parent(&self) -> &CSSTransformComponent {
-        &self.transform_component
-    }
-}
+inherits!(CSSSkew, CSSTransformComponent, transform_component);
 
 impl CSSSkew {
     pub(crate) fn create(vm: &Vm, ax: AnyCSSNumericValue, ay: AnyCSSNumericValue) -> Ref<Self> {

@@ -12,21 +12,18 @@ use libweb_rust::typed_om::RetainedStyleValue;
 
 use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue, PerformTypeCheck};
 use super::typed_om::{self, TypedOmValueType};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSImageValue {
     style_value: CSSStyleValue,
 }
 
 impl Wrappable for CSSImageValue {}
 
-impl Inherits<CSSStyleValue> for CSSImageValue {
-    fn parent(&self) -> &CSSStyleValue {
-        &self.style_value
-    }
-}
+inherits!(CSSImageValue, CSSStyleValue, style_value);
 
 impl CSSImageValue {
     pub(crate) fn create(vm: &Vm, source_value: RetainedStyleValue) -> Ref<Self> {

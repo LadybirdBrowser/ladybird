@@ -10,7 +10,7 @@ use super::css_rule::CSSRule;
 use super::css_rule::RuleText;
 use super::css_rule::impl_rule_wrappable;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -19,17 +19,14 @@ use libweb_rust::cssom::{serialize_identifier, serialize_string_value};
 use std::rc::Rc;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSNamespaceRule {
     rule: CSSRule,
 }
 
 impl_rule_wrappable!(CSSNamespaceRule);
 
-impl Inherits<CSSRule> for CSSNamespaceRule {
-    fn parent(&self) -> &CSSRule {
-        &self.rule
-    }
-}
+inherits!(CSSNamespaceRule, CSSRule, rule);
 
 impl CSSNamespaceRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

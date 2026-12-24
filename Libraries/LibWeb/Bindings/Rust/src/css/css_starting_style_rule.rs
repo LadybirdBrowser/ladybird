@@ -9,24 +9,21 @@
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
 use std::rc::Rc;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSStartingStyleRule {
     grouping_rule: CSSGroupingRule,
 }
 
 impl_rule_wrappable!(CSSStartingStyleRule);
 
-impl Inherits<CSSGroupingRule> for CSSStartingStyleRule {
-    fn parent(&self) -> &CSSGroupingRule {
-        &self.grouping_rule
-    }
-}
+inherits!(CSSStartingStyleRule, CSSGroupingRule, grouping_rule);
 
 impl CSSStartingStyleRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

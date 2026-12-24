@@ -29,7 +29,7 @@ use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue, PerformTypeCheck};
 use super::css_unit_value::CSSUnitValue;
 use super::typed_om;
 use crate::bindings::conversions::{ToJs, UsvString};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, inherits, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -461,6 +461,7 @@ pub(crate) fn rectify_a_numberish_value(vm: &Vm, numberish: &CSSNumberish, unit:
 
 // https://drafts.css-houdini.org/css-typed-om-1/#cssnumericvalue
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSNumericValue {
     style_value: CSSStyleValue,
     // https://drafts.css-houdini.org/css-typed-om-1/#cssnumericvalue-type
@@ -470,11 +471,7 @@ pub(crate) struct CSSNumericValue {
 
 impl Wrappable for CSSNumericValue {}
 
-impl Inherits<CSSStyleValue> for CSSNumericValue {
-    fn parent(&self) -> &CSSStyleValue {
-        &self.style_value
-    }
-}
+inherits!(CSSNumericValue, CSSStyleValue, style_value);
 
 fn to_om_numeric_base_type(base_type: usize) -> CSSNumericBaseType {
     match base_type {

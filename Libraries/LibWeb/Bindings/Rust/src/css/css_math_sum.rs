@@ -15,11 +15,12 @@ use libweb_rust::typed_om::{CalcNode, NumericType, SumValue, create_a_type_from_
 use super::css_math_value::*;
 use super::css_numeric_array::CSSNumericArray;
 use super::css_numeric_value::{AnyCSSNumericValue, CSSNumberish};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSMathSum {
     math_value: CSSMathValue,
     values: Ref<CSSNumericArray>,
@@ -27,11 +28,7 @@ pub(crate) struct CSSMathSum {
 
 impl Wrappable for CSSMathSum {}
 
-impl Inherits<CSSMathValue> for CSSMathSum {
-    fn parent(&self) -> &CSSMathValue {
-        &self.math_value
-    }
-}
+inherits!(CSSMathSum, CSSMathValue, math_value);
 
 impl CSSMathSum {
     pub(crate) fn create(vm: &Vm, numeric_type: NumericType, values: Ref<CSSNumericArray>) -> Ref<Self> {

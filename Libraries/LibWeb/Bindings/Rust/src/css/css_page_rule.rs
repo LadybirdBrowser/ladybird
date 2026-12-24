@@ -11,7 +11,7 @@ use super::css_page_descriptors::CSSPageDescriptors;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialized_rules};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -22,17 +22,14 @@ use std::rc::Rc;
 const PAGE_AT_RULE: u8 = 1;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSPageRule {
     grouping_rule: CSSGroupingRule,
 }
 
 impl_rule_wrappable!(CSSPageRule);
 
-impl Inherits<CSSGroupingRule> for CSSPageRule {
-    fn parent(&self) -> &CSSGroupingRule {
-        &self.grouping_rule
-    }
-}
+inherits!(CSSPageRule, CSSGroupingRule, grouping_rule);
 
 impl CSSPageRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

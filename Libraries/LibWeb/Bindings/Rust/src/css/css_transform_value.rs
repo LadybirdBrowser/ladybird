@@ -13,7 +13,7 @@ use libweb_rust::typed_om::RetainedStyleValue;
 use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue, PerformTypeCheck};
 use super::css_transform_component::{AnyCSSTransformComponent, create_dom_matrix};
 use super::typed_om;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
@@ -21,6 +21,7 @@ use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
 use crate::geometry::matrix::Matrix4;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSTransformValue {
     style_value: CSSStyleValue,
     transforms: GcRefCell<Vec<AnyCSSTransformComponent>>,
@@ -28,11 +29,7 @@ pub(crate) struct CSSTransformValue {
 
 impl Wrappable for CSSTransformValue {}
 
-impl Inherits<CSSStyleValue> for CSSTransformValue {
-    fn parent(&self) -> &CSSStyleValue {
-        &self.style_value
-    }
-}
+inherits!(CSSTransformValue, CSSStyleValue, style_value);
 
 impl CSSTransformValue {
     pub(crate) fn create(vm: &Vm, transforms: &MarkedVec<'_, AnyCSSTransformComponent>) -> Ref<Self> {

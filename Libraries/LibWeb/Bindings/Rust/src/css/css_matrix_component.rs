@@ -11,7 +11,7 @@ use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::typed_om::{NumericValue, RetainedStyleValue, TransformFunction, transformation_style_value};
 
 use super::css_transform_component::{AnyCSSTransformComponent, CSSTransformComponent, Is2D, create_dom_matrix};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
@@ -25,6 +25,7 @@ pub(crate) struct CSSMatrixComponentOptions {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSMatrixComponent {
     transform_component: CSSTransformComponent,
     matrix: GcRefCell<Ref<DOMMatrix>>,
@@ -32,11 +33,7 @@ pub(crate) struct CSSMatrixComponent {
 
 impl Wrappable for CSSMatrixComponent {}
 
-impl Inherits<CSSTransformComponent> for CSSMatrixComponent {
-    fn parent(&self) -> &CSSTransformComponent {
-        &self.transform_component
-    }
-}
+inherits!(CSSMatrixComponent, CSSTransformComponent, transform_component);
 
 impl CSSMatrixComponent {
     pub(crate) fn create(vm: &Vm, is_2d: Is2D, matrix: Ref<DOMMatrix>) -> Ref<Self> {

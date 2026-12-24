@@ -15,13 +15,14 @@ use super::css_transform_component::{
     AnyCSSTransformComponent, CSSTransformComponent, Is2D, argument_style_value, create_dom_matrix, matches_number,
 };
 use super::css_unit_value::CSSUnitValue;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::matrix::Matrix4;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSScale {
     transform_component: CSSTransformComponent,
     x: GcRefCell<AnyCSSNumericValue>,
@@ -31,11 +32,7 @@ pub(crate) struct CSSScale {
 
 impl Wrappable for CSSScale {}
 
-impl Inherits<CSSTransformComponent> for CSSScale {
-    fn parent(&self) -> &CSSTransformComponent {
-        &self.transform_component
-    }
-}
+inherits!(CSSScale, CSSTransformComponent, transform_component);
 
 impl CSSScale {
     pub(crate) fn create(

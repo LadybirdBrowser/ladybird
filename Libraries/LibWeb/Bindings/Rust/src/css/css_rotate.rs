@@ -16,7 +16,7 @@ use super::css_transform_component::{
     matches_number,
 };
 use super::css_unit_value::CSSUnitValue;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
@@ -24,6 +24,7 @@ use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
 use crate::geometry::matrix::Matrix4;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSRotate {
     transform_component: CSSTransformComponent,
     x: GcRefCell<AnyCSSNumericValue>,
@@ -34,11 +35,7 @@ pub(crate) struct CSSRotate {
 
 impl Wrappable for CSSRotate {}
 
-impl Inherits<CSSTransformComponent> for CSSRotate {
-    fn parent(&self) -> &CSSTransformComponent {
-        &self.transform_component
-    }
-}
+inherits!(CSSRotate, CSSTransformComponent, transform_component);
 
 impl CSSRotate {
     pub(crate) fn create(

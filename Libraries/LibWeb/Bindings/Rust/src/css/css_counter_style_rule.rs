@@ -10,7 +10,7 @@ use super::css_rule::RuleText;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, on_main_thread};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -19,17 +19,14 @@ use libweb_rust::cssom::serialize_identifier;
 use std::rc::Rc;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSCounterStyleRule {
     rule: CSSRule,
 }
 
 impl_rule_wrappable!(CSSCounterStyleRule);
 
-impl Inherits<CSSRule> for CSSCounterStyleRule {
-    fn parent(&self) -> &CSSRule {
-        &self.rule
-    }
-}
+inherits!(CSSCounterStyleRule, CSSRule, rule);
 
 impl CSSCounterStyleRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

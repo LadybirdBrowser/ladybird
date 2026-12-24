@@ -14,10 +14,11 @@ use libweb_rust::typed_om::{CalcNode, SumValue};
 use super::css_math_value::*;
 use super::css_numeric_value::{AnyCSSNumericValue, CSSNumberish, rectify_a_numberish_value};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSMathInvert {
     math_value: CSSMathValue,
     value: AnyCSSNumericValue,
@@ -25,11 +26,7 @@ pub(crate) struct CSSMathInvert {
 
 impl Wrappable for CSSMathInvert {}
 
-impl Inherits<CSSMathValue> for CSSMathInvert {
-    fn parent(&self) -> &CSSMathValue {
-        &self.math_value
-    }
-}
+inherits!(CSSMathInvert, CSSMathValue, math_value);
 
 impl CSSMathInvert {
     pub(crate) fn create(vm: &Vm, value: AnyCSSNumericValue) -> Ref<Self> {
