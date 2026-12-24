@@ -1,0 +1,25 @@
+100 x 100
+min-content, display: block: 105
+min-content, float: left: 105
+min-content, display: inline-block: 105
+min-content, position: absolute: 105
+min-width: 110
+max-width: 90
+max-content, display: block: 105
+max-content, float: left: 105
+max-content, display: inline-block: 105
+max-content, position: absolute: 105
+min-width: 110
+max-width: 90
+fit-content, display: block: 105
+fit-content, float: left: 105
+fit-content, display: inline-block: 105
+fit-content, position: absolute: 105
+min-width: 110
+max-width: 90
+height: 105
+vertical: 105
+flex div: 105
+grid div: 105
+flex canvas: 105
+grid canvas: 105
