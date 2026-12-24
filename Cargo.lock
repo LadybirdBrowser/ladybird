@@ -1675,6 +1675,7 @@ dependencies = [
  "ladybird_allocator",
  "ladybird_build_support",
  "libcore_rust",
+ "libimagedecoderclient_rust",
  "libimagedecoders_rust",
  "libipc_rust",
  "rustc-demangle",
@@ -2141,6 +2142,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "libimagedecoderclient_rust"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libipc_rust",
+]
+
+[[package]]
 name = "libimagedecoders_rust"
 version = "0.1.0"
 dependencies = [
@@ -2148,6 +2157,7 @@ dependencies = [
  "jxl",
  "ladybird_allocator",
  "ladybird_build_support",
+ "libimagedecoderclient_rust",
  "libipc_rust",
  "libxml_rust",
  "png",

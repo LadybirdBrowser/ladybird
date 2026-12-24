@@ -7,7 +7,8 @@
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat, Pixel};
 use crate::exif::{Orientation, read_orientation};
 use crate::gain_map::find_gain_map;
-use crate::image_decoder::{ColorSpace, DecodeError, EncodedImage, GainMap, ImageDecoder, IntSize, OpenImage};
+use crate::image_decoder::{DecodeError, EncodedImage, GainMap, ImageDecoder, OpenImage};
+use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use zune_jpeg::errors::DecodeErrors;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace as PixelLayout;

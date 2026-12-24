@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::image_decoder::IntSize;
 use crate::tiff::Tiff;
+use libimagedecoderclient_rust::image::IntSize;
 
 /// How to turn the stored pixels of an image to show it. The values are those of the TIFF tag.
 #[repr(u8)]

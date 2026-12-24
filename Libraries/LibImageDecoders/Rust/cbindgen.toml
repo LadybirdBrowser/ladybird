@@ -10,7 +10,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
-includes = ["AK/Span.h", "LibIPC/RawAttachment.h"]
+includes = ["AK/Span.h", "LibGfx/GainMap.h", "LibGfx/Size.h", "LibIPC/RawAttachment.h"]
 usize_is_size_t = true
 namespaces = ["ImageDecoders", "FFI"]
 
@@ -24,6 +24,8 @@ all_features = false
 "Span" = "AK::ReadonlySpan"
 "SpanMut" = "AK::Span"
 "RawAttachment" = "IPC::RawAttachment"
+"IntSize" = "Gfx::IntSize"
+"GainMapMetadata" = "Gfx::GainMapMetadata"
 
 [export.mangle]
 rename_types = "PascalCase"

@@ -5,13 +5,14 @@
  */
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
-use crate::image_decoder::{AnimationFrame, ColorSpace, DecodeError, EncodedImage, ImageDecoder, IntSize, OpenImage};
+use crate::image_decoder::{AnimationFrame, DecodeError, EncodedImage, ImageDecoder, OpenImage};
 use jxl::api::states::{Initialized, WithImageInfo};
 use jxl::api::{
     JxlColorEncoding, JxlColorProfile, JxlDecoder, JxlDecoderOptions, JxlOutputBuffer, JxlPixelFormat, JxlPrimaries,
     JxlTransferFunction, JxlWhitePoint, ProcessingResult, check_signature,
 };
 use jxl::headers::extra_channels::ExtraChannel;
+use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 
 fn cicp(profile: &JxlColorProfile) -> Option<(u8, u8)> {
     use JxlPrimaries as Primaries;

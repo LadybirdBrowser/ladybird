@@ -5,7 +5,8 @@
  */
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
-use crate::image_decoder::{ColorSpace, DecodeError, EncodedImage, ImageDecoder, IntSize, OpenImage};
+use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
+use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use std::ops::Range;
 
 const BMP_FILE_HEADER_SIZE: usize = 14;

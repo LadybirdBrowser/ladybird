@@ -7,8 +7,7 @@
 //! The gain map that a JPEG can carry as a second image after its primary one.
 
 use crate::tiff::Tiff;
-use ak::math;
-use libipc_rust::wire::{Decode, Encode};
+use libimagedecoderclient_rust::image::GainMapMetadata;
 use libxml_rust::tape::{NONE, kind};
 
 const APP1: u8 = 0xe1;
@@ -19,41 +18,6 @@ const ISO_IDENTIFIER: &[u8] = b"urn:iso:std:iso:ts:21496:-1\0";
 const XMP_IDENTIFIER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const GAIN_MAP_NAMESPACE: &[u8] = b"http://ns.adobe.com/hdr-gain-map/1.0/";
 const RDF_NAMESPACE: &[u8] = b"http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
-pub struct GainMapMetadata {
-    // The gain bounds and headrooms are base-2 logarithms.
-    pub gain_map_min: [f32; 3],
-    pub gain_map_max: [f32; 3],
-    pub gamma: [f32; 3],
-    pub base_offset: [f32; 3],
-    pub alternate_offset: [f32; 3],
-    pub base_hdr_headroom: f32,
-    pub alternate_hdr_headroom: f32,
-    pub use_base_color_space: bool,
-}
-
-impl GainMapMetadata {
-    fn is_valid(&self) -> bool {
-        let is_valid_log2 = |value: f32| math::exp2(value).is_finite() && math::exp2(value) > 0.0;
-        self.base_hdr_headroom >= 0.0
-            && self.alternate_hdr_headroom >= 0.0
-            && is_valid_log2(self.base_hdr_headroom)
-            && is_valid_log2(self.alternate_hdr_headroom)
-            && math::exp2(self.base_hdr_headroom) != math::exp2(self.alternate_hdr_headroom)
-            && (0..3).all(|channel| {
-                is_valid_log2(self.gain_map_min[channel])
-                    && is_valid_log2(self.gain_map_max[channel])
-                    && self.gain_map_min[channel] <= self.gain_map_max[channel]
-                    && self.gamma[channel].is_finite()
-                    && self.gamma[channel] > 0.0
-                    && self.gamma[channel].recip().is_finite()
-                    && self.base_offset[channel].is_finite()
-                    && self.alternate_offset[channel].is_finite()
-            })
-    }
-}
 
 pub struct EncodedGainMap<'a> {
     pub jpeg: &'a [u8],

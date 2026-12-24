@@ -16,6 +16,7 @@ members = [
     "Libraries/LibGC/RustAPI/macros",
     "Libraries/LibGfx/Rust",
     "Libraries/LibHTTP/Rust",
+    "Libraries/LibImageDecoderClient/Rust",
     "Libraries/LibImageDecoders/Rust",
     "Libraries/LibIPC/Rust",
     "Libraries/LibIPC/Rust/macros",

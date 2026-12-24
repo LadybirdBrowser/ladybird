@@ -66,16 +66,16 @@ extern "C" double ladybird_avif_frame_duration(void* decoder, size_t index)
     return timing.duration;
 }
 
-extern "C" bool ladybird_avif_decode_frame(void* opaque_decoder, size_t index, IntSize size, Bytes pixels, size_t pitch)
+extern "C" bool ladybird_avif_decode_frame(void* opaque_decoder, size_t index, Gfx::IntSize size, Bytes pixels, size_t pitch)
 {
     auto* decoder = static_cast<avifDecoder*>(opaque_decoder);
     // NB: libavif decodes the next frame directly when frames are requested in order, does no decoding when the
     //     current frame is requested again, and otherwise decodes forward from the nearest keyframe.
     if (avifDecoderNthImage(decoder, index) != AVIF_RESULT_OK)
         return false;
-    if (decoder->image->width != static_cast<u32>(size.width) || decoder->image->height != static_cast<u32>(size.height))
+    if (decoder->image->width != static_cast<u32>(size.width()) || decoder->image->height != static_cast<u32>(size.height()))
         return false;
-    VERIFY(pixels.size() >= pitch * static_cast<size_t>(size.height));
+    VERIFY(pixels.size() >= pitch * static_cast<size_t>(size.height()));
 
     avifRGBImage rgb;
     avifRGBImageSetDefaults(&rgb, decoder->image);

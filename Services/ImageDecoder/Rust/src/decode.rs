@@ -7,7 +7,8 @@
 use crate::ipc_types::{
     Gfx_BitmapSequence, Gfx_IntSize, IPC_BufferCopiedOnReceipt, ImageDecoder_ImageData, ImageDecoder_ImageResult,
 };
-use libimagedecoders_rust::image_decoder::{ColorSpace, DecodeError, EncodedImage, OpenImage};
+use libimagedecoderclient_rust::image::ColorSpace;
+use libimagedecoders_rust::image_decoder::{DecodeError, EncodedImage, OpenImage};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
