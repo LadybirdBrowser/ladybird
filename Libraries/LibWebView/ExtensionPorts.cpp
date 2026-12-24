@@ -104,10 +104,11 @@ static void open(Extension const& extension, PortEnd opener, ExtensionAPIReply c
         return;
     }
     auto arguments_json = MUST(String::formatted("[{},{}]", port_id, event_arguments_tail));
+    auto event = opener.content_script_extension_uuid == extension.user_script_context_id() ? "runtime.onUserScriptConnect"sv : "runtime.onConnect"sv;
     Port port { extension.uuid(), move(opener), {}, false, {} };
     for (auto& receiver : receivers) {
         // NB: The token of the event is the ID of the port, which the document answers with whether it listens.
-        deliver(receiver, "runtime.onConnect"sv, arguments_json, port_id);
+        deliver(receiver, event, arguments_json, port_id);
         port.receivers.append({ move(receiver), true });
     }
     ports().set(port_id, move(port));
@@ -138,10 +139,10 @@ void connect_to_tab(Extension const& extension, PortEnd opener, URL::URL const& 
     sender.set("id"sv, extension.id());
     sender.set("url"sv, sender_url.serialize());
     Vector<PortEnd> receivers;
-    ExtensionContentScripts::for_each_document(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable) {
+    ExtensionContentScripts::for_each_messaging_context(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable, String const& context_id) {
         if (&page.traversable() != &traversable || (frame_id.has_value() && navigable.extension_frame_id() != *frame_id))
             return;
-        receivers.append({ page, navigable.active_document().id(), extension.uuid() });
+        receivers.append({ page, navigable.active_document().id(), context_id });
     });
     open(extension, move(opener), reply, move(receivers), MUST(String::formatted("{},{}", name_json, sender.serialized())));
 }
@@ -279,6 +280,11 @@ static void close_ends(Function<bool(PortEnd const&)> const& is_gone)
         if (port.receivers.remove_all_matching([&](auto const& receiver) { return is_gone(receiver.end); }))
             close_if_without_receivers(port_id);
     }
+}
+
+void user_scripts_revoked(String const& context_id)
+{
+    close_ends([&](PortEnd const& end) { return end.content_script_extension_uuid == context_id; });
 }
 
 void document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)

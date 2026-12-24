@@ -155,6 +155,13 @@ bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNav
     return extension.content_scripts_run_in_document(document.creation_url(), principal_url_of(navigable, document.origin()), !navigable.parent());
 }
 
+bool user_scripts_run_in(Extension const& extension, WebContentPage const& page, CanonicalDocument const& document)
+{
+    auto const& scripts = document.extensions_with_content_scripts();
+    return extension.user_script_serial() && scripts.has_value() && scripts->contains(extension.user_script_serial())
+        && may_put_content_into(extension, page, document);
+}
+
 // Calls the callback for each navigable with an active document that a page hosts.
 static void for_each_hosted_navigable(Function<void(WebContentPage&, CanonicalNavigable const&)> const& callback)
 {
@@ -180,6 +187,16 @@ void for_each_document(Extension const& extension, Function<void(WebContentPage&
     for_each_hosted_navigable([&](WebContentPage& page, CanonicalNavigable const& navigable) {
         if (run_in(extension, page, navigable))
             callback(page, navigable);
+    });
+}
+
+void for_each_messaging_context(Extension const& extension, Function<void(WebContentPage&, CanonicalNavigable const&, String const&)> const& callback)
+{
+    for_each_hosted_navigable([&](WebContentPage& page, CanonicalNavigable const& navigable) {
+        if (run_in(extension, page, navigable))
+            callback(page, navigable, extension.uuid());
+        if (user_scripts_run_in(extension, page, navigable.active_document()))
+            callback(page, navigable, extension.user_script_context_id());
     });
 }
 

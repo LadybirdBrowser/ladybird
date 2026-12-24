@@ -1392,6 +1392,11 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
             client.async_set_hosted_extension(extension.uuid(), extension.api_bootstrap_json(client.is_private()));
         return IterationDecision::Continue;
     });
+    if (user_script_serial && !extension.user_script_serial()) {
+        auto context_id = extension.user_script_context_id();
+        ExtensionPorts::user_scripts_revoked(context_id);
+        WebContentPage::user_scripts_revoked(context_id);
+    }
     if (!extension.has_api_permission("identity"sv))
         ExtensionIdentity::cancel_for_extension(extension.uuid());
     if (!extension.has_api_permission("nativeMessaging"sv))

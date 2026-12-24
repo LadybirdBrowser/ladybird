@@ -205,6 +205,7 @@ public:
     // The extension with the UUID unloaded, so the messages of its documents and content scripts that wait for an answer
     // fail, and the documents they went to wait for nothing.
     static void extension_did_unload(String const& extension_uuid);
+    static void user_scripts_revoked(String const& context_id);
     // Whether a page of the origin asked for a prompt to unload, which tests ask.
     static bool has_requested_before_unload_prompt_for_testing(StringView origin);
     static String hold_before_unload_prompts_for_testing(String origin);
