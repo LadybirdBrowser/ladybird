@@ -1,0 +1,4 @@
+trailing margins: 35
+clamped: 20
+legend and content: 57
+legend only: 32

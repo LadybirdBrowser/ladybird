@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    .root { display: flow-root; }
+    #clamped { line-clamp: 1 no-ellipsis; line-height: 20px; }
+    fieldset { margin: 0; padding: 0; border: 2px solid; }
+    legend { padding: 0; height: 30px; }
+</style>
+<div id="trailing" class="root">
+    <div style="height: 20px; margin-bottom: 5px"></div>
+    <div style="margin: 15px 0 10px"></div>
+</div>
+<div id="clamped" class="root">
+    <div>One line</div>
+    <div style="margin-bottom: 60px">Hidden line</div>
+</div>
+<fieldset id="group">
+    <legend>Legend</legend>
+    <div id="content" style="height: 25px"></div>
+</fieldset>
+<script>
+    test(() => {
+        println(`trailing margins: ${document.getElementById("trailing").offsetHeight}`);
+        println(`clamped: ${document.getElementById("clamped").offsetHeight}`);
+        const group = document.getElementById("group");
+        println(`legend and content: ${group.offsetHeight}`);
+        document.getElementById("content").remove();
+        println(`legend only: ${group.offsetHeight}`);
+    });
+</script>
