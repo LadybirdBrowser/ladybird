@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Array.h>
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/RustFFI.h>
@@ -21,11 +20,6 @@ using Fetch::RustFFI::DirectiveKind;
 ENUMERATE_DIRECTIVE_NAMES
 #undef __ENUMERATE_DIRECTIVE_NAME
 static_assert(to_underlying(DirectiveKind::Unrecognized) == to_underlying(Directive::Kind::Unrecognized));
-
-static DirectiveKind kind_of(Utf16FlyString const& name)
-{
-    return static_cast<DirectiveKind>(Directive::kind_for_name(name));
-}
 
 static Utf16FlyString const& name_of(DirectiveKind kind)
 {
@@ -53,34 +47,6 @@ Optional<Utf16FlyString> get_the_effective_directive_for_request(Fetch::Infrastr
             &name))
         return {};
     return name_of(name);
-}
-
-// https://w3c.github.io/webappsec-csp/#directive-fallback-list
-Vector<Utf16FlyString> get_fetch_directive_fallback_list(Optional<Utf16FlyString> directive_name)
-{
-    if (!directive_name.has_value())
-        return {};
-
-    Array<DirectiveKind, 4> fallback_list {};
-    auto size = Fetch::RustFFI::fetch_csp_get_fetch_directive_fallback_list(kind_of(*directive_name), fallback_list.span());
-
-    Vector<Utf16FlyString> names;
-    for (size_t i = 0; i < size; ++i)
-        names.append(name_of(fallback_list[i]));
-    return names;
-}
-
-// https://w3c.github.io/webappsec-csp/#should-directive-execute
-ShouldExecute should_fetch_directive_execute(Optional<Utf16FlyString> effective_directive_name, Utf16FlyString const& directive_name, Policy const& policy)
-{
-    Vector<DirectiveKind, 16> policy_directive_names;
-    for (auto const& directive : policy.directives())
-        policy_directive_names.append(static_cast<DirectiveKind>(directive.kind()));
-
-    auto should_execute = Fetch::RustFFI::fetch_csp_should_fetch_directive_execute(
-        effective_directive_name.has_value(), effective_directive_name.has_value() ? kind_of(*effective_directive_name) : DirectiveKind::Unrecognized,
-        kind_of(directive_name), policy_directive_names.span());
-    return should_execute ? ShouldExecute::Yes : ShouldExecute::No;
 }
 
 // https://w3c.github.io/webappsec-csp/#match-url-to-source-list
