@@ -25,9 +25,6 @@ enum class ParserScriptingMode : u8;
 
 namespace Web::DOM {
 
-// The DOMException a range method throws, as libweb_rust answers it, given the argument that caused it.
-WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException, u32 argument);
-
 // The callbacks of the range algorithms in libweb_rust, which DOM::Node registers with the other DOM hooks.
 struct RustRangeHooks {
     static void selected_range_changed(Node* document);
@@ -41,14 +38,9 @@ public:
     [[nodiscard]] static GC::Ref<Range> create(Document&);
     [[nodiscard]] static GC::Ref<Range> create(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
 
-    WebIDL::ExceptionOr<void> set_start(GC::Ref<Node> node, WebIDL::UnsignedLong offset);
-    WebIDL::ExceptionOr<void> set_end(GC::Ref<Node> node, WebIDL::UnsignedLong offset);
-
     GC::Ref<Range> clone_range() const;
 
     bool intersects_node(GC::Ref<Node>) const;
-
-    Utf16String to_string() const;
 
     // NB: Only the hooks of Selection/Selection.cpp call this.
     void set_associated_with_selection(bool);

@@ -6800,7 +6800,7 @@ WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)
         set_design_mode_enabled_state(true);
         // 2. Reset this's active range's start and end boundary points to be at the start of this.
         if (auto selection = get_selection()) {
-            TRY(selection->collapse(this, 0));
+            selection->collapse(*this, 0);
             update_layout(UpdateLayoutReason::DocumentSetDesignMode);
         }
         // 3. Run the focusing steps for this's document element, if non-null.

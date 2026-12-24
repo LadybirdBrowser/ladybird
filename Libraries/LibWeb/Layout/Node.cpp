@@ -107,22 +107,10 @@ bool NodeWithStyle::is_positioned() const
     return position() != CSS::Positioning::Static;
 }
 
-bool NodeWithStyle::is_absolutely_positioned() const
-{
-    auto position = this->position();
-    return position == CSS::Positioning::Absolute || position == CSS::Positioning::Fixed;
-}
-
 bool NodeWithStyle::is_fixed_position() const
 {
     auto position = this->position();
     return position == CSS::Positioning::Fixed;
-}
-
-bool NodeWithStyle::is_sticky_position() const
-{
-    auto position = this->position();
-    return position == CSS::Positioning::Sticky;
 }
 
 // The build stamped the row with its style, which this layout node reads off the row, and told the document what that

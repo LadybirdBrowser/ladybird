@@ -50,11 +50,9 @@ pub enum SelectionDirection {
     Directionless,
 }
 
-/// An exception that a method of a selection throws, which SelectionOutcome carries to the C++ callers.
-#[repr(u8)]
+/// An exception that a method of a selection throws.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SelectionException {
-    None,
     CollapseDocumentType,
     CollapseOffsetOutOfRange,
     CollapseToStartOfEmpty,
@@ -63,14 +61,13 @@ pub enum SelectionException {
     AnchorOffsetOutOfRange,
     FocusOffsetOutOfRange,
     SelectAllChildrenDocumentType,
-    /// A range method threw, the RangeException of the outcome, with its argument.
-    Range,
 }
 
 /// The exception of a method of a selection.
 #[derive(Clone, Copy)]
 pub enum SelectionError {
     Selection(SelectionException),
+    /// A method of a range threw, with its argument.
     Range(RangeException, u32),
 }
 
