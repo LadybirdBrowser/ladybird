@@ -383,7 +383,10 @@ pub(super) fn differences_by_element(
         std::iter::successors(state.projection.inheritance_parent(node), |&ancestor| {
             state.projection.inheritance_parent(ancestor)
         })
-        .any(|ancestor| cold.get(ancestor).is_none_or(|record| !record.is_displayed()))
+        .any(|ancestor| {
+            cold.get(ancestor)
+                .is_none_or(|record| !state.displays_descendants(ancestor, record))
+        })
     };
     for node in state.projection.style_preorder(root) {
         match (live.get(node), cold.get(node)) {
@@ -453,8 +456,12 @@ pub(super) fn installed_differences(
         //     which no pass keeps current and the host installs none of. What the host holds for an
         //     element that is itself not displayed is what a read below it last sampled, and a read
         //     of it demands its style again.
-        let hidden = std::iter::successors(Some(node), |&ancestor| state.projection.inheritance_parent(ancestor))
-            .any(|ancestor| live.get(ancestor).is_none_or(|record| !record.is_displayed()));
+        let hidden = std::iter::successors(Some(node), |&ancestor| state.projection.inheritance_parent(ancestor)).any(
+            |ancestor| {
+                live.get(ancestor)
+                    .is_none_or(|record| !state.displays_descendants(ancestor, record))
+            },
+        );
         if hidden {
             continue;
         }

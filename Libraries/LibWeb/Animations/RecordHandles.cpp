@@ -108,7 +108,7 @@ static bool subtree_has_referenceable_svg_element(DOM::Element const& target)
 // NB: SVG resources keep their style under display: none, where boxes elsewhere in the document can reference them.
 static bool target_is_unseen_in_display_none_subtree(DOM::Element const& target)
 {
-    if (target.has_layout_box() || !target.has_inclusive_ancestor_with_display_none_ignoring_animations())
+    if (target.has_layout_box() || !target.has_inclusive_ancestor_hidden_by_display_none())
         return false;
     return !subtree_has_referenceable_svg_element(target);
 }
@@ -258,7 +258,7 @@ static bool is_in_display_none_subtree_ignoring_animations(DOM::AbstractElement 
 {
     if (abstract_element.pseudo_element().has_value() && abstract_element.element().installed_style(abstract_element.pseudo_element()).display_is_none_ignoring_animations())
         return true;
-    return abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+    return abstract_element.element().has_inclusive_ancestor_hidden_by_display_none();
 }
 
 void EffectRef::update_computed_properties(AnimationUpdateContext& context) const

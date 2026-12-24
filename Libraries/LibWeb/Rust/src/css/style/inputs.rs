@@ -801,13 +801,13 @@ impl RetainedState {
             .is_some_and(crate::css::computed_value_views::ComputedValuesView::counter_reset_has_reversed_counter)
     }
 
-    /// Whether `node` or one of its inclusive ancestors computed `display: none` in its record, as
-    /// the record stood before any animation was layered on it: the host's
-    /// `has_inclusive_ancestor_with_display_none_ignoring_animations()`. A node that holds no
+    /// Whether `node` or one of its inclusive ancestors computed `display: none` in its record, both
+    /// before any animation was layered on it and with its animations: the host's
+    /// `has_inclusive_ancestor_hidden_by_display_none()`. A node that holds no
     /// record, a shadow root or one style has not reached yet, is passed over, as the host passes
     /// over a node that is not an element. A slottable is below the slot it is assigned to.
     #[must_use]
-    pub(crate) fn has_inclusive_ancestor_with_display_none_ignoring_animations(&self, node: StyleNodeID) -> bool {
+    pub(crate) fn has_inclusive_ancestor_hidden_by_display_none(&self, node: StyleNodeID) -> bool {
         std::iter::successors(Some(node), |&current| {
             self.projection
                 .assigned_slot_of(current)
@@ -824,6 +824,7 @@ impl RetainedState {
                             .display()
                             .is_none()
                             && !view.longhands().display_none_is_animated()
+                            && !super::pipeline::are_displayed(view.payloads)
                     })
         })
     }

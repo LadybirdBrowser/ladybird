@@ -249,7 +249,7 @@ void StyleEngineFFI::web_css_sample_undisplayed_animations_for_read(StyleReactio
         auto const& style = abstract_element.installed_style();
         if (!style || (!style_computer.has_animations_to_compose(abstract_element) && !style.view().animated_overlay && !abstract_element.custom_property_data_is_animation_overlay()))
             return;
-        if (element->has_inclusive_ancestor_with_display_none_ignoring_animations())
+        if (element->has_inclusive_ancestor_hidden_by_display_none())
             sample_animations_for_installed_record(abstract_element);
     };
     sample(DOM::AbstractElement { *element });
@@ -476,8 +476,22 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
         if (has_flag(main_effects, CSS::MainEffects::ClearHiddenDescendants)) {
             VERIFY(element_effects.cleared_descendants_begin <= element_effects.cleared_descendants_end);
             VERIFY(element_effects.cleared_descendants_end <= all_cleared_descendants.size());
+            // The descendants of an element that its animations display over a record that is not displayed, as a
+            // transition of display does until it ends, keep their boxes, and the styles that their transitions start from.
+            auto const display_none_after = *element->display_none_state();
+            bool const keeps_descendant_styles = !display_none_after.display_is_none;
+            // apply_display_none_change() cancels the animations below where the element's own display: none came or went.
+            bool const own_display_none_changed = display_none_before.has_value()
+                && display_none_before->display_ignoring_animations_is_none != display_none_after.display_ignoring_animations_is_none;
+            if (!keeps_descendant_styles && !own_display_none_changed)
+                element->cancel_animations_of_hidden_flat_tree_descendants();
             for (auto style_node : all_cleared_descendants.slice(element_effects.cleared_descendants_begin, element_effects.cleared_descendants_end - element_effects.cleared_descendants_begin)) {
-                if (auto* descendant = element_for(style_node))
+                auto* descendant = element_for(style_node);
+                if (!descendant)
+                    continue;
+                if (keeps_descendant_styles)
+                    StyleEngineFFI::style_engine_keep_descendant_style(style_computer.style_engine().host(), &read, style_node, descendant->installed_style().record_pointer());
+                else
                     descendant->clear_computed_style_below_display_none(read);
             }
         }
@@ -913,7 +927,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
     // A read of an element in a display:none subtree may be answered by the children waiting to arrive there.
     auto const& read_element = abstract_element.element();
     auto read_may_need_waiting_children = document.descendant_style_arrival_pending()
-        && read_element.has_inclusive_ancestor_with_display_none_ignoring_animations();
+        && read_element.has_inclusive_ancestor_hidden_by_display_none();
     StyleEngineFFI::style_engine_take_in_and_publish_pending_style_arrivals(document.style_computer().style_engine().host(), &document, read_may_need_waiting_children ? StyleEngineFFI::HiddenChildArrivals::TakeIn : StyleEngineFFI::HiddenChildArrivals::MayWait, &read);
     document.update_highlight_style_observability();
     StyleUpdateScope style_update_scope { document.style_computer() };
@@ -996,7 +1010,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
         auto const& style = abstract_element.installed_style();
         // NB: An element moved below a display:none element holds the record it had where it stood.
         if (style && !has_flag(style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree)
-            && !abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations())
+            && !abstract_element.element().has_inclusive_ancestor_hidden_by_display_none())
             return true;
     }
 

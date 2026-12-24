@@ -1128,6 +1128,23 @@ pub extern "C" fn style_engine_end_composition_settling(host: &DocumentHost, rea
     with_engine(read, host, |engine| engine.end_composition_settling());
 }
 
+/// Note that the host kept `record` as the style of `node`, which the installation it takes told it to clear.
+///
+/// # Safety
+/// `record` must be null or a record the host holds a reference to.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_keep_descendant_style(
+    host: &DocumentHost,
+    read: &BegunRead,
+    node: u32,
+    record: *const super::pipeline::Record,
+) {
+    let node = StyleNodeID::from_raw(node).expect("a kept style is an element's");
+    // SAFETY: Guaranteed by the caller.
+    let record = unsafe { super::bridge::retain_host_record(record.cast()) };
+    with_engine(read, host, |engine| engine.keep_descendant_style(node, record));
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_has_pending_transaction(host: &DocumentHost, read: &BegunRead) -> bool {
     match host.known_engine_facts() {
