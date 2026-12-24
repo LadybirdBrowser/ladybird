@@ -119,7 +119,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
             promise->reject(Error::copy(error));
             client_may_have_become_idle();
         },
-        ideal_size, {}, still_frame_byte_limit);
+        ideal_size, still_frame_byte_limit);
 
     return promise;
 }

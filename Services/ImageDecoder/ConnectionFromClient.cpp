@@ -155,7 +155,7 @@ static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_
     return result;
 }
 
-void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString>, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult> reply)
+void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult> reply)
 {
     auto encoded_buffer = encoded_data.buffer();
     if (!encoded_buffer.is_valid()) {
@@ -188,7 +188,7 @@ void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data,
         });
 }
 
-Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data, Optional<ByteString>)
+Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data)
 {
     // NB: The client asks for this when it needs the pixels of an image it decoded before, either again after it
     //     discarded them or at a larger size than it has, so it is waiting on the reply and the decode runs right here
