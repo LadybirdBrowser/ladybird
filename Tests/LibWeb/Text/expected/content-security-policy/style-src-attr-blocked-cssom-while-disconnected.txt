@@ -1,0 +1,8 @@
+Before insertion: ""
+Property set: "background-color: blue;"
+cssText set: "color: green;"
+Property removed: ""
+attributeStyleMap set: "height: 5px;"
+Clone: "height: 5px;"
+Style object from before the attribute: ""
+Style object from before the attribute, inserted: ""
