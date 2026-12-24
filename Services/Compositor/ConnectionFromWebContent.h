@@ -58,6 +58,7 @@ private:
     virtual void did_parse_raw_message(IPC::RawMessage&) override;
 
     virtual void connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint>) override;
+    virtual void image_decoder_is_in_use(IPC::Reply<bool>) override;
     virtual void add_animated_image(u64 frame_id, i64 session_id, Gfx::IntSize, Gfx::ColorSpace, Vector<u32> frame_durations_in_milliseconds, u32 loop_count) override;
     virtual void remove_animated_image(u64 frame_id) override;
     virtual void start_animated_image(u64 frame_id) override;

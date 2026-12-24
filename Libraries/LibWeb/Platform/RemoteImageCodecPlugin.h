@@ -26,8 +26,10 @@ public:
     // Called after a client that had nothing left to do was let go of, so that its decoder can end. Without it, a client
     // is kept for as long as its decoder is around.
     using ReleaseImageDecoder = Function<void()>;
+    // Asks whether the frame client, which goes along with the client, is in use, and calls back with the answer.
+    using AskWhetherFrameClientIsInUse = Function<void(Function<void(bool is_in_use)>)>;
 
-    explicit RemoteImageCodecPlugin(ConnectToImageDecoder, ReleaseImageDecoder = {});
+    explicit RemoteImageCodecPlugin(ConnectToImageDecoder, ReleaseImageDecoder = {}, AskWhetherFrameClientIsInUse = [](auto on_answer) { on_answer(false); });
     virtual ~RemoteImageCodecPlugin() override;
 
     virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(Core::AnonymousBuffer encoded_data, Optional<Gfx::IntSize> ideal_size, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<u64> still_frame_byte_limit) override;
@@ -44,10 +46,12 @@ public:
 private:
     ImageDecoderClient::Client* ensure_client();
     void client_may_have_become_idle();
+    void client_has_been_idle();
     void release_idle_client();
 
     ConnectToImageDecoder m_connect_to_image_decoder;
     ReleaseImageDecoder m_release_image_decoder;
+    AskWhetherFrameClientIsInUse m_ask_whether_frame_client_is_in_use;
     NonnullRefPtr<Core::Timer> m_idle_timer;
     RefPtr<ImageDecoderClient::Client> m_client;
     u64 m_client_generation { 0 };

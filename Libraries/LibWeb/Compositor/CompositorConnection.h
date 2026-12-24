@@ -125,6 +125,8 @@ public:
 
     void ensure_video_presentation_channel();
     void ensure_image_decoder_channel();
+    // Whether the compositor decodes anything over that channel. A compositor that is lost does not.
+    void ask_whether_image_decoder_is_in_use(Function<void(bool is_in_use)> on_answer);
     // Has the compositor decode the image, at the reduction unless a display list draws it, and tells whether it could.
     void decode_still_image(EncodedImage const&, u8 reduction_denominator, Function<void(bool is_decoded)> on_done);
     Gfx::IntSize still_image_pixels_for_testing(u64 image_id);

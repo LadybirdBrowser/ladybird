@@ -811,6 +811,17 @@ void CompositorConnection::request_image_decoder_channel()
     ensure_image_decoder_channel();
 }
 
+void CompositorConnection::ask_whether_image_decoder_is_in_use(Function<void(bool is_in_use)> on_answer)
+{
+    if (!can_send_message_to_compositor()) {
+        on_answer(false);
+        return;
+    }
+    async_image_decoder_is_in_use([on_answer = move(on_answer)](IPC::ReplyOr<bool> is_in_use) {
+        on_answer(!is_in_use.is_error() && is_in_use.value());
+    });
+}
+
 void CompositorConnection::decode_still_image(EncodedImage const& image, u8 reduction_denominator, Function<void(bool is_decoded)> on_done)
 {
     FfiDrawnImage const images[] { { .frame = nullptr, .encoded_image = &image } };

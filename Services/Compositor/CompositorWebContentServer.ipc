@@ -27,6 +27,8 @@ endpoint CompositorWebContentServer
 
     // A channel to the image decoder of this WebContent, which the frames of its animated images come through.
     connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end) =|
+    // Whether the compositor waits for that decoder, which WebContent then keeps although it has no use for it itself.
+    image_decoder_is_in_use() => async (bool is_in_use)
     // The image frame with the id shows the frames of the image decoder's session, once the image is started.
     add_animated_image(u64 frame_id, i64 session_id, Gfx::IntSize size, Gfx::ColorSpace color_space, Vector<u32> frame_durations_in_milliseconds, u32 loop_count) =|
     remove_animated_image(u64 frame_id) =|
