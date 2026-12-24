@@ -578,7 +578,7 @@ impl ContextScene {
 
     /// The part of the layout viewport, in its device pixels, that frames within `viewport_rect` show through the
     /// visual viewport.
-    fn part_of_layout_viewport_frames_show(&self, viewport_rect: IntRect) -> Option<IntRect> {
+    pub fn part_of_layout_viewport_frames_show(&self, viewport_rect: IntRect) -> Option<IntRect> {
         let raster_scale = self.raster_scale_of_frames();
         let shown_in_raster = match raster_to_frame_through_visual_viewport(
             &self.visual_viewport_transform(),

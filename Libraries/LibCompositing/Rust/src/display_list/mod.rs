@@ -18,6 +18,7 @@ pub mod ffi_bytes;
 pub mod ids;
 pub mod image_draw_scales;
 pub mod layers;
+pub mod live_content_in_area;
 pub mod nested_records;
 pub mod placement;
 pub mod plane_spaces;

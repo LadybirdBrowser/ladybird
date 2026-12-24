@@ -240,7 +240,8 @@ private:
     AnimatedImage* animated_image_mutable(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     template<typename Callback>
     void for_each_context_drawing_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Callback);
-    bool animated_image_is_drawn(ConnectionFromWebContent*, Compositing::ImageFrameResourceId);
+    // Whether something draws the image where a viewer sees it.
+    bool animated_image_is_in_view(ConnectionFromWebContent*, Compositing::ImageFrameResourceId);
     void show_animated_image_frame(ConnectionFromWebContent*, Compositing::ImageFrameResourceId, Gfx::DecodedImageFrame const&);
     void update_animated_images();
     void schedule_animated_image_update(AK::Duration delay);

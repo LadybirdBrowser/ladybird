@@ -619,6 +619,10 @@ impl ContextState {
     pub fn visual_context_tree(&self) -> Option<Arc<VisualContextTree>> {
         self.scene.visual_context_tree().clone()
     }
+    /// The part of the layout viewport, in its device pixels, that frames show through the visual viewport.
+    pub fn part_of_layout_viewport_frames_show(&self) -> Option<IntRect> {
+        self.scene.part_of_layout_viewport_frames_show(self.viewport_rect())
+    }
     pub fn raster_scale_of_frames(&self) -> i32 {
         self.scene.raster_scale_of_frames()
     }

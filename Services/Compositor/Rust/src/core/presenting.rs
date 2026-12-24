@@ -223,7 +223,7 @@ impl CompositorCore {
 
     /// Schedules the frames and display ticks that the call that is ending asked for.
     pub(super) fn finish_entry(&self, now: MonotonicTime) {
-        self.update_still_images_of_painted_contexts();
+        self.update_images_of_painted_contexts();
         loop {
             let requests = std::mem::take(&mut *self.present_requests.borrow_mut());
             let display_tick_requests = self.host.take_display_tick_requests();

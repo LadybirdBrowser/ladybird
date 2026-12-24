@@ -333,13 +333,17 @@ void CompositorState::connect_video_presentation(WebContentClientId client_id, I
 void CompositorState::register_animated_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image)
 {
     m_animated_images.ensure(&client).set(image.id.value(), make<AnimatedImage>(*image.pixels, *image.animation));
+    RustFFI::compositor_core_register_animated_image(m_core, client.web_content_client_id().value(), image.id.value());
 }
 
 void CompositorState::unregister_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
 {
     auto images = m_animated_images.find(&client);
-    if (images != m_animated_images.end() && images->value.remove(id.value()) && images->value.is_empty())
+    if (images == m_animated_images.end() || !images->value.remove(id.value()))
+        return;
+    if (images->value.is_empty())
         m_animated_images.remove(images);
+    RustFFI::compositor_core_unregister_animated_image(m_core, client.web_content_client_id().value(), id.value());
 }
 
 AnimatedImage* CompositorState::animated_image_mutable(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
@@ -415,10 +419,10 @@ void CompositorState::for_each_context_drawing_image(ConnectionFromWebContent& c
     }
 }
 
-bool CompositorState::animated_image_is_drawn(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id)
+bool CompositorState::animated_image_is_in_view(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id)
 {
     for (auto& [context_id, context] : m_presented_contexts) {
-        if (context->web_content_client.web_content_client_id() == client->web_content_client_id() && context->raster_targets.image_frames().contains(id) && RustFFI::compositor_core_context_is_effectively_visible(m_core, context_id.value()))
+        if (context->web_content_client.web_content_client_id() == client->web_content_client_id() && context->raster_targets.image_frames().contains(id) && RustFFI::compositor_core_context_shows_animated_image(m_core, context_id.value(), id.value()))
             return true;
     }
     return false;
@@ -450,15 +454,15 @@ void CompositorState::update_animated_images()
                 image.let_go_of_frames();
             };
 
-            // An image that nothing shows comes to cost nothing. It finds its place by the clock once something shows it again.
-            if (!animated_image_is_drawn(client, id)) {
-                if (auto time_to_let_go = image.time_to_let_go_while_not_drawn(now); time_to_let_go > now)
+            // An image out of view comes to cost nothing. It finds its place by the clock once it comes into view again.
+            if (!animated_image_is_in_view(client, id)) {
+                if (auto time_to_let_go = image.time_to_let_go_while_out_of_view(now); time_to_let_go > now)
                     update_at(time_to_let_go);
                 else
                     let_go();
                 continue;
             }
-            image.was_drawn();
+            image.came_into_view();
 
             if (image.advance_to(now))
                 show_animated_image_frame(client, id, image.shown_frame());
@@ -1270,6 +1274,7 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
         .decode_still_image = [](void* host, u64 client, u64 image_id, u8 reduction_denominator) { return state_of(host).web_content_client_if_present(WebContentClientId { client })->decode_still_image(Compositing::ImageFrameResourceId { image_id }, reduction_denominator); },
         .cancel_decode_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->cancel_decode_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
         .drop_pixels_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->drop_pixels_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
+        .animated_images_came_into_view = [](void* host) { state_of(host).schedule_animated_image_update({}); },
     };
 }
 

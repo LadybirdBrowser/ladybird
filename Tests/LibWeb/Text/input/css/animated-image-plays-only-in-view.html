@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="animated-image-url.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        height: 1000px;
+    }
+    img,
+    iframe {
+        display: block;
+        height: 100px;
+    }
+</style>
+<div></div>
+<img id="image">
+<div></div>
+<iframe id="frame"></iframe>
+<div></div>
+<script>
+    // Whether the image has moved on after the time that ten of its frames take.
+    async function plays(url, targetWindow) {
+        await timeout(200);
+        const state = targetWindow.internals.imageAnimationStateForURL(url);
+        return state.shownFrameIndex !== 0 || state.isOpenInDecoder;
+    }
+
+    promiseTest(async () => {
+        // NB: The display list of a page reaches past what is in view, so it has both images from the start.
+        const imageURL = animatedImageURL(40);
+        const urlInFrame = animatedImageURL(41);
+        const imageLoaded = new Promise(resolve => (image.onload = resolve));
+        image.src = imageURL;
+        const frameLoaded = new Promise(resolve => (frame.onload = resolve));
+        frame.srcdoc = `<!DOCTYPE html><img src="${urlInFrame}">`;
+        await Promise.all([imageLoaded, frameLoaded]);
+
+        println(`image below the viewport plays: ${await plays(imageURL, window)}`);
+        println(`image in an iframe below the viewport plays: ${await plays(urlInFrame, frame.contentWindow)}`);
+
+        image.scrollIntoView();
+        await waitForShownImageFrames(imageURL, 3);
+        println("image plays once it is scrolled into view");
+        println(`image in the iframe plays: ${await plays(urlInFrame, frame.contentWindow)}`);
+
+        frame.scrollIntoView();
+        await waitForImageAnimationState(urlInFrame, state => state.shownFrameIndex > 0, frame.contentWindow);
+        println("image in the iframe plays once the iframe is scrolled into view");
+
+        image.style.transform = "translateY(-3000px)";
+        image.animate([{ transform: "translateY(-3000px)" }, { transform: "translateY(-3001px)" }], { duration: 100000 });
+        await waitForShownImageFrames(imageURL, 3);
+        println("image that an animation moves plays wherever it is");
+    });
+</script>

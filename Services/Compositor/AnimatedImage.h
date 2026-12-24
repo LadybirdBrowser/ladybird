@@ -57,9 +57,9 @@ public:
     // Lets go of all frames but the one the image shows, and of what the decoder was asked for.
     void let_go_of_frames();
 
-    // An image that nothing draws keeps its frames until the time, in case it is drawn again soon.
-    MonotonicTime time_to_let_go_while_not_drawn(MonotonicTime now);
-    void was_drawn() { m_not_drawn_since.clear(); }
+    // An image out of view keeps its frames until the time, in case it comes into view again soon.
+    MonotonicTime time_to_let_go_while_out_of_view(MonotonicTime now);
+    void came_into_view() { m_out_of_view_since.clear(); }
 
     // Takes the frames that the decoder was asked for, of which there are none if it could not decode them. Returns
     // whether any of them is one the image did not have.
@@ -102,7 +102,7 @@ private:
     u64 m_write_generation { 0 };
     Optional<u32> m_requested_start_frame_index;
     u32 m_lost_requests { 0 };
-    Optional<MonotonicTime> m_not_drawn_since;
+    Optional<MonotonicTime> m_out_of_view_since;
     Optional<MonotonicTime> m_earliest_next_request_time;
 
     Gfx::DecodedImageFrame m_shown_frame;

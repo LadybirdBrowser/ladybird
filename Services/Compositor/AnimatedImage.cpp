@@ -165,11 +165,11 @@ void AnimatedImage::let_go_of_frames()
     m_requested_start_frame_index.clear();
 }
 
-MonotonicTime AnimatedImage::time_to_let_go_while_not_drawn(MonotonicTime now)
+MonotonicTime AnimatedImage::time_to_let_go_while_out_of_view(MonotonicTime now)
 {
-    if (!m_not_drawn_since.has_value())
-        m_not_drawn_since = now;
-    return *m_not_drawn_since + IDLE_TIME_BEFORE_LETTING_GO;
+    if (!m_out_of_view_since.has_value())
+        m_out_of_view_since = now;
+    return *m_out_of_view_since + IDLE_TIME_BEFORE_LETTING_GO;
 }
 
 AnimatedImage::BufferSlot const* AnimatedImage::find_slot(u32 frame_index) const
