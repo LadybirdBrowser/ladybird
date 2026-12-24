@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const count of [4, 520]) {
+            const host = document.createElement("div");
+            document.body.append(host);
+            const scope = host.attachShadow({ mode: "open" });
+            let css = "@layer base { div { margin-left: 7px; --x: 9; } }";
+            for (let i = 0; i < count; ++i)
+                css += `@layer l${i} { div { all: revert-layer; --x: revert-layer; } }`;
+            scope.innerHTML = `<style>${css}</style><div></div>`;
+            const target = scope.querySelector("div");
+            const computed = getComputedStyle(target);
+            const read = () => println([computed.marginLeft, computed.getPropertyValue("--x")].join());
+            read();
+            target.style.cssText = "margin-inline-start: revert-layer; --x: revert-layer";
+            read();
+            target.style.cssText = "margin-inline-start: revert-rule !important; --x: revert-rule !important";
+            read();
+            target.style.cssText = "margin-left: revert !important; --x: revert !important";
+            read();
+        }
+    });
+</script>
