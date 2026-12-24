@@ -81,15 +81,6 @@ impl NodeClassId {
         ladybird_dom_node_class_steps[self.index()]
     }
 
-    /// The subtree name filter bits of the local names that the attribute change steps of the C++ class act on for an
-    /// attribute without a namespace, beyond those of every element: all of them, but for a
-    /// class that lists the names, see GC::CellConstructionHook in DOM/Node.h. A name whose bit is not set is surely
-    /// none of those, while a name whose bit is set may be one.
-    #[inline(always)]
-    pub(super) fn cxx_attribute_change_name_mask(self) -> u64 {
-        ladybird_dom_node_class_attribute_change_name_masks[self.index()]
-    }
-
     /// What C++ works out of the class for Rust, which defines its objects.
     #[inline(always)]
     pub fn facts(self) -> NodeClassFacts {
@@ -133,7 +124,7 @@ pub const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u16 = 1 << 3;
 /// Whether the class has attribute change steps beyond those of every element and every HTML element, whose names
 /// attributes.rs knows, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
-pub const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 4;
+pub(super) const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 4;
 /// Whether the class overrides has_activation_behavior(), which only then can answer true.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
 pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
@@ -175,37 +166,9 @@ static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {
     steps[NodeClassId::HTMLInputElement.index()] = NODE_CLASS_HAS_INSERTION_STEPS
         | NODE_CLASS_HAS_REMOVING_STEPS
         | NODE_CLASS_HAS_MOVING_STEPS
-        | NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
         | NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
     steps
 };
-
-#[cfg(not(test))]
-unsafe extern "C" {
-    /// The subtree name filter bits of the local names that the attribute change steps of each C++ class of nodes act
-    /// on, by class id, which DOM/NodeClassSteps.cpp defines.
-    safe static ladybird_dom_node_class_attribute_change_name_masks: [u64; NODE_CLASS_ID_COUNT];
-}
-
-/// The unit tests take the attribute change steps of every class to act on every name.
-#[cfg(test)]
-#[allow(non_upper_case_globals, reason = "the table is named as in C++")]
-static ladybird_dom_node_class_attribute_change_name_masks: [u64; NODE_CLASS_ID_COUNT] =
-    [u64::MAX; NODE_CLASS_ID_COUNT];
-
-// A C++ class that lists the names it acts on cannot list id or class, see
-// lists_neither_id_nor_class() in DOM/NodeClassSteps.cpp.
-const fn cxx_class_steps(steps: u16, attribute_names: u64) -> u16 {
-    if steps & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0 {
-        return steps;
-    }
-    let steps = steps | NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
-    if attribute_names == u64::MAX {
-        steps | NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS
-    } else {
-        steps
-    }
-}
 
 /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, for the steps it has in C++ or in Rust: those of the
 /// steps Rust runs for it, to which add_cxx_class_steps() adds those of its C++ class as C++ registers its hooks,
@@ -225,10 +188,7 @@ static CLASS_STEPS: ClassSteps = ClassSteps(UnsafeCell::new({
     let mut steps = element_steps::RUST_CLASS_STEPS;
     let mut index = 0;
     while index < NODE_CLASS_ID_COUNT {
-        steps[index] |= cxx_class_steps(
-            ladybird_dom_node_class_steps[index],
-            ladybird_dom_node_class_attribute_change_name_masks[index],
-        );
+        steps[index] |= ladybird_dom_node_class_steps[index];
         index += 1;
     }
     steps
@@ -245,10 +205,7 @@ pub(super) unsafe fn add_cxx_class_steps() {
     // SAFETY: Guaranteed by the caller.
     let steps = unsafe { &mut *CLASS_STEPS.0.get() };
     for (index, steps) in steps.iter_mut().enumerate() {
-        *steps |= cxx_class_steps(
-            ladybird_dom_node_class_steps[index],
-            ladybird_dom_node_class_attribute_change_name_masks[index],
-        );
+        *steps |= ladybird_dom_node_class_steps[index];
         if ladybird_html_element_categories[index] & HTML_ELEMENT_IS_FORM_ASSOCIATED != 0 {
             *steps |= NODE_CLASS_HAS_INSERTION_STEPS
                 | NODE_CLASS_HAS_REMOVING_STEPS
