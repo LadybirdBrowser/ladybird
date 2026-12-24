@@ -12,11 +12,16 @@ if (FFI_HEADER STREQUAL "")
     return()
 endif()
 
-# Cargo writes a build script's output under <crate>-<hash>/ up to 1.98, and under <crate>/<hash>/run/ after that. A
-# build directory reused across a Cargo upgrade holds both, so the newest root-output file decides.
-file(GLOB root_output_files
-    "${CARGO_BUILD_SCRIPT_DIR}/${CRATE_NAME}-*/root-output"
-    "${CARGO_BUILD_SCRIPT_DIR}/${CRATE_NAME}/*/run/root-output")
+if (CARGO_OUT_DIR_FILE)
+    # LADYBIRD_CARGO_REPLAY notes which build script's output the library was built with.
+    set(root_output_files "${CARGO_OUT_DIR_FILE}")
+else()
+    # Cargo writes a build script's output under <crate>-<hash>/ up to 1.98, and under <crate>/<hash>/run/ after that. A
+    # build directory reused across a Cargo upgrade holds both, so the newest root-output file decides.
+    file(GLOB root_output_files
+        "${CARGO_BUILD_SCRIPT_DIR}/${CRATE_NAME}-*/root-output"
+        "${CARGO_BUILD_SCRIPT_DIR}/${CRATE_NAME}/*/run/root-output")
+endif()
 
 set(latest_source_header "")
 set(latest_root_output_file "")
