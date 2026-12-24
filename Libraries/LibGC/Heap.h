@@ -340,6 +340,7 @@ private:
     void stabilize_for_walk();
 
     void will_allocate(size_t, TriggersCollection = TriggersCollection::Yes);
+    void pace_sweeping_and_schedule_collections(TriggersCollection);
     void update_allocation_rate();
     void did_start_collection();
     CollectionType collection_type_for_allocation() const;

@@ -200,6 +200,9 @@ GC_API size_t gc_large_cell_capacity(size_t size);
 
 // Returns uninitialized storage for one cell.
 GC_API GCCell* gc_heap_allocate_cell(GCHeap*, GCAllocator*);
+// After a batch of local cell allocations, catch up on sweeping and arm collection timers.
+// The caller has already counted the bytes and must have finished initializing all cells.
+GC_API void gc_heap_finish_local_allocations(GCHeap*);
 // Like gc_heap_allocate_cell(), for cells that other cells keep their storage in instead of malloc memory: it never
 // collects garbage, so storage can grow while its owner is between states nothing may observe, and callers can hold on
 // to anything across the growth. It still counts towards the next collection, which the next allocation that may

@@ -723,7 +723,11 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
 
     m_allocated_bytes_since_last_gc += size;
     m_total_allocated_bytes += size;
+    pace_sweeping_and_schedule_collections(triggers_collection);
+}
 
+void Heap::pace_sweeping_and_schedule_collections(TriggersCollection triggers_collection)
+{
     if (m_incremental_sweep_active && m_block_sweeps_in_progress == 0 && triggers_collection == TriggersCollection::Yes) [[unlikely]]
         sweep_in_step_with_allocation();
 

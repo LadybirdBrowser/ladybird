@@ -11,6 +11,7 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use libgc_api::capi::{self, GCAllocator, GCGatherRootsCallback, GCHeap, GCLayout};
+pub use libgc_api::cell::InlineAllocationInfo;
 use libgc_api::layout::MIN_CELL_SIZE;
 
 use super::class::{BLOCK_CLASS_OFFSET, BLOCK_CLASS_TAIL_TAG, BLOCK_SIZE, CellTypeInfo, Class, GcCell};
@@ -53,18 +54,6 @@ struct SharedClassAllocator {
 struct SizeClassTable {
     allocators: Box<[SizeClassAllocator]>,
     _type_infos: Box<[CellTypeInfo]>,
-}
-
-/// The heap counters and offsets needed to allocate directly from an allocator's local free cells.
-/// See gc_heap_allocator_local_free_list() for the allocation protocol.
-#[derive(Clone, Copy, Debug)]
-pub struct InlineAllocationInfo {
-    pub allocated_bytes_since_last_gc: NonNull<usize>,
-    pub gc_bytes_threshold: NonNull<usize>,
-    pub total_allocated_bytes: NonNull<usize>,
-    pub local_cursor_offset: usize,
-    pub local_end_offset: usize,
-    pub local_stride_offset: usize,
 }
 
 /// An allocator of a heap, with the address of its local free list in the heap, which is null if every cell has to be
@@ -174,11 +163,6 @@ impl Heap {
         // SAFETY: The caller keeps the context alive for the heap's lifetime.
         let raw = unsafe { capi::gc_heap_create(gather_roots, context, become_thread_default) };
         let raw = NonNull::new(raw).expect("LibGC creates the heap");
-        // NB: LibGC reports offsets of fields of its heap.
-        let counter = |offset: u32| {
-            NonNull::new(raw.as_ptr().wrapping_byte_add(offset as usize).cast::<usize>())
-                .expect("the fields of LibGC's heap are not at null")
-        };
         let (mut deferrals, mut deferred_work) = (core::ptr::null_mut(), core::ptr::null_mut());
         // SAFETY: LibGC just created the heap.
         capi::gc_heap_deferral_state(unsafe { raw.as_ref() }, &mut deferrals, &mut deferred_work);
@@ -189,14 +173,7 @@ impl Heap {
             shared_class_allocators: RefCell::default(),
             size_class_tables: Box::new([const { OnceCell::new() }; CLASS_COUNT]),
             large_allocators: Box::new([const { OnceCell::new() }; CLASS_COUNT]),
-            inline_allocation_info: InlineAllocationInfo {
-                allocated_bytes_since_last_gc: counter(layout.heap_allocated_bytes_since_last_gc_offset),
-                gc_bytes_threshold: counter(layout.heap_gc_bytes_threshold_offset),
-                total_allocated_bytes: counter(layout.heap_total_allocated_bytes_offset),
-                local_cursor_offset: layout.local_cursor_offset as usize,
-                local_end_offset: layout.local_end_offset as usize,
-                local_stride_offset: layout.local_stride_offset as usize,
-            },
+            inline_allocation_info: InlineAllocationInfo::new(raw, &layout),
             deferrals: NonNull::new(deferrals).expect("LibGC counts deferrals"),
             deferred_work: NonNull::new(deferred_work).expect("LibGC tracks deferred work"),
         }
@@ -512,34 +489,13 @@ impl Heap {
         cell_size: usize,
         kind: AllocationKind<'_>,
     ) -> Option<NonNull<c_void>> {
-        let local_free_list = allocator.local_free_list()?;
-        let info = &self.inline_allocation_info;
-        // SAFETY: The cursor, end, stride and counters are fields of the live heap. A word stride
-        //         means the cursor points into the allocator's array of free cell addresses.
+        // SAFETY: Guaranteed by the caller.
         unsafe {
-            let cursor = local_free_list.byte_add(info.local_cursor_offset).cast::<usize>();
-            let current = cursor.read();
-            if current >= local_free_list.byte_add(info.local_end_offset).cast::<usize>().read() {
-                return None;
-            }
-            let allocated_bytes = info.allocated_bytes_since_last_gc.read() + cell_size;
-            if !matches!(kind, AllocationKind::Storage) && allocated_bytes > info.gc_bytes_threshold.read() {
-                return None;
-            }
-            info.allocated_bytes_since_last_gc.write(allocated_bytes);
-            info.total_allocated_bytes
-                .write(info.total_allocated_bytes.read() + cell_size);
-            let stride = local_free_list
-                .byte_add(info.local_stride_offset)
-                .cast::<usize>()
-                .read();
-            cursor.write(current + stride);
-            let address = if stride == size_of::<usize>() {
-                core::ptr::with_exposed_provenance::<usize>(current).read()
-            } else {
-                current
-            };
-            Some(NonNull::new_unchecked(core::ptr::with_exposed_provenance_mut(address)))
+            self.inline_allocation_info.take_from_local_free_list(
+                allocator.local_free_list()?,
+                cell_size,
+                !matches!(kind, AllocationKind::Storage),
+            )
         }
     }
 

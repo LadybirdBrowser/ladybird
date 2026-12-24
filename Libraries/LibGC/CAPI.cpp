@@ -124,6 +124,11 @@ struct CAPI {
         return heap.allocate_cell(descriptor);
     }
 
+    static void finish_local_allocations(Heap& heap)
+    {
+        heap.pace_sweeping_and_schedule_collections(Heap::TriggersCollection::Yes);
+    }
+
     static Cell* allocate_storage_cell(Heap& heap, CellAllocatorDescriptorBase& descriptor)
     {
         return heap.allocate_cell(descriptor, Heap::TriggersCollection::No);
@@ -423,6 +428,11 @@ GCCell* gc_heap_allocate_cell(GCHeap* heap, GCAllocator* allocator)
 {
     auto& descriptor = *reinterpret_cast<CAPICellAllocator*>(allocator);
     return as_gc_cell(CAPI::allocate_cell(as_heap(heap), descriptor));
+}
+
+void gc_heap_finish_local_allocations(GCHeap* heap)
+{
+    CAPI::finish_local_allocations(as_heap(heap));
 }
 
 GCCell* gc_heap_allocate_storage_cell(GCHeap* heap, GCAllocator* allocator)
