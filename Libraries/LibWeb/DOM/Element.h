@@ -666,7 +666,7 @@ protected:
     virtual void children_changed(ChildrenChangedMetadata const&) override;
 
     // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
-    MUST_UPCALL virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
+    void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;

@@ -227,8 +227,6 @@ pub(crate) struct ElementSteps {
     /// The box an element of a class that Rust has none for asks for is the one its C++ class works out, or else the
     /// one its computed display decides.
     pub(crate) box_kind: Option<BoxKindStep>,
-    /// The attribute change steps of a class that Rust has none for are those of its C++ class, which the C++
-    /// attribute change steps of every element run.
     pub(crate) attribute_change_steps: Option<AttributeChangeStep>,
     /// Whether the attribute change steps of the class run before the C++ attribute change steps of every element,
     /// which tell the style engine of the change, as the steps decide state that the style engine reads then. Those of

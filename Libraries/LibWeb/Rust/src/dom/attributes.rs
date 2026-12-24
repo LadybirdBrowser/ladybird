@@ -758,14 +758,13 @@ fn handle_attribute_changes_of(
         NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
     };
     let class_has_steps = element.class_id().steps() & class_step != 0;
-    let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element, parts);
     if !style_engine_hears
-        && !has_own_steps
         && (run_core_attribute_change_steps(element, name_facts)
             || (changed_element != ChangedElement::Any && base_steps_need_existing_element(parts)))
     {
         // NB: These were all the attribute change steps for the change.
-    } else if has_attribute_change_steps(has_own_steps, has_namespace, name_facts, value_changed) {
+    } else if has_namespace || has_base_attribute_change_steps(name_facts, value_changed) {
+        // NB: Every namespaced attribute's change runs in C++, which xml:lang's needs.
         steps |= ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
     } else if value_changed && style_engine_hears {
         steps |= ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
@@ -1073,47 +1072,6 @@ pub(super) fn add_to_subtree_name_filter(element: NodeRef, bits: u64) {
         filter.set(filter.get() | bits);
         current = node.parent();
     }
-}
-
-/// Whether `element`, whose class has attribute change steps, has some in C++ beyond those of every element and every
-/// HTML element for a change to its attribute named `name`: those of its C++ class, which overrides
-/// attribute_changed(), for every attribute in a namespace and for those whose local names the class may act on.
-#[inline(always)]
-fn has_own_cxx_attribute_change_steps(element: NodeRef, name: &QualifiedNameImpl) -> bool {
-    let class_id = element.class_id();
-    if class_id.cxx_steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0 {
-        return false;
-    }
-    if name.namespace().is_some() {
-        return true;
-    }
-    // OPTIMIZATION: A class that lists the local names its steps act on has the subtree name filter bits of those
-    //               names, so a change to an attribute whose bit it lacks skips the steps of the class, which do
-    //               nothing for it. Those of every element still run for it where they act on it.
-    let mask = class_id.cxx_attribute_change_name_mask();
-    if mask & name.local_name_filter_bit() == 0 {
-        return false;
-    }
-    // OPTIMIZATION: No class lists the id or class attribute, which NodeClassSteps.cpp asserts, so a class that lists
-    //               names, whose mask is not every bit, has no steps of its own for those, even where the bit of one
-    //               of its names is that of id or class, as the bit of type is that of class.
-    !(mask != u64::MAX && name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0)
-}
-
-/// Whether the attribute change steps for a change to the attribute of an element whose name has the LOCAL_NAME_* facts
-/// `name_facts`, in a namespace where `has_namespace` says so, which changes its value where `value_changed` says so,
-/// do anything, which they do in C++: those of the element itself where `has_own_steps` says it has some, and those
-/// that every element has for the names they act on.
-#[inline(always)]
-fn has_attribute_change_steps(has_own_steps: bool, has_namespace: bool, name_facts: u16, value_changed: bool) -> bool {
-    if has_own_steps {
-        return true;
-    }
-    // NB: Every namespaced attribute's change runs in C++, which xml:lang's needs.
-    if has_namespace {
-        return true;
-    }
-    has_base_attribute_change_steps(name_facts, value_changed)
 }
 
 /// Whether the attribute change steps of every element do something in C++ for a change to an attribute without a
@@ -1687,8 +1645,7 @@ unsafe fn leading_attributes_without_steps(element: NodeRef, attributes: &[Parse
             if name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0 {
                 return true;
             }
-            if element.class_id() != NodeClassId::HTMLInputElement || has_own_cxx_attribute_change_steps(element, name)
-            {
+            if element.class_id() != NodeClassId::HTMLInputElement {
                 return false;
             }
             let Utf16StringUnits::Ascii(local) = name.local_name().units() else {
@@ -1742,7 +1699,7 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 ///     - The custom element reaction is enqueued only for a custom element, which this checks for.
 ///     - The style engine hears of the change only for ChangedElement::Any.
 ///     - The complete list already supplies the element's ID and classes.
-///     - The caller rules out the C++ steps of the class. The id and class attributes run the core steps alone, which do
+///     - The id and class attributes run the core steps alone, which do
 ///       nothing more where no DOMTokenList reflects the classes, which this checks for. Every other name has no
 ///       namespace, so the steps of every element and every HTML element act on it only where its facts say so,
 ///       which name_needs_no_attribute_changes_on_adoption() rules out.
