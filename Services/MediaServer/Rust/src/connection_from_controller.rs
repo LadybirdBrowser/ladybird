@@ -7,6 +7,7 @@
 use crate::connection_from_client::{ConnectionFromClient, ProcessHooks, newest_connection};
 use crate::ipc_types::media_server_control::{self, messages};
 use crate::ipc_types::media_server_control_client::{self, messages as client_messages};
+use crate::remote_video_decoder::{CapabilitiesCallback, RemoteVideoDecoder};
 use ak::error::Error;
 use libaudio_rust::client_connection::AudioServerEnd;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
@@ -108,6 +109,17 @@ impl ConnectionFromController {
     pub fn report_unresponsive_video_decoder_server(&self) {
         self.post(client_messages::VideoDecoderServerUnresponsive);
     }
+
+    pub fn request_video_decoder_capabilities(&self, callback: CapabilitiesCallback) {
+        let result = self
+            .connection
+            .call(client_messages::RequestVideoDecoderCapabilities, move |response| {
+                callback(response.ok().and_then(|response| response.capabilities));
+            });
+        if let Err(unsent) = result {
+            unsent.fail();
+        }
+    }
 }
 
 impl media_server_control::Handler for Rc<ConnectionFromController> {
@@ -136,6 +148,14 @@ impl media_server_control::Handler for Rc<ConnectionFromController> {
             return Ok(());
         };
         renderer.install_video_presentation_channel(message.client);
+        Ok(())
+    }
+
+    fn set_video_decoder_capabilities(
+        &mut self,
+        message: messages::SetVideoDecoderCapabilities,
+    ) -> Result<(), Misbehavior> {
+        RemoteVideoDecoder::set_capabilities(message.capabilities.as_deref());
         Ok(())
     }
 

@@ -15,8 +15,6 @@ variant Media::DecoderCreationResult { Created Media::HostedDecoderInfo, Failed 
 
 endpoint VideoDecoderServer
 {
-    decoder_capabilities(Media::ParsedCodec codec) => (Optional<Media::DecoderCapabilities> capabilities)
-
     // A decoder tags what it reports with the generation it was in, which each flush advances.
     // The server creates the first suitable decoder from the given index. A decoder that restricts H.265 streams
     // to their base layer is given frames whose video parameter sets declare that layer alone.

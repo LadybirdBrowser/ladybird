@@ -1,3 +1,4 @@
+#include <AK/ByteBuffer.h>
 
 endpoint MediaServerControlClient
 {
@@ -8,4 +9,7 @@ endpoint MediaServerControlClient
     // The server's decoders found its VideoDecoderServer stuck, so the Browser ends it. This comes before the request
     // for its replacement.
     video_decoder_server_unresponsive() =|
+    // The server was asked about a video codec while it did not know what a VideoDecoderServer can decode. The Browser
+    // answers once it knows that, or with nothing if it cannot find out.
+    request_video_decoder_capabilities() => async (Optional<ByteBuffer> capabilities)
 }

@@ -61,7 +61,7 @@ public:
     void set_site_url(Optional<URL::URL> site_url) { m_site_url = move(site_url); }
 
     Optional<u64> owner_child_id() const { return m_owner_child_id; }
-    void set_owner_child_id(u64 child_id) { m_owner_child_id = child_id; }
+    void set_owner_child_id(Optional<u64> child_id) { m_owner_child_id = child_id; }
 
     template<typename ConnectionFromClient>
     RefPtr<ConnectionFromClient> client()

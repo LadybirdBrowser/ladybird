@@ -35,4 +35,10 @@ void MediaServerControllerClient::video_decoder_server_unresponsive()
         on_video_decoder_server_unresponsive();
 }
 
+void MediaServerControllerClient::request_video_decoder_capabilities(IPC::Reply<Optional<ByteBuffer>> reply)
+{
+    if (on_request_video_decoder_capabilities)
+        on_request_video_decoder_capabilities(move(reply));
+}
+
 }

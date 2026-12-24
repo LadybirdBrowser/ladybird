@@ -2953,6 +2953,8 @@ static void notify_devtools_of_storage_change(StorageJar& jar, StorageChange con
     });
 }
 
+static constexpr auto video_decoder_capabilities_startup_delay = AK::Duration::from_seconds(1);
+
 ErrorOr<void> Application::launch_services()
 {
     m_default_session = BrowsingSession::create(IsPrivate::No);
@@ -3167,6 +3169,15 @@ ErrorOr<void> Application::launch_services()
         });
     }
 
+    // The first page to play media should not have to wait for this, and the first frames, which are painted once the GPU
+    // is known, should not have to compete with it.
+    m_video_decoder_capabilities_startup_timer = Core::Timer::create_single_shot(video_decoder_capabilities_startup_delay, [this] {
+        update_video_decoder_capabilities();
+    });
+    when_compositor_gpu_device_is_known([this](auto const&) {
+        m_video_decoder_capabilities_startup_timer->start();
+    });
+
     if (m_browser_options.devtools_port.has_value()) {
         // Defer launching devtools until the entire application is initialized.
         Core::deferred_invoke([this]() {
@@ -3305,6 +3316,11 @@ void Application::reevaluate_platform_features()
 {
     m_platform_feature_decisions = PlatformFeatureDecisions::evaluate(m_system_facts, m_feature_overrides, m_feature_runtime_failures);
     SupportUI::platform_features_changed();
+
+    // The features decide which decoders a VideoDecoderServer hosts. They change when the facts arrive after the startup
+    // deadline, by when others have been used, and when a feature fails at runtime.
+    if (m_video_decoder_capabilities.has_value())
+        update_video_decoder_capabilities();
 }
 
 JsonArray Application::platform_features_json(Optional<FeatureProcess> process) const
@@ -3449,6 +3465,9 @@ void Application::compositor_reported_gpu_device(CompositorGpuDevice device)
     auto callbacks = move(m_callbacks_awaiting_compositor_gpu_device);
     for (auto& callback : callbacks)
         callback(device);
+
+    if (m_video_decoder_capabilities.has_value())
+        update_video_decoder_capabilities();
 }
 
 void Application::when_compositor_gpu_device_is_known(CompositorGpuDeviceCallback callback)
@@ -3458,6 +3477,86 @@ void Application::when_compositor_gpu_device_is_known(CompositorGpuDeviceCallbac
         return;
     }
     m_callbacks_awaiting_compositor_gpu_device.append(move(callback));
+}
+
+Optional<ByteBuffer> Application::video_decoder_capabilities() const
+{
+    return m_video_decoder_capabilities.map([](auto const& known) { return known.capabilities; });
+}
+
+Application::VideoDecoderEnvironment Application::video_decoder_environment() const
+{
+    return { *m_compositor_gpu_device, platform_features_for(FeatureProcess::VideoDecoderServer).to_byte_string() };
+}
+
+void Application::request_video_decoder_capabilities(IPC::Reply<Optional<ByteBuffer>> reply)
+{
+    m_video_decoder_capabilities_requests.append(move(reply));
+    update_video_decoder_capabilities();
+}
+
+void Application::update_video_decoder_capabilities()
+{
+    when_compositor_gpu_device_is_known([this](auto const&) {
+        when_platform_features_are_current([this] {
+            if (Core::EventLoop::current().was_exit_requested())
+                return;
+
+            auto environment = video_decoder_environment();
+            if (m_video_decoder_capabilities.has_value()) {
+                if (m_video_decoder_capabilities->environment == environment) {
+                    answer_video_decoder_capabilities_requests();
+                    return;
+                }
+                // What a server could decode on another GPU or with other features is not known to hold for these, so
+                // the MediaServers forget it at once, and their questions wait for the new answer.
+                set_video_decoder_capabilities({});
+            }
+
+            if (exchange(m_is_querying_video_decoder_capabilities, true))
+                return;
+            auto result = query_video_decoder_capabilities(environment.gpu_device.identity, environment.gpu_device.render_node, [this, environment](IPC::ReplyOr<ByteBuffer> reply) {
+                m_is_querying_video_decoder_capabilities = false;
+                // The GPU or the features may have changed in the meantime. An answer for the old ones is not kept, and
+                // the requests wait for a server that answers for the current ones.
+                if (environment != video_decoder_environment()) {
+                    update_video_decoder_capabilities();
+                    return;
+                }
+                // A server that was lost is replaced only for a request that waits, for as long as new ones are launched.
+                auto server_was_lost = reply.is_error() && reply.error() == IPC::ReplyError::PeerDisconnected;
+                if (server_was_lost && !m_video_decoder_capabilities_requests.is_empty()) {
+                    update_video_decoder_capabilities();
+                    return;
+                }
+                if (!reply.is_error())
+                    set_video_decoder_capabilities(VideoDecoderCapabilities { environment, reply.release_value() });
+                answer_video_decoder_capabilities_requests();
+            });
+            if (result.is_error()) {
+                warnln("Unable to ask a VideoDecoderServer what it can decode: {}", result.error());
+                m_is_querying_video_decoder_capabilities = false;
+                answer_video_decoder_capabilities_requests();
+            }
+        });
+    });
+}
+
+void Application::set_video_decoder_capabilities(Optional<VideoDecoderCapabilities> capabilities)
+{
+    m_video_decoder_capabilities = move(capabilities);
+    m_process_manager->for_each_process([&](Process& process) {
+        if (process.type() != ProcessType::MediaServer)
+            return;
+        if (auto media_server = process.client<MediaClient::MediaServerControllerClient>())
+            media_server->async_set_video_decoder_capabilities(video_decoder_capabilities());
+    });
+}
+
+void Application::answer_video_decoder_capabilities_requests()
+{
+    for (auto const& reply : exchange(m_video_decoder_capabilities_requests, {}))
+        reply(video_decoder_capabilities());
 }
 
 void Application::platform_scrollbar_track_press_behavior_changed()

@@ -63,6 +63,11 @@ fn initialize(mach_server_name: &str) -> Result<(), String> {
                 controller.report_unresponsive_video_decoder_server();
             }
         })),
+        Some(Box::new(|callback| {
+            if let Some(controller) = find_controller() {
+                controller.request_video_decoder_capabilities(callback);
+            }
+        })),
     );
     Ok(())
 }

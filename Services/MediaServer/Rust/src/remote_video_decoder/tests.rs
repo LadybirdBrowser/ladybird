@@ -31,7 +31,6 @@ use libmedia_rust::gfx::Size;
 use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::video_decoder_registry::{
     CreatedVideoDecoder, VideoDecoderRegistration, VideoDecoderSet, VideoStreamTraits, create_video_decoder_in_set,
-    video_decoder_set_capabilities,
 };
 use libmedia_rust::video_frame::VideoFramePixels;
 use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
@@ -757,19 +756,6 @@ struct ServerHandler {
 }
 
 impl video_decoder_server::Handler for ServerHandler {
-    fn decoder_capabilities(
-        &mut self,
-        message: video_decoder_server::messages::DecoderCapabilities,
-    ) -> Result<video_decoder_server::messages::DecoderCapabilitiesResponse, Misbehavior> {
-        SERVER_LOG.lock().unwrap().capabilities_request_count += 1;
-        let mut capabilities = None;
-        if track_type_from_codec_id(message.codec.codec_id()) == TrackType::Video {
-            capabilities =
-                video_decoder_set_capabilities(self.server.hosted_decoders, &CodecQuery::new(&message.codec));
-        }
-        Ok(video_decoder_server::messages::DecoderCapabilitiesResponse { capabilities })
-    }
-
     fn create_decoder(
         &mut self,
         message: CreateDecoder,
@@ -872,13 +858,11 @@ impl video_decoder_server::Handler for ServerHandler {
 
 #[derive(Default)]
 struct ServerLog {
-    capabilities_request_count: usize,
     create_requests: Vec<(u32, DecoderSearch)>,
     released_frame_ids: Vec<u64>,
 }
 
 static SERVER_LOG: Mutex<ServerLog> = Mutex::new(ServerLog {
-    capabilities_request_count: 0,
     create_requests: Vec::new(),
     released_frame_ids: Vec::new(),
 });
@@ -1184,6 +1168,10 @@ fn install_transport_requester_on_its_own_thread() {
                         running_server.stall_every_server_after_frames = 0;
                         UNRESPONSIVE_SERVER_REPORT_COUNT.fetch_add(1, Ordering::SeqCst);
                     })),
+                    // The answer comes from the test, which expects this.
+                    Some(Box::new(|callback| {
+                        CAPABILITIES_REQUESTS.lock().unwrap().push_back(callback);
+                    })),
                 );
                 installed_sender.send(()).unwrap();
                 loop {
@@ -1200,7 +1188,7 @@ fn install_transport_requester_on_its_own_thread() {
 fn the_server_broker_cannot_be_replaced() {
     let _guard = set_up();
     let event_loop = ManuallyPumpedEventLoop::create();
-    RemoteVideoDecoder::set_server_broker(event_loop.handle(), None, None);
+    RemoteVideoDecoder::set_server_broker(event_loop.handle(), None, None, None);
 }
 
 // Whether the broker launches the real server, which the tests of real_server decode through, or the server of this file.
@@ -1898,45 +1886,122 @@ fn requests_for_a_transport_are_answered_by_one_server() {
     assert_eq!(SERVER_LAUNCH_COUNT.load(Ordering::SeqCst) - launches_before, 1);
 }
 
-#[test]
-fn capabilities_are_asked_of_the_server_once_unless_it_could_not_be_reached() {
-    let _guard = set_up();
-    let raw = test_codec();
-    let vp8 = ParsedCodec::new(CodecID::VP8);
-    assert!(RemoteVideoDecoder::capabilities(&ParsedCodec::new(CodecID::Vorbis)).is_none());
+static CAPABILITIES_REQUESTS: Mutex<VecDeque<CapabilitiesCallback>> = Mutex::new(VecDeque::new());
 
-    REMAINING_SERVER_LAUNCHES.store(0, Ordering::SeqCst);
-    close_the_running_server();
-    assert!(RemoteVideoDecoder::capabilities(&raw).is_none());
-    REMAINING_SERVER_LAUNCHES.store(u32::MAX, Ordering::SeqCst);
-
-    // An unanswered query is asked again, which this would otherwise never get past.
+fn wait_for_capabilities_request() -> CapabilitiesCallback {
     let time_limit = TimeLimit::start_with_limit(Duration::from_seconds(5));
-    let mut capabilities = None;
-    while capabilities.is_none() {
+    loop {
+        if let Some(request) = CAPABILITIES_REQUESTS.lock().unwrap().pop_front() {
+            return request;
+        }
         assert!(
             !time_limit.has_passed(),
-            "Timed out waiting for the server's capabilities"
+            "Timed out waiting for a request for the capabilities"
         );
-        capabilities = RemoteVideoDecoder::capabilities(&raw);
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    assert_eq!(capabilities, RawYUVVideoDecoder::capabilities(&raw));
+}
 
-    let requests_before = SERVER_LOG.lock().unwrap().capabilities_request_count;
-    assert_eq!(RemoteVideoDecoder::capabilities(&raw), capabilities);
-    assert_eq!(SERVER_LOG.lock().unwrap().capabilities_request_count, requests_before);
+fn capabilities_of_raw_decoder() -> Vec<u8> {
+    VideoDecoderCapabilitiesTable::create(RawYUVVideoDecoder::capabilities)
+        .to_bytes()
+        .unwrap()
+}
 
-    // That the server cannot decode a format is an answer as well.
-    assert!(RemoteVideoDecoder::capabilities(&vp8).is_none());
+#[test]
+fn capabilities_are_those_the_browser_last_gave() {
+    let _guard = set_up();
+    let raw = test_codec();
+
+    RemoteVideoDecoder::set_capabilities(Some(&capabilities_of_raw_decoder()));
+    assert!(RemoteVideoDecoder::capabilities(&raw).is_some());
     assert_eq!(
-        SERVER_LOG.lock().unwrap().capabilities_request_count,
-        requests_before + 1
+        RemoteVideoDecoder::capabilities(&raw),
+        RawYUVVideoDecoder::capabilities(&raw)
     );
-    assert!(RemoteVideoDecoder::capabilities(&vp8).is_none());
-    assert_eq!(
-        SERVER_LOG.lock().unwrap().capabilities_request_count,
-        requests_before + 1
-    );
+    assert!(RemoteVideoDecoder::capabilities(&ParsedCodec::new(CodecID::VP8)).is_none());
+
+    let table_of_no_decoders = VideoDecoderCapabilitiesTable::create(|_| None);
+    RemoteVideoDecoder::set_capabilities(Some(&table_of_no_decoders.to_bytes().unwrap()));
+    assert!(RemoteVideoDecoder::capabilities(&raw).is_none());
+    assert!(CAPABILITIES_REQUESTS.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_question_waits_for_capabilities_that_are_not_known() {
+    let _guard = set_up();
+    let raw = test_codec();
+    RemoteVideoDecoder::set_capabilities(None);
+    let expected = RawYUVVideoDecoder::capabilities(&raw);
+    assert!(expected.is_some());
+
+    // An answer that says nothing, or cannot be read, is not remembered, so the next question asks again.
+    for (answer, expected) in [
+        (None, None),
+        (Some(vec![1]), None),
+        (Some(capabilities_of_raw_decoder()), expected),
+    ] {
+        std::thread::scope(|scope| {
+            let question = scope.spawn(|| RemoteVideoDecoder::capabilities(&raw));
+            let request = wait_for_capabilities_request();
+            assert!(!question.is_finished());
+            request(answer);
+            assert_eq!(question.join().unwrap(), expected);
+        });
+    }
+
+    // Nobody is there to ask.
+    std::thread::scope(|scope| {
+        let question = scope.spawn(|| RemoteVideoDecoder::capabilities(&raw));
+        drop(wait_for_capabilities_request());
+        assert_eq!(question.join().unwrap(), None);
+    });
+}
+
+#[test]
+fn a_question_waits_for_its_own_answer() {
+    let _guard = set_up();
+    let raw = test_codec();
+    let table = capabilities_of_raw_decoder();
+    let expected = RawYUVVideoDecoder::capabilities(&raw);
+
+    // Capabilities that are forgotten again, and an update from before the question that says that none are known.
+    let updates_during_the_wait: [&[Option<&[u8]>]; 2] = [&[Some(&table), None], &[None]];
+    for updates in updates_during_the_wait {
+        RemoteVideoDecoder::set_capabilities(None);
+        std::thread::scope(|scope| {
+            let question = scope.spawn(|| RemoteVideoDecoder::capabilities(&raw));
+            let request = wait_for_capabilities_request();
+            for update in updates {
+                RemoteVideoDecoder::set_capabilities(*update);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert!(!question.is_finished());
+            request(Some(table.clone()));
+            assert_eq!(question.join().unwrap(), expected);
+        });
+    }
+}
+
+#[test]
+fn the_event_loop_lets_a_codec_through_while_the_capabilities_are_not_known() {
+    let _guard = set_up();
+    let is_supported_on_the_event_loop = |codec_id: CodecID| {
+        let (sender, answers) = mpsc::channel();
+        let broker = server_broker().unwrap();
+        broker.transport_requester_event_loop.deferred_invoke(move || {
+            let codec = ParsedCodec::new(codec_id);
+            sender.send(RemoteVideoDecoder::capabilities(&codec).is_some()).unwrap();
+        });
+        answers.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
+    };
+
+    RemoteVideoDecoder::set_capabilities(None);
+    assert!(is_supported_on_the_event_loop(CodecID::VP8));
+    // The server decodes no audio, which is known without the table.
+    assert!(!is_supported_on_the_event_loop(CodecID::Vorbis));
+    RemoteVideoDecoder::set_capabilities(Some(&capabilities_of_raw_decoder()));
+    assert!(!is_supported_on_the_event_loop(CodecID::VP8));
 }
 
 #[test]
