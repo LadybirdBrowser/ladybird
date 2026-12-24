@@ -98,11 +98,11 @@ pub(crate) fn property_percentages_resolve_to(property_id: u16) -> Option<u8> {
 }
 
 pub(crate) fn property_has_unitless_length_quirk(property_id: u16) -> bool {
-    PROPERTY_HAS_UNITLESS_LENGTH_QUIRK[property_index(property_id)]
+    property_id != property_id::CUSTOM && PROPERTY_HAS_UNITLESS_LENGTH_QUIRK[property_index(property_id)]
 }
 
 pub(crate) fn property_has_hashless_hex_color_quirk(property_id: u16) -> bool {
-    PROPERTY_HAS_HASHLESS_HEX_COLOR_QUIRK[property_index(property_id)]
+    property_id != property_id::CUSTOM && PROPERTY_HAS_HASHLESS_HEX_COLOR_QUIRK[property_index(property_id)]
 }
 
 /// How much of the computation a property needs, mirroring the C++

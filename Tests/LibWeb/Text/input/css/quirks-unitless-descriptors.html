@@ -1,0 +1,27 @@
+<!DOCTYPE quirks>
+<style>
+    @page { size: 1; bleed: 1; margin: 1; }
+    @property --bad { syntax: "<length>"; inherits: false; initial-value: 1; }
+    @property --good { syntax: "<length>"; inherits: false; initial-value: 0; }
+</style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        println(document.compatMode);
+        const rules = document.styleSheets[0].cssRules;
+        const page = rules[0].style;
+        println(page.getPropertyValue("size") === "" && page.getPropertyValue("bleed") === "");
+        println([page.marginTop, page.marginRight, page.marginBottom, page.marginLeft].join(" "));
+        println(Array.from(rules).slice(1).map(rule => rule.name).join(", "));
+        for (const value of ["1", "0", "1px"]) {
+            try {
+                CSS.registerProperty({ name: "--test" + value, syntax: "<length>", inherits: false, initialValue: value });
+                println(value);
+            } catch (error) {
+                println(error.name);
+            }
+        }
+        document.body.style.width = "5";
+        println(document.body.style.width);
+    });
+</script>
