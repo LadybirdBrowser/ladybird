@@ -797,6 +797,8 @@ struct EventLoop::RenderingUpdateInFlight {
     bool is_first_style_update { false };
     // Whether a task, or a step of the next rendering update that runs script, ran beside the update.
     bool script_ran_beside { false };
+    // The docs with a view transition as the update began to fly, which it captures.
+    Vector<GC::Root<DOM::Document>> docs_with_view_transition {};
     // Whether the layout that flew was taken in to observe the intersections of the doc in it, ahead of the update's
     // later steps, and whether they were observed: a layout that has to go on, as container queries make it, is not.
     bool took_layout_in_to_observe_intersections { false };
@@ -1301,6 +1303,10 @@ void EventLoop::update_the_rendering()
                         held_tasks = HeldTasks::All;
                     m_rendering_update_in_flight = make<RenderingUpdateInFlight>(move(docs), frame_timestamp, m_rendering_update_serial, exchange(m_holds_next_frame_for_testing, false), held_tasks, style_taken_in == StyleTakenIn::Yes, held_tasks);
                     m_rendering_update_in_flight->is_first_style_update = is_first_style_update;
+                    for (auto const& doc : m_rendering_update_in_flight->docs) {
+                        if (doc->has_active_view_transition())
+                            m_rendering_update_in_flight->docs_with_view_transition.append(doc);
+                    }
                     // The next rendering opportunity is asked for now, so that the next update can begin as soon as
                     // this one has run, or has ended.
                     finish_rendering_update(update_start_time);
@@ -1555,6 +1561,20 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
 
     // 18. For each doc of docs, perform pending transition operations for doc. [CSSVIEWTRANSITIONS]
     for (auto& document : docs) {
+        // AD-HOC: Script that ran earlier in this rendering update, or beside it, may have detached document from its
+        //         navigable, as in step 16. Nothing is captured of it anymore.
+        if (!document->navigable() || document->navigable()->active_document().ptr() != document.ptr())
+            continue;
+        // AD-HOC: A view transition that a doc did not have as the update began to fly is that of script beside it, which
+        //         comes after the whole of the update: the next rendering update captures the doc, with what the script
+        //         wrote. The script may be that of another doc, whose tasks the update did not hold.
+        if (update_in_flight && !update_in_flight->docs_with_view_transition.contains_slow(document)) {
+            if (document->has_active_view_transition()) {
+                set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+                document->page().client().request_frame();
+            }
+            continue;
+        }
         document->perform_pending_transition_operations();
     }
 
