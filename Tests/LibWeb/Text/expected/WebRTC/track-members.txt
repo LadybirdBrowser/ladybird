@@ -45,7 +45,7 @@ set enabled to null: false
 set enabled to undefined: false
 set enabled to [object Object]: true
 set kind: audio
-set readyState in strict mode: TypeError Cannot set property 'readyState' of [object MediaStreamTrack]
+set readyState in strict mode: TypeError Cannot set property 'readyState' of [object MediaStreamTrack] which has only a getter
 clone: kind audio, id string 36 true, label "", enabled true, muted false, readyState live distinct true new id true
 stopped: kind video, id string 36 true, label "", enabled false, muted false, readyState ended
 enabled after stop: true

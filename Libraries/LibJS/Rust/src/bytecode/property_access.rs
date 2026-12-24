@@ -27,7 +27,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableGetPropertyMetadataType, CacheableSetPropertyMetadata,
-    CacheableSetPropertyMetadataType, Object, PropertyLookupPhase, accessor_this_value,
+    CacheableSetPropertyMetadataType, Object, PropertyLookupPhase, SetResult, accessor_this_value,
 };
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -831,7 +831,7 @@ pub(crate) fn put_on_cache_miss(
         .prototype()
         .and_then(|prototype| prototype.shape().prototype_chain_validity());
     let mut metadata = CacheableSetPropertyMetadata::default();
-    let succeeded = object.internal_set(
+    let result = object.internal_set(
         vm,
         name,
         value,
@@ -839,16 +839,19 @@ pub(crate) fn put_on_cache_miss(
         (this_value.is_object() && this_value.as_object() == object).then_some(&mut metadata),
         PropertyLookupPhase::OwnProperty,
     )?;
-    if !succeeded {
+    if !result.succeeded() {
         if strict == Strict::No {
             return Ok(None);
         }
         if base.is_object() {
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::ReferenceNullishSetProperty,
-                &[name, &base],
-            );
+            let error_type = match result {
+                SetResult::RefusedByProxyTrap => ErrorType::ReferenceSetRefusedByProxyTrap,
+                SetResult::RefusedForGetterOnlyProperty => ErrorType::ReferenceSetGetterOnlyProperty,
+                SetResult::RefusedForNonExtensibleObject => ErrorType::ReferenceSetNonExtensibleObject,
+                SetResult::RefusedForReadOnlyProperty => ErrorType::ReferenceSetReadOnlyProperty,
+                SetResult::Refused | SetResult::Succeeded => ErrorType::ReferenceNullishSetProperty,
+            };
+            return vm.throw_completion(ErrorKind::TypeError, error_type, &[name, &this_value]);
         }
         return vm.throw_completion(
             ErrorKind::TypeError,

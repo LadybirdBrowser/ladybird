@@ -294,6 +294,10 @@ describe("in- and exports", () => {
         expectModulePassed("./namespace-live-bindings.mjs");
     });
 
+    test("setting a property of a namespace says why it fails", () => {
+        expectModulePassed("./setting-namespace-properties.mjs");
+    });
+
     test("import variable before import statement behaves as undefined and non mutable variable", () => {
         expectModulePassed("./accessing-var-import-before-decl.mjs");
     });

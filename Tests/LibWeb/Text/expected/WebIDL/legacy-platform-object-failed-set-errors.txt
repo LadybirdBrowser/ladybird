@@ -1,0 +1,6 @@
+foo: TypeError: Cannot set read-only property 'foo' of [object HTMLCollection]
+0: TypeError: Cannot set read-only property '0' of [object HTMLCollection]
+length: TypeError: Cannot set property 'length' of [object HTMLCollection] which has only a getter
+foo: TypeError: Cannot set read-only property 'foo' of [object HTMLCollection]
+foo: TypeError: Cannot set property 'foo' of [object HTMLCollection] as the 'set' trap of a proxy returned false
+Proxy traps called: set

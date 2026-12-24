@@ -97,7 +97,7 @@ describe("basic functionality", () => {
 
         expect(() => "aaa".replace(pattern, "b")).toThrowWithMessage(
             TypeError,
-            "Cannot set property 'lastIndex' of [object RegExpObject]"
+            "Cannot set read-only property 'lastIndex' of [object RegExpObject]"
         );
     });
 

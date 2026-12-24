@@ -16,7 +16,7 @@ element.href.baseVal === element.href.animVal -> true
 element.getAttribute("xlink:href") -> null
 element.getAttribute("href") -> testSet
 animVal should be readonly:
-TypeError: Cannot set property 'animVal' of [object SVGAnimatedString]
+TypeError: Cannot set property 'animVal' of [object SVGAnimatedString] which has only a getter
 ---------------
 use - explicit-xlink-href
 ---------------
@@ -35,7 +35,7 @@ element.href.baseVal === element.href.animVal -> true
 element.getAttribute("xlink:href") -> testSet
 element.getAttribute("href") -> null
 animVal should be readonly:
-TypeError: Cannot set property 'animVal' of [object SVGAnimatedString]
+TypeError: Cannot set property 'animVal' of [object SVGAnimatedString] which has only a getter
 ---------------
 use - implicit-xlink-href
 ---------------
@@ -54,7 +54,7 @@ element.href.baseVal === element.href.animVal -> true
 element.getAttribute("xlink:href") -> null
 element.getAttribute("href") -> testSet
 animVal should be readonly:
-TypeError: Cannot set property 'animVal' of [object SVGAnimatedString]
+TypeError: Cannot set property 'animVal' of [object SVGAnimatedString] which has only a getter
 ---------------
 textPath - no-xlink-href
 ---------------
@@ -73,7 +73,7 @@ element.href.baseVal === element.href.animVal -> true
 element.getAttribute("xlink:href") -> null
 element.getAttribute("href") -> testSet
 animVal should be readonly:
-TypeError: Cannot set property 'animVal' of [object SVGAnimatedString]
+TypeError: Cannot set property 'animVal' of [object SVGAnimatedString] which has only a getter
 ---------------
 textPath - explicit-xlink-href
 ---------------
@@ -92,7 +92,7 @@ element.href.baseVal === element.href.animVal -> true
 element.getAttribute("xlink:href") -> testSet
 element.getAttribute("href") -> null
 animVal should be readonly:
-TypeError: Cannot set property 'animVal' of [object SVGAnimatedString]
+TypeError: Cannot set property 'animVal' of [object SVGAnimatedString] which has only a getter
 ---------------
 textPath - implicit-xlink-href
 ---------------
@@ -111,4 +111,4 @@ element.href.baseVal === element.href.animVal -> true
 element.getAttribute("xlink:href") -> null
 element.getAttribute("href") -> testSet
 animVal should be readonly:
-TypeError: Cannot set property 'animVal' of [object SVGAnimatedString]
+TypeError: Cannot set property 'animVal' of [object SVGAnimatedString] which has only a getter

@@ -40,6 +40,7 @@ use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::environment::Environment;
 use crate::runtime::error_data::{ErrorData, ErrorDataCell};
 use crate::runtime::module::Module;
+use crate::runtime::object::SetResult;
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -201,6 +202,12 @@ impl CompletionPayload for () {
 impl CompletionPayload for bool {
     fn into_payload(self) -> u64 {
         u64::from(self)
+    }
+}
+
+impl CompletionPayload for SetResult {
+    fn into_payload(self) -> u64 {
+        self as u64
     }
 }
 

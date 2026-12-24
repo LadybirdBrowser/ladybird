@@ -21,7 +21,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::object::{
     CacheableSetPropertyMetadata, IndexedStorageKind, MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS,
-    Object, ObjectMethods, PropertyLookupPhase, allocate_object,
+    Object, ObjectMethods, PropertyLookupPhase, SetResult, allocate_object,
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
@@ -397,7 +397,7 @@ impl Array {
         receiver: Value,
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         let array = as_array(object);
 
         // Fast path for arrays with intact prototype chain
@@ -412,20 +412,20 @@ impl Array {
                 match property_descriptor {
                     None => {
                         if !array.is_extensible(vm)? {
-                            return Ok(false);
+                            return Ok(SetResult::RefusedForNonExtensibleObject);
                         }
                         if index >= array.indexed_array_like_size() && !array.length_is_writable() {
-                            return Ok(false);
+                            return Ok(SetResult::Refused);
                         }
                         array.indexed_put(index, value, DEFAULT_ATTRIBUTES);
-                        return Ok(true);
+                        return Ok(SetResult::Succeeded);
                     }
                     Some(property_descriptor) if property_descriptor.is_data_descriptor() => {
                         if property_descriptor.writable == Some(false) {
-                            return Ok(false);
+                            return Ok(SetResult::RefusedForReadOnlyProperty);
                         }
                         array.indexed_put(index, value, DEFAULT_ATTRIBUTES);
-                        return Ok(true);
+                        return Ok(SetResult::Succeeded);
                     }
                     Some(_) => {}
                 }
@@ -434,10 +434,10 @@ impl Array {
                     .internal_get_own_property(vm, property_key)?
                     .expect("an array has a length");
                 if property_descriptor.writable == Some(false) {
-                    return Ok(false);
+                    return Ok(SetResult::RefusedForReadOnlyProperty);
                 }
                 property_descriptor.value = Some(value);
-                return array.set_length(vm, &property_descriptor);
+                return array.set_length(vm, &property_descriptor).map(SetResult::from);
             }
         }
 
