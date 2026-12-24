@@ -311,7 +311,8 @@ pub(crate) struct SampledAnimationEffect {
 
 impl SampledAnimationEffect {
     /// A CSS transition carries two computed endpoints and runs linearly between them at the
-    /// already eased key. For absolute colors and opacity, interpolation needs no other inputs.
+    /// already eased key. For absolute colors, opacity and matching 2D transform functions,
+    /// interpolation needs no other inputs.
     pub(crate) fn simple_transition_value(&self) -> Option<(u16, RetainedStyleValueData)> {
         use crate::animations::keyframes::{KeyframeOrigin, offset_of_key};
         use crate::css::property_metadata::property_id as prop;
@@ -342,6 +343,7 @@ impl SampledAnimationEffect {
                 StyleValueData::ColorFunction(_),
             )
             | (prop::OPACITY, StyleValueData::Number { .. }, StyleValueData::Number { .. }) => {}
+            (prop::TRANSFORM, from, to) if can_interpolate_matching_transforms(from, to) => {}
             _ => return None,
         }
         let value = interpolate_value(None, property, from, to, offset_of_key(self.current_key)).into_value()?;
