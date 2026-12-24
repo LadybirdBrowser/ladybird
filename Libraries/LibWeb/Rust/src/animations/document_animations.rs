@@ -55,6 +55,8 @@ pub struct DocumentAnimations {
     pub(crate) css_animations_begin: CssAnimationsBegin,
     /// The CSS animations that began beside a rendering update in flight, and wait for the next one.
     pub(crate) waiting_for_next_update: WeakAnimationSet,
+    /// Whether a style read may shorten the wait of any of them, as it has not since the last one began to wait.
+    pub(crate) style_read_shortens_waits: bool,
 }
 
 /// The rendering update that a CSS animation which a style update of the document creates now begins with.
@@ -154,9 +156,26 @@ impl DocumentAnimations {
                 _ => WaitsForUpdate::EndOfThis,
             };
             self.waiting_for_next_update.insert(animation);
+            self.style_read_shortens_waits = true;
         }
         if in_style_stabilization_epoch {
             self.created_in_stabilization_epoch.insert(animation);
+        }
+    }
+
+    /// Has the CSS animations that wait for the end of the next rendering update wait only for the end of the one in
+    /// flight, if any, as a style read between the two updates would have created them.
+    pub(crate) fn note_style_read(&mut self) {
+        if !std::mem::take(&mut self.style_read_shortens_waits) {
+            return;
+        }
+        for animation in self.waiting_for_next_update.iter() {
+            let waits_for_update = match animation.borrow().waits_for_update {
+                WaitsForUpdate::EndOfNext => WaitsForUpdate::EndOfThis,
+                WaitsForUpdate::EndOfNextOnly => WaitsForUpdate::No,
+                waits_for_update => waits_for_update,
+            };
+            animation.borrow_mut().waits_for_update = waits_for_update;
         }
     }
 
@@ -174,6 +193,7 @@ impl DocumentAnimations {
             animation.borrow_mut().waits_for_update = waits_for_update;
             if waits_for_update != WaitsForUpdate::No {
                 self.waiting_for_next_update.insert(&animation);
+                self.style_read_shortens_waits = true;
             }
         }
     }

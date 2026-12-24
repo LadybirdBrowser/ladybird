@@ -1,0 +1,26 @@
+without a focused control
+  after:
+    the viewport is clamped: true
+    the element is clamped: true
+    remembered height: 60
+    transition: animation frame, transitionrun
+    transition as a font is requested: animation frame, transitionrun
+  beside:
+    the viewport is clamped: true
+    the element is clamped: true
+    remembered height: 60
+    transition: animation frame, transitionrun
+    transition as a font is requested: animation frame, transitionrun
+with a focused control
+  after:
+    the viewport is clamped: true
+    the element is clamped: true
+    remembered height: 60
+    transition: animation frame, transitionrun
+    transition as a font is requested: animation frame, transitionrun
+  beside:
+    the viewport is clamped: true
+    the element is clamped: true
+    remembered height: 60
+    transition: animation frame, transitionrun
+    transition as a font is requested: animation frame, transitionrun

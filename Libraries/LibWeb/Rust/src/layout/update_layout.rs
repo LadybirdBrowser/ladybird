@@ -1315,15 +1315,29 @@ fn fly_first_round(
 /// Takes in the layout round that flew in the frame of `document_host`'s document, waiting for it to land, and pays it as
 /// a layout update pays its last round, where the round left the document laid out as of the frame. Answers whether it
 /// did: no other round runs, so what the host wrote since the frame flew stays the next layout update's.
+///
+/// A read that waited for the frame since may have paid the round, or had it skipped. The document then is laid out as of
+/// that read: by the read's own layout update, or by the round, which runs here where it needs no tree build.
 fn take_flown_layout_in(main_thread: &MainThread, document_host: &DocumentHost, read: &BegunRead) -> bool {
     let host = layout_update_host(document_host);
     document_host.take_frame_in_with(read);
-    let Some(FlownRound {
-        mut answer,
-        rebuilds_tree,
-    }) = document_host.take_flown_round()
-    else {
-        return false;
+    let (mut answer, rebuilds_tree) = match document_host.take_flown_round() {
+        Some(FlownRound { answer, rebuilds_tree }) => (answer, rebuilds_tree),
+        None => {
+            let facts = host.document_facts(main_thread, read);
+            if host_layout_is_up_to_date(document_host, read, &facts) {
+                return facts.document_is_active
+                    && !has_size_containers_needing_evaluation_after_layout(document_host, read);
+            }
+            if facts.has_pending_layout_tree_changes() {
+                return false;
+            }
+            let round = next_round(main_thread, document_host, read, &host, facts, false);
+            if round.rebuilds_tree {
+                return false;
+            }
+            (run_layout_round_job(document_host, read, round.job), false)
+        }
     };
     // Paying the round drains its commits.
     let resized_size_container = answer.resized_size_containers().next().is_some();

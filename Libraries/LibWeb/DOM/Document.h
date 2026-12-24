@@ -573,6 +573,7 @@ public:
     // Takes in the layout round that flew, as the frame it flew in left the document, and answers how that left the
     // document: no other round runs, so what was written since the round flew is the next layout update's.
     FlownLayout take_flown_layout_in();
+    void note_style_read_between_rendering_updates();
     // While one lives, the document reads as the layout that flew left it: the writes made since wait behind those made
     // meanwhile, and its layout is up to date as of the frame.
     class [[nodiscard]] LayoutAsItFlew {
@@ -1323,6 +1324,11 @@ public:
     [[nodiscard]] bool has_pending_scroll_container_resnap() const { return m_needs_scroll_container_resnap && m_may_have_scroll_snap_areas; }
     void set_may_have_scroll_snap_areas() { m_may_have_scroll_snap_areas = true; }
     [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_may_have_scroll_snap_areas; }
+
+    // Whether anything written beside the style update in flight may have style to update.
+    [[nodiscard]] bool wrote_style_beside_flown_style_update() const;
+    // Whether a write queued behind the frame in flight may leave the document's layout out of date.
+    [[nodiscard]] bool has_queued_writes_that_may_stale_layout() const;
 
     // Whether a node in this document has ever carried a blocking wheel event listener. It never
     // goes back to false: a node that stopped carrying one still has descendants whose inherited

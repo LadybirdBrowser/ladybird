@@ -136,7 +136,14 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
         let Some(license) = FlightLicense::for_blocker(blocker) else {
             return FfiFirstLayoutRoundFlight::DoesNotFly;
         };
-        fly_first_round(&main_thread, host, read, inputs, &license)
+        // NB: A read that finds the round unbegun has it skipped, but where an element may remember its size, that is the
+        //     one this round gives it.
+        let keeps_unbegun_round = crate::css::style::engine_calls::may_have_elements_remembering_size(host, read);
+        let flight = fly_first_round(&main_thread, host, read, inputs, &license);
+        if keeps_unbegun_round && !matches!(flight, FfiFirstLayoutRoundFlight::DoesNotFly) {
+            host.keep_unbegun_round();
+        }
+        flight
     })
 }
 

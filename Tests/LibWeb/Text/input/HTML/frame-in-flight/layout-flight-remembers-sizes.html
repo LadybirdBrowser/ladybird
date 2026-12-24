@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    #box { contain-intrinsic-size: auto 7px; white-space: pre; line-height: 20px; }
+</style>
+<div id="box">a</div>
+<div id="other">other</div>
+<script>
+    // The element remembers the size that the layout in flight gave it, whatever a task writes beside that layout.
+    async function run(lines, beside) {
+        box.style.contentVisibility = "";
+        await whileRecordingInFlight(() => {
+            box.firstChild.data = "a\n".repeat(lines - 1) + "a";
+        }, beside);
+        await nextFrame();
+        box.style.contentVisibility = "hidden";
+        return box.offsetHeight;
+    }
+
+    promiseTest(async () => {
+        println(`after a style write: ${await run(3, () => { other.style.backgroundColor = "blue"; })}`);
+        println(`after the element is hidden: ${await run(4, () => { box.style.contentVisibility = "hidden"; })}`);
+        println(`after the element is hidden and read: ${await run(5, () => {
+            box.style.contentVisibility = "hidden";
+            box.offsetHeight;
+        })}`);
+    });
+</script>
