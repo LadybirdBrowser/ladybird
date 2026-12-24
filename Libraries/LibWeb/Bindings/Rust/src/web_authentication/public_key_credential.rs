@@ -16,7 +16,9 @@ use super::ceremony::is_user_verifying_platform_authenticator_available;
 use crate::bindings::conversions::{BufferSource, ToJs, record_to_js, sequence_to_js};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, create_dictionary_object, set_dictionary_member, wrap};
+use crate::bindings::interface::{
+    Inherits, Ref, Wrappable, create_dictionary_object, inherits, set_dictionary_member, wrap,
+};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::credential_management::credential::Credential;
@@ -174,6 +176,7 @@ pub(crate) enum AnyAuthenticatorResponse {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct PublicKeyCredential {
     credential: Credential,
     // https://w3c.github.io/webauthn/#dom-publickeycredential-identifier-slot
@@ -189,11 +192,7 @@ pub(crate) struct PublicKeyCredential {
 
 impl Wrappable for PublicKeyCredential {}
 
-impl Inherits<Credential> for PublicKeyCredential {
-    fn parent(&self) -> &Credential {
-        &self.credential
-    }
-}
+inherits!(PublicKeyCredential, Credential, credential);
 
 // https://w3c.github.io/webauthn/#base64url-encoding
 pub(crate) fn base64url_encode(bytes: &[u8]) -> Utf16String {

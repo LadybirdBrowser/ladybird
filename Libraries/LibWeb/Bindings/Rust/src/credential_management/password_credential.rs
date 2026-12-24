@@ -18,7 +18,7 @@ use super::password_credential_operations::{
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::interface::{Inherits, Ref, Wrappable};
+use crate::bindings::interface::{Ref, Wrappable, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::html_form_element::CppHTMLFormElement;
 
@@ -38,6 +38,7 @@ pub(crate) enum PasswordCredentialInit {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct PasswordCredential {
     credential: Credential,
     user_data: CredentialUserData,
@@ -45,17 +46,12 @@ pub(crate) struct PasswordCredential {
     password: UsvString,
     // https://w3c.github.io/webappsec-credential-management/#dom-credential-origin-slot
     #[gc(untraced)]
-    #[cfg_attr(web_idl_bindings, expect(dead_code, reason = "no algorithm reads [[origin]] yet"))]
     origin: Origin,
 }
 
 impl Wrappable for PasswordCredential {}
 
-impl Inherits<Credential> for PasswordCredential {
-    fn parent(&self) -> &Credential {
-        &self.credential
-    }
-}
+inherits!(PasswordCredential, Credential, credential);
 
 fn current_settings_object_origin(cx: &BrandedCallContext<'_>) -> Origin {
     relevant_settings_object(cx.realm().global_object()).origin()

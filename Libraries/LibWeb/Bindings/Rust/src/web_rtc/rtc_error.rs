@@ -10,7 +10,7 @@ use ak::Utf16String;
 use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::interface::{Wrappable, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::webidl::dom_exception::DOMException;
 
@@ -39,17 +39,14 @@ pub(crate) struct RTCErrorInit {
 
 // https://w3c.github.io/webrtc-pc/#rtcerror-interface
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct RTCError {
     dom_exception: DOMException,
 }
 
 impl Wrappable for RTCError {}
 
-impl Inherits<DOMException> for RTCError {
-    fn parent(&self) -> &DOMException {
-        &self.dom_exception
-    }
-}
+inherits!(RTCError, DOMException, dom_exception);
 
 impl RTCError {
     /// https://w3c.github.io/webrtc-pc/#dom-rtcerror-constructor

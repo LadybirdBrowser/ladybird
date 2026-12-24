@@ -16,7 +16,7 @@ use libjs_rust::api::{GcRefCell, Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::paint_timing::paint_timing::is_exposed_for_paint_timing;
@@ -25,6 +25,7 @@ use crate::performance_timeline::performance_observer::PerformanceObserverInit;
 
 /// https://w3c.github.io/event-timing/#sec-performance-event-timing
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct PerformanceEventTiming {
     // NB: An entry is "event", unless it is the copy of an entry that is queued as the first input.
     entry: PerformanceEntry,
@@ -74,11 +75,7 @@ static NEXT_DISPATCH_ORDER: AtomicU64 = AtomicU64::new(0);
 
 impl Wrappable for PerformanceEventTiming {}
 
-impl Inherits<PerformanceEntry> for PerformanceEventTiming {
-    fn parent(&self) -> &PerformanceEntry {
-        &self.entry
-    }
-}
+inherits!(PerformanceEventTiming, PerformanceEntry, entry);
 
 impl PerformanceEventTiming {
     // https://w3c.github.io/event-timing/#initialize-event-timing

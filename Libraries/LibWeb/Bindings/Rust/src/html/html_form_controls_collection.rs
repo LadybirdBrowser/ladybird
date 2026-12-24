@@ -8,8 +8,6 @@
 //! HTMLFormControlsCollection,
 //! https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#htmlformcontrolscollection
 
-use core::mem::offset_of;
-
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Trace;
 use libweb_rust::dom::bindings::{self as dom_bindings, Collection, CollectionFilter};
@@ -17,7 +15,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, Collection, CollectionFil
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_node;
-use crate::bindings::interface::{Inherits, Ref, Wrappable};
+use crate::bindings::interface::{Ref, Wrappable, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
@@ -36,17 +34,9 @@ pub(crate) struct HTMLFormControlsCollection {
     parent: HTMLCollection,
 }
 
-const _: () = assert!(offset_of!(HTMLFormControlsCollection, parent) == 0);
-
 impl Wrappable for HTMLFormControlsCollection {}
 
-impl Inherits<HTMLCollection> for HTMLFormControlsCollection {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, parent) == 0;
-
-    fn parent(&self) -> &HTMLCollection {
-        &self.parent
-    }
-}
+inherits!(HTMLFormControlsCollection, HTMLCollection, parent);
 
 impl HTMLFormControlsCollection {
     pub(crate) fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> bool {

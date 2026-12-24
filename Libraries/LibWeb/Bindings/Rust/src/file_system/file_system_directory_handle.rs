@@ -14,7 +14,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Value};
 use crate::bindings::async_iterable::{AsyncIterable, END_OF_ITERATION, pair_iteration_result};
 use crate::bindings::conversions::{ToJs, UsvString, sequence_to_js};
 use crate::bindings::global_object::relevant_global_object;
-use crate::bindings::interface::{Inherits, Wrappable, allocate};
+use crate::bindings::interface::{Wrappable, allocate, inherits};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -46,6 +46,7 @@ pub(crate) struct FileSystemRemoveOptions {
 
 // https://fs.spec.whatwg.org/#filesystemdirectoryhandle
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct FileSystemDirectoryHandle {
     handle: FileSystemHandle,
 }
@@ -56,11 +57,7 @@ impl Wrappable for FileSystemDirectoryHandle {
     }
 }
 
-impl Inherits<FileSystemHandle> for FileSystemDirectoryHandle {
-    fn parent(&self) -> &FileSystemHandle {
-        &self.handle
-    }
-}
+inherits!(FileSystemDirectoryHandle, FileSystemHandle, handle);
 
 /// What a step of getFileHandle(), getDirectoryHandle() or removeEntry() rejects with.
 enum Rejection {

@@ -15,11 +15,12 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, Realm, Trace};
 
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable};
+use crate::bindings::interface::{Ref, Wrappable, inherits};
 use crate::media_source_extensions::source_buffer::SourceBuffer;
 
 // https://w3c.github.io/media-source/#managedsourcebuffer-interface
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct ManagedSourceBuffer {
     source_buffer: SourceBuffer,
 }
@@ -46,8 +47,4 @@ impl GetTheParent for ManagedSourceBuffer {
     }
 }
 
-impl Inherits<SourceBuffer> for ManagedSourceBuffer {
-    fn parent(&self) -> &SourceBuffer {
-        &self.source_buffer
-    }
-}
+inherits!(ManagedSourceBuffer, SourceBuffer, source_buffer);

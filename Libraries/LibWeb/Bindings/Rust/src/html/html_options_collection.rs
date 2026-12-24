@@ -8,8 +8,6 @@
 //! HTMLOptionsCollection,
 //! https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#htmloptionscollection
 
-use core::mem::offset_of;
-
 use libjs_rust::api::Trace;
 use libweb_rust::dom::bindings::{self as dom_bindings, Collection};
 use libweb_rust::dom::node::NodeCell;
@@ -19,7 +17,7 @@ use super::html_select_element::{add_to_options, options_exception};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::interface::{Wrappable, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::html_collection::HTMLCollection;
 
@@ -36,17 +34,9 @@ pub(crate) struct HTMLOptionsCollection {
     parent: HTMLCollection,
 }
 
-const _: () = assert!(offset_of!(HTMLOptionsCollection, parent) == 0);
-
 impl Wrappable for HTMLOptionsCollection {}
 
-impl Inherits<HTMLCollection> for HTMLOptionsCollection {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, parent) == 0;
-
-    fn parent(&self) -> &HTMLCollection {
-        &self.parent
-    }
-}
+inherits!(HTMLOptionsCollection, HTMLCollection, parent);
 
 impl HTMLOptionsCollection {
     pub(crate) fn new(collection: Collection) -> Self {

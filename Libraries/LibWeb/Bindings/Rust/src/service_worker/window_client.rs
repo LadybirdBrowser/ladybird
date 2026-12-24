@@ -16,7 +16,7 @@ use liburl_rust::url::{ExcludeFragment, Url};
 use crate::bindings::conversions::{FrozenArray, UsvString, WorldArrays};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap,
+    Ref, Wrappable, allocate, inherits, with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::with_call_context;
@@ -50,6 +50,7 @@ fn matches_about_blank(url: &Url) -> bool {
 
 // https://w3c.github.io/ServiceWorker/#windowclient
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct WindowClient {
     client: Client,
 
@@ -73,11 +74,7 @@ impl Wrappable for WindowClient {
     }
 }
 
-impl Inherits<Client> for WindowClient {
-    fn parent(&self) -> &Client {
-        &self.client
-    }
-}
+inherits!(WindowClient, Client, client);
 
 impl WindowClient {
     // https://w3c.github.io/ServiceWorker/#create-windowclient-algorithm

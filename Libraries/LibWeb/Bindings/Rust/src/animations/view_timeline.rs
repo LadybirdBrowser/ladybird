@@ -19,7 +19,7 @@ use super::animation_timeline::{
 use super::document_timeline::document_of_realm;
 use super::scroll_timeline::{ScrollAxis, ScrollTimeline};
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_keyword_value::CSSKeywordValue;
@@ -59,6 +59,7 @@ pub(crate) struct ViewTimelineOptions<'vm> {
 }
 
 // https://drafts.csswg.org/scroll-animations-1/#viewtimeline
+#[repr(C)]
 pub(crate) struct ViewTimeline {
     scroll_timeline: ScrollTimeline,
 }
@@ -70,11 +71,7 @@ unsafe impl Trace for ViewTimeline {
     }
 }
 
-impl Inherits<ScrollTimeline> for ViewTimeline {
-    fn parent(&self) -> &ScrollTimeline {
-        &self.scroll_timeline
-    }
-}
+inherits!(ViewTimeline, ScrollTimeline, scroll_timeline);
 
 impl Wrappable for ViewTimeline {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;

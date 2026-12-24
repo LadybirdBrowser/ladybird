@@ -11,7 +11,7 @@ use libjs_rust::api::{GcRefCell, Trace};
 use libweb_rust::dom::direct_getters::Field;
 
 use super::dom_point_read_only::{DOMPointInit, DOMPointReadOnly, deserialize_point, serialize_point};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -28,15 +28,7 @@ pub(crate) struct DOMPoint {
 
 impl Wrappable for DOMPoint {}
 
-impl Inherits<DOMPointReadOnly> for DOMPoint {
-    const PARENT_IS_AT_START: bool = core::mem::offset_of!(Self, point) == 0;
-
-    fn parent(&self) -> &DOMPointReadOnly {
-        &self.point
-    }
-}
-
-const _: () = assert!(<DOMPoint as Inherits<DOMPointReadOnly>>::PARENT_IS_AT_START);
+inherits!(DOMPoint, DOMPointReadOnly, point);
 
 impl DOMPoint {
     pub(crate) const X_GETTER: Field = DOMPointReadOnly::X_GETTER;
