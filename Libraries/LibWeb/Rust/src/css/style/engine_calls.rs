@@ -194,6 +194,23 @@ impl EngineWrite {
         !matches!(self, Self::TextData { .. } | Self::EndStyleUpdate { .. })
     }
 
+    /// Whether the write is a publication, says where nodes stand in the tree whose links one publishes, or has the
+    /// engine read rows that one made before it holds.
+    pub(crate) fn goes_with_publications(&self) -> bool {
+        matches!(
+            self,
+            Self::Publish(_)
+                | Self::DomOrderLinks(_)
+                | Self::RetireTexts(_)
+                | Self::ShadowRoot { .. }
+                | Self::TreeScopeRoot { .. }
+                | Self::SlotAssignedNodes
+                | Self::TopLayerMove { .. }
+                | Self::BoxKindChange { .. }
+                | Self::MoveHover(_)
+        )
+    }
+
     pub(crate) fn apply(self, engine: &mut StyleEngine) {
         match self {
             Self::EndStyleUpdate { pinned } => {
@@ -414,7 +431,7 @@ pub extern "C" fn style_engine_mint_style_node(host: &DocumentHost) -> u32 {
 
 /// The host publishes the nodes' facts under the same identities it sends the engine.
 /// A shadow root can take its identity alone before any of its descendants arrive.
-pub(super) fn mint_style_nodes(host: &DocumentHost, count: usize) -> MintedElements {
+pub(crate) fn mint_style_nodes(host: &DocumentHost, count: usize) -> MintedElements {
     let nodes = host.engine_memo().identities.borrow_mut().mint_elements(count);
     host.engine_memo().projection.borrow_mut().writes().mint(nodes.iter());
     host.queue_change(ArenaChange::Engine(EngineWrite::MintStyleNodes(nodes.clone())));

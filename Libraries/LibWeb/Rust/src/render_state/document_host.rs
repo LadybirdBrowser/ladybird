@@ -1167,6 +1167,12 @@ impl DocumentHost {
         *answer
     }
 
+    /// Whether the host published as it drained the style update that flew, and holds the publication until the drain
+    /// ends.
+    pub(crate) fn holds_publication_of_style_drain(&self) -> bool {
+        self.changes.holds_publication_of_drain()
+    }
+
     /// Whether the render state installed `style_record`, the record of the element `style_node` names, in its box ahead
     /// of the host, and marked the relayout the move asks for: the render side installed it with the style update
     /// the host took last.
@@ -1902,6 +1908,7 @@ impl DocumentHost {
 mod tests {
     use super::*;
     use crate::css::style::boundary::StyleChange;
+    use crate::css::style::engine_calls::EngineWrite;
     use crate::css::style::input_types::STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED;
     use crate::render_state::ScriptForcedRead;
 
@@ -2159,6 +2166,47 @@ mod tests {
         host.ask(ScriptForcedRead::for_test(), |state| {
             assert!(!state.engine_mut().has_deferred_element_style_input(node));
         });
+    }
+
+    /// Writes a row of the host's and publishes it.
+    fn publish_a_row(host: &DocumentHost) {
+        crate::css::style::engine_calls::mint_style_nodes(host, 1);
+        host.publish_element_writes();
+    }
+
+    #[test]
+    fn a_publication_of_a_style_drain_stays_behind_those_made_beside_the_update() {
+        let host = TestHost::new();
+        let host = host.host();
+        host.changes.take_for_flight(true);
+        publish_a_row(host);
+        begin_drain(host);
+        assert!(!host.holds_publication_of_style_drain());
+        host.ask(ScriptForcedRead::for_test(), |_| ());
+        publish_a_row(host);
+        assert!(host.holds_publication_of_style_drain());
+        host.queue_change(ArenaChange::Engine(EngineWrite::SlotAssignedNodes));
+        assert_eq!(host.changes.held_style.borrow().len(), 3);
+        assert!(matches!(
+            host.changes.held_style.borrow().last(),
+            Some(ArenaChange::Engine(EngineWrite::SlotAssignedNodes))
+        ));
+        host.end_style_drain();
+        assert!(!host.holds_publication_of_style_drain());
+        assert!(host.changes.held_style.borrow().is_empty());
+        host.ask(ScriptForcedRead::for_test(), |_| ());
+    }
+
+    #[test]
+    fn a_publication_of_a_style_drain_waits_for_no_other() {
+        let host = TestHost::new();
+        let host = host.host();
+        host.changes.take_for_flight(true);
+        begin_drain(host);
+        publish_a_row(host);
+        assert!(!host.holds_publication_of_style_drain());
+        assert!(host.changes.held_style.borrow().is_empty());
+        host.end_style_drain();
     }
 
     #[test]
