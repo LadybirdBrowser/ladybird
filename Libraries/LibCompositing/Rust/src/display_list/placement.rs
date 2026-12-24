@@ -10,7 +10,8 @@
 //! because they hold whole group effects.
 
 use crate::display_list::animated_transform_spaces::{
-    MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT, animated_transform_anchors, raster_scale_of, roots_of_transform_animations,
+    MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT, MAXIMUM_COUNT_OF_TRANSFORMS_IN_MOTION, animated_transform_anchors,
+    raster_scale_of, roots_of_transform_animations,
 };
 use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, ContextRef, DisplayListCommandRun, EffectNodeIndex, SpatialNodeIndex,
@@ -55,6 +56,7 @@ pub(super) const MAXIMUM_RASTER_SPACE_COUNT: usize = 1
     + MAXIMUM_SCROLLER_SPACE_COUNT
     + MAXIMUM_STICKY_BOX_SPACE_COUNT
     + MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT
+    + MAXIMUM_COUNT_OF_TRANSFORMS_IN_MOTION
     + MAXIMUM_PLANE_SPACE_COUNT;
 /// The most clips with rounded corners or a path that the rasters of a node are composited within, each of which a
 /// frame applies on its own.
@@ -87,8 +89,8 @@ pub enum RasterSpaceAnchorKind {
     StickyBox {
         border_box_origin: FloatPoint,
     },
-    /// A spatial node whose transform the compositor animates, whose content is rastered in its own coordinates times
-    /// `raster_scale` and composited through the transform each frame.
+    /// A spatial node whose transform the compositor animates or is in motion, whose content is rastered in its own
+    /// coordinates times `raster_scale` and composited through the transform each frame.
     AnimatedTransform {
         raster_scale: f32,
     },

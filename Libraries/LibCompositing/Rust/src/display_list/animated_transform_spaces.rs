@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The raster spaces at spatial nodes whose transform the compositor animates: which nodes get one, the scale their
-//! content is rastered at, and where that content can show around the node wherever the animation takes it.
+//! The raster spaces at spatial nodes whose transform the compositor animates or the page keeps changing: which nodes
+//! get one, the scale their content is rastered at, and where that content can show around the node wherever its
+//! transform takes it.
 
 use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
 use crate::display_list::placement::{EXTENT_LIMIT_IN_DEVICE_PIXELS, ValuesFoldedDownSpatialChains};
@@ -14,11 +15,14 @@ use crate::visual_animation::{
     MAXIMUM_TRANSFORM_OPERATION_VALUE_COUNT, VisualAnimation, VisualAnimationTransformOperation, VisualAnimationValue,
     interpolate_f32,
 };
-use crate::visual_context::{EffectNodeData, SpatialData, TransformData, VisualContextTree};
+use crate::visual_context::{
+    EffectNodeData, SpatialData, TransformData, TransformInMotion, VisualContextTree, largest_axis_scale,
+};
 use libgfx_rust::{FloatMatrix4x4, FloatRect, IntRect};
 use std::collections::HashMap;
 
 pub const MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT: usize = 32;
+pub const MAXIMUM_COUNT_OF_TRANSFORMS_IN_MOTION: usize = 32;
 const LARGEST_RASTER_SCALE_PAST_PARENT_SCALE: f32 = 4.0;
 pub(crate) const SMALLEST_RASTER_SCALE: f32 = 1.0 / 64.0;
 const RASTER_SCALE_STEPS_PER_UNIT: f32 = 64.0;
@@ -29,18 +33,19 @@ fn transform_animations_of(tree: &VisualContextTree) -> impl Iterator<Item = &Vi
         .filter(|animation| animation.target_kind == FfiVisualAnimationTargetKind::Transform)
 }
 
-/// The nodes whose transform the compositor animates that `is_root` takes.
+/// The nodes whose transform the compositor animates or is in motion that `is_root` takes.
 pub(crate) fn roots_of_transform_animations(
     tree: &VisualContextTree,
     is_root: impl Fn(SpatialNodeIndex) -> bool,
 ) -> impl Iterator<Item = SpatialNodeIndex> {
     transform_animations_of(tree)
         .flat_map(|animation| animation.node_indices.iter().map(|&index| SpatialNodeIndex(index)))
+        .chain(tree.transforms_in_motion().iter().map(|in_motion| in_motion.node))
         .filter(move |&node| is_root(node))
 }
 
-/// Per spatial node, whether it is or is under a node whose transform the compositor animates that `is_root` takes, or
-/// empty where it takes none.
+/// Per spatial node, whether it is or is under a node whose transform the compositor animates or is in motion that
+/// `is_root` takes, or empty where it takes none.
 pub(crate) fn spatial_nodes_under_transform_animations(
     tree: &VisualContextTree,
     is_root: impl Fn(SpatialNodeIndex) -> bool,
@@ -99,14 +104,6 @@ fn transform_operations_stay_in_plane(operations_of_keyframes: &[&[VisualAnimati
             .all(|(from, to)| !matches!(from.kind, Kind::RotateX | Kind::RotateY) || from.values() == to.values())
     });
     each_operation_stays_in_plane && each_rotation_out_of_plane_keeps_its_angle
-}
-
-/// The largest factor a 2D affine matrix scales lengths along either axis by.
-fn largest_axis_scale(matrix: FloatMatrix4x4) -> f32 {
-    let affine = matrix.extract_2d_affine();
-    let x_axis_scale = (affine.a() * affine.a() + affine.b() * affine.b()).sqrt();
-    let y_axis_scale = (affine.c() * affine.c() + affine.d() * affine.d()).sqrt();
-    x_axis_scale.max(y_axis_scale)
 }
 
 /// Per spatial node of the tree, how many times at most the transforms from the node's space to the viewport scale
@@ -206,6 +203,10 @@ pub(crate) fn raster_scale_of(tree: &VisualContextTree, anchor: SpatialNodeIndex
         .filter(|animation| animation.node_indices.contains(&anchor.0))
         .flat_map(transform_keyframe_matrices)
         .map(largest_axis_scale)
+        .chain(
+            tree.transform_in_motion_of(anchor)
+                .map(|in_motion| in_motion.largest_scale),
+        )
         .fold(0.0f32, f32::max);
     let scale_at_largest_keyframe = parent_scale * largest_keyframe_scale;
     if !parent_scale.is_finite() || scale_at_largest_keyframe.is_nan() {
@@ -233,11 +234,63 @@ fn effect_reads_what_is_below_it(data: &EffectNodeData) -> bool {
     }
 }
 
-/// The spatial nodes whose transform the compositor animates that get raster spaces of their own, as the tree alone
-/// decides: the outermost of them, whose animations stay in the plane, under 2D affine transforms, holding no effect
-/// that reads the root group and no part of a 3D sorting context, in tree order up to as many as get one.
+/// The spatial nodes whose transform the compositor animates or is in motion that get raster spaces of their own, as
+/// the tree alone decides: the outermost of them, whose animations stay in the plane, under 2D affine transforms,
+/// holding no effect that reads the root group and no part of a 3D sorting context, in tree order up to as many of each
+/// kind as get one.
 pub fn animated_transform_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIndex> {
+    let nodes_in_motion: Vec<SpatialNodeIndex> = tree
+        .transforms_in_motion()
+        .iter()
+        .map(|in_motion| in_motion.node)
+        .collect();
+    anchors_among_animated_transforms_and(tree, &nodes_in_motion, MAXIMUM_COUNT_OF_TRANSFORMS_IN_MOTION)
+}
+
+/// Those of `nodes` that would get raster spaces of their own if their transforms were in motion and there were enough
+/// spaces, that would keep none from a node whose transform the compositor animates, and that hold no effect that reads
+/// what is below it, as no layer that moves on its own can hold one that reads past what moves with it.
+pub fn nodes_that_can_anchor_spaces_in_motion(
+    tree: &VisualContextTree,
+    nodes: &[SpatialNodeIndex],
+) -> Vec<SpatialNodeIndex> {
+    let animated_nodes = transform_animations_of(tree)
+        .flat_map(|animation| &animation.node_indices)
+        .map(|&index| SpatialNodeIndex(index));
+    let nodes_of_readers = tree
+        .effect_nodes
+        .iter()
+        .filter(|effect| effect_reads_what_is_below_it(&effect.data))
+        .map(|effect| effect.spatial);
+    let mut holds_node_that_cannot_move_along = vec![false; tree.spatial_nodes.len()];
+    for mut node in animated_nodes.chain(nodes_of_readers) {
+        while let Some(holds) = holds_node_that_cannot_move_along.get_mut(node.0 as usize)
+            && !std::mem::replace(holds, true)
+        {
+            node = tree.spatial_nodes[node.0 as usize].parent;
+        }
+    }
+    let nodes: Vec<SpatialNodeIndex> = nodes
+        .iter()
+        .copied()
+        .filter(|node| !holds_node_that_cannot_move_along[node.0 as usize])
+        .collect();
+    let mut anchors = anchors_among_animated_transforms_and(tree, &nodes, usize::MAX);
+    anchors.retain(|anchor| nodes.contains(anchor));
+    anchors
+}
+
+fn anchors_among_animated_transforms_and(
+    tree: &VisualContextTree,
+    nodes_in_motion: &[SpatialNodeIndex],
+    maximum_count_of_anchors_in_motion: usize,
+) -> Vec<SpatialNodeIndex> {
     let mut is_animated_by_spatial_index = vec![false; tree.spatial_nodes.len()];
+    let mut is_in_motion_by_spatial_index = vec![false; tree.spatial_nodes.len()];
+    for node in nodes_in_motion {
+        is_animated_by_spatial_index[node.0 as usize] = true;
+        is_in_motion_by_spatial_index[node.0 as usize] = true;
+    }
     let mut stays_in_plane_by_spatial_index = vec![true; tree.spatial_nodes.len()];
     for animation in transform_animations_of(tree) {
         let stays_in_plane = transform_animation_stays_in_plane(animation);
@@ -246,6 +299,7 @@ pub fn animated_transform_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIn
                 continue;
             };
             *is_animated = true;
+            is_in_motion_by_spatial_index[node_index as usize] = false;
             stays_in_plane_by_spatial_index[node_index as usize] &= stays_in_plane;
         }
     }
@@ -259,12 +313,16 @@ pub fn animated_transform_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIn
         .applied_to(FloatMatrix4x4::identity());
     let mut subtrees_that_keep_nodes_from_anchoring_spaces = None;
     let mut anchors = Vec::new();
+    let (mut animated_anchor_count, mut anchor_in_motion_count) = (0, 0);
     for (index, node) in tree.spatial_nodes.iter().enumerate() {
-        if anchors.len() == MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT {
-            break;
-        }
+        let (anchor_count_of_kind, maximum_anchor_count_of_kind) = if is_in_motion_by_spatial_index[index] {
+            (&mut anchor_in_motion_count, maximum_count_of_anchors_in_motion)
+        } else {
+            (&mut animated_anchor_count, MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT)
+        };
         let anchor = SpatialNodeIndex(index as u32);
-        if !is_animated_by_spatial_index[index]
+        if *anchor_count_of_kind == maximum_anchor_count_of_kind
+            || !is_animated_by_spatial_index[index]
             || !stays_in_plane_by_spatial_index[index]
             || !matches!(node.data, SpatialData::Transform(_))
         {
@@ -301,6 +359,7 @@ pub fn animated_transform_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIn
         {
             continue;
         }
+        *anchor_count_of_kind += 1;
         anchors.push(anchor);
     }
     anchors
@@ -430,7 +489,18 @@ enum SweptOperation {
         tangent_of_x_angle: ValueRange,
         tangent_of_y_angle: ValueRange,
     },
+    /// The entries of the matrix, in the order of an `AffineTransform`.
+    Affine([ValueRange; 6]),
     KeepsPointsInPlace,
+}
+
+impl SweptOperation {
+    fn of_transform_in_motion(in_motion: &TransformInMotion) -> Self {
+        Self::Affine(std::array::from_fn(|entry| ValueRange {
+            lowest: f64::from(in_motion.lowest_entries[entry]),
+            highest: f64::from(in_motion.highest_entries[entry]),
+        }))
+    }
 }
 
 type ValueRangesOfOperation = [ValueRange; MAXIMUM_TRANSFORM_OPERATION_VALUE_COUNT];
@@ -636,6 +706,9 @@ fn swept_through(operation: SweptOperation, SweptBounds { x, y }: SweptBounds) -
             tangent_of_x_angle,
             tangent_of_y_angle,
         } => (x.plus(y.times(tangent_of_x_angle)), y.plus(x.times(tangent_of_y_angle))),
+        SweptOperation::Affine([a, b, c, d, e, f]) => {
+            (x.times(a).plus(y.times(c)).plus(e), x.times(b).plus(y.times(d)).plus(f))
+        }
         SweptOperation::KeepsPointsInPlace => (x, y),
     };
     SweptBounds { x, y }
@@ -647,6 +720,7 @@ pub struct SweepsOfTransformAnimations {
     // Per animated node, the operations of each of its animations, or none for an animation that can take content
     // anywhere.
     swept_operations_of_animations_by_spatial_index: HashMap<u32, Vec<Option<Vec<SweptOperation>>>>,
+    swept_matrix_in_motion_by_spatial_index: HashMap<u32, SweptOperation>,
 }
 
 // The nearest node at or above `node` that `takes_node` takes, where nothing but transforms and backface visibility
@@ -689,11 +763,17 @@ impl SweepsOfTransformAnimations {
         }
         Self {
             swept_operations_of_animations_by_spatial_index,
+            swept_matrix_in_motion_by_spatial_index: tree
+                .transforms_in_motion()
+                .iter()
+                .map(|in_motion| (in_motion.node.0, SweptOperation::of_transform_in_motion(in_motion)))
+                .collect(),
         }
     }
 
     // Where content within `content_bounds`, in the coordinates of the content of the node of `transform`, can show in
-    // those of the node's parent: where the tree holds it, and wherever a sample of an animation of the node takes it.
+    // those of the node's parent: where the tree holds it, wherever a sample of an animation of the node takes it, and
+    // wherever its transform can be while it is in motion.
     // None where that cannot be bounded.
     fn swept_bounds_in_parent(
         &self,
@@ -702,6 +782,9 @@ impl SweepsOfTransformAnimations {
         content_bounds: SweptBounds,
     ) -> Option<SweptBounds> {
         let mut bounds = content_bounds.mapped_through(transform.matrix_including_origin())?;
+        if let Some(&swept_matrix) = self.swept_matrix_in_motion_by_spatial_index.get(&node.0) {
+            bounds = bounds.united(swept_through(swept_matrix, content_bounds).if_finite()?);
+        }
         let Some(swept_operations_of_animations) = self.swept_operations_of_animations_by_spatial_index.get(&node.0)
         else {
             return Some(bounds);
