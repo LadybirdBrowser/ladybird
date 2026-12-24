@@ -7,7 +7,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -167,29 +166,6 @@ URL::Origin WorkerGlobalScope::site_for_cookies() const
 void WorkerGlobalScope::terminate_a_worker()
 {
     web_html_terminate_a_worker(m_state);
-}
-
-// https://w3c.github.io/webappsec-csp/#run-global-object-csp-initialization
-ContentSecurityPolicy::Directives::Directive::Result WorkerGlobalScope::run_csp_initialization() const
-{
-    // 1. Let result be "Allowed".
-    auto result = ContentSecurityPolicy::Directives::Directive::Result::Allowed;
-
-    // 2. For each policy of global’s CSP list:
-    for (auto const& policy : policy_container()->csp_list.policies()) {
-        // 1. For each directive of policy:
-        for (auto const& directive : policy->directives()) {
-            // 1. Execute directive’s initialization algorithm on global. If its returned value is "Blocked", then set
-            //    result to "Blocked".
-            auto directive_result = ContentSecurityPolicy::Directives::initialization(directive, GC::Ref { *this }, policy);
-            if (directive_result == ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
-                result = ContentSecurityPolicy::Directives::Directive::Result::Blocked;
-            }
-        }
-    }
-
-    // 3. Return result.
-    return result;
 }
 
 }

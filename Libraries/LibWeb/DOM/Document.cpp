@@ -474,7 +474,8 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     document->set_ancestor_origins_list(document->ancestor_origins_list_creation_steps());
 
     // 19. Run CSP initialization for a Document given document.
-    document->run_csp_initialization();
+    // NB: No directive has an initialization algorithm that does anything for a Document. The sandbox directive sets
+    //     its flags as the navigation params are created.
 
     // AD-HOC: A document of a WebExtension's origin gets the extension's API before any script of it runs.
     WebExtensions::document_was_created(*document);
@@ -7629,20 +7630,6 @@ Document::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(boo
 
     // 8. Return (unloadPromptShown, unloadPromptCanceled).
     return { unload_prompt_shown, unload_prompt_canceled };
-}
-
-// https://w3c.github.io/webappsec-csp/#run-document-csp-initialization
-void Document::run_csp_initialization() const
-{
-    // 1. For each policy of document’s policy container's CSP list:
-    for (auto const& policy : policy_container()->csp_list.policies()) {
-        // 1. For each directive of policy:
-        for (auto const& directive : policy->directives()) {
-            // 1. Execute directive’s initialization algorithm on document, and assert: its returned value is "Allowed".
-            auto result = ContentSecurityPolicy::Directives::initialization(directive, GC::Ref { *this }, policy);
-            VERIFY(result == ContentSecurityPolicy::Directives::Directive::Result::Allowed);
-        }
-    }
 }
 
 bool Document::has_active_view_transition() const

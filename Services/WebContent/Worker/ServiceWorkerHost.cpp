@@ -198,7 +198,7 @@ void ServiceWorkerHost::set_up_service_worker_global_scope(GC::Ref<Web::Page> pa
 }
 
 // https://w3c.github.io/ServiceWorker/#setup-serviceworkerglobalscope
-bool ServiceWorkerHost::finish_setting_up_service_worker_global_scope(GC::Ref<Web::Fetch::Infrastructure::ResponseView> response)
+void ServiceWorkerHost::finish_setting_up_service_worker_global_scope(GC::Ref<Web::Fetch::Infrastructure::ResponseView> response)
 {
     auto& worker_global_scope = *m_global_scope;
 
@@ -213,11 +213,15 @@ bool ServiceWorkerHost::finish_setting_up_service_worker_global_scope(GC::Ref<We
 
     // 8.8. If the run CSP initialization for a global object algorithm returns "Blocked" when executed upon
     //      workerGlobalScope, set setupFailed to true and abort these steps.
+    // AD-HOC: The only directive with an initialization algorithm is sandbox, whose algorithm blocks a worker when the
+    //         directive sets the sandboxed scripts or the sandboxed origin browsing context flag. No browser blocks a
+    //         worker that way, and WPT expects a worker under such a policy to run with its own origin, so this blocks
+    //         nothing. See https://github.com/w3c/webappsec-csp/issues/279.
     // 8.9. Set globalObject to workerGlobalScope.
     // 9. Wait for globalObject is not null, or for setupFailed to be true.
     // 10. If setupFailed is true, then return null.
     // 11. Return globalObject.
-    return worker_global_scope.run_csp_initialization() != Web::ContentSecurityPolicy::Directives::Directive::Result::Blocked;
+    m_global_scope_is_set_up = true;
 }
 
 void ServiceWorkerHost::run_service_worker_from_its_script_resources()
@@ -269,11 +273,7 @@ void ServiceWorkerHost::run_module_service_worker(GC::Ref<Web::Fetch::Infrastruc
 {
     // NB: The module scripts that the worker's script imports are fetched with the worker's environment settings
     //     object, whose policy container is that of the worker's script resource.
-    if (!finish_setting_up_service_worker_global_scope(response)) {
-        m_start_reply(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
-        return;
-    }
-    m_global_scope_is_set_up = true;
+    finish_setting_up_service_worker_global_scope(response);
 
     // 7. Switching on job's worker type, run these substeps with the following options:
     //    -> "module"
@@ -314,11 +314,8 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::HTML::Script> script, GC
     //    3. Set serviceWorker's global object to workerGlobalScope.
     // NB: The worker's process sets the global object up when it starts, and finishes the setup with the response of
     //     the worker's script resource.
-    if (!m_global_scope_is_set_up && !finish_setting_up_service_worker_global_scope(response)) {
-        m_start_reply(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
-        return;
-    }
-    m_global_scope_is_set_up = true;
+    if (!m_global_scope_is_set_up)
+        finish_setting_up_service_worker_global_scope(response);
     auto& worker_global_scope = *m_global_scope;
 
     // 9. Obtain agent for workerGlobalScope's realm execution context, and run the following steps in that context:

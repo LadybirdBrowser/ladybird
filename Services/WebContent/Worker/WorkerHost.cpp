@@ -210,9 +210,10 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
 
             // 4. If the Run CSP initialization for a global object algorithm returns "Blocked" when executed upon
             //    worker global scope, set response to a network error. [CSP]
-            if (worker_global_scope->run_csp_initialization() == Web::ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
-                response = Web::Fetch::Infrastructure::ResponseView::network_error("Blocked by Content Security Policy"_string);
-            }
+            // AD-HOC: The only directive with an initialization algorithm is sandbox, whose algorithm blocks a worker when the
+            //         directive sets the sandboxed scripts or the sandboxed origin browsing context flag. No browser blocks a
+            //         worker that way, and WPT expects a worker under such a policy to run with its own origin, so this blocks
+            //         nothing. See https://github.com/w3c/webappsec-csp/issues/279.
 
             // 5. If worker global scope's embedder policy's value is compatible with cross-origin isolation and is
             //    shared is true, then set agent's agent cluster's cross-origin isolation mode to "logical" or

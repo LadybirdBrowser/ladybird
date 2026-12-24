@@ -64,7 +64,7 @@ public:
 private:
     void set_up_service_worker_global_scope(GC::Ref<Web::Page>);
     void run_service_worker_from_its_script_resources();
-    bool finish_setting_up_service_worker_global_scope(GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
+    void finish_setting_up_service_worker_global_scope(GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
     void run_module_service_worker(GC::Ref<Web::Fetch::Infrastructure::ResponseView>, Core::ImmutableBytes);
     void run_service_worker(GC::Ref<Web::HTML::Script>, GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
     void lifecycle_event_finished(bool failed);

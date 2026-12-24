@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGScriptElement.h>
 #include <LibWeb/SVG/SVGStyleElement.h>
@@ -469,15 +468,6 @@ Directive::Result inline_check(Directive const& directive, GC::Ptr<DOM::Element 
     default:
         return Directive::Result::Allowed;
     }
-}
-
-Directive::Result initialization(Directive const&, Variant<GC::Ref<DOM::Document const>, GC::Ref<HTML::WorkerGlobalScope const>>, Policy const&)
-{
-    // AD-HOC: The only directive with an initialization algorithm is sandbox, whose algorithm blocks a worker when the
-    //         directive sets the sandboxed scripts or the sandboxed origin browsing context flag. No browser blocks a
-    //         worker that way, and WPT expects a worker under such a policy to run with its own origin, so this blocks
-    //         nothing. See https://github.com/w3c/webappsec-csp/issues/279.
-    return Directive::Result::Allowed;
 }
 
 Directive::Result pre_navigation_check(Directive const& directive, Fetch::Infrastructure::Request& request, Directive::NavigationType navigation_type, Policy const& policy)
