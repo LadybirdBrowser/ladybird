@@ -80,7 +80,6 @@ set(SOURCES
     DOM/AbstractElement.cpp
     DOM/AbstractRange.cpp
     DOM/AccessibilityTree.cpp
-    DOM/AnchorNameMap.cpp
     DOM/ElementData.cpp
     DOM/CharacterData.cpp
     DOM/ClassNames.cpp
