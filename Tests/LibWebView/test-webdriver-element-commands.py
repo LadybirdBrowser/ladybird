@@ -13,6 +13,7 @@ webdriver = importlib.import_module("test-webdriver-delete-session")
 PAGE = (
     "<div style='margin: 1px'>text</div><p style='display: none'><b>hidden</b></p><option>alone</option>"
     "<select><option>first</option><option id='second'>second</option></select>"
+    "<option id='after'>after</option>"
 )
 
 LISTEN_TO_SELECT = """
@@ -53,10 +54,11 @@ def run_test(webdriver_binary):
             value = command("GET", f"element/{div}/css/{name}")
             assert value == "", (name, value)
 
-        # An option element without a select element to show it cannot be clicked.
-        option = find("css selector", "option")
-        error = command("POST", f"element/{option}/click", {}, expected_status=400)
-        assert error["error"] == "element not interactable", error
+        # An option element without a select element to show it cannot be clicked, whether one comes before it or not.
+        for selector in ("option", "#after"):
+            option = find("css selector", selector)
+            error = command("POST", f"element/{option}/click", {}, expected_status=400)
+            assert error["error"] == "element not interactable", (selector, error)
 
         # A click on an option of a select element fires the events of the user, whose mousedown activates the page.
         script = {"script": LISTEN_TO_SELECT, "args": []}
