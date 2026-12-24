@@ -1,0 +1,50 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    table { border-spacing: 0; }
+    td { padding: 0; width: 100px; height: 100px; background: green; }
+    #shadow td:last-child { box-shadow: 0 -4100px red; }
+</style>
+<table>
+    <tr><td style="height: 3000px"></td></tr>
+    <tr id="far"><td></td><td></td></tr>
+    <tr><td style="height: 1000px"></td></tr>
+    <tr id="shadow"><td></td><td></td></tr>
+</table>
+<script>
+    // Both rows lie below the recording window. A cell of the last row paints a shadow at the top
+    // of the page, though the row's own ink overflow does not reach that far.
+    promiseTest(async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        __outputElement.style.display = "none";
+        const output = [];
+        function record(label, cold = false) {
+            internals.beginDisplayListTrace();
+            internals.recordDisplayListForTesting(false, cold);
+            const trace = internals.takeDisplayListTrace().split("\n");
+            function action(id) {
+                const scope = `#${id}/descendants(background-and-borders) `;
+                const line = trace.find(line => line.includes(scope));
+                return line ? line.slice(line.indexOf(scope) + scope.length).trim() : "-";
+            }
+            output.push(`${label}  ${action("far")} ${action("shadow")}`);
+        }
+
+        record("At the top", true);
+        document.querySelector("#shadow td:last-child").style.boxShadow = "none";
+        record("Shadow removed");
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        record("At the bottom");
+        window.scrollTo(0, 0);
+        record("Back at the top");
+
+        document.querySelector("#far td:last-child").style.transform = "translateY(-3000px)";
+        record("Cell transformed into view");
+        record("Cold recording", true);
+
+        __outputElement.style.display = "";
+        for (const line of output) println(line);
+    });
+</script>

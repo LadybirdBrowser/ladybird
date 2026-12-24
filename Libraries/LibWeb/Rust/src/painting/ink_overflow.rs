@@ -11,7 +11,8 @@ use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::painting::border_radii::BorderRadii;
 use crate::painting::corner_shape::CornerShapes;
 use crate::painting::fragment_ownership;
-use crate::painting::paint_order_plan::PaintScope;
+use crate::painting::paint_order;
+use crate::painting::paint_order_plan::{PaintScope, PaintScopeKind};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::published_frame::PublishedPaintState;
 use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
@@ -594,21 +595,58 @@ pub(crate) enum ScopeInkBound {
     NotCovering,
 }
 
-pub(crate) fn scope_ink_bound(source: &impl PaintRead, scope: PaintScope) -> ScopeInkBound {
-    if !source.paintable_row_is_populated(scope.owner) || !scope.paints_only_what_its_owner_contains(source) {
-        return ScopeInkBound::NotCovering;
-    }
-    let ink = source.stored_ink_overflow(scope.owner);
+fn bounded_box_ink(source: &impl PaintRead, owner: NodeSlotId) -> Option<CssPixelRect> {
+    let ink = source.stored_ink_overflow(owner);
     // What makes a box's contribution to its containing block unbounded also moves or spreads what the box's own
     // scope paints away from the rect: a sticky or animated offset, a filter, later fragments. The viewport's
     // content is cut to it by the window rather than by a clip of the tree.
-    if ink.unbounded || ink.contribution_unbounded || source.node_kind_if_live(scope.owner) == Some(NodeKind::Viewport)
+    if ink.unbounded || ink.contribution_unbounded || source.node_kind_if_live(owner) == Some(NodeKind::Viewport) {
+        return None;
+    }
+    source.absolute_ink_overflow_rect(owner)
+}
+
+pub(crate) fn scope_ink_bound(source: &impl PaintRead, scope: PaintScope) -> ScopeInkBound {
+    if !source.paintable_row_is_populated(scope.owner) {
+        return ScopeInkBound::NotCovering;
+    }
+    if scope.paints_only_what_its_owner_contains(source) {
+        return bounded_box_ink(source, scope.owner).map_or(ScopeInkBound::Unbounded, ScopeInkBound::Rect);
+    }
+
+    // A row isn't the containing block of its cells, so its ink can miss what they paint.
+    // Only the descendant phases let us account for that ink by visiting the paint children
+    // alone. A stacking context may also paint boxes hoisted to it.
+    if !matches!(scope.kind, PaintScopeKind::Descendants(_))
+        || !style_queries::display(source, scope.owner).is_table_row()
     {
+        return ScopeInkBound::NotCovering;
+    }
+    let Some(mut bound) = bounded_box_ink(source, scope.owner) else {
+        return ScopeInkBound::Unbounded;
+    };
+    let space = source.paintable_data(scope.owner).accumulated_visual_context.spatial;
+    let children = std::iter::successors(paint_order::first_paint_child(source, scope.owner), |&child| {
+        paint_order::next_paint_sibling_of_paint_child(source, child)
+    });
+    for cell in children {
+        let cell_scope = PaintScope { owner: cell, ..scope };
+        if !style_queries::display(source, cell).is_table_cell()
+            || !cell_scope.paints_only_what_its_owner_contains(source)
+            || source.paintable_data(cell).accumulated_visual_context.spatial != space
+            || source.stored_ink_overflow(cell).holds_what_a_transform_moves
+        {
+            return ScopeInkBound::NotCovering;
+        }
+        let Some(ink) = bounded_box_ink(source, cell) else {
+            return ScopeInkBound::Unbounded;
+        };
+        bound.unite(ink);
+    }
+    if css_rect_is_saturated(bound) {
         return ScopeInkBound::Unbounded;
     }
-    source
-        .absolute_ink_overflow_rect(scope.owner)
-        .map_or(ScopeInkBound::Unbounded, ScopeInkBound::Rect)
+    ScopeInkBound::Rect(bound)
 }
 
 fn include_child(ink: &mut InkOverflow, child: InkOverflow) {
