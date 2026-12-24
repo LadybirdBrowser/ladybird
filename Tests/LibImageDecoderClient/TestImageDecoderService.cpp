@@ -43,7 +43,7 @@ TEST_CASE(animation_frames_are_decoded_from_a_copy_of_the_shared_buffer)
     auto client = adopt_ref(*new RecordingClient(move(paired.local)));
 
     auto image_file = MUST(Core::MappedFile::map("../LibGfx/test-inputs/webp/extended-lossless-animated.webp"sv));
-    auto local_decoder = MUST(Gfx::ImageDecoder::try_create_for_raw_bytes(image_file->bytes()));
+    auto local_decoder = MUST(Gfx::ImageDecoder::create(image_file->bytes()));
     VERIFY(local_decoder->frame_count() > 1);
     auto expected_second_frame = MUST(local_decoder->frame(1)).image;
     expected_second_frame->set_alpha_type_destructive(Gfx::AlphaType::Premultiplied);

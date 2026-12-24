@@ -8,38 +8,30 @@
 #include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <LibCore/MappedFile.h>
-#include <LibGfx/ImageFormats/AVIFLoader.h>
-#include <LibGfx/ImageFormats/BMPLoader.h>
 #include <LibGfx/ImageFormats/ExifReader.h>
-#include <LibGfx/ImageFormats/GIFLoader.h>
-#include <LibGfx/ImageFormats/ICOLoader.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
-#include <LibGfx/ImageFormats/JPEGLoader.h>
-#include <LibGfx/ImageFormats/JPEGXLLoader.h>
-#include <LibGfx/ImageFormats/PNGLoader.h>
 #include <LibGfx/ImageFormats/TIFFMetadata.h>
-#include <LibGfx/ImageFormats/WebPLoader.h>
 #include <LibTest/TestCase.h>
 #include <stdio.h>
 #include <string.h>
 
 #define TEST_INPUT(x) ("test-inputs/" x)
 
-static ErrorOr<Gfx::ImageFrameDescriptor> expect_single_frame(Gfx::ImageDecoderPlugin& plugin_decoder)
+static ErrorOr<Gfx::ImageFrameDescriptor> expect_single_frame(Gfx::ImageDecoder& decoder)
 {
-    EXPECT_EQ(plugin_decoder.frame_count(), 1u);
-    EXPECT(!plugin_decoder.is_animated());
-    EXPECT(!plugin_decoder.loop_count());
+    EXPECT_EQ(decoder.frame_count(), 1u);
+    EXPECT(!decoder.is_animated());
+    EXPECT(!decoder.loop_count());
 
-    auto frame = TRY(plugin_decoder.frame(0));
+    auto frame = TRY(decoder.frame(0));
     EXPECT_EQ(frame.duration, 0);
     return frame;
 }
 
-static ErrorOr<Gfx::ImageFrameDescriptor> expect_single_frame_of_size(Gfx::ImageDecoderPlugin& plugin_decoder, Gfx::IntSize size)
+static ErrorOr<Gfx::ImageFrameDescriptor> expect_single_frame_of_size(Gfx::ImageDecoder& decoder, Gfx::IntSize size)
 {
-    EXPECT_EQ(plugin_decoder.size(), size);
-    auto frame = TRY(expect_single_frame(plugin_decoder));
+    EXPECT_EQ(decoder.size(), size);
+    auto frame = TRY(expect_single_frame(decoder));
     EXPECT_EQ(frame.image->size(), size);
     return frame;
 }
@@ -163,10 +155,7 @@ TEST_CASE(test_frames_are_decoded_into_shareable_bitmaps)
     };
     for (auto path : paths) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(path));
-        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::try_create_for_raw_bytes(file->bytes()));
-        EXPECT(decoder);
-        if (!decoder)
-            continue;
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
         for (size_t index = 0; index < decoder->frame_count(); ++index) {
             auto frame = TRY_OR_FAIL(decoder->frame(index));
             if (!frame.image->is_in_shareable_memory())
@@ -178,10 +167,9 @@ TEST_CASE(test_frames_are_decoded_into_shareable_bitmaps)
 TEST_CASE(test_bmp)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/rgba32-1.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame(*plugin_decoder));
+    TRY_OR_FAIL(expect_single_frame(*decoder));
 }
 
 TEST_CASE(test_bmp_v2_rejects_rle8_with_16bpp)
@@ -202,7 +190,7 @@ TEST_CASE(test_bmp_v2_rejects_rle8_with_16bpp)
     bmp_data[67] = 1;
     bmp_data[69] = 1;
 
-    EXPECT(Gfx::BMPImageDecoderPlugin::create(bmp_data).is_error());
+    EXPECT(Gfx::ImageDecoder::create(bmp_data).is_error());
 }
 
 TEST_CASE(test_bmp_v3_rgb16_ignores_embedded_masks)
@@ -220,8 +208,8 @@ TEST_CASE(test_bmp_v3_rgb16_ignores_embedded_masks)
     bmp_data[34] = 4;    // Pixel data size.
     bmp_data[71] = 0x7c; // Pixel data: RGB555 red.
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 }
 
@@ -244,18 +232,17 @@ TEST_CASE(test_bmp_v3_rgb32_completes_alpha_masks)
     bmp_data[72] = 0x11;
     bmp_data[73] = 0xff;
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0x11, 0x22, 0x33));
 }
 
 TEST_CASE(test_bmp_top_down)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/top-down.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame(*plugin_decoder));
+    auto frame = TRY_OR_FAIL(expect_single_frame(*decoder));
     EXPECT_EQ(frame.image->format(), Gfx::BitmapFormat::RGBx8888);
     // Compares only rgb data
     EXPECT_EQ(frame.image->begin()[0] & 0x00ffffffU, 0x00dcc1b8U);
@@ -264,53 +251,48 @@ TEST_CASE(test_bmp_top_down)
 TEST_CASE(test_bmp_1bpp)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/bitmap.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 399, 400 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 399, 400 }));
     EXPECT_EQ(frame.image->begin()[0], 0xff'ff'ff'ff);
 }
 
 TEST_CASE(test_bmp_too_many_palette_colors)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/too-many-palette-colors.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 2 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 2 }));
 }
 
 TEST_CASE(test_bmp_v4)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/2x2x32_v4.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 2 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 2 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 }
 
 TEST_CASE(test_bmp_negative_int_min_height)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/negative-height-int-min.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::create(file->bytes()).is_error());
+    EXPECT(Gfx::ImageDecoder::create(file->bytes()).is_error());
 }
 
 TEST_CASE(test_bmp_v5_icc_profile_out_of_bounds)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/v5-icc-profile-out-of-bounds.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
-    EXPECT(plugin_decoder->icc_data().is_error());
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    EXPECT(decoder->icc_data().is_error());
 }
 
 TEST_CASE(test_bmp_os2_3bit)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/os2_3bpc.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 300, 200 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 300, 200 }));
     EXPECT_EQ(frame.image->get_pixel(150, 100), Gfx::Color::NamedColor::Black);
     EXPECT_EQ(frame.image->get_pixel(152, 100), Gfx::Color::NamedColor::White);
 }
@@ -320,10 +302,9 @@ TEST_CASE(test_bmp_rle24)
     // 2x1 OS/2 2.x BI_RLE24 image: one run of two BGR (0x33, 0x22, 0x11) pixels.
     // Regression test for a misaligned u32 store in the RLE24 decoder (issue #9958).
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/rle24.bmp"sv)));
-    EXPECT(Gfx::BMPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 1 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0x11, 0x22, 0x33));
     EXPECT_EQ(frame.image->get_pixel(1, 0), Gfx::Color(0x11, 0x22, 0x33));
 }
@@ -340,8 +321,8 @@ TEST_CASE(test_bmp_rle4_rows_with_odd_width)
     dib.append(rle_data.data(), rle_data.size());
     auto bmp_data = make_bmp_file(dib, pixel_offset);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 9, 2 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 9, 2 }));
     for (int x = 0; x < 9; ++x) {
         EXPECT_EQ(frame.image->get_pixel(x, 0), Gfx::Color(x % 2 ? 4 * 16 : 3 * 16, 0, 0));
         EXPECT_EQ(frame.image->get_pixel(x, 1), Gfx::Color(x % 2 ? 2 * 16 : 1 * 16, 0, 0));
@@ -358,8 +339,8 @@ TEST_CASE(test_bmp_rgb32_has_no_alpha_channel)
     dib.append(pixels.data(), pixels.size());
     auto bmp_data = make_bmp_file(dib, pixel_offset);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0x11, 0x22, 0x33));
     EXPECT_EQ(frame.image->get_pixel(1, 0), Gfx::Color(0x44, 0x55, 0x66));
 }
@@ -378,8 +359,8 @@ TEST_CASE(test_bmp_v4_rgb16_with_empty_alpha_mask_is_opaque)
     append_u32(dib, 0xf800); // Red pixel, then row padding.
     auto bmp_data = make_bmp_file(dib, pixel_offset);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 }
 
@@ -394,8 +375,8 @@ TEST_CASE(test_bmp_palette_index_out_of_range_is_black)
     dib.append(pixels.data(), pixels.size());
     auto bmp_data = make_bmp_file(dib, pixel_offset);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
     EXPECT_EQ(frame.image->get_pixel(1, 0), Gfx::Color::NamedColor::Black);
 }
@@ -410,8 +391,8 @@ TEST_CASE(test_bmp_ignores_plane_count)
     append_u32(dib, 0xff0000); // Red pixel in BGR order, then row padding.
     auto bmp_data = make_bmp_file(dib, pixel_offset);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 }
 
@@ -428,8 +409,8 @@ TEST_CASE(test_bmp_rle8_skipped_pixels_are_transparent)
     dib.append(rle_data.data(), rle_data.size());
     auto bmp_data = make_bmp_file(dib, pixel_offset);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 4, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 4, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
     EXPECT_EQ(frame.image->get_pixel(1, 0).alpha(), 0);
     EXPECT_EQ(frame.image->get_pixel(2, 0).alpha(), 0);
@@ -448,8 +429,8 @@ TEST_CASE(test_bmp_rle8_top_down)
     dib.append(rle_data.data(), rle_data.size());
     auto bmp_data = make_bmp_file(dib, pixel_offset);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::BMPImageDecoderPlugin::create(bmp_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 2 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bmp_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 2 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
     EXPECT_EQ(frame.image->get_pixel(1, 0), Gfx::Color::NamedColor::Red);
     EXPECT_EQ(frame.image->get_pixel(0, 1), Gfx::Color::NamedColor::Green);
@@ -466,8 +447,8 @@ TEST_CASE(test_ico_malformed_frame)
 
     for (auto test_input : test_inputs) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(test_input));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
-        auto frame_or_error = plugin_decoder->frame(0);
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        auto frame_or_error = decoder->frame(0);
         EXPECT(frame_or_error.is_error());
     }
 }
@@ -477,17 +458,16 @@ TEST_CASE(test_ico_selects_largest_image_with_same_bpp)
     auto input = TEST_INPUT("ico/multiple-sizes-with-same-bpp.ico"sv);
     auto file = TRY_OR_FAIL(Core::MappedFile::map(input));
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
-    EXPECT_EQ(plugin_decoder->size(), Gfx::IntSize(256, 256));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    EXPECT_EQ(decoder->size(), Gfx::IntSize(256, 256));
 }
 
 TEST_CASE(test_cur)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("cur/cursor.cur"sv)));
-    EXPECT(Gfx::ICOImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 32, 32 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 32, 32 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0, 0, 0, 0));
     EXPECT_EQ(frame.image->get_pixel(2, 2), Gfx::Color::NamedColor::Black);
     EXPECT_EQ(frame.image->get_pixel(8, 8), Gfx::Color::NamedColor::White);
@@ -496,52 +476,48 @@ TEST_CASE(test_cur)
 TEST_CASE(test_gif)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("gif/download-animation.gif"sv)));
-    EXPECT(Gfx::GIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::GIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT(plugin_decoder->frame_count());
-    EXPECT(plugin_decoder->is_animated());
-    EXPECT(!plugin_decoder->loop_count());
+    EXPECT(decoder->frame_count());
+    EXPECT(decoder->is_animated());
+    EXPECT(!decoder->loop_count());
 
-    auto frame = TRY_OR_FAIL(plugin_decoder->frame(1));
+    auto frame = TRY_OR_FAIL(decoder->frame(1));
     EXPECT(frame.duration == 400);
 }
 
 TEST_CASE(test_gif_loop_count_from_netscape_extension)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("gif/loop-count-2.gif"sv)));
-    EXPECT(Gfx::GIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::GIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT_EQ(plugin_decoder->frame_count(), 2u);
-    EXPECT(plugin_decoder->is_animated());
+    EXPECT_EQ(decoder->frame_count(), 2u);
+    EXPECT(decoder->is_animated());
 
-    EXPECT_EQ(plugin_decoder->loop_count(), 3u);
+    EXPECT_EQ(decoder->loop_count(), 3u);
 }
 
 TEST_CASE(test_gif_corrupt_second_frame)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("gif/corrupt-second-frame.gif"sv)));
-    EXPECT(Gfx::GIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::GIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT_EQ(plugin_decoder->frame_count(), 2u);
+    EXPECT_EQ(decoder->frame_count(), 2u);
 
-    auto first_frame = TRY_OR_FAIL(plugin_decoder->frame(0));
+    auto first_frame = TRY_OR_FAIL(decoder->frame(0));
     EXPECT_EQ(first_frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 
-    EXPECT(plugin_decoder->frame(1).is_error());
-    EXPECT(!plugin_decoder->frame(0).is_error());
+    EXPECT(decoder->frame(1).is_error());
+    EXPECT(!decoder->frame(0).is_error());
 }
 
 TEST_CASE(test_corrupted_gif)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("gif/corrupted.gif"sv)));
-    EXPECT(Gfx::GIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::GIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(plugin_decoder->frame(0));
-    EXPECT_EQ(plugin_decoder->frame_count(), 1u);
+    auto frame = TRY_OR_FAIL(decoder->frame(0));
+    EXPECT_EQ(decoder->frame_count(), 1u);
 }
 
 TEST_CASE(test_gif_without_global_color_table)
@@ -595,9 +571,9 @@ TEST_CASE(test_gif_without_global_color_table)
         0x3B,
     };
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::GIFImageDecoderPlugin::create(gif_data));
-    EXPECT_EQ(plugin_decoder->frame_count(), 1u);
-    auto frame = TRY_OR_FAIL(plugin_decoder->frame(0));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(gif_data));
+    EXPECT_EQ(decoder->frame_count(), 1u);
+    auto frame = TRY_OR_FAIL(decoder->frame(0));
     EXPECT_EQ(frame.image->size(), Gfx::IntSize(1, 1));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 }
@@ -605,28 +581,19 @@ TEST_CASE(test_gif_without_global_color_table)
 TEST_CASE(test_gif_empty_lzw_data)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("gif/minimal-1x1.gif"sv)));
-    EXPECT(Gfx::GIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::GIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT_EQ(plugin_decoder->frame_count(), 1u);
-    auto frame = TRY_OR_FAIL(plugin_decoder->frame(0));
+    EXPECT_EQ(decoder->frame_count(), 1u);
+    auto frame = TRY_OR_FAIL(decoder->frame(0));
     EXPECT_EQ(frame.image->size(), Gfx::IntSize(1, 1));
-}
-
-TEST_CASE(test_not_ico)
-{
-    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/buggie.png"sv)));
-    EXPECT(!Gfx::ICOImageDecoderPlugin::sniff(file->bytes()));
-    EXPECT(Gfx::ICOImageDecoderPlugin::create(file->bytes()).is_error());
 }
 
 TEST_CASE(test_bmp_embedded_in_ico)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("ico/serenity.ico"sv)));
-    EXPECT(Gfx::ICOImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 16, 16 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 16, 16 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Transparent);
     EXPECT_EQ(frame.image->get_pixel(7, 4), Gfx::Color(161, 0, 0));
 }
@@ -634,10 +601,9 @@ TEST_CASE(test_bmp_embedded_in_ico)
 TEST_CASE(test_24bit_bmp_embedded_in_ico)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("ico/yt-favicon.ico"sv)));
-    EXPECT(Gfx::ICOImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 16, 16 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 16, 16 }));
     EXPECT_EQ(frame.image->get_pixel(14, 14), Gfx::Color(234, 0, 0));
     EXPECT_EQ(frame.image->get_pixel(13, 15), Gfx::Color(255, 10, 15));
 }
@@ -645,9 +611,9 @@ TEST_CASE(test_24bit_bmp_embedded_in_ico)
 TEST_CASE(test_32bit_bmp_with_undoubled_height_in_ico)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("ico/undoubled-height.ico"sv)));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 2 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 2 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
     EXPECT_EQ(frame.image->get_pixel(0, frame.image->height() - 1), Gfx::Color::NamedColor::Blue);
 }
@@ -661,8 +627,8 @@ TEST_CASE(test_undoubled_ico_height_limits)
             append_u32(dib, 0xff0000ff);
         auto ico_data = make_ico_file(1, height == 256 ? 0 : height, 32, dib);
 
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(ico_data));
-        TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, height }));
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(ico_data));
+        TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, height }));
     }
 }
 
@@ -675,8 +641,8 @@ TEST_CASE(test_32bit_bmp_without_alpha_values_in_ico)
     dib.append(pixels_and_mask.data(), pixels_and_mask.size());
     auto ico_data = make_ico_file(2, 1, 32, dib);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(ico_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(ico_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0x11, 0x22, 0x33));
     EXPECT_EQ(frame.image->get_pixel(1, 0).alpha(), 0);
 }
@@ -690,8 +656,8 @@ TEST_CASE(test_32bit_bmp_with_alpha_values_in_ico_ignores_and_mask)
     dib.append(pixels_and_mask.data(), pixels_and_mask.size());
     auto ico_data = make_ico_file(2, 1, 32, dib);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(ico_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 2, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(ico_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 2, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0x11, 0x22, 0x33, 0x80));
     EXPECT_EQ(frame.image->get_pixel(1, 0), Gfx::Color(0x44, 0x55, 0x66));
 }
@@ -709,8 +675,8 @@ TEST_CASE(test_bitfields_bmp_with_alpha_values_in_ico_ignores_and_mask)
     dib.append(pixel_and_mask.data(), pixel_and_mask.size());
     auto ico_data = make_ico_file(1, 1, 32, dib);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(ico_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(ico_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0x11, 0x22, 0x33, 0x80));
 }
 
@@ -725,8 +691,8 @@ TEST_CASE(test_rle8_bmp_in_ico_uses_and_mask)
     dib.append(rle_data_and_mask.data(), rle_data_and_mask.size());
     auto ico_data = make_ico_file(8, 1, 8, dib);
 
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(ico_data));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 8, 1 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(ico_data));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 8, 1 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0).alpha(), 0);
     EXPECT_EQ(frame.image->get_pixel(1, 0), Gfx::Color::NamedColor::Red);
     EXPECT_EQ(frame.image->get_pixel(3, 0), Gfx::Color::NamedColor::Red);
@@ -737,10 +703,9 @@ TEST_CASE(test_rle8_bmp_in_ico_uses_and_mask)
 TEST_CASE(test_malformed_maskless_ico)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("ico/malformed_maskless.ico"sv)));
-    EXPECT(Gfx::ICOImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::ICOImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 16, 16 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 16, 16 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Transparent);
     EXPECT_EQ(frame.image->get_pixel(7, 4), Gfx::Color(161, 0, 0));
 }
@@ -748,37 +713,33 @@ TEST_CASE(test_malformed_maskless_ico)
 TEST_CASE(test_jpeg_sof0_one_scan)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/rgb24.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame(*plugin_decoder));
+    TRY_OR_FAIL(expect_single_frame(*decoder));
 }
 
 TEST_CASE(test_jpeg_sof0_several_scans)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/several_scans.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 592, 800 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 592, 800 }));
 }
 
 TEST_CASE(test_odd_mcu_restart_interval)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/odd-restart.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 102, 77 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 102, 77 }));
 }
 
 TEST_CASE(test_jpeg_rgb_components)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/rgb_components.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 592, 800 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 592, 800 }));
 }
 
 TEST_CASE(test_jpeg_ycck)
@@ -791,9 +752,8 @@ TEST_CASE(test_jpeg_ycck)
 
     for (auto test_input : test_inputs) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(test_input));
-        EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 592, 800 }));
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 592, 800 }));
 
         // Compare difference between pixels so we don't depend on exact CMYK->RGB conversion behavior.
         // These two pixels are currently off by one in R.
@@ -805,23 +765,22 @@ TEST_CASE(test_jpeg_ycck)
 TEST_CASE(test_jpeg_cmyk_no_adobe_marker)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/cmyk-no-adobe-marker.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 10, 10 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 10, 10 }));
 
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(8, 1), Gfx::Color(44, 184, 97));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(1, 8), Gfx::Color(184, 44, 97));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(9, 9), Gfx::Color(24, 24, 194));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(8, 1), Gfx::Color(44, 184, 97));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(1, 8), Gfx::Color(184, 44, 97));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(9, 9), Gfx::Color(24, 24, 194));
 }
 
 TEST_CASE(test_jpeg_cmyk_truncated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/cmyk-no-adobe-marker.jpg"sv)));
     auto truncated_file = file->bytes().slice(0, 450);
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(truncated_file));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 10, 10 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(truncated_file));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 10, 10 }));
 
-    auto image = plugin_decoder->frame(0).value().image;
+    auto image = decoder->frame(0).value().image;
     EXPECT_EQ(image->get_pixel(8, 1), Gfx::Color(44, 184, 97));
     for (int y = 8; y < 10; ++y) {
         for (int x = 0; x < 10; ++x)
@@ -832,66 +791,61 @@ TEST_CASE(test_jpeg_cmyk_truncated)
 TEST_CASE(test_jpeg_cmyk_adobe_transform_0)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/cmyk-adobe-transform-0.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 10, 10 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 10, 10 }));
 
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(8, 1), Gfx::Color(44, 184, 97));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(1, 8), Gfx::Color(184, 44, 97));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(9, 9), Gfx::Color(24, 24, 194));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(8, 1), Gfx::Color(44, 184, 97));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(1, 8), Gfx::Color(184, 44, 97));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(9, 9), Gfx::Color(24, 24, 194));
 }
 
 TEST_CASE(test_jpeg_ycck_adobe_transform_2)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/ycck-adobe-transform-2.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 10, 10 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 10, 10 }));
 
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(8, 1), Gfx::Color(197, 27, 134));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(1, 8), Gfx::Color(24, 199, 134));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(9, 9), Gfx::Color(227, 224, 19));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(8, 1), Gfx::Color(197, 27, 134));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(1, 8), Gfx::Color(24, 199, 134));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(9, 9), Gfx::Color(227, 224, 19));
 }
 
 TEST_CASE(test_jpeg_sof2_spectral_selection)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/spectral_selection.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 592, 800 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 592, 800 }));
 }
 
 TEST_CASE(test_jpeg_sof0_several_scans_odd_number_mcu)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/several_scans_odd_number_mcu.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 600, 600 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 600, 600 }));
 }
 
 TEST_CASE(test_jpeg_sof2_successive_approximation)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/successive_approximation.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 600, 800 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 600, 800 }));
 }
 
 TEST_CASE(test_jpeg_sof2_truncated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/successive_approximation.jpg"sv)));
-    auto full_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto full_decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     auto full_image = TRY_OR_FAIL(full_decoder->frame(0)).image;
 
     // Cut off within the later scans, which only refine the image the earlier ones already cover.
     auto truncated_file = file->bytes().slice(0, file->bytes().size() * 6 / 10);
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(truncated_file));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 600, 800 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(truncated_file));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 600, 800 }));
 
-    auto image = plugin_decoder->frame(0).value().image;
+    auto image = decoder->frame(0).value().image;
     for (auto point : { Gfx::IntPoint { 100, 100 }, Gfx::IntPoint { 300, 400 }, Gfx::IntPoint { 500, 700 } }) {
         auto pixel = image->get_pixel(point.x(), point.y());
         auto full_pixel = full_image->get_pixel(point.x(), point.y());
@@ -905,7 +859,7 @@ TEST_CASE(test_jpeg_sof2_truncated_after_first_scan)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/successive_approximation.jpg"sv)));
     auto bytes = file->bytes();
-    auto full_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(bytes));
+    auto full_decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bytes));
     auto full_image = TRY_OR_FAIL(full_decoder->frame(0)).image;
 
     // Cut off where the second scan's SOS marker starts, so only the first scan arrives, but all of it.
@@ -918,11 +872,11 @@ TEST_CASE(test_jpeg_sof2_truncated_after_first_scan)
         }
     }
     EXPECT(cut > 0);
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(bytes.slice(0, cut)));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 600, 800 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bytes.slice(0, cut)));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 600, 800 }));
 
     // Every row comes out, the bottom ones too, as a coarser version of the full image.
-    auto image = plugin_decoder->frame(0).value().image;
+    auto image = decoder->frame(0).value().image;
     for (int y = 790; y < 800; ++y) {
         auto pixel = image->get_pixel(300, y);
         auto full_pixel = full_image->get_pixel(300, y);
@@ -935,28 +889,25 @@ TEST_CASE(test_jpeg_sof2_truncated_after_first_scan)
 TEST_CASE(test_jpeg_empty_icc)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gradient_empty_icc.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 80, 80 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 80, 80 }));
 }
 
 TEST_CASE(test_jpeg_grayscale_with_app14)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/grayscale_app14.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 80, 80 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 80, 80 }));
 }
 
 TEST_CASE(test_jpeg_grayscale_with_weird_mcu_and_reset_marker)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/grayscale_mcu.jpg"sv)));
-    EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 320, 240 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 320, 240 }));
 }
 
 TEST_CASE(test_jpeg_malformed_header)
@@ -967,8 +918,8 @@ TEST_CASE(test_jpeg_malformed_header)
 
     for (auto test_input : test_inputs) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(test_input));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-        auto frame_or_error = plugin_decoder->frame(0);
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        auto frame_or_error = decoder->frame(0);
         EXPECT(frame_or_error.is_error());
     }
 }
@@ -982,8 +933,8 @@ TEST_CASE(test_jpeg_malformed_frame)
 
     for (auto test_input : test_inputs) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(test_input));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-        auto frame_or_error = plugin_decoder->frame(0);
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        auto frame_or_error = decoder->frame(0);
         EXPECT(frame_or_error.is_error());
     }
 }
@@ -991,16 +942,15 @@ TEST_CASE(test_jpeg_malformed_frame)
 TEST_CASE(test_png)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/buggie.png"sv)));
-    EXPECT(Gfx::PNGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame(*plugin_decoder));
+    TRY_OR_FAIL(expect_single_frame(*decoder));
 }
 
 TEST_CASE(test_png_gamma)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/linear-rgba.png"sv)));
-    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     auto frame = TRY_OR_FAIL(expect_single_frame(*decoder));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(13, 137, 188, 127));
 }
@@ -1008,7 +958,7 @@ TEST_CASE(test_png_gamma)
 TEST_CASE(test_png_gamma_16_bit)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/linear-rgba16.png"sv)));
-    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     auto frame = TRY_OR_FAIL(expect_single_frame(*decoder));
     constexpr Array<u8, 5> expected { 13, 13, 34, 71, 6 };
     for (int y = 0; y < 5; ++y) {
@@ -1021,7 +971,7 @@ TEST_CASE(test_png_truncated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/1x65535.png"sv)));
     auto bytes = file->bytes().slice(0, file->bytes().size() / 2);
-    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(bytes));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bytes));
     auto frame = TRY_OR_FAIL(decoder->frame(0));
     EXPECT_EQ(frame.image->size(), Gfx::IntSize(1, 65535));
     EXPECT_EQ(frame.image->get_pixel(0, 16384), Gfx::Color::NamedColor::Red);
@@ -1031,13 +981,12 @@ TEST_CASE(test_png_truncated)
 TEST_CASE(test_apng)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/apng-1-frame.png"sv)));
-    EXPECT(Gfx::PNGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT_EQ(plugin_decoder->frame_count(), 1u);
-    EXPECT_EQ(plugin_decoder->loop_count(), 0u);
+    EXPECT_EQ(decoder->frame_count(), 1u);
+    EXPECT_EQ(decoder->loop_count(), 0u);
 
-    auto frame = TRY_OR_FAIL(plugin_decoder->frame(0));
+    auto frame = TRY_OR_FAIL(decoder->frame(0));
 
     EXPECT_EQ(frame.duration, 1000);
     EXPECT_EQ(frame.image->get_pixel(64, 32), Gfx::Color(117, 252, 76));
@@ -1047,7 +996,7 @@ TEST_CASE(test_apng)
 TEST_CASE(test_apng_gamma)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/linear-apng.png"sv)));
-    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     EXPECT_EQ(decoder->frame_count(), 2u);
     auto first = TRY_OR_FAIL(decoder->frame(0));
     auto second = TRY_OR_FAIL(decoder->frame(1));
@@ -1059,7 +1008,7 @@ TEST_CASE(test_apng_gamma)
 TEST_CASE(test_apng_gamma_after_blending)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/apng-gamma-over.png"sv)));
-    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     EXPECT_EQ(decoder->frame_count(), 2u);
     auto first = TRY_OR_FAIL(decoder->frame(0));
     auto second = TRY_OR_FAIL(decoder->frame(1));
@@ -1070,13 +1019,12 @@ TEST_CASE(test_apng_gamma_after_blending)
 TEST_CASE(test_apng_idat_not_affecting_next_frame)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/apng-blend.png"sv)));
-    EXPECT(Gfx::PNGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT_EQ(plugin_decoder->frame_count(), 1u);
-    EXPECT_EQ(plugin_decoder->loop_count(), 0u);
+    EXPECT_EQ(decoder->frame_count(), 1u);
+    EXPECT_EQ(decoder->loop_count(), 0u);
 
-    auto frame = TRY_OR_FAIL(plugin_decoder->frame(0));
+    auto frame = TRY_OR_FAIL(decoder->frame(0));
 
     EXPECT_EQ(frame.duration, 1000);
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Transparent);
@@ -1086,12 +1034,11 @@ TEST_CASE(test_apng_idat_not_affecting_next_frame)
 TEST_CASE(test_exif)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/exif.png"sv)));
-    EXPECT(Gfx::PNGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 200, 100 }));
-    EXPECT(plugin_decoder->metadata().has_value());
-    auto const& exif_metadata = static_cast<Gfx::ExifMetadata const&>(plugin_decoder->metadata().value());
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 200, 100 }));
+    EXPECT(decoder->metadata().has_value());
+    auto const& exif_metadata = static_cast<Gfx::ExifMetadata const&>(decoder->metadata().value());
     EXPECT_EQ(*exif_metadata.orientation(), Gfx::TIFF::Orientation::Rotate90Clockwise);
     EXPECT_EQ(frame.image->alpha_type(), Gfx::AlphaType::Unpremultiplied);
 
@@ -1141,10 +1088,9 @@ TEST_CASE(test_jpeg_exif_orientation)
     };
     for (auto const& test_case : cases) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(ByteString::formatted(TEST_INPUT("{}"), test_case.path)));
-        EXPECT(Gfx::JPEGImageDecoderPlugin::sniff(file->bytes()));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, test_case.size));
-        EXPECT(plugin_decoder->metadata().has_value());
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, test_case.size));
+        EXPECT(decoder->metadata().has_value());
 
         expect_quadrant_corners(*frame.image, test_case.corners);
     }
@@ -1153,8 +1099,8 @@ TEST_CASE(test_jpeg_exif_orientation)
 TEST_CASE(test_jpeg_exif_orientation_cmyk)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/exif-orientation-6-cmyk.jpg"sv)));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 20, 40 }));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 20, 40 }));
     expect_quadrant_corners(*frame.image, { 'b', 'r', 'y', 'l' });
 }
 
@@ -1182,9 +1128,8 @@ TEST_CASE(test_avif_rotation_and_mirroring)
     };
     for (auto const& test_case : cases) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(ByteString::formatted(TEST_INPUT("{}"), test_case.path)));
-        EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
-        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, test_case.size));
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, test_case.size));
         expect_quadrant_corners(*frame.image, test_case.corners);
     }
 }
@@ -1192,12 +1137,11 @@ TEST_CASE(test_avif_rotation_and_mirroring)
 TEST_CASE(test_exif_orientation_transpose_non_square)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/exif-orientation-5.png"sv)));
-    EXPECT(Gfx::PNGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 3 }));
-    EXPECT(plugin_decoder->metadata().has_value());
-    auto const& exif_metadata = static_cast<Gfx::ExifMetadata const&>(plugin_decoder->metadata().value());
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 3 }));
+    EXPECT(decoder->metadata().has_value());
+    auto const& exif_metadata = static_cast<Gfx::ExifMetadata const&>(decoder->metadata().value());
     EXPECT_EQ(*exif_metadata.orientation(), Gfx::TIFF::Orientation::Rotate90ClockwiseThenFlipHorizontally);
 
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(255, 0, 0));
@@ -1290,11 +1234,11 @@ TEST_CASE(test_png_malformed_frame)
 
     for (auto test_input : test_inputs) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(test_input));
-        auto plugin_decoder_or_error = Gfx::PNGImageDecoderPlugin::create(file->bytes());
-        if (plugin_decoder_or_error.is_error())
+        auto decoder_or_error = Gfx::ImageDecoder::create(file->bytes());
+        if (decoder_or_error.is_error())
             continue;
-        auto plugin_decoder = plugin_decoder_or_error.release_value();
-        auto frame_or_error = plugin_decoder->frame(0);
+        auto decoder = decoder_or_error.release_value();
+        auto frame_or_error = decoder->frame(0);
         EXPECT(frame_or_error.is_error());
     }
 }
@@ -1304,35 +1248,32 @@ TEST_CASE(test_png_malformed_frame)
 TEST_CASE(test_png_corrupt_idat_does_not_leak)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/corrupt-idat.png"sv)));
-    auto plugin_or_error = Gfx::PNGImageDecoderPlugin::create(file->bytes());
-    // PNGImageDecoderPlugin::create() falls back to a single-frame placeholder when decoding fails, so the result is
-    // not checked here. The test passes if the run completes without LeakSanitizer reports.
-    if (!plugin_or_error.is_error())
-        (void)plugin_or_error.release_value()->frame(0);
+    auto decoder_or_error = Gfx::ImageDecoder::create(file->bytes());
+    // A PNG falls back to a single-frame placeholder when decoding fails, so the result is not checked here. The test
+    // passes if the run completes without LeakSanitizer reports.
+    if (!decoder_or_error.is_error())
+        (void)decoder_or_error.release_value()->frame(0);
 }
 
 TEST_CASE(test_png_large_dimensions)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/65535x1.png"sv)));
-    EXPECT(Gfx::PNGImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 65535, 1 }));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 65535, 1 }));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 
     file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/1x65535.png"sv)));
-    EXPECT(Gfx::PNGImageDecoderPlugin::sniff(file->bytes()));
-    plugin_decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 65535 }));
-    EXPECT_EQ(plugin_decoder->frame(0).value().image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
+    decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 65535 }));
+    EXPECT_EQ(decoder->frame(0).value().image->get_pixel(0, 0), Gfx::Color::NamedColor::Red);
 }
 
 TEST_CASE(test_webp_simple_lossy)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/simple-vp8.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
 
     // While VP8 YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1345,11 +1286,10 @@ TEST_CASE(test_webp_extended_missing_declared_icc_chunk)
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/simple-vp8.webp"sv)));
     auto malformed_webp = TRY_OR_FAIL(make_webp_with_declared_but_missing_iccp_chunk(file->bytes()));
 
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(malformed_webp));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(malformed_webp));
-    EXPECT(!TRY_OR_FAIL(plugin_decoder->icc_data()).has_value());
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(malformed_webp));
+    EXPECT(!TRY_OR_FAIL(decoder->icc_data()).has_value());
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
     EXPECT_EQ(frame.image->get_pixel(120, 232), Gfx::Color(0xf1, 0xef, 0xf0, 255));
     EXPECT_EQ(frame.image->get_pixel(198, 202), Gfx::Color(0x7a, 0xaa, 0xd5, 255));
 }
@@ -1357,8 +1297,7 @@ TEST_CASE(test_webp_extended_missing_declared_icc_chunk)
 TEST_CASE(test_webp_simple_lossless)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/simple-vp8l.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
     // Ironically, simple-vp8l.webp is a much more complex file than extended-lossless.webp tested below.
     // extended-lossless.webp tests the decoding basics.
@@ -1366,7 +1305,7 @@ TEST_CASE(test_webp_simple_lossless)
     // as well as meta prefix images, one-element canonical code handling,
     // and handling of canonical codes with more than 288 elements.
     // This image uses all 13 predictor modes of the predictor transform.
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 386, 395 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 386, 395 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0, 0, 0, 0));
 
     // This pixel tests all predictor modes except 5, 7, 8, 9, and 13.
@@ -1378,10 +1317,9 @@ TEST_CASE(test_webp_simple_lossless_alpha_used_false)
     // This file is identical to simple-vp8l.webp, but the `is_alpha_used` used bit is false.
     // The file still contains alpha data. This tests that the decoder replaces the stored alpha data with 0xff if `is_alpha_used` is false.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/simple-vp8l-alpha-used-false.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 386, 395 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 386, 395 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0, 0, 0, 0xff));
 }
 
@@ -1389,10 +1327,9 @@ TEST_CASE(test_webp_extended_lossy)
 {
     // This extended lossy image has an ALPH chunk for (losslessly compressed) alpha data.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/extended-lossy.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 417, 223 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 417, 223 }));
 
     // While VP8 YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1416,10 +1353,9 @@ TEST_CASE(test_webp_extended_lossy_alpha_horizontal_filter)
     // Also lossy rgb + lossless alpha, but with a horizontal alpha filtering method.
     // The image should look like smolkling.webp, but with a horizontal alpha gradient.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/smolkling-horizontal-alpha.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 264, 264 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 264, 264 }));
 
     // While VP8 YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1432,10 +1368,9 @@ TEST_CASE(test_webp_extended_lossy_alpha_vertical_filter)
     // Also lossy rgb + lossless alpha, but with a vertical alpha filtering method.
     // The image should look like smolkling.webp, but with a vertical alpha gradient, and with a fully transparent first column.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/smolkling-vertical-alpha.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 264, 264 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 264, 264 }));
 
     // While VP8 YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1448,10 +1383,9 @@ TEST_CASE(test_webp_extended_lossy_alpha_gradient_filter)
     // Also lossy rgb + lossless alpha, but with a gradient alpha filtering method.
     // The image should look like smolkling.webp, but with a few transparent pixels in the shape of a C on it. Most of the image should not be transparent.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/smolkling-gradient-alpha.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 264, 264 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 264, 264 }));
 
     // While VP8 YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1463,10 +1397,9 @@ TEST_CASE(test_webp_extended_lossy_alpha_gradient_filter)
 TEST_CASE(test_webp_extended_lossy_uncompressed_alpha)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/extended-lossy-uncompressed-alpha.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 417, 223 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 417, 223 }));
 
     // While VP8 YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1480,10 +1413,9 @@ TEST_CASE(test_webp_extended_lossy_uncompressed_alpha)
 TEST_CASE(test_webp_extended_lossy_negative_quantization_offset)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/smolkling.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 264, 264 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 264, 264 }));
 
     // While VP8 YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1497,10 +1429,9 @@ TEST_CASE(test_webp_lossy_4)
     // as webp at https://developers.google.com/speed/webp/gallery1 and the webp version is from there.
     // No other changes have been made.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/4.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1024, 772 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1024, 772 }));
 
     // This image tests macroblocks that have `skip_coefficients` set to true, and it test a boolean entropy decoder edge case.
     EXPECT_EQ(frame.image->get_pixel(780, 570), Gfx::Color(0x72, 0xc8, 0xf6, 255));
@@ -1510,20 +1441,18 @@ TEST_CASE(test_webp_lossy_4_with_partitions)
 {
     // Same input file as in the previous test, but re-encoded to use 8 secondary partitions.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/4-with-8-partitions.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1024, 772 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1024, 772 }));
     EXPECT_EQ(frame.image->get_pixel(780, 570), Gfx::Color(0x72, 0xc7, 0xf8, 255));
 }
 
 TEST_CASE(test_webp_extended_lossless)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/extended-lossless.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 417, 223 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 417, 223 }));
 
     // Check some basic pixels.
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0, 0, 0, 0));
@@ -1543,10 +1472,9 @@ TEST_CASE(test_webp_simple_lossless_color_index_transform)
 {
     // In addition to testing the index transform, this file also tests handling of explicitly setting max_symbol.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/Qpalette.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 256, 256 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 256, 256 }));
 
     EXPECT_EQ(frame.image->get_pixel(100, 100), Gfx::Color(0x73, 0x37, 0x23, 0xff));
 }
@@ -1575,10 +1503,9 @@ TEST_CASE(test_webp_simple_lossless_color_index_transform_pixel_bundling)
 
     for (auto test_case : test_cases) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(MUST(String::formatted("{}{}", TEST_INPUT(""), test_case.file_name))));
-        EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 32, 32 }));
+        auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 32, 32 }));
 
         EXPECT_EQ(frame.image->get_pixel(4, 0), test_case.background_color);
         EXPECT_EQ(frame.image->get_pixel(5, 0), test_case.line_color);
@@ -1599,25 +1526,24 @@ TEST_CASE(test_webp_simple_lossless_color_index_transform_pixel_bundling_odd_wid
 
     for (auto file_name : file_names) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(MUST(String::formatted("{}{}", TEST_INPUT(""), file_name))));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
-        TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 11, 11 }));
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 11, 11 }));
     }
 }
 
 TEST_CASE(test_webp_extended_lossless_animated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/extended-lossless-animated.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT_EQ(plugin_decoder->loop_count(), 42u);
-    EXPECT_EQ(plugin_decoder->frame_count(), 8u);
-    EXPECT(plugin_decoder->is_animated());
+    EXPECT_EQ(decoder->loop_count(), 42u);
+    EXPECT_EQ(decoder->frame_count(), 8u);
+    EXPECT(decoder->is_animated());
 
-    EXPECT_EQ(plugin_decoder->size(), Gfx::IntSize(990, 1050));
+    EXPECT_EQ(decoder->size(), Gfx::IntSize(990, 1050));
 
-    for (size_t frame_index = 0; frame_index < plugin_decoder->frame_count(); ++frame_index) {
-        auto frame = TRY_OR_FAIL(plugin_decoder->frame(frame_index));
+    for (size_t frame_index = 0; frame_index < decoder->frame_count(); ++frame_index) {
+        auto frame = TRY_OR_FAIL(decoder->frame(frame_index));
         EXPECT_EQ(frame.image->size(), Gfx::IntSize(990, 1050));
 
         // This pixel happens to be the same color in all frames.
@@ -1631,10 +1557,9 @@ TEST_CASE(test_webp_extended_lossless_animated)
 TEST_CASE(test_webp_unpremultiplied_alpha)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("webp/semi-transparent-pixel.webp"sv)));
-    EXPECT(Gfx::WebPImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::WebPImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 1, 1 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 1, 1 }));
 
     // Webp decodes with unpremultiplied color data, so {R,G,B} can be >A (unlike with premultiplied colors).
     EXPECT_EQ(frame.image->alpha_type(), Gfx::AlphaType::Unpremultiplied);
@@ -1644,32 +1569,29 @@ TEST_CASE(test_webp_unpremultiplied_alpha)
 TEST_CASE(test_jxl_modular_simple_tree_upsample2_10bits)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/modular_simple_tree_upsample2_10bits_rct.jxl"sv)));
-    EXPECT(Gfx::JPEGXLImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGXLImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 128, 128 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 128, 128 }));
 
-    auto frame = TRY_OR_FAIL(plugin_decoder->frame(0));
+    auto frame = TRY_OR_FAIL(decoder->frame(0));
 }
 
 TEST_CASE(test_jxl_truncated_frame_is_not_counted)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/modular_simple_tree_upsample2_10bits_rct.jxl"sv)));
     auto truncated_file = file->bytes().slice(0, file->bytes().size() - 1);
-    EXPECT(Gfx::JPEGXLImageDecoderPlugin::sniff(truncated_file));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGXLImageDecoderPlugin::create(truncated_file));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(truncated_file));
 
-    EXPECT_EQ(plugin_decoder->frame_count(), 0u);
-    EXPECT(plugin_decoder->frame(0).is_error());
+    EXPECT_EQ(decoder->frame_count(), 0u);
+    EXPECT(decoder->frame(0).is_error());
 }
 
 TEST_CASE(test_avif_simple_lossy)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/simple-lossy.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
 
     // While AVIF YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1680,10 +1602,9 @@ TEST_CASE(test_avif_simple_lossy)
 TEST_CASE(test_avif_simple_lossless)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/simple-lossless.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 386, 395 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 386, 395 }));
     EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(0, 0, 0, 0));
     EXPECT_EQ(frame.image->get_pixel(289, 332), Gfx::Color(0xf2, 0xee, 0xd3, 255));
 }
@@ -1691,10 +1612,9 @@ TEST_CASE(test_avif_simple_lossless)
 TEST_CASE(test_avif_simple_lossy_bitdepth10)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/simple-bitdepth10.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
 
     // While AVIF YUV contents are defined bit-exact, the YUV->RGB conversion isn't.
     // So pixels changing by 1 or so below is fine if you change code.
@@ -1705,67 +1625,62 @@ TEST_CASE(test_avif_simple_lossy_bitdepth10)
 TEST_CASE(test_avif_icc_profile)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/icc_profile.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
-    EXPECT(TRY_OR_FAIL(plugin_decoder->icc_data()).has_value());
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
+    EXPECT(TRY_OR_FAIL(decoder->icc_data()).has_value());
 }
 
 TEST_CASE(test_avif_no_icc_profile)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/simple-lossy.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
-    EXPECT(!TRY_OR_FAIL(plugin_decoder->icc_data()).has_value());
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
+    EXPECT(!TRY_OR_FAIL(decoder->icc_data()).has_value());
 }
 
 TEST_CASE(test_avif_frame_out_of_bounds)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/simple-lossy.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame1 = TRY_OR_FAIL(plugin_decoder->frame(0));
-    EXPECT(plugin_decoder->frame(1).is_error());
+    auto frame1 = TRY_OR_FAIL(decoder->frame(0));
+    EXPECT(decoder->frame(1).is_error());
 }
 
 TEST_CASE(test_avif_animated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("loop_forever.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    EXPECT(plugin_decoder->is_animated());
-    EXPECT_EQ(plugin_decoder->frame_count(), 2u);
-    EXPECT_EQ(plugin_decoder->loop_count(), 0u);
+    EXPECT(decoder->is_animated());
+    EXPECT_EQ(decoder->frame_count(), 2u);
+    EXPECT_EQ(decoder->loop_count(), 0u);
 
     // Durations are known before any frame is decoded.
-    EXPECT_EQ(plugin_decoder->frame_duration(0), 500);
-    EXPECT_EQ(plugin_decoder->frame_duration(1), 500);
+    EXPECT_EQ(decoder->frame_duration(0), 500);
+    EXPECT_EQ(decoder->frame_duration(1), 500);
 
     // Frames can be decoded out of order and more than once.
-    auto second_frame = TRY_OR_FAIL(plugin_decoder->frame(1));
+    auto second_frame = TRY_OR_FAIL(decoder->frame(1));
     EXPECT_EQ(second_frame.image->size(), Gfx::IntSize(128, 128));
     EXPECT_EQ(second_frame.duration, 500);
     EXPECT_EQ(second_frame.image->get_pixel(64, 64), Gfx::Color(253, 253, 255));
 
-    auto first_frame = TRY_OR_FAIL(plugin_decoder->frame(0));
+    auto first_frame = TRY_OR_FAIL(decoder->frame(0));
     EXPECT_EQ(first_frame.duration, 500);
     EXPECT_EQ(first_frame.image->get_pixel(64, 64), Gfx::Color(1, 0, 0));
 
-    auto second_frame_again = TRY_OR_FAIL(plugin_decoder->frame(1));
+    auto second_frame_again = TRY_OR_FAIL(decoder->frame(1));
     EXPECT_EQ(second_frame_again.image->get_pixel(64, 64), Gfx::Color(253, 253, 255));
 
-    EXPECT(plugin_decoder->frame(2).is_error());
+    EXPECT(decoder->frame(2).is_error());
 }
 
 TEST_CASE(test_avif_missing_pixi_property)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/missing-pixi-property.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
 }
 
 TEST_CASE(test_avif_exif_without_tiff_header)
@@ -1773,10 +1688,9 @@ TEST_CASE(test_avif_exif_without_tiff_header)
     // This is simple-lossy.avif with an added Exif item that holds only "Exif\0\0", without the TIFF header that
     // should follow it.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/exif-without-tiff-header.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
     EXPECT_EQ(frame.image->get_pixel(120, 232), Gfx::Color(0xf1, 0xef, 0xf0, 255));
     EXPECT_EQ(frame.image->get_pixel(198, 202), Gfx::Color(0x7b, 0xaa, 0xd6, 255));
 }
@@ -1785,10 +1699,9 @@ TEST_CASE(test_avif_grid)
 {
     // A 64x128 grid of two 64x64 cells.
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/grid.avif"sv)));
-    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
-    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
-    TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 64, 128 }));
+    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 64, 128 }));
 }
 
 TEST_CASE(test_avif_grid_size_differs_from_ispe)
@@ -1802,8 +1715,8 @@ TEST_CASE(test_avif_grid_size_differs_from_ispe)
 
     for (auto test_input : test_inputs) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(test_input));
-        auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
-        if (!plugin_decoder->frame(0).is_error())
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        if (!decoder->frame(0).is_error())
             FAIL(ByteString::formatted("Frame 0 of {} decoded without an error", test_input));
     }
 }
@@ -1811,13 +1724,13 @@ TEST_CASE(test_avif_grid_size_differs_from_ispe)
 TEST_CASE(test_jpeg_gain_map)
 {
     auto base_file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gain-map-base.jpg"sv)));
-    auto base_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(base_file->bytes()));
+    auto base_decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(base_file->bytes()));
     auto base_frame = TRY_OR_FAIL(expect_single_frame_of_size(*base_decoder, { 64, 36 }));
     EXPECT(!TRY_OR_FAIL(base_decoder->gain_map()).has_value());
 
     for (auto path : { "jpg/gain-map-ultra-hdr.jpg"sv, "jpg/gain-map-iso-21496-1.jpg"sv }) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(ByteString::formatted(TEST_INPUT("{}"), path)));
-        auto decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
         auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 64, 36 }));
         for (int y = 0; y < 36; ++y)
             EXPECT(memcmp(frame.image->scanline(y), base_frame.image->scanline(y), 64 * sizeof(Gfx::RawPixel)) == 0);
@@ -1851,7 +1764,7 @@ TEST_CASE(test_jpeg_gain_map_invalid_mpf)
     auto bytes = TRY_OR_FAIL(ByteBuffer::copy(file->bytes()));
     // The second MP Entry's TIFF-relative offset points past the end of the file.
     bytes.span().slice(84, 4).fill(0xff);
-    auto decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(bytes.bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bytes.bytes()));
     TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 64, 36 }));
     EXPECT(!TRY_OR_FAIL(decoder->gain_map()).has_value());
 }
@@ -1859,7 +1772,7 @@ TEST_CASE(test_jpeg_gain_map_invalid_mpf)
 TEST_CASE(test_jpeg_gain_map_exif_orientation)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gain-map-rotated.jpg"sv)));
-    auto decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 36, 64 }));
 
     auto gain_map = TRY_OR_FAIL(decoder->gain_map());

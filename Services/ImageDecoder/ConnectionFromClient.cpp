@@ -98,12 +98,9 @@ static bool leaves_out_frame(Gfx::ImageDecoder const& decoder, Optional<u64> sti
     return Gfx::Bitmap::size_in_bytes(Gfx::Bitmap::minimum_pitch(size.width(), Gfx::BitmapFormat::BGRA8888), size.height()) >= *still_frame_byte_limit;
 }
 
-static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> const& known_mime_type, Optional<u64> still_frame_byte_limit)
+static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<u64> still_frame_byte_limit)
 {
-    auto decoder = TRY(Gfx::ImageDecoder::try_create_for_raw_bytes(ReadonlyBytes { encoded_buffer.data<u8>(), encoded_buffer.size() }, known_mime_type));
-
-    if (!decoder)
-        return Error::from_string_literal("Could not find suitable image decoder plugin for data");
+    auto decoder = TRY(Gfx::ImageDecoder::create(encoded_buffer.bytes()));
 
     if (!decoder->frame_count())
         return Error::from_string_literal("Could not decode image from encoded data");
@@ -158,7 +155,7 @@ static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_
     return result;
 }
 
-void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult> reply)
+void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString>, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult> reply)
 {
     auto encoded_buffer = encoded_data.buffer();
     if (!encoded_buffer.is_valid()) {
@@ -172,13 +169,13 @@ void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data,
 
     auto& main_thread_event_loop = Core::EventLoop::current();
     Threading::ThreadPool::the().submit(
-        [strong_this = NonnullRefPtr(*this), job = move(job), reply = move(reply), &main_thread_event_loop, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), mime_type = move(mime_type), still_frame_byte_limit]() mutable {
+        [strong_this = NonnullRefPtr(*this), job = move(job), reply = move(reply), &main_thread_event_loop, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), still_frame_byte_limit]() mutable {
             if (job->is_canceled()) {
                 // NB: The reply and the connection go on the thread they belong to.
                 main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply)] { });
                 return;
             }
-            auto result = decode_image_to_details(move(encoded_buffer), ideal_size, mime_type, still_frame_byte_limit);
+            auto result = decode_image_to_details(move(encoded_buffer), ideal_size, still_frame_byte_limit);
 
             main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply), result = move(result)] mutable {
                 if (!strong_this->is_open())
@@ -191,7 +188,7 @@ void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data,
         });
 }
 
-Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data, Optional<ByteString> mime_type)
+Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data, Optional<ByteString>)
 {
     // NB: The client asks for this when it needs the pixels of an image it decoded before, either again after it
     //     discarded them or at a larger size than it has, so it is waiting on the reply and the decode runs right here
@@ -200,8 +197,8 @@ Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFr
     if (!encoded_buffer.is_valid())
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
 
-    auto decoder_or_error = Gfx::ImageDecoder::try_create_for_raw_bytes(ReadonlyBytes { encoded_buffer.data<u8>(), encoded_buffer.size() }, mime_type);
-    if (decoder_or_error.is_error() || !decoder_or_error.value() || decoder_or_error.value()->frame_count() == 0)
+    auto decoder_or_error = Gfx::ImageDecoder::create(encoded_buffer.bytes());
+    if (decoder_or_error.is_error() || decoder_or_error.value()->frame_count() == 0)
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
     auto decoder = decoder_or_error.release_value();
 
@@ -237,11 +234,8 @@ ErrorOr<Gfx::BitmapSequence> ConnectionFromClient::Animation::decode_frames(Pend
     MutexLocker locker { mutex };
     if (job.is_canceled())
         return Gfx::BitmapSequence {};
-    if (!decoder) {
-        decoder = TRY(Gfx::ImageDecoder::try_create_for_raw_bytes(encoded_data.bytes()));
-        if (!decoder)
-            return Error::from_string_literal("Could not find suitable image decoder plugin for data");
-    }
+    if (!decoder)
+        decoder = TRY(Gfx::ImageDecoder::create(encoded_data.bytes()));
 
     auto frame_count = decoder->frame_count();
     if (start_frame_index >= frame_count)

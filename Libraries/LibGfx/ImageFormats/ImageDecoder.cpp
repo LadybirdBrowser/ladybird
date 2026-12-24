@@ -91,7 +91,7 @@ ErrorOr<NonnullRefPtr<Bitmap>> reduced_bitmap(NonnullRefPtr<Bitmap> bitmap, u8 d
     return reduced;
 }
 
-static ErrorOr<OwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriate_plugin(ReadonlyBytes bytes)
+static ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriate_plugin(ReadonlyBytes bytes)
 {
     struct ImagePluginInitializer {
         bool (*sniff)(ReadonlyBytes) = nullptr;
@@ -115,7 +115,7 @@ static ErrorOr<OwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriate_plugi
             continue;
         return TRY(plugin.create(bytes));
     }
-    return OwnPtr<ImageDecoderPlugin> {};
+    return Error::from_string_literal("Could not find suitable image decoder plugin for data");
 }
 
 ErrorOr<ColorSpace> ImageDecoder::color_space()
@@ -139,12 +139,9 @@ ErrorOr<ColorSpace> ImageDecoder::color_space()
     return ColorSpace::from_icc_bytes(maybe_icc_data.value());
 }
 
-ErrorOr<RefPtr<ImageDecoder>> ImageDecoder::try_create_for_raw_bytes(ReadonlyBytes bytes, [[maybe_unused]] Optional<ByteString> mime_type)
+ErrorOr<NonnullRefPtr<ImageDecoder>> ImageDecoder::create(ReadonlyBytes bytes)
 {
-    if (auto plugin = TRY(probe_and_sniff_for_appropriate_plugin(bytes)); plugin)
-        return adopt_ref_if_nonnull(new (nothrow) ImageDecoder(plugin.release_nonnull()));
-
-    return RefPtr<ImageDecoder> {};
+    return adopt_ref(*new ImageDecoder(TRY(probe_and_sniff_for_appropriate_plugin(bytes))));
 }
 
 ImageDecoder::ImageDecoder(NonnullOwnPtr<ImageDecoderPlugin> plugin)
