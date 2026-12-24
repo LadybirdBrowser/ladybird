@@ -18,7 +18,7 @@ pub struct IntSize {
 }
 
 impl IntSize {
-    /// The size of a frame decoded at 1/denominator of this size, rounded up as Gfx::reduced_size() does.
+    /// The size of a frame decoded at 1/denominator of this size, rounded up as libjpeg rounds it.
     pub fn reduced(self, denominator: u8) -> Self {
         let denominator = i32::from(denominator);
         Self {

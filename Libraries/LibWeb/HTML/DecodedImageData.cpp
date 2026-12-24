@@ -9,7 +9,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/ImageReduction.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -24,13 +23,11 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 
 namespace Web::HTML {
 
 extern "C" {
-void web_rust_decoded_image_data_set_is_cors_cross_origin(DecodedImageData*, bool);
 void web_rust_decoded_image_data_restart_animation(DecodedImageData*);
 void web_rust_decoded_image_data_document_state_changed(DecodedImageData*, DOM::RustFFI::DocumentStateChange);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*);
@@ -39,10 +36,9 @@ bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, flo
 Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVG::SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
-DecodedImageData* web_rust_decoded_image_data_create_bitmap(DOM::Document&, Gfx::DecodedImageFrame const*, size_t frame_count, i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, u8 reduction_denominator, bool is_drawn_as_still_image, Core::AnonymousBuffer const& encoded_data, size_t encoded_data_size);
-DecodedImageData* web_rust_decoded_image_data_create_animated_bitmap(DOM::Document&, Compositor::EncodedImage*, u64 image_id, size_t encoded_data_size, Gfx::DecodedImageFrame* first_frame);
 
 DOM::DocumentObserver* web_html_decoded_image_data_observe_document(DOM::Document&, DecodedImageData*);
+void web_html_connect_compositor_to_image_decoder(DOM::Document&);
 void web_rust_css_image_resources_image_data_did_update(void* client);
 bool web_html_decoded_image_data_document_is_fully_active_and_visible(DOM::DocumentObserver&);
 }
@@ -104,11 +100,6 @@ Optional<Gfx::DecodedImageFrame> ShownImage::default_frame(Optional<Gfx::IntSize
 GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const& element)
 {
     return static_cast<DecodedImageData*>(DOM::RustFFI::rust_html_element_shown_image_data(&element));
-}
-
-void DecodedImageData::set_is_cors_cross_origin(bool value)
-{
-    web_rust_decoded_image_data_set_is_cors_cross_origin(this, value);
 }
 
 static Optional<Gfx::DecodedImageFrame> frame_at(Gfx::DecodedImageFrame const* frame)
@@ -257,52 +248,16 @@ bool web_html_decoded_image_data_document_is_fully_active_and_visible(DOM::Docum
     return observer.document()->is_fully_active() && !observer.document()->hidden();
 }
 
-GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document& document, Gfx::DecodedImageFrame const& frame, size_t frame_count, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes)
-{
-    // NB: The document of an SVG image is rasterized right away, so its images are drawn with frames at full size.
-    bool is_drawn_as_still_image = !document.is_decoded_svg();
-    // NB: The decoder parses untrusted data, so its word that the frame is a reduction of a larger image is only taken for a
-    //     size the frame could have been reduced to.
-    Optional<u8> reduction_denominator;
-    if (is_drawn_as_still_image && frame_count == 1 && can_decode_at_reduced_sizes)
-        reduction_denominator = Gfx::reduction_denominator_giving(frame.size(), natural_size);
-    if (!reduction_denominator.has_value())
-        natural_size = frame.size();
-    return *web_rust_decoded_image_data_create_bitmap(document, &frame, frame_count, natural_size.width(), natural_size.height(), reduction_denominator.has_value(), reduction_denominator.value_or(1), is_drawn_as_still_image, encoded_data, encoded_data.size());
-}
-
 static Compositor::CompositorConnection* ensure_compositor_connection(Page& page)
 {
     page.ensure_compositor_host();
     return page.has_compositor_host() ? page.compositor_host().compositor_connection() : nullptr;
 }
 
-// NB: The compositor would ask for the channel once it draws an image that it has to decode, when this thread may be busy.
-static void connect_compositor_to_image_decoder(Page& page)
+void web_html_connect_compositor_to_image_decoder(DOM::Document& document)
 {
-    if (auto* compositor = ensure_compositor_connection(page))
+    if (auto* compositor = ensure_compositor_connection(document.page()))
         compositor->ensure_image_decoder_channel();
-}
-
-GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document& document, Platform::DecodedImage const& result, Core::AnonymousBuffer const& encoded_data)
-{
-    VERIFY(!document.is_decoded_svg());
-    connect_compositor_to_image_decoder(document.page());
-    Compositing::ImageAnimation animation {
-        .frame_durations_in_milliseconds = Vector<u32> { result.frame_durations },
-        .loop_count = result.loop_count,
-        .start_time = {},
-    };
-    auto* image = new Compositor::EncodedImage(*result.first_frame, move(animation), encoded_data);
-    return *web_rust_decoded_image_data_create_animated_bitmap(document, image, image->id(), encoded_data.size(), new Gfx::DecodedImageFrame { *result.first_frame });
-}
-
-GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document& document, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size)
-{
-    VERIFY(!document.is_decoded_svg());
-    connect_compositor_to_image_decoder(document.page());
-    u8 reduction_denominator = can_decode_at_reduced_sizes ? Gfx::reduction_denominator_covering(natural_size, ideal_size) : 1;
-    return *web_rust_decoded_image_data_create_bitmap(document, nullptr, 1, natural_size.width(), natural_size.height(), can_decode_at_reduced_sizes, reduction_denominator, true, encoded_data, encoded_data.size());
 }
 
 }

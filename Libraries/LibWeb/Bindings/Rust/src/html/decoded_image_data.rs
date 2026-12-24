@@ -23,9 +23,12 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use libcompositing_rust::css_pixels::CssPixels;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgc_api::WeakImpl;
 use libgc_api::capi::GCWeakImpl;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libimagedecoderclient_rust::client::DecodedImage;
+use libimagedecoderclient_rust::image::IntSize;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
 use libweb_rust::dom::bindings::{OnMainThreadByContract, svg_element_has_active_view_box, svg_element_view_box_size};
 use libweb_rust::dom::node::NodeCell;
@@ -38,6 +41,7 @@ use libweb_rust::html::decoded_image::{
 
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::promise::deferred_invoke;
+use crate::dom::document::CppDocument;
 
 unsafe extern "C" {
     /// A new DOM::DocumentObserver of the document, which tells the cell when the document becomes active or inactive,
@@ -46,6 +50,8 @@ unsafe extern "C" {
         document: NonNull<c_void>,
         cell: NonNull<c_void>,
     ) -> NonNull<c_void>;
+    /// Gives the compositor of the document's page, if it has one, a channel of its own to the image decoder of the agent.
+    fn web_html_connect_compositor_to_image_decoder(document: *mut c_void);
     /// Whether the document of the DOM::DocumentObserver is fully active and visible.
     fn web_html_decoded_image_data_document_is_fully_active_and_visible(observer: NonNull<c_void>) -> bool;
 
@@ -612,73 +618,85 @@ fn into_raw(data: DataRef) -> NonNull<c_void> {
     NonNull::new(data.as_ptr().cast()).expect("a cell is not null")
 }
 
-/// New image data of a raster image that shows `frame`, the first of the `frame_count` frames the decoder gave, or null
-/// for one that is yet to be decoded, in the heap of `document`, see libweb_rust's bitmap_image::create().
+/// New image data in the heap of `document` for what the decoder made of the encoded data, or None if its frame cannot be mapped.
 ///
-/// # Safety
-///
-/// `document` must be a live document, the frame must be null or live, the encoded data must be live, and the call must be made
-/// on the main thread.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
-    document: NonNull<c_void>,
-    frame: *const c_void,
-    frame_count: usize,
-    natural_width: i32,
-    natural_height: i32,
-    can_decode_at_reduced_sizes: bool,
-    reduction_denominator: u8,
-    is_drawn_as_still_image: bool,
-    encoded_data: NonNull<c_void>,
-    encoded_data_size: usize,
-) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(document.as_ptr()) };
-    let clients = Rc::new(ImageClients::default());
-    let natural_size = (natural_width, natural_height);
-    // SAFETY: Guaranteed by the caller.
-    let image = unsafe {
-        bitmap_image::create(
-            Rc::clone(&clients),
-            frame,
-            frame_count,
-            natural_size,
-            can_decode_at_reduced_sizes,
-            reduction_denominator,
-            is_drawn_as_still_image,
-            encoded_data,
-            encoded_data_size,
-        )
+/// A still image without its frame is decoded by the compositor once a display list draws it, at the size its draws need, or
+/// at the smallest size that still covers the ideal size, once script asks for that. It is decoded in this process once its
+/// pixels are read.
+pub(crate) fn create_from_decoded_image(
+    vm: &Vm,
+    document: &CppDocument,
+    image: DecodedImage,
+    encoded_data: AnonymousBuffer,
+    ideal_size: Option<IntSize>,
+) -> Option<NonNull<c_void>> {
+    let first_frame = match image.first_frame {
+        Some(frame) => Some(ImageFrameHandle::receive(frame)?),
+        None => None,
     };
+    let is_animated = image.frame_durations.len() > 1;
+    // NB: The document of an SVG image is rasterized right away, so its images are drawn with frames at full size, and an
+    //     animated one with its first frame.
+    let is_drawn_by_compositor = !document.is_decoded_svg();
+    if is_drawn_by_compositor && (is_animated || first_frame.is_none()) {
+        // NB: The compositor would ask for the channel once it draws an image that it has to decode, when this thread may be
+        //     busy.
+        // SAFETY: The document is live.
+        unsafe { web_html_connect_compositor_to_image_decoder(document.as_ptr()) };
+    }
+
+    let clients = Rc::new(ImageClients::default());
+    if is_drawn_by_compositor && is_animated {
+        let image = AnimatedImage::new(first_frame?, &image.frame_durations, image.loop_count, encoded_data);
+        return Some(create_animated_bitmap(vm, document, clients, Rc::new(image)));
+    }
+
+    let mut natural_size = image.natural_size;
+    let mut can_decode_at_reduced_sizes = image.can_decode_at_reduced_sizes;
+    let mut reduction_denominator = 1;
+    if let Some(frame) = &first_frame {
+        // NB: The decoder parses untrusted data, so its word that the frame is a reduction of a larger image is only taken for a
+        //     size the frame could have been reduced to.
+        let frame_size = IntSize {
+            width: frame.width(),
+            height: frame.height(),
+        };
+        let reduction = (is_drawn_by_compositor && can_decode_at_reduced_sizes)
+            .then(|| natural_size.reduction_denominator_giving(frame_size))
+            .flatten();
+        can_decode_at_reduced_sizes = reduction.is_some();
+        reduction_denominator = reduction.unwrap_or(1);
+        if reduction.is_none() {
+            natural_size = frame_size;
+        }
+    } else if can_decode_at_reduced_sizes {
+        reduction_denominator = natural_size.reduction_denominator_covering(ideal_size);
+    }
+
+    let natural_size = (natural_size.width, natural_size.height);
+    let image = bitmap_image::create(
+        clients.clone(),
+        first_frame,
+        natural_size,
+        can_decode_at_reduced_sizes,
+        reduction_denominator,
+        is_drawn_by_compositor,
+        encoded_data,
+    );
     let facts = facts(DecodedImageKind::Bitmap, natural_size, Rc::as_ptr(&image).cast());
-    into_raw(DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
+    Some(into_raw(DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
         facts,
         clients,
         content: Content::Bitmap(image),
-    }))
+    })))
 }
 
-/// New image data of an animated raster image in the heap of `document`, which `image`, a Web::Compositor::EncodedImage of
-/// the id and size of encoded data, has the compositor animate from `first_frame` on. Both are allocated with new for the
-/// image data to take over.
-///
-/// # Safety
-///
-/// `document` must be a live document, the image and the frame must be ones C++ hands over, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_create_animated_bitmap(
-    document: NonNull<c_void>,
-    image: NonNull<c_void>,
-    image_id: u64,
-    encoded_data_size: usize,
-    first_frame: NonNull<c_void>,
+fn create_animated_bitmap(
+    vm: &Vm,
+    document: &CppDocument,
+    clients: Rc<ImageClients>,
+    image: Rc<AnimatedImage>,
 ) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(document.as_ptr()) };
-    // SAFETY: Guaranteed by the caller.
-    let image = Rc::new(unsafe { AnimatedImage::adopt(image, image_id, encoded_data_size, first_frame) });
     let facts = facts(
         DecodedImageKind::AnimatedBitmap,
         (image.first_frame().width(), image.first_frame().height()),
@@ -686,7 +704,7 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_animated_bitmap(
     );
     let data = DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
         facts,
-        clients: Rc::new(ImageClients::default()),
+        clients,
         content: Content::AnimatedBitmap(Box::new(AnimatedBitmap {
             image,
             document_observer: OnceCell::new(),
@@ -695,7 +713,9 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_animated_bitmap(
     });
     let cell = into_raw(data);
     // SAFETY: The document and the cell are live, and LibWeb returns a live DocumentObserver.
-    let observer = unsafe { CppCell::from_raw(web_html_decoded_image_data_observe_document(document, cell).as_ptr()) };
+    let observer = unsafe {
+        CppCell::from_raw(web_html_decoded_image_data_observe_document(document.as_cell().non_null(), cell).as_ptr())
+    };
     if let Content::AnimatedBitmap(animated) = &data.content {
         let _ = animated.document_observer.set(observer);
     }
@@ -727,15 +747,6 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_vector(root: NonNull
             has_pending_client_notification: Cell::new(false),
         })),
     }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_decoded_image_data_set_is_cors_cross_origin(
-    cell: &EmbedderCell<DecodedImageData>,
-    value: bool,
-) {
-    let (_, data) = lent(cell);
-    data.facts.is_cors_cross_origin.set(value);
 }
 
 /// Registers the element `client` as a client of `image_data` where there is image data, and remembers in `registered`,

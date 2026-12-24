@@ -32,7 +32,6 @@ public:
     ~EncodedImage();
 
     u64 id() const { return m_resource.id.value(); }
-    Gfx::IntSize natural_size() const { return m_resource.natural_size; }
     // The compositor holds the same memory.
     Core::AnonymousBuffer const& encoded_data() const { return m_resource.encoded_data; }
 

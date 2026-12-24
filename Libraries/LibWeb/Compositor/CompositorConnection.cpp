@@ -1043,15 +1043,33 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
     return message_poster.try_post(encoded_message);
 }
 
-extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id);
+extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::Handle::NativeType encoded_data, u64 encoded_data_size, u64* id);
+extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create_animated(Gfx::DecodedImageFrame const* first_frame, ReadonlySpan<u32> frame_durations_in_milliseconds, u32 loop_count, Core::Handle::NativeType encoded_data, u64 encoded_data_size, u64* id);
 extern "C" WEB_API void web_encoded_image_destroy(Web::Compositor::EncodedImage*);
 extern "C" WEB_API Core::Handle::NativeType web_encoded_image_encoded_data(Web::Compositor::EncodedImage const*);
 extern "C" WEB_API void web_encoded_image_set_pixels(Web::Compositor::EncodedImage*, Gfx::DecodedImageFrame const*);
 extern "C" WEB_API void web_encoded_image_set_is_animating(Web::Compositor::EncodedImage*, bool);
 
-extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id)
+static Core::AnonymousBuffer adopt_encoded_data(Core::Handle::NativeType memory, u64 size)
 {
-    auto* image = new Web::Compositor::EncodedImage({ natural_width, natural_height }, can_decode_at_reduced_sizes, encoded_data);
+    return MUST(Core::AnonymousBuffer::create_from_handle(Core::Handle::adopt(memory), size));
+}
+
+extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::Handle::NativeType encoded_data, u64 encoded_data_size, u64* id)
+{
+    auto* image = new Web::Compositor::EncodedImage({ natural_width, natural_height }, can_decode_at_reduced_sizes, adopt_encoded_data(encoded_data, encoded_data_size));
+    *id = image->id();
+    return image;
+}
+
+extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create_animated(Gfx::DecodedImageFrame const* first_frame, ReadonlySpan<u32> frame_durations_in_milliseconds, u32 loop_count, Core::Handle::NativeType encoded_data, u64 encoded_data_size, u64* id)
+{
+    Compositing::ImageAnimation animation {
+        .frame_durations_in_milliseconds = Vector<u32> { frame_durations_in_milliseconds },
+        .loop_count = loop_count,
+        .start_time = {},
+    };
+    auto* image = new Web::Compositor::EncodedImage(*first_frame, move(animation), adopt_encoded_data(encoded_data, encoded_data_size));
     *id = image->id();
     return image;
 }

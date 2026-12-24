@@ -9,8 +9,8 @@
 //! https://html.spec.whatwg.org/multipage/images.html#img-req-data
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
 
 use crate::painting::drawn_image::EncodedImageHandle;
@@ -23,22 +23,19 @@ pub struct AnimatedImage {
 }
 
 impl AnimatedImage {
-    /// # Safety
-    ///
-    /// C++ must hand over the frame, and the `Web::Compositor::EncodedImage` of the id and size of encoded data, whose first
-    /// frame it is.
-    pub unsafe fn adopt(
-        image: NonNull<c_void>,
-        id: u64,
-        encoded_data_size: usize,
-        first_frame: NonNull<c_void>,
+    pub fn new(
+        first_frame: ImageFrameHandle,
+        frame_durations_in_milliseconds: &[u32],
+        loop_count: u32,
+        encoded_data: AnonymousBuffer,
     ) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        let first_frame = unsafe { ImageFrameHandle::adopt(first_frame.as_ptr()) };
-        let natural_size = (first_frame.width(), first_frame.height());
         Self {
-            // SAFETY: Guaranteed by the caller.
-            image: unsafe { EncodedImageHandle::adopt(image, id, natural_size, encoded_data_size) },
+            image: EncodedImageHandle::new_animated(
+                &first_frame,
+                frame_durations_in_milliseconds,
+                loop_count,
+                encoded_data,
+            ),
             first_frame,
         }
     }
