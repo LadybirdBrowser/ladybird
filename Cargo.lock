@@ -665,6 +665,7 @@ dependencies = [
  "cbindgen",
  "ladybird_allocator",
  "ladybird_build_support",
+ "ladybird_objc",
  "libcompositing_rust",
  "libcore_rust",
  "libgfx_rust",
@@ -1921,6 +1922,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ladybird_objc"
+version = "0.1.0"
+
+[[package]]
 name = "ladybird_webrtc"
 version = "0.1.0"
 dependencies = [
@@ -2330,6 +2335,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "libscreencapture_rust"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "cbindgen",
+ "ladybird_build_support",
+ "libcore_rust",
+ "libipc_rust",
+ "libmedia_rust",
+]
+
+[[package]]
 name = "libtest_rust"
 version = "0.1.0"
 dependencies = [
@@ -2435,6 +2452,7 @@ dependencies = [
  "libjs_rust",
  "libmedia_rust",
  "libmediaclient_rust",
+ "libscreencapture_rust",
  "libtextcodec_rust",
  "libunicode_rust",
  "liburl_rust",
@@ -3545,6 +3563,19 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "screencaptureserver_service"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "ladybird_build_support",
+ "libcore_rust",
+ "libipc_rust",
+ "libmedia_rust",
+ "rustc-demangle",
+]
 
 [[package]]
 name = "sdp"

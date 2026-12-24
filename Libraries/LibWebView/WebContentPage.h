@@ -28,6 +28,7 @@
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
 #include <LibWebView/AuthenticatorManager.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/OngoingNavigation.h>
@@ -161,12 +162,10 @@ public:
     // Whether the AudioServer has recently heard the page, muted or not.
     Audio::Audibility audibility() const { return m_audibility; }
     void set_audibility(Audio::Audibility);
-    // Whether the AudioServer holds a capture stream for the page.
-    bool is_capturing_audio() const { return m_capturing_audio; }
-    void set_capturing_audio(bool);
-    // Whether the CameraServer holds a capture stream for the page.
-    bool is_capturing_video() const { return m_capturing_video; }
-    void set_capturing_video(bool);
+    // Whether the helper that serves the device, such as the AudioServer for the microphone, holds a capture stream for
+    // the page.
+    bool is_capturing(CaptureDevice device) const { return m_capturing_devices.contains(device); }
+    void set_capturing(CaptureDevice, bool);
 
     // The channel to the WebUI this page shows, if it shows one. Each page has its own, so two WebUI pages in one
     // process each keep theirs.
@@ -412,6 +411,8 @@ private:
     virtual void did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId document_id) override;
     virtual void did_stop_geolocation_position_watch(u64 request_id) override;
     virtual void did_request_permission(u64 request_id, Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device) override;
+    virtual void did_request_display_capture(u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor) override;
+    virtual void did_fail_to_start_display_capture(u64 session_id) override;
     virtual void did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData data, Optional<Gfx::ShareableBitmap> icon) override;
     virtual void did_request_close_notification(u64 notification_id) override;
     virtual void did_abandon_notification(u64 notification_id) override;
@@ -617,8 +618,7 @@ private:
     RefPtr<WebUI> m_web_ui;
     Audio::Audibility m_audibility { Audio::Audibility::Inaudible };
     RefPtr<SharedSystemSleepInhibitor> m_system_sleep_inhibitor;
-    bool m_capturing_audio { false };
-    bool m_capturing_video { false };
+    HashTable<CaptureDevice> m_capturing_devices;
     Optional<PresentedBackingStores> m_presented_backing_stores;
     bool m_needs_beforeunload_check { true };
     bool m_has_reported_needs_beforeunload_check { false };

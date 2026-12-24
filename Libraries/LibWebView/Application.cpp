@@ -290,6 +290,7 @@ Application::Application(Optional<ByteString> ladybird_binary_path)
         ProcessType::MediaServer,
         ProcessType::AudioServer,
         ProcessType::CameraServer,
+        ProcessType::ScreenCaptureServer,
         ProcessType::VideoDecoderServer,
         ProcessType::WebRTCClient,
     };
@@ -4036,6 +4037,9 @@ void Application::process_did_exit(Process&& process, Optional<int> exit_status)
         break;
     case ProcessType::CameraServer:
         // Likewise for the CameraServer and the streams of its cameras.
+        break;
+    case ProcessType::ScreenCaptureServer:
+        // The screen capture sessions of its renderer end with it.
         break;
     case ProcessType::VideoDecoderServer:
         // The MediaServer it served asks for a new one once its decoders notice the loss.

@@ -9,7 +9,7 @@
 use crate::gfx::Size;
 use crate::picture_feed::i420_planes::{I420Planes, tight_i420_layout};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping, duplicate_anonymous_buffer};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 struct SharedFrameBuffer {
     memory: AnonymousBuffer,
@@ -65,6 +65,14 @@ struct SharedFrameStorage {
 #[derive(Clone)]
 pub struct FrameStorage(Arc<SharedFrameStorage>);
 
+pub struct WeakFrameStorage(Weak<SharedFrameStorage>);
+
+impl WeakFrameStorage {
+    pub fn upgrade(&self) -> Option<FrameStorage> {
+        self.0.upgrade().map(FrameStorage)
+    }
+}
+
 impl FrameStorage {
     pub fn new(buffer_count: usize) -> Self {
         Self(Arc::new(SharedFrameStorage {
@@ -106,6 +114,10 @@ impl FrameStorage {
             set,
             index,
         })
+    }
+
+    pub fn downgrade(&self) -> WeakFrameStorage {
+        WeakFrameStorage(Arc::downgrade(&self.0))
     }
 
     pub fn frames_out(&self) -> usize {

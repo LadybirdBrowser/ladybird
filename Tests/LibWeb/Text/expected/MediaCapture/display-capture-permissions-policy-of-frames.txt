@@ -1,0 +1,4 @@
+same-origin frame: granted monitor
+same-origin frame with allow="display-capture 'none'": denied not-allowed
+cross-origin frame: denied not-allowed
+cross-origin frame with allow="display-capture": granted monitor

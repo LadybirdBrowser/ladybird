@@ -1316,8 +1316,13 @@ TEST_CASE(extension_window_tells_what_its_page_uses)
     };
     auto set_in_use = [&](bool microphone, bool camera) {
         auto state = HubConnection::the().view_description(window->view().view_id());
-        state.uses_microphone_indicator_visible = microphone;
-        state.uses_camera_indicator_visible = camera;
+        state.visible_tab_indicators.remove_all_matching([](auto indicator) {
+            return indicator == WebView::TabIndicator::UsingMicrophone || indicator == WebView::TabIndicator::UsingCamera;
+        });
+        if (microphone)
+            state.visible_tab_indicators.append(WebView::TabIndicator::UsingMicrophone);
+        if (camera)
+            state.visible_tab_indicators.append(WebView::TabIndicator::UsingCamera);
         window->view().set_state(move(state));
         window->view().on_tab_indicator_change(WebView::TabIndicator::UsingMicrophone, microphone);
         window->view().on_tab_indicator_change(WebView::TabIndicator::UsingCamera, camera);

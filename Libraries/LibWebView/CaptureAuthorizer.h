@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/Function.h>
 #include <AK/Optional.h>
 #include <LibWebCommon/Permissions/Permissions.h>
@@ -16,6 +17,11 @@ namespace WebView {
 enum class CaptureDevice : u8 {
     Microphone,
     Camera,
+};
+
+constexpr inline Array CAPTURE_DEVICES {
+    CaptureDevice::Microphone,
+    CaptureDevice::Camera,
 };
 
 inline Web::Permissions::PermissionName permission_name_of(CaptureDevice device)

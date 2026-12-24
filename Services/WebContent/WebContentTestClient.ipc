@@ -1,4 +1,5 @@
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
+#include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -31,6 +32,13 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [NotRouted] set_system_camera_authorization_for_testing(Web::PageId page_id, String authorization, String answer, bool held) => ()
     [NotRouted] release_system_camera_answer_for_testing(Web::PageId page_id) => ()
     [NotRouted] did_request_camera_state_for_testing(Web::PageId page_id) => (String state)
+    // These script the synthetic sources of the page's ScreenCaptureServer, and act on the page's display capture sessions.
+    [NotRouted] set_next_synthetic_display_capture_selection_for_testing(Web::PageId page_id, ScreenCapture::SyntheticSelection selection) => ()
+    [NotRouted] end_display_capture_sources_for_testing(Web::PageId page_id, ScreenCapture::SourceEnd end) => ()
+    [NotRouted] set_display_capture_sources_muted_for_testing(Web::PageId page_id, bool muted) => ()
+    [NotRouted] resize_display_capture_sources_for_testing(Web::PageId page_id, u32 width, u32 height) => ()
+    [NotRouted] stop_display_capture_for_testing(Web::PageId page_id) => ()
+    [NotRouted] did_request_display_capture_session_count_for_testing(Web::PageId page_id) => (u32 count)
     [NotRouted] release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters) => ()
     [NotRouted] advance_permission_clock_for_testing(Web::PageId page_id, u64 milliseconds) => (Web::Permissions::PermissionSnapshot snapshot)
     [NotRouted] did_spoof_document_origin_for_testing(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, URL::Origin origin) => ()

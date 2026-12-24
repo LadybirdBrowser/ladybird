@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The display-capture feature is allowed to the origin of the page by default, and a cross-origin frame gets it
+    // only from its allow attribute. A cross-origin frame asks in a process of its own, through that process's
+    // ScreenCaptureServer.
+    promiseTest(async () => {
+        internals.setTestTimeout(30_000);
+        const httpServer = httpTestServer();
+        const frameURL = await httpServer.createEcho("GET", "/display-capture-frame", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                internals.requestDisplayCapture().then(outcome => parent.postMessage(outcome, "*"));
+            <\/script>`,
+        });
+
+        const outcomeOfFrame = async (url, allow) => {
+            const iframe = document.createElement("iframe");
+            if (allow !== undefined)
+                iframe.setAttribute("allow", allow);
+            iframe.src = url;
+            const outcome = await new Promise(resolve => {
+                addEventListener("message", event => resolve(event.data), { once: true });
+                document.body.appendChild(iframe);
+            });
+            iframe.remove();
+            return outcome;
+        };
+        const crossOriginURL = () => {
+            const url = new URL(frameURL);
+            url.hostname = uniqueLocalhostHostname("display-capture-frame");
+            return url.href;
+        };
+
+        await httpServer.withLock("display-capture", async () => {
+            println(`same-origin frame: ${await outcomeOfFrame(frameURL)}`);
+            println(`same-origin frame with allow="display-capture 'none'": ${await outcomeOfFrame(frameURL, "display-capture 'none'")}`);
+            println(`cross-origin frame: ${await outcomeOfFrame(crossOriginURL())}`);
+            println(`cross-origin frame with allow="display-capture": ${await outcomeOfFrame(crossOriginURL(), "display-capture")}`);
+        });
+    });
+</script>

@@ -10,7 +10,7 @@ use ak::time::MonotonicTime;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libipc_rust::transport::Transport;
 use libmedia_rust::gfx::Size;
-use libmedia_rust::picture_feed::feed_writer::PictureFeedWriter;
+use libmedia_rust::picture_feed::feed_writer::{I420Format, PictureFeedWriter};
 use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameBufferSet};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -87,7 +87,7 @@ impl CaptureSession {
         state.last_reader_generation = state.last_reader_generation.wrapping_add(1);
         let generation = state.last_reader_generation;
         let this = self.this.clone();
-        let mut writer = PictureFeedWriter::connect(transport, move || {
+        let mut writer = PictureFeedWriter::connect(transport, I420Format::Camera, move || {
             this.post(move |session| session.dispatch_reader(generation));
         });
         let replaced_reader = state.reader.take();

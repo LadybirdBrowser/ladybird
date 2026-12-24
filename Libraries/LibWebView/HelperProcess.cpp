@@ -35,10 +35,12 @@
 #include <LibWebView/ImageDecoderControlClient.h>
 #include <LibWebView/RecentLossCounter.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/ScreenCaptureServerControlClient.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/VideoDecoderServerControlClient.h>
 #include <MediaServer/SandboxPolicy.h>
 #include <RequestServer/SandboxPolicy.h>
+#include <ScreenCaptureServer/SandboxPolicy.h>
 #include <Services/RendererSandboxPolicy.h>
 #include <VideoDecoderServer/SandboxPolicy.h>
 #include <WebRTCClient/SandboxPolicy.h>
@@ -521,6 +523,18 @@ static ErrorOr<NonnullRefPtr<CameraServerControlClient>> launch_camera_server_pr
         arguments.append("--headless"sv);
 
     return launch_server_process_for<CameraServerControlClient>(owner_child_id, is_private, "ladybird-camera"sv, arguments, CameraServer::sandbox_policy());
+}
+
+ErrorOr<NonnullRefPtr<ScreenCaptureServerControlClient>> launch_screen_capture_server_process(u64 owner_child_id, IsPrivate is_private)
+{
+    auto const& browser_options = WebView::Application::browser_options();
+
+    // NB: Tests script the synthetic sources, which a server that captures the screen would take for misbehaviour.
+    Vector<ByteString> arguments;
+    if (browser_options.headless_mode.has_value() || WebView::Application::web_content_options().is_test_mode == IsTestMode::Yes)
+        arguments.append("--headless"sv);
+
+    return launch_server_process_for<ScreenCaptureServerControlClient>(owner_child_id, is_private, "ladybird-screen"sv, arguments, ScreenCaptureServer::sandbox_policy());
 }
 
 ErrorOr<NonnullRefPtr<MediaClient::MediaServerControllerClient>> launch_media_server_process(u64 owner_child_id, IsPrivate is_private)

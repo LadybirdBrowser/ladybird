@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // This process has one connection to its ScreenCaptureServer, which Hub hands out once for the server. The streams
+    // of the sessions of every document of the process, here of this document and of a frame, go on it at once.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            internals.setNextDisplayCaptureSelection("monitor");
+            internals.grantTransientActivation();
+            const [ofThisDocument] = (await navigator.mediaDevices.getDisplayMedia()).getVideoTracks();
+
+            const frame = document.createElement("iframe");
+            frame.srcdoc = "<p>A frame</p>";
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            document.body.appendChild(frame);
+            await loaded;
+            frame.contentWindow.focus();
+            frame.contentWindow.internals.setNextDisplayCaptureSelection("window");
+            frame.contentWindow.internals.grantTransientActivation();
+            const [ofTheFrame] = (await frame.contentWindow.navigator.mediaDevices.getDisplayMedia()).getVideoTracks();
+
+            const describe = track => {
+                const settings = track.getSettings();
+                return `${track.readyState} ${settings.displaySurface} ${settings.width}x${settings.height}`;
+            };
+            println(`this document's: ${describe(ofThisDocument)}`);
+            println(`the frame's: ${describe(ofTheFrame)}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+
+            // The sources are resized together, and the frames of both streams follow.
+            internals.resizeDisplayCaptureSources(400, 300);
+            println(`both resized: ${await waitForCondition(() => ofThisDocument.getSettings().width === 400 && ofTheFrame.getSettings().width === 400)}`);
+
+            ofThisDocument.stop();
+            println(`once this document's stops: one session ${await waitForCondition(() => internals.displayCaptureSessionCount() === 1)}, the frame's ${ofTheFrame.readyState}`);
+            ofTheFrame.stop();
+            println(`once the frame's stops: no session ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+        });
+    });
+</script>

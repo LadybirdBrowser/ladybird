@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The display capture tracks of a window end when its document unloads, as its iframe navigates, even while another
+    // realm holds them, and their sessions end with them.
+    promiseTest(async () => {
+        await httpTestServer().withLock("display-capture", async () => {
+            const iframe = document.createElement("iframe");
+            iframe.srcdoc = "<p>A frame</p>";
+            let loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            document.body.appendChild(iframe);
+            await loaded;
+
+            // getDisplayMedia() wants its document to have focus and transient activation.
+            iframe.contentWindow.focus();
+            iframe.contentWindow.internals.grantTransientActivation();
+            const stream = await iframe.contentWindow.navigator.mediaDevices.getDisplayMedia();
+            const [track] = stream.getVideoTracks();
+            const clone = track.clone();
+            println(`before the iframe navigates: ${track.readyState}, clone ${clone.readyState}, sessions ${internals.displayCaptureSessionCount()}`);
+
+            loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.srcdoc = "<p>The next document</p>";
+            await loaded;
+            println(`once it has navigated: ${track.readyState}, clone ${clone.readyState}`);
+            println(`no session: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+        });
+    });
+</script>

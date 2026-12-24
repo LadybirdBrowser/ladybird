@@ -4,9 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibMediaCodecs/Limits.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/HSTSStore.h>
+#include <LibWebView/ScreenCaptureServerControlClient.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -99,6 +102,67 @@ Messages::WebContentTestClient::DidRequestCameraStateForTestingResponse WebConte
     if (auto* page = m_client.page(page_id))
         return page->camera_state_for_testing();
     return "{}"_string;
+}
+
+void WebContentTestClient::set_next_synthetic_display_capture_selection_for_testing(Web::PageId page_id, ScreenCapture::SyntheticSelection selection)
+{
+    if (!m_client.page(page_id))
+        return;
+    if (auto* server = m_client.ensure_screen_capture_server_for_testing())
+        server->async_set_next_synthetic_selection(selection);
+}
+
+// The page's live sessions are on the server of its process, which Hub forgets them with.
+static void for_each_display_capture_session_of_page(WebContentClient& client, Web::PageId page_id, Function<void(ScreenCaptureServerControlClient&, u64 session_id)> const& callback)
+{
+    auto* page = client.page(page_id);
+    auto* server = client.screen_capture_server();
+    if (!page || !server)
+        return;
+    for (auto session_id : DisplayCaptureManager::the().live_sessions_of(*page))
+        callback(*server, session_id);
+}
+
+void WebContentTestClient::end_display_capture_sources_for_testing(Web::PageId page_id, ScreenCapture::SourceEnd end)
+{
+    for_each_display_capture_session_of_page(m_client, page_id, [&](auto& server, u64 session_id) {
+        server.async_end_synthetic_source(session_id, end);
+    });
+}
+
+void WebContentTestClient::set_display_capture_sources_muted_for_testing(Web::PageId page_id, bool muted)
+{
+    for_each_display_capture_session_of_page(m_client, page_id, [&](auto& server, u64 session_id) {
+        server.async_set_synthetic_source_muted(session_id, muted);
+    });
+}
+
+void WebContentTestClient::resize_display_capture_sources_for_testing(Web::PageId page_id, u32 width, u32 height)
+{
+    // NB: The server takes a size that no frame can have for a mistake of the Browser's, and ends.
+    if (width == 0 || height == 0 || Media::video_frame_exceeds_limits(width, height))
+        return;
+    for_each_display_capture_session_of_page(m_client, page_id, [&](auto& server, u64 session_id) {
+        server.async_resize_synthetic_source(session_id, width, height);
+    });
+}
+
+void WebContentTestClient::stop_display_capture_for_testing(Web::PageId page_id)
+{
+    auto* page = m_client.page(page_id);
+    auto* view = page ? page->view_if_exists() : nullptr;
+    if (!view)
+        return;
+    if (auto tab_view = view->tab_view(); tab_view.has_value())
+        DisplayCaptureManager::the().stop_sharing(tab_view->view_id());
+}
+
+Messages::WebContentTestClient::DidRequestDisplayCaptureSessionCountForTestingResponse WebContentTestClient::did_request_display_capture_session_count_for_testing(Web::PageId page_id)
+{
+    auto* page = m_client.page(page_id);
+    if (!page)
+        return 0u;
+    return static_cast<u32>(DisplayCaptureManager::the().live_sessions_of(*page).size());
 }
 
 void WebContentTestClient::release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters)

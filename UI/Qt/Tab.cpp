@@ -417,20 +417,17 @@ void Tab::initialize(Optional<u64> hub_view_id)
             emit audio_state_changed(tab_index());
             break;
         case WebView::TabIndicator::UsingLocation:
-            m_location_edit->set_location_in_use(visible);
+            m_location_edit->set_in_use(indicator, visible);
             break;
         case WebView::TabIndicator::UsingMicrophone:
-            m_location_edit->set_microphone_in_use(visible);
-            emit capture_in_use_changed();
-            break;
         case WebView::TabIndicator::UsingCamera:
-            m_location_edit->set_camera_in_use(visible);
+            m_location_edit->set_in_use(indicator, visible);
             emit capture_in_use_changed();
             break;
         }
     };
     // The view may be capturing already, which is only told of again when that changes.
-    m_location_edit->set_camera_in_use(view().tab_indicator_visible(WebView::TabIndicator::UsingCamera));
+    m_location_edit->set_in_use(WebView::TabIndicator::UsingCamera, view().tab_indicator_visible(WebView::TabIndicator::UsingCamera));
 
     view().on_find_in_page = [this](auto current_match_index, auto const& total_match_count) {
         if (m_find_in_page)

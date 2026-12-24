@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A display capture session lasts as long as the document it was granted to: it ends when the document's frame
+    // navigates away or is removed, while the sessions of other documents go on.
+    promiseTest(async () => {
+        const nextLoad = frame => new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+
+        await httpTestServer().withLock("display-capture", async () => {
+            println(`this document: ${await internals.requestDisplayCapture()}`);
+
+            const frame = document.createElement("iframe");
+            frame.srcdoc = "<p>A frame</p>";
+            let loaded = nextLoad(frame);
+            document.body.appendChild(frame);
+            await loaded;
+            println(`the frame: ${await frame.contentWindow.internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+
+            loaded = nextLoad(frame);
+            frame.srcdoc = "<p>The next document</p>";
+            await loaded;
+            println(`one once the frame navigated: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 1)}`);
+
+            println(`the frame's next document: ${await frame.contentWindow.internals.requestDisplayCapture()}`);
+            println(`sessions: ${internals.displayCaptureSessionCount()}`);
+            frame.remove();
+            println(`one once the frame is removed: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 1)}`);
+        });
+    });
+</script>

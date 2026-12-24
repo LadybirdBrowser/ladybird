@@ -671,14 +671,12 @@ public:
     void did_release_page(Badge<CanonicalTraversable>);
     bool is_playing_audio() const { return m_tab_indicators.is_active(TabIndicator::PlayingAudio); }
 
-    // The tab captures while the AudioServer holds a capture stream for any page of it.
-    void update_microphone_capture(Badge<WebContentPage>) { update_microphone_capture(); }
-    bool is_capturing_audio() const { return m_tab_indicators.is_active(TabIndicator::UsingMicrophone); }
-    // The tab captures video while the CameraServer holds a capture stream for any page of it.
-    void update_camera_capture(Badge<WebContentPage>) { update_camera_capture(); }
-    bool is_capturing_video() const { return m_tab_indicators.is_active(TabIndicator::UsingCamera); }
+    // The tab captures from a device while the helper that serves it holds a capture stream for any page of it.
+    void update_capture(Badge<WebContentPage>, CaptureDevice device) { update_capture(device); }
+    bool is_capturing(CaptureDevice device) const { return m_tab_indicators.is_active(tab_indicator_of(device)); }
 
     bool tab_indicator_visible(TabIndicator indicator) const { return m_tab_indicators.is_visible(indicator); }
+    Vector<TabIndicator> visible_tab_indicators() const { return m_tab_indicators.visible_indicators(); }
     Vector<bool> const& playing_audio_indicator_transitions() const { return m_playing_audio_indicator_transitions; }
     void did_change_screen_wake_lock_state(Badge<WebContentPage>, Web::ScreenWakeLockState);
 
@@ -1070,8 +1068,7 @@ protected:
     WebContentPage& focused_navigable_host() const;
     void reset_page_media_state();
     void update_audibility();
-    void update_microphone_capture();
-    void update_camera_capture();
+    void update_capture(CaptureDevice);
 
     // A navigation to make again on reload: one the user stopped before its document was activated, or one a crash cut
     // short. It's made again from the source it was first made from, when it has one (a javascript: URL has none).

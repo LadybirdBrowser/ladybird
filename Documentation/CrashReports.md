@@ -2,7 +2,7 @@
 
 On macOS, Linux and Windows, Ladybird saves local text reports when the browser
 or a helper process crashes: WebContent, RequestServer, ImageDecoder, Compositor,
-MediaServer, AudioServer, CameraServer and VideoDecoderServer. A worker runs on a thread of a
+MediaServer, AudioServer, CameraServer, ScreenCaptureServer and VideoDecoderServer. A worker runs on a thread of a
 WebContent process, so its crash is a WebContent crash and is reported as one.
 Reports are stored with the profile, in
 `~/Library/Application Support/Ladybird/Profiles/<profile>/CrashReports/` on

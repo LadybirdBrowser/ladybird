@@ -8,10 +8,12 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Omnibox.h>
 #include <LibWebView/Settings.h>
+#include <LibWebView/TabIndicators.h>
 
 #include <QPointer>
 #include <QString>
@@ -61,10 +63,8 @@ public:
     // The translate button stands in the field, before the bookmark star, while the page can be translated.
     void set_translate_action(QAction*);
     QWidget& translate_button() const;
-    // Shows, while the page uses the user's location or microphone, a chip that says so.
-    void set_location_in_use(bool);
-    void set_microphone_in_use(bool);
-    void set_camera_in_use(bool);
+    // Shows, while the page uses something of the user's, such as their location or microphone, a chip that says so.
+    void set_in_use(WebView::TabIndicator, bool);
 
     Optional<URL::URL const&> url() const { return m_url; }
     void set_url(Optional<URL::URL>);
@@ -168,9 +168,7 @@ private:
     QToolButton* m_zoom_indicator_button { nullptr };
     QGraphicsOpacityEffect* m_zoom_indicator_opacity { nullptr };
     QVariantAnimation* m_zoom_indicator_fade { nullptr };
-    InUseChip* m_location_in_use_chip { nullptr };
-    InUseChip* m_microphone_in_use_chip { nullptr };
-    InUseChip* m_camera_in_use_chip { nullptr };
+    Vector<InUseChip*> m_in_use_chips;
     QLabel* m_completion_title { nullptr };
     // The editing icon on the button, unless it has to be set afresh.
     Optional<WebView::Omnibox::EditingIcon::Kind> m_editing_icon_kind;

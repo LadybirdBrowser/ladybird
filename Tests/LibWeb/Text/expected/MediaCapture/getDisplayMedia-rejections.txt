@@ -1,0 +1,20 @@
+without transient activation: InvalidStateError
+{"video":false}: TypeError
+{"video":false,"audio":true}: TypeError
+{"video":{"advanced":[{"width":320}]}}: TypeError
+{"video":{"width":{"min":320}}}: TypeError
+{"video":{"height":{"exact":240}}}: TypeError
+{"video":{"frameRate":{"min":4}}}: TypeError
+{"video":{"cursor":{"exact":"never"}}}: TypeError
+{"video":{"displaySurface":"monitor"},"monitorTypeSurfaces":"exclude"}: TypeError
+{"monitorTypeSurfaces":"invalid"}: TypeError
+{"video":{"width":{"max":0}}}: OverconstrainedError
+{"video":{"height":{"max":-1}}}: OverconstrainedError
+{"video":{"frameRate":{"max":0}}}: OverconstrainedError
+{"video":{"frameRate":{"max":0.5}}}: OverconstrainedError
+in a document that is not fully active: InvalidStateError
+in a frame that does not have focus: InvalidStateError
+in a frame that may not capture a display: NotAllowedError
+sessions: 0
+the request after them: a stream of a window
+no session once it stops: true

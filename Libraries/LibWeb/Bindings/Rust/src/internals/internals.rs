@@ -1573,6 +1573,53 @@ pub(crate) fn release_held_permission_prompt(
     Ok(())
 }
 
+pub(crate) fn set_next_display_capture_selection(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    selection: Utf16String,
+) -> WebIdlResult<()> {
+    request(cx, "set-next-display-capture-selection", [selection]);
+    Ok(())
+}
+
+pub(crate) fn display_capture_session_count(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    let count = request(cx, "display-capture-session-count", []);
+    Ok(String::from_utf16_lossy(&count.to_utf16()).parse().unwrap_or(0))
+}
+
+pub(crate) fn end_display_capture_sources(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    end: Utf16String,
+) -> WebIdlResult<()> {
+    request(cx, "end-display-capture-sources", [end]);
+    Ok(())
+}
+
+pub(crate) fn set_display_capture_sources_muted(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    muted: bool,
+) -> WebIdlResult<()> {
+    request(cx, "set-display-capture-sources-muted", [text(muted)]);
+    Ok(())
+}
+
+pub(crate) fn resize_display_capture_sources(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    width: u32,
+    height: u32,
+) -> WebIdlResult<()> {
+    request(cx, "resize-display-capture-sources", [text(width), text(height)]);
+    Ok(())
+}
+
+pub(crate) fn stop_display_capture(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    request(cx, "stop-display-capture", []);
+    Ok(())
+}
+
 pub(crate) fn virtual_authenticator_command_for_testing(
     _this: &CppInterface,
     cx: &BrandedCallContext<'_>,

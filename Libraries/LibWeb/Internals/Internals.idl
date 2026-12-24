@@ -409,6 +409,23 @@ interface Internals {
     [ImplementedIn=Rust] undefined setSystemCameraAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
     [ImplementedIn=Rust] undefined releaseSystemCameraAnswer();
     [ImplementedIn=Rust] DOMString cameraState();
+    // Asks the UI process to capture a display for this window's document, as getDisplayMedia() does, and resolves with
+    // "granted " and the kind of the source the user selected, or with "denied " and the reason. Nothing captures the
+    // session that is granted, which lasts until its document goes away.
+    Promise<DOMString> requestDisplayCapture(optional boolean monitors = true, optional boolean windows = true);
+    // What the next selection of the ScreenCaptureServer of this process yields, whose sources are synthetic in tests:
+    // "monitor", "window", "window-whose-streams-fail-to-open", "cancelled-by-user", "failure", or "stays-pending" until
+    // it is cancelled.
+    [ImplementedIn=Rust] undefined setNextDisplayCaptureSelection(DOMString selection);
+    // How many display capture sessions the UI process holds for this window's page.
+    [ImplementedIn=Rust] unsigned long displayCaptureSessionCount();
+    // Ends the sources of the display capture sessions of this window's page as "gone", "stopped-by-system" or
+    // "failed", mutes or unmutes them, or resizes them.
+    [ImplementedIn=Rust] undefined endDisplayCaptureSources(DOMString end);
+    [ImplementedIn=Rust] undefined setDisplayCaptureSourcesMuted(boolean muted);
+    [ImplementedIn=Rust] undefined resizeDisplayCaptureSources(unsigned long width, unsigned long height);
+    // Stops what this window's tab shares, and the selection it waits for, as the stop control of the UI will.
+    [ImplementedIn=Rust] undefined stopDisplayCapture();
     // Whether this process has a capture waiting on the AudioServer for its device.
     boolean audioCaptureIsPending();
     // Supply interleaved PCM to a track with an idle producer.

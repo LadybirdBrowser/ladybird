@@ -36,6 +36,11 @@ impl PictureFeedReader {
 
     pub fn read_arrived(&mut self) {
         self.transport.wait_until_incoming_is_current();
+        self.take_incoming(|reader, frame| reader.frames.push(frame));
+    }
+
+    // A resize can replace the buffers between two frames in one batch. Inspect each frame while its set is mapped.
+    pub fn take_incoming(&mut self, mut on_frame: impl FnMut(&mut Self, FrameCaptured)) {
         let (messages, is_disconnected) = self.transport.take_incoming();
         self.is_disconnected |= is_disconnected;
         for message in messages {
@@ -49,7 +54,7 @@ impl PictureFeedReader {
                         .collect();
                     self.starts.push(started);
                 }
-                picture_feed_client::Message::FrameCaptured(frame) => self.frames.push(frame),
+                picture_feed_client::Message::FrameCaptured(frame) => on_frame(self, frame),
             }
         }
     }

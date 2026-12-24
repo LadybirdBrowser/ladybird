@@ -11,12 +11,19 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::Vm;
 
+use super::display_media_stream_options::{DisplayMediaStreamOptions, MonitorTypeSurfacesEnum};
 use super::media_stream_constraints::{
+<<<<<<< HEAD
     BooleanOrMediaTrackConstraints, ConstrainDOMString, ConstrainDouble, ConstrainULong, MediaStreamConstraints,
     MediaTrackConstraints,
+=======
+    BooleanOrMediaTrackConstraints, ConstrainBoolean, ConstrainDOMString, ConstrainDouble, ConstrainULong,
+    MediaStreamConstraints, MediaTrackConstraintSet, MediaTrackConstraints, MediaTrackSupportedConstraints,
+>>>>>>> a6a39e2b5 (LibWeb: Implement MediaDevices.getDisplayMedia())
 };
 use crate::bindings::conversions::{CppInterface, DOMStringOrDOMStringSequence};
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::world::{BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -48,12 +55,27 @@ struct VideoRequestAbi<'a> {
     frame_rate: RequiredRange,
 }
 
+// What a page asks of the display that the user selects for it. A limit of zero is no limit.
+#[repr(C)]
+struct DisplayMediaRequestAbi {
+    offers_monitors: bool,
+    shows_cursor: bool,
+    max_width: u32,
+    max_height: u32,
+    max_frame_rate: f64,
+}
+
 unsafe extern "C" {
     fn web_media_devices_get_user_media(
         media_devices: *mut c_void,
         audio_requested: bool,
         audio_device_id_constraint: Option<&DeviceIdConstraintAbi<'_>>,
         video_request: Option<&VideoRequestAbi<'_>>,
+        promise: *mut c_void,
+    );
+    fn web_media_devices_get_display_media(
+        media_devices: *mut c_void,
+        request: &DisplayMediaRequestAbi,
         promise: *mut c_void,
     );
 }
@@ -118,6 +140,20 @@ impl ConstrainRange {
             min: bounds(self.min).fold(f64::NEG_INFINITY, f64::max),
             max: bounds(self.max).fold(f64::INFINITY, f64::min),
         }
+    }
+
+    fn names_min_or_exact(self) -> bool {
+        self.min.is_some() || self.exact.is_some()
+    }
+
+    // What the frames of a display are scaled down to, but never up, or zero for no limit: the smaller of the maximum
+    // and the value that the constraint would like, which a bare value is, no lower than the floor value.
+    fn display_capture_limit(self) -> f64 {
+        [self.max, self.ideal]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+            .map_or(0.0, |limit| limit.max(DISPLAY_CAPTURE_FLOOR_VALUE))
     }
 }
 
@@ -216,6 +252,50 @@ fn with_device_id_constraint_abi<R>(
     }))
 }
 
+<<<<<<< HEAD
+=======
+/// https://w3c.github.io/mediacapture-main/#dom-mediadevices-enumeratedevices
+pub(crate) fn enumerate_devices(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The MediaDevices and the promise are live.
+    unsafe { web_media_devices_enumerate_devices(this.cell().as_ptr(), promise.as_ptr().cast()) };
+    Ok(())
+}
+
+/// https://w3c.github.io/mediacapture-main/#dom-mediadevices-getsupportedconstraints
+pub(crate) fn get_supported_constraints(
+    _: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<MediaTrackSupportedConstraints> {
+    // Returns a dictionary whose members are the constrainable properties known to the User Agent.
+    Ok(MediaTrackSupportedConstraints {
+        aspect_ratio: true,
+        auto_gain_control: true,
+        background_blur: true,
+        channel_count: true,
+        cursor: true,
+        device_id: true,
+        display_surface: true,
+        echo_cancellation: true,
+        facing_mode: true,
+        frame_rate: true,
+        group_id: true,
+        height: true,
+        latency: true,
+        logical_surface: true,
+        noise_suppression: true,
+        resize_mode: true,
+        sample_rate: true,
+        sample_size: true,
+        width: true,
+    })
+}
+
+>>>>>>> a6a39e2b5 (LibWeb: Implement MediaDevices.getDisplayMedia())
 /// https://w3c.github.io/mediacapture-main/#dom-mediadevices-getusermedia
 pub(crate) fn get_user_media(
     this: &CppInterface,
@@ -275,4 +355,158 @@ pub(crate) fn run_get_user_media_steps(
             }
         });
     });
+}
+
+// https://w3c.github.io/mediacapture-screen-share/#dfn-floor-value
+// NB: A frame is at least a pixel in each dimension, and is captured at least once a second.
+const DISPLAY_CAPTURE_FLOOR_VALUE: f64 = 1.0;
+
+// https://w3c.github.io/mediacapture-screen-share/#constrainable-properties
+fn names_min_or_exact_of_a_display_surface_property(constraints: &MediaTrackConstraintSet) -> bool {
+    let names_exact = |constraint: &Option<ConstrainDOMString>| match constraint {
+        Some(ConstrainDOMString::ConstrainDOMStringParameters(parameters)) => parameters.exact.is_some(),
+        _ => false,
+    };
+    let logical_surface_names_exact = match &constraints.logical_surface {
+        Some(ConstrainBoolean::ConstrainBooleanParameters(parameters)) => parameters.exact.is_some(),
+        _ => false,
+    };
+    constrain_range(constraints.width.as_ref()).names_min_or_exact()
+        || constrain_range(constraints.height.as_ref()).names_min_or_exact()
+        || constrain_range(constraints.frame_rate.as_ref()).names_min_or_exact()
+        || constrain_range(constraints.aspect_ratio.as_ref()).names_min_or_exact()
+        || names_exact(&constraints.resize_mode)
+        || names_exact(&constraints.device_id)
+        || names_exact(&constraints.display_surface)
+        || names_exact(&constraints.cursor)
+        || logical_surface_names_exact
+}
+
+// The name of a constraint whose maximum is below the floor value of its property, which no frame could satisfy.
+fn constraint_below_its_floor_value(constraints: &MediaTrackConstraintSet) -> Option<&'static str> {
+    [
+        ("width", constrain_range(constraints.width.as_ref())),
+        ("height", constrain_range(constraints.height.as_ref())),
+        ("frameRate", constrain_range(constraints.frame_rate.as_ref())),
+    ]
+    .into_iter()
+    .find(|(_, range)| range.max.is_some_and(|max| max < DISPLAY_CAPTURE_FLOOR_VALUE))
+    .map(|(name, _)| name)
+}
+
+// The values that a constraint on a display would like, in its order. Such a constraint names none as exact.
+fn ideal_values(constraint: Option<&ConstrainDOMString>) -> impl Iterator<Item = &Utf16String> {
+    let values = match constraint {
+        Some(ConstrainDOMString::DOMString(value)) => core::slice::from_ref(value),
+        Some(ConstrainDOMString::Sequence(values)) => values.as_slice(),
+        Some(ConstrainDOMString::ConstrainDOMStringParameters(parameters)) => {
+            parameters.ideal.as_ref().map_or(&[][..], strings_of)
+        }
+        None => &[],
+    };
+    values.iter().filter(|value| !value.is_empty())
+}
+
+/// https://w3c.github.io/mediacapture-screen-share/#dom-mediadevices-getdisplaymedia
+pub(crate) fn get_display_media(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+    options: DisplayMediaStreamOptions,
+) -> WebIdlResult<()> {
+    // 1. Let mediaDevices be this.
+    // FIXME: 2. Let controller be options.controller if present, or null otherwise.
+    // FIXME: 3. If controller is not null, run the following steps:
+
+    // 4. If the relevant global object of this does not have transient activation, return a promise rejected with a
+    //    DOMException object whose name attribute has the value InvalidStateError.
+    let window =
+        window_from_global_object(cx.realm().global_object()).expect("MediaDevices is exposed only in Windows");
+    if !window.has_transient_activation() {
+        return Err(Exception::Dom(
+            "InvalidStateError",
+            Utf16String::from_utf8("Capturing a display needs transient activation"),
+        ));
+    }
+
+    // 5. Let options be the method's first argument.
+    // 6. Let constraints be [options.audio, options.video].
+    // 7. If constraints.video is false, return a promise rejected with a newly created TypeError.
+    if matches!(options.video, BooleanOrMediaTrackConstraints::Boolean(false)) {
+        return Err(Exception::type_error("A display is captured with video"));
+    }
+
+    // 8. For each existing member in constraints whose value, CS, is a dictionary, run the following steps:
+    for constraints in [&options.audio, &options.video] {
+        let BooleanOrMediaTrackConstraints::MediaTrackConstraints(constraint_set) = constraints else {
+            continue;
+        };
+
+        // 1. If CS contains a member named advanced, return a promise rejected with a newly created TypeError.
+        if constraint_set.advanced.is_some() {
+            return Err(Exception::type_error(
+                "A display is captured without advanced constraints",
+            ));
+        }
+
+        // 2. If CS contains a member whose name specifies a constrainable property applicable to display surfaces, and
+        //    whose value in turn is a dictionary containing a member named either min or exact, return a promise
+        //    rejected with a newly created TypeError.
+        if names_min_or_exact_of_a_display_surface_property(&constraint_set.parent) {
+            return Err(Exception::type_error(
+                "A display is captured without min or exact constraints",
+            ));
+        }
+
+        // 3. If CS contains a member whose name specifies a constrainable property applicable to display surfaces, and
+        //    whose value in turn is a dictionary containing a member named max, and that member's value in turn is
+        //    less than the constrainable property's floor value, then let failedConstraint be the name of the member,
+        //    let message be either undefined or an informative human-readable message, and return a promise rejected
+        //    with a new OverconstrainedError created by calling OverconstrainedError(failedConstraint, message).
+        if let Some(failed_constraint) = constraint_below_its_floor_value(&constraint_set.parent) {
+            // FIXME: Reject with an OverconstrainedError object, whose constraint attribute names the constraint.
+            return Err(Exception::Dom(
+                "OverconstrainedError",
+                Utf16String::from_utf8(&format!("No display can be captured at a {failed_constraint} that low")),
+            ));
+        }
+    }
+
+    // https://w3c.github.io/mediacapture-screen-share/#constrainable-properties
+    // NB: The constraints are applied after the user selected a display: they cap the size of its frames, which keep
+    //     its aspect ratio, and the rate they are captured at. Whether the frames show the cursor is what the page
+    //     wants, which the grant of the selection has the last word on.
+    // FIXME: Take aspectRatio and resizeMode into account.
+    let no_constraints = MediaTrackConstraintSet::default();
+    let video = match &options.video {
+        BooleanOrMediaTrackConstraints::MediaTrackConstraints(constraints) => &constraints.parent,
+        BooleanOrMediaTrackConstraints::Boolean(_) => &no_constraints,
+    };
+    let request = DisplayMediaRequestAbi {
+        offers_monitors: options.monitor_type_surfaces != Some(MonitorTypeSurfacesEnum::Exclude),
+        shows_cursor: ideal_values(video.cursor.as_ref())
+            .next()
+            .is_none_or(|cursor| *cursor != "never"),
+        max_width: constrain_range(video.width.as_ref()).display_capture_limit() as u32,
+        max_height: constrain_range(video.height.as_ref()).display_capture_limit() as u32,
+        max_frame_rate: constrain_range(video.frame_rate.as_ref()).display_capture_limit(),
+    };
+
+    // AD-HOC: A request that prefers a monitor contradicts itself if it also leaves monitors out of the choice.
+    let mut preferred_surfaces = ideal_values(video.display_surface.as_ref()).peekable();
+    let prefers_only_monitors =
+        preferred_surfaces.peek().is_some() && preferred_surfaces.all(|surface| *surface == "monitor");
+    if !request.offers_monitors && prefers_only_monitors {
+        return Err(Exception::type_error(
+            "A request that leaves out monitors cannot prefer one",
+        ));
+    }
+
+    // 9. Let requestedMediaTypes be the set of media types in constraints with either a dictionary value or a value of
+    //    true.
+    // NB: The audio of a display is not captured yet, which the user agent is allowed to decline, so only video is.
+
+    // SAFETY: The MediaDevices and the promise are live, and the request is lent for the call.
+    unsafe { web_media_devices_get_display_media(this.cell().as_ptr(), &request, promise.raw().as_ptr().cast()) };
+    Ok(())
 }

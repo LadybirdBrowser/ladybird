@@ -21,8 +21,14 @@ use std::sync::{Arc, Weak};
 type FeedConnection = Connection<picture_feed_server::Endpoint, picture_feed_client::Endpoint>;
 type FeedDispatcherSlot = DispatcherSlot<picture_feed_server::Endpoint, picture_feed_client::Endpoint>;
 
-// Format 0 of Libraries/LibMedia/PictureFeedClient.ipc, which the tight I420 buffers of a frame storage hold.
-const ADJACENT_I420_PLANES: u8 = 0;
+// The two tight I420 formats of PictureFeedClient.ipc share a layout but describe different colors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum I420Format {
+    Camera = 0,
+    // sRGB converted with the BT.601 matrix in limited range.
+    Srgb = 2,
+}
 
 // The reader can be told nothing more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +43,7 @@ pub struct ReaderReplies<Loan> {
 pub struct PictureFeedWriter<Loan> {
     connection: Arc<FeedConnection>,
     dispatcher: FeedDispatcherSlot,
+    format: I420Format,
     // Weak, so that no set made later can have its address.
     announced_buffer_set: Weak<FrameBufferSet>,
     // Frame ids are never used twice, so that the reader can name each loan.
@@ -64,11 +71,16 @@ impl picture_feed_server::Handler for ReaderMessages {
 
 impl<Loan> PictureFeedWriter<Loan> {
     // request_dispatch must get dispatch_arrived() called on the writer's thread, as DispatcherSlot::connect() says.
-    pub fn connect(transport: Transport, request_dispatch: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn connect(
+        transport: Transport,
+        format: I420Format,
+        request_dispatch: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let (connection, dispatcher) = FeedDispatcherSlot::connect(transport, request_dispatch);
         Self {
             connection,
             dispatcher,
+            format,
             announced_buffer_set: Weak::new(),
             last_frame_id: 0,
             loans: HashMap::new(),
@@ -97,7 +109,7 @@ impl<Loan> PictureFeedWriter<Loan> {
             .post(StreamStarted {
                 width: size.width(),
                 height: size.height(),
-                format: ADJACENT_I420_PLANES,
+                format: self.format as u8,
                 pitch: 0,
                 buffers,
             })
@@ -153,6 +165,11 @@ impl<Loan> PictureFeedWriter<Loan> {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn loan_count(&self) -> usize {
+        self.loans.len()
+    }
+
     pub fn flush(&self) {
         self.connection.flush();
     }
@@ -176,12 +193,12 @@ mod tests {
     }
 
     impl Feed {
-        fn new() -> Self {
+        fn new(format: I420Format) -> Self {
             let (transport, reader_handle) = Transport::create_paired().unwrap();
             let dispatch_requests = Arc::new(AtomicUsize::new(0));
             let requests = dispatch_requests.clone();
             Self {
-                writer: PictureFeedWriter::connect(transport, move || {
+                writer: PictureFeedWriter::connect(transport, format, move || {
                     requests.fetch_add(1, Ordering::SeqCst);
                 }),
                 dispatch_requests,
@@ -217,13 +234,13 @@ mod tests {
 
     #[test]
     fn a_set_is_announced_with_its_first_frame_and_after_each_change() {
-        let mut feed = Feed::new();
+        let mut feed = Feed::new(I420Format::Srgb);
         feed.lend_frame_of(Size::new(4, 2), 10, 1).unwrap();
         feed.lend_frame_of(Size::new(4, 2), 11, 2).unwrap();
         feed.read_arrived();
         assert_eq!(feed.reader.starts.len(), 1);
         let start = &feed.reader.starts[0];
-        assert_eq!((start.format, start.pitch), (ADJACENT_I420_PLANES, 0));
+        assert_eq!((start.format, start.pitch), (2, 0));
         assert_eq!(feed.reader.buffers.len(), 3);
         assert_eq!(
             feed.reader.buffers[0].len(),
@@ -238,6 +255,7 @@ mod tests {
         feed.lend_frame_of(Size::new(2, 2), 12, 3).unwrap();
         feed.read_arrived();
         assert_eq!(feed.reader.starts.len(), 2);
+        assert_eq!((feed.reader.starts[1].format, feed.reader.starts[1].pitch), (2, 0));
         assert_eq!(feed.reader.buffers[0].len(), 6);
         assert_eq!(feed.reader.frames[2].frame_id, 3);
         assert_eq!(feed.reader.first_sample(&feed.reader.frames[2]), 12);
@@ -245,11 +263,12 @@ mod tests {
 
     #[test]
     fn a_set_announced_ahead_of_its_frames_is_announced_once() {
-        let mut feed = Feed::new();
+        let mut feed = Feed::new(I420Format::Camera);
         let set = feed.storage.buffer_set_for(Size::new(4, 2)).unwrap();
         assert!(feed.writer.announce(&set).unwrap());
         feed.read_arrived();
         assert_eq!(feed.reader.starts.len(), 1);
+        assert_eq!((feed.reader.starts[0].format, feed.reader.starts[0].pitch), (0, 0));
         assert!(feed.reader.frames.is_empty());
 
         feed.lend_frame_of(Size::new(4, 2), 1, 1).unwrap();
@@ -261,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_release_gives_back_the_loan_of_that_frame_alone() {
-        let mut feed = Feed::new();
+        let mut feed = Feed::new(I420Format::Camera);
         for sample in 1..=3 {
             feed.lend_frame_of(Size::new(4, 2), sample, i64::from(sample)).unwrap();
         }
@@ -287,7 +306,7 @@ mod tests {
 
     #[test]
     fn a_reader_that_goes_gives_back_every_loan() {
-        let mut feed = Feed::new();
+        let mut feed = Feed::new(I420Format::Camera);
         feed.lend_frame_of(Size::new(4, 2), 1, 1).unwrap();
         feed.lend_frame_of(Size::new(4, 2), 2, 2).unwrap();
         feed.read_arrived();

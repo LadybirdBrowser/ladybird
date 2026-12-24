@@ -1,0 +1,6 @@
+a second request: denied another-request-pending
+a request of a frame: denied another-request-pending
+sessions: 0
+the first request, once the tab stops: denied cancelled-by-user
+a request after: granted monitor
+sessions: 1

@@ -1519,6 +1519,16 @@ void PageClient::page_did_request_permission(u64 request_id, Web::HTML::CrossPro
     client().async_did_request_permission(m_id, request_id, requesting_document_id, name, names_device);
 }
 
+void PageClient::page_did_request_display_capture(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor)
+{
+    client().async_did_request_display_capture(m_id, request_id, requesting_document_id, options, show_cursor);
+}
+
+void PageClient::page_did_fail_to_start_display_capture(u64 session_id)
+{
+    client().async_did_fail_to_start_display_capture(m_id, session_id);
+}
+
 void PageClient::page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const& data, RefPtr<Gfx::Bitmap const> icon)
 {
     Optional<Gfx::ShareableBitmap> shareable_icon;
@@ -1570,6 +1580,34 @@ bool PageClient::page_did_request_is_user_verifying_platform_authenticator_avail
 static String answer_for_testing(bool answer)
 {
     return answer ? "true"_string : "false"_string;
+}
+
+static ScreenCapture::SyntheticSelection synthetic_display_capture_selection_named(StringView name)
+{
+    if (name == "monitor"sv)
+        return ScreenCapture::SyntheticSelection::Monitor;
+    if (name == "window"sv)
+        return ScreenCapture::SyntheticSelection::Window;
+    if (name == "cancelled-by-user"sv)
+        return ScreenCapture::SyntheticSelection::CancelledByUser;
+    if (name == "failure"sv)
+        return ScreenCapture::SyntheticSelection::Failure;
+    if (name == "window-whose-streams-fail-to-open"sv)
+        return ScreenCapture::SyntheticSelection::WindowWhoseStreamsFailToOpen;
+    if (name == "stays-pending"sv)
+        return ScreenCapture::SyntheticSelection::StaysPending;
+    VERIFY_NOT_REACHED();
+}
+
+static ScreenCapture::SourceEnd display_capture_source_end_named(StringView name)
+{
+    if (name == "gone"sv)
+        return ScreenCapture::SourceEnd::Gone;
+    if (name == "stopped-by-system"sv)
+        return ScreenCapture::SourceEnd::StoppedBySystem;
+    if (name == "failed"sv)
+        return ScreenCapture::SourceEnd::Failed;
+    VERIFY_NOT_REACHED();
 }
 
 static void exit_after_losing_test_connection(StringView message)
@@ -1712,6 +1750,19 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
         return test_connection->did_request_camera_state_for_testing(m_id);
     } else if (action == "release-held-permission-prompt"sv) {
         (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::ReleaseHeldPermissionPromptForTesting>(m_id, arguments[0].to_number<u32>().value());
+    } else if (action == "set-next-display-capture-selection"sv) {
+        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetNextSyntheticDisplayCaptureSelectionForTesting>(m_id, synthetic_display_capture_selection_named(arguments[0]));
+    } else if (action == "end-display-capture-sources"sv) {
+        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::EndDisplayCaptureSourcesForTesting>(m_id, display_capture_source_end_named(arguments[0]));
+    } else if (action == "set-display-capture-sources-muted"sv) {
+        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetDisplayCaptureSourcesMutedForTesting>(m_id, arguments[0] == "true"sv);
+    } else if (action == "resize-display-capture-sources"sv) {
+        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::ResizeDisplayCaptureSourcesForTesting>(m_id, arguments[0].to_number<u32>().value(), arguments[1].to_number<u32>().value());
+    } else if (action == "stop-display-capture"sv) {
+        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::StopDisplayCaptureForTesting>(m_id);
+    } else if (action == "display-capture-session-count"sv) {
+        auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplayCaptureSessionCountForTesting>(m_id);
+        return String::number(response ? response->count() : 0u);
     }
     return {};
 }

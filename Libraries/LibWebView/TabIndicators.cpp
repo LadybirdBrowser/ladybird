@@ -35,6 +35,16 @@ bool TabIndicators::is_active(TabIndicator indicator) const
     return lingering.is_active();
 }
 
+Vector<TabIndicator> TabIndicators::visible_indicators() const
+{
+    Vector<TabIndicator> indicators;
+    for (auto const& entry : m_entries) {
+        if (entry.visible)
+            indicators.append(entry.indicator);
+    }
+    return indicators;
+}
+
 void TabIndicators::update_visibility(MonotonicTime now)
 {
     for (auto& entry : m_entries)

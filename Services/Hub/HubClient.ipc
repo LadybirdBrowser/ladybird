@@ -377,10 +377,7 @@ struct Hub::ViewState {
     WebView::ContentBlockingSnapshot content_blocking_snapshot;
     WebView::ViewImplementation::InputMethodState input_method_state;
     Web::HTML::MuteState page_mute_state;
-    bool plays_audio_indicator_visible;
-    bool uses_location_indicator_visible;
-    bool uses_microphone_indicator_visible;
-    bool uses_camera_indicator_visible;
+    Vector<WebView::TabIndicator> visible_tab_indicators;
     Gfx::Color page_background_color;
     Optional<URL::Origin> permission_origin;
     Vector<WebView::SitePermissionRow> site_permission_rows;

@@ -83,6 +83,9 @@ public:
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_audio_server_transport();
     ErrorOr<IPC::TransportHandle> request_audio_server_transport_handle();
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_camera_server_transport();
+    // The transport to this process's ScreenCaptureServer, which the client of display capture sessions talks to it over.
+    // A server hands it out once, so the client keeps it for as long as the server lives.
+    ErrorOr<IPC::TransportHandle> request_screen_capture_server_transport_handle();
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_webrtc_client_transport();
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_image_decoder_transport();
 
@@ -289,6 +292,8 @@ private:
     virtual void set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData, Optional<u16> error_code) override;
     virtual void geolocation_position_response(Web::PageId page_id, u64 request_id, WebView::GeolocationPositionData, Optional<u16> error_code) override;
     virtual void permission_request_completed(Web::PageId page_id, u64 request_id, Web::Permissions::EffectiveState state) override;
+    virtual void display_capture_granted(Web::PageId page_id, u64 request_id, ScreenCapture::DisplayCaptureGrant grant) override;
+    virtual void display_capture_denied(Web::PageId page_id, u64 request_id, ScreenCapture::DisplayCaptureDenial denial) override;
     virtual void did_answer_extension_popup_request_for_testing(Web::PageId page_id, u64 request_id, String answer) override;
     virtual void notification_shown(Web::PageId page_id, u64 notification_id) override;
     virtual void notification_show_failed(Web::PageId page_id, u64 notification_id) override;

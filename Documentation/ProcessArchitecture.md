@@ -14,9 +14,9 @@ Ladybird uses a multi-process architecture to improve stability and security in 
  Compositor  WebContent         RequestServer    ImageDecoder
              (renderer)         (per site)       (per site)
                  |
-     +-----------+-----------+------------+
-     |           |           |            |
- WebRTCClient  MediaServer  AudioServer  CameraServer
+     +-----------+-----------+------------+--------------+
+     |           |           |            |              |
+ WebRTCClient  MediaServer  AudioServer  CameraServer  ScreenCaptureServer
                  |
          VideoDecoderServer
 ```
@@ -34,6 +34,7 @@ Ladybird uses a multi-process architecture to improve stability and security in 
 | **MediaServer** | `ladybird-media` | One per renderer | When the renderer first needs one |
 | **AudioServer** | `ladybird-audio` | One per renderer | When the renderer first needs one |
 | **CameraServer** | `ladybird-camera` | One per renderer | When a page of the renderer first looks for a camera |
+| **ScreenCaptureServer** | `ladybird-screen` | One per renderer | When a page of the renderer first asks to capture a display |
 | **VideoDecoderServer** | `ladybird-video` | One per MediaServer | When its **MediaServer** asks for one |
 | **WebRTCClient** | `ladybird-webrtc` | One per **WebContent** process | When the renderer first needs one |
 
@@ -89,11 +90,17 @@ A decoder sees the images of every process it serves, so a malicious image that 
 
 **MediaServer** plays the media of a renderer and encodes the audio and video it sends to peers. **WebContent** sends each live audio block once in its original format. **MediaServer** converts the samples for playback and runs an Opus encoder on a thread for each sender. **WebContent** handles RTP timing and script transforms, decodes received audio and resamples track audio for WebAudio.
 
-**WebContent** connects **MediaServer** directly to **CameraServer** for camera pictures and to the **Compositor** for canvas pictures. It schedules canvas captures. **MediaServer** keeps the latest picture and shares it with the playbacks and encoders of that source. It plays these pictures as raw video. Its decoders for compressed video run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
+**WebContent** connects **MediaServer** directly to **CameraServer** for camera pictures, to **ScreenCaptureServer** for the frames of captured displays and to the **Compositor** for canvas pictures. It schedules canvas captures. **MediaServer** keeps the latest picture and shares it with the playbacks and encoders of that source. It plays these pictures as raw video. Its decoders for compressed video run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
 
 ### Process: CameraServer
 
 **CameraServer** opens the cameras of the system for a renderer. The renderer owns the stream and connects it to **MediaServer**, which reads the pictures directly from buffers shared with **CameraServer**. The renderer learns what the cameras are called only once **Hub** says its tab holds the camera permission, and **Hub** rules on every stream before a camera is opened for it. On Linux the cameras are those of PipeWire, whose socket the sandbox lets the process reach through **Hub** alone. A headless instance has one synthetic camera instead.
+
+### Process: ScreenCaptureServer
+
+**ScreenCaptureServer** captures monitors and windows for a renderer. **Hub** launches it when a page of the renderer first asks to capture a display, and has it ask the user to select each source, since a system may only capture what its own picker selected, and only in the process that showed the picker. Before that, **Hub** checks that the asking document is allowed the `display-capture` feature, is a secure context and is in the tab that the user is looking at, and that no selection is under way anywhere in the browser, as the picker is shown once. The user's choice in the picker is the consent, so **Hub** keeps no permission for it and shows no prompt of its own.
+
+**Hub** alone learns what was selected and what it is called, such as the title of a window, and grants the renderer a session by number. The renderer opens streams of the session on its own connection to the process, which **Hub** hands out once for each process, and connects its **MediaServer** to each stream that a page plays or sends. The frames go from the process to **MediaServer** alone, in memory that the two share. **Hub** ends a session when its document goes away, when its page or tab closes, when the user stops it, or when the renderer says that a capture it was granted did not start, and the process ends with its renderer. `WebView::DisplayCaptureManager` keeps the sessions. A headless instance has a synthetic monitor and window instead, which tests script over the connection of **Hub**. No system has a way to capture the screen in it yet, so a page that asks is told that capture is not available.
 
 ### Process: WebRTCClient
 
@@ -129,13 +136,13 @@ On macOS, sandboxes use Seatbelt.
 
 On Windows, most of a sandbox is in how **Hub** creates the helper: on a token that the system takes for less than the user, in a job, and with mitigations that the system holds the helper to from its first instruction. How much less the token is follows from the policy:
 
-- In lockdown, the token is refused whatever is opened by name, and the helper has untrusted integrity. **WebContent** and **ImageDecoder** run this way, and so does a **WebRTCClient** that is given no network. Such a helper works with what it is handed. The handle broker in **Hub** opens the files that its policy allows, to be read, and makes its pipes.
+- In lockdown, the token is refused whatever is opened by name, and the helper has untrusted integrity. **WebContent**, **ImageDecoder** and **ScreenCaptureServer** run this way, and so does a **WebRTCClient** that is given no network. Such a helper works with what it is handed. The handle broker in **Hub** opens the files that its policy allows, to be read, and makes its pipes.
 - A limited token is allowed what every user of the machine is, and not what belongs to the user, and the helper has low integrity. **Hub** marks the paths of the policy for the token where the token is not allowed them already: with an access entry for an identifier that stands for the helpers of that policy, and, on a directory that the helper writes to, with a label that admits writers of low integrity. Both stay on disk.
 - **AudioServer** keeps the identity of the user, because the audio service of the system only serves a client that it can take for the user. Its low integrity keeps it from writing to anything of the user, but its token does not keep it from reading.
 
 Such a token is too little for a process to start on, so the first thread of a helper starts on a second token, which is allowed what **Hub** is, and gives it up in `Sandbox::enter()`, before anything from the network has reached the helper. Every helper is closed to every other helper, and **Hub** is closed to all of them. The job ends a helper once **Hub** is gone, lets it start no process, and keeps a helper in lockdown from the clipboard and the windows of other programs, unless **Hub** is itself in a job, which the system does not allow such a job to be inside of.
 
-A helper whose policy names no system service other than fonts, shared surfaces and the JIT is also kept from the window system: every call into the part of the kernel that draws and manages windows is refused, on every thread, from the helper's first instruction. **WebContent**, **ImageDecoder**, **RequestServer** and **WebRTCClient** run this way. Windows only holds a process to that if the process has never attached to the window system, and a process attaches as soon as `user32.dll` or `gdi32.dll` loads. So nothing that these helpers load at startup may import either library, directly or through another one such as `ole32.dll`, or the helper ends with `0xC0000142` before it runs. A library that needs one of them for a call that such a helper never makes says so with `ladybird_delay_load()` in its `CMakeLists.txt`, and the library is then loaded when it is first called.
+A helper whose policy names no system service other than fonts, shared surfaces and the JIT is also kept from the window system: every call into the part of the kernel that draws and manages windows is refused, on every thread, from the helper's first instruction. **WebContent**, **ImageDecoder**, **RequestServer**, **ScreenCaptureServer** and **WebRTCClient** run this way. Windows only holds a process to that if the process has never attached to the window system, and a process attaches as soon as `user32.dll` or `gdi32.dll` loads. So nothing that these helpers load at startup may import either library, directly or through another one such as `ole32.dll`, or the helper ends with `0xC0000142` before it runs. A library that needs one of them for a call that such a helper never makes says so with `ladybird_delay_load()` in its `CMakeLists.txt`, and the library is then loaded when it is first called.
 
 A system call that a Linux sandbox kills the process for is always logged. Most refusals only make the call fail, though, and the process may never say so. To see those too, start Ladybird with `LADYBIRD_SANDBOX_DEBUG=1`. Every helper then logs each system call that its seccomp policy refuses without killing it, and confines its files with the broker even where Landlock exists, so that it can log each path that it refuses. The broker decides by path where Landlock decides by file, and it does not scope signals or abstract sockets, so a refusal that only Landlock causes does not happen in this mode.
 

@@ -669,6 +669,11 @@ mod webgl_wire_model;
 #[cfg(not(test))]
 extern crate libweb_rust;
 
+// NB: Only C++ calls into the client of the ScreenCaptureServer. Linking the crate keeps its extern "C" functions in the
+//     static library.
+#[cfg(not(test))]
+extern crate libscreencapture_rust;
+
 #[cfg(all(not(test), preparsed_ua_stylesheets))]
 #[allow(clippy::all, dead_code, unused_imports)]
 mod preparsed_ua_stylesheets {

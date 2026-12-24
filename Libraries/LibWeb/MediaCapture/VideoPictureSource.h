@@ -72,11 +72,14 @@ protected:
     virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) = 0;
     virtual void did_lose_last_track() { }
 
+    Vector<GC::Weak<MediaStreamTrack>> const& tracks() const { return m_tracks; }
+
 private:
     friend class VideoTrackEncoder;
     void ensure_remote_source(Subscription* joining = nullptr);
 
     Vector<GC::Weak<MediaStreamTrack>> m_tracks;
+    bool m_is_lost { false };
     Vector<Subscription*> m_subscriptions;
     OwnPtr<MediaClient::RemoteLivePictureSource> m_remote_source;
     bool m_reported_connection_failure { false };

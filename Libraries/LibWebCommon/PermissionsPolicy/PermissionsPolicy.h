@@ -25,6 +25,7 @@ enum class PolicyControlledFeature : u8 {
     Autoplay,
     Camera,
     CrossOriginIsolated,
+    DisplayCapture,
     EncryptedMedia,
     FocusWithoutUserActivation,
     Fullscreen,

@@ -470,6 +470,7 @@ HELPER_EXECUTABLE_NAMES = {
     "MediaServer": "ladybird-media",
     "ProcessReaper": "ladybird-reaper",
     "RequestServer": "ladybird-net",
+    "ScreenCaptureServer": "ladybird-screen",
     "SystemProbe": "ladybird-probe",
     "VideoDecoderServer": "ladybird-video",
     "WebContent": "ladybird-render",

@@ -100,6 +100,15 @@ struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     Function<void()> on_output_change;
 };
 
+// What a track that MediaDevices made captures from. What follows from the kind, such as the permission it needs, is
+// stated in MediaDevices.cpp, by properties_of().
+enum class CaptureDeviceKind : u8 {
+    Microphone,
+    Camera,
+    // A monitor or a window that the user selected for getDisplayMedia().
+    Display,
+};
+
 // Carries the media of a track from its source to its sinks. The track owns it.
 class TrackMedia final : public GC::Cell {
     GC_CELL(TrackMedia, GC::Cell);
@@ -123,8 +132,9 @@ public:
     void start_audio_capture(GC::Ptr<GC::Function<void(ErrorOr<void>)>> on_started = {});
 
     // Ties a device-backed track to the MediaDevices that made it, which ends the track, and any clone of it, with the
-    // permission.
-    void set_media_devices(Badge<MediaDevices>, MediaDevices&, Utf16String platform_device_id);
+    // permission. A display that the user selected has no device id.
+    void set_media_devices(Badge<MediaDevices>, MediaDevices&, CaptureDeviceKind, Optional<Utf16String> platform_device_id);
+    Optional<CaptureDeviceKind> capture_device_kind() const { return m_capture_device_kind; }
     Optional<Utf16String> const& device_id() const { return m_platform_device_id; }
 
     // The size of the source's pictures, if known, even while the track is disabled.
@@ -176,6 +186,7 @@ private:
 
     GC::Ptr<MediaStreamTrack> m_track;
 
+    Optional<CaptureDeviceKind> m_capture_device_kind;
     Optional<Utf16String> m_platform_device_id;
 
     GC::Weak<MediaDevices> m_media_devices;

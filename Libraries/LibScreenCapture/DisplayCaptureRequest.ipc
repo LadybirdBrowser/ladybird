@@ -1,0 +1,29 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+// What Hub answers a renderer that asks it to capture a display for a document. Nothing here names the source that the
+// user selected: the renderer reaches it only through the session.
+
+#include <LibScreenCapture/ScreenCaptureTypes.h>
+
+struct ScreenCapture::DisplayCaptureGrant {
+    // The session that the renderer may open streams of on its connection to its ScreenCaptureServer.
+    u64 session_id;
+    ScreenCapture::SurfaceKind kind;
+    // Whether the frames of the session show the cursor: as the page wanted, unless the user's selection settled it
+    // otherwise. The renderer opens the streams of the session to show it so.
+    bool shows_cursor;
+}
+
+enum ScreenCapture::DisplayCaptureDenial : u8 {
+    // The user cancelled the selection, or stopped the request before it was answered.
+    CancelledByUser,
+    // The document may not capture a display: its permissions policy, its context or its tab keeps it from it.
+    NotAllowed,
+    // The system has no way to capture the screen, or the browser may not.
+    NotAvailable,
+    // A selection is under way already, for this tab or another one, as the picker of the system is shown once.
+    AnotherRequestPending,
+    Failed,
+}

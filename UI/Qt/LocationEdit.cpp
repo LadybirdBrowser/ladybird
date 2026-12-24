@@ -231,8 +231,9 @@ class InUseChip final : public QToolButton {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    InUseChip(QWidget* parent, ChromeIcon icon, QString const& text, QString const& tool_tip)
+    InUseChip(QWidget* parent, WebView::TabIndicator indicator, ChromeIcon icon, QString const& text, QString const& tool_tip)
         : QToolButton(parent)
+        , m_indicator(indicator)
         , m_icon(icon)
         , m_collapse_timer(new QTimer(this))
     {
@@ -256,6 +257,8 @@ public:
                 on_size_change();
         });
     }
+
+    WebView::TabIndicator indicator() const { return m_indicator; }
 
     void set_in_use(bool in_use)
     {
@@ -322,11 +325,31 @@ private:
         }
     }
 
+    WebView::TabIndicator m_indicator;
     ChromeIcon m_icon;
     QTimer* m_collapse_timer { nullptr };
     bool m_says_in_words { false };
     bool m_words_fit { true };
 };
+
+// The chips stand in this order before the zoom chip, the first one nearest to it.
+static Vector<InUseChip*> create_in_use_chips(QWidget* parent)
+{
+    Vector<InUseChip*> chips;
+    chips.append(new InUseChip(parent, WebView::TabIndicator::UsingLocation, ChromeIcon::Location, "Using your location", "This page is using your location"));
+    for (auto device : WebView::CAPTURE_DEVICES) {
+        auto indicator = WebView::tab_indicator_of(device);
+        switch (device) {
+        case WebView::CaptureDevice::Microphone:
+            chips.append(new InUseChip(parent, indicator, ChromeIcon::Microphone, "Using your microphone", "This page is using your microphone"));
+            break;
+        case WebView::CaptureDevice::Camera:
+            chips.append(new InUseChip(parent, indicator, ChromeIcon::Camera, "Using your camera", "This page is using your camera"));
+            break;
+        }
+    }
+    return chips;
+}
 
 LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, NonnullOwnPtr<WebView::OmniboxSuggestionProvider> suggestion_provider)
     : NativeTextEditingLineEdit(parent)
@@ -438,10 +461,8 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
             on_zoom_requested();
     });
 
-    m_location_in_use_chip = new InUseChip(this, ChromeIcon::Location, "Using your location", "This page is using your location");
-    m_microphone_in_use_chip = new InUseChip(this, ChromeIcon::Microphone, "Using your microphone", "This page is using your microphone");
-    m_camera_in_use_chip = new InUseChip(this, ChromeIcon::Camera, "Using your camera", "This page is using your camera");
-    for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip }) {
+    m_in_use_chips = create_in_use_chips(this);
+    for (auto* chip : m_in_use_chips) {
         chip->on_size_change = [this] {
             update_text_margins();
             update_trailing_item_positions();
@@ -453,8 +474,10 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     }
     update_in_use_chip_icons();
 
-    for (auto* button : { m_leading_icon_button, m_trailing_action_button, m_translate_button, m_zoom_indicator_button, static_cast<QToolButton*>(m_location_in_use_chip), static_cast<QToolButton*>(m_microphone_in_use_chip), static_cast<QToolButton*>(m_camera_in_use_chip) })
+    for (auto* button : { m_leading_icon_button, m_trailing_action_button, m_translate_button, m_zoom_indicator_button })
         button->installEventFilter(this);
+    for (auto* chip : m_in_use_chips)
+        chip->installEventFilter(this);
 
     update_text_margins();
     setPlaceholderText("Search or enter address");
@@ -1237,10 +1260,8 @@ QSize LocationEdit::minimumSizeHint() const
 int LocationEdit::in_use_chips_width_beyond_icons() const
 {
     auto width = 0;
-    for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip }) {
-        if (chip)
-            width += chip->width_beyond_icon();
-    }
+    for (auto* chip : m_in_use_chips)
+        width += chip->width_beyond_icon();
     return width;
 }
 
@@ -1250,10 +1271,10 @@ void LocationEdit::fit_in_use_chips()
 {
     auto margins = textMargins();
     auto width_for_words = NativeTextEditingLineEdit::minimumSizeHint().width() - margins.left() - margins.right() + m_text_leading_margin + trailing_text_margin();
-    for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip })
+    for (auto* chip : m_in_use_chips)
         width_for_words += chip->width_missing_for_words();
 
-    for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip })
+    for (auto* chip : m_in_use_chips)
         chip->set_words_fit(width() >= width_for_words);
 }
 
@@ -1298,7 +1319,7 @@ void LocationEdit::update_trailing_item_positions()
     auto chip_x = items_x;
     if (!m_zoom_indicator_button->isHidden())
         chip_x -= LOCATION_ZOOM_CHIP_GAP + zoom_button_size.width();
-    for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip }) {
+    for (auto* chip : m_in_use_chips) {
         auto chip_size = chip->size();
         chip->move(chip_x - LOCATION_ZOOM_CHIP_GAP - chip_size.width(), (height() - chip_size.height()) / 2);
         chip->raise();
@@ -1315,7 +1336,7 @@ void LocationEdit::search_engine_settings_changed()
 
 void LocationEdit::update_text_margins()
 {
-    if (m_location_in_use_chip && m_microphone_in_use_chip && m_camera_in_use_chip)
+    if (!m_in_use_chips.is_empty())
         fit_in_use_chips();
     setTextMargins(m_text_leading_margin, 0, trailing_text_margin(), 0);
 }
@@ -1330,8 +1351,8 @@ int LocationEdit::trailing_text_margin() const
         margin += m_translate_button->width();
     if (m_zoom_indicator_button && !m_zoom_indicator_button->isHidden())
         margin += m_zoom_indicator_button->width() + LOCATION_ZOOM_CHIP_GAP;
-    for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip }) {
-        if (chip && !chip->isHidden())
+    for (auto* chip : m_in_use_chips) {
+        if (!chip->isHidden())
             margin += chip->width() + LOCATION_ZOOM_CHIP_GAP;
     }
 
@@ -1546,27 +1567,18 @@ void LocationEdit::update_zoom_indicator()
     update_trailing_item_positions();
 }
 
-void LocationEdit::set_location_in_use(bool in_use)
+void LocationEdit::set_in_use(WebView::TabIndicator indicator, bool in_use)
 {
-    m_location_in_use_chip->set_in_use(in_use);
-}
-
-void LocationEdit::set_microphone_in_use(bool in_use)
-{
-    m_microphone_in_use_chip->set_in_use(in_use);
-}
-
-void LocationEdit::set_camera_in_use(bool in_use)
-{
-    m_camera_in_use_chip->set_in_use(in_use);
+    for (auto* chip : m_in_use_chips) {
+        if (chip->indicator() == indicator)
+            chip->set_in_use(in_use);
+    }
 }
 
 void LocationEdit::update_in_use_chip_icons()
 {
-    for (auto* chip : { m_location_in_use_chip, m_microphone_in_use_chip, m_camera_in_use_chip }) {
-        if (chip)
-            chip->update_icon(Theme::chrome_palette(*this));
-    }
+    for (auto* chip : m_in_use_chips)
+        chip->update_icon(Theme::chrome_palette(*this));
 }
 
 void LocationEdit::highlight_location()

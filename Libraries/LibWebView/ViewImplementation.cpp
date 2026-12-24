@@ -35,6 +35,7 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionMenus.h>
@@ -167,6 +168,7 @@ ViewImplementation::~ViewImplementation()
     ExtensionActions::view_will_close(*this);
     ExtensionMenus::view_will_close(*this);
     ExtensionWebNavigation::view_will_close(*this);
+    DisplayCaptureManager::the().tab_will_close(view_id());
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());
     if (m_pending_screenshot_request_id.has_value())
@@ -737,6 +739,17 @@ void ViewImplementation::set_current_tab_of_window(bool current_tab_of_window)
 // The user would notice that a tab stopped playing sound, so a tab that just did is likely to play more.
 static constexpr auto time_silent_before_discarding = AK::Duration::from_seconds(60);
 
+static constexpr DiscardBlockers discard_blocker_of(CaptureDevice device)
+{
+    switch (device) {
+    case CaptureDevice::Microphone:
+        return DiscardBlockers::CapturingAudio;
+    case CaptureDevice::Camera:
+        return DiscardBlockers::CapturingVideo;
+    }
+    VERIFY_NOT_REACHED();
+}
+
 bool ViewImplementation::may_be_discarded(DiscardReason reason, AK::Duration minimum_time_hidden, MonotonicTime now) const
 {
     if (m_discard_requested || !m_hidden_since.has_value() || now - *m_hidden_since < minimum_time_hidden)
@@ -776,10 +789,10 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
             blockers |= DiscardBlockers::PlayingAudio;
         else if (m_stopped_playing_audio_time.has_value() && now - *m_stopped_playing_audio_time < time_silent_before_discarding)
             blockers |= DiscardBlockers::RecentlyPlayedAudio;
-        if (is_capturing_audio())
-            blockers |= DiscardBlockers::CapturingAudio;
-        if (is_capturing_video())
-            blockers |= DiscardBlockers::CapturingVideo;
+        for (auto device : CAPTURE_DEVICES) {
+            if (is_capturing(device))
+                blockers |= discard_blocker_of(device);
+        }
         if (m_tab_indicators.is_active(TabIndicator::UsingLocation))
             blockers |= DiscardBlockers::UsingLocation;
 
@@ -4120,19 +4133,19 @@ void ViewImplementation::update_audibility()
     ExtensionTabs::view_did_change(*this);
 }
 
-void ViewImplementation::update_microphone_capture()
+void ViewImplementation::update_capture(CaptureDevice device)
 {
     // An owned view has no tab of its own, so its capture shows on its owner's, with one linger for them all.
     if (m_owner_view_id.has_value()) {
         if (auto owner = find_view_by_id(*m_owner_view_id); owner.has_value())
-            owner->update_microphone_capture();
+            owner->update_capture(device);
         return;
     }
 
     auto capturing = false;
     auto check_pages_of = [&](ViewImplementation const& view) {
         view.traversable().for_each_hosting_page([&](WebContentPage& page) {
-            if (page.is_capturing_audio())
+            if (page.is_capturing(device))
                 capturing = true;
         });
     };
@@ -4143,49 +4156,22 @@ void ViewImplementation::update_microphone_capture()
             check_pages_of(view);
         return IterationDecision::Continue;
     });
-    m_tab_indicators.set_active(TabIndicator::UsingMicrophone, capturing, MonotonicTime::now());
-    ExtensionTabs::view_did_change(*this);
-}
-
-void ViewImplementation::update_camera_capture()
-{
-    // An owned view has no tab of its own, so its capture shows on its owner's, with one linger for them all.
-    if (m_owner_view_id.has_value()) {
-        if (auto owner = find_view_by_id(*m_owner_view_id); owner.has_value())
-            owner->update_camera_capture();
-        return;
-    }
-
-    auto capturing = false;
-    auto check_pages_of = [&](ViewImplementation const& view) {
-        view.traversable().for_each_hosting_page([&](WebContentPage& page) {
-            if (page.is_capturing_video())
-                capturing = true;
-        });
-    };
-
-    check_pages_of(*this);
-    for_each_view([&](ViewImplementation& view) {
-        if (view.m_owner_view_id == m_view_id && view.has_traversable())
-            check_pages_of(view);
-        return IterationDecision::Continue;
-    });
-    m_tab_indicators.set_active(TabIndicator::UsingCamera, capturing, MonotonicTime::now());
+    m_tab_indicators.set_active(tab_indicator_of(device), capturing, MonotonicTime::now());
     ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::did_release_page(Badge<CanonicalTraversable>)
 {
     update_audibility();
-    update_microphone_capture();
-    update_camera_capture();
+    for (auto device : CAPTURE_DEVICES)
+        update_capture(device);
 }
 
 void ViewImplementation::reset_page_media_state()
 {
     update_audibility();
-    update_microphone_capture();
-    update_camera_capture();
+    for (auto device : CAPTURE_DEVICES)
+        update_capture(device);
 
     if (m_screen_wake_lock_state != Web::ScreenWakeLockState::Released) {
         m_screen_wake_lock_state = Web::ScreenWakeLockState::Released;

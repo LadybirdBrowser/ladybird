@@ -1,0 +1,4 @@
+the video shows the monitor: true
+again once its players are gone: true
+again once the media server exits: true
+no session once the track stops: true

@@ -1,0 +1,7 @@
+cancelled-by-user: NotAllowedError
+failure: AbortError
+while another selection is under way: NotAllowedError
+the first, once the tab stops sharing: NotAllowedError
+in a hidden tab: NotAllowedError
+once it is visible: a stream
+no session: true

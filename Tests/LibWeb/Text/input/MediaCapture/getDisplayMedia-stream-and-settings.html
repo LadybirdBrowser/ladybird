@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // getDisplayMedia() resolves with a stream of one video track of what the user selected, here the synthetic monitor
+    // of 1280x720 and window of 800x600 at 30 frames a second. Its constraints cap the frames of the selected source,
+    // which keep its aspect ratio and are never scaled up.
+    promiseTest(async () => {
+        const capture = (options, selection) => {
+            if (selection !== undefined)
+                internals.setNextDisplayCaptureSelection(selection);
+            internals.grantTransientActivation();
+            return navigator.mediaDevices.getDisplayMedia(options);
+        };
+        const describe = stream => {
+            const [track] = stream.getVideoTracks();
+            const settings = track.getSettings();
+            return `${stream.getVideoTracks().length} video and ${stream.getAudioTracks().length} audio, ${track.readyState}, `
+                + `label "${track.label}", ${settings.displaySurface} ${settings.width}x${settings.height} `
+                + `at ${settings.frameRate}, cursor ${settings.cursor}, logical surface ${settings.logicalSurface}`;
+        };
+        const stop = stream => stream.getTracks().forEach(track => track.stop());
+
+        const supported = navigator.mediaDevices.getSupportedConstraints();
+        println(`supported: displaySurface ${supported.displaySurface}, logicalSurface ${supported.logicalSurface}, cursor ${supported.cursor}`);
+
+        await httpTestServer().withLock("display-capture", async () => {
+            for (const [what, options, selection] of [
+                ["with no options", undefined],
+                ["asking for audio too", { video: true, audio: true }],
+                ["selecting a window", undefined, "window"],
+                ["leaving out monitors", { monitorTypeSurfaces: "exclude" }],
+                ["preferring a window, when the user selects a monitor", { video: { displaySurface: "window" } }],
+                ["at most 640 wide", { video: { width: { max: 640 } } }],
+                ["ideally 120 high", { video: { height: 120 } }],
+                ["at most 333x100", { video: { width: { max: 333 }, height: { max: 100 } } }],
+                ["ideally wider than the monitor", { video: { width: 4000 } }],
+                ["at most 4 frames a second without the cursor", { video: { frameRate: { max: 4 }, cursor: "never" } }],
+                ["a window at most 400 wide", { video: { width: { max: 400 } } }, "window"],
+            ]) {
+                const stream = await capture(options, selection);
+                println(`${what}: ${describe(stream)}`);
+                stop(stream);
+            }
+
+            const stream = await capture();
+            const [track] = stream.getVideoTracks();
+            const settings = track.getSettings();
+            const capabilities = track.getCapabilities();
+            println(`capabilities: displaySurface ${capabilities.displaySurface}, logical surface ${capabilities.logicalSurface}, cursor ${capabilities.cursor}`);
+            println(`a device id, which the capabilities share: ${typeof settings.deviceId === "string" && settings.deviceId.length > 0 && capabilities.deviceId === settings.deviceId}`);
+            stop(stream);
+
+            println(`no session once they stop: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`);
+        });
+    });
+</script>

@@ -22,6 +22,8 @@ StringView policy_controlled_feature_token(PolicyControlledFeature feature)
         return "camera"sv;
     case PolicyControlledFeature::CrossOriginIsolated:
         return "cross-origin-isolated"sv;
+    case PolicyControlledFeature::DisplayCapture:
+        return "display-capture"sv;
     case PolicyControlledFeature::EncryptedMedia:
         return "encrypted-media"sv;
     case PolicyControlledFeature::FocusWithoutUserActivation:
@@ -65,6 +67,8 @@ DefaultAllowlist default_allowlist(PolicyControlledFeature feature)
     case PolicyControlledFeature::Camera:
     // https://html.spec.whatwg.org/multipage/infrastructure.html#cross-origin-isolated-feature
     case PolicyControlledFeature::CrossOriginIsolated:
+    // https://w3c.github.io/mediacapture-screen-share/#permissions-policy-integration
+    case PolicyControlledFeature::DisplayCapture:
     // https://w3c.github.io/encrypted-media/#permissions-policy-integration
     case PolicyControlledFeature::EncryptedMedia:
     // https://fullscreen.spec.whatwg.org/#permissions-policy-integration

@@ -1,0 +1,10 @@
+once the source is muted: muted true
+once it is unmuted: muted false
+once the source ends as gone: ended, no session true
+once the source ends as stopped-by-system: ended, no session true
+once the source ends as failed: ended, no session true
+once the tab stops sharing: ended, no session true
+once the track stops: ended, no session true
+once the original stops, the clone shows the source as it is resized: true, live, sessions 1
+once the clone stops: no session true
+once the source ends, a clone made as its tracks end: ended, no session true

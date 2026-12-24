@@ -36,6 +36,7 @@ libjs_rust = { path = "../../../LibJS/Rust", default-features = false }
 libaudio_rust = { path = "../../../LibAudio/Rust" }
 libmedia_rust = { path = "../../../LibMedia/Rust" }
 libmediaclient_rust = { path = "../../../LibMediaClient/Rust" }
+libscreencapture_rust = { path = "../../../LibScreenCapture/Rust" }
 libtextcodec_rust = { path = "../../../LibTextCodec/Rust" }
 libunicode_rust = { path = "../../../LibUnicode/Rust", default-features = false }
 liburl_rust = { path = "../../../LibURL/Rust", default-features = false }

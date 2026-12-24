@@ -23,6 +23,7 @@ void web_rust_media_stream_track_stop(MediaStreamTrack*);
 void web_rust_media_stream_track_end(MediaStreamTrack*);
 void web_rust_media_stream_track_set_microphone_settings(MediaStreamTrack*, FlatPtr device_id, u32 sample_rate, u32 channel_count);
 void web_rust_media_stream_track_set_camera_settings(MediaStreamTrack*, FlatPtr device_id, u32 width, u32 height, u32 frame_rate);
+void web_rust_media_stream_track_set_display_capture_settings(MediaStreamTrack*, FlatPtr device_id, ScreenCapture::SurfaceKind, bool has_frame_size, u32 width, u32 height, bool has_frame_rate, double frame_rate, bool shows_cursor);
 }
 
 GC::Ref<MediaStreamTrack> MediaStreamTrack::create(MediaStreamTrackKind kind, Utf16String label, bool muted)
@@ -88,6 +89,12 @@ void MediaStreamTrack::set_microphone_settings(Utf16String device_id, u32 sample
 void MediaStreamTrack::set_camera_settings(Utf16String device_id, u32 width, u32 height, u32 frame_rate)
 {
     web_rust_media_stream_track_set_camera_settings(this, move(device_id).into_raw(), width, height, frame_rate);
+}
+
+void MediaStreamTrack::set_display_capture_settings(Utf16String device_id, ScreenCapture::SurfaceKind surface, Optional<Gfx::IntSize> frame_size, Optional<double> frame_rate, bool shows_cursor)
+{
+    auto size = frame_size.value_or({});
+    web_rust_media_stream_track_set_display_capture_settings(this, move(device_id).into_raw(), surface, frame_size.has_value(), static_cast<u32>(size.width()), static_cast<u32>(size.height()), frame_rate.has_value(), frame_rate.value_or(0), shows_cursor);
 }
 
 }
