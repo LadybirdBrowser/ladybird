@@ -4,5 +4,9 @@ content-visibility-child visible: false
 opacity-hidden visible: false
 opacity-visible visible: true
 visibility-hidden visible: false
+visibility-collapse div visible: false
+visibility-collapse div visible without visibilityProperty: true
+visibility-collapse tr visible: false
+visibility-collapse tr visible without visibilityProperty: true
 visibility-visible visible: true
 content-visibility-auto-hidden visible: true

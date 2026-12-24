@@ -99,7 +99,7 @@ fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, op
     //    is invisible, return false.
     if (options.visibility_property || options.check_visibility_css)
         && installed_style(main_thread, element)
-            .is_some_and(|style| style.computed_values().visibility() == visibility::HIDDEN)
+            .is_some_and(|style| style.computed_values().visibility() != visibility::VISIBLE)
     {
         return false;
     }
