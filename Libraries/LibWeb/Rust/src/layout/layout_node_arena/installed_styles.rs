@@ -7,7 +7,7 @@
 //! The style records the render side installs in the boxes of their elements itself, as the host's install of each
 //! row would, ahead of the host that installs the records on the elements.
 
-use super::{ArenaStylePin, LayoutNodeArena, LayoutStyleRef, NodeKind, NodeSlotId};
+use super::{ArenaStylePin, LayoutNodeArena, LayoutStyleRef, NodeKind, NodeSlotId, StyleGroupChange};
 use crate::css::style::bridge::{
     FfiStyleDelta, FfiStyleInvalidationField, LayoutTreeRebuildRoot, MainEffects, element_adjustment_fact,
 };
@@ -414,7 +414,22 @@ impl LayoutNodeArena {
                 .style_record_payloads(row.new_style_record)
                 .map(LayoutStyleRef::of_groups)
         });
-        self.install_style_record(slot, row.new_style_record, payloads, Some(previous_payloads));
+        // OPTIMIZATION: A box may pass on new custom properties without using them itself. Keep its overflow,
+        //               hit testing and rendered text, but refresh flags that depend on its ancestors.
+        if row.record_damage == FfiStyleInvalidationField::EngineComputed as u32
+            && let (Some(previous), Some(new)) = (previous_payloads, payloads)
+            // SAFETY: Both records are live until the style update finishes installing them.
+            && unsafe { previous.view().shares_all_groups_with(new.view()) }
+        {
+            self.replace_node_style(slot, row.new_style_record, payloads, StyleGroupChange::Unchanged);
+            self.refresh_containing_block_and_ancestor_flags(
+                slot,
+                self.node_flags(slot) & NodeFlag::HasPreserve3dTransformStyle as u32 != 0,
+            );
+            self.publish_new_size_container_geometry(slot);
+        } else {
+            self.install_style_record(slot, row.new_style_record, payloads, Some(previous_payloads));
+        }
         self.set_node_flag(slot, NodeFlag::HasAnimatedOpacityOrTransform, false);
         self.reinherit_anonymous_descendants(HostCalls(host_calls.0), slot);
         if row.record_damage & FfiStyleInvalidationField::LevelMask as u32 >= RELAYOUT_LEVEL {

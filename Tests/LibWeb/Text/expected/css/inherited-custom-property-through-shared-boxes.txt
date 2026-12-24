@@ -1,0 +1,6 @@
+a 40px 100 clip TEXT
+b 40px 100 clip TEXT
+a 120px 120 item TEXT
+b 30px 100 clip CHANGED
+a 40px 100 clip text
+b 150px 150 item CHANGED
