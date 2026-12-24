@@ -2587,14 +2587,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             formatting_context::formatting_context_type_created_by_box(facts)
                 == Some(formatting_context::FormattingContextType::Block)
         );
-        if facts.data().kind.get() != NodeKind::BlockContainer
-            || facts.is_anonymous()
-            || facts.is_native_form_control_box()
-            || facts.is_html_html_element()
-            || facts.is_html_body_element()
-            || facts.is_scroll_container()
-            || !self.block_root_inline_size_follows_from_style(node)
-        {
+        if !self.is_ordinary_atomic_block(node) {
             return false;
         }
         let style = self.style(node);
@@ -2837,6 +2830,41 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             content_inline_size: inline_size,
             width_was_treated_as_auto,
             max_content_size_that_fit_the_definite_available_inner_space,
+        }
+    }
+
+    fn is_ordinary_atomic_block(&self, node: Node) -> bool {
+        let facts = self.facts(node);
+        facts.data().kind.get() == NodeKind::BlockContainer
+            && !facts.is_anonymous()
+            && !facts.is_native_form_control_box()
+            && !facts.is_html_html_element()
+            && !facts.is_html_body_element()
+            && !facts.is_scroll_container()
+            && self.block_root_inline_size_follows_from_style(node)
+    }
+
+    /// A line break can move an inline-block without changing its size. Only keep dimensions that
+    /// need neither shrink-to-fit sizing nor a content-dependent minimum or maximum.
+    pub(super) fn sizes_held_by_atomic_inline(&self, node: Node) -> fragment_tree::SizeHeld {
+        use fragment_tree::SizeHeld;
+        let style = self.style(node);
+        if !style.width().is_length()
+            || !(is_plain_auto(style.min_width()) || style.min_width().is_length())
+            || !(style.max_width().is_none() || style.max_width().is_length())
+            || style.display().inside != crate::css::css_enums::display_inside::FLOW_ROOT
+            || !self.is_ordinary_atomic_block(node)
+            || Self::box_edges_contain_percentage(style)
+        {
+            return SizeHeld::NONE;
+        }
+        if style.height().is_length()
+            && (is_plain_auto(style.min_height()) || style.min_height().is_length())
+            && (style.max_height().is_none() || style.max_height().is_length())
+        {
+            SizeHeld::INLINE.with(SizeHeld::BLOCK)
+        } else {
+            SizeHeld::INLINE
         }
     }
 

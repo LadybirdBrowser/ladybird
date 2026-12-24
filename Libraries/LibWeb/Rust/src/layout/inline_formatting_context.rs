@@ -2437,7 +2437,16 @@ impl<'context> InlineFormattingContext<'context> {
         laid_out.report_percentage_block_size_dependency_of(self.run, node);
         let baselines = laid_out.baselines();
         let cells = laid_out.cells();
-        self.keep_placed_atomic_inline(node, laid_out.placed_child());
+        let mut placed = laid_out.placed_child();
+        // A clamp or ellipsis can leave the box out of its line altogether.
+        if self.pass.frame.is_physical()
+            && self.run.fragmentainer.is_none()
+            && !self.parent.has_line_clamp()
+            && !self.text_overflow_applies()
+        {
+            placed = placed.with_size_held(self.sizing().sizes_held_by_atomic_inline(node));
+        }
+        self.keep_placed_atomic_inline(node, placed);
         self.keep_atomic_inline_fragment_arrival(node, laid_out.into_fragment_arrival(self.run));
         (baselines, cells)
     }

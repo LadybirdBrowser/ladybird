@@ -32,6 +32,26 @@
     // after a forced layout. The two answers have to be the same. In each case, the answer depends on the write in a
     // way that is easy to miss.
     const CASES = {
+        "inline-block with a content minimum, width": {
+            html: `<div class="t" style="display:inline-block;width:50px;min-width:min-content"><div class="d" style="width:20px"></div></div>`,
+            write: f => (f.d.style.width = "80px"),
+            read: f => f.t.offsetWidth,
+        },
+        "inline-block with fixed width, automatic height": {
+            html: `<div class="t" style="display:inline-block;width:50px"><div class="d" style="height:20px"></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => f.t.offsetHeight,
+        },
+        "inline-block with fixed width and percentage padding": {
+            html: `<div class="d" style="width:100px"><div class="t" style="display:inline-block;width:50px;padding:0 10%"></div></div>`,
+            write: f => (f.d.style.width = "200px"),
+            read: f => f.t.offsetWidth,
+        },
+        "fixed-size inline-block moves to another line": {
+            html: `<div style="width:100px;line-height:0"><div class="d" style="display:inline-block;vertical-align:top;width:20px;height:10px"></div><div class="t" style="display:inline-block;vertical-align:top;width:50px;height:10px"></div></div>`,
+            write: f => (f.d.style.width = "80px"),
+            read: f => rectOf(f.t, f.root),
+        },
         "box beside two floats grows, width": {
             html: `<div style="width:300px"><div style="float:left;width:100px;height:20px"></div><div style="float:left;clear:left;width:250px;height:20px"></div><div class="t" style="display:flow-root"><div class="c">a</div><div class="d"></div></div></div>`,
             write: f => (f.d.style.height = "40px"),
