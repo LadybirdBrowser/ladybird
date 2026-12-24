@@ -74,6 +74,40 @@ impl AncestorHashes {
     pub(super) fn required_left_of(compound: crate::css::selector::Selector<'_>) -> Self {
         let mut hashes: SmallVec<[u32; MAX_REQUIRED_HASHES]> = SmallVec::new();
         collect_ancestor_hashes(compound, false, &mut hashes);
+        Self::pack(&hashes)
+    }
+
+    /// What `required_left_of()` answers for each compound of `selector`, from the leftmost to the subject's.
+    pub(super) fn for_chain(selector: crate::css::selector::Selector<'_>) -> SmallVec<[Self; 8]> {
+        use crate::css::selector::Combinator;
+        let compounds: SmallVec<[_; 8]> = selector.chain().collect();
+        let mut result = SmallVec::with_capacity(compounds.len());
+        let mut previous = Self::default();
+        for compound in compounds.into_iter().rev() {
+            previous = match compound.left() {
+                Some((Combinator::Descendant | Combinator::ImmediateChild, left)) => {
+                    let mut hashes = SmallVec::new();
+                    if collect_compound_hashes(left, &mut hashes) {
+                        for hash in previous.hashes() {
+                            if hashes.len() == MAX_REQUIRED_HASHES {
+                                break;
+                            }
+                            if !hashes.contains(&hash) {
+                                hashes.push(hash);
+                            }
+                        }
+                    }
+                    Self::pack(&hashes)
+                }
+                Some((Combinator::NextSibling | Combinator::SubsequentSibling, _)) => previous,
+                _ => Self::default(),
+            };
+            result.push(previous);
+        }
+        result
+    }
+
+    fn pack(hashes: &[u32]) -> Self {
         let slot = |index: usize| hashes.get(index).copied().unwrap_or(0);
         let fourth = slot(3);
         Self {
