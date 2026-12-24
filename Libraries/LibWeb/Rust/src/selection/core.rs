@@ -632,21 +632,25 @@ pub unsafe fn focus(cx: impl OnMainThread, core: &SelectionCore) -> Option<(&Nod
 
 /// https://w3c.github.io/selection-api/#dom-selection-stringifier
 pub fn stringify(cx: impl OnMainThread, core: &SelectionCore) -> ak::Utf16String {
-    let mut main_thread = MainThread::of(cx);
+    selected_string(&mut MainThread::of(cx), core)
+}
+
+/// See [`stringify`].
+pub(crate) fn selected_string(main_thread: &mut MainThread<'_>, core: &SelectionCore) -> ak::Utf16String {
     let document = core.document();
     // If the selection is within a textarea or input element, it must return the selected substring in its value.
-    if let Some(text) = selected_text_of_active_text_control(&mut main_thread, document) {
+    if let Some(text) = selected_text_of_active_text_control(main_thread, document) {
         return text;
     }
     // SAFETY: The selection keeps the range alive.
     let Some(range) = core.range().map(|range| unsafe { range.as_ref() }) else {
         return ak::Utf16String::default();
     };
-    if core.is_collapsed_steps(&main_thread) {
+    if core.is_collapsed_steps(main_thread) {
         return ak::Utf16String::default();
     }
-    hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::SelectedText);
-    crate::editing::clipboard::serialize_selection_as_plain_text(&mut main_thread, range)
+    hooks::prepare_geometry_read(main_thread, document, GeometryRead::SelectedText);
+    crate::editing::clipboard::serialize_selection_as_plain_text(main_thread, range)
 }
 
 /// The document of the selection's cell, as the bindings hold it.

@@ -158,8 +158,6 @@ u8 web_page_editing_services(DOM::Node* node)
         services |= DOM::RustFFI::EDITING_SERVICE_WRITING_SUGGESTIONS;
     if (auto window = document.window(); window && window->has_transient_activation())
         services |= DOM::RustFFI::EDITING_SERVICE_TRANSIENT_ACTIVATION;
-    if (document.is_input_method_composing())
-        services |= DOM::RustFFI::EDITING_SERVICE_INPUT_METHOD_COMPOSING;
     return services;
 }
 

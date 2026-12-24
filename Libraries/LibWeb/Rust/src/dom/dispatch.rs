@@ -135,6 +135,9 @@ pub struct EventHooks {
     pub create_keyboard_event: fn(target: &NodeCell, event: &PlatformKeyboardEvent) -> EventRef,
     /// Creates the trusted textInput event of user input with the data `data`, which is to be fired at `target`.
     pub create_text_input_event: fn(target: &NodeCell, data: &ak::Utf16String) -> EventRef,
+    /// Creates the trusted composition event of the type `event_type` that is to be fired at `target`.
+    pub create_composition_event:
+        fn(target: &NodeCell, event_type: UserInputEventType, data: &ak::Utf16String) -> EventRef,
     /// Creates the trusted beforeinput event `event` of user input that is to be fired at `target`, and sets the raw
     /// word of the interned name of its input type in it.
     pub create_beforeinput_event: fn(target: &NodeCell, event: &mut PlatformInputEvent) -> EventRef,
@@ -239,6 +242,10 @@ pub enum UserInputEventType {
     BeforeInput,
     /// The input event that a user edit of a form control fires, which is not cancelable.
     Input,
+    CompositionStart,
+    /// Not cancelable, and neither is CompositionEnd.
+    CompositionUpdate,
+    CompositionEnd,
 }
 
 /// A KeyboardEvent of a key that the user pressed, as the platform reports it.
@@ -264,6 +271,8 @@ pub struct PlatformInputEvent {
     /// The raw word of the event's data, a string, where `has_data`.
     pub data: usize,
     pub has_data: bool,
+    /// Whether the event is of an input method composition, in which case it is not cancelable.
+    pub is_composition: bool,
     /// The event's target range, if it has a start container.
     pub target_range: TargetRange,
     /// Where the bindings leave the raw word of the interned name of the input type, which lives as long as the
@@ -291,6 +300,19 @@ pub(crate) fn create_text_input_event(
     data: &ak::Utf16String,
 ) -> EventRef {
     (hooks(main_thread).create_text_input_event)(target.cell(), data)
+}
+
+/// Creates the trusted composition event of the type `event_type` with the data `data`, which is to be fired at
+/// `target`.
+///
+/// Allocates. Runs no script.
+pub(crate) fn create_composition_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    event_type: UserInputEventType,
+    data: &ak::Utf16String,
+) -> EventRef {
+    (hooks(main_thread).create_composition_event)(target.cell(), event_type, data)
 }
 
 /// Creates the trusted beforeinput event `event` of user input that is to be fired at `target`, and sets the name of

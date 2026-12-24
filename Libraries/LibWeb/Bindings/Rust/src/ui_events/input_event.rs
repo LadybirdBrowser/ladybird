@@ -22,6 +22,7 @@ use libweb_rust::dom::direct_getters::Field;
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
+use libweb_rust::editing::composition;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
@@ -171,14 +172,15 @@ pub(crate) fn create_input_event(
     input_type: Utf16FlyString,
     data: Option<&Utf16String>,
 ) -> EventRef {
-    let (ui_event, user_input) =
+    let (ui_event, _) =
         UIEvent::new_for_user_input::<InputEvent>(target, UserInputEventType::Input, InputType::InsertText, false);
     let event = InputEvent::create(
         Vm::of_this_thread(),
         ui_event,
         data.cloned(),
         // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
-        user_input.is_input_method_composing,
+        // SAFETY: libweb_rust dispatches events on the main thread.
+        composition::is_composing_in_document_of(unsafe { OnMainThreadByContract::new() }, target),
         input_type,
         None,
         core::iter::empty(),
@@ -221,10 +223,21 @@ pub(crate) fn create_beforeinput_event(target: &NodeCell, platform_event: &mut P
         Vm::of_this_thread(),
         ui_event,
         data,
-        false,
+        // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
+        // true while a composition session is in progress, which is what the matching input event will report too.
+        platform_event.is_composition
+            // SAFETY: libweb_rust dispatches events on the main thread.
+            && composition::is_composing_in_document_of(unsafe { OnMainThreadByContract::new() }, target),
         input_type,
         None,
         target_range.into_iter(),
     );
-    AnyEvent::from(event).event_ref()
+    let event = AnyEvent::from(event);
+    if platform_event.is_composition {
+        // https://w3c.github.io/input-events/#event-order-during-composition
+        // The beforeinput and input events:
+        // - Are not cancellable
+        event.core().set_cancelable(false);
+    }
+    event.event_ref()
 }

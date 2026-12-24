@@ -18,7 +18,6 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16StringUnits;
 use ak::character_types::is_ascii_space;
 
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
@@ -26,7 +25,6 @@ use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::bindings;
-use crate::dom::character_data::units_of_view;
 use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{
     DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
@@ -419,7 +417,7 @@ impl TargetRange {
         }
     }
 
-    fn new(start: (NodeRef, u32), end: (NodeRef, u32)) -> Self {
+    pub(crate) fn new(start: (NodeRef, u32), end: (NodeRef, u32)) -> Self {
         Self {
             start_container: Some(start.0).into(),
             start_offset: start.1,
@@ -559,7 +557,7 @@ fn is_key(key: u32, code: KeyCode) -> bool {
     key == code as u32
 }
 
-fn editing_follows_caret(document: NodeRef) -> bool {
+pub(crate) fn editing_follows_caret(document: NodeRef) -> bool {
     document
         .document_core()
         .has_style_flag(DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
@@ -687,6 +685,13 @@ impl InputEventsTarget {
         self.edit_with_name(main_thread, edit, input_type, input_type_name, data, typed_code_point);
     }
 
+    /// Inserts the text that an input method composes, which runs script.
+    pub(crate) fn insert_composition_text(self, main_thread: &mut MainThread<'_>, text: &ak::Utf16String) {
+        let input_type = InputType::InsertCompositionText;
+        let data = InputData::string(text);
+        self.edit(main_thread, InputEventsTargetEdit::Insert, input_type, data, 0);
+    }
+
     /// Makes an edit with `input_type`, the raw word of whose interned name, which lives as long as the process, is
     /// `input_type_name`, and `data`, which runs script.
     fn edit_with_name(
@@ -721,7 +726,7 @@ impl InputEventsTarget {
     }
 
     /// Asks the page for a replacement of the word that the typed code point ended, if it did.
-    fn replace_word_after_typing(self, main_thread: &mut MainThread<'_>, typed_code_point: u32) {
+    pub(crate) fn replace_word_after_typing(self, main_thread: &mut MainThread<'_>, typed_code_point: u32) {
         if ends_a_word(typed_code_point)
             && active_input_events_target(main_thread, self.node.document(), None)
                 .is_some_and(|target| target.node == self.node)
@@ -1171,18 +1176,6 @@ pub(crate) fn active_input_events_target(
     (is_text_control(&focused_area) && is_within_focused_area).then_some(text_control)
 }
 
-/// An edit that C++ makes with an InputEventsTarget.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum InputEventsTargetCommand {
-    /// Collapses the selection to the node and the offset.
-    SetSelectionAnchor,
-    /// Extends the selection to the node and the offset.
-    SetSelectionFocus,
-    /// Inserts the text with the input type insertCompositionText.
-    InsertCompositionText,
-}
-
 /// The node of the InputEventsTarget of `document` for `for_node`, if not null: the document itself where it edits
 /// its active editing host, or the text control that edits its own value.
 ///
@@ -1197,64 +1190,6 @@ pub extern "C" fn rust_html_active_input_events_target(
     active_input_events_target(&main_thread, document, for_node)
         .map(|target| target.node)
         .into()
-}
-
-/// Makes the edit `command` with the InputEventsTarget whose node is `target`, at (`node`, `offset`) for a selection
-/// boundary, or with the text of `length` Latin-1 code units at `latin1` where it is not null, or else UTF-16 code
-/// units at `utf16`, for an insertion. Runs script.
-///
-/// # Safety
-///
-/// The target and the node must be live, the code units live for the call, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_events_target_edit(
-    target: EntryNode<'_>,
-    command: InputEventsTargetCommand,
-    node: Option<&LentNode>,
-    offset: u32,
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-) {
-    let (mut main_thread, target) = target.enter();
-    let node = node.map(|node| node.hold(&main_thread));
-    let target = InputEventsTarget::of_node(target);
-    match command {
-        InputEventsTargetCommand::SetSelectionAnchor => {
-            target.set_selection_anchor(&mut main_thread, node.expect("a boundary has a node"), offset, false);
-        }
-        InputEventsTargetCommand::SetSelectionFocus => {
-            target.set_selection_focus(&mut main_thread, node.expect("a boundary has a node"), offset, false);
-        }
-        InputEventsTargetCommand::InsertCompositionText => {
-            let input_type = hooks::input_type_name(&mut main_thread, InputType::InsertCompositionText);
-            // SAFETY: The name of an input type lives as long as the process.
-            let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
-            // SAFETY: Guaranteed by the caller.
-            let units = unsafe { units_of_view(latin1, utf16, length) };
-            match target.kind {
-                InputEventsTargetKind::EditingHost => {
-                    let value = match units {
-                        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                            ak::Utf16String::from_latin1(units)
-                        }
-                        Utf16StringUnits::Utf16(units) => ak::Utf16String::from_utf16(units),
-                    };
-                    target.handle_insert(&mut main_thread, &input_type, &value);
-                }
-                InputEventsTargetKind::TextControl => {
-                    text_control_editing::handle_insert_of_units(
-                        &mut main_thread,
-                        target.node,
-                        &input_type,
-                        units,
-                        None,
-                    );
-                }
-            }
-        }
-    }
 }
 
 /// Notes that `element` received the focus, where `focused`, or lost it, which makes it the active editing host of its
@@ -1934,6 +1869,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             input_type: event.input_type,
             data: data.as_ref().map_or(0, ak::Utf16String::raw_identity),
             has_data: data.is_some(),
+            is_composition: false,
             target_range: event.target_range,
             input_type_name: 0,
         };
@@ -3156,7 +3092,7 @@ fn is_middle_button_scrolling(main_thread: &mut MainThread<'_>, document: NodeRe
 }
 
 /// The body of `document`, or else its root.
-fn body_or_root(document: NodeRef) -> NodeRef {
+pub(crate) fn body_or_root(document: NodeRef) -> NodeRef {
     body_element(document).unwrap_or(document)
 }
 

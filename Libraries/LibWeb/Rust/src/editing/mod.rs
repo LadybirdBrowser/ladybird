@@ -12,6 +12,7 @@ pub(crate) mod clipboard;
 pub(crate) mod command_table;
 pub(crate) mod command_values;
 pub mod commands;
+pub mod composition;
 pub mod deletion;
 pub mod document_editing;
 pub mod exec_command;

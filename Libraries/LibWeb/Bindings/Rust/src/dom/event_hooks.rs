@@ -11,6 +11,7 @@ use libweb_rust::dom::bindings::{EventHooks, register_event_hooks};
 use crate::dom::event::create_trusted_event;
 use crate::dom::event_listener_invocation::{listener_is_of_world_of_event, run_listener};
 use crate::event_timing::event_timing::{finalize_event_timing_of_dispatch, initialize_event_timing_of_dispatch};
+use crate::ui_events::composition_event::create_composition_event;
 use crate::ui_events::focus_event::create_focus_event;
 use crate::ui_events::input_event::{create_beforeinput_event, create_input_event};
 use crate::ui_events::keyboard_event::create_keyboard_event;
@@ -30,6 +31,7 @@ pub(crate) fn register() {
         finalize_event_timing: finalize_event_timing_of_dispatch,
         create_keyboard_event,
         create_text_input_event,
+        create_composition_event,
         create_beforeinput_event,
         create_input_event,
         create_event: create_trusted_event,

@@ -1167,6 +1167,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/editing/history.rs"),
             manifest_dir.join("src/editing/clipboard.rs"),
             manifest_dir.join("src/editing/document_editing.rs"),
+            manifest_dir.join("src/editing/composition.rs"),
             manifest_dir.join("src/editing/spelling.rs"),
             manifest_dir.join("src/editing/writing_suggestions.rs"),
         ],

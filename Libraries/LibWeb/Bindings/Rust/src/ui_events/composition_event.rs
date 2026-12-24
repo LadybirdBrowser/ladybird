@@ -7,20 +7,19 @@
 //! CompositionEvent, https://w3c.github.io/uievents/#interface-compositionevent
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::{EventRef, InputType, UserInputEventType};
 use libweb_rust::dom::event::EventKind;
+use libweb_rust::dom::node::NodeCell;
 
-use super::ui_event::{UIEvent, UIEventData, UIEventInit};
+use super::ui_event::{UIEvent, UIEventInit};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16String;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::event::EventInterface;
-use crate::dom::event::inherits_event;
+use crate::dom::event::{AnyEvent, EventInterface, inherits_event};
 
 /// The dictionary CompositionEventInit of UIEvents/CompositionEvent.idl.
 pub(crate) struct CompositionEventInit {
@@ -96,19 +95,15 @@ impl CompositionEvent {
     }
 }
 
-/// # Safety
-///
-/// The type and the view of `event` must be live.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_composition_event(
-    event: &UIEventData,
-    data: LentUtf16String<'_>,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let ui_event = unsafe { UIEvent::from_data::<CompositionEvent>(EventKind::Other, event) };
-    cell_into_abi(CompositionEvent::create(
-        Vm::of_this_thread(),
-        ui_event,
-        data.to_utf16_string(),
-    ))
+/// Creates the trusted composition event of the type `event_type` that is to be fired at `target`, for the dispatch in
+/// libweb_rust.
+pub(crate) fn create_composition_event(
+    target: &NodeCell,
+    event_type: UserInputEventType,
+    data: &Utf16String,
+) -> EventRef {
+    let (ui_event, _) =
+        UIEvent::new_for_user_input::<CompositionEvent>(target, event_type, InputType::InsertCompositionText, false);
+    let event = CompositionEvent::create(Vm::of_this_thread(), ui_event, data.clone());
+    AnyEvent::from(event).event_ref()
 }

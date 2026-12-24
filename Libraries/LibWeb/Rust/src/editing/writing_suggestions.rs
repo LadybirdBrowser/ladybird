@@ -31,10 +31,11 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{units_equal, units_slice};
 use crate::editing::algorithms::is_html_element;
+use crate::editing::composition::is_composing;
 use crate::editing::document_editing::{
-    EDITING_SERVICE_INPUT_METHOD_COMPOSING, EDITING_SERVICE_WRITING_SUGGESTIONS,
-    EDITING_TASK_WRITING_SUGGESTION_REQUEST, EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK, caret_text_position,
-    editing_of, ensure_editing, host_outside_user_agent_shadow_trees, schedule_task, update_follows_caret,
+    EDITING_SERVICE_WRITING_SUGGESTIONS, EDITING_TASK_WRITING_SUGGESTION_REQUEST,
+    EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK, caret_text_position, editing_of, ensure_editing,
+    host_outside_user_agent_shadow_trees, schedule_task, update_follows_caret,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::history::HeldNode;
@@ -356,8 +357,8 @@ pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef,
         });
         set_showing(main_thread, document, showing);
     }
-    // Committing a composition ends it, and did_end_input_method_composition() then sends the request.
-    if services & EDITING_SERVICE_INPUT_METHOD_COMPOSING != 0 {
+    // Committing a composition ends it, and did_end_composition() then sends the request.
+    if is_composing(document) {
         return 0;
     }
     schedule_request(suggestions)
@@ -378,7 +379,7 @@ pub(crate) fn did_change_text(document: NodeRef, text: NodeRef) -> bool {
     is_showing_in_text && schedule_selection_check(suggestions) != 0
 }
 
-pub(crate) fn did_end_input_method_composition(document: NodeRef, services: u8) -> u8 {
+pub(crate) fn did_end_composition(document: NodeRef, services: u8) -> u8 {
     if !writing_suggestions_available(services) {
         return 0;
     }
@@ -434,7 +435,7 @@ pub(crate) fn run_request(main_thread: &mut MainThread<'_>, document: NodeRef, s
     if !core::mem::take(&mut suggestions.state.borrow_mut().request_scheduled) {
         return;
     }
-    if !writing_suggestions_available(services) || services & EDITING_SERVICE_INPUT_METHOD_COMPOSING != 0 {
+    if !writing_suggestions_available(services) || is_composing(document) {
         return;
     }
     let Some(caret) = caret_text_position(main_thread, document) else {
@@ -568,13 +569,6 @@ pub fn did_receive_writing_suggestion(
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     did_receive(&mut main_thread, document, request_id, suggestion);
     update_follows_caret(document);
-}
-
-/// Tells the writing suggestions of `document` that an input method composition started, which drops the suggestion.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_did_start_input_method_composition(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    dismiss_suggestion(&mut main_thread, document);
 }
 
 /// Drops the writing suggestion that shows in `document`, if any.
