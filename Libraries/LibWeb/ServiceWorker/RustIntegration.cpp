@@ -20,10 +20,10 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/ServiceWorker/RustIntegration.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedScriptURL.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
@@ -34,13 +34,6 @@
 
 namespace Web::ServiceWorker {
 
-struct FfiServiceWorkerDescriptor {
-    bool exists { false };
-    u64 id { 0 };
-    ReadonlyBytes script_url;
-    u8 state { 0 };
-};
-
 struct FfiServiceWorkerClientSnapshot {
     ReadonlyBytes id;
     ReadonlyBytes url;
@@ -49,15 +42,6 @@ struct FfiServiceWorkerClientSnapshot {
     u8 visibility_state { 0 };
     bool focused { false };
     ReadonlySpan<ReadonlyBytes> ancestor_origins;
-};
-
-struct FfiServiceWorkerRegistrationSnapshot {
-    u64 id { 0 };
-    ReadonlyBytes scope_url;
-    u8 update_via_cache { 0 };
-    FfiServiceWorkerDescriptor installing_worker;
-    FfiServiceWorkerDescriptor waiting_worker;
-    FfiServiceWorkerDescriptor active_worker;
 };
 
 extern "C" {
@@ -71,9 +55,9 @@ void web_service_worker_post_message_to_service_worker(HTML::EnvironmentSettings
 void web_service_worker_post_message_to_client(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes client_id, HTML::SerializedTransferRecord* record);
 void web_service_worker_request_navigation_preload(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback, u64 registration_id, u8 operation, ReadonlyBytes header_value);
 void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback, ReadonlyBytes client_id, bool is_get, bool include_uncontrolled, u8 type);
-bool web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback);
+void web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback);
+void web_service_worker_skip_waiting(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback);
 void web_service_worker_navigate_client(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback, ReadonlyBytes client_id, ReadonlyBytes url);
-bool web_service_worker_global_scope_is_installing(HTML::EnvironmentSettingsObject* settings_object);
 bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML::EnvironmentSettingsObject* settings_object, Fetch::Infrastructure::ResponseView*);
 
 // Defined on the Rust side.
@@ -97,9 +81,8 @@ u64 web_rust_service_worker_id(ServiceWorker const*);
 void web_rust_service_worker_navigation_preload_settled(GC::Cell& callback, bool succeeded, bool enabled, ReadonlyBytes header_value);
 void web_rust_service_worker_clients_matched(GC::Cell& callback, ReadonlySpan<FfiServiceWorkerClientSnapshot>);
 void web_rust_service_worker_claim_finished(GC::Cell& callback, bool succeeded);
+void web_rust_service_worker_skip_waiting_finished(GC::Cell& callback);
 void web_rust_service_worker_client_navigated(GC::Cell& callback, u8 error, FfiServiceWorkerClientSnapshot const*);
-void* web_rust_service_worker_registration_object(HTML::EnvironmentSettingsObject&, FfiServiceWorkerRegistrationSnapshot const*);
-void* web_rust_service_worker_service_worker_object(HTML::EnvironmentSettingsObject&, FfiServiceWorkerDescriptor const*);
 }
 
 static Page& page_of(HTML::EnvironmentSettingsObject& settings)
@@ -274,12 +257,6 @@ void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* setting
     });
 }
 
-bool web_service_worker_global_scope_is_installing(HTML::EnvironmentSettingsObject* settings_object)
-{
-    auto* global_scope = as_if<ServiceWorkerGlobalScope>(settings_object->global_object_impl());
-    return global_scope && global_scope->service_worker_descriptor().state == ServiceWorkerState::Installing;
-}
-
 // https://w3c.github.io/ServiceWorker/#cache-matchall
 bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML::EnvironmentSettingsObject* settings_object, Fetch::Infrastructure::ResponseView* response)
 {
@@ -292,21 +269,20 @@ bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML
     return Fetch::Fetching::cross_origin_resource_policy_check(settings.origin(), settings.policy_container()->embedder_policy, *response->record()->unsafe_response()) == Fetch::Infrastructure::RequestOrResponseBlocking::Blocked;
 }
 
-bool web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback)
+void web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback)
 {
-    auto* global_scope = as_if<ServiceWorkerGlobalScope>(settings_object->global_object_impl());
-    VERIFY(global_scope);
-
-    // https://w3c.github.io/ServiceWorker/#clients-claim
-    // 1. If the service worker is not an active worker, return a promise rejected with an "InvalidStateError"
-    //    DOMException.
-    if (!global_scope->is_active_worker())
-        return false;
     page_of(*settings_object).client().page_did_request_service_worker_claim([callback = GC::Weak { callback }](auto claimed) {
         if (callback)
             web_rust_service_worker_claim_finished(*callback, !claimed.is_error() && claimed.value());
     });
-    return true;
+}
+
+void web_service_worker_skip_waiting(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback)
+{
+    page_of(*settings_object).client().page_did_call_service_worker_skip_waiting([callback = GC::Weak { callback }] {
+        if (callback)
+            web_rust_service_worker_skip_waiting_finished(*callback);
+    });
 }
 
 void web_service_worker_navigate_client(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback, ReadonlyBytes client_id, ReadonlyBytes url)
@@ -319,14 +295,7 @@ void web_service_worker_navigate_client(HTML::EnvironmentSettingsObject* setting
     });
 }
 
-struct SerializedRegistrationSnapshotURLs {
-    String scope_url;
-    String installing_worker_script_url;
-    String waiting_worker_script_url;
-    String active_worker_script_url;
-};
-
-static FfiServiceWorkerDescriptor descriptor_to_ffi(Optional<ServiceWorkerDescriptor> const& descriptor, String& script_url)
+FfiServiceWorkerDescriptor descriptor_to_ffi(Optional<ServiceWorkerDescriptor> const& descriptor, String& script_url)
 {
     if (!descriptor.has_value())
         return {};
@@ -339,7 +308,7 @@ static FfiServiceWorkerDescriptor descriptor_to_ffi(Optional<ServiceWorkerDescri
     };
 }
 
-static FfiServiceWorkerRegistrationSnapshot snapshot_to_ffi(ServiceWorkerRegistrationSnapshot const& snapshot, SerializedRegistrationSnapshotURLs& urls)
+FfiServiceWorkerRegistrationSnapshot snapshot_to_ffi(ServiceWorkerRegistrationSnapshot const& snapshot, SerializedRegistrationSnapshotURLs& urls)
 {
     urls.scope_url = snapshot.scope_url.serialize();
     return FfiServiceWorkerRegistrationSnapshot {
@@ -429,22 +398,6 @@ void service_worker_controller_changed(HTML::EnvironmentId const& client_id, Ser
 void enable_client_message_queue(HTML::EnvironmentSettingsObject& settings)
 {
     web_rust_service_worker_enable_client_message_queue(settings);
-}
-
-// https://w3c.github.io/ServiceWorker/#get-the-service-worker-object
-GC::Ref<ServiceWorker> get_the_service_worker_object(HTML::EnvironmentSettingsObject& settings, ServiceWorkerDescriptor const& worker)
-{
-    String script_url;
-    auto ffi_worker = descriptor_to_ffi(worker, script_url);
-    return *static_cast<ServiceWorker*>(web_rust_service_worker_service_worker_object(settings, &ffi_worker));
-}
-
-// https://w3c.github.io/ServiceWorker/#get-the-service-worker-registration-object
-GC::Ref<ServiceWorkerRegistration> get_the_service_worker_registration_object(HTML::EnvironmentSettingsObject& settings, ServiceWorkerRegistrationSnapshot const& registration)
-{
-    SerializedRegistrationSnapshotURLs urls;
-    auto ffi_registration = snapshot_to_ffi(registration, urls);
-    return *static_cast<ServiceWorkerRegistration*>(web_rust_service_worker_registration_object(settings, &ffi_registration));
 }
 
 void dispatch_lifecycle_event(ServiceWorkerGlobalScope& global, ServiceWorkerLifecycleEvent event, void* ctx, void (*on_finished)(void*, bool failed))

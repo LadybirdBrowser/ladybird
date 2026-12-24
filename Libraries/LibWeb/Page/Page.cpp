@@ -65,6 +65,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/CSS.h>
@@ -2280,6 +2281,9 @@ double web_page_client_maximum_frames_per_second(PageClient const&);
 bool web_page_client_wait_for_display_tick(PageClient&);
 void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
 void web_page_client_page_did_close_shared_worker(PageClient&);
+void web_page_client_page_did_import_service_worker_script(PageClient&, URL::FFI::RustUrl const&, Fetch::Infrastructure::ResponseView const&, Core::ImmutableBytes const& body);
+void web_page_client_page_did_use_service_worker_script(PageClient&, URL::FFI::RustUrl const&);
+void web_page_client_page_did_fetch_imported_service_worker_script_from_network(PageClient&);
 void web_page_client_set_virtual_gamepad_button(PageClient&, Gamepad::GamepadHandle, i32 button, bool down);
 void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandle, i32 axis, i16 value);
 void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
@@ -2372,6 +2376,25 @@ void web_page_client_page_did_report_worker_exception(PageClient& page_client, F
 void web_page_client_page_did_close_shared_worker(PageClient& page_client)
 {
     page_client.page_did_close_shared_worker();
+}
+
+void web_page_client_page_did_import_service_worker_script(PageClient& page_client, URL::FFI::RustUrl const& rust_url, Fetch::Infrastructure::ResponseView const& response, Core::ImmutableBytes const& body)
+{
+    URL::URL url;
+    url.set_from_rust(rust_url);
+    page_client.page_did_import_service_worker_script(ServiceWorker::script_resource_from_response(move(url), response, body.bytes()));
+}
+
+void web_page_client_page_did_use_service_worker_script(PageClient& page_client, URL::FFI::RustUrl const& rust_url)
+{
+    URL::URL url;
+    url.set_from_rust(rust_url);
+    page_client.page_did_use_service_worker_script(url);
+}
+
+void web_page_client_page_did_fetch_imported_service_worker_script_from_network(PageClient& page_client)
+{
+    page_client.page_did_fetch_imported_service_worker_script_from_network();
 }
 
 void web_page_client_set_virtual_gamepad_button(PageClient& page_client, Gamepad::GamepadHandle handle, i32 button, bool down)

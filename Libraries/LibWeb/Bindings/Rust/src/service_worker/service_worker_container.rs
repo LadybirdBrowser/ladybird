@@ -185,6 +185,7 @@ pub(crate) enum ServiceWorkerRequestKind {
     ClientsMatchAll,
     ClientsClaim,
     ClientNavigate,
+    SkipWaiting,
     CacheMatchAll,
     CacheKeys,
     CachePut,
@@ -238,7 +239,7 @@ pub(crate) fn add_pending_request(
 
 /// Has the realm of an answered request's promise let go of the request. The realm would otherwise keep the promise,
 /// and what the promise is settled with, alive.
-pub(crate) fn release_request(vm: &Vm, request: PendingRequestRef) {
+fn release_request(vm: &Vm, request: PendingRequestRef) {
     let Some(data) = request.promise.realm().embedder_data::<RealmData>() else {
         return;
     };

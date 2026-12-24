@@ -20,6 +20,8 @@ extern "C" {
 FETCH_API bool web_fetch_request_done(Request*);
 FETCH_API void web_fetch_request_set_header(Request*, ReadonlyBytes name, ReadonlyBytes value);
 FETCH_API void web_fetch_request_delete_header(Request*, ReadonlyBytes name);
+FETCH_API void web_fetch_request_set_service_workers_mode(Request*, u8 service_workers_mode);
+FETCH_API void web_fetch_request_set_cache_mode(Request*, HTTP::CacheMode);
 FETCH_API void web_fetch_request_ref(Request*);
 FETCH_API void web_fetch_request_unref(Request*);
 }
@@ -717,6 +719,16 @@ void web_fetch_request_set_header(Request* request, ReadonlyBytes name, Readonly
 void web_fetch_request_delete_header(Request* request, ReadonlyBytes name)
 {
     request->header_list()->delete_(StringView { name });
+}
+
+void web_fetch_request_set_service_workers_mode(Request* request, u8 service_workers_mode)
+{
+    request->set_service_workers_mode(static_cast<Request::ServiceWorkersMode>(service_workers_mode));
+}
+
+void web_fetch_request_set_cache_mode(Request* request, HTTP::CacheMode cache_mode)
+{
+    request->set_cache_mode(cache_mode);
 }
 
 void web_fetch_request_ref(Request* request)

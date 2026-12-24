@@ -299,8 +299,6 @@ pub(crate) enum GlobalScopeObject {
     LocalStorage = 4,
     SessionStorage = 5,
     Document = 6,
-    ServiceWorkerRegistration = 7,
-    ServiceWorker = 8,
 }
 
 unsafe extern "C" {

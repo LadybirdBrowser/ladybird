@@ -31,6 +31,7 @@ use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::html::worker_global_scope::{WorkerGlobalScope, WorkerGlobalScopeRef};
 use crate::media_capture::media_devices::MediaDevices;
 use crate::page::page_client::CppPageClient;
+use crate::service_worker::service_worker_global_scope::{ServiceWorkerGlobalScope, ServiceWorkerGlobalScopeRef};
 use libweb_rust::dom::bindings::{EventCell, OnMainThread};
 
 unsafe extern "C" {
@@ -134,6 +135,18 @@ pub(crate) fn is_dedicated_worker_global_scope(global_object: Gc<Object>) -> boo
 pub(crate) fn is_service_worker_global_scope(global_object: Gc<Object>) -> bool {
     // SAFETY: The wrappable is null or live.
     unsafe { web_bindings_wrappable_is_service_worker_global_scope(wrappable_of_global_object(global_object)) }
+}
+
+/// The ServiceWorkerGlobalScope that the global object is, if it is one.
+pub(crate) fn service_worker_global_scope_from_global_object(
+    global_object: Gc<Object>,
+) -> Option<ServiceWorkerGlobalScopeRef> {
+    // SAFETY: The global object keeps the ServiceWorkerGlobalScope alive, which is a WorkerGlobalScope.
+    is_service_worker_global_scope(global_object).then(|| unsafe {
+        ServiceWorkerGlobalScope::of(web_bindings_wrappable_as_worker_global_scope(
+            wrappable_of_global_object(global_object),
+        ))
+    })
 }
 
 pub(crate) fn window_or_worker_global_scope_from_global_object(

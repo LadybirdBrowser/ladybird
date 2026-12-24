@@ -16,6 +16,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::global_object::service_worker_global_scope_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::with_call_context;
@@ -38,9 +39,8 @@ unsafe extern "C" {
         client_type: u8,
     );
 
-    /// Asks the Hub to claim the service worker clients for the service worker of the realm's global object,
-    /// unless the service worker is not an active worker, which this returns false for.
-    fn web_service_worker_claim(settings_object: *mut c_void, callback: NonNull<c_void>) -> bool;
+    /// Asks the Hub to claim the service worker clients for the service worker of the realm's global object.
+    fn web_service_worker_claim(settings_object: *mut c_void, callback: NonNull<c_void>);
 }
 
 // https://w3c.github.io/ServiceWorker/#enumdef-clienttype
@@ -159,23 +159,11 @@ impl Clients {
     pub(crate) fn claim<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         let vm = cx.vm();
 
-        // 2. Let promise be a new promise.
-        let promise = StoredPromise::create(vm, self.realm);
-        let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::ClientsClaim);
-
         // 1. If the service worker is not an active worker, return a promise rejected with an "InvalidStateError"
         //    DOMException.
-        // 3. Run the following substeps in parallel:
-        // NB: The Hub runs the substeps, and service_worker_claim_finished() resolves the promise.
-        // SAFETY: The realm is live.
-        let is_active_worker = unsafe {
-            web_service_worker_claim(
-                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
-                callback.as_non_null().cast(),
-            )
-        };
-        if !is_active_worker {
-            super::service_worker_container::release_request(vm, callback);
+        let global_scope = service_worker_global_scope_from_global_object(self.realm.global_object())
+            .expect("Clients is only exposed to service workers");
+        if !global_scope.is_active_worker() {
             return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 self.realm,
@@ -185,6 +173,20 @@ impl Clients {
                 ),
             )
             .load(cx));
+        }
+
+        // 2. Let promise be a new promise.
+        let promise = StoredPromise::create(vm, self.realm);
+        let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::ClientsClaim);
+
+        // 3. Run the following substeps in parallel:
+        // NB: The Hub runs the substeps, and service_worker_claim_finished() resolves the promise.
+        // SAFETY: The realm is live.
+        unsafe {
+            web_service_worker_claim(
+                settings_object_of_realm(vm, self.realm).as_ptr(),
+                callback.as_non_null().cast(),
+            );
         }
 
         // 4. Return promise.
