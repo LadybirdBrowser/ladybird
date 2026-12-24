@@ -1170,6 +1170,11 @@ void StyleComputer::publish_sampled_animation_overlays(Layout::BegunRead const& 
     // The engine composes each overlay over the record the element installed, rebuilding only the groups the overlay
     // writes, compares it with that record, and publishes it, answering the view of the record it published.
     VERIFY(overlays.size() == publications.size());
+
+    // OPTIMIZATION: A refresh can leave every element with its installed values.
+    if (overlays.is_empty())
+        return;
+
     Vector<StyleEngineFFI::FfiAnimationOverlayPublicationInput, 1> inputs;
     inputs.ensure_capacity(overlays.size());
     for (auto const& [abstract_element, working_set] : overlays) {
