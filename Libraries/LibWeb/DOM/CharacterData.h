@@ -39,7 +39,6 @@ public:
     WebIDL::ExceptionOr<void> replace_data(size_t offset_in_utf16_code_units, size_t count_in_utf16_code_units, Utf16View const&);
 
     Unicode::Segmenter& grapheme_segmenter() const;
-    Unicode::Segmenter& line_segmenter() const;
     Unicode::Segmenter& word_segmenter() const;
 
 protected:
@@ -49,7 +48,6 @@ protected:
         virtual ~RareData() override;
 
         OwnPtr<Unicode::Segmenter> grapheme_segmenter;
-        OwnPtr<Unicode::Segmenter> line_segmenter;
         OwnPtr<Unicode::Segmenter> word_segmenter;
     };
 
