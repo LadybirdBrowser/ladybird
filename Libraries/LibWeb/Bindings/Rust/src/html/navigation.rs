@@ -45,6 +45,7 @@ use crate::dom::event::Event;
 use crate::dom::event::EventInit;
 use crate::dom::event::EventInterface;
 use crate::html::exception_reporting::extract_error_information;
+use crate::html::history::HistoryHandlingBehavior;
 use crate::html::navigate_event::{InterceptionState, NavigateEvent, NavigateEventFields, dom_exception};
 use crate::html::navigation_activation::NavigationActivation;
 use crate::html::navigation_current_entry_change_event::NavigationCurrentEntryChangeEvent;
@@ -94,6 +95,7 @@ unsafe extern "C" {
         has_serialized_data: bool,
         serialized_data: ak::Span<'_, u8>,
         is_push: bool,
+        kind: SameDocumentNavigationKind,
     );
     fn web_html_navigation_active_session_history_entry(window: *mut c_void) -> *mut c_void;
     fn web_html_navigation_navigable_is_top_level_traversable(window: *mut c_void) -> bool;
@@ -285,13 +287,21 @@ pub(crate) fn can_have_its_url_rewritten(document: &CppDocument, target_url: &Ur
     unsafe { web_html_navigation_can_have_its_url_rewritten(document.as_ptr(), &raw const target_url) }
 }
 
-/// The URL and history update steps given the document and the URL, with the serialized data, if any, and the history
-/// handling of a push or a replace, https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
+/// The kinds of a Web::SameDocumentNavigationKind that the URL and history update steps take.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum SameDocumentNavigationKind {
+    UrlAndHistoryUpdate = 1,
+    UrlAndHistoryUpdateOfCreation = 2,
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
 pub(crate) fn perform_url_and_history_update_steps(
     document: &CppDocument,
     new_url: &Url,
     serialized_data: Option<&[u8]>,
-    is_push: bool,
+    history_handling: HistoryHandlingBehavior,
+    kind: SameDocumentNavigationKind,
 ) {
     let new_url = RustUrl::from_url(new_url);
     // SAFETY: The Document is live, and the URL and the serialized data are lent for the call.
@@ -301,7 +311,8 @@ pub(crate) fn perform_url_and_history_update_steps(
             &raw const new_url,
             serialized_data.is_some(),
             ak::Span::new(serialized_data.unwrap_or_default()),
-            is_push,
+            history_handling == HistoryHandlingBehavior::Push,
+            kind,
         );
     }
 }
@@ -1781,7 +1792,12 @@ impl Navigation {
                             &document,
                             &event.destination_object().raw_url(),
                             serialized_data,
-                            navigation_type == NavigationType::Push,
+                            if navigation_type == NavigationType::Push {
+                                HistoryHandlingBehavior::Push
+                            } else {
+                                HistoryHandlingBehavior::Replace
+                            },
+                            SameDocumentNavigationKind::UrlAndHistoryUpdate,
                         );
                     }
 

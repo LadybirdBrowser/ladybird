@@ -448,7 +448,7 @@ Web::WebDriver::Response WebDriverConnection::new_window(JsonValue payload)
         VERIFY(active_window);
 
         Web::HTML::TemporaryExecutionContext execution_context { active_window->associated_document().relevant_settings_object() };
-        auto [target_navigable, no_opener, window_type] = MUST(active_window->window_open_steps_internal("about:blank"sv, ""sv, "noopener"sv));
+        auto target_navigable = Web::HTML::Window::open_window("about:blank"_utf16, {}, "noopener"_utf16);
 
         // 6. Let handle be the associated window handle of the newly created window.
         auto handle = as<Web::HTML::LocalTraversableNavigable>(*target_navigable->traversable_navigable()).window_handle().to_utf8();

@@ -61,7 +61,6 @@ bool web_dom_document_boolean(Document*, DocumentBoolean);
 Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
-bool web_dom_document_open_window(RustFFI::HookException*, Document*, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 void web_dom_document_set_content_type(Document*, FlatPtr content_type);
 void web_dom_document_set_origin(Document*, URL::FFI::FfiOrigin const*);
@@ -160,16 +159,6 @@ void web_css_update_layout_for_fonts(Document& document, bool skip_if_running)
 HTML::WindowProxy* web_dom_document_default_view(Document* document)
 {
     return document->default_view().ptr();
-}
-
-bool web_dom_document_open_window(RustFFI::HookException* exception, Document* document, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result)
-{
-    *result = nullptr;
-    auto window_proxy = document->open(Utf16String::from_raw(url), Utf16String::from_raw(name), Utf16String::from_raw(features));
-    if (!completed_normally(*exception, window_proxy))
-        return false;
-    *result = window_proxy.release_value().ptr();
-    return true;
 }
 
 void web_dom_document_exit_picture_in_picture(Document* document, WebIDL::Promise* promise)

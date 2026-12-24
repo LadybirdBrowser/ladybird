@@ -18,17 +18,20 @@ use libjs_rust::api::{
     JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
     JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH, JS_HOST_CLASS_OBJECT,
     JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSCompletion, JSGetCacheMetadata, JSHostClass, JSHostObjectHooks,
-    JSObject, JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, Object,
+    JSObject, JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, MarkedVec, Must, Object,
     PrimitiveString, PropertyDescriptor, PropertyKey, PropertyLookupPhase, Realm, ThrowCompletionOr, Value, Vm,
     append_to_sink_of_hook, completion_into_abi, get_cache_metadata_lent_to_hook, host_data_of,
     lookup_phase_lent_to_hook, object_from_abi, property_descriptor_for_hook, property_descriptor_lent_to_hook,
     property_key_lent_to_hook,
 };
+use liburl_rust::FfiOrigin;
+use liburl_rust::origin::Origin;
 
 use crate::bindings::conversions::{
     window_proxy_cell, window_proxy_from_object, window_proxy_object, window_proxy_of_realm,
 };
 use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::environment_settings_object::on_origin;
 use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::world_realms::realm_of_world_for_window;
@@ -37,6 +40,7 @@ use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
     cross_origin_property_fallback, cross_origin_security_error, cross_origin_set,
 };
+use crate::html::navigable::{CppNavigable, append_navigable, document_tree_child_navigable_target_name_property_set};
 
 unsafe extern "C" {
     /// The exotic object of the WindowProxy, or null if no realm handed it to script yet.
@@ -67,13 +71,19 @@ unsafe extern "C" {
         active_window_proxy: &mut *mut c_void,
     ) -> bool;
 
-    /// The active WindowProxy, or null, of the named object of W with the name, if the name, a borrowed
-    /// AK::Utf16FlyString, is in W's document-tree child navigable target name property set.
-    fn web_html_window_proxy_document_tree_child_navigable_target_named(
+    /// Calls the callback with each document-tree child navigable of W's associated Document, in their order.
+    fn web_html_window_proxy_document_tree_child_navigables(
         window_proxy: *mut c_void,
-        name: usize,
-        active_window_proxy: &mut *mut c_void,
-    ) -> bool;
+        navigables: *mut c_void,
+        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
+
+    /// Calls the callback with W's origin.
+    fn web_html_window_proxy_window_origin(
+        window_proxy: *mut c_void,
+        origin: *mut c_void,
+        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+    );
 }
 
 /// The host class of WindowProxy objects.
@@ -334,16 +344,18 @@ impl WindowProxy {
     /// The active WindowProxy of the named object of W with the name P, if P is in W's document-tree child navigable
     /// target name property set.
     fn document_tree_child_navigable_target_named(self, vm: &Vm, name: &ak::Utf16FlyString) -> Option<Value> {
-        let mut active_window_proxy = core::ptr::null_mut();
-        // SAFETY: The WindowProxy is live, and C++ borrows the name for the call.
+        let children = MarkedVec::<CppNavigable>::new(vm);
+        let list = (&raw const children).cast_mut().cast();
+        let mut origin: Option<Origin> = None;
+        // SAFETY: The WindowProxy is live, and the list and the origin outlive the calls.
         unsafe {
-            web_html_window_proxy_document_tree_child_navigable_target_named(
-                self.cell(),
-                name.raw_identity(),
-                &mut active_window_proxy,
-            )
+            web_html_window_proxy_document_tree_child_navigables(self.cell(), list, append_navigable);
+            web_html_window_proxy_window_origin(self.cell(), (&raw mut origin).cast(), on_origin);
         }
-        .then(|| self.active_window_proxy_value(vm, active_window_proxy))
+        let origin = origin.expect("C++ lends the origin");
+        document_tree_child_navigable_target_name_property_set(&children.values(), &origin)
+            .get(name)
+            .map(|navigable| self.active_window_proxy_value(vm, navigable.active_window_proxy()))
     }
 
     /// The object of an active WindowProxy that C++ wrote, of the main world, as script of the wrapper world of this

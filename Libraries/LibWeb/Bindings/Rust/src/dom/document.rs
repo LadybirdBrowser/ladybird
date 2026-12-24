@@ -83,6 +83,7 @@ use crate::html::sanitizer_configuration::{
 };
 use crate::html::storage::{Storage, StorageType};
 use crate::html::visibility_state::VisibilityState;
+use crate::html::window::window_open_steps;
 use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::selection::selection::Selection;
@@ -1069,14 +1070,6 @@ unsafe extern "C" {
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
     fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: *mut c_void);
     fn web_html_navigable_ongoing_navigation_is_navigation_id(navigable: *mut c_void) -> bool;
-    fn web_dom_document_open_window(
-        exception: *mut HookException,
-        document: *mut c_void,
-        url: usize,
-        name: usize,
-        features: usize,
-        result: *mut *mut c_void,
-    ) -> bool;
     fn web_dom_document_exit_picture_in_picture(document: *mut c_void, promise: *mut c_void);
 }
 
@@ -1819,19 +1812,18 @@ pub(crate) fn open_window(
     name: Utf16String,
     features: Utf16String,
 ) -> WebIdlResult<Option<CppInterface>> {
-    let mut window_proxy = core::ptr::null_mut();
-    // SAFETY: The node is a live document, and the strings are lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_open_window(
-            exception,
-            document_ptr(this),
-            url.as_utf16_string().raw_identity(),
-            name.raw_identity(),
-            features.raw_identity(),
-            &raw mut window_proxy,
-        )
-    })?;
-    // SAFETY: LibWeb wrote null or a live WindowProxy where the call completed normally.
+    // 1. If this is not fully active, then throw an "InvalidAccessError" DOMException.
+    // SAFETY: The node is a live document.
+    if !unsafe { web_dom_document_is_fully_active(document_ptr(this)) } {
+        return Err(dom_exception(
+            "InvalidAccessError",
+            "Cannot perform open on a document that isn't fully active.",
+        ));
+    }
+
+    // 2. Return the result of running the window open steps with url, name, and features.
+    let (window_proxy, _) = window_open_steps(cx.vm(), url.as_utf16_string(), &name, &features)?;
+    // SAFETY: The WindowProxy is live, or null.
     Ok(unsafe { window_proxy_in_realm(cx, window_proxy) })
 }
 

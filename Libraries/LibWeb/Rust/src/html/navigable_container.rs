@@ -602,7 +602,7 @@ pub(super) fn parse_lent_mime_type(serialization: ak::Span<'_, u8>) -> Option<Mi
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank
-pub(super) fn url_matches_about_blank(url: &Url) -> bool {
+pub fn url_matches_about_blank(url: &Url) -> bool {
     // A URL matches about:blank if its scheme is "about", its path contains a single string "blank", its username and
     // password are the empty string, and its host is null.
     url.scheme() == "about"

@@ -269,11 +269,9 @@ set(SOURCES
     HTML/TextTrackList.cpp
     HTML/TimeRanges.cpp
     HTML/ToggleEvent.cpp
-    HTML/TokenizedFeatures.cpp
     HTML/TrackEvent.cpp
     HTML/UserNavigationInvolvement.cpp
     HTML/VisibilityStateEntry.cpp
-    HTML/WebViewHints.cpp
     HTML/Window.cpp
     HTML/WindowOrWorkerGlobalScope.cpp
     HTML/WindowProxy.cpp

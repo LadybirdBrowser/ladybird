@@ -19,23 +19,11 @@ use libweb_rust::html::navigable_container::active_window_proxy_of_content_navig
 
 use crate::bindings::conversions::{ToJs, window_proxy_in_realm};
 use crate::bindings::dom_node::{DomNode, wrap_node};
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
 use crate::html::radio_node_list::RadioNodeList;
-
-unsafe extern "C" {
-    /// Runs the steps of the named item of the window with the name that its navigables answer, which C++ keeps:
-    /// returns whether the named objects of the window with the name contain a navigable, and writes the active
-    /// WindowProxy that the named item then is, or null, to `window_proxy`. Writes the window's associated Document to
-    /// `document`.
-    fn web_html_window_named_navigable(
-        window: NonNull<c_void>,
-        name: usize,
-        window_proxy: &mut *mut c_void,
-        document: &mut *const NodeCell,
-    ) -> bool;
-}
 
 /// The WindowProxy as a JS value in the realm, or `none` if it is null.
 fn window_proxy_value(cx: &BrandedCallContext<'_>, window_proxy: *mut c_void, none: Value) -> Value {
@@ -69,26 +57,34 @@ fn named_element_value(
 
 /// The named item of the window with the name, https://html.spec.whatwg.org/multipage/nav-history-apis.html#named-access-on-the-window-object,
 /// as a JS value in the realm, or undefined, for the named properties object of the window.
-pub(crate) fn window_named_item_value(realm: Gc<Realm>, window: NonNull<c_void>, name: &Utf16FlyString) -> Value {
-    let mut window_proxy = core::ptr::null_mut();
-    let mut document = core::ptr::null();
-    // SAFETY: The caller lends a live window and name.
-    let has_navigable =
-        unsafe { web_html_window_named_navigable(window, name.raw_identity(), &mut window_proxy, &mut document) };
-    with_call_context(Vm::of_this_thread(), realm, |cx| {
+pub(crate) fn window_named_item_value(realm: Gc<Realm>, window: &CppWindow, name: &Utf16FlyString) -> Value {
+    let vm = Vm::of_this_thread();
+    let document = window.associated_document();
+    with_call_context(vm, realm, |cx| {
+        // 1. Let objects be the list of named objects of window with the name name.
+        // NOTE: There will be at least one such object, since the algorithm would otherwise not have been invoked by Web IDL.
+        // NB: libweb_rust finds the elements among the named objects, see Rust/src/html/named_properties.rs.
+        // Named objects of Window object window with the name name, for the purposes of the above algorithm, consist of the following:
+        // document-tree child navigables of window's associated Document whose target name is name;
+        let children = document.document_tree_child_navigables(vm);
+
         // 2. If objects contains a navigable, then:
-        //    ...
-        //    2. Return container's content navigable's active WindowProxy.
-        if has_navigable {
-            return window_proxy_value(cx, window_proxy, Value::UNDEFINED);
+        //    1. Let container be the first navigable container in window's associated Document's descendants whose content navigable is in objects.
+        //    NB: The document-tree child navigables are in the tree order of their containers.
+        if let Some(navigable) = children
+            .values()
+            .iter()
+            .find(|navigable| navigable.target_name_is(name))
+        {
+            // 2. Return container's content navigable's active WindowProxy.
+            return window_proxy_value(cx, navigable.active_window_proxy(), Value::UNDEFINED);
         }
-        // SAFETY: C++ writes the window's live associated Document.
-        let document = unsafe { &*document };
+
         // 3. Otherwise, if objects has only one element, return that element.
         // 4. Otherwise return an HTMLCollection rooted at window's associated Document,
         //    whose filter matches only named objects of window with the name name. (By definition, these will all be elements.)
-        let element = dom_bindings::window_named_element(cx, document, name);
-        named_element_value(cx, document, element, name)
+        let element = dom_bindings::window_named_element(cx, document.cell(), name);
+        named_element_value(cx, document.cell(), element, name)
     })
 }
 

@@ -13,31 +13,40 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
+use indexmap::IndexSet;
+use libfetch_rust::infrastructure::http::request::ReferrerPolicy as RequestReferrerPolicy;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, PropertyDescriptor, PropertyKey, Trace,
     Value, Vm, is_host_instance_of,
 };
-use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
+use liburl_rust::{FfiOrigin, Url};
 use libweb_rust::NativeMediaList;
 use libweb_rust::computed_style_read::computed_style_declarations;
-use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherManager, HookException, OnMainThreadByContract};
+use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherManager, OnMainThreadByContract};
 use libweb_rust::dom::find_in_page;
+use libweb_rust::html::navigable::{NavigateParams, UserNavigationInvolvement};
+use libweb_rust::html::navigable_container::url_matches_about_blank;
+use libweb_rust::html::tokenized_features::{
+    TokenizedFeatures, check_if_a_popup_window_is_requested, parse_boolean_feature, tokenize_open_features,
+};
+use libweb_rust::html::web_view_hints::web_view_hints_from_tokenized_features;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::conversions::{window_proxy_in_realm, window_proxy_object};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
-use crate::bindings::dom_node::{DomNode, dom_exception, hook_exception};
+use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::environment_settings_object::{current_settings_object, settings_object_of_realm};
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::global_object::CppWindow;
+use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{
     Interface, Ref, cell_into_abi, implementation_of, with_temporary_execution_context_and_callbacks, wrap,
 };
+use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
@@ -53,18 +62,21 @@ use crate::dom::document::{self, CppDocument};
 use crate::dom::event::AnyEvent;
 use crate::html::bar_prop::BarProp;
 use crate::html::custom_element_registry::CustomElementRegistry;
-use crate::html::environments::{incumbent_settings_object, incumbent_window};
+use crate::html::environments::{entry_settings_object, incumbent_settings_object, incumbent_window};
 use crate::html::external::External;
-use crate::html::history::History;
+use crate::html::history::{History, HistoryHandlingBehavior};
 use crate::html::location::Location;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
-use crate::html::navigable::CppNavigable;
+use crate::html::navigable::{
+    CppNavigable, NavigablesByTargetName, WindowType, document_tree_child_navigable_target_name_property_set,
+};
 use crate::html::navigable_scrolling::{ScrollBehavior, window_scroll};
-use crate::html::navigation::Navigation;
+use crate::html::navigation::{Navigation, SameDocumentNavigationKind, perform_url_and_history_update_steps};
 use crate::html::navigator::Navigator;
 use crate::html::plugin::Plugin;
+use crate::html::scripts::about_blank;
 use crate::html::storage::{Storage, StorageType};
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
 use crate::html::structured_serialize::{
@@ -319,10 +331,7 @@ impl Window {
     // https://html.spec.whatwg.org/multipage/window-object.html#dom-length
     fn length(&self, vm: &Vm) -> u32 {
         // The length getter steps are to return this's associated Document's document-tree child navigables's size.
-        self.associated_document()
-            .document_tree_child_navigables(vm)
-            .values()
-            .len() as u32
+        self.associated_document().document_tree_child_navigables(vm).len() as u32
     }
 
     // INTEROP: Browsers discard the navigables of a removed navigable container right away, while the spec only destroys
@@ -446,6 +455,57 @@ impl Window {
             // SAFETY: The container is live.
             unsafe { web_html_window_update_layout_of_container(container.as_ptr()) };
         }
+    }
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#document-tree-child-navigable-target-name-property-set
+    // NB: The children are the document-tree child navigables of the associated Document.
+    fn document_tree_child_navigable_target_name_property_set<'a>(
+        &self,
+        vm: &Vm,
+        children: &'a [CppNavigable],
+    ) -> NavigablesByTargetName<'a> {
+        document_tree_child_navigable_target_name_property_set(
+            children,
+            &settings_object_of_realm(vm, self.window.realm()).origin(),
+        )
+    }
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#named-access-on-the-window-object
+    pub(crate) fn supported_property_names(&self, vm: &Vm) -> IndexSet<Utf16FlyString> {
+        // The Window object supports named properties.
+        // The supported property names of a Window object window at any moment consist of the following,
+        // in tree order according to the element that contributed them, ignoring later duplicates:
+
+        // - window's document-tree child navigable target name property set;
+        let children = self.associated_document().document_tree_child_navigables(vm);
+        let mut property_names = self
+            .document_tree_child_navigable_target_name_property_set(vm, &children.values())
+            .into_keys()
+            .collect::<IndexSet<_>>();
+
+        // - the value of the name content attribute for all embed, form, img, and object elements
+        //   that have a non-empty name content attribute and are in a document tree with window's associated Document as their root; and
+        // - the ID of all elements that have an ID and are in a document tree with window's associated Document as their root.
+        // SAFETY: A Window is used on the main thread.
+        property_names.extend(dom_bindings::window_named_element_names(
+            unsafe { OnMainThreadByContract::new() },
+            self.associated_document().cell(),
+        ));
+
+        property_names
+    }
+
+    pub(crate) fn is_supported_property_name(&self, vm: &Vm, name: &Utf16FlyString) -> bool {
+        // OPTIMIZATION: Answer membership without constructing the full set of supported names.
+        //               In particular, unrelated element IDs need not be visited for a property lookup.
+        // SAFETY: A Window is used on the main thread.
+        let main_thread = unsafe { OnMainThreadByContract::new() };
+        if dom_bindings::window_has_named_element(main_thread, self.associated_document().cell(), name) {
+            return true;
+        }
+        let children = self.associated_document().document_tree_child_navigables(vm);
+        self.document_tree_child_navigable_target_name_property_set(vm, &children.values())
+            .contains_key(name)
     }
 
     // https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-innerwidth
@@ -1243,14 +1303,6 @@ unsafe extern "C" {
         default: usize,
         result: *mut usize,
     ) -> bool;
-    fn web_html_window_open(
-        exception: *mut HookException,
-        window: *mut c_void,
-        url: usize,
-        target: usize,
-        features: usize,
-        result: *mut *mut c_void,
-    ) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history
@@ -1462,31 +1514,257 @@ pub(crate) fn stop(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlR
     Ok(())
 }
 
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#get-noopener-for-window-open
+fn get_noopener_for_window_open(
+    source_document: &CppDocument,
+    tokenized_features: &TokenizedFeatures,
+    url: Option<&Url>,
+) -> bool {
+    // 1. If url is not null and url's blob URL entry is not null:
+    //    1. Let blobOrigin be url's blob URL entry's environment's origin.
+    if let Some(blob_origin) = url.and_then(|url| {
+        let window = source_document
+            .window()
+            .expect("sourceDocument is the associated Document of a Window");
+        window.page().blob_url_entry_origin(url)
+    }) {
+        // 2. Let topLevelOrigin be sourceDocument's relevant settings object's top-level origin.
+        let top_level_origin = source_document
+            .relevant_settings_object()
+            .top_level_origin()
+            .expect("the settings object of a Window has a top-level origin");
+
+        // 3. If blobOrigin is not same site with topLevelOrigin, then return true.
+        if !blob_origin.is_same_site(&top_level_origin) {
+            return true;
+        }
+    }
+
+    // 2. Let noopener be false.
+    let mut noopener = false;
+
+    // 3. If tokenizedFeatures["noopener"] exists, then set noopener to the result of parsing tokenizedFeatures["noopener"] as a boolean feature.
+    if let Some(value) = tokenized_features.get("noopener") {
+        noopener = parse_boolean_feature(value);
+    }
+
+    // 4. Return noopener.
+    noopener
+}
+
+// https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+// NB: Returns an HTML::WindowProxy or null, and targetNavigable, which WebDriver needs even if the WindowProxy is null.
+pub(crate) fn window_open_steps(
+    vm: &Vm,
+    url: &Utf16String,
+    target: &Utf16String,
+    features: &Utf16String,
+) -> WebIdlResult<(*mut c_void, Option<CppNavigable>)> {
+    // 1. If the event loop's termination nesting level is nonzero, return null.
+    // SAFETY: The function takes no arguments.
+    if unsafe { web_html_event_loop_termination_nesting_level() } != 0 {
+        return Ok((core::ptr::null_mut(), None));
+    }
+
+    // 2. Let sourceDocument be the entry global object's associated Document.
+    let entry_global_object = window_from_global_object(entry_settings_object(vm).realm().global_object())
+        .expect("the entry global object is a Window");
+    let source_document = entry_global_object.associated_document();
+
+    // 3. Let urlRecord be null.
+    let mut url_record = None;
+
+    // 4. If url is not the empty string, then:
+    if !url.is_empty() {
+        // 1. Set urlRecord to the result of encoding-parsing a URL given url, relative to sourceDocument.
+        url_record = source_document.encoding_parse_url(url);
+
+        // 2. If urlRecord is failure, then throw a "SyntaxError" DOMException.
+        if url_record.is_none() {
+            return Err(dom_exception(
+                "SyntaxError",
+                &format!("Invalid URL '{}'", String::from_utf16_lossy(&url.to_utf16())),
+            ));
+        }
+    }
+
+    // 5. If target is the empty string, then set target to "_blank".
+    let target = if target.is_empty() {
+        &Utf16String::from_ascii(b"_blank")
+    } else {
+        target
+    };
+
+    // 6. Let tokenizedFeatures be the result of tokenizing features.
+    let mut tokenized_features = tokenize_open_features(features);
+
+    // 7. Let noreferrer be false.
+    let mut noreferrer = false;
+
+    // 8. If tokenizedFeatures["noreferrer"] exists, then set noreferrer to the result of parsing tokenizedFeatures["noreferrer"] as a boolean feature.
+    if let Some(value) = tokenized_features.get("noreferrer") {
+        noreferrer = parse_boolean_feature(value);
+    }
+
+    // 9. Let noopener be the result of getting noopener for window open with sourceDocument, tokenizedFeatures, and urlRecord.
+    let mut noopener = get_noopener_for_window_open(&source_document, &tokenized_features, url_record.as_ref());
+
+    // 10. Remove tokenizedFeatures["noopener"] and tokenizedFeatures["noreferrer"].
+    tokenized_features.remove("noopener");
+    tokenized_features.remove("noreferrer");
+
+    // 11. Let referrerPolicy be the empty string.
+    let mut referrer_policy = RequestReferrerPolicy::EmptyString;
+
+    // 12. If noreferrer is true, then set noopener to true and set referrerPolicy to "no-referrer".
+    if noreferrer {
+        noopener = true;
+        referrer_policy = RequestReferrerPolicy::NoReferrer;
+    }
+
+    // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
+    // The user involvement of a navigation initiated by window.open() is "activation" when the
+    // source Window has transient activation, and "none" otherwise.
+    let user_involvement = if entry_global_object.has_transient_activation() {
+        UserNavigationInvolvement::Activation
+    } else {
+        UserNavigationInvolvement::None
+    };
+
+    // 13. Let targetNavigable and windowType be the result of applying the rules for choosing a navigable given target, sourceDocument's node navigable, and noopener.
+    let source_navigable = source_document
+        .navigable()
+        .expect("the entry global object's associated Document has a node navigable");
+    let hints = web_view_hints_from_tokenized_features(&tokenized_features);
+    let (target_navigable, window_type) = source_navigable.choose_a_navigable(target, noopener, &hints);
+
+    // 14. If targetNavigable is null, then return null.
+    let Some(target_navigable) = target_navigable else {
+        return Ok((core::ptr::null_mut(), None));
+    };
+
+    let navigate_params = NavigateParams {
+        referrer_policy: referrer_policy as usize,
+        exceptions_enabled: true,
+        user_involvement,
+        ..NavigateParams::default()
+    };
+
+    // 15. If windowType is either "new and unrestricted" or "new with no opener", then:
+    if window_type != WindowType::ExistingOrNone {
+        let browsing_context = target_navigable
+            .active_browsing_context()
+            .expect("a new top-level traversable has an active browsing context");
+
+        // 1. Set targetNavigable's active browsing context's is popup to the result of checking if a popup window is requested, given tokenizedFeatures.
+        browsing_context.set_is_popup(check_if_a_popup_window_is_requested(&tokenized_features));
+
+        // 2. Set up browsing context features for target browsing context given tokenizedFeatures. [CSSOMVIEW]
+        // NB: The hints that the rules for choosing a navigable take do this as the top-level traversable is created.
+
+        // 3. If urlRecord is null, then set urlRecord to a URL record representing about:blank.
+        let url_record = url_record.unwrap_or_else(about_blank);
+
+        // 4. If urlRecord matches about:blank, then perform the URL and history update steps given targetNavigable's active document and urlRecord.
+        if url_matches_about_blank(&url_record) {
+            let active_document = browsing_context
+                .active_document()
+                .expect("a new top-level traversable has an active document");
+
+            // AD-HOC: Mark the initial about:blank for the new window as load complete
+            // FIXME: We do this other places too when creating a new about:blank document. Perhaps it's worth a spec issue?
+            // SAFETY: The bindings run on the main thread.
+            dom_bindings::run_the_end_without_an_html_parser(
+                unsafe { OnMainThreadByContract::new() },
+                active_document.cell(),
+            );
+
+            perform_url_and_history_update_steps(
+                &active_document,
+                &url_record,
+                None,
+                HistoryHandlingBehavior::Replace,
+                SameDocumentNavigationKind::UrlAndHistoryUpdateOfCreation,
+            );
+        }
+        // 5. Otherwise, navigate targetNavigable to urlRecord using sourceDocument, with referrerPolicy set to referrerPolicy and exceptionsEnabled set to true.
+        else {
+            target_navigable.navigate(&url_record, &source_document, &navigate_params)?;
+        }
+    }
+    // 16. Otherwise:
+    else {
+        // 1. If urlRecord is not null, then navigate targetNavigable to urlRecord using sourceDocument, with referrerPolicy set to referrerPolicy and exceptionsEnabled set to true.
+        if let Some(url_record) = url_record {
+            target_navigable.navigate(&url_record, &source_document, &navigate_params)?;
+        }
+
+        // 2. If noopener is false, then set targetNavigable's active browsing context's opener browsing context to sourceDocument's browsing context.
+        if !noopener {
+            if target_navigable.is_local() {
+                target_navigable
+                    .active_browsing_context()
+                    .expect("a local navigable has an active browsing context")
+                    .set_opener_browsing_context(entry_global_object.browsing_context().as_ref());
+                target_navigable.report_opener_browsing_context();
+            } else {
+                // NB: That browsing context is in the process hosting targetNavigable, which the Hub process asks to set
+                //     it to the one active in sourceDocument's node navigable. The request goes through the page holding
+                //     targetNavigable's tab, which is not sourceDocument's when the two are different tabs.
+                target_navigable.request_set_opener(&source_navigable);
+            }
+        }
+    }
+
+    // 17. If windowType is "new with no opener", then return null.
+    if window_type == WindowType::NewWithNoOpener {
+        return Ok((core::ptr::null_mut(), Some(target_navigable)));
+    }
+
+    // 18. If noopener is true and target is not an ASCII case-insensitive match for "_self", "_parent", or "_top", then
+    //     return null.
+    if noopener
+        && !["_self", "_parent", "_top"]
+            .iter()
+            .any(|keyword| target.as_units().eq_ignore_ascii_case(keyword))
+    {
+        return Ok((core::ptr::null_mut(), Some(target_navigable)));
+    }
+
+    // 19. Return targetNavigable's active WindowProxy.
+    Ok((target_navigable.active_window_proxy(), Some(target_navigable)))
+}
+
+/// The targetNavigable of the window open steps, or null if they choose none or throw.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_open_window(
+    url: LentUtf16String<'_>,
+    target: LentUtf16String<'_>,
+    features: LentUtf16String<'_>,
+) -> *mut c_void {
+    let result = window_open_steps(
+        Vm::of_this_thread(),
+        &url.to_utf16_string(),
+        &target.to_utf16_string(),
+        &features.to_utf16_string(),
+    );
+    match result {
+        Ok((_, Some(target_navigable))) => target_navigable.as_cell().as_ptr(),
+        _ => core::ptr::null_mut(),
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-open
 pub(crate) fn open(
-    this: &DomEventTarget,
+    _: &DomEventTarget,
     cx: &BrandedCallContext<'_>,
     url: UsvString,
     target: Utf16String,
     features: Utf16String,
 ) -> WebIdlResult<Option<CppInterface>> {
-    let mut exception = HookException::new();
-    let mut window_proxy = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the Window is live, and the strings are lent for the call.
-    let completed = unsafe {
-        web_html_window_open(
-            &raw mut exception,
-            window_cell(this),
-            url.as_utf16_string().raw_identity(),
-            target.raw_identity(),
-            features.raw_identity(),
-            &raw mut window_proxy,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    // SAFETY: LibWeb wrote null or a live WindowProxy where the call completed normally.
+    // The open(url, target, features) method steps are to run the window open steps with url, target, and features.
+    let (window_proxy, _) = window_open_steps(cx.vm(), url.as_utf16_string(), &target, &features)?;
+    // SAFETY: The WindowProxy is live, or null.
     Ok(unsafe { window_proxy_in_realm(cx, window_proxy) })
 }
 
