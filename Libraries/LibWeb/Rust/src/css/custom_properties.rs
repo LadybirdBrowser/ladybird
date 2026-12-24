@@ -130,37 +130,21 @@ pub(crate) struct CustomPropertyEntries(ThinSlice<CustomPropertyEntry>);
 struct CustomPropertyEntriesBuilder(Vec<CustomPropertyEntry>);
 
 impl CustomPropertyEntriesBuilder {
-    fn position(&self, name_raw: usize) -> Result<usize, usize> {
-        self.0
-            .binary_search_by_key(&name_raw, |entry| entry.name.raw_identity())
-    }
-
-    /// Enters `entry` under its name, `name_raw`, in place of the one there.
-    fn insert(&mut self, name_raw: usize, entry: CustomPropertyEntry) {
-        debug_assert_eq!(name_raw, entry.name.raw_identity());
-        match self.position(name_raw) {
-            Ok(index) => self.0[index] = entry,
-            Err(index) => self.0.insert(index, entry),
-        }
-    }
-
     /// Enters `entries` in order as the store's declarations, each in place of one of its name.
     fn declare(&mut self, entries: impl IntoIterator<Item = (usize, CustomPropertyEntry)>) {
         for (position, (name_raw, mut entry)) in entries.into_iter().enumerate() {
             let position = u32::try_from(position + 1).expect("a store declares fewer than 2^32 custom properties");
             entry.declared = std::num::NonZeroU32::new(position);
-            self.insert(name_raw, entry);
+            debug_assert_eq!(name_raw, entry.name.raw_identity());
+            self.0.push(entry);
         }
+        // Keep the last declaration of each name ahead of any values taken in from the nearest ancestor outward.
+        self.0.reverse();
     }
 
-    /// Enters a copy of `entry`, as taken in, where no entry of its name is.
-    fn insert_if_vacant(&mut self, entry: &CustomPropertyEntry) {
-        if let Err(index) = self.position(entry.name.raw_identity()) {
-            self.0.insert(index, entry.taken_in());
-        }
-    }
-
-    fn finished(self) -> CustomPropertyEntries {
+    fn finished(mut self) -> CustomPropertyEntries {
+        self.0.sort_by_key(|entry| entry.name.raw_identity());
+        self.0.dedup_by_key(|entry| entry.name.raw_identity());
         CustomPropertyEntries(self.0.into_iter().collect())
     }
 }
@@ -218,8 +202,10 @@ impl FromIterator<(usize, CustomPropertyEntry)> for CustomPropertyEntries {
     fn from_iter<I: IntoIterator<Item = (usize, CustomPropertyEntry)>>(entries: I) -> Self {
         let mut collected = CustomPropertyEntriesBuilder::default();
         for (name_raw, entry) in entries {
-            collected.insert(name_raw, entry);
+            debug_assert_eq!(name_raw, entry.name.raw_identity());
+            collected.0.push(entry);
         }
+        collected.0.reverse();
         collected.finished()
     }
 }
@@ -1340,17 +1326,17 @@ impl CustomPropertyStore {
             if current_parent.ancestor_count >= MAX_ANCESTOR_COUNT - 1 {
                 let mut ancestor = Some(current_parent.as_ref());
                 while let Some(current) = ancestor {
-                    for entry in current.own_values.values() {
-                        own_values.insert_if_vacant(entry);
-                    }
+                    own_values
+                        .0
+                        .extend(current.own_values.values().map(CustomPropertyEntry::taken_in));
                     ancestor = current.parent.as_deref();
                 }
                 parent = None;
                 0
             } else if current_parent.own_values.len() <= ABSORB_THRESHOLD {
-                for entry in current_parent.own_values.values() {
-                    own_values.insert_if_vacant(entry);
-                }
+                own_values
+                    .0
+                    .extend(current_parent.own_values.values().map(CustomPropertyEntry::taken_in));
                 parent = current_parent.parent.clone();
                 parent.as_ref().map_or(0, |parent| parent.ancestor_count + 1)
             } else {
