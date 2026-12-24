@@ -95,6 +95,11 @@ GC::Ptr<Task> TaskQueue::take_first_runnable()
             continue;
         }
 
+        if (task.source() == Task::Source::Rendering && m_event_loop->rendering_task_yields_to_intersection_observations()) {
+            ++it;
+            continue;
+        }
+
         // While the last rendering update has not finished, the next rendering task keeps its place in the queue, and
         // the tasks after it wait behind it until the update has finished.
         if (task.source() == Task::Source::Rendering && m_event_loop->holds_rendering_opportunity())
@@ -160,6 +165,8 @@ bool TaskQueue::has_runnable_tasks() const
 
     for (auto& task : m_tasks) {
         if (m_event_loop->running_rendering_task() && task.source() == Task::Source::Rendering)
+            continue;
+        if (task.source() == Task::Source::Rendering && m_event_loop->rendering_task_yields_to_intersection_observations())
             continue;
         if (task.source() == Task::Source::Rendering && m_event_loop->holds_rendering_opportunity())
             return false;

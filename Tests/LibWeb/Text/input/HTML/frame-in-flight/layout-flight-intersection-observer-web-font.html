@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    @font-face { font-family: Written; src: local("Ahem"); font-weight: 100 900; unicode-range: U+41; }
+    @font-face { font-family: Read; src: local("Ahem"); font-weight: 100 900; unicode-range: U+41; }
+    @font-face { font-family: Left; src: local("Ahem"); font-weight: 100 900; unicode-range: U+41; }
+    body { margin: 0; }
+    #spacer { white-space: pre; line-height: 20px; }
+    #target { width: 20px; height: 20px; }
+    @font-face { font-family: Moved; src: local("Ahem"); font-weight: 100 900; unicode-range: U+41; }
+    #line { white-space: nowrap; font-size: 16px; }
+    #pushed { display: inline-block; width: 10px; height: 10px; }
+    #tail { height: 8000px; }
+</style>
+<div id="line"><span id="text">x</span><span id="pushed"></span></div>
+<div id="spacer">x</div>
+<div id="target"></div>
+<div id="tail"></div>
+<script>
+    // A layout that reaches a web font for the first time requests it, and the document lays out again, as the font may
+    // be there at once. The observer sees where the first layout left the target before a task beside it moved it back.
+    async function run(family, during) {
+        spacer.style.fontFamily = family;
+        const entries = [];
+        const observer = new IntersectionObserver(observed => {
+            for (const entry of observed)
+                entries.push(entry.isIntersecting);
+        });
+        observer.observe(target);
+        await twoFramesLanded();
+        await nextTask();
+        entries.length = 0;
+        await whileRecordingInFlight(() => {
+            spacer.firstChild.data = "A\n".repeat(200) + "A";
+        }, during);
+        await twoFramesLanded();
+        await nextTask();
+        observer.disconnect();
+        spacer.firstChild.data = "x";
+        await twoFramesLanded();
+        return entries.join(", ");
+    }
+
+    // The font itself moves the target out of view here, after a task ran beside the first layout.
+    async function movedByFont() {
+        const entries = [];
+        const observer = new IntersectionObserver(observed => {
+            for (const entry of observed)
+                entries.push(entry.isIntersecting);
+        });
+        observer.observe(pushed);
+        await twoFramesLanded();
+        await nextTask();
+        entries.length = 0;
+        line.style.fontFamily = "Moved";
+        await whileRecordingInFlight(() => {
+            text.firstChild.data = "A".repeat(52);
+        }, () => {});
+        // NB: Nothing else asks for a rendering update meanwhile.
+        while (!entries.length)
+            await nextTask();
+        const seen = entries.join(", ");
+        observer.disconnect();
+        return `${seen}, in view: ${pushed.getBoundingClientRect().left < innerWidth}`;
+    }
+
+    promiseTest(async () => {
+        println(`moved back: ${await run("Written", () => { spacer.firstChild.data = "x"; })}`);
+        println(`moved back and read: ${await run("Read", () => {
+            spacer.firstChild.data = "x";
+            target.getBoundingClientRect();
+        })}`);
+        println(`left there: ${await run("Left", () => {})}`);
+        println(`moved by the font: ${await movedByFont()}`);
+    });
+</script>

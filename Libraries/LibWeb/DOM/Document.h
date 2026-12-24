@@ -555,13 +555,24 @@ public:
     // where `blocker` is none and the layout is not up to date. The next layout update takes it in. Answers whether the
     // round flies.
     bool let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker);
-    // Whether the focus fixup rule may apply once the layout that flew is taken in. Its style tells, which was read ahead of it: a
+    // Whether the layout that let_layout_fly() last let fly may ask for another round, which takes in what was written
+    // since it flew: it built boxes, or a container query may restyle what it laid out.
+    bool flown_layout_may_go_on() const { return m_flown_layout_may_go_on; }
+    // Whether the focus fixup rule may apply once that layout is taken in. Its style tells, which was read ahead of it: a
     // read beside the layout waits for it.
     bool focus_fixup_rule_may_apply_after_flown_layout() const { return m_focus_fixup_rule_may_apply_after_flown_layout; }
     void hand_svg_root_natural_size_to_container(Layout::BegunRead const&);
-    // Takes in the layout round that flew, as the frame it flew in left the document, and answers whether that laid the
-    // document out: no other round runs, so what was written since the round flew is the next layout update's.
-    bool take_flown_layout_in();
+    enum class FlownLayout : u8 {
+        // The document is not laid out: another round goes on from this one.
+        GoesOn,
+        // The document is laid out without the web fonts that the layout requested. It lays out again, as one may be
+        // there at once.
+        RequestedFontFaces,
+        LaidOut,
+    };
+    // Takes in the layout round that flew, as the frame it flew in left the document, and answers how that left the
+    // document: no other round runs, so what was written since the round flew is the next layout update's.
+    FlownLayout take_flown_layout_in();
     // While one lives, the document reads as the layout that flew left it: the writes made since wait behind those made
     // meanwhile, and its layout is up to date as of the frame.
     class [[nodiscard]] LayoutAsItFlew {
@@ -618,6 +629,7 @@ public:
     // empty, with layout brought up to date for the read.
     Optional<Compositing::RustFFI::NodeSlotId> box_whose_committed_rect_answers_read(Element const&, Layout::BegunRead const&, CSSPixelPoint& viewport_scroll_offset_to_take_off);
     [[nodiscard]] bool layout_is_up_to_date() const;
+    bool reads_layout_as_it_flew() const { return m_reads_layout_as_it_flew; }
     // Whether anything the document's style depends on may have moved since its last style update.
     [[nodiscard]] bool has_style_work(Layout::BegunRead const&) const;
     [[nodiscard]] bool layout_is_known_stale() const;
@@ -1166,6 +1178,9 @@ public:
     DOM::RustFFI::AvailableImages const& list_of_available_images() const { return *m_list_of_available_images; }
 
     bool has_intersection_observation_targets() const;
+    // Whether a target or a root of an intersection observation of the document is in the subtree of `node`.
+    bool observes_intersections_within(Node const& node) const;
+    bool observes_intersections_in_other_documents() const;
 
     bool has_resize_observers() const;
     bool has_intersection_observers() const;
@@ -1180,7 +1195,7 @@ public:
     GC::Ptr<GC::ForeignCell> resize_observers() const { return m_resize_observers; }
     void set_resize_observers(GC::Ref<GC::ForeignCell> resize_observers) { m_resize_observers = resize_observers; }
 
-    void run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time);
+    void run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time, u64 rendering_update_serial);
 
     void start_intersection_observing_a_lazy_loading_element(Element&);
     void stop_intersection_observing_a_lazy_loading_element(Element&);
@@ -1819,6 +1834,7 @@ private:
     bool m_needs_animated_style_update { false };
     bool m_cursor_may_be_stale { false };
     bool m_reads_layout_as_it_flew { false };
+    bool m_flown_layout_may_go_on { false };
     bool m_focus_fixup_rule_may_apply_after_flown_layout { false };
     bool m_force_dark_applied_to_visual_contexts { false };
     u64 m_svg_paint_resource_changes { 0 };

@@ -119,7 +119,6 @@ pub unsafe extern "C" fn render_state_seal_clock_plan(
 
 /// Lets the first round of the layout of a rendering update whose style is up to date fly beside the host, in `read`,
 /// where the document's layout is not up to date and `blocker` is none: the host's next layout update pays it first.
-/// Answers whether the round flies.
 ///
 /// # Safety
 ///
@@ -130,12 +129,12 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
     read: &BegunRead,
     inputs: &FfiLayoutUpdateInputs,
     blocker: crate::painting::ffi::FfiFlightBlocker,
-) -> bool {
+) -> FfiFirstLayoutRoundFlight {
     let (main_thread, host) = host.enter();
     abort_on_panic(|| {
         relayout_position_options_after_scroll(host);
         let Some(license) = FlightLicense::for_blocker(blocker) else {
-            return false;
+            return FfiFirstLayoutRoundFlight::DoesNotFly;
         };
         fly_first_round(&main_thread, host, read, inputs, &license)
     })

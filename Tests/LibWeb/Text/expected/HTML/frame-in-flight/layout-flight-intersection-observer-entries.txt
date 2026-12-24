@@ -1,0 +1,7 @@
+nothing written: task; task ends; top 2020 ratio 0
+moved elsewhere: task; task ends; top 2020 ratio 0
+moved back and read twice: task; task ends; top 2020 ratio 0; top 20 ratio 1
+records taken after a read: task; took 1; task ends
+disconnected: task; task ends; top 2020 ratio 0
+observed again: task; task ends; top 2020 ratio 0; top 2020 ratio 0
+another frame first: task; task ends; top 2020 ratio 0

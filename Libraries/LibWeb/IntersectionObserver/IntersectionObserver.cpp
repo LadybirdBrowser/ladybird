@@ -8,6 +8,7 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -32,11 +33,14 @@ void* web_intersection_observer_create_lazy_load_callback(DOM::Document&, HTML::
 
 // Called by Bindings/Rust/src/intersection_observer.
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target);
+u64 web_intersection_observer_first_rendering_update(DOM::Document*);
+void web_intersection_observer_observe_layout_in_flight(DOM::Document*);
 HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document*);
 GC::ForeignCell* web_dom_document_intersection_observers(DOM::Document*);
 void web_dom_document_set_intersection_observers(DOM::Document*, GC::ForeignCell*);
 GC::ForeignCell* web_dom_element_intersection_observer_registrations(DOM::Element*);
 void web_dom_element_set_intersection_observer_registrations(DOM::Element*, GC::ForeignCell*);
+void web_dom_node_note_intersection_observer_root(DOM::Node*);
 }
 
 GC::Ref<IntersectionObserver> IntersectionObserver::create_internal(DOM::Document& document, GC::Ref<WebIDL::CallbackType> callback, Utf16String root_margin, Utf16String scroll_margin)
@@ -72,6 +76,19 @@ void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element
         return;
     set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);
     document->page().client().request_frame();
+}
+
+u64 web_intersection_observer_first_rendering_update(DOM::Document* document)
+{
+    if (!document)
+        return 0;
+    return HTML::main_thread_event_loop().first_rendering_update_to_observe_intersections_of(*document);
+}
+
+void web_intersection_observer_observe_layout_in_flight(DOM::Document* document)
+{
+    if (document)
+        HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
 }
 
 HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document* document)
@@ -121,6 +138,13 @@ void web_dom_document_set_intersection_observers(DOM::Document* document, GC::Fo
 GC::ForeignCell* web_dom_element_intersection_observer_registrations(DOM::Element* element)
 {
     return element->intersection_observer_registrations().ptr();
+}
+
+void web_dom_node_note_intersection_observer_root(DOM::Node* root)
+{
+    // NB: A document as the root leaves no tree.
+    if (auto* element = as_if<DOM::Element>(root))
+        element->set_is_intersection_observer_root();
 }
 
 void web_dom_element_set_intersection_observer_registrations(DOM::Element* element, GC::ForeignCell* registrations)

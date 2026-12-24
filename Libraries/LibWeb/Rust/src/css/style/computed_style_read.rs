@@ -72,6 +72,8 @@ unsafe extern "C" {
     /// The style `element` holds for its pseudo-element `pseudo_element`, or null.
     fn web_css_installed_pseudo_element_style(element: &NodeCell, pseudo_element: u8) -> *const c_void;
     fn web_css_layout_is_up_to_date(document: &NodeCell) -> bool;
+    fn web_css_prepare_to_take_frame_in(element: &NodeCell);
+    fn web_css_prepare_to_disconnect(node: &NodeCell);
     fn web_css_update_view_transition_pseudo_element_styles(document: &NodeCell);
     /// Whether the style of the element or pseudo-element, or one it inherits from, depends on the size of a query
     /// container that layout or a style update has yet to settle.
@@ -79,6 +81,20 @@ unsafe extern "C" {
     fn web_css_custom_property_registry(document: &NodeCell) -> *const c_void;
     /// Moves whenever the style of anything in `document` may have.
     fn web_css_style_change_generation(document: &NodeCell) -> u64;
+}
+
+/// Lets the event loop take the layout in flight of the document of `node` in, where it has to before something else
+/// does.
+pub(crate) fn prepare_to_take_frame_in(node: NodeRef) {
+    // SAFETY: The node is live.
+    unsafe { web_css_prepare_to_take_frame_in(node.cell()) };
+}
+
+/// Lets the event loop observe the intersections of the layout in flight of the document of `node` before `node` leaves the
+/// tree, or its children do.
+pub(crate) fn prepare_to_disconnect(node: NodeRef) {
+    // SAFETY: The node is live.
+    unsafe { web_css_prepare_to_disconnect(node.cell()) };
 }
 
 /// The computed value of the longhand `property` in the style of `record`, a logical one as the physical one it maps to,
@@ -519,6 +535,8 @@ impl AbstractElement {
             return None;
         }
 
+        // NB: Looking the row up takes a frame in flight in.
+        prepare_to_take_frame_in(self.element);
         let mut row = self.row(main_thread);
 
         // Ensure styles are up to date first so we can decide whether this property's computed value actually depends on
@@ -1242,6 +1260,8 @@ mod ffi_test_stubs {
     extern "C" fn web_css_installed_pseudo_element_style(_: &NodeCell, _: u8) -> *const c_void {
         std::ptr::null()
     }
+    #[unsafe(no_mangle)]
+    extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_layout_is_up_to_date(_: &NodeCell) -> bool {
         true

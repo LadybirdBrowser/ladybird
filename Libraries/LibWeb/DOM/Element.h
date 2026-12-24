@@ -550,6 +550,9 @@ public:
 
     // Whether an intersection observer of any document observes the element.
     bool is_intersection_observation_target() const;
+    // Whether an intersection observer was made with this element as its root.
+    bool is_intersection_observer_root() const { return m_is_intersection_observer_root; }
+    void set_is_intersection_observer_root() { m_is_intersection_observer_root = true; }
 
     // The intersection observers that observe the element, a cell of the Rust implementation of IntersectionObserver,
     // or null.
@@ -769,6 +772,7 @@ private:
     bool m_is_style_query_container : 1 { false };
     bool m_is_size_query_container : 1 { false };
     bool m_style_uses_tree_counting_function : 1 { false };
+    bool m_is_intersection_observer_root : 1 { false };
 
     // https://dom.spec.whatwg.org/#concept-element-custom-element-state
     CustomElementState m_custom_element_state { CustomElementState::Undefined };

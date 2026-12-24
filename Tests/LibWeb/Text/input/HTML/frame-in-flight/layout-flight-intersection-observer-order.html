@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    .spacer { white-space: pre; line-height: 20px; }
+    .target { width: 20px; height: 20px; }
+    #scroller { position: absolute; top: 0; left: 200px; width: 100px; height: 100px; overflow: auto; }
+    .tail { height: 8000px; }
+</style>
+<div id="spacer" class="spacer">x</div>
+<div id="target" class="target"></div>
+<div id="other" class="target"></div>
+<div class="tail"></div>
+<div id="scroller"><div id="innerSpacer" class="spacer">x</div><div id="innerTarget" class="target"></div><div class="tail"></div></div>
+<script>
+    // A task beside a rendering update whose layout flies comes after the whole of the update: the observers see where
+    // the update's layout left their targets, whatever the task writes, scrolls or observes before that layout lands.
+    const pushedAway = "x\n".repeat(200) + "x";
+
+    async function observeAcrossTask({ observed = target, options, text = spacer, task }) {
+        const entries = [];
+        const observer = new IntersectionObserver(observed => {
+            for (const entry of observed)
+                entries.push(`${entry.target.id} ${entry.isIntersecting}`);
+        }, options);
+        observer.observe(observed);
+        await twoFramesLanded();
+        await nextTask();
+        entries.length = 0;
+        const state = await whileRecordingInFlight(() => {
+            text.firstChild.data = pushedAway;
+        }, state => {
+            task(observer);
+            return state;
+        });
+        await twoFramesLanded();
+        await nextTask();
+        observer.disconnect();
+        text.firstChild.data = "x";
+        scrollTo(0, 0);
+        scroller.scrollTo(0, 0);
+        await twoFramesLanded();
+        return `${state}: ${entries.join(", ")}`;
+    }
+
+    promiseTest(async () => {
+        println(`nothing written: ${await observeAcrossTask({ task() {} })}`);
+        println(`moved back: ${await observeAcrossTask({ task() { spacer.firstChild.data = "x"; } })}`);
+        println(`viewport scrolled: ${await observeAcrossTask({ task() { scrollTo(0, 4000); } })}`);
+        println(`scroller scrolled: ${await observeAcrossTask({
+            observed: innerTarget,
+            options: { root: scroller },
+            text: innerSpacer,
+            task() { scroller.scrollTo(0, 4000); },
+        })}`);
+        println(`layout read: ${await observeAcrossTask({ task() { spacer.firstChild.data = "x"; target.getBoundingClientRect(); } })}`);
+        println(`style read: ${await observeAcrossTask({ task() { spacer.firstChild.data = "x"; target.style.color = "blue"; getComputedStyle(target).color; } })}`);
+        println(`observed: ${await observeAcrossTask({ task(observer) { observer.observe(other); } })}`);
+        println(`unobserved: ${await observeAcrossTask({ task(observer) { observer.unobserve(target); } })}`);
+        println(`removed: ${await observeAcrossTask({ observed: other, task() { other.remove(); } })}`);
+    });
+</script>

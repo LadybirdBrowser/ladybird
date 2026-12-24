@@ -1,0 +1,15 @@
+no observer: laying-out, holds tasks: false
+observer without a target: laying-out, holds tasks: false
+observed target: laying-out, holds tasks: false
+two observers: laying-out, holds tasks: false
+box built: laying-out, holds tasks: true
+box built before: laying-out, holds tasks: false
+size container: laying-out, holds tasks: true
+size container before: laying-out, holds tasks: true
+no size container: laying-out, holds tasks: false
+observed target, other document: laying-out, holds tasks: false
+resize observer too, other document: laying-out, holds tasks: true
+target unobserved, other document: laying-out, holds tasks: false
+target unobserved: laying-out, holds tasks: false
+target in other document: laying-out, holds tasks: true
+target in other document unobserved: laying-out, holds tasks: false

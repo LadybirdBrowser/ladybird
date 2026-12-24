@@ -124,6 +124,8 @@ void Document::update_layout(UpdateLayoutReason reason, ThrottledAnimationSampli
     if (m_reads_layout_as_it_flew)
         return;
 
+    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
+
     // The update's waits for the render state are one read, which takes a frame in flight in.
     Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
     drain_flown_style_update(read);
@@ -183,21 +185,27 @@ bool Document::let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker)
     update_highlight_states_if_needed(read);
     bool focus_fixup_rule_may_apply = DOM::RustFFI::rust_html_focus_fixup_rule_may_apply_after_layout(focused_area().ptr());
     auto inputs = first_layout_round_inputs();
-    if (!Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker))
+    auto flight = Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker);
+    if (flight == Layout::RustFFI::FfiFirstLayoutRoundFlight::DoesNotFly)
         return false;
     m_focus_fixup_rule_may_apply_after_flown_layout = focus_fixup_rule_may_apply;
+    m_flown_layout_may_go_on = flight == Layout::RustFFI::FfiFirstLayoutRoundFlight::FliesAndMayNotBeTheLast;
     m_svg_paint_resource_changes_when_layout_flew = m_svg_paint_resource_changes;
     return true;
 }
 
-bool Document::take_flown_layout_in()
+Document::FlownLayout Document::take_flown_layout_in()
 {
     auto navigable = this->navigable();
     if (!navigable || navigable->active_document().ptr() != this || !m_layout_node_arena)
-        return false;
+        return FlownLayout::GoesOn;
     Layout::ForcedReadScope read { *this };
     auto* host = m_layout_node_arena->host();
     style_computer().begin_style_record_view_epoch();
+    // NB: A frame that is waited for skips the layout it has not begun, as what waits lays out again. Intersections are
+    //     observed in that layout, so it runs first.
+    if (has_intersection_observation_targets())
+        Layout::RustFFI::document_host_take_whole_frame_in(host, read);
     bool laid_out = Layout::RustFFI::render_state_take_flown_layout_in(host, read);
     style_computer().end_style_record_view_epoch();
     hand_svg_root_natural_size_to_container(read);
@@ -207,7 +215,9 @@ bool Document::take_flown_layout_in()
     // lay the document out.
     if (CSS::web_css_request_wanted_pending_faces())
         m_requested_wanted_font_faces = true;
-    return laid_out && !m_owed_image_provider_arrived_with_image && !m_requested_wanted_font_faces;
+    if (!laid_out || m_owed_image_provider_arrived_with_image)
+        return FlownLayout::GoesOn;
+    return m_requested_wanted_font_faces ? FlownLayout::RequestedFontFaces : FlownLayout::LaidOut;
 }
 
 Document::LayoutAsItFlew::LayoutAsItFlew(Document& document)

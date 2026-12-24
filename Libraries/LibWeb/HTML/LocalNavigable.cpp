@@ -3106,6 +3106,9 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     if (m_viewport_size == size && invalidate_display_list == InvalidateDisplayList::No)
         return;
 
+    if (auto document = active_document())
+        main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
+
     auto previous_viewport_size = m_viewport_size;
     m_viewport_size = size;
 
@@ -3376,6 +3379,8 @@ bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document&, Web::A
 
 void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness freshness)
 {
+    if (auto document = active_document())
+        main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
     take_async_scroll_updates(*this, freshness, [&](FfiAsyncScrollUpdates const* updates) {
         if (updates)
             web_navigable_scrolling_adopt_async_scroll_updates(scrolling(), scroll_facts(*this), *updates);
@@ -4274,6 +4279,9 @@ bool LocalNavigable::take_recording_in_flight_in(TakeIn take_in)
     auto landing = take_landing();
     // A frame whose recording renders SVG images waits for the main thread to render them, and flies again with them.
     while (landing == Layout::RustFFI::FfiRecordingLanding::NeedsVectorImages) {
+        // NB: Rendering them reads the document's rows, which takes a layout in flight in.
+        main_thread_event_loop().observe_intersections_in_layout_in_flight_of(document);
+        VERIFY(m_recording_in_flight);
         {
             Layout::ForcedReadScope read { *document };
             Painting::render_vector_images(read, *document);
@@ -4515,6 +4523,8 @@ void LocalNavigable::fail_screenshot_frame(Page& page, Compositing::ScreenshotRe
 
 void LocalNavigable::reset_zoom()
 {
+    if (auto document = active_document())
+        main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
     web_navigable_scrolling_zoom_visual_viewport(scrolling(), VisualViewportZoom::Reset, {}, 0);
 }
 

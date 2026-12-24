@@ -26,6 +26,7 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -1082,6 +1083,16 @@ void const* StyleEngineFFI::web_css_installed_pseudo_element_style(DOM::Node con
     return abstract_element_from_rust(element, pseudo_element).installed_style().record_pointer();
 }
 
+void StyleEngineFFI::web_css_prepare_to_disconnect(DOM::Node const* node)
+{
+    HTML::main_thread_event_loop().prepare_to_disconnect(const_cast<DOM::Node&>(*node));
+}
+
+void StyleEngineFFI::web_css_prepare_to_take_frame_in(DOM::Node const* element)
+{
+    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(const_cast<DOM::Document&>(element->document()));
+}
+
 bool StyleEngineFFI::web_css_layout_is_up_to_date(DOM::Node const* document)
 {
     return document->document().layout_is_up_to_date();
@@ -1150,6 +1161,7 @@ void Document::drain_style_update_that_flew(Layout::BegunRead const& read)
 
 void Document::update_style()
 {
+    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
     Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
     drain_flown_style_update(read);
     auto const stopped_passes = [&] { return style_update_statistics().style_update_pass_guard_hits; };
@@ -1204,6 +1216,7 @@ bool Document::update_style_for_element(AbstractElement const& abstract_element)
 
 bool Document::update_style_for_element(AbstractElement const& abstract_element, StyleUpdateMode mode)
 {
+    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
     Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
     drain_flown_style_update(read);
     update_highlight_style_observability();

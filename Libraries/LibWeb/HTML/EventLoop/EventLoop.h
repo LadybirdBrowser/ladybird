@@ -252,17 +252,29 @@ public:
     bool lays_out_rendering_update_in_flight() const;
     // Runs the steps of the rendering update whose style update flies, which take the transaction in.
     void finish_rendering_update_in_flight();
-    // The serial number of the first rendering update that may gather a resize observation of `document` made now. A
-    // task beside a rendering update whose style and layout of the document have yet to run comes after the whole of it.
-    u64 first_rendering_update_to_gather_resize_observations_of(DOM::Document const&) const;
+    // Observes the intersections of `document` in the layout that flew in the rendering update in flight, before that
+    // layout takes in what script wrote beside it. What waits for the layout calls this first, where the document can be
+    // laid out. Where it does not, the update observes the layout with what the script wrote.
+    void observe_intersections_in_layout_in_flight_of(DOM::Document&);
+    // The serial number of the first rendering update that may observe the size or the intersection of a target that an
+    // observer of `document` starts to observe now. A task beside a rendering update whose style and layout of the
+    // document have yet to run comes after the whole of it.
+    u64 first_rendering_update_to_observe_targets_of(DOM::Document const&) const;
+    u64 first_rendering_update_to_observe_intersections_of(DOM::Document const&) const;
+    // Has the rendering update in flight observe intersections before `node`, which holds a target or a root of an
+    // observation, leaves the tree.
+    void prepare_to_disconnect(DOM::Node&);
     // Whether the rendering task lets the tasks behind it go first, for a document to finish loading.
     bool rendering_task_yields_to_document_loading() const;
+    // Whether the rendering task lets the tasks behind it go first, until the layout in flight has landed: the update it
+    // flies for observes intersections in it before any script of the next update runs.
+    bool rendering_task_yields_to_intersection_observations() const;
     // A rendering task that would find a rendering update not yet finished keeps its place in the queue until the update
     // has finished, rather than wait for it. One that finds a frame still in flight runs beside it.
     bool holds_rendering_opportunity() const;
     // Whether the tasks of `document` wait for the rendering update in flight: its steps after its style and layout
     // deliver to the document's script what comes before any of its tasks. A task of no document waits whenever the
-    // tasks of any document do, and an update with intersection observations to update holds every task.
+    // tasks of any document do, and an update that holds them for its intersection observations holds every task.
     bool holds_tasks_of(DOM::Document const*) const;
     // Whether the rendering update in flight holds back the tasks of `document`, as it does where no test holds it.
     bool rendering_update_in_flight_holds_tasks_of_for_testing(DOM::Document const&) const;

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #spacer { white-space: pre; line-height: 20px; }
+    #target { width: 20px; height: 20px; }
+    #tail { height: 8000px; }
+</style>
+<div id="spacer">x</div>
+<div id="target" tabindex="0">t</div>
+<input id="input" value="value">
+<div id="tail"></div>
+<script>
+    // Whatever a task beside a rendering update in flight calls that waits for the update's layout, the observer sees
+    // where that layout left the target before the task moved it back.
+    const extra = document.createElement("i");
+    const reads = {
+        "getBoundingClientRect": () => target.getBoundingClientRect(),
+        "getClientRects": () => target.getClientRects(),
+        "offsetTop": () => target.offsetTop,
+        "offsetWidth": () => target.offsetWidth,
+        "clientWidth": () => target.clientWidth,
+        "scrollHeight": () => document.documentElement.scrollHeight,
+        "scrollY": () => scrollY,
+        "scrollTo": () => scrollTo(0, 1),
+        "scrollIntoView": () => target.scrollIntoView(),
+        "elementFromPoint": () => document.elementFromPoint(5, 5),
+        "caretPositionFromPoint": () => document.caretPositionFromPoint?.(5, 5),
+        "innerText": () => target.innerText,
+        "checkVisibility": () => target.checkVisibility(),
+        "focus": () => target.focus(),
+        "select": () => input.select(),
+        "computed color": () => getComputedStyle(target).color,
+        "computed width": () => getComputedStyle(target).width,
+        "computed style of a pseudo-element": () => getComputedStyle(target, "::before").content,
+        "Range.getBoundingClientRect": () => {
+            const range = document.createRange();
+            range.selectNodeContents(target);
+            range.getBoundingClientRect();
+        },
+        "Selection.toString": () => {
+            getSelection().selectAllChildren(target);
+            getSelection().toString();
+        },
+        "matchMedia": () => matchMedia("(min-width: 1px)").matches,
+        "getAnimations": () => document.getAnimations(),
+        "animate": () => target.animate({ opacity: [0, 1] }, 1).cancel(),
+        "Animation.currentTime": () => {
+            const animation = target.animate({ width: ["10px", "20px"] }, 1000);
+            animation.currentTime = 500;
+            animation.currentTime;
+            animation.cancel();
+        },
+        "computedStyleMap": () => target.computedStyleMap?.().get("width"),
+        "mouse move": () => internals.mouseMove(5, 5),
+        "append to the html element": () => {
+            document.documentElement.append(extra);
+            extra.remove();
+        },
+        "replace a child of the html element": () => {
+            document.documentElement.append(extra);
+            document.documentElement.replaceChild(document.createTextNode(""), extra);
+            document.documentElement.lastChild.remove();
+        },
+        "move the body element": () => document.documentElement.moveBefore?.(document.body, null),
+    };
+
+    async function observeAcrossRead(read, writeFirst) {
+        const entries = [];
+        const observer = new IntersectionObserver(observed => {
+            for (const entry of observed)
+                entries.push(entry.isIntersecting);
+        });
+        observer.observe(target);
+        await twoFramesLanded();
+        await nextTask();
+        entries.length = 0;
+        await whileRecordingInFlight(() => {
+            spacer.firstChild.data = "x\n".repeat(200) + "x";
+        }, () => {
+            if (writeFirst)
+                spacer.firstChild.data = "x";
+            read();
+            spacer.firstChild.data = "x";
+        });
+        await twoFramesLanded();
+        await nextTask();
+        observer.disconnect();
+        document.activeElement.blur();
+        scrollTo(0, 0);
+        await twoFramesLanded();
+        return entries.join(", ");
+    }
+
+    promiseTest(async () => {
+        for (const [name, read] of Object.entries(reads)) {
+            println(`${name} before moving back: ${await observeAcrossRead(read, false)}`);
+            println(`${name} after moving back: ${await observeAcrossRead(read, true)}`);
+        }
+    });
+</script>

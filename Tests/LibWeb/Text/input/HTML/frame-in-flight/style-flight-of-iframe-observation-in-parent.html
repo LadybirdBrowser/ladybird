@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<div id="target">target</div>
+<iframe id="frame" srcdoc="<!DOCTYPE html><div id=box>box</div>"></iframe>
+<script>
+    // What a document starts to observe beside the style update of its iframe is observed by the next rendering update,
+    // after the animation frame callbacks of that update.
+    async function run(beside) {
+        const log = [];
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries)
+                log.push(`${entry.target.id} ${entry.isIntersecting}`);
+        });
+        await twoFramesLanded();
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                if (beside)
+                    internals.holdNextFrame("style");
+                internals.setManualRenderingOpportunities(true);
+                const { style } = frame.contentDocument.getElementById("box");
+                style.color = style.color ? "" : "green";
+                setTimeout(async () => {
+                    if (!beside) {
+                        do await nextTask();
+                        while (internals.frameSchedulerState() !== "idle");
+                    }
+                    log.push(internals.frameSchedulerState());
+                    observer.observe(target);
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.releaseHeldFrame();
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+        internals.setManualRenderingOpportunities(false);
+        for (let i = 1; i <= 3; ++i) {
+            await nextFrame();
+            log.push(`frame ${i}`);
+        }
+        observer.disconnect();
+        return log.join("; ");
+    }
+
+    promiseTest(async () => {
+        await srcdocLoaded(frame);
+        println(`after: ${await run(false)}`);
+        println(`beside: ${await run(true)}`);
+    });
+</script>

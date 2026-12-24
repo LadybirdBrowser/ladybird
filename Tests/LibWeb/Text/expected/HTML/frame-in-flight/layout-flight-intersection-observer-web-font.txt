@@ -1,0 +1,4 @@
+moved back: false, true
+moved back and read: false, true
+left there: false
+moved by the font: false, in view: false
