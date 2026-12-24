@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+    <link rel="match" href="../../expected/svg/green-square-100-ref.html" />
+    <svg width="100" height="100">
+        <clipPath id="left"><rect width="50" height="100" /></clipPath>
+        <rect width="100" height="100" fill="red" />
+        <g id="wrapper">
+            <rect id="square" width="100" height="100" fill="green" />
+        </g>
+        <rect id="right" x="50" width="50" height="100" fill="red" />
+    </svg>
+    <script>
+        const square = document.getElementById("square");
+        const right = document.getElementById("right");
+        const wrapper = document.getElementById("wrapper");
+        requestAnimationFrame(() => {
+            square.style.clipPath = "url(#left)";
+            right.style.clipPath = "url(#left)";
+            requestAnimationFrame(() => {
+                wrapper.style.display = "none";
+                wrapper.getBoundingClientRect();
+                square.style.clipPath = "none";
+                wrapper.style.removeProperty("display");
+                document.documentElement.classList.remove("reftest-wait");
+            });
+        });
+    </script>
+</html>
