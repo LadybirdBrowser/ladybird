@@ -455,8 +455,7 @@ enum NameIsSupported {
     Yes,
 }
 
-/// https://webidl.spec.whatwg.org/#dfn-named-property-visibility
-/// The wrapper must be a legacy platform object or the wrapper of a [Global] interface.
+// https://webidl.spec.whatwg.org/#dfn-named-property-visibility
 fn is_named_property_exposed_on_object(
     vm: &Vm,
     info: &LegacyPlatformObjectInfo,
@@ -497,8 +496,13 @@ fn is_named_property_exposed_on_object(
     }
 
     // 2. If O has an own property named P, then return false.
-    // NOTE: This has to be done manually instead of using Object::has_own_property, as that would use the overridden
-    //       internal_get_own_property.
+    // NB: Check indexed and ordinary properties directly to avoid recursively looking up the named property.
+    if info.supports_indexed_properties
+        && property_key.is_number()
+        && is_supported_property_index(info, wrapper, property_key.as_number())
+    {
+        return Ok(false);
+    }
     if wrapper.ordinary_get_own_property(vm, property_key).must().is_some() {
         return Ok(false);
     }
@@ -1335,6 +1339,14 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
     // SAFETY: The runtime passes the sink of the call.
     let append_to_keys = |key: Value| unsafe { append_to_sink_of_hook(keys, key) };
 
+    #[cfg(debug_assertions)]
+    let mut seen = std::collections::HashSet::new();
+    #[cfg(debug_assertions)]
+    let mut append_to_keys = |key| {
+        debug_assert!(seen.insert(PropertyKey::from_value(vm, key).must()));
+        append_to_keys(key);
+    };
+
     // 2. If O supports indexed properties, then for each index of O’s supported property indices, in ascending
     //    numerical order, append ! ToString(index) to keys.
     if info.supports_indexed_properties {
@@ -1377,8 +1389,7 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
     //    append P to keys.
     // 5. For each P of O’s own property keys that is a Symbol, in ascending chronological order of property creation,
     //    append P to keys.
-    // NB: OrdinaryOwnPropertyKeys lists every String key before any Symbol key, but puts array indices first, in
-    //     ascending numeric order, rather than in order of creation.
+    // NB: OrdinaryOwnPropertyKeys lists array indices first, then other strings, then symbols.
     let own_keys = match wrapper.ordinary_own_property_keys(vm) {
         Ok(own_keys) => own_keys,
         Err(throw) => return completion_into_abi::<()>(Err(throw)),
@@ -1387,7 +1398,8 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
         append_to_keys(own_keys.get(index).expect("the index is in bounds"));
     }
 
-    // FIXME: 6. Assert: keys has no duplicate items.
+    // 6. Assert: keys has no duplicate items.
+    // NB: Check each key as it is appended to the write-only sink.
 
     // 7. Return keys.
     completion_into_abi(Ok(()))
