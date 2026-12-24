@@ -23,7 +23,6 @@
 #include <LibGC/WeakHashMap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -405,19 +404,6 @@ Utf16String Element::get_attribute_value(Utf16FlyString const& local_name, Optio
     return m_element_core.data.at(*index).value;
 }
 
-// https://html.spec.whatwg.org/multipage/links.html#cannot-navigate
-bool Element::cannot_navigate() const
-{
-    // An element element cannot navigate if one of the following is true:
-
-    // - element's node document is not fully active
-    if (!document().is_fully_active())
-        return true;
-
-    // - element is not an a element and is not connected.
-    return !(is_html_anchor_element() || is_svg_a_element() || is_mathml_anchor_element()) && !is_connected();
-}
-
 // https://html.spec.whatwg.org/multipage/links.html#links-created-by-a-and-area-elements
 bool Element::creates_a_hyperlink() const
 {
@@ -459,87 +445,6 @@ Optional<URL::Origin> Element::extract_an_origin() const
 ReferrerPolicy::ReferrerPolicy Element::hyperlink_referrer_policy() const
 {
     return static_cast<ReferrerPolicy::ReferrerPolicy>(RustFFI::rust_html_hyperlink_referrer_policy(this));
-}
-
-// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
-void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement user_involvement)
-{
-    // 1. If subject cannot navigate, then return.
-    if (cannot_navigate())
-        return;
-
-    // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag
-    //    set, then return.
-    if (has_flag(document().active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedDownloads))
-        return;
-
-    // 3. Let urlString be the result of encoding-parsing-and-serializing a URL given subject's href attribute
-    //    value, relative to subject's node document.
-    auto url_record = document().encoding_parse_url(attribute(HTML::AttributeNames::href).value_or({}));
-
-    // 4. If urlString is failure, then return.
-    if (!url_record.has_value())
-        return;
-
-    auto url = url_record.release_value();
-
-    // 5. If hyperlinkSuffix is non-null, then append it to urlString.
-    if (hyperlink_suffix.has_value()) {
-        auto url_string = url.serialize();
-        Utf16StringBuilder url_string_builder;
-        url_string_builder.append_ascii(url_string.bytes_as_string_view());
-        url_string_builder.append(hyperlink_suffix->utf16_view());
-        auto url_string_with_suffix = url_string_builder.to_string();
-        auto url_with_suffix = URL::Parser::basic_parse(url_string_with_suffix.utf16_view());
-        VERIFY(url_with_suffix.has_value());
-        url = url_with_suffix.release_value();
-    }
-
-    // 6. Let referrerPolicy be subject's hyperlink referrer policy.
-    auto referrer_policy = hyperlink_referrer_policy();
-
-    // NB: The download attribute is read once here, before any script can run, so the proposed filename used when
-    //     getting the suggested filename reflects its value at the time the download was initiated.
-    auto download_attribute = attribute(HTML::AttributeNames::download);
-
-    // 7. If userInvolvement is not "browser UI":
-    if (user_involvement != HTML::UserNavigationInvolvement::BrowserUI) {
-        // 1. Assert: subject has a download attribute.
-        VERIFY(download_attribute.has_value());
-
-        // 2. Let navigation be subject's relevant global object's navigation API.
-        VERIFY(document().window());
-        auto navigation = document().window()->navigation();
-
-        // 3. Let filename be the value of subject's download attribute.
-        auto filename = download_attribute.value();
-
-        // 4. Let continue be the result of firing a download request navigate event at navigation with
-        //    destinationURL set to urlString, userInvolvement set to userInvolvement, sourceElement set to
-        //    subject, and filename set to filename.
-        auto continue_ = navigation->fire_a_download_request_navigate_event(url, user_involvement, this, move(filename));
-
-        // 5. If continue is false, then return.
-        if (!continue_)
-            return;
-
-        // 6. Inform the navigation API about aborting navigation given subject's node navigable.
-        if (auto navigable = document().navigable())
-            navigable->inform_the_navigation_api_about_aborting_navigation();
-    }
-
-    // NB: Firing the navigate event above runs script, which may have detached this element's document from its
-    //     navigable.
-    if (!document().navigable())
-        return;
-
-    auto proposed_filename = download_attribute.map([](auto const& filename) {
-        return filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
-    });
-
-    // NB: The UI process runs the remaining steps.
-    auto& settings = document().relevant_settings_object();
-    document().page().client().page_did_request_hyperlink_download(settings.serialize(), url, proposed_filename, referrer_policy);
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-append
@@ -3699,6 +3604,32 @@ void web_dom_element_top_level_origin(Node* element, void* context, ReceiveLentV
 {
     if (auto const& origin = HTML::relevant_settings_object(*element).top_level_origin; origin.has_value())
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
+}
+
+u32 web_dom_document_active_sandboxing_flag_set(Node* document)
+{
+    return to_underlying(as<Document>(*document).active_sandboxing_flag_set());
+}
+
+bool web_html_fire_a_download_request_navigate_event(Node* source_element, void const* rust_url, UserNavigationInvolvement user_involvement, size_t filename)
+{
+    URL::URL destination_url;
+    destination_url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(rust_url));
+    auto& element = as<Element>(*source_element);
+    return element.document().window()->navigation()->fire_a_download_request_navigate_event(destination_url, static_cast<HTML::UserNavigationInvolvement>(user_involvement), element, Utf16String::from_raw(filename));
+}
+
+void web_dom_document_request_hyperlink_download(Node* node, void const* rust_url, size_t raw_proposed_filename, size_t referrer_policy)
+{
+    auto& document = as<Document>(*node);
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(rust_url));
+    Optional<ByteString> proposed_filename;
+    if (raw_proposed_filename) {
+        auto filename = Utf16String::from_raw(raw_proposed_filename);
+        proposed_filename = filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
+    }
+    document.page().client().page_did_request_hyperlink_download(document.relevant_settings_object().serialize(), url, proposed_filename, static_cast<ReferrerPolicy::ReferrerPolicy>(referrer_policy));
 }
 
 }

@@ -30,6 +30,7 @@ use liburl_rust::basic_parse;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::url::UrlInput;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use smallvec::SmallVec;
 
@@ -87,6 +88,24 @@ unsafe extern "C" {
     );
     /// Calls `receive` with the top-level origin of the relevant settings object of `element`, if it has one.
     fn web_dom_element_top_level_origin(element: RawNodeRef, context: *mut c_void, receive: ReceiveLentValue);
+    /// The bits of the active sandboxing flag set.
+    fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
+    /// Fires a download request navigate event at the navigation API of the relevant global object of `source_element`,
+    /// and returns whether to continue. `url` is a URL::FFI::RustUrl, and `filename` the raw word of a string.
+    fn web_html_fire_a_download_request_navigate_event(
+        source_element: RawNodeRef,
+        url: *const c_void,
+        user_involvement: UserNavigationInvolvement,
+        filename: usize,
+    ) -> bool;
+    /// Asks the Hub process to download `url`, a URL::FFI::RustUrl. `proposed_filename` is the raw word of a string, or
+    /// 0, and `referrer_policy` a ReferrerPolicy::ReferrerPolicy.
+    fn web_dom_document_request_hyperlink_download(
+        document: RawNodeRef,
+        url: *const c_void,
+        proposed_filename: usize,
+        referrer_policy: usize,
+    );
 }
 
 /// The raw word of the interned string of the href attribute.
@@ -1093,6 +1112,102 @@ fn hyperlink_referrer_policy(main_thread: &MainThread<'_>, subject: NodeRef) -> 
     referrer_policy_attribute_state(value.map(StringField::units))
 }
 
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
+fn download_the_hyperlink(
+    main_thread: &mut MainThread<'_>,
+    subject: NodeRef,
+    hyperlink_suffix: Option<&str>,
+    user_involvement: UserNavigationInvolvement,
+) {
+    // 1. If subject cannot navigate, then return.
+    if cannot_navigate(main_thread, subject) {
+        return;
+    }
+
+    // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag set,
+    //    then return.
+    // SAFETY: The document is live.
+    let sandboxing_flags = unsafe { web_dom_document_active_sandboxing_flag_set(subject.document()) };
+    if SandboxingFlagSet::from_bits(sandboxing_flags).contains(SandboxingFlagSet::SANDBOXED_DOWNLOADS) {
+        return;
+    }
+
+    // 3. Let urlString be the result of encoding-parsing-and-serializing a URL given subject's href attribute value,
+    //    relative to subject's node document.
+    // 4. If urlString is failure, then return.
+    // NB: This keeps the URL record, whose blob URL entry the URL has even once it is revoked.
+    let Some(mut url) =
+        href_value(main_thread, subject).and_then(|href| subject.document_object().encoding_parse_url(href.units()))
+    else {
+        return;
+    };
+
+    // 5. If hyperlinkSuffix is non-null, then append it to urlString.
+    if let Some(hyperlink_suffix) = hyperlink_suffix {
+        let url_string = format!("{}{hyperlink_suffix}", url.serialize(ExcludeFragment::No));
+        url = basic_parse(url_string.as_str(), BasicParseOptions::new()).expect("a serialized URL is valid");
+    }
+
+    // 6. Let referrerPolicy be subject's hyperlink referrer policy.
+    let referrer_policy = hyperlink_referrer_policy(main_thread, subject);
+
+    // NB: The download attribute is read once here, before any script can run, so the proposed filename used when
+    //     getting the suggested filename reflects its value at the time the download was initiated.
+    let download_attribute =
+        attribute(as_element(main_thread, subject), ak::fly_string_raw!("download")).map(StringField::to_utf16_string);
+
+    let rust_url = RustUrl::from_url(&url);
+
+    // 7. If userInvolvement is not "browser UI":
+    if user_involvement != UserNavigationInvolvement::BrowserUI {
+        // 1. Assert: subject has a download attribute.
+        // 2. Let navigation be subject's relevant global object's navigation API.
+        // 3. Let filename be the value of subject's download attribute.
+        let filename = download_attribute.as_ref().expect("subject has a download attribute");
+
+        // 4. Let continue be the result of firing a download request navigate event at navigation with destinationURL
+        //    set to urlString, userInvolvement set to userInvolvement, sourceElement set to subject, and filename set
+        //    to filename.
+        // SAFETY: The element is live, and the URL and the filename live for the call.
+        let continue_ = unsafe {
+            web_html_fire_a_download_request_navigate_event(
+                subject,
+                (&raw const rust_url).cast(),
+                user_involvement,
+                filename.raw_identity(),
+            )
+        };
+
+        // 5. If continue is false, then return.
+        if !continue_ {
+            return;
+        }
+
+        // 6. Inform the navigation API about aborting navigation given subject's node navigable.
+        if let Some(navigable) = node_navigable(subject) {
+            navigable.inform_the_navigation_api_about_aborting_navigation(main_thread);
+        }
+    }
+
+    // NB: Firing the navigate event above runs script, which may have detached this element's document from its
+    //     navigable.
+    if node_navigable(subject).is_none() {
+        return;
+    }
+
+    // NB: The Hub process runs the remaining steps.
+    // SAFETY: The document is live, and the URL and the filename live for the call.
+    unsafe {
+        web_dom_document_request_hyperlink_download(
+            subject.document(),
+            (&raw const rust_url).cast(),
+            download_attribute.as_ref().map_or(0, ak::Utf16String::raw_identity),
+            referrer_policy,
+        );
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element
 pub(crate) fn is_anchor_focusable(main_thread: &mut MainThread<'_>, anchor: NodeRef) -> bool {
     // a elements that have an href attribute
@@ -1196,8 +1311,7 @@ fn activate_the_hyperlink(
     //    then download the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
     //    userInvolvement set to userInvolvement.
     if attribute(as_element(main_thread, element), ak::fly_string_raw!("download")).is_some() {
-        let hyperlink_suffix = hyperlink_suffix.as_deref().map(dom_string);
-        hooks::download_the_hyperlink(main_thread, element, hyperlink_suffix.as_ref(), user_involvement);
+        download_the_hyperlink(main_thread, element, hyperlink_suffix.as_deref(), user_involvement);
         return;
     }
 
