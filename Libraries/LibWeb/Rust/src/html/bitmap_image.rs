@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use libgfx_rust::image_frame::ImageFrameHandle;
 
 use super::decoded_image::{DecodedImageKind, ImageClients, facts_of};
+use crate::painting::drawn_image::StillImageHandle;
 use crate::painting::record::image_draw_scales::ImageDrawScale;
 use crate::render_state::DocumentId;
 
@@ -47,16 +48,13 @@ unsafe extern "C" {
     ) -> *mut c_void;
     /// Starts decoding the encoded data at 1/`reduction_denominator` of the natural size, after which C++ calls
     /// rust_bitmap_image_did_decode() with `image`, a weak reference to the image that it hands back, and what the decode
-    /// gave, which has the id `id` where `keeps_id` is set, and then `steps`, if any, with `cell`, a cell that it keeps
-    /// alive until then.
+    /// gave, and then `steps`, if any, with `cell`, a cell that it keeps alive until then.
     fn web_html_bitmap_image_decode(
         image: *const c_void,
         encoded_data: *const c_void,
         natural_width: i32,
         natural_height: i32,
         reduction_denominator: u8,
-        keeps_id: bool,
-        id: u64,
         cell: *mut c_void,
         steps: Option<unsafe extern "C" fn(*mut c_void)>,
     );
@@ -98,8 +96,7 @@ struct Images {
     next_use_serial: u64,
     /// The images that are decoded for the recordings that draw them, by the id by which a recording reports how large
     /// it draws them.
-    images_decoded_for_draws: HashMap<u64, Weak<BitmapImage>>,
-    next_image_id: u64,
+    images_decoded_for_draws: HashMap<NonZeroU64, Weak<BitmapImage>>,
     /// How large the recording that each document took in last draws images, in order of image id.
     drawn_by_documents: HashMap<DocumentId, Arc<[ImageDrawScale]>>,
     decodes_in_flight: usize,
@@ -119,7 +116,6 @@ thread_local! {
         discardable_frame_bytes: 0,
         next_use_serial: 1,
         images_decoded_for_draws: HashMap::new(),
-        next_image_id: 1,
         drawn_by_documents: HashMap::new(),
         decodes_in_flight: 0,
         delay_before_decoding_smaller: DEFAULT_DELAY_BEFORE_DECODING_SMALLER,
@@ -197,9 +193,9 @@ pub struct BitmapImage {
     encoded_data: RefCell<Option<EncodedData>>,
     /// The id of the last frame the image had, or 0 before it had any.
     frame_id: Cell<u64>,
-    /// The id by which a recording reports how large it draws the image, or 0 for an image that is not decoded for the
-    /// recordings that draw it: one that cannot be decoded again, or whose draws nothing reports.
-    image_id: u64,
+    /// What display lists draw the image as, or none for an image that is not decoded for the recordings that draw it: one
+    /// that cannot be decoded again, or whose draws nothing reports. Its clients draw its frame.
+    still_image: Option<StillImageHandle>,
     last_used: Cell<Instant>,
     failed_attempts_to_decode_again: Cell<u8>,
     /// Holds a decode off: after one failed, and while an image drawn smaller than its frame waits to be decoded
@@ -263,12 +259,12 @@ impl BitmapImage {
         }
     }
 
-    /// Whether the recording that a document took in last draws the image.
-    fn is_drawn(&self) -> bool {
+    /// Whether the recording that a document took in last draws `still_image`.
+    fn is_drawn(still_image: &StillImageHandle) -> bool {
         with_images(|images| {
             images.drawn_by_documents.values().any(|drawn| {
                 drawn
-                    .binary_search_by_key(&self.image_id, |scale| scale.image_id.get())
+                    .binary_search_by_key(&still_image.id(), |scale| scale.image_id)
                     .is_ok()
             })
         })
@@ -285,12 +281,12 @@ impl BitmapImage {
 
     /// Whether discarding the frame would save nothing, as something needs it or holds its pixels.
     fn frame_is_held(&self) -> bool {
-        let may_render = self.clients.have_clients_that_may_render();
-        // NB: The clients that would paint the image hold its frame, which they let go of as it is discarded. They are
-        //     off screen while no recording draws the image, and have it decoded again once one does.
-        if self.image_id != 0 && may_render {
-            return self.is_drawn();
+        // NB: The compositor lets go of the pixels as the frame is discarded. While no recording draws the image, it is off
+        //     screen, and it is decoded again once one does.
+        if let Some(still_image) = &self.still_image {
+            return Self::is_drawn(still_image);
         }
+        let may_render = self.clients.have_clients_that_may_render();
         // NB: The frame of an image that may be painted is needed by the next paint, which would decode it again. Pixels
         //     that something else still holds, e.g. a display list or a pending texture upload, would stay in memory.
         may_render
@@ -307,9 +303,19 @@ impl BitmapImage {
         // NB: A frame that is not in use is not decoded at another size either.
         self.wanted_reduction_denominator.set(self.reduction_denominator.get());
         self.stop_decode_again_hold();
-        // NB: An image that is not decoded for the recordings that draw it is decoded as its clients paint it.
-        if self.image_id != 0 {
-            self.clients.notify();
+        // NB: The clients of any other image have it decoded as they paint it.
+        if let Some(still_image) = &self.still_image {
+            still_image.set_pixels(None);
+        }
+    }
+
+    /// Has the image drawn with the frame it now has.
+    fn show_frame(&self) {
+        match &self.still_image {
+            Some(still_image) => still_image.set_pixels(self.frame.borrow().as_ref()),
+            // NB: The frame may be replaced while it is being painted or read from script, which is no time for the
+            //     clients to start over, so they are told once that is done.
+            None => self.clients.notify_later(),
         }
     }
 
@@ -322,7 +328,7 @@ impl BitmapImage {
     }
 
     /// The frame of the image, which is decoded while the caller waits if the image has none.
-    fn ensure_frame(&self) -> *const c_void {
+    pub(crate) fn ensure_frame(&self) -> *const c_void {
         if !self.has_encoded_data() {
             return self.frame_if_any();
         }
@@ -353,9 +359,7 @@ impl BitmapImage {
         let raw = frame.as_raw();
         self.frame.replace(Some(frame));
         self.did_decode_frame();
-        // NB: A client may have found the image without its frame, and may be waiting for a decode that now has nothing to
-        //     add.
-        self.clients.notify_later();
+        self.show_frame();
         raw
     }
 
@@ -397,9 +401,7 @@ impl BitmapImage {
         if self.has_encoded_data() {
             self.did_decode_frame();
         }
-        // NB: The frame may be replaced while it is being painted or read from script, which is no time for its clients
-        //     to start over, so they are told once that is done.
-        self.clients.notify_later();
+        self.show_frame();
     }
 
     fn was_drawn_at(&self, device_pixels_per_image_pixel: f32) {
@@ -490,9 +492,6 @@ impl BitmapImage {
                 self.natural_size.0,
                 self.natural_size.1,
                 reduction_denominator,
-                // NB: The pixels are those of the discarded frame, if there was one, whose id caches may still hold.
-                reduction_denominator == self.reduction_denominator.get() && self.frame_id.get() != 0,
-                self.frame_id.get(),
                 cell,
                 steps,
             );
@@ -513,8 +512,6 @@ impl BitmapImage {
         match frame {
             Some(frame) => {
                 self.replace_frame(frame, reduction_denominator);
-                // NB: Nothing is painted or read as a decode ends, so the clients need not wait to be told.
-                self.clients.notify();
                 self.decode_at_wanted_size();
             }
             None => self.did_fail_to_decode_again(),
@@ -565,7 +562,7 @@ impl BitmapImage {
         self.decode_again_hold.set(None);
         // NB: An image that is not decoded for the recordings that draw it is decoded as it is painted, so it tells its
         //     clients it may be, which makes a client that paints it paint again.
-        if !self.has_frame() && self.image_id == 0 {
+        if !self.has_frame() && self.still_image.is_none() {
             self.clients.notify();
         } else {
             self.decode_at_wanted_size();
@@ -581,33 +578,9 @@ impl BitmapImage {
         self.stop_decode_again_hold();
     }
 
-    /// The id by which a recording reports how large it draws the image, or 0.
-    pub(crate) fn image_id(&self) -> u64 {
-        self.image_id
-    }
-
-    /// The frame to paint the image with, which may be smaller than the image, or null while it has none. The recording
-    /// that would draw the image then reports so, which has it decoded.
-    pub(crate) fn frame_to_paint(&self) -> *const c_void {
-        if self.image_id == 0 {
-            return self.ensure_frame();
-        }
-        self.frame_if_any()
-    }
-
-    /// Decodes the image while the caller waits if it has no frame, for a painting that cannot wait for it, and answers
-    /// whether the clients have a frame to paint that they did not know of.
-    fn decode_for_painting_that_cannot_wait(&self) -> bool {
-        if self.frame.borrow().is_some() {
-            // NB: A decode may have ended just now, which the clients are yet to be told of.
-            if !self.clients.notification_is_due() {
-                return false;
-            }
-        } else if self.ensure_frame().is_null() {
-            return false;
-        }
-        self.clients.notify();
-        true
+    /// What display lists draw the image as, or none for one whose clients draw its frame.
+    pub(crate) fn still_image(&self) -> Option<&StillImageHandle> {
+        self.still_image.as_ref()
     }
 
     /// The frame at the image's full size, for whatever reads the image's own pixels, e.g. a canvas it is drawn into, or
@@ -684,8 +657,8 @@ impl BitmapImage {
         //     of when it is swept.
         self.leave_discardable_frames();
         self.stop_decode_again_hold();
-        if self.image_id != 0 {
-            with_images(|images| images.images_decoded_for_draws.remove(&self.image_id));
+        if let Some(still_image) = &self.still_image {
+            with_images(|images| images.images_decoded_for_draws.remove(&still_image.id()));
         }
     }
 }
@@ -860,15 +833,7 @@ pub unsafe fn create(
         }
     });
 
-    let image_id = if draws_are_reported && encoded_data.is_some() {
-        with_images(|images| {
-            let id = images.next_image_id;
-            images.next_image_id += 1;
-            id
-        })
-    } else {
-        0
-    };
+    let still_image = (draws_are_reported && encoded_data.is_some()).then(|| StillImageHandle::new(natural_size));
 
     let image = Rc::new_cyclic(|this| BitmapImage {
         clients,
@@ -881,15 +846,20 @@ pub unsafe fn create(
         can_decode_at_reduced_sizes,
         is_decoding: Cell::new(false),
         encoded_data: RefCell::new(encoded_data),
-        image_id,
+        still_image,
         last_used: Cell::new(Instant::now()),
         failed_attempts_to_decode_again: Cell::new(0),
         decode_again_hold: Cell::new(None),
         discardable_frame_serial: Cell::new(None),
         is_finalized: Cell::new(false),
     });
-    if image_id != 0 {
-        with_images(|images| images.images_decoded_for_draws.insert(image_id, Rc::downgrade(&image)));
+    if let Some(still_image) = &image.still_image {
+        with_images(|images| {
+            images
+                .images_decoded_for_draws
+                .insert(still_image.id(), Rc::downgrade(&image))
+        });
+        image.show_frame();
     }
     if image.has_encoded_data() && image.has_frame() {
         image.did_decode_frame();
@@ -1056,7 +1026,11 @@ fn set_images_drawn_by_document(document: DocumentId, scales: Option<&Arc<[Image
         return;
     };
     for image in drawn_before.iter().filter_map(|scale| image_with_id(scale.image_id)) {
-        if !image.is_drawn() {
+        if image
+            .still_image
+            .as_ref()
+            .is_some_and(|still_image| !BitmapImage::is_drawn(still_image))
+        {
             image.is_no_longer_drawn();
         }
     }
@@ -1070,7 +1044,7 @@ pub(crate) fn document_was_destroyed(document: DocumentId) {
 /// The image with the id by which a recording reports how large it draws it.
 fn image_with_id(id: NonZeroU64) -> Option<Rc<BitmapImage>> {
     // NB: A recording may still draw an image that has been collected since.
-    with_images(|images| images.images_decoded_for_draws.get(&id.get()).and_then(Weak::upgrade))
+    with_images(|images| images.images_decoded_for_draws.get(&id).and_then(Weak::upgrade))
 }
 
 /// Decodes the images that the draws report as drawn without a frame, or at another size than their frames hold pixels
@@ -1088,15 +1062,11 @@ pub(crate) fn decode_images_at_sizes_drawn(
     }
 }
 
-/// Decodes the images that the draws report and that have no frame while the caller waits, and answers whether there
-/// were any, whose clients then paint them. Counts one that was decoded since the draws, too.
-pub(crate) fn decode_drawn_images_without_frames(scales: &[ImageDrawScale]) -> bool {
-    scales
-        .iter()
-        .filter_map(|scale| image_with_id(scale.image_id))
-        .filter(|image| image.decode_for_painting_that_cannot_wait())
-        .count()
-        > 0
+/// Decodes the images that the draws report and that have no frame while the caller waits.
+pub(crate) fn decode_drawn_images_without_frames(scales: &[ImageDrawScale]) {
+    for image in scales.iter().filter_map(|scale| image_with_id(scale.image_id)) {
+        image.ensure_frame();
+    }
 }
 
 #[cfg(test)]

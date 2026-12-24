@@ -250,7 +250,7 @@ fn publish_resources(
         display_list_resources
             .images
             .entry(frame.id())
-            .or_insert_with(|| DrawnImage::of_frame(frame));
+            .or_insert(DrawnImage::Frame(frame));
     }
     let resolved = resolve_vector_images(&mut output, &vector_image_render_requests);
     let resolved_ids: Vec<u64> = resolved.iter().map(|vector_image| vector_image.id()).collect();

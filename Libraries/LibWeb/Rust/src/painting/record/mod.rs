@@ -237,30 +237,27 @@ impl<O: Observer> PaintRecorder<'_, O> {
         self.resources.note_font(font)
     }
 
-    /// The id by which commands name the image of `frame`, whose size in its own pixels is `natural_size`.
-    pub(crate) fn register_image_frame(
+    /// The id by which commands name `image`.
+    pub(crate) fn register_image(
         &mut self,
-        frame: &libgfx_rust::image_frame::ImageFrameHandle,
-        natural_size: (i32, i32),
+        image: &crate::painting::drawn_image::DrawnImage,
     ) -> crate::painting::display_list::commands::ImageFrameResourceId {
-        self.resources.note_image(crate::painting::drawn_image::DrawnImage::new(
-            frame.clone(),
-            natural_size,
-        ))
+        self.resources.note_image(image)
     }
 
-    /// Notes that the recording draws `image`, or would if it had a frame, so that `image_source_size` of the image's own
-    /// pixels cover `device_size` of the current space, where the host decodes the image at the size its draws need.
+    /// Notes that the recording draws `image` so that `image_source_size` of the image's own pixels cover `device_size` of
+    /// the current space, where the host decodes the image at the size its draws need.
     pub(crate) fn note_image_draw(
         &mut self,
-        image: &crate::painting::image_content::RasterImage,
+        image: &crate::painting::drawn_image::DrawnImage,
         image_source_size: (f32, f32),
         device_size: (f32, f32),
         image_rendering: u8,
     ) {
-        let Some(image_id) = image.image_id else {
+        let crate::painting::drawn_image::DrawnImage::Still(still_image) = image else {
             return;
         };
+        let image_id = still_image.id();
         if image_source_size.0 <= 0.0 || image_source_size.1 <= 0.0 {
             return;
         }

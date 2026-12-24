@@ -104,7 +104,6 @@ ErrorOr<void> encode(Encoder& encoder, Compositing::DisplayListImageFrameResourc
 {
     TRY(encoder.encode(resource.id));
     TRY(encoder.encode(resource.frame));
-    TRY(encoder.encode(resource.natural_size));
     return {};
 }
 
@@ -113,14 +112,35 @@ ErrorOr<Compositing::DisplayListImageFrameResource> decode(Decoder& decoder)
 {
     auto id = TRY(decoder.decode<Compositing::ImageFrameResourceId>());
     auto frame = TRY(decoder.decode<Gfx::DecodedImageFrame>());
-    auto natural_size = TRY(decoder.decode<Gfx::IntSize>());
-    if (natural_size.is_empty())
-        return Error::from_string_literal("IPC: Invalid natural size of a display list image frame");
 
     return Compositing::DisplayListImageFrameResource {
         .id = id,
         .frame = move(frame),
+    };
+}
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, Compositing::StillImageResource const& resource)
+{
+    TRY(encoder.encode(resource.id));
+    TRY(encoder.encode(resource.natural_size));
+    TRY(encoder.encode(resource.pixels));
+    return {};
+}
+
+template<>
+ErrorOr<Compositing::StillImageResource> decode(Decoder& decoder)
+{
+    auto id = TRY(decoder.decode<Compositing::ImageFrameResourceId>());
+    auto natural_size = TRY(decoder.decode<Gfx::IntSize>());
+    if (natural_size.is_empty())
+        return Error::from_string_literal("IPC: Invalid natural size of a still image");
+    auto pixels = TRY(decoder.decode<Optional<Gfx::DecodedImageFrame>>());
+
+    return Compositing::StillImageResource {
+        .id = id,
         .natural_size = natural_size,
+        .pixels = move(pixels),
     };
 }
 

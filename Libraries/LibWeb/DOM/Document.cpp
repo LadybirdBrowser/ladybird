@@ -7652,9 +7652,10 @@ void Document::decode_images_at_sizes_drawn()
     Layout::RustFFI::render_state_decode_images_at_sizes_drawn(m_layout_node_arena->host(), scale_the_device_pixels_of_document_are_shown_at(*this));
 }
 
-bool Document::decode_drawn_images_without_frames()
+void Document::decode_drawn_images_without_frames()
 {
-    return m_layout_node_arena && Layout::RustFFI::render_state_decode_drawn_images_without_frames(m_layout_node_arena->host());
+    if (m_layout_node_arena)
+        Layout::RustFFI::render_state_decode_drawn_images_without_frames(m_layout_node_arena->host());
 }
 
 bool Document::hit_test_items_on_screen_are_as_adopted() const

@@ -475,10 +475,9 @@ pub(crate) fn paint_video_foreground<O: Observer>(recorder: &mut PaintRecorder<'
                 ),
             );
             if !dst_rect.is_empty() {
-                crate::painting::record::paint::background::paint_decoded_image_frame(
+                crate::painting::record::paint::background::paint_drawn_image(
                     recorder,
-                    poster_frame,
-                    frame_size,
+                    &crate::painting::drawn_image::DrawnImage::Frame(poster_frame.clone()),
                     dst_rect.to_float(),
                     image_rendering,
                     ImageBlend::NORMAL,

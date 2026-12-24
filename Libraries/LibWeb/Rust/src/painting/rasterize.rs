@@ -98,7 +98,7 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                 ImageBlend::NORMAL,
                 ForceDarkRole::None,
             );
-            resources.images.insert(frame.id(), DrawnImage::of_frame(frame));
+            resources.images.insert(frame.id(), DrawnImage::Frame(frame));
         }
         FfiImageRasterizationKind::VectorImage => {
             // SAFETY: The caller keeps the host live for the call.

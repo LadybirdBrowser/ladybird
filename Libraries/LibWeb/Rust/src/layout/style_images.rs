@@ -33,7 +33,6 @@ use crate::html::image_provider::{
 use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
 use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_row_box};
 use crate::painting::host::{FfiLayerImageList, FfiNaturalSize};
-use crate::painting::image_content::ImageContent;
 use crate::painting::layer_image_paint_facts::{LayerImagePaintFacts, LayerImagePaintFactsEntry};
 use crate::painting::paint_changes::set_layer_image_paint_facts;
 use crate::painting::style_queries::{comma_items, handle_value, is_abstract_image};
@@ -118,8 +117,7 @@ impl StyleImage {
                 StyleImageKind::ImageSet(Some((index, _, _))) => Some(index),
                 _ => None,
             },
-            // SAFETY: The frame of the content, if any, is live for the call.
-            content: unsafe { ImageContent::from_ffi(&content) },
+            content,
             // SAFETY: The image data is live, and the images are only used on the main thread.
             single_pixel_color: image_data
                 .and_then(|image_data| unsafe { single_pixel_color_of_image_data(image_data) }),

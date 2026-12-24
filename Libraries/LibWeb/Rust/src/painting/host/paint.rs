@@ -289,15 +289,6 @@ pub struct FfiFlexOverlayInput {
     pub color: Color,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FfiImageContentKind {
-    #[default]
-    None,
-    Raster,
-    Vector,
-}
-
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct FfiNaturalSize {
@@ -306,18 +297,6 @@ pub struct FfiNaturalSize {
     pub has_aspect_ratio: bool,
     pub aspect_ratio_numerator: crate::css::css_pixels::CssPixels,
     pub aspect_ratio_denominator: crate::css::css_pixels::CssPixels,
-}
-
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiImageContent {
-    pub kind: FfiImageContentKind,
-    pub vector_content_identity: u64,
-    pub vector_has_active_view_box: bool,
-    pub raster_natural_width: i32,
-    pub raster_natural_height: i32,
-    pub raster_image_id: u64,
-    pub frame: *const c_void,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -334,7 +313,8 @@ pub enum FfiVideoRepresentation {
 #[repr(C)]
 pub struct FfiReplacedImagePaintFacts {
     pub natural: FfiNaturalSize,
-    pub content: FfiImageContent,
+    /// The `Gfx::DecodedImageFrame` the image is drawn with, or null.
+    pub frame: *const c_void,
     pub preserve_aspect_ratio_align: u8,
     pub preserve_aspect_ratio_meet_or_slice: u8,
 }

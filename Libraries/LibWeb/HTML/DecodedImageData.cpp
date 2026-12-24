@@ -446,7 +446,7 @@ void* web_html_bitmap_image_decode_synchronously(void const* encoded_data, i32 n
     return frame_decoded_at(natural_size, reduction_denominator, *decoded.value().bitmap, move(decoded.value().color_space), move(decoded.value().gain_map), keeps_id ? Optional<u64> { id } : Optional<u64> {});
 }
 
-void web_html_bitmap_image_decode(void const* image, void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator, bool keeps_id, u64 id, void* cell, void (*steps)(void*))
+void web_html_bitmap_image_decode(void const* image, void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator, void* cell, void (*steps)(void*))
 {
     Gfx::IntSize natural_size { natural_width, natural_height };
     auto run_steps = [cell = GC::Root<GC::Cell>(static_cast<GC::Cell*>(cell)), steps] {
@@ -457,14 +457,14 @@ void web_html_bitmap_image_decode(void const* image, void const* encoded_data, i
     // NB: The decode hands the weak reference to the image back exactly once, however it ends.
     (void)Web::Platform::ImageCodecPlugin::the().decode_image(
         *static_cast<ByteBuffer const*>(encoded_data), ideal_size_for_reduction(natural_size, reduction_denominator),
-        [weak_image, natural_size, reduction_denominator, keeps_id, id, run_steps](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
+        [weak_image, natural_size, reduction_denominator, run_steps](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
             // NB: A still image has no animation to decode, but the decoder parses untrusted data, so a session it
             //     opened anyway is closed whether or not the image is still there.
             if (result.session_id != 0)
                 Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
             Gfx::DecodedImageFrame* frame = nullptr;
             if (result.session_id == 0 && result.frames.size() == 1)
-                frame = frame_decoded_at(natural_size, reduction_denominator, *result.frames.first().bitmap, move(result.color_space), move(result.gain_map), keeps_id ? Optional<u64> { id } : Optional<u64> {});
+                frame = frame_decoded_at(natural_size, reduction_denominator, *result.frames.first().bitmap, move(result.color_space), move(result.gain_map), {});
             rust_bitmap_image_did_decode(weak_image, reduction_denominator, frame);
             run_steps();
             return {};

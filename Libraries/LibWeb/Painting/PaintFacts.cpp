@@ -54,10 +54,7 @@ static void queue_canvas_paint_facts(HTML::HTMLCanvasElement const& canvas)
         Layout::RustFFI::FfiReplacedImagePaintFacts image_facts {};
         image_facts.natural.width = CSSPixels(DOM::RustFFI::rust_html_canvas_width(&canvas));
         image_facts.natural.height = CSSPixels(DOM::RustFFI::rust_html_canvas_height(&canvas));
-        if (auto const* frame = HTML::canvas_bitmap_renderer_frame(canvas)) {
-            image_facts.content.kind = Layout::RustFFI::FfiImageContentKind::Raster;
-            image_facts.content.frame = frame;
-        }
+        image_facts.frame = HTML::canvas_bitmap_renderer_frame(canvas);
         queue_element_paint_facts(canvas, [&](auto* host, u32 element) {
             Layout::RustFFI::render_state_set_element_image_paint_facts(host, element, image_facts);
         });
