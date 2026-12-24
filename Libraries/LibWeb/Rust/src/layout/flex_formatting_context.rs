@@ -943,7 +943,7 @@ impl<'pass> FlexFormattingContext<'pass> {
             AvailableSpace {
                 inline_size: self.flex_items[index]
                     .main_size
-                    .map(|size| AvailableSize::definite(clamp_to_max_dimension_value(size)))
+                    .map(AvailableSize::definite)
                     .unwrap_or(AvailableSize::Indefinite),
                 block_size: AvailableSize::Indefinite,
             }
@@ -2695,7 +2695,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 AvailableSpace {
                     inline_size: self.flex_items[index]
                         .main_size
-                        .map(|size| AvailableSize::definite(clamp_to_max_dimension_value(size)))
+                        .map(AvailableSize::definite)
                         .unwrap_or(AvailableSize::Indefinite),
                     block_size: AvailableSize::Indefinite,
                 },

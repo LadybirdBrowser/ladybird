@@ -3065,9 +3065,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             inline_size: AvailableSize::MaxContent,
             block_size: constraints
                 .percentage_basis_block_size
-                .map_or(AvailableSize::Indefinite, |size| {
-                    AvailableSize::definite(clamp_to_max_dimension_value(size))
-                }),
+                .map_or(AvailableSize::Indefinite, AvailableSize::definite),
         }
     }
 
@@ -3168,7 +3166,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                         let height = self.calculate_inner_block_size(sized, available, style.height(), constraints);
                         let width = self.content_inline_size_from_aspect_ratio(sized, height);
                         let space = AvailableSpace {
-                            inline_size: AvailableSize::definite(clamp_to_max_dimension_value(width)),
+                            inline_size: AvailableSize::definite(width),
                             ..available
                         };
                         self.clamp_block_size_to_min_max(sized, height, space, constraints)

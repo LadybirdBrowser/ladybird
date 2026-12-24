@@ -303,9 +303,13 @@ pub enum AvailableSize {
 }
 
 impl AvailableSize {
+    /// A size of `value`, or of the largest dimension of its sign if `value` is saturated, as huge lengths and their sums
+    /// are.
     pub fn definite(value: CssPixels) -> Self {
-        assert!(!matches!(value.raw_value(), i32::MIN | i32::MAX));
-        Self::Definite(value)
+        Self::Definite(match value.raw_value() {
+            i32::MIN => -max_dimension_value(),
+            _ => clamp_to_max_dimension_value(value),
+        })
     }
 
     pub(crate) fn is_intrinsic_sizing_constraint(self) -> bool {
@@ -520,5 +524,27 @@ impl LayoutInput {
             sizing: RootSizingDirectives::default(),
             participation,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_definite_size_is_never_saturated() {
+        let max = max_dimension_value();
+        assert_eq!(
+            AvailableSize::definite(CssPixels::from_raw(i32::MAX)),
+            AvailableSize::Definite(max)
+        );
+        assert_eq!(
+            AvailableSize::definite(CssPixels::from_raw(i32::MIN)),
+            AvailableSize::Definite(-max)
+        );
+        assert_eq!(AvailableSize::definite(max + max), AvailableSize::Definite(max));
+
+        let size = CssPixels::from_integer(300);
+        assert_eq!(AvailableSize::definite(size), AvailableSize::Definite(size));
     }
 }
