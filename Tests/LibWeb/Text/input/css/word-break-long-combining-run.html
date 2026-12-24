@@ -1,0 +1,14 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.createElement("div");
+        target.style.cssText = "width:1px;line-height:20px";
+        target.textContent = "a" + String.fromCharCode(1).repeat(160000) + "b";
+        document.body.append(target);
+        for (const mode of ["normal", "break-all", "keep-all"]) {
+            target.style.wordBreak = mode;
+            println(target.offsetHeight);
+        }
+    });
+</script>

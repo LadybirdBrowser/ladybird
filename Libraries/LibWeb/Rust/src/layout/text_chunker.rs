@@ -1368,6 +1368,7 @@ struct LineBreaker<'text> {
     line_segmenter: LineSegmenter<'text>,
     /// The grapheme clusters used for chunking and for `line-break: anywhere`.
     grapheme_segmenter: std::cell::OnceCell<GraphemeSegmenter>,
+    combining_run: std::cell::Cell<(usize, usize)>,
     word_break: u8,
     line_break: u8,
     breaks_after_soft_hyphen: bool,
@@ -1385,6 +1386,7 @@ impl<'text> LineBreaker<'text> {
             text,
             line_segmenter: LineSegmenter::new(text, line_break, line_break_language),
             grapheme_segmenter: std::cell::OnceCell::new(),
+            combining_run: std::cell::Cell::new((0, 0)),
             word_break,
             line_break,
             breaks_after_soft_hyphen,
@@ -1428,10 +1430,22 @@ impl<'text> LineBreaker<'text> {
             if index == 0 {
                 return None;
             }
-            let mut index = index;
-            let mut previous_code_point = previous_code_point_at(self.text, &mut index);
-            while line_break_class(previous_code_point) == line_break_class::COMBINING_MARK && index > 0 {
-                previous_code_point = previous_code_point_at(self.text, &mut index);
+            let mut cursor = index;
+            let mut previous_code_point = previous_code_point_at(self.text, &mut cursor);
+            if line_break_class(previous_code_point) != line_break_class::COMBINING_MARK {
+                return Some(previous_code_point);
+            }
+            let (start, end) = self.combining_run.get();
+            while cursor > 0 {
+                if start <= cursor && cursor <= end {
+                    cursor = start;
+                }
+                let before = cursor;
+                previous_code_point = previous_code_point_at(self.text, &mut cursor);
+                if line_break_class(previous_code_point) != line_break_class::COMBINING_MARK || cursor == 0 {
+                    self.combining_run.set((before, index));
+                    break;
+                }
             }
             Some(previous_code_point)
         };
