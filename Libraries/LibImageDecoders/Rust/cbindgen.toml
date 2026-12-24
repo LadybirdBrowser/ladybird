@@ -10,6 +10,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
+includes = ["AK/Span.h"]
 usize_is_size_t = true
 namespaces = ["ImageDecoders", "FFI"]
 
@@ -18,6 +19,9 @@ parse_deps = false
 
 [parse.expand]
 all_features = false
+
+[export.rename]
+"Span" = "AK::ReadonlySpan"
 
 [export.mangle]
 rename_types = "PascalCase"

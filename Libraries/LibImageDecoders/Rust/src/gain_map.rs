@@ -6,7 +6,6 @@
 
 //! The gain map that a JPEG can carry as a second image after its primary one.
 
-use crate::ffi::{bytes_from_raw, catch_panic_or};
 use crate::tiff::Tiff;
 use ak::math;
 use libxml_rust::tape::{NONE, kind};
@@ -382,36 +381,5 @@ pub fn find_gain_map(jpeg: &[u8]) -> Option<EncodedGainMap<'_>> {
     metadata.is_valid().then_some(EncodedGainMap {
         jpeg: second_image,
         metadata,
-    })
-}
-
-/// Finds the JPEG that holds the pixels of the gain map of a JPEG, and answers whether it has one.
-///
-/// # Safety
-/// - `jpeg` must be valid for `jpeg_len` bytes.
-/// - The other pointers must be valid for writes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn jpeg_rust_find_gain_map(
-    jpeg: *const u8,
-    jpeg_len: usize,
-    gain_map_offset: *mut usize,
-    gain_map_len: *mut usize,
-    metadata: *mut GainMapMetadata,
-) -> bool {
-    catch_panic_or(false, || {
-        // SAFETY: The caller guarantees that the pointer is valid.
-        let Some(jpeg) = (unsafe { bytes_from_raw(jpeg, jpeg_len) }) else {
-            return false;
-        };
-        let Some(gain_map) = find_gain_map(jpeg) else {
-            return false;
-        };
-        // SAFETY: The caller guarantees that the pointers are valid.
-        unsafe {
-            *gain_map_offset = offset_in(jpeg, gain_map.jpeg);
-            *gain_map_len = gain_map.jpeg.len();
-            *metadata = gain_map.metadata;
-        }
-        true
     })
 }
