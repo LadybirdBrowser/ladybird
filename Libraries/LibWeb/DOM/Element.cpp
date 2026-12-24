@@ -500,7 +500,7 @@ bool Element::creates_a_hyperlink() const
 
     // NB: The href attribute on a and area elements is not required; when those elements do not have href attributes they
     // do not create hyperlinks.
-    return has_attribute(HTML::AttributeNames::href);
+    return has_attribute_ns({}, HTML::AttributeNames::href);
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
@@ -2083,13 +2083,25 @@ Layout::NodeWithStyle* Element::pseudo_element_unsafe_layout_node(Layout::BegunR
     return nullptr;
 }
 
+// The href of the link that the element is, or none if it is no link.
+Optional<Utf16String> Element::link_href() const
+{
+    if (!is<HTML::HTMLAnchorElement>(*this) && !is<HTML::HTMLAreaElement>(*this) && !is<SVG::SVGAElement>(*this) && !is<MathML::MathMLAnchorElement>(*this))
+        return {};
+
+    auto href = get_attribute_ns({}, HTML::AttributeNames::href);
+    // https://svgwg.org/svg2-draft/linking.html#XLinkRefAttrs
+    // NB: SVG links use xlink:href when the unnamespaced href attribute is absent.
+    if (!href.has_value() && is<SVG::SVGAElement>(*this))
+        href = get_attribute_ns(Namespace::XLink, HTML::AttributeNames::href);
+    return href;
+}
+
 // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-link
 bool Element::matches_link_pseudo_class() const
 {
     // All a elements that have an href attribute, and all area elements that have an href attribute, must match one of :link and :visited.
-    if (!is<HTML::HTMLAnchorElement>(*this) && !is<HTML::HTMLAreaElement>(*this) && !is<SVG::SVGAElement>(*this) && !is<MathML::MathMLAnchorElement>(*this))
-        return false;
-    return has_attribute(HTML::AttributeNames::href);
+    return link_href().has_value();
 }
 
 // https://drafts.csswg.org/selectors/#visited-pseudo
@@ -2123,10 +2135,8 @@ bool Element::matches_local_link_pseudo_class() const
     // absolute URL matches the element’s own document URL. If the hyperlink’s target includes a fragment
     // URL, then the fragment URL of the current URL must also match; if it does not, then the fragment
     // URL portion of the current URL is not taken into account in the comparison.
-    if (!matches_link_pseudo_class())
-        return false;
     auto document_url = document().url();
-    auto maybe_href = attribute(HTML::AttributeNames::href);
+    auto maybe_href = link_href();
     if (!maybe_href.has_value())
         return false;
     auto target_url = document().encoding_parse_url(*maybe_href);

@@ -42,7 +42,7 @@ use crate::html::hyperlink::as_element;
 use crate::html::hyperlink::creates_a_hyperlink;
 use crate::html::hyperlink::href;
 use crate::html::offset_parent::flat_tree_parent_element;
-use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
 use crate::stage::MainThread;
 
 // NB: A blob URL's entry is counted without atomics, and a client only shows the URL, so none crosses threads here.
@@ -307,7 +307,7 @@ pub(crate) fn update_hover_link(main_thread: &mut MainThread<'_>, element: NodeR
         return;
     };
     let href = creates_a_hyperlink(main_thread, element)
-        .then(|| attribute(as_element(main_thread, element), ak::fly_string_raw!("href")))
+        .then(|| attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("href")))
         .flatten()
         .map(StringField::to_utf16_string);
     hover_links(main_thread, &element).set_link(style_node, href);

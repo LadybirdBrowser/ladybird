@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<a></a>
+<map><area></map>
+<svg><a></a></svg>
+<script>
+    asyncTest(async done => {
+        for (const selector of ["a", "area", "svg a"]) {
+            const element = document.querySelector(selector);
+            for (const namespace of ["some-namespace", null]) {
+                const fragment = `#${selector.replace(" ", "-")}-${namespace}`;
+                location.hash = "";
+                element.setAttributeNS(namespace, "href", fragment);
+                element.dispatchEvent(new MouseEvent("click"));
+                await timeout(0);
+                println(`${selector}, ${namespace}: :any-link ${element.matches(":any-link")}, followed ${location.hash === fragment}`);
+                element.removeAttributeNS(namespace, "href");
+            }
+        }
+        const anchor = document.querySelector("a");
+        anchor.setAttributeNS("some-namespace", "href", "#anchor");
+        println(`a.href: "${anchor.href}"`);
+        println(`a.tabIndex: ${anchor.tabIndex}`);
+        done();
+    });
+</script>

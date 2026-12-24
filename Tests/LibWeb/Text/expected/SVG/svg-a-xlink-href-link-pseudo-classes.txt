@@ -1,0 +1,8 @@
+markup, to this page: :link true, fill rgb(1, 2, 3), stroke rgb(4, 5, 6)
+markup, to another page: :link true, fill rgb(1, 2, 3), stroke none
+markup, with an href to this page: :link true, fill rgb(1, 2, 3), stroke rgb(4, 5, 6)
+markup, removed: :link false, fill rgb(0, 0, 0), stroke none
+unprefixed, to this page: :link true, fill rgb(1, 2, 3), stroke rgb(4, 5, 6)
+unprefixed, to another page: :link true, fill rgb(1, 2, 3), stroke none
+unprefixed, with an href to this page: :link true, fill rgb(1, 2, 3), stroke rgb(4, 5, 6)
+unprefixed, removed: :link false, fill rgb(0, 0, 0), stroke none
