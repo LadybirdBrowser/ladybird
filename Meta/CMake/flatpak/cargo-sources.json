@@ -3065,6 +3065,20 @@
         "dest": "cargo/vendor/zmij-1.0.21"
     },
     {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/zune-core/zune-core-0.5.6.crate",
+        "sha256": "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a",
+        "dest": "cargo/vendor/zune-core-0.5.6"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/zune-jpeg/zune-jpeg-0.5.19.crate",
+        "sha256": "e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15",
+        "dest": "cargo/vendor/zune-jpeg-0.5.19"
+    },
+    {
         "type": "shell",
         "commands": [
             "echo '{\"files\": {}, \"package\": \"1422320b57de88fa31bc1ffcecc2ef36cc10ed0b999d233ba9e300dd6ac32b47\"}' > cargo/vendor/adblock-0.14.0/.cargo-checksum.json",
@@ -3504,6 +3518,8 @@
             "echo '{\"files\": {}, \"package\": \"c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a\"}' > cargo/vendor/zerovec-derive-0.11.7/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112\"}' > cargo/vendor/zlib-rs-0.6.8/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa\"}' > cargo/vendor/zmij-1.0.21/.cargo-checksum.json",
+            "echo '{\"files\": {}, \"package\": \"7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a\"}' > cargo/vendor/zune-core-0.5.6/.cargo-checksum.json",
+            "echo '{\"files\": {}, \"package\": \"e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15\"}' > cargo/vendor/zune-jpeg-0.5.19/.cargo-checksum.json",
             "mkdir -p .cargo",
             "printf '[source.crates-io]\\nreplace-with = \"vendored-sources\"\\n\\n[source.vendored-sources]\\ndirectory = \"cargo/vendor\"\\n' > .cargo/config.toml"
         ]

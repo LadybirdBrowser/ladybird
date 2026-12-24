@@ -15,17 +15,22 @@ mod rust_panic;
 
 mod ffi;
 
+pub mod bitmap;
+
 pub mod bmp;
 pub use bmp::*;
 
 pub mod exif;
 pub use exif::*;
 
-pub mod gain_map;
-pub use gain_map::*;
+mod gain_map;
 
 pub mod ico;
 pub use ico::*;
+
+pub mod image_decoder;
+
+mod jpeg;
 
 pub mod jpeg_xl;
 pub use jpeg_xl::*;

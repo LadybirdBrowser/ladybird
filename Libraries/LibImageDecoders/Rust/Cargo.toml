@@ -17,6 +17,7 @@ ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libxml_rust = { path = "../../LibXML/Rust" }
 png = "0.18"
 rustc-demangle = "0.1"
+zune-jpeg = { version = "0.5.19", features = ["arith"] }
 
 [build-dependencies]
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }

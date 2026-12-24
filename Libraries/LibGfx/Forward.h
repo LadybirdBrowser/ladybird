@@ -9,7 +9,6 @@
 namespace Gfx {
 
 class Bitmap;
-class CMYKBitmap;
 class ColorSpace;
 class DecodedImageFrame;
 class Color;
