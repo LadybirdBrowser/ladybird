@@ -734,7 +734,6 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
     };
     use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
-    use crate::bindings::intrinsics::{CppWrapperClass, WrapperCreation};
     use crate::bindings::platform_object::{
         LegacyPlatformObjectInfo, PLATFORM_OBJECT_HOST_CLASS_FLAGS, web_bindings_dom_exception_wrapper_hooks,
         web_bindings_global_platform_object_hooks, web_bindings_indexed_legacy_platform_object_hooks,
@@ -742,13 +741,6 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
     };
     use crate::html::location_internal_methods::web_html_location_wrapper_hooks;
 """
-
-
-def cpp_wrapper_creation(interface: Interface) -> str:
-    """How the bindings create a new wrapper of an interface implemented in C++, as a WrapperCreation."""
-    if "Global" in interface.extended_attributes:
-        return "WrapperCreation::Global"
-    return "WrapperCreation::WithKeptShape"
 
 
 def write_cpp_wrapper_host_class(out: TextIO, context: GenerationContext, interface: Interface) -> None:
@@ -818,14 +810,11 @@ pub(crate) mod wrapper_classes {{
 
     entries = ["None"] * (len(interface_sets.intrinsics) + 1)
     for interface in cpp_interfaces:
-        entries[values[interface.name]] = (
-            f"Some(CppWrapperClass {{ host_class: &{wrapper_name(interface).upper()}_HOST_CLASS, "
-            f"creation: {cpp_wrapper_creation(interface)} }})"
-        )
+        entries[values[interface.name]] = f"Some(&{wrapper_name(interface).upper()}_HOST_CLASS)"
     rows = "".join(f"    {entry},\n" for entry in entries)
     out.write(
         f"""/// The wrapper classes of the interfaces implemented in C++, by the value of their Web::Bindings::InterfaceName.
-pub(crate) static CPP_WRAPPER_CLASSES: [Option<CppWrapperClass>; {len(entries)}] = [
+pub(crate) static CPP_WRAPPER_CLASSES: [Option<&JSHostClass>; {len(entries)}] = [
 {rows}];
 """
     )

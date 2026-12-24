@@ -22,10 +22,10 @@ use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, DirectGetter, DirectGetterFunction, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell, HostFunction,
     HostObject, HostObjectAllocator, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR,
-    JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass, JSHostFunctionHooks, JSObject,
-    JSVM, NativeIntrinsicAccessor, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
-    RawNativeFunctionPointer, RawNativeFunctionResult, Realm, Shape, Trace, Value, Visitor, Vm, completion_into_abi,
-    host_class_of, object_from_abi, vm_from_abi,
+    JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_IS_GLOBAL_OBJECT, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass,
+    JSHostFunctionHooks, JSObject, JSVM, NativeIntrinsicAccessor, Object, PrimitiveString, PropertyAttributes,
+    PropertyKey, RawNativeFunction, RawNativeFunctionPointer, RawNativeFunctionResult, Realm, Shape, Trace, Value,
+    Visitor, Vm, completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -735,30 +735,14 @@ pub(crate) fn define_unforgeable_members(vm: &Vm, realm: Gc<Realm>, wrapper: Gc<
     }
 }
 
-/// How the bindings create a new wrapper of an interface implemented in C++.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WrapperCreation {
-    /// With the shape that the realm keeps for the new wrappers of the interface.
-    WithKeptShape,
-    /// As the wrapper of a [Global] interface, which is created once per realm, with a shape of its own.
-    Global,
-}
-
-/// The host class of the wrappers of an interface implemented in C++, and how the bindings create them.
-pub(crate) struct CppWrapperClass {
-    pub(crate) host_class: &'static JSHostClass,
-    pub(crate) creation: WrapperCreation,
-}
-
 #[cfg(web_idl_bindings)]
-fn cpp_wrapper_class(interface_name: u16) -> &'static CppWrapperClass {
+fn cpp_wrapper_class(interface_name: u16) -> &'static JSHostClass {
     crate::bindings::generated::wrapper_classes::CPP_WRAPPER_CLASSES[usize::from(interface_name)]
-        .as_ref()
         .expect("the interface is implemented in C++ and has wrappers")
 }
 
 #[cfg(not(web_idl_bindings))]
-fn cpp_wrapper_class(_: u16) -> &'static CppWrapperClass {
+fn cpp_wrapper_class(_: u16) -> &'static JSHostClass {
     unreachable!("an interface has no wrappers without its bindings")
 }
 
@@ -782,32 +766,23 @@ pub(crate) unsafe fn create_wrapper_of_cpp_interface(
     interface_name: u16,
     wrappable: NonNull<c_void>,
 ) -> Gc<HostObject> {
-    let CppWrapperClass { host_class, creation } = *cpp_wrapper_class(interface_name);
-    // NB: The realm of a [Global] wrapper gets its host-defined data after the wrapper is created, and only then does
-    //     setting up the realm's interfaces give the wrapper its prototype.
-    if creation == WrapperCreation::Global && realm.host_defined().is_none() {
-        // SAFETY: Guaranteed by the caller.
-        return unsafe { HostObject::create(vm, realm, host_class, None, Some(wrappable), None) };
-    }
-
-    let keeps_shape = creation == WrapperCreation::WithKeptShape;
-    if keeps_shape {
-        // SAFETY: Guaranteed by the caller.
-        if let Some(wrapper) =
-            unsafe { create_wrapper_with_shape_kept_in_realm(vm, realm, interface_name, host_class, Some(wrappable)) }
-        {
-            define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
-            return wrapper;
-        }
-    }
-
-    let prototype = interface_prototype_object(realm, interface_name);
-    // SAFETY: Guaranteed by the caller.
+    let host_class = cpp_wrapper_class(interface_name);
+    // SAFETY: The caller supplies a live realm and a wrappable of the given interface.
     let wrapper = unsafe {
-        if keeps_shape {
-            create_wrapper_with_kept_shape(vm, realm, interface_name, host_class, prototype, Some(wrappable), None)
-        } else {
+        if host_class.has_flag(JS_HOST_CLASS_IS_GLOBAL_OBJECT) {
+            // NB: A new realm sets up its global object's prototype after installing the host-defined data.
+            if realm.host_defined().is_none() {
+                return HostObject::create(vm, realm, host_class, None, Some(wrappable), None);
+            }
+            let prototype = interface_prototype_object(realm, interface_name);
             HostObject::create(vm, realm, host_class, Some(prototype), Some(wrappable), None)
+        } else if let Some(wrapper) =
+            create_wrapper_with_shape_kept_in_realm(vm, realm, interface_name, host_class, Some(wrappable))
+        {
+            wrapper
+        } else {
+            let prototype = interface_prototype_object(realm, interface_name);
+            create_wrapper_with_kept_shape(vm, realm, interface_name, host_class, prototype, Some(wrappable), None)
         }
     };
     define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
