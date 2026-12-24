@@ -1,0 +1,30 @@
+--b: 2; --a: 3;
+--b,--a
+true
+--a: 1 !important; --b: 2;
+--a,--b
+true
+--b: 2; --a: 3 !important;
+--b,--a
+true
+--b: 2; --a: 3 !important;
+--b,--a
+true
+--a: 2; color: blue;
+--a,color
+true
+--A: 2; --a: 3;
+--A,--a
+true
+--a: 1; --b: 2;
+--a,--b
+true
+width: 1px; color: blue;
+width,color
+true
+color: red !important; width: 1px;
+color,width
+true
+--a: 9; --b: 2; --c: 3;
+--a: 9; --b: 8 !important; --c: 3;
+--b: 8 !important; --c: 3; --a: 7;
