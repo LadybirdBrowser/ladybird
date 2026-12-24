@@ -26,8 +26,8 @@ use libjs_rust::api::{
     JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH, JS_HOST_CLASS_OBJECT,
     JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSCompletion, JSHostClass, JSHostObjectHooks, JSObject,
     JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PrimitiveString,
-    PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm,
-    append_to_sink_of_hook, completion_into_abi, host_class_of, lookup_phase_lent_to_hook, object_from_abi,
+    PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm, SetResult, ThrowCompletionOr,
+    Value, Vm, append_to_sink_of_hook, completion_into_abi, host_class_of, lookup_phase_lent_to_hook, object_from_abi,
     property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
     set_cache_metadata_lent_to_hook, wrappable_of,
 };
@@ -1084,7 +1084,7 @@ fn legacy_platform_object_set_steps(
     property_key: &PropertyKey,
     value: Value,
     receiver: Value,
-) -> ThrowCompletionOr<bool> {
+) -> ThrowCompletionOr<SetResult> {
     let info = legacy_platform_object_info_of(wrapper);
 
     // 1. If O and Receiver are the same object, then:
@@ -1095,7 +1095,7 @@ fn legacy_platform_object_set_steps(
             invoke_indexed_property_setter(info, wrapper, property_key, value)?;
 
             // 2. Return true.
-            return Ok(true);
+            return Ok(SetResult::Succeeded);
         }
 
         // 2. If O implements an interface with a named property setter and P is a String, then:
@@ -1106,7 +1106,7 @@ fn legacy_platform_object_set_steps(
             invoke_named_property_setter(info, wrapper, &property_key_to_utf16_fly_string(property_key), value)?;
 
             // 2. Return true.
-            return Ok(true);
+            return Ok(SetResult::Succeeded);
         }
     }
 

@@ -23,7 +23,7 @@ use libgc_api::Trace;
 use crate::embedding::hooks::lend_property_key_to_abi;
 use crate::embedding::host::class_table::{
     bool_completion_from_hook, copy_host_class_flags_into_object, lend_object_to_hook, lookup_phase_into_abi,
-    set_cache_metadata_into_abi,
+    set_cache_metadata_into_abi, set_result_completion_from_hook,
 };
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
 use crate::gc::class::{Class, cast_ref, define_cell};
@@ -35,7 +35,7 @@ use crate::layout::value::Value;
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::object::{
-    CacheableSetPropertyMetadata, Object, ObjectMethods, PropertyLookupPhase, allocate_object_in,
+    CacheableSetPropertyMetadata, Object, ObjectMethods, PropertyLookupPhase, SetResult, allocate_object_in,
 };
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
@@ -119,11 +119,11 @@ fn set_through_hook(
     receiver: Value,
     cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
     phase: PropertyLookupPhase,
-) -> ThrowCompletionOr<bool> {
+) -> ThrowCompletionOr<SetResult> {
     let hook = hooks_of(object).set.expect("the class has a [[Set]] hook");
     // SAFETY: The hook takes an array of its class, a key, and the caller's cache metadata and phase, which it passes
     //         on untouched, if at all, to the engine operation it delegates to.
-    bool_completion_from_hook(unsafe {
+    set_result_completion_from_hook(unsafe {
         hook(
             lend_object_to_hook(object),
             lend_property_key_to_abi(key),
@@ -193,7 +193,7 @@ impl HostArray {
         receiver: Value,
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         (ARRAY_OBJECT_METHODS.internal_set)(self, vm, key, value, receiver, cacheable_metadata, phase)
     }
 

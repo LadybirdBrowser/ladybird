@@ -362,14 +362,11 @@ impl ReflectObject {
         }
 
         // 4. Return ? target.[[Set]](key, V, receiver).
-        Ok(Value::from_bool(target.as_object().internal_set(
-            vm,
-            &key,
-            value,
-            receiver,
-            None,
-            PropertyLookupPhase::OwnProperty,
-        )?))
+        let result =
+            target
+                .as_object()
+                .internal_set(vm, &key, value, receiver, None, PropertyLookupPhase::OwnProperty)?;
+        Ok(Value::from_bool(result.succeeded()))
     }
 
     // 28.1.13 Reflect.setPrototypeOf ( target, proto ), https://tc39.es/ecma262/#sec-reflect.setprototypeof

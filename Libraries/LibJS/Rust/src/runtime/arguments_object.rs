@@ -21,7 +21,7 @@ use crate::layout::value::Value;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
-    ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase, allocate_object,
+    ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase, SetResult, allocate_object,
 };
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
@@ -235,7 +235,7 @@ impl ArgumentsObject {
         receiver: Value,
         _cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         _phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         let arguments_object = as_arguments_object(object);
 
         // 1. If SameValue(args, Receiver) is false, then

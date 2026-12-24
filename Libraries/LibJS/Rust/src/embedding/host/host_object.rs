@@ -27,7 +27,7 @@ use crate::embedding::hooks::lend_property_key_to_abi;
 use crate::embedding::host::class_table::{
     bool_completion_from_hook, completion_without_result_from_hook, copy_host_class_flags_into_object,
     get_cache_metadata_into_abi, host_class_from_abi, lend_object_to_hook, lookup_phase_into_abi,
-    optional_object_completion_from_hook, set_cache_metadata_into_abi,
+    optional_object_completion_from_hook, set_cache_metadata_into_abi, set_result_completion_from_hook,
 };
 use crate::embedding::host::host_array::{HostArray, as_host_array};
 use crate::embedding::host::host_function::{HostFunction, as_host_function};
@@ -54,7 +54,8 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error_data::ErrorData;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
-    ORDINARY_OBJECT_METHODS, Object, ObjectMethods, PropertyLookupPhase, allocate_object_in_allocator_of_subclass,
+    ORDINARY_OBJECT_METHODS, Object, ObjectMethods, PropertyLookupPhase, SetResult,
+    allocate_object_in_allocator_of_subclass,
 };
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
@@ -386,10 +387,10 @@ fn set_through_hook(
     receiver: Value,
     cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
     phase: PropertyLookupPhase,
-) -> ThrowCompletionOr<bool> {
+) -> ThrowCompletionOr<SetResult> {
     let hook = hooks_of(object).set.expect("the class has a [[Set]] hook");
     // SAFETY: As for [[Get]].
-    bool_completion_from_hook(unsafe {
+    set_result_completion_from_hook(unsafe {
         hook(
             lend_object_to_hook(object),
             lend_property_key_to_abi(key),
