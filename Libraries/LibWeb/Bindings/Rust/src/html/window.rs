@@ -32,7 +32,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{
@@ -49,6 +49,7 @@ use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
 use crate::css::screen::Screen;
 use crate::css::visual_viewport::VisualViewport;
+use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
 use crate::html::bar_prop::BarProp;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -57,6 +58,7 @@ use crate::html::location::Location;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
+use crate::html::navigable::CppNavigable;
 use crate::html::navigable_scrolling::{ScrollBehavior, window_scroll};
 use crate::html::navigation::Navigation;
 use crate::html::navigator::Navigator;
@@ -69,6 +71,7 @@ use crate::html::window_or_worker_global_scope::{
     GlobalScopeObject, global_scope_object, objects_of_global_scope, wrapped_global_scope_object,
 };
 use crate::media_capture::media_devices::MediaDevices;
+use crate::page::page::CppPage;
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;
@@ -98,6 +101,15 @@ pub(crate) struct Window {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
     navigation: Cell<Option<Ref<Navigation>>>,
 
+    // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-data-model
+    last_activation_timestamp: Cell<f64>,
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#has-history-action-activation
+    has_history_action_activation: Cell<bool>,
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#has-sticky-activation
+    has_sticky_activation: Cell<bool>,
+
     // The system clipboard data that the paste event this window is dispatching pastes, if it pastes the clipboard.
     #[gc(untraced)]
     system_clipboard_data_being_pasted: Cell<*const c_void>,
@@ -113,6 +125,25 @@ static WINDOW_CLASS: EmbedderClass<Window> = EmbedderClass::new("WindowState");
 
 impl EmbedderValue for Window {
     const CLASS: &'static EmbedderClass<Self> = &WINDOW_CLASS;
+}
+
+/// Laid out as HTML::UserActivationConsumption.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum UserActivationConsumption {
+    // https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
+    Transient = 0,
+    // https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
+    HistoryAction = 1,
+}
+
+/// Laid out as HTML::Window::NotifyPageClient.
+#[expect(dead_code, reason = "C++ makes No")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum NotifyPageClient {
+    No = 0,
+    Yes = 1,
 }
 
 impl Window {
@@ -173,6 +204,183 @@ impl Window {
         navigation
     }
 
+    // https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
+    pub(crate) fn has_sticky_activation(&self) -> bool {
+        // When W's has sticky activation is true, then W is said to have sticky activation.
+        self.has_sticky_activation.get()
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
+    pub(crate) fn has_transient_activation(&self) -> bool {
+        // The transient activation duration is expected be at most a few seconds, so that the user can possibly
+        // perceive the link between an interaction with the page and the page calling the activation-gated API.
+        const TRANSIENT_ACTIVATION_DURATION_MS: f64 = 5000.0;
+
+        // When the current high resolution time given W
+        let current_time = current_high_resolution_time(self.window.realm());
+
+        // is greater than or equal to the last activation timestamp in W
+        // and less than the last activation timestamp in W plus the transient activation duration
+        // then W is said to have transient activation.
+        let last_activation_timestamp = self.last_activation_timestamp.get();
+        current_time >= last_activation_timestamp
+            && current_time < last_activation_timestamp + TRANSIENT_ACTIVATION_DURATION_MS
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#history-action-activation
+    pub(crate) fn has_history_action_activation(&self) -> bool {
+        // When W's has history-action activation is true, then W is said to have history-action activation.
+        self.has_history_action_activation.get()
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
+    // https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
+    // Steps 4 and 5 of both consumptions for the windows a page hosts. The Hub runs this in every page of the tab, since
+    // the navigables of top's active document span its pages.
+    fn consume_user_activation_of_windows_hosted_by(vm: &Vm, page: &CppPage, consumption: UserActivationConsumption) {
+        // 4. Let windows be the list of Window objects constructed by taking the active window of each item in navigables.
+        // NB: Those of the navigables whose documents this page hosts.
+        let navigables = page.hosted_navigables(vm);
+        for window in navigables.values().iter().filter_map(CppNavigable::active_window) {
+            let window = window.state();
+            match consumption {
+                UserActivationConsumption::Transient => {
+                    // 5. For each window of windows, if window's last activation timestamp is not positive infinity, then set window's last activation timestamp to negative infinity.
+                    if window.last_activation_timestamp.get() != f64::INFINITY {
+                        window.last_activation_timestamp.set(f64::NEG_INFINITY);
+                    }
+                }
+                UserActivationConsumption::HistoryAction => {
+                    // 5. For each window of windows, set window's has history-action activation to false.
+                    window.has_history_action_activation.set(false);
+                }
+            }
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
+    pub(crate) fn consume_user_activation(&self, vm: &Vm) {
+        // 1. If W's navigable is null, then return.
+        if self.window.associated_document().navigable().is_none() {
+            return;
+        }
+
+        // 2. Let top be W's navigable's top-level traversable.
+        // 3. Let navigables be the inclusive descendant navigables of top's active document.
+        // NB: The windows this page hosts are consumed here, and the Hub has every other page of the tab consume those it
+        //     hosts.
+        let page = self.window.page();
+        Self::consume_user_activation_of_windows_hosted_by(vm, &page, UserActivationConsumption::Transient);
+        page.client()
+            .page_did_consume_user_activation(UserActivationConsumption::Transient);
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
+    pub(crate) fn consume_history_action_user_activation(&self, vm: &Vm) {
+        // 1. If W's navigable is null, then return.
+        if self.window.associated_document().navigable().is_none() {
+            return;
+        }
+
+        // 2. Let top be W's navigable's top-level traversable.
+        // 3. Let navigables be the inclusive descendant navigables of top's active document.
+        // NB: The windows this page hosts are consumed here, and the Hub has every other page of the tab consume those it
+        //     hosts.
+        let page = self.window.page();
+        Self::consume_user_activation_of_windows_hosted_by(vm, &page, UserActivationConsumption::HistoryAction);
+        page.client()
+            .page_did_consume_user_activation(UserActivationConsumption::HistoryAction);
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
+    // Steps 5.1 to 5.4 for one of the windows.
+    fn notify_about_user_activation(&self) {
+        // 5.1. Set window's last activation timestamp to the current high resolution time.
+        self.last_activation_timestamp
+            .set(current_high_resolution_time(self.window.realm()));
+
+        // 5.2. Set window's has history-action activation to true.
+        self.has_history_action_activation.set(true);
+
+        // 5.3. Set window's has sticky activation to true.
+        self.has_sticky_activation.set(true);
+
+        // 5.4. Notify the close watcher manager about user activation given window.
+        self.close_watcher_manager.notify_about_user_activation();
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
+    fn run_activation_notification_steps(vm: &Vm, document: &CppDocument, notify_page_client: NotifyPageClient) {
+        // 1. Assert: document is fully active.
+        // AD-HOC: The spec asserts this, but we return instead — so input reaching a document as it's being torn down
+        //         can't crash.
+        if !document.is_fully_active() {
+            return;
+        }
+
+        // 2. Let windows be « document's relevant global object ».
+        // NB: That's the window of a fully active document.
+        let document_window = document.window().expect("a fully active document has a window");
+        let windows = MarkedVec::new(vm);
+        windows.push(document_window.clone());
+
+        // NB: Only the windows of the navigables this page hosts are notified here, and the Hub notifies those that other
+        //     pages host.
+        let mut reaches_navigables_other_pages_host = false;
+        let mut active_window_of_hosted_navigable = |navigable: &CppNavigable| {
+            if navigable.is_local() {
+                return navigable.active_window();
+            }
+            reaches_navigables_other_pages_host = true;
+            None
+        };
+
+        // 3. Extend windows with the active window of each of document's ancestor navigables.
+        for ancestor in document.ancestor_navigables(vm).values().iter() {
+            if let Some(window) = active_window_of_hosted_navigable(ancestor) {
+                windows.push(window);
+            }
+        }
+
+        // 4. Extend windows with the active window of each of document's descendant navigables, filtered to include only
+        //    those navigables whose active document's origin is same origin with document's origin.
+        let origin = document.origin();
+        for descendant in document.descendant_navigables(vm).values().iter() {
+            if let Some(window) = active_window_of_hosted_navigable(descendant)
+                && window.associated_document().origin().is_same_origin(&origin)
+            {
+                windows.push(window);
+            }
+        }
+
+        // NB: The Hub keeps each window's sticky activation for documents in other processes. It must learn of a window's
+        //     first activation even if the activation reaches no other process.
+        let gives_a_window_sticky_activation = windows.values().iter().any(|window| !window.has_sticky_activation());
+
+        // 5. For each window of windows:
+        for window in windows.values().iter() {
+            // 1. Set window's last activation timestamp to the current high resolution time.
+            // 2. Set window's has history-action activation to true.
+            // 3. Set window's has sticky activation to true.
+            // 4. Notify the close watcher manager about user activation given window.
+            window.state().notify_about_user_activation();
+        }
+
+        if notify_page_client == NotifyPageClient::Yes
+            && (reaches_navigables_other_pages_host || gives_a_window_sticky_activation)
+        {
+            document_window
+                .page_client()
+                .page_did_notify_about_user_activation(document);
+        }
+    }
+
+    pub(crate) fn give_transient_activation(&self) {
+        self.last_activation_timestamp
+            .set(current_high_resolution_time(self.window.realm()));
+        self.has_sticky_activation.set(true);
+    }
+
     pub(crate) fn system_clipboard_data_being_pasted(&self) -> *const c_void {
         self.system_clipboard_data_being_pasted.get()
     }
@@ -202,6 +410,9 @@ pub extern "C" fn web_html_window_create(window: &LentCppCell<cpp_class::Window>
         media_devices: Cell::new(None),
         close_watcher_manager: CloseWatcherManager::default(),
         navigation: Cell::new(None),
+        last_activation_timestamp: Cell::new(f64::INFINITY),
+        has_history_action_activation: Cell::new(false),
+        has_sticky_activation: Cell::new(false),
         system_clipboard_data_being_pasted: Cell::new(core::ptr::null()),
         has_dispatched_scroll_event: Cell::new(false),
     })
@@ -227,6 +438,52 @@ pub extern "C" fn web_html_window_navigation(window: WindowRef) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_window_did_dispatch_scroll_event(window: WindowRef) {
     window.has_dispatched_scroll_event.set(true);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_has_sticky_activation(window: WindowRef) -> bool {
+    window.has_sticky_activation()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_has_transient_activation(window: WindowRef) -> bool {
+    window.has_transient_activation()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_has_history_action_activation(window: WindowRef) -> bool {
+    window.has_history_action_activation()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_consume_user_activation_of_windows_hosted_by(
+    page: &LentCppCell<cpp_class::Page>,
+    consumption: UserActivationConsumption,
+) {
+    Window::consume_user_activation_of_windows_hosted_by(page.vm(), &CppPage::from_lent(page), consumption);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_consume_history_action_user_activation(window: WindowRef) {
+    window.consume_history_action_user_activation(Vm::of_this_thread());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_notify_about_user_activation(window: WindowRef) {
+    window.notify_about_user_activation();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_run_activation_notification_steps(
+    document: &LentCppCell<cpp_class::Document>,
+    notify_page_client: NotifyPageClient,
+) {
+    Window::run_activation_notification_steps(document.vm(), &CppDocument::from_lent(document), notify_page_client);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_consume_user_activation(window: WindowRef) {
+    window.consume_user_activation(Vm::of_this_thread());
 }
 
 type ReceiveOrigin = unsafe extern "C" fn(*mut c_void, *const FfiOrigin);

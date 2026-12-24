@@ -130,6 +130,21 @@ impl Default for CloseWatcherManager {
 }
 
 impl CloseWatcherManager {
+    /// https://html.spec.whatwg.org/multipage/interaction.html#notify-the-close-watcher-manager-about-user-activation
+    pub fn notify_about_user_activation(&self) {
+        // 1. Let manager be window's close watcher manager.
+
+        // 2. If manager's next user interaction allows a new group is true, then increment manager's allowed number of
+        //    groups.
+        if self.next_user_interaction_allows_a_new_group.get() {
+            self.allowed_number_of_groups
+                .set(self.allowed_number_of_groups.get().saturating_add(1));
+        }
+
+        // 3. Set manager's next user interaction allows a new group to false.
+        self.next_user_interaction_allows_a_new_group.set(false);
+    }
+
     /// The groups, read for as long as the borrow lasts, during which nothing may call out of this module.
     fn groups(&self) -> &Vec<Vec<CloseWatcher>> {
         // SAFETY: Only the main thread writes the groups, through groups_mut(), whose borrow ends before anything reads
@@ -648,27 +663,4 @@ pub(crate) fn process_close_watchers(main_thread: &mut MainThread<'_>, window: E
 
     // 4. Return processedACloseWatcher.
     processed_a_close_watcher
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#notify-the-close-watcher-manager-about-user-activation
-///
-/// # Safety
-///
-/// `manager` must be the close watcher manager of a live Window, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_notify_the_close_watcher_manager_about_user_activation(
-    manager: &CloseWatcherManager,
-) {
-    // 1. Let manager be window's close watcher manager.
-
-    // 2. If manager's next user interaction allows a new group is true, then increment manager's allowed number of
-    //    groups.
-    if manager.next_user_interaction_allows_a_new_group.get() {
-        manager
-            .allowed_number_of_groups
-            .set(manager.allowed_number_of_groups.get().saturating_add(1));
-    }
-
-    // 3. Set manager's next user interaction allows a new group to false.
-    manager.next_user_interaction_allows_a_new_group.set(false);
 }

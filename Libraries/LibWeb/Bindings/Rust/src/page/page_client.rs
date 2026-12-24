@@ -20,6 +20,7 @@ use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::ImmutableBytes;
 use crate::html::navigable::CppBrowsingContext;
+use crate::html::window::UserActivationConsumption;
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 /// Gamepad::ReceivedDualRumbleEffect.
@@ -58,6 +59,11 @@ unsafe extern "C" {
         lineno: u32,
         colno: u32,
     );
+    fn web_page_client_page_did_consume_user_activation(
+        page_client: *mut c_void,
+        consumption: UserActivationConsumption,
+    );
+    fn web_page_client_page_did_notify_about_user_activation(page_client: *mut c_void, document: *mut c_void);
     fn web_page_client_page_did_close_shared_worker(page_client: *mut c_void);
     fn web_page_client_page_did_import_service_worker_script(
         page_client: *mut c_void,
@@ -195,6 +201,16 @@ impl CppPageClient {
                 colno,
             );
         }
+    }
+
+    pub(crate) fn page_did_consume_user_activation(&self, consumption: UserActivationConsumption) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_consume_user_activation(self.0.as_ptr(), consumption) };
+    }
+
+    pub(crate) fn page_did_notify_about_user_activation(&self, document: &CppDocument) {
+        // SAFETY: The page client and the document are live.
+        unsafe { web_page_client_page_did_notify_about_user_activation(self.0.as_ptr(), document.as_ptr()) };
     }
 
     pub(crate) fn page_did_close_shared_worker(&self) {

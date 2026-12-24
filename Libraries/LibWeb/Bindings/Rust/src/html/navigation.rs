@@ -97,8 +97,6 @@ unsafe extern "C" {
     );
     fn web_html_navigation_active_session_history_entry(window: *mut c_void) -> *mut c_void;
     fn web_html_navigation_navigable_is_top_level_traversable(window: *mut c_void) -> bool;
-    fn web_html_navigation_has_history_action_activation(window: *mut c_void) -> bool;
-    fn web_html_navigation_consume_history_action_user_activation(window: *mut c_void);
     fn web_html_navigation_is_same_origin_domain_with_element_document(
         document: *mut c_void,
         element: *mut c_void,
@@ -1474,8 +1472,7 @@ impl Navigation {
             unsafe { web_html_navigation_navigable_is_top_level_traversable(window.as_ptr()) }
                 && destination.is_same_document()
                 && (user_involvement != UserNavigationInvolvement::BrowserUI
-                // SAFETY: The Window is live.
-                || unsafe { web_html_navigation_has_history_action_activation(window.as_ptr()) });
+                    || window.state().has_history_action_activation());
 
         // 9. If either:
         //      - navigationType is not "traverse"; or
@@ -1582,8 +1579,7 @@ impl Navigation {
         if !dispatch_result {
             // 1. If navigationType is "traverse", then consume history-action user activation given navigation's relevant global object.
             if navigation_type == NavigationType::Traverse {
-                // SAFETY: The Window is live.
-                unsafe { web_html_navigation_consume_history_action_user_activation(window.as_ptr()) };
+                window.state().consume_history_action_user_activation(vm);
             }
 
             // 2. If event's abort controller's signal is not aborted, then abort the ongoing navigation given navigation.
