@@ -40,7 +40,6 @@ WEB_API CSSPixelRect transform_reference_box(Layout::Node const&);
 WEB_API Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const&);
 
 WEB_API bool is_visible(Layout::Node const&);
-WEB_API bool visible_for_hit_testing(Layout::Node const&);
 WEB_API bool has_stacking_context(Layout::Node const&);
 WEB_API CSS::Display display(Layout::Node const&);
 WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);

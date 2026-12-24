@@ -828,7 +828,6 @@ public:
     // container in this document.
     void navigate_focus_sequentially_into(bool forward);
     void navigate_focus_sequentially_from_container(Node& container, bool forward);
-    void run_unfocusing_steps(Node& old_focus_target);
     bool selection_is_eligible_for_text_fragment_generation(Range const&) const;
     Optional<URL::URL> generate_text_fragment_url(Range const&, URL::URL const& current_url);
     ReadonlySpan<GC::Ref<Range>> text_fragment_ranges() const { return m_text_fragment_ranges; }

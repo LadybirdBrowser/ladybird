@@ -62,10 +62,6 @@ Utf16FlyString input_type_keyword(HTMLInputElement const&);
 // https://html.spec.whatwg.org/multipage/input.html#do-not-apply
 WEB_API bool input_has_type_fact(HTMLInputElement const&, u32 fact);
 
-WEB_API bool input_is_checked(HTMLInputElement const&);
-
-WEB_API Utf16String input_value(HTMLInputElement const&);
-WEB_API WebIDL::ExceptionOr<void> input_set_value(HTMLInputElement&, Utf16View);
 WEB_API void input_set_slider_value_from_user(HTMLInputElement&, double);
 
 enum class MultipleHandling {

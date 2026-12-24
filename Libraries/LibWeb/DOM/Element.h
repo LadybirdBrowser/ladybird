@@ -406,7 +406,6 @@ public:
     // NB: Empty if the steps threw.
     Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
-    bool set_inner_html(Utf16String const& html);
 
     void request_fullscreen(GC::Ptr<WebIDL::Promise>, FullscreenRequester = FullscreenRequester::Bindings);
 
@@ -421,7 +420,6 @@ public:
     bool set_outer_html(Utf16String const& html);
 
     bool is_focused() const;
-    bool is_the_active_element() const;
 
     bool is_being_activated() const { return has_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED); }
     void set_being_activated(bool);
@@ -539,13 +537,11 @@ public:
     static bool rust_does_not_snap(Node*);
 
     bool is_actually_disabled() const;
-    bool is_disabled_form_control() const;
 
     bool has_display_contents() const;
 
     // The name of the role of the element, a static string, if it has one.
     // https://w3c.github.io/core-aam/#roleMappingComputedRole
-    Optional<StringView> computed_role() const;
 
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
     bool has_custom_element_definition() const { return !!custom_element_definition(); }

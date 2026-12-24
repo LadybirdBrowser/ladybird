@@ -7,7 +7,6 @@
 //! The accessible name and description computation.
 //! https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_te
 
-use crate::dom::entry_node::EntryNode;
 use std::collections::HashSet;
 
 use ak::Utf16StringUnits;
@@ -873,14 +872,4 @@ pub(crate) fn accessible_description(
         return to_flat_string(&title);
     }
     ak::Utf16String::default()
-}
-
-/// The accessible name of the node, as the raw word of a reference to a string that passes to the caller.
-/// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_accessible_name(node: EntryNode<'_>) -> usize {
-    let (mut main_thread, node) = node.enter();
-    accessible_name(&mut main_thread, node, ShouldComputeRole::Yes)
-        .0
-        .into_raw()
 }

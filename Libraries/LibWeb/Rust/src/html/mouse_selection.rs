@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use libgc_api::{Trace, Visitor};
 
 use crate::css::css_enums::{positioning, user_select};
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelRect};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
@@ -26,7 +26,6 @@ use crate::dom::cssom_view::{
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_steps::element_box_kind;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -2065,15 +2064,6 @@ pub fn point_is_in_viewport_outside_other_shadow_trees(
     root.is_none_or(|root| !root.is_shadow_root() || is_allowed_shadow_root(root.cell()))
 }
 
-/// The node that a hit test of `document` finds at `point` in its visual viewport, or null, for WebDriver.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_node_at_point(document: EntryNode<'_>, point: FfiCssPixelPoint) -> *const NodeCell {
-    let (mut main_thread, document) = document.enter();
-    hit_test(&mut main_thread, document, point.into(), None)
-        .and_then(|hit| hit.node)
-        .map_or(core::ptr::null(), |node| core::ptr::from_ref(node.cell()))
-}
-
 /// Hands `append` each element of what elementsFromPoint() answers for `context`, a document or a shadow root, in
 /// order. The element is only guaranteed to stay alive until `append` next calls into C++, so it must root it, as
 /// wrapping it does, before then.
@@ -2130,24 +2120,4 @@ pub fn elements_from_point(
     for element in sequence {
         append(element.cell());
     }
-}
-
-/// Hands `append` each element of what elementsFromPoint() answers for `document`, in order, for WebDriver.
-///
-/// # Safety
-///
-/// The document must be live, the call must be made on the main thread, and the callback must root each element it is
-/// handed before it calls into C++.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_elements_from_point(
-    document: &NodeCell,
-    x: f64,
-    y: f64,
-    context: *mut core::ffi::c_void,
-    append: unsafe extern "C" fn(*mut core::ffi::c_void, &NodeCell),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let cx = unsafe { crate::dom::bindings::OnMainThreadByContract::new() };
-    // SAFETY: Guaranteed by the caller.
-    elements_from_point(cx, document, x, y, |element| unsafe { append(context, element) });
 }

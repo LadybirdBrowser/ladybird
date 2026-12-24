@@ -348,6 +348,4 @@ ENUMERATE_HTML_ATTRIBUTES
 
 }
 
-WEB_API bool is_boolean_attribute(Utf16FlyString const& attribute);
-
 }

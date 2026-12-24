@@ -64,10 +64,8 @@ inline bool is_submittable(HTMLElement const& element)
 
 WEB_API void click_element(HTMLElement&);
 HTMLFormElement* form_owner(HTMLElement const&);
-WEB_API bool is_disabled_form_control(HTMLElement const&);
 WEB_API bool is_mutable(HTMLElement const&);
 WEB_API Utf16String form_value(HTMLElement const&);
-WEB_API void run_clear_algorithm(HTMLElement&);
 bool uses_button_layout(HTMLElement const&);
 bool is_devolvable_widget(HTMLElement const&);
 WEB_API Utf16String get_the_text_steps(HTMLElement&);

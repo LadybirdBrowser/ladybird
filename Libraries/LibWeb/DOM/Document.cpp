@@ -3405,12 +3405,6 @@ void Document::navigate_focus_sequentially_from_container(Node& container, bool 
     RustFFI::rust_html_navigate_focus_sequentially_from_container(&container, forward);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
-void Document::run_unfocusing_steps(Node& old_focus_target)
-{
-    RustFFI::rust_html_run_unfocusing_steps(&old_focus_target);
-}
-
 bool Document::selection_is_eligible_for_text_fragment_generation(Range const& range) const
 {
     return RustFFI::rust_html_selection_is_eligible_for_text_fragment_generation(this, &range);

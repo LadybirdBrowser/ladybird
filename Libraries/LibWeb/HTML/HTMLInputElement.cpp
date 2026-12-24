@@ -56,24 +56,6 @@ Utf16FlyString input_type_keyword(HTMLInputElement const& input)
     return Utf16FlyString::adopt_raw(DOM::RustFFI::rust_html_input_type_keyword(&input));
 }
 
-bool input_is_checked(HTMLInputElement const& input)
-{
-    return DOM::RustFFI::rust_html_text_control_core(&input)->flags & DOM::RustFFI::INPUT_CHECKED;
-}
-
-// NB: libweb_rust works out the value and sets it, see Rust/src/html/input_state.rs.
-Utf16String input_value(HTMLInputElement const& input)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value(&input));
-}
-
-WebIDL::ExceptionOr<void> input_set_value(HTMLInputElement& input, Utf16View value)
-{
-    if (!DOM::RustFFI::rust_html_input_set_value(&input, Utf16String::from_utf16(value).into_raw()))
-        return WebIDL::InvalidStateError::create("Setting value of input type file to non-empty string"_utf16);
-    return {};
-}
-
 // NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs.
 void input_set_slider_value_from_user(HTMLInputElement& input, double number)
 {

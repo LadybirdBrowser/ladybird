@@ -122,12 +122,6 @@ GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement 
     return submittable_elements;
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-void option_set_selected(HTMLOptionElement& option, bool selected)
-{
-    DOM::RustFFI::rust_html_option_set_selected(&option, selected);
-}
-
 void web_html_form_element_submittable_elements(HTMLFormElement& form, void* elements, void (*on_element)(void*, DOM::Element*))
 {
     for (auto& element : form_submittable_elements(form))

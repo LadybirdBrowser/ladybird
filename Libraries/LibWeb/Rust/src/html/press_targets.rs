@@ -31,7 +31,7 @@ fn is_input_with(node: NodeRef, fact: u32) -> bool {
     node.class_id() == NodeClassId::HTMLInputElement && input_state::facts(input_state::type_state(node)) & fact != 0
 }
 
-/// Whether `node` is a form control that is disabled, as Element::is_disabled_form_control() tells it.
+/// Whether `node` is a form control that is disabled, such as a button, input, select or textarea element.
 pub(crate) fn is_disabled_form_control(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     node.is_element()
         && !matches!(

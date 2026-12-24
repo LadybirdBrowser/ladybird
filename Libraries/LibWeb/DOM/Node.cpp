@@ -2032,13 +2032,6 @@ void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
     mark_box(marks);
 }
 
-// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-// NB: libweb_rust runs the computation, see Rust/src/html/accessible_name.rs.
-Utf16String Node::accessible_name() const
-{
-    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this));
-}
-
 GC::Ptr<ShadowRoot> Node::containing_shadow_root()
 {
     // NB: libweb_rust finds it, see Rust/src/dom/queries.rs.

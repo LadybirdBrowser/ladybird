@@ -37,12 +37,6 @@ HTMLFormElement* form_owner(HTMLElement const& element)
     return static_cast<HTMLFormElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_form_owner(&element)));
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
-bool is_disabled_form_control(HTMLElement const& element)
-{
-    return DOM::RustFFI::rust_html_is_disabled_form_control(&element);
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
 bool is_mutable(HTMLElement const& element)
 {
@@ -55,12 +49,6 @@ Utf16String form_value(HTMLElement const& element)
     if (auto raw = DOM::RustFFI::rust_html_optional_value(&element))
         return Utf16String::adopt_raw(raw);
     return {};
-}
-
-// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-void run_clear_algorithm(HTMLElement& element)
-{
-    DOM::RustFFI::rust_html_run_clear_algorithm(&element);
 }
 
 // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
