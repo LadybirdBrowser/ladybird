@@ -19,8 +19,6 @@ class WEB_API DedicatedWorkerGlobalScope
 public:
     virtual ~DedicatedWorkerGlobalScope() override;
 
-    void close();
-
     // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#concept-AnimationFrameProvider-supported
     bool is_supported() const;
 

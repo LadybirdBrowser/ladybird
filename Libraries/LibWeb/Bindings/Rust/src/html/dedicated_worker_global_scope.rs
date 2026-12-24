@@ -17,13 +17,8 @@ use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::structured_serialize::TransferListEntry;
-use crate::html::window_or_worker_global_scope::global_scope_cell;
 pub(crate) use crate::html::window_or_worker_global_scope::{cancel_animation_frame, request_animation_frame};
 use crate::html::worker_global_scope::{Owner, WorkerGlobalScope, WorkerGlobalScopeRef, worker_global_scope};
-
-unsafe extern "C" {
-    fn web_html_worker_global_scope_close(global_scope: *mut c_void, is_dedicated: bool);
-}
 
 /// Enables the port message queue of the inside port of `global_scope`, a DedicatedWorkerGlobalScope, as its onmessage
 /// setter does.
@@ -72,8 +67,8 @@ pub(crate) fn post_message<'w>(
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-close
 pub(crate) fn close(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    // SAFETY: The global scope is live.
-    unsafe { web_html_worker_global_scope_close(global_scope_cell(this), true) };
+    // The close() method steps are to close a worker given this.
+    worker_global_scope(this).close_a_worker();
     Ok(())
 }
 

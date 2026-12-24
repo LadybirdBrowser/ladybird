@@ -41,13 +41,6 @@ DedicatedWorkerGlobalScope::DedicatedWorkerGlobalScope(GC::Ref<Web::Page> page)
 
 DedicatedWorkerGlobalScope::~DedicatedWorkerGlobalScope() = default;
 
-// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-close
-void DedicatedWorkerGlobalScope::close()
-{
-    // The close() method steps are to close a worker given this.
-    close_a_worker();
-}
-
 // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#concept-AnimationFrameProvider-supported
 bool DedicatedWorkerGlobalScope::is_supported() const
 {
