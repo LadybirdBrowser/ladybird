@@ -153,7 +153,17 @@ fn watch_array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointS
         .watch_slot_for_replacements(vm, property.property_offset?)?;
     let set = WatchpointSet::create(vm);
     replacement_watchpoint_set.add_dependent_set(vm, set);
+    realm.storage.array_iterator_builtin_next.set(Some(next));
     Some(set)
+}
+
+/// The builtin `next` method that array iterators of the realm have, as array_iterators_have_builtin_next() told.
+pub fn array_iterator_builtin_next(realm: Gc<Realm>) -> Gc<FunctionObject> {
+    realm
+        .storage
+        .array_iterator_builtin_next
+        .get()
+        .expect("array_iterators_have_builtin_next() was true")
 }
 
 /// The set that stays valid while array iterators of the realm have no `return` method, if they have none.

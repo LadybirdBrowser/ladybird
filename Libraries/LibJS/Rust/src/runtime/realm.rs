@@ -72,6 +72,9 @@ pub struct RealmStorage {
     pub(crate) set_iteration: WatchedCondition,
     /// Whether array iterators are iterated as themselves (see `runtime::realm_watchpoints`).
     pub(crate) array_iterator_iteration: WatchedCondition,
+    /// The builtin `next` of %ArrayIteratorPrototype%, which array iterators have while the realm's
+    /// `array_iterator_next_watchpoint_set` is valid (see `runtime::realm_watchpoints`).
+    pub(crate) array_iterator_builtin_next: Cell<Option<Gc<FunctionObject>>>,
     /// The stack strings that the stack getter built for objects of the realm whose error data the objects of several
     /// realms share, keyed weakly by the object. The stack getter creates the map on the first such read (see
     /// `ErrorData::cached_string()`).
@@ -104,6 +107,7 @@ unsafe impl Trace for Realm {
         self.storage.map_iteration.trace(visitor);
         self.storage.set_iteration.trace(visitor);
         self.storage.array_iterator_iteration.trace(visitor);
+        self.storage.array_iterator_builtin_next.trace(visitor);
         self.storage.default_array_prototype_chain.trace(visitor);
         self.storage
             .stack_strings_of_objects_with_shared_error_data
