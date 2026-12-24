@@ -1,0 +1,16 @@
+--x: initial: yes yes
+--x: calc(1px + 1%): yes yes
+--x: calc(1% + 1px): yes yes
+--x: calc(2px + 1%): no no
+--x: calc(1px + 2%): no no
+--x: min(1% + 1px, 3px): no no
+--x: calc(sibling-index() * 1px + 1%): yes yes
+--x: calc(sibling-index() * 2px + 1%): no no
+--x: calc(2 * (0.5px + 0.5%)): yes yes
+--large: calc(0.1% + 1e16px): yes yes
+--large: calc(1e16px + 0.2%): no no
+--min: min(1% + sibling-index() * 1px, 3px): yes yes
+--min: min(2% + sibling-index() * 1px, 3px): no no
+--x > 1px: no no
+--x >= calc(1px + 1%): no no
+0px < --x < 10px: no no
