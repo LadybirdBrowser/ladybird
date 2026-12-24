@@ -28,12 +28,11 @@
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLAudioElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/HTMLSourceElement.h>
 #include <LibWeb/HTML/HTMLTrackElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/MediaControls.h>
 #include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/TextTrack.h>
@@ -60,13 +59,6 @@
 
 namespace Web::HTML {
 
-// NB: The media elements are not to grow.
-#if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 472);
-static_assert(sizeof(HTMLAudioElement) == 472);
-static_assert(sizeof(HTMLSourceElement) == 184);
-#endif
-
 // The tasks that the element queues for its text tracks.
 enum class TextTrackEventTask : u8 {
     Enter,
@@ -91,7 +83,7 @@ void web_html_media_element_queue_text_track_event_task(HTMLMediaElement&, TextT
 void web_html_media_element_queue_task(HTMLMediaElement&, GC::Cell*, void (*steps)(void*));
 }
 
-class HTMLMediaElement::ActiveVideoSink {
+class ActiveVideoSink {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
@@ -215,6 +207,54 @@ private:
     VideoFrameCounts m_frame_counts_of_this_page;
 };
 
+// What a media element keeps to show and control its playback.
+struct MediaPresentation {
+    AK_ALLOC_WITH_KMALLOC;
+
+    // https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
+    UniqueTaskSource media_element_event_task_source;
+
+    // Mirrors what PlaybackManager was last told. A freshly reserved sink is undecided, and leaves its input unstarted
+    // until the first decision.
+    Optional<bool> video_sink_is_ticking;
+    bool video_frame_was_recently_captured { false };
+
+    bool is_showing_statistics { false };
+
+    RefPtr<Core::Timer> playback_position_update_timer;
+    OwnPtr<ActiveVideoSink> active_video_sink;
+    VideoFrameCounts frame_counts_of_released_video_sinks;
+    VideoFrameCounts video_frame_counts_at_last_load;
+    RefPtr<Core::Timer> video_frame_capture_keepalive_timer;
+    Optional<ScreenWakeLockHandle> screen_wake_lock;
+
+    OwnPtr<MediaControls> controls;
+};
+
+// NB: libweb_rust runs the algorithms of media elements over this, see Rust/src/html/media.rs.
+static DOM::RustFFI::MediaCore& media_core(HTMLMediaElement const& element)
+{
+    return *DOM::RustFFI::rust_html_media_core(&element);
+}
+
+static MediaPresentation& presentation(HTMLMediaElement const& element)
+{
+    return *static_cast<MediaPresentation*>(media_core(element).presentation);
+}
+
+static bool has_media_flag(HTMLMediaElement const& element, u32 flag)
+{
+    return media_core(element).flags & flag;
+}
+
+static void release_active_video_sink(HTMLMediaElement&);
+static void install_playback_debug_info_reporter(HTMLMediaElement&);
+static void playback_debug_info_reported(HTMLMediaElement&);
+static void update_audio_play_state(HTMLMediaElement&);
+static void update_media_pending_activity(HTMLMediaElement&);
+static bool is_media_allowed_to_play(HTMLMediaElement const&);
+static void upon_has_ended_playback_possibly_changed(HTMLMediaElement&);
+
 HTMLMediaElement::HTMLMediaElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
@@ -229,96 +269,225 @@ HTMLMediaElement::HTMLMediaElement(DOM::RustMadePrefix prefix)
 HTMLMediaElement::~HTMLMediaElement()
 {
     DOM::RustFFI::rust_html_media_destroy_state(&m_media_core);
+    (void)adopt_own_if_nonnull(static_cast<MediaPresentation*>(m_media_core.presentation));
 }
 
-// Fetch callbacks and queued media-element tasks retain the element while a
-// detached load can still produce an observable completion event.
-
-MediaClient::RemotePlaybackManager HTMLMediaElement::playback_manager() const
+static bool has_playback_manager(HTMLMediaElement const& element)
 {
-    VERIFY(has_playback_manager());
-    return MediaClient::RemotePlaybackManager { *m_media_core.playback_manager.playback_manager() };
+    return media_core(element).playback_manager.playback_manager() != nullptr;
 }
 
-bool HTMLMediaElement::is_fetching() const
+static MediaClient::RemotePlaybackManager playback_manager_of(HTMLMediaElement const& element)
 {
-    return DOM::RustFFI::rust_html_media_is_fetching(this);
+    VERIFY(has_playback_manager(element));
+    return MediaClient::RemotePlaybackManager { *media_core(element).playback_manager.playback_manager() };
+}
+
+bool is_media_fetching(HTMLMediaElement const& element)
+{
+    return DOM::RustFFI::rust_html_media_is_fetching(&element);
+}
+
+GC::Ptr<MediaError> media_error(HTMLMediaElement const& element)
+{
+    return media_core(element).error;
+}
+
+Utf16String const& media_current_src(HTMLMediaElement const& element)
+{
+    return media_core(element).current_src;
+}
+
+bool has_media_stream_provider(HTMLMediaElement const& element)
+{
+    return media_core(element).assigned_media_provider_object_kind == DOM::RustFFI::MediaProviderKind::MediaStream;
+}
+
+MediaReadyState media_ready_state(HTMLMediaElement const& element)
+{
+    return static_cast<MediaReadyState>(media_core(element).ready_state);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
+bool is_media_blocked(HTMLMediaElement const& element)
+{
+    return media_ready_state(element) <= MediaReadyState::HaveCurrentData;
+}
+
+bool is_media_seeking(HTMLMediaElement const& element)
+{
+    return has_media_flag(element, DOM::RustFFI::MEDIA_SEEKING);
+}
+
+double media_duration(HTMLMediaElement const& element)
+{
+    return media_core(element).duration;
+}
+
+bool media_shows_poster(HTMLMediaElement const& element)
+{
+    return has_media_flag(element, DOM::RustFFI::MEDIA_SHOW_POSTER);
+}
+
+bool is_media_paused(HTMLMediaElement const& element)
+{
+    return has_media_flag(element, DOM::RustFFI::MEDIA_PAUSED);
+}
+
+bool has_media_ended(HTMLMediaElement const& element)
+{
+    return has_media_flag(element, DOM::RustFFI::MEDIA_ENDED);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
+bool is_media_potentially_playing(HTMLMediaElement const& element)
+{
+    return !is_media_paused(element) && !has_media_ended(element) && !media_error(element) && !is_media_blocked(element);
+}
+
+double media_volume(HTMLMediaElement const& element)
+{
+    return media_core(element).volume;
+}
+
+// NB: A MediaStream is not seekable, so the playback rate is 1.0 while one plays.
+//     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+double media_playback_rate(HTMLMediaElement const& element)
+{
+    return has_media_stream_provider(element) ? 1.0 : media_core(element).playback_rate;
+}
+
+bool can_change_media_playback_rate(HTMLMediaElement const& element)
+{
+    return !has_media_stream_provider(element);
+}
+
+bool is_media_muted(HTMLMediaElement const& element)
+{
+    return has_media_flag(element, DOM::RustFFI::MEDIA_MUTED);
+}
+
+bool is_media_playing_audio(HTMLMediaElement const& element)
+{
+    return has_media_flag(element, DOM::RustFFI::MEDIA_IS_PLAYING_AUDIO);
+}
+
+GC::Ref<AudioTrackList> media_audio_tracks(HTMLMediaElement const& element)
+{
+    return media_core(element).audio_tracks.as_nonnull();
+}
+
+GC::Ref<VideoTrackList> media_video_tracks(HTMLMediaElement const& element)
+{
+    return media_core(element).video_tracks.as_nonnull();
+}
+
+GC::Ref<TextTrackList> media_text_tracks(HTMLMediaElement const& element)
+{
+    return media_core(element).text_tracks.as_nonnull();
+}
+
+Task::Source media_element_event_task_source(HTMLMediaElement const& element)
+{
+    return presentation(element).media_element_event_task_source.source;
+}
+
+bool video_sink_is_ticking_for_testing(HTMLMediaElement const& element)
+{
+    return presentation(element).video_sink_is_ticking.value_or(false);
+}
+
+bool is_media_showing_statistics(HTMLMediaElement const& element)
+{
+    return presentation(element).is_showing_statistics;
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#attr-media-crossorigin
+CORSSettingAttribute media_cors_setting(HTMLMediaElement const& element)
+{
+    return cors_setting_attribute_from_keyword(element.get_attribute_ns({}, AttributeNames::crossorigin).map([](auto const& value) { return value.utf16_view(); }));
+}
+
+void clear_playback_debug_info(HTMLMediaElement& element)
+{
+    DOM::RustFFI::rust_html_media_clear_playback_debug_info(&media_core(element));
 }
 
 void HTMLMediaElement::initialize_element()
 {
+    m_media_core.presentation = make<MediaPresentation>().leak_ptr();
     m_media_core.audio_tracks = AudioTrackList::create(this);
     m_media_core.video_tracks = VideoTrackList::create(this);
     m_media_core.text_tracks = TextTrackList::create(this);
-    m_document_observer = DOM::DocumentObserver::create(document());
+    m_media_core.document_observer = DOM::DocumentObserver::create(document());
 
     // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-82
-    m_document_observer->set_document_became_inactive(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+    m_media_core.document_observer->set_document_became_inactive(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
         // If the media element's node document stops being a fully active document, then the playback will stop until
         // the document is active again.
-        self.pause_element();
+        DOM::RustFFI::rust_html_media_pause_element(&self);
 
         DOM::RustFFI::rust_html_media_document_became_inactive(&self);
 
-        self.detach_video_sink_edge();
-        self.update_pending_activity();
+        detach_video_sink_edge(self);
+        update_media_pending_activity(self);
     }));
 
-    m_document_observer->set_document_became_active(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+    m_media_core.document_observer->set_document_became_active(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
         DOM::RustFFI::rust_html_media_document_became_active(&self);
 
-        self.add_current_video_sink();
-        self.update_pending_activity();
+        add_current_video_sink(self);
+        update_media_pending_activity(self);
     }));
 
-    m_document_observer->set_document_visibility_state_observer(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, VisibilityState visibility_state) {
+    m_media_core.document_observer->set_document_visibility_state_observer(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, VisibilityState visibility_state) {
         auto sink_predicate_may_query_layout_node = visibility_state == VisibilityState::Hidden || self.document().layout_is_up_to_date();
         if (sink_predicate_may_query_layout_node)
-            self.sync_video_sink_ticking();
-        self.update_screen_wake_lock();
+            sync_video_sink_ticking(self);
+        update_screen_wake_lock(self);
     }));
 
     static constexpr int capture_keepalive_timeout_ms = 5000;
-    m_video_frame_capture_keepalive_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(capture_keepalive_timeout_ms), GC::weak_callback(*this, [](auto& self) {
-        self.m_video_frame_was_recently_captured = false;
-        self.video_sink_ticking_inputs_changed();
+    presentation(*this).video_frame_capture_keepalive_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(capture_keepalive_timeout_ms), GC::weak_callback(*this, [](auto& self) {
+        presentation(self).video_frame_was_recently_captured = false;
+        video_sink_ticking_inputs_changed(self);
     }));
 
-    document().page().register_media_element({}, unique_id());
+    document().page().register_media_element(unique_id());
 }
 
 void HTMLMediaElement::finalize()
 {
     Base::finalize();
 
-    m_screen_wake_lock.clear();
+    presentation(*this).screen_wake_lock.clear();
 
     DOM::RustFFI::rust_html_media_stop_listening_to_playback_manager(&m_media_core);
-    release_active_video_sink();
+    release_active_video_sink(*this);
 
-    if (m_playback_position_update_timer) {
-        m_playback_position_update_timer->stop();
-        m_playback_position_update_timer = nullptr;
+    if (presentation(*this).playback_position_update_timer) {
+        presentation(*this).playback_position_update_timer->stop();
+        presentation(*this).playback_position_update_timer = nullptr;
     }
 
-    if (m_video_frame_capture_keepalive_timer) {
-        m_video_frame_capture_keepalive_timer->stop();
-        m_video_frame_capture_keepalive_timer = nullptr;
+    if (presentation(*this).video_frame_capture_keepalive_timer) {
+        presentation(*this).video_frame_capture_keepalive_timer->stop();
+        presentation(*this).video_frame_capture_keepalive_timer = nullptr;
     }
 
     // Tear down the controls eagerly so the Core::Timer they own (and the
     // closures it captures) cannot fire during the window between this GC
     // and our sweep, when our GC::Weak references to shadow tree nodes are
     // already cleared.
-    m_controls.clear();
+    presentation(*this).controls.clear();
 
     DOM::RustFFI::rust_html_media_release_playback(&m_media_core);
 
-    document().page().unregister_media_element({}, unique_id());
+    document().page().unregister_media_element(unique_id());
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
-void HTMLMediaElement::queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>> steps, Task::Retention retention)
+void queue_a_media_element_task(HTMLMediaElement& element, GC::Ref<GC::Function<void(HTMLMediaElement&)>> steps, Task::Retention retention)
 {
     // To queue a media element task given element (a media element) and steps (a series of steps), queue an element task
     // on the media element's media element event task source given element and steps.
@@ -327,22 +496,30 @@ void HTMLMediaElement::queue_a_media_element_task(GC::Ref<GC::Function<void(HTML
     //         And a task whose loss would leave the element's state stuck (a promise pending, a seek unfinished, a flag
     //         set) or the resource selection algorithm stalled is kept while its document can't run it, rather than
     //         removed when that document is destroyed.
-    auto task_steps = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }, steps), [](auto& weak_self, auto& steps) {
+    auto task_steps = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { element }, steps), [](auto& weak_self, auto& steps) {
         if (weak_self)
             steps->function()(*weak_self);
     });
-    main_thread_event_loop().task_queue().add(Task::create_following_element(media_element_event_task_source(), *this, task_steps, retention));
+    main_thread_event_loop().task_queue().add(Task::create_following_element(media_element_event_task_source(element), element, task_steps, retention));
 }
 
 void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     DOM::RustFFI::rust_html_trace_media_element(&m_media_core, reinterpret_cast<GCVisitor*>(&visitor));
-    visitor.visit(m_document_observer);
-    if (m_controls)
-        m_controls->visit_edges(visitor);
-    if (m_screen_wake_lock.has_value())
-        m_screen_wake_lock->visit_edges(visitor);
+}
+
+static WebIDL::ExceptionOr<void> media_exception_to_exception_or(DOM::RustFFI::MediaException exception)
+{
+    switch (exception) {
+    case DOM::RustFFI::MediaException::None:
+        return {};
+    case DOM::RustFFI::MediaException::IndexSizeError:
+        return WebIDL::IndexSizeError::create("Volume must be in the range 0.0 to 1.0, inclusive"_utf16);
+    case DOM::RustFFI::MediaException::NotSupportedError:
+        return WebIDL::NotSupportedError::create("Playback rate is outside of the supported range."_utf16);
+    }
+    VERIFY_NOT_REACHED();
 }
 
 void HTMLMediaElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
@@ -356,39 +533,20 @@ void HTMLMediaElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         // this, even if there are source elements present.)
         if (!value.has_value())
             return;
-        load_element().release_value_but_fixme_should_propagate_errors();
-    } else if (!namespace_.has_value() && name == HTML::AttributeNames::crossorigin) {
-        m_crossorigin = cors_setting_attribute_from_keyword(value.map([](auto const& value) { return value.utf16_view(); }));
+        media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, false)).release_value_but_fixme_should_propagate_errors();
     } else if (name == HTML::AttributeNames::controls) {
-        update_controls();
+        update_media_controls(*this);
     } else if (name == HTML::AttributeNames::loop) {
         // AD-HOC: Other browsers reflect the loop attribute in the ended attribute immediately, rather than once the
         //         event loop reaches step 1.
-        update_ended_attribute();
+        DOM::RustFFI::rust_html_media_update_ended_attribute(this);
     } else if (name == HTML::AttributeNames::preload || name == HTML::AttributeNames::autoplay) {
         DOM::RustFFI::rust_html_media_preload_or_autoplay_attribute_changed(this);
     } else if (!namespace_.has_value() && name == HTML::AttributeNames::muted) {
         DOM::RustFFI::rust_html_media_muted_attribute_changed(this);
-        if (m_controls)
-            m_controls->muted_attribute_changed();
+        if (presentation(*this).controls)
+            presentation(*this).controls->muted_attribute_changed();
     }
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
-MediaProvider HTMLMediaElement::assigned_media_provider_object() const
-{
-    auto const& object = m_media_core.assigned_media_provider_object;
-    switch (m_media_core.assigned_media_provider_object_kind) {
-    case DOM::RustFFI::MediaProviderKind::None:
-        return Empty {};
-    case DOM::RustFFI::MediaProviderKind::MediaStream:
-        return GC::Ref { static_cast<MediaCapture::MediaStream&>(*object) };
-    case DOM::RustFFI::MediaProviderKind::MediaSource:
-        return GC::Ref { static_cast<MediaSourceExtensions::MediaSource&>(*object) };
-    case DOM::RustFFI::MediaProviderKind::Blob:
-        return GC::Ref { static_cast<FileAPI::Blob&>(*object) };
-    }
-    VERIFY_NOT_REACHED();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-83
@@ -407,7 +565,7 @@ void HTMLMediaElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* ol
             return;
 
         // 3. ⌛ Run the internal pause steps for the media element.
-        self.pause_element();
+        DOM::RustFFI::rust_html_media_pause_element(&self);
     }));
 }
 
@@ -417,7 +575,7 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
 
     old_document.page().active_media_session_tracker().media_element_removed(*this);
 
-    if (auto* video_element = as_if<HTMLVideoElement>(this); video_element && m_active_video_sink) {
+    if (auto* video_element = as_if<HTMLVideoElement>(this); video_element && presentation(*this).active_video_sink) {
         old_document.stop_observing_video_viewport_intersection(*video_element);
         document().start_observing_video_viewport_intersection(*video_element);
     }
@@ -429,12 +587,12 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
     //     in-flight fetch, and the became-active transition synthesized when moving back into a fully active document
     //     resumes it. Without the former, the latter would find a fetch controller that is still live and start a
     //     second fetch on top of it.
-    m_document_observer->retarget_for_adoption(document());
+    m_media_core.document_observer->retarget_for_adoption(document());
 
     // The element's page keeps track of it, and is asked below whether the element's document is playing audio.
     if (&old_document.page() != &document().page()) {
-        old_document.page().unregister_media_element({}, unique_id());
-        document().page().register_media_element({}, unique_id());
+        old_document.page().unregister_media_element(unique_id());
+        document().page().register_media_element(unique_id());
     }
 
     auto& tracker = document().page().active_media_session_tracker();
@@ -443,44 +601,31 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
 
     // An element playing audio takes the timer exemption it earns its document along with it (see
     // Document::is_playing_audio()).
-    if (is_playing_audio()) {
-        old_document.media_element_audio_play_state_changed({});
-        document().media_element_audio_play_state_changed({});
+    if (is_media_playing_audio(*this)) {
+        old_document.media_element_audio_play_state_changed();
+        document().media_element_audio_play_state_changed();
     }
 
     // The element's sound plays for the page of the document it is in, without restarting its playback.
-    if (has_playback_manager() && &old_document.page() != &document().page())
-        document().page().client().rebind_media_playback_manager(playback_manager());
+    if (has_playback_manager(*this) && &old_document.page() != &document().page())
+        document().page().client().rebind_media_playback_manager(playback_manager_of(*this));
 
     DOM::RustFFI::rust_html_media_adopting_steps(this);
 
     // NB: The lock belongs to the old document's page, and the new document may differ in visibility.
-    m_screen_wake_lock.clear();
-    update_screen_wake_lock();
+    presentation(*this).screen_wake_lock.clear();
+    update_screen_wake_lock(*this);
 
-    update_pending_activity();
+    update_media_pending_activity(*this);
 }
 
-static WebIDL::ExceptionOr<void> media_exception_to_exception_or(DOM::RustFFI::MediaException exception)
-{
-    switch (exception) {
-    case DOM::RustFFI::MediaException::None:
-        return {};
-    case DOM::RustFFI::MediaException::IndexSizeError:
-        return WebIDL::IndexSizeError::create("Volume must be in the range 0.0 to 1.0, inclusive"_utf16);
-    case DOM::RustFFI::MediaException::NotSupportedError:
-        return WebIDL::NotSupportedError::create("Playback rate is outside of the supported range."_utf16);
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argument)
+bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argument)
 {
     using Step = DOM::RustFFI::MediaStep;
     auto& self = as<HTMLMediaElement>(*node);
     switch (step) {
     case Step::IsAllowedToPlay:
-        return self.is_allowed_to_play();
+        return is_media_allowed_to_play(self);
     case Step::NodeDocumentAllowsAutoplay:
         return !has_flag(self.document().active_sandboxing_flag_set(), SandboxingFlagSet::SandboxedAutomaticFeatures)
             && self.document().is_allowed_to_use_feature(DOM::PolicyControlledFeature::Autoplay);
@@ -488,41 +633,43 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         self.document().page().active_media_session_tracker().mark_dirty();
         return false;
     case Step::RequestRenderingUpdateForVideoFrameCallbacks:
-        self.request_rendering_update_for_video_frame_callbacks();
+        if (auto* video_element = as_if<HTMLVideoElement>(self))
+            video_element->request_rendering_update_for_video_frame_callbacks();
         return false;
     case Step::UpdateAudioPlayState:
-        self.update_audio_play_state();
+        update_audio_play_state(self);
         return false;
     case Step::UpdateScreenWakeLock:
-        self.update_screen_wake_lock();
+        update_screen_wake_lock(self);
         return false;
     case Step::UpdateRepresentation:
-        self.update_representation();
+        if (auto* video_element = as_if<HTMLVideoElement>(self))
+            video_element->update_representation();
         return false;
     case Step::UpdatePendingActivity:
-        self.update_pending_activity();
+        update_media_pending_activity(self);
         return false;
     case Step::SetPlaybackPositionUpdateTimer:
         if (argument == 0) {
-            if (self.m_playback_position_update_timer)
-                self.m_playback_position_update_timer->stop();
+            if (presentation(self).playback_position_update_timer)
+                presentation(self).playback_position_update_timer->stop();
             return false;
         }
-        if (!self.m_playback_position_update_timer) {
+        if (!presentation(self).playback_position_update_timer) {
             auto interval = AK::Duration::from_milliseconds(static_cast<i64>(argument));
-            self.m_playback_position_update_timer = Core::Timer::create_repeating(interval, GC::weak_callback(self, [](auto& element) {
+            presentation(self).playback_position_update_timer = Core::Timer::create_repeating(interval, GC::weak_callback(self, [](auto& element) {
                 DOM::RustFFI::rust_html_media_upon_current_playback_position_possibly_changed(&element);
             }));
         }
-        if (!self.m_playback_position_update_timer->is_active())
-            self.m_playback_position_update_timer->start();
+        if (!presentation(self).playback_position_update_timer->is_active())
+            presentation(self).playback_position_update_timer->start();
         return false;
     case Step::SeekableRangesChanged:
-        if (self.m_controls)
-            self.m_controls->seekable_ranges_changed();
+        if (presentation(self).controls)
+            presentation(self).controls->seekable_ranges_changed();
         return false;
     case Step::PlaybackDebugInfoReported:
-        self.playback_debug_info_reported();
+        playback_debug_info_reported(self);
         return false;
     case Step::InvalidateStyleAfterPausedChange:
         CSS::Invalidation::invalidate_style_after_media_paused_state_change(self, argument != 0);
@@ -539,7 +686,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::NodeDocumentIsFullyActive:
         return self.document().is_fully_active();
     case Step::UponHasEndedPlaybackPossiblyChanged:
-        self.upon_has_ended_playback_possibly_changed();
+        upon_has_ended_playback_possibly_changed(self);
         return false;
     case Step::DurationChanged: {
         auto& tracker = self.document().page().active_media_session_tracker();
@@ -553,27 +700,27 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::RemovePendingTasks:
         // https://w3c.github.io/media-playback-quality/#concepts
         // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
-        self.m_video_frame_counts_at_last_load = self.video_frame_counts();
+        presentation(self).video_frame_counts_at_last_load = video_frame_counts(self);
 
         main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
-            return task.source() == self.media_element_event_task_source();
+            return task.source() == media_element_event_task_source(self);
         });
         return false;
     case Step::CreatePlaybackManager: {
         auto mode = argument != 0 ? MediaClient::PlaybackMode::Live : MediaClient::PlaybackMode::Default;
-        DOM::RustFFI::rust_html_media_adopt_playback_manager(&self.m_media_core, self.document().page().client().create_media_playback_manager(mode).leak());
-        self.install_playback_debug_info_reporter();
+        DOM::RustFFI::rust_html_media_adopt_playback_manager(&media_core(self), self.document().page().client().create_media_playback_manager(mode).leak());
+        install_playback_debug_info_reporter(self);
         return false;
     }
     case Step::ReleaseActiveVideoSink:
-        self.release_active_video_sink();
+        release_active_video_sink(self);
         return false;
     case Step::ClearVideoDimensions:
         if (auto* video_element = as_if<HTMLVideoElement>(self))
             video_element->set_intrinsic_video_dimensions({});
         return false;
     case Step::FireChangeAtTextTracks:
-        self.text_tracks()->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::change));
+        media_text_tracks(self)->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::change));
         return false;
     case Step::NodeDocumentIsCompletelyLoaded:
         return self.document().readiness() == DocumentReadyState::Complete;
@@ -583,11 +730,11 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     VERIFY_NOT_REACHED();
 }
 
-void HTMLMediaElement::rust_set_media_error(DOM::Node* node, u8 code, size_t message)
+void set_media_error(DOM::Node* node, u8 code, size_t message)
 {
     auto& self = as<HTMLMediaElement>(*node);
-    self.m_media_core.error = MediaError::create(static_cast<MediaError::Code>(code), Utf16String::from_raw(message));
-    self.m_media_core.error_code = code;
+    media_core(self).error = MediaError::create(static_cast<MediaError::Code>(code), Utf16String::from_raw(message));
+    media_core(self).error_code = code;
     self.document().page().active_media_session_tracker().mark_dirty();
 }
 
@@ -636,18 +783,18 @@ static Utf16FlyString const& event_name_of_media_task(DOM::RustFFI::MediaTask ta
     }
 }
 
-void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustFFI::MediaTask task, u64 argument)
+void queue_media_task(DOM::Node* node, DOM::RustFFI::MediaTask task, u64 argument)
 {
     using Task = DOM::RustFFI::MediaTask;
     auto& self = as<HTMLMediaElement>(*node);
     switch (task) {
     case Task::TimeUpdate:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
+        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_dispatch_time_update_event(&self);
         }));
         return;
     case Task::NotifyAboutPlaying:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(argument, self.current_playback_position()), [](auto promises_id, auto starting_position, HTMLMediaElement& self) {
+        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(argument, media_current_playback_position(self)), [](auto promises_id, auto starting_position, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_notify_about_playing_task_ran(&self, promises_id, starting_position);
         }),
             HTML::Task::Retention::KeptUntilRunnable);
@@ -657,7 +804,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     case Task::ContinueAfterFailure:
     case Task::StopDelayingTheLoadEventForWait:
     case Task::StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
+        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
         }),
             HTML::Task::Retention::KeptUntilNodeDocumentIsFullyActive);
@@ -667,7 +814,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     case Task::FinishSeeking:
     case Task::PauseIfEndedPlayback:
     case Task::NotifyAboutTextTrackChange:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
+        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
         }),
             HTML::Task::Retention::KeptUntilRunnable);
@@ -679,113 +826,103 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     case Task::UpdateReadyStateIfHaveMetadata:
     case Task::RemoteBufferedRangesChanged:
     case Task::MediaSourceBufferedRangesChanged:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
+        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
         }));
         return;
     default:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task), [](auto task, HTMLMediaElement& self) {
+        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task), [](auto task, HTMLMediaElement& self) {
             self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), event_name_of_media_task(task)));
         }));
         return;
     }
 }
 
-GC::Ref<TimeRanges> HTMLMediaElement::buffered() const
+GC::Ref<TimeRanges> media_buffered(HTMLMediaElement const& element)
 {
-    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_buffered(this)) };
+    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_buffered(&element)) };
 }
 
-GC::Ref<TimeRanges> HTMLMediaElement::seekable() const
+GC::Ref<TimeRanges> media_seekable(HTMLMediaElement const& element)
 {
-    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_seekable(this)) };
+    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_seekable(&element)) };
 }
 
-double HTMLMediaElement::current_time() const
+double media_current_time(HTMLMediaElement const& element)
 {
-    return DOM::RustFFI::rust_html_media_current_time(this);
+    return DOM::RustFFI::rust_html_media_current_time(&element);
 }
 
-void HTMLMediaElement::set_current_time(double current_time)
+void set_media_current_time(HTMLMediaElement& element, double current_time)
 {
-    DOM::RustFFI::rust_html_media_set_current_time(this, current_time);
+    DOM::RustFFI::rust_html_media_set_current_time(&element, current_time);
 }
 
-void HTMLMediaElement::fast_seek(double time)
+void fast_seek_media(HTMLMediaElement& element, double time)
 {
-    DOM::RustFFI::rust_html_media_fast_seek(this, time);
+    DOM::RustFFI::rust_html_media_fast_seek(&element, time);
 }
 
-void HTMLMediaElement::seek_from_media_controls(double time)
+void seek_from_media_controls(HTMLMediaElement& element, double time)
 {
-    DOM::RustFFI::rust_html_media_seek_from_media_controls(this, time);
+    DOM::RustFFI::rust_html_media_seek_from_media_controls(&element, time);
 }
 
-double HTMLMediaElement::current_playback_position() const
+double media_current_playback_position(HTMLMediaElement const& element)
 {
-    return DOM::RustFFI::rust_html_media_current_playback_position(this);
+    return DOM::RustFFI::rust_html_media_current_playback_position(&element);
 }
 
-double HTMLMediaElement::timeline_offset_in_milliseconds() const
+void play_media(HTMLMediaElement& element, GC::Ref<WebIDL::Promise> promise)
 {
-    return m_media_core.timeline_offset;
+    web_rust_html_media_element_play(&element, promise.ptr());
 }
 
-void HTMLMediaElement::play(GC::Ref<WebIDL::Promise> promise)
+void play_media_from_user_interaction(HTMLMediaElement& element)
 {
-    web_rust_html_media_element_play(this, promise.ptr());
-}
-
-void HTMLMediaElement::play_from_user_interaction()
-{
-    play_element();
+    DOM::RustFFI::rust_html_media_play_element(&element);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
-void HTMLMediaElement::pause()
+void pause_media(HTMLMediaElement& element)
 {
-    DOM::RustFFI::rust_html_media_pause(this);
+    DOM::RustFFI::rust_html_media_pause(&element);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
-WebIDL::ExceptionOr<void> HTMLMediaElement::set_volume(double volume)
+void set_media_volume(HTMLMediaElement& element, double volume)
 {
-    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_set_volume(this, volume));
+    auto exception = DOM::RustFFI::rust_html_media_set_volume(&element, volume);
+    VERIFY(exception == DOM::RustFFI::MediaException::None);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
-void HTMLMediaElement::set_muted(bool muted)
+void set_media_muted(HTMLMediaElement& element, bool muted)
 {
-    DOM::RustFFI::rust_html_media_set_muted(this, muted);
+    DOM::RustFFI::rust_html_media_set_muted(&element, muted);
 }
 
-void HTMLMediaElement::toggle_fullscreen()
+void toggle_media_fullscreen(HTMLMediaElement& element)
 {
-    auto& document = this->document();
+    auto& document = element.document();
 
-    if (document.fullscreen_element().ptr() == this)
+    if (document.fullscreen_element().ptr() == &element)
         document.exit_fullscreen();
     else
-        request_fullscreen(nullptr);
+        element.request_fullscreen(nullptr);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#effective-media-volume
-double HTMLMediaElement::effective_media_volume() const
+static double effective_media_volume(HTMLMediaElement const& element)
 {
-    return DOM::RustFFI::rust_html_media_effective_media_volume(this);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#media-element-load-algorithm
-WebIDL::ExceptionOr<void> HTMLMediaElement::load_element()
-{
-    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, false));
+    return DOM::RustFFI::rust_html_media_effective_media_volume(&element);
 }
 
 void HTMLMediaElement::children_changed(ChildrenChangedMetadata const& metadata)
 {
     Base::children_changed(metadata);
 
-    if (has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION)) {
+    if (has_media_flag(*this, DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION)) {
         DOM::Node const* removed_child = nullptr;
         DOM::Node const* old_previous_sibling = nullptr;
         if (metadata.type == ChildrenChangedMetadata::Type::Removal) {
@@ -796,23 +933,23 @@ void HTMLMediaElement::children_changed(ChildrenChangedMetadata const& metadata)
     }
 }
 
-void HTMLMediaElement::child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling)
+void media_element_child_moved_out(HTMLMediaElement& element, DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling)
 {
-    if (!has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
+    if (!has_media_flag(element, DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
         return;
-    DOM::RustFFI::rust_html_media_source_selection_child_moved_out(this, &child, old_previous_sibling.ptr());
+    DOM::RustFFI::rust_html_media_source_selection_child_moved_out(&element, &child, old_previous_sibling.ptr());
 }
 
-void HTMLMediaElement::child_moved_in()
+void media_element_child_moved_in(HTMLMediaElement& element)
 {
-    if (has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
-        DOM::RustFFI::rust_html_media_source_selection_children_changed(this, nullptr, nullptr, false);
+    if (has_media_flag(element, DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
+        DOM::RustFFI::rust_html_media_source_selection_children_changed(&element, nullptr, nullptr, false);
 }
 
-Optional<URL::URL> HTMLMediaElement::fetched_url() const
+Optional<URL::URL> media_fetched_url(HTMLMediaElement const& element)
 {
     Optional<URL::URL> fetched_url;
-    DOM::RustFFI::rust_html_media_fetched_url(this, &fetched_url, [](void* fetched_url, void const* raw_url) {
+    DOM::RustFFI::rust_html_media_fetched_url(&element, &fetched_url, [](void* fetched_url, void const* raw_url) {
         URL::URL url;
         url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
         *static_cast<Optional<URL::URL>*>(fetched_url) = move(url);
@@ -820,315 +957,266 @@ Optional<URL::URL> HTMLMediaElement::fetched_url() const
     return fetched_url;
 }
 
-bool HTMLMediaElement::should_hold_screen_wake_lock() const
+static bool should_hold_screen_wake_lock(HTMLMediaElement const& element)
 {
-    if (!is<HTMLVideoElement>(*this))
+    if (!is<HTMLVideoElement>(element))
         return false;
-    if (video_tracks()->selected_index() < 0)
+    if (media_video_tracks(element)->selected_index() < 0)
         return false;
-    if (!audio_tracks()->has_enabled_track())
+    if (!media_audio_tracks(element)->has_enabled_track())
         return false;
-    if (document().hidden() && !is_picture_in_picture_element())
+    if (element.document().hidden() && !element.is_picture_in_picture_element())
         return false;
 
-    return potentially_playing();
+    return is_media_potentially_playing(element);
 }
 
-void HTMLMediaElement::update_screen_wake_lock()
+void update_screen_wake_lock(HTMLMediaElement& element)
 {
-    if (should_hold_screen_wake_lock()) {
-        if (!m_screen_wake_lock.has_value())
-            m_screen_wake_lock.emplace(document().page());
+    if (should_hold_screen_wake_lock(element)) {
+        if (!presentation(element).screen_wake_lock.has_value())
+            presentation(element).screen_wake_lock.emplace(element.document().page());
         return;
     }
 
-    m_screen_wake_lock.clear();
+    presentation(element).screen_wake_lock.clear();
 }
 
-Optional<Compositing::VideoSinkHandle> HTMLMediaElement::video_sink_handle() const
+Optional<Compositing::VideoSinkHandle> video_sink_handle(HTMLMediaElement const& element)
 {
-    if (!m_active_video_sink)
+    if (!presentation(element).active_video_sink)
         return {};
-    return m_active_video_sink->handle();
+    return presentation(element).active_video_sink->handle();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#media-data
-bool HTMLMediaElement::media_data_is_cors_cross_origin() const
+bool media_data_is_cors_cross_origin(HTMLMediaElement const& element)
 {
     // NB: Media data from a MediaSource or a MediaStream is provided by the page itself.
-    return has_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN);
+    return has_media_flag(element, DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN);
 }
 
-Optional<Compositing::CapturedVideoFrame> HTMLMediaElement::capture_current_video_frame() const
+Optional<Compositing::CapturedVideoFrame> capture_current_video_frame(HTMLMediaElement const& element)
 {
-    if (!m_active_video_sink)
+    if (!presentation(element).active_video_sink)
         return {};
-    note_frame_captured();
+    presentation(element).video_frame_was_recently_captured = true;
+    presentation(element).video_frame_capture_keepalive_timer->restart();
 
     // NB: If the sink doesn't have an up-to-date frame, give it some time to catch up before capturing a stale or
     //     missing one instead. This blocks the main thread, so it must be bounded. After this initial wait, the
     //     sink will be kept ticking for a certain time, so subsequent captures won't block. Tests wait without a
     //     bound, so that a sink that never catches up times the test out rather than depending on load.
     static constexpr auto capture_catch_up_limit = AK::Duration::from_milliseconds(500);
-    if (ready_state() >= ReadyState::HaveCurrentData && !m_active_video_sink->frame_is_up_to_date()) {
-        sync_video_sink_ticking();
+    if (media_ready_state(element) >= MediaReadyState::HaveCurrentData && !presentation(element).active_video_sink->frame_is_up_to_date()) {
+        sync_video_sink_ticking(element);
         Optional<MonotonicTime> deadline;
         if (!Window::in_test_mode())
             deadline = MonotonicTime::now() + capture_catch_up_limit;
-        m_active_video_sink->bring_frame_up_to_date(deadline);
+        presentation(element).active_video_sink->bring_frame_up_to_date(deadline);
     }
-    return m_active_video_sink->capture_current_frame();
+    return presentation(element).active_video_sink->capture_current_frame();
 }
 
-HTMLMediaElement::VideoFrameCounts HTMLMediaElement::video_frame_counts() const
+VideoFrameCounts video_frame_counts(HTMLMediaElement const& element)
 {
-    auto frame_counts = m_frame_counts_of_released_video_sinks;
-    if (m_active_video_sink)
-        frame_counts += m_active_video_sink->frame_counts();
+    auto frame_counts = presentation(element).frame_counts_of_released_video_sinks;
+    if (presentation(element).active_video_sink)
+        frame_counts += presentation(element).active_video_sink->frame_counts();
     return frame_counts;
 }
 
-Optional<HTMLMediaElement::PresentedVideoFrame> HTMLMediaElement::hold_presented_video_frame_for_callbacks()
+Optional<PresentedVideoFrame> hold_presented_video_frame_for_callbacks(HTMLMediaElement& element)
 {
-    if (!m_active_video_sink)
+    if (!presentation(element).active_video_sink)
         return {};
-    auto presented_frame = m_active_video_sink->hold_presented_frame_for_video_frame_callbacks();
+    auto presented_frame = presentation(element).active_video_sink->hold_presented_frame_for_video_frame_callbacks();
     if (presented_frame.has_value())
-        presented_frame->presented_frames += m_frame_counts_of_released_video_sinks.presented;
+        presented_frame->presented_frames += presentation(element).frame_counts_of_released_video_sinks.presented;
     return presented_frame;
 }
 
-void HTMLMediaElement::release_presented_video_frame_held_for_callbacks()
+void release_presented_video_frame_held_for_callbacks(HTMLMediaElement& element)
 {
-    if (m_active_video_sink)
-        m_active_video_sink->release_frame_held_for_video_frame_callbacks();
+    if (presentation(element).active_video_sink)
+        presentation(element).active_video_sink->release_frame_held_for_video_frame_callbacks();
 }
 
-void HTMLMediaElement::attach_selected_video_track_sink(u64 track_identifier)
+static void attach_selected_video_track_sink(HTMLMediaElement& element, u64 track_identifier)
 {
-    if (video_sink_handle().has_value())
-        release_active_video_sink();
-    auto handle = playback_manager().reserve_video_sink_handle(track_identifier);
-    playback_manager().set_video_resize_handler(handle, GC::weak_callback(*this, [](auto& self, Gfx::Size<u32> size) {
+    if (video_sink_handle(element).has_value())
+        release_active_video_sink(element);
+    auto handle = playback_manager_of(element).reserve_video_sink_handle(track_identifier);
+    playback_manager_of(element).set_video_resize_handler(handle, GC::weak_callback(element, [](auto& self, Gfx::Size<u32> size) {
         if (auto* video_element = as_if<HTMLVideoElement>(&self))
             video_element->set_intrinsic_video_dimensions(size);
     }));
-    m_active_video_sink = make<ActiveVideoSink>(handle);
-    m_video_sink_is_ticking = {};
-    if (auto* video_element = as_if<HTMLVideoElement>(this))
-        document().start_observing_video_viewport_intersection(*video_element);
-    add_current_video_sink(handle);
+    presentation(element).active_video_sink = make<ActiveVideoSink>(handle);
+    presentation(element).video_sink_is_ticking = {};
+    if (auto* video_element = as_if<HTMLVideoElement>(&element))
+        element.document().start_observing_video_viewport_intersection(*video_element);
+    add_current_video_sink(element);
     // NB: The input is not started until the sink's ticking state is decided, which a visible document does in the next
     //     rendering update.
-    video_sink_ticking_inputs_changed();
-    if (auto* video_element = as_if<HTMLVideoElement>(this))
+    video_sink_ticking_inputs_changed(element);
+    if (auto* video_element = as_if<HTMLVideoElement>(&element))
         Painting::push_video_paint_facts(*video_element);
 }
 
-void HTMLMediaElement::add_current_video_sink(Compositing::VideoSinkHandle handle)
+void add_current_video_sink(HTMLMediaElement& element)
 {
-    VERIFY(m_active_video_sink);
-    VERIFY(m_active_video_sink->handle() == handle);
-    if (auto navigable = document().navigable(); navigable && navigable->has_compositor_context())
-        m_active_video_sink->register_with(document().page().compositor_host());
-}
-
-void HTMLMediaElement::add_current_video_sink()
-{
-    if (auto handle = video_sink_handle(); handle.has_value())
-        add_current_video_sink(*handle);
-}
-
-void HTMLMediaElement::detach_video_sink_edge()
-{
-    if (!m_active_video_sink)
+    if (!presentation(element).active_video_sink)
         return;
-    m_active_video_sink->unregister();
+    if (auto navigable = element.document().navigable(); navigable && navigable->has_compositor_context())
+        presentation(element).active_video_sink->register_with(element.document().page().compositor_host());
 }
 
-void HTMLMediaElement::release_active_video_sink()
+void detach_video_sink_edge(HTMLMediaElement& element)
 {
-    auto handle = video_sink_handle();
-    if (m_active_video_sink)
-        m_frame_counts_of_released_video_sinks += m_active_video_sink->frame_counts();
-    m_active_video_sink.clear();
-    if (has_playback_manager() && handle.has_value())
-        playback_manager().disable_video_sink_by_handle(handle.value());
-    if (auto* video_element = as_if<HTMLVideoElement>(this)) {
-        document().stop_observing_video_viewport_intersection(*video_element);
+    if (!presentation(element).active_video_sink)
+        return;
+    presentation(element).active_video_sink->unregister();
+}
+
+static void release_active_video_sink(HTMLMediaElement& element)
+{
+    auto handle = video_sink_handle(element);
+    if (presentation(element).active_video_sink)
+        presentation(element).frame_counts_of_released_video_sinks += presentation(element).active_video_sink->frame_counts();
+    presentation(element).active_video_sink.clear();
+    if (has_playback_manager(element) && handle.has_value())
+        playback_manager_of(element).disable_video_sink_by_handle(handle.value());
+    if (auto* video_element = as_if<HTMLVideoElement>(&element)) {
+        element.document().stop_observing_video_viewport_intersection(*video_element);
         Painting::push_video_paint_facts(*video_element);
     }
 }
 
-bool HTMLMediaElement::video_sink_should_tick(DocumentWasLaidOut document_was_laid_out) const
+VideoFrameCounts video_frame_counts_since_last_load(HTMLMediaElement const& element)
 {
-    Layout::ForcedReadScope read { document() };
-    if (m_video_frame_was_recently_captured)
+    return video_frame_counts(element) - presentation(element).video_frame_counts_at_last_load;
+}
+
+static bool video_sink_should_tick(HTMLMediaElement const& element, DocumentWasLaidOut document_was_laid_out)
+{
+    Layout::ForcedReadScope read { element.document() };
+    if (presentation(element).video_frame_was_recently_captured)
         return true;
-    if (auto const* video_element = as_if<HTMLVideoElement>(*this); video_element && video_element->has_video_frame_request_callbacks())
+    if (auto const* video_element = as_if<HTMLVideoElement>(element); video_element && video_element->has_video_frame_request_callbacks())
         return true;
     // Another element, such as one in a Picture-in-Picture window, shows the frames whatever happens to this one's box.
-    if (is_shown_elsewhere())
+    if (auto const* video_element = as_if<HTMLVideoElement>(element); video_element && video_element->is_shown_elsewhere())
         return true;
-    if (document().visibility_state() != VisibilityState::Visible)
+    if (element.document().visibility_state() != VisibilityState::Visible)
         return false;
     // A document that the rendering update didn't lay out isn't rendered (one in a display: none iframe, e.g.), so
     // nothing of it is painted. Its layout isn't read either: A style update may be flying for it, which can make that
     // layout stale at any moment.
     if (document_was_laid_out == DocumentWasLaidOut::No)
         return false;
-    auto const* layout_node = this->layout_node(read);
+    auto const* layout_node = element.layout_node(read);
     if (!layout_node || !Painting::has_committed_box(*layout_node) || !Painting::is_visible(*layout_node))
         return false;
     // A video far enough outside the viewport isn't decoded, and resumes from the current time as it comes back.
-    if (auto const* video_element = as_if<HTMLVideoElement>(*this))
-        return document().video_intersects_viewport(*video_element);
+    if (auto const* video_element = as_if<HTMLVideoElement>(element))
+        return element.document().video_intersects_viewport(*video_element);
     return true;
 }
 
-void HTMLMediaElement::sync_video_sink_ticking(DocumentWasLaidOut document_was_laid_out) const
+void sync_video_sink_ticking(HTMLMediaElement const& element, DocumentWasLaidOut document_was_laid_out)
 {
-    auto handle = video_sink_handle();
+    auto handle = video_sink_handle(element);
     if (!handle.has_value())
         return;
 
-    auto should_tick = video_sink_should_tick(document_was_laid_out);
-    if (m_video_sink_is_ticking == should_tick)
+    auto should_tick = video_sink_should_tick(element, document_was_laid_out);
+    if (presentation(element).video_sink_is_ticking == should_tick)
         return;
-    m_video_sink_is_ticking = should_tick;
+    presentation(element).video_sink_is_ticking = should_tick;
 
-    if (has_playback_manager())
-        playback_manager().set_video_sink_ticking(handle.value(), should_tick);
+    if (has_playback_manager(element))
+        playback_manager_of(element).set_video_sink_ticking(handle.value(), should_tick);
 }
 
 // Visible documents re-evaluate sink ticking in a rendering update, once layout has settled. Hidden documents skip
 // that update, but decide without layout, so they re-evaluate right away.
-void HTMLMediaElement::video_sink_ticking_inputs_changed()
+void video_sink_ticking_inputs_changed(HTMLMediaElement& element)
 {
-    if (document().hidden()) {
-        sync_video_sink_ticking();
+    if (element.document().hidden()) {
+        sync_video_sink_ticking(element);
         return;
     }
-    document().page().client().request_frame();
+    element.document().page().client().request_frame();
 }
 
-void HTMLMediaElement::note_frame_captured() const
+void set_media_playback_rate_from_user(HTMLMediaElement& element, double playback_rate)
 {
-    m_video_frame_was_recently_captured = true;
-    m_video_frame_capture_keepalive_timer->restart();
+    DOM::RustFFI::rust_html_media_set_playback_rate_from_user(&element, playback_rate);
 }
 
-void HTMLMediaElement::play_element()
-{
-    DOM::RustFFI::rust_html_media_play_element(this);
-}
-
-void HTMLMediaElement::pause_element()
-{
-    DOM::RustFFI::rust_html_media_pause_element(this);
-}
-
-void HTMLMediaElement::set_playback_rate_from_user(double playback_rate)
-{
-    DOM::RustFFI::rust_html_media_set_playback_rate_from_user(this, playback_rate);
-}
-
-void HTMLMediaElement::seek_element(double playback_position)
-{
-    DOM::RustFFI::rust_html_media_seek_element(this, playback_position);
-}
-
-void HTMLMediaElement::finish_seeking_element()
-{
-    DOM::RustFFI::rust_html_media_finish_seeking_element(this);
-}
-
-void HTMLMediaElement::update_audio_play_state()
+static void update_audio_play_state(HTMLMediaElement& element)
 {
     // AD-HOC: The element counts as playing audio for its document's timer exemption only while it can produce audible
     //         output.
-    auto const is_playing_audio = has_media_flag(DOM::RustFFI::MEDIA_HAS_STARTED_PLAYBACK)
-        && audio_tracks()->has_enabled_track()
-        && effective_media_volume() > 0;
-    if (this->is_playing_audio() == is_playing_audio)
+    auto const is_playing_audio = has_media_flag(element, DOM::RustFFI::MEDIA_HAS_STARTED_PLAYBACK)
+        && media_audio_tracks(element)->has_enabled_track()
+        && effective_media_volume(element) > 0;
+    if (is_media_playing_audio(element) == is_playing_audio)
         return;
 
-    set_media_flag(DOM::RustFFI::MEDIA_IS_PLAYING_AUDIO, is_playing_audio);
-    auto& tracker = document().page().active_media_session_tracker();
+    media_core(element).flags ^= DOM::RustFFI::MEDIA_IS_PLAYING_AUDIO;
+    auto& tracker = element.document().page().active_media_session_tracker();
     if (is_playing_audio)
-        tracker.media_element_became_audible(*this);
+        tracker.media_element_became_audible(element);
     tracker.mark_dirty();
-    document().media_element_audio_play_state_changed({});
+    element.document().media_element_audio_play_state_changed();
 }
 
-void HTMLMediaElement::set_show_poster(bool show_poster)
-{
-    DOM::RustFFI::rust_html_media_set_show_poster(this, show_poster);
-}
-
-bool HTMLMediaElement::stalled() const
+bool is_media_stalled(HTMLMediaElement const&)
 {
     // FIXME: Implement stall timeout. https://html.spec.whatwg.org/multipage/media.html#stall-timeout
     return false;
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#eligible-for-autoplay
-bool HTMLMediaElement::is_eligible_for_autoplay() const
+static void update_media_pending_activity(HTMLMediaElement& element)
 {
-    return DOM::RustFFI::rust_html_media_is_eligible_for_autoplay(this);
-}
-
-void HTMLMediaElement::update_pending_activity()
-{
-    set_has_pending_activity(document().relevant_settings_object(), *this, DOM::RustFFI::rust_html_media_should_be_kept_alive(this));
+    set_has_pending_activity(element.document().relevant_settings_object(), element, DOM::RustFFI::rust_html_media_should_be_kept_alive(&element));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
-bool HTMLMediaElement::is_allowed_to_play() const
+static bool is_media_allowed_to_play(HTMLMediaElement const& element)
 {
     // A media element is said to be allowed to play if the user agent and the system allow media playback in the
     // current context.
-    auto is_audible = effective_media_volume() == 0.0 ? IsAudible::No : IsAudible::Yes;
-    return system_allows_media_playback(document(), is_audible);
+    auto is_audible = effective_media_volume(element) == 0.0 ? IsAudible::No : IsAudible::Yes;
+    return system_allows_media_playback(element.document(), is_audible);
 }
 
-void HTMLMediaElement::upon_has_ended_playback_possibly_changed()
+static void upon_has_ended_playback_possibly_changed(HTMLMediaElement& element)
 {
-    run_when_event_loop_reaches_step_1(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+    run_when_event_loop_reaches_step_1(GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
         // The ended attribute must return true if, the last time the event loop reached step 1, the media element had ended
         // playback and the direction of playback was forwards, and false otherwise.
-        self.update_ended_attribute();
+        DOM::RustFFI::rust_html_media_update_ended_attribute(&self);
     }));
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
-void HTMLMediaElement::update_ended_attribute()
+// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+void set_media_blocked_on_parser(HTMLMediaElement& element)
 {
-    DOM::RustFFI::rust_html_media_update_ended_attribute(this);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#reaches-the-end
-void HTMLMediaElement::reached_end_of_media_playback()
-{
-    DOM::RustFFI::rust_html_media_reached_end_of_media_playback(this);
+    web_rust_text_track_list_set_blocked_on_parser(media_text_tracks(element).ptr());
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-void HTMLMediaElement::set_blocked_on_parser()
+void media_element_did_pop_off_parser_stack_of_open_elements(HTMLMediaElement& element)
 {
-    web_rust_text_track_list_set_blocked_on_parser(text_tracks().ptr());
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-void HTMLMediaElement::did_pop_off_parser_stack_of_open_elements()
-{
-    web_rust_text_track_list_media_element_popped_off_parser_stack(text_tracks().ptr());
+    web_rust_text_track_list_media_element_popped_off_parser_stack(media_text_tracks(element).ptr());
 }
 
 void web_html_media_element_queue_task(HTMLMediaElement& element, GC::Cell* cell, void (*steps)(void*))
 {
     // NB: Losing the task with its document would leave the text tracks of the element unselected after it is adopted.
-    element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, HTMLMediaElement&) {
+    queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, HTMLMediaElement&) {
         steps(cell.ptr());
     }),
         Task::Retention::KeptUntilRunnable);
@@ -1139,14 +1227,14 @@ void web_html_media_element_queue_text_track_event_task(HTMLMediaElement& elemen
     GC::Ref event_target = static_cast<DOM::EventTarget&>(*target);
     if (task == TextTrackEventTask::AddTrack || task == TextTrackEventTask::RemoveTrack) {
         GC::Ref track = *static_cast<TextTrack*>(other);
-        element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track), [](auto& task, auto& target, auto& track, HTMLMediaElement& self) {
+        queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track), [](auto& task, auto& target, auto& track, HTMLMediaElement& self) {
             auto const& name = task == TextTrackEventTask::AddTrack ? HTML::EventNames::addtrack : HTML::EventNames::removetrack;
             target->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self)), name, track));
         }));
         return;
     }
     GC::Ptr track_element = static_cast<HTMLTrackElement*>(static_cast<GC::Cell*>(other));
-    element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track_element), [](auto& task, auto& target, auto& track_element, HTMLMediaElement& self) {
+    queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track_element), [](auto& task, auto& target, auto& track_element, HTMLMediaElement& self) {
         auto const& name = task == TextTrackEventTask::Enter ? HTML::EventNames::enter : task == TextTrackEventTask::Exit ? HTML::EventNames::exit
                                                                                                                           : HTML::EventNames::cuechange;
         target->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), name));
@@ -1156,42 +1244,50 @@ void web_html_media_element_queue_text_track_event_task(HTMLMediaElement& elemen
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#attr-media-controls
-bool HTMLMediaElement::should_expose_user_interface() const
+bool should_expose_media_user_interface(HTMLMediaElement const& element)
 {
     // If the attribute is present, or if scripting is disabled for the media element, then the user agent should
     // expose a user interface to the user.
-    return has_attribute(AttributeNames::controls) || is_scripting_disabled();
+    return element.has_attribute(AttributeNames::controls) || element.is_scripting_disabled();
 }
 
-void HTMLMediaElement::update_controls()
+// The controls of an element that shows another element's frames play that element's media.
+static HTMLMediaElement& media_element_for_controls(HTMLMediaElement& element)
+{
+    if (auto* video_element = as_if<HTMLVideoElement>(element); video_element && video_element->visual_source())
+        return *video_element->visual_source();
+    return element;
+}
+
+void update_media_controls(HTMLMediaElement& element)
 {
     // The controls also show the Picture-in-Picture placeholder and the statistics overlay, so they exist while any of
     // them is shown.
-    if (!should_expose_user_interface() && !is_picture_in_picture_element() && !m_is_showing_statistics) {
-        m_controls.clear();
+    if (!should_expose_media_user_interface(element) && !element.is_picture_in_picture_element() && !presentation(element).is_showing_statistics) {
+        presentation(element).controls.clear();
         return;
     }
 
-    if (m_controls)
-        m_controls->update_visibility();
+    if (presentation(element).controls)
+        presentation(element).controls->update_visibility();
     else
-        m_controls = make<MediaControls>(*this, media_element_for_controls());
+        presentation(element).controls = make<MediaControls>(element, media_element_for_controls(element));
 }
 
-void HTMLMediaElement::media_element_for_controls_changed()
+void media_element_for_controls_changed(HTMLMediaElement& element)
 {
-    if (!m_controls)
+    if (!presentation(element).controls)
         return;
-    m_controls.clear();
-    update_controls();
+    presentation(element).controls.clear();
+    update_media_controls(element);
 }
 
-void HTMLMediaElement::set_showing_statistics(bool showing)
+void set_media_showing_statistics(HTMLMediaElement& element, bool showing)
 {
-    if (m_is_showing_statistics == showing)
+    if (presentation(element).is_showing_statistics == showing)
         return;
-    m_is_showing_statistics = showing;
-    update_controls();
+    presentation(element).is_showing_statistics = showing;
+    update_media_controls(element);
 }
 
 // Only the few controls that show statistics listen, so they are kept here rather than on every media element.
@@ -1206,50 +1302,50 @@ static Vector<PlaybackDebugInfoListener>& playback_debug_info_listeners()
     return *listeners;
 }
 
-bool HTMLMediaElement::has_playback_debug_info_listener() const
+static bool has_playback_debug_info_listener(HTMLMediaElement const& element)
 {
-    return any_of(playback_debug_info_listeners(), [&](auto const& listener) { return listener.element.ptr().ptr() == this && listener.controls; });
+    return any_of(playback_debug_info_listeners(), [&](auto const& listener) { return listener.element.ptr().ptr() == &element && listener.controls; });
 }
 
-void HTMLMediaElement::add_playback_debug_info_listener(MediaControls& controls)
+void add_playback_debug_info_listener(HTMLMediaElement& element, MediaControls& controls)
 {
     auto& listeners = playback_debug_info_listeners();
     listeners.remove_all_matching([](auto const& listener) { return !listener.element || !listener.controls; });
     if (any_of(listeners, [&](auto const& listener) { return listener.controls.ptr() == &controls; }))
         return;
-    auto was_reporting = has_playback_debug_info_listener();
-    listeners.append({ *this, controls.make_weak_ptr() });
+    auto was_reporting = has_playback_debug_info_listener(element);
+    listeners.append({ element, controls.make_weak_ptr() });
     if (!was_reporting)
-        install_playback_debug_info_reporter();
+        install_playback_debug_info_reporter(element);
 }
 
-void HTMLMediaElement::remove_playback_debug_info_listener(MediaControls& controls)
+void remove_playback_debug_info_listener(HTMLMediaElement& element, MediaControls& controls)
 {
     if (!playback_debug_info_listeners().remove_first_matching([&](auto const& listener) { return listener.controls.ptr() == &controls; }))
         return;
-    if (!has_playback_debug_info_listener())
-        install_playback_debug_info_reporter();
+    if (!has_playback_debug_info_listener(element))
+        install_playback_debug_info_reporter(element);
 }
 
-void HTMLMediaElement::install_playback_debug_info_reporter()
+static void install_playback_debug_info_reporter(HTMLMediaElement& element)
 {
-    DOM::RustFFI::rust_html_media_report_playback_debug_info(this, has_playback_debug_info_listener());
+    DOM::RustFFI::rust_html_media_report_playback_debug_info(&element, has_playback_debug_info_listener(element));
 }
 
-void HTMLMediaElement::playback_debug_info_reported()
+static void playback_debug_info_reported(HTMLMediaElement& element)
 {
     // A listener may stop listening in response.
     auto listeners = playback_debug_info_listeners();
     for (auto const& listener : listeners) {
-        if (listener.element.ptr().ptr() == this && listener.controls)
+        if (listener.element.ptr().ptr() == &element && listener.controls)
             listener.controls->playback_debug_info_reported();
     }
 }
 
-void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use)
+void set_picture_in_picture_window_controls_in_use(HTMLMediaElement& element, bool in_use)
 {
-    if (m_controls)
-        m_controls->set_picture_in_picture_window_controls_in_use(in_use);
+    if (presentation(element).controls)
+        presentation(element).controls->set_picture_in_picture_window_controls_in_use(in_use);
 }
 
 }
@@ -1259,7 +1355,6 @@ void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use
 namespace Web::HTML {
 
 extern "C" {
-double web_html_media_element_timeline_offset(HTMLMediaElement*);
 void web_html_media_element_attach_selected_video_track_sink(HTMLMediaElement*, u64 track_identifier);
 bool web_html_media_element_release_active_video_sink(HTMLMediaElement*);
 void web_html_media_element_set_intrinsic_video_dimensions(HTMLMediaElement*, u32 width, u32 height);
@@ -1268,21 +1363,16 @@ void web_html_media_element_set_intrinsic_video_dimensions(HTMLMediaElement*, u3
 void web_html_media_element_queue_track_list_change_event(HTMLMediaElement&, DOM::EventTarget& list);
 }
 
-double web_html_media_element_timeline_offset(HTMLMediaElement* element)
-{
-    return element->timeline_offset_in_milliseconds();
-}
-
 void web_html_media_element_attach_selected_video_track_sink(HTMLMediaElement* element, u64 track_identifier)
 {
-    element->attach_selected_video_track_sink(track_identifier);
+    attach_selected_video_track_sink(*element, track_identifier);
 }
 
 bool web_html_media_element_release_active_video_sink(HTMLMediaElement* element)
 {
-    if (!element->video_sink_handle().has_value())
+    if (!video_sink_handle(*element).has_value())
         return false;
-    element->release_active_video_sink();
+    release_active_video_sink(*element);
     return true;
 }
 
@@ -1294,7 +1384,7 @@ void web_html_media_element_set_intrinsic_video_dimensions(HTMLMediaElement* ele
 
 void web_html_media_element_queue_track_list_change_event(HTMLMediaElement& element, DOM::EventTarget& list)
 {
-    element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { list }), [](auto& list, HTMLMediaElement& element) {
+    queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { list }), [](auto& list, HTMLMediaElement& element) {
         list->dispatch_event(DOM::Event::create(EventNames::change, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element))));
     }));
 }

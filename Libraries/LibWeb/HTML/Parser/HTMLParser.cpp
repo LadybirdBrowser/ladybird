@@ -446,7 +446,7 @@ void web_html_parser_did_create_media_element(HTMLMediaElement& element)
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
-    element.set_blocked_on_parser();
+    set_media_blocked_on_parser(element);
 }
 
 // Called by Rust/src/html/fragment_fast_path.rs.
@@ -641,7 +641,7 @@ extern "C" void ladybird_html_parser_handle_element_popped(DOM::Node& element)
     // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
     // the element's blocked-on-parser flag to false.
     if (auto* media_element = as_if<HTMLMediaElement>(element))
-        media_element->did_pop_off_parser_stack_of_open_elements();
+        media_element_did_pop_off_parser_stack_of_open_elements(*media_element);
 }
 
 }

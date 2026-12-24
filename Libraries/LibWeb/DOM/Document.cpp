@@ -4166,7 +4166,7 @@ bool Document::is_playing_audio() const
 
 // A hidden document playing audio keeps its timers on their own deadlines (see Bindings/Rust/src/html/timers.rs), so
 // the Window has to hear when that starts or stops.
-void Document::media_element_audio_play_state_changed(Badge<HTML::HTMLMediaElement>)
+void Document::media_element_audio_play_state_changed()
 {
     if (auto window = this->window(); window && &window->associated_document() == this)
         web_html_window_timers_document_audio_play_state_changed(*window);
@@ -4264,7 +4264,7 @@ void Document::run_the_video_frame_request_callbacks(double now)
 void Document::release_video_frames_held_for_callbacks()
 {
     for (auto& video_element : page().video_elements_of(*this))
-        video_element->release_presented_video_frame_held_for_callbacks();
+        HTML::release_presented_video_frame_held_for_callbacks(*video_element);
 }
 
 void Document::run_the_scroll_steps(double frame_timestamp)
@@ -7047,12 +7047,12 @@ void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
 
     // NB: A Picture-in-Picture video stays on screen while its document is hidden, so it may keep the screen awake.
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_element.ptr())) {
-        media_element->update_controls();
-        media_element->update_screen_wake_lock();
+        HTML::update_media_controls(*media_element);
+        HTML::update_screen_wake_lock(*media_element);
     }
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(element.ptr())) {
-        media_element->update_controls();
-        media_element->update_screen_wake_lock();
+        HTML::update_media_controls(*media_element);
+        HTML::update_screen_wake_lock(*media_element);
     }
 
     // Being the Picture-in-Picture element is part of a video's paint facts, apart from anything its controls change.

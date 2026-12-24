@@ -198,7 +198,7 @@ void web_html_queue_a_global_task(Node* node, TaskSource task_source, void* step
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
 void web_html_queue_a_media_element_task(Node* element, TaskRetention retention, void* steps)
 {
-    as<HTML::HTMLMediaElement>(*element).queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(OwnedNodeTaskSteps { steps }), [](OwnedNodeTaskSteps& steps, HTML::HTMLMediaElement& element) {
+    HTML::queue_a_media_element_task(as<HTML::HTMLMediaElement>(*element), GC::create_function(GC::Heap::the(), GC::captures(OwnedNodeTaskSteps { steps }), [](OwnedNodeTaskSteps& steps, HTML::HTMLMediaElement& element) {
         steps.run(element);
     }),
         static_cast<HTML::Task::Retention>(retention));

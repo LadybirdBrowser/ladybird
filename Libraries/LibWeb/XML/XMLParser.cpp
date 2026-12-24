@@ -61,12 +61,12 @@ void web_xml_parser_did_create_media_element(HTML::HTMLMediaElement& element)
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
-    element.set_blocked_on_parser();
+    HTML::set_media_blocked_on_parser(element);
 }
 
 void web_xml_parser_media_element_popped(HTML::HTMLMediaElement& element)
 {
-    element.did_pop_off_parser_stack_of_open_elements();
+    HTML::media_element_did_pop_off_parser_stack_of_open_elements(element);
 }
 
 void web_xml_parser_perform_a_microtask_checkpoint()

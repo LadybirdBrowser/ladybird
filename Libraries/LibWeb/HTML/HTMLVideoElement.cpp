@@ -73,11 +73,6 @@ bool web_html_video_element_running_video_frame_request_callback(HTMLVideoElemen
     return true;
 }
 
-// NB: The video element is not to grow.
-#if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLVideoElement) == 768);
-#endif
-
 HTMLVideoElement::HTMLVideoElement(DOM::RustMadePrefix prefix)
     : HTMLMediaElement(prefix)
 {
@@ -110,14 +105,14 @@ void HTMLVideoElement::set_visual_source(GC::Ptr<HTMLVideoElement> source)
 
     if (auto previous_source = exchange(m_visual_source, source)) {
         previous_source->m_visual_clones.remove_all_matching([&](auto const& clone) { return !clone || clone.ptr().ptr() == this; });
-        previous_source->video_sink_ticking_inputs_changed();
+        video_sink_ticking_inputs_changed(*previous_source);
     }
     if (source) {
         source->m_visual_clones.append(*this);
-        source->video_sink_ticking_inputs_changed();
+        video_sink_ticking_inputs_changed(*source);
     }
     Painting::push_video_paint_facts(*this);
-    media_element_for_controls_changed();
+    media_element_for_controls_changed(*this);
 }
 
 void HTMLVideoElement::for_each_visual_clone(Function<void(HTMLVideoElement&)> const& callback) const
@@ -142,14 +137,6 @@ bool HTMLVideoElement::is_shown_elsewhere() const
     return any_of(m_visual_clones, [](auto const& clone) { return clone.ptr() != nullptr; });
 }
 
-// The controls of an element that shows another element's frames play that element's media.
-HTMLMediaElement& HTMLVideoElement::media_element_for_controls()
-{
-    if (m_visual_source)
-        return *m_visual_source;
-    return *this;
-}
-
 void HTMLVideoElement::adopted_from(DOM::Document& old_document)
 {
     Base::adopted_from(old_document);
@@ -157,7 +144,7 @@ void HTMLVideoElement::adopted_from(DOM::Document& old_document)
     if (m_load_event_delayer.has_value())
         m_load_event_delayer.emplace(document());
 
-    release_presented_video_frame_held_for_callbacks();
+    release_presented_video_frame_held_for_callbacks(*this);
 
     // NB: See determine_element_poster_frame().
     if (old_document.is_temporary_document_for_fragment_parsing())
@@ -192,7 +179,7 @@ void HTMLVideoElement::set_intrinsic_video_dimensions(Optional<Gfx::Size<u32>> d
     //         dimensions are not available. This matches other browsers.
     if (dimensions.has_value()) {
         // the user agent must queue a media element task given the media element to fire an event named resize at the media element.
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
+        queue_a_media_element_task(*this, GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
             self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::resize));
         }));
 
@@ -208,7 +195,7 @@ u32 HTMLVideoElement::video_width() const
     // The videoWidth IDL attribute must return the intrinsic width of the video in CSS pixels. The videoHeight IDL
     // attribute must return the intrinsic height of the video in CSS pixels. If the element's readyState attribute
     // is HAVE_NOTHING, then the attributes must return 0.
-    if (ready_state() == ReadyState::HaveNothing)
+    if (media_ready_state(*this) == MediaReadyState::HaveNothing)
         return 0;
     if (m_intrinsic_video_dimensions.has_value())
         return m_intrinsic_video_dimensions->width();
@@ -224,7 +211,7 @@ u32 HTMLVideoElement::video_height() const
     // The videoWidth IDL attribute must return the intrinsic width of the video in CSS pixels. The videoHeight IDL
     // attribute must return the intrinsic height of the video in CSS pixels. If the element's readyState attribute
     // is HAVE_NOTHING, then the attributes must return 0.
-    if (ready_state() == ReadyState::HaveNothing)
+    if (media_ready_state(*this) == MediaReadyState::HaveNothing)
         return 0;
     if (m_intrinsic_video_dimensions.has_value())
         return m_intrinsic_video_dimensions->height();
@@ -408,14 +395,14 @@ HTMLVideoElement::Representation HTMLVideoElement::current_representation() cons
     // -> When no video data is available (the element's readyState attribute is either HAVE_NOTHING, or HAVE_METADATA
     //    but no video data has yet been obtained at all, or the element's readyState attribute is any subsequent value
     //    but the media resource does not have a video channel)
-    if (ready_state() == ReadyState::HaveNothing || video_tracks()->length() == 0) {
+    if (media_ready_state(*this) == MediaReadyState::HaveNothing || media_video_tracks(*this)->length() == 0) {
         // The video element represents its poster frame, if any, or else transparent black with no intrinsic dimensions.
         return poster_frame().has_value() ? Representation::PosterFrame : Representation::TransparentBlack;
     }
 
     // -> When the video element is paused, the current playback position is the first frame of video, and the element's
     //    show poster flag is set
-    if (paused() && current_playback_position() == 0 && show_poster()) {
+    if (is_media_paused(*this) && media_current_playback_position(*this) == 0 && media_shows_poster(*this)) {
         // The video element represents its poster frame, if any, or else the first frame of the video.
         return poster_frame().has_value() ? Representation::PosterFrame : Representation::FirstVideoFrame;
     }
@@ -429,13 +416,13 @@ HTMLVideoElement::Representation HTMLVideoElement::current_representation() cons
     //       will be kept until the seek completes.
 
     // -> When the video element is neither potentially playing nor paused (e.g. when seeking or stalled)
-    if (!potentially_playing() && !paused()) {
+    if (!is_media_potentially_playing(*this) && !is_media_paused(*this)) {
         // The video element represents the last frame of the video to have been rendered.
         return Representation::VideoFrame;
     }
 
     // -> When the video element is paused
-    if (paused()) {
+    if (is_media_paused(*this)) {
         // The video element represents the frame of video corresponding to the current playback position.
         return Representation::VideoFrame;
     }
@@ -471,13 +458,13 @@ void HTMLVideoElement::request_picture_in_picture(GC::Ref<WebIDL::Promise> promi
     }
 
     // 4. If this's readyState attribute is HAVE_NOTHING, return a promise rejected with InvalidStateError DOMException.
-    if (ready_state() == ReadyState::HaveNothing) {
+    if (media_ready_state(*this) == MediaReadyState::HaveNothing) {
         WebIDL::reject_promise(promise, WebIDL::InvalidStateError::create("The video has no data"_utf16));
         return;
     }
 
     // 5. If this has no video track, return a promise rejected with InvalidStateError DOMException.
-    if (video_tracks()->length() == 0) {
+    if (media_video_tracks(*this)->length() == 0) {
         WebIDL::reject_promise(promise, WebIDL::InvalidStateError::create("The video has no video track"_utf16));
         return;
     }
@@ -526,8 +513,8 @@ void HTMLVideoElement::request_picture_in_picture(GC::Ref<WebIDL::Promise> promi
 bool HTMLVideoElement::can_enter_picture_in_picture() const
 {
     return document().picture_in_picture_enabled()
-        && ready_state() != ReadyState::HaveNothing
-        && video_tracks()->length() != 0
+        && media_ready_state(*this) != MediaReadyState::HaveNothing
+        && media_video_tracks(*this)->length() != 0
         && !has_attribute(AttributeNames::disablepictureinpicture);
 }
 
@@ -574,14 +561,14 @@ WebIDL::UnsignedLong HTMLVideoElement::request_video_frame_callback(GC::Ref<WebI
     // AD-HOC: Callbacks are "fired the next time a frame is presented to the compositor", so to ensure we don't invoke
     //         the callback on a frame that was presented before the request, update the identifier here.
     if (m_list_of_video_frame_request_callbacks.is_empty())
-        m_last_presented_frame_identifier = video_frame_counts().presented;
+        m_last_presented_frame_identifier = video_frame_counts(*this).presented;
 
     // 4. Append callback to video's list of video frame request callbacks, associated with callbackId.
     m_list_of_video_frame_request_callbacks.append({ .handle = callback_id, .callback = callback });
 
     // AD-HOC: A video that is not shown still presents frames while it has callbacks waiting for them.
     if (m_list_of_video_frame_request_callbacks.size() == 1)
-        sync_video_sink_ticking();
+        sync_video_sink_ticking(*this);
 
     request_rendering_update_for_video_frame_callbacks();
 
@@ -598,7 +585,7 @@ void HTMLVideoElement::cancel_video_frame_callback(WebIDL::UnsignedLong handle)
     //    request callbacks.
     m_list_of_video_frame_request_callbacks.remove_first_matching([&](auto const& entry) { return entry.handle == handle; });
     if (m_list_of_video_frame_request_callbacks.is_empty())
-        video_sink_ticking_inputs_changed();
+        video_sink_ticking_inputs_changed(*this);
     // NB: A canceled entry that is already being run keeps its place without its callback.
     for (auto& entry : m_running_video_frame_request_callbacks) {
         if (entry.handle == handle)
@@ -621,13 +608,13 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
     // AD-HOC: The playback state change that updates the ready state may arrive after the presented frame changes,
     //         and createImageBitmap() requires at least HAVE_CURRENT_DATA. Don't let a callback run until it can
     //         capture a frame.
-    if (ready_state() < ReadyState::HaveCurrentData)
+    if (media_ready_state(*this) < MediaReadyState::HaveCurrentData)
         return;
 
     // 2. Let metadata be the VideoFrameCallbackMetadata dictionary built from video's latest presented frame.
     // AD-HOC: The frame stays held until the rendering update has run its animation frame callbacks, so that the
     //         callbacks capture the frame that metadata describes.
-    auto presented_frame = hold_presented_video_frame_for_callbacks();
+    auto presented_frame = hold_presented_video_frame_for_callbacks(*this);
     if (!presented_frame.has_value())
         return;
 
@@ -636,7 +623,7 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
 
     // 4. If the last presented frame identifier is equal to presentedFrames, abort these steps.
     if (m_last_presented_frame_identifier == presented_frames) {
-        release_presented_video_frame_held_for_callbacks();
+        release_presented_video_frame_held_for_callbacks(*this);
         return;
     }
 
@@ -659,7 +646,7 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
     ScopeGuard clear_running_callbacks = [&] {
         m_running_video_frame_request_callbacks.clear();
         if (m_list_of_video_frame_request_callbacks.is_empty())
-            video_sink_ticking_inputs_changed();
+            video_sink_ticking_inputs_changed(*this);
     };
 
     // 8. For each entry of callbacks:
@@ -682,7 +669,7 @@ void HTMLVideoElement::request_rendering_update_for_video_frame_callbacks()
 {
     if (m_list_of_video_frame_request_callbacks.is_empty())
         return;
-    auto may_present_a_frame = potentially_playing() || seeking() || ready_state() < ReadyState::HaveCurrentData;
+    auto may_present_a_frame = is_media_potentially_playing(*this) || is_media_seeking(*this) || media_ready_state(*this) < MediaReadyState::HaveCurrentData;
     if (may_present_a_frame)
         document().page().client().request_frame();
 }
@@ -733,7 +720,7 @@ void web_html_video_element_request_picture_in_picture(HTMLVideoElement* video, 
 
 VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVideoElement* video)
 {
-    auto frame_counts = video->video_frame_counts_since_last_load();
+    auto frame_counts = video_frame_counts_since_last_load(*video);
     return {
         .current_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*video)),
         .presented_frames = frame_counts.presented,

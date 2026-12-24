@@ -83,8 +83,9 @@ type VideoTrackListMember = WrappableMember;
 type TextTrackListMember = WrappableMember;
 type MediaProviderMember = WrappableMember;
 type MediaSourceMember = WrappableMember;
+type DocumentObserverMember = WrappableMember;
 
-fields_without_cells!(PlaybackManagerField, MediaProviderKind);
+fields_without_cells!(PlaybackManagerField, MediaProviderKind, MediaPresentationField);
 
 /// The state of a media element that libweb_rust keeps, which C++ embeds in HTMLMediaElement.
 #[derive(Trace)]
@@ -155,7 +156,13 @@ pub struct MediaCore {
     pub(crate) attached_media_source: MediaSourceMember,
     pub(crate) assigned_media_provider_object_kind: Cell<MediaProviderKind>,
     pub(crate) state: MediaElementStateField,
+    pub(crate) document_observer: DocumentObserverMember,
+    pub(crate) presentation: MediaPresentationField,
 }
+
+/// The MediaPresentation that C++ allocates for a media element.
+#[repr(transparent)]
+pub(crate) struct MediaPresentationField(Cell<*mut c_void>);
 
 /// The state of a media element that only Rust reads.
 #[derive(Default)]
@@ -505,6 +512,12 @@ impl MediaCore {
     fn direction_of_playback_is_forwards(&self) -> bool {
         self.playback_rate.get() >= 0.0
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_core(element: EntryNode<'_>) -> NonNull<MediaCore> {
+    let (_, element) = element.enter();
+    NonNull::from(media_core(&element))
 }
 
 /// # Safety
@@ -2787,19 +2800,6 @@ pub extern "C" fn rust_html_media_set_playback_rate_from_user(element: EntryNode
     let _ = set_playback_rate(&mut main_thread, element, playback_rate);
 }
 
-/// Seeks `element` to `playback_position`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_seek_element(element: EntryNode<'_>, playback_position: f64) {
-    let (mut main_thread, element) = element.enter();
-    seek_element(&mut main_thread, element, playback_position, SeekMode::Accurate);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_finish_seeking_element(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    finish_seeking_element(&mut main_thread, element);
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_media_current_time(element: EntryNode<'_>) -> f64 {
     let (mut main_thread, element) = element.enter();
@@ -2880,27 +2880,9 @@ pub extern "C" fn rust_html_media_set_muted(element: EntryNode<'_>, muted: bool)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_show_poster(element: EntryNode<'_>, show_poster: bool) {
-    let (mut main_thread, element) = element.enter();
-    set_show_poster(&mut main_thread, element, show_poster);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_html_media_update_ended_attribute(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
     update_ended_attribute(&mut main_thread, element);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_reached_end_of_media_playback(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    reached_end_of_media_playback(&mut main_thread, element);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_is_eligible_for_autoplay(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
-    is_eligible_for_autoplay(&mut main_thread, element)
 }
 
 /// Runs the media element load algorithm of `element`, as load() does where `explicit_load` says, and answers the

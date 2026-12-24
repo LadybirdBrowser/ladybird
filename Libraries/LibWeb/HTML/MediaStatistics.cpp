@@ -15,9 +15,9 @@ namespace Web::HTML {
 Vector<MediaStatisticsSection> describe_media_statistics(HTMLMediaElement const& media_element)
 {
     Utf16String error_message;
-    if (auto error = media_element.error())
+    if (auto error = media_error(media_element))
         error_message = error->message();
-    auto frame_counts = media_element.video_frame_counts_since_last_load();
+    auto frame_counts = video_frame_counts_since_last_load(media_element);
     Vector<MediaStatisticsSection> sections;
     DOM::RustFFI::rust_html_media_describe_statistics(
         &media_element, error_message.raw_identity(), frame_counts.presented, frame_counts.dropped, &sections,

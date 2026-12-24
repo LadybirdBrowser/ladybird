@@ -11,6 +11,7 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/TextTrack.h>
 #include <LibWeb/HTML/TextTrackList.h>
 #include <LibWeb/HTML/TrackEvent.h>
 #include <LibWeb/HTML/VideoTrackList.h>
@@ -47,15 +48,15 @@ void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement* media_el
 template<TrackListKind kind, typename Track>
 static void queue_media_element_track_event(HTML::HTMLMediaElement& media_element, bool added, Track& track)
 {
-    media_element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { track }, added), [](auto& track, auto& added, HTML::HTMLMediaElement& media_element) {
+    HTML::queue_a_media_element_task(media_element, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { track }, added), [](auto& track, auto& added, HTML::HTMLMediaElement& media_element) {
         auto const& type = added ? HTML::EventNames::addtrack : HTML::EventNames::removetrack;
         auto event = HTML::create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(media_element)), type, track);
         if constexpr (kind == TrackListKind::Audio)
-            media_element.audio_tracks()->event_target()->dispatch_event(event);
+            HTML::media_audio_tracks(media_element)->event_target()->dispatch_event(event);
         else if constexpr (kind == TrackListKind::Video)
-            media_element.video_tracks()->event_target()->dispatch_event(event);
+            HTML::media_video_tracks(media_element)->event_target()->dispatch_event(event);
         else
-            media_element.text_tracks()->event_target()->dispatch_event(event);
+            HTML::media_text_tracks(media_element)->event_target()->dispatch_event(event);
     }));
 }
 

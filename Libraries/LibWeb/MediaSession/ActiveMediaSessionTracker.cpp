@@ -45,8 +45,8 @@ ActiveMediaSessionTracker::ActiveMediaSessionTracker(Page& page)
 
 static bool is_audible_and_controllable(HTML::HTMLMediaElement const& element)
 {
-    return element.is_playing_audio() && element.duration() >= 5
-        && !element.has_media_stream_provider();
+    return HTML::is_media_playing_audio(element) && HTML::media_duration(element) >= 5
+        && !HTML::has_media_stream_provider(element);
 }
 
 // https://w3c.github.io/mediasession/#active-media-session
@@ -105,7 +105,7 @@ void ActiveMediaSessionTracker::update_active_document()
         auto* element = as_if<HTML::HTMLMediaElement>(DOM::Node::from_unique_id(entry.element_id));
         return !element || element->document().unique_id() != entry.document_id
             || !element->document().is_fully_active() || element->document().has_been_destroyed()
-            || element->has_media_stream_provider();
+            || HTML::has_media_stream_provider(*element);
     });
 
     auto previous_document = m_active_document;
@@ -147,7 +147,7 @@ Bindings::MediaSessionPlaybackState ActiveMediaSessionTracker::actual_playback_s
     // The browsing context's guessed playback state is "playing" if any of them is potentially playing and not muted,
     // and is "paused" otherwise.
     m_page->for_each_media_element([&](auto& element) {
-        if (&element.document() == &document && element.potentially_playing() && !element.muted())
+        if (&element.document() == &document && HTML::is_media_potentially_playing(element) && !HTML::is_media_muted(element))
             playback_state = Bindings::MediaSessionPlaybackState::Playing;
     });
     return playback_state;
@@ -281,7 +281,7 @@ void ActiveMediaSessionTracker::run_default_action(Bindings::MediaSessionAction 
                 continue;
             auto promise = WebIDL::create_promise_for(*element);
             WebIDL::mark_promise_as_handled(promise);
-            element->play(promise);
+            HTML::play_media(*element, promise);
         }
         return;
     }
@@ -290,10 +290,10 @@ void ActiveMediaSessionTracker::run_default_action(Bindings::MediaSessionAction 
         Vector<UniqueNodeID> paused_elements;
         for (auto id : elements) {
             auto* element = as_if<HTML::HTMLMediaElement>(DOM::Node::from_unique_id(id));
-            if (!element || element->paused())
+            if (!element || HTML::is_media_paused(*element))
                 continue;
             paused_elements.append(id);
-            element->pause();
+            HTML::pause_media(*element);
         }
         if (action == Bindings::MediaSessionAction::Stop) {
             m_paused_by_user_agent.clear();
@@ -309,21 +309,21 @@ void ActiveMediaSessionTracker::run_default_action(Bindings::MediaSessionAction 
 
     for (auto id : elements) {
         auto* element = as_if<HTML::HTMLMediaElement>(DOM::Node::from_unique_id(id));
-        if (!element || !isfinite(element->duration()))
+        if (!element || !isfinite(HTML::media_duration(*element)))
             continue;
         double position;
         if (action == Bindings::MediaSessionAction::Seekto) {
-            position = min(*seek_time, element->duration());
+            position = min(*seek_time, HTML::media_duration(*element));
         } else {
             auto offset = seek_offset.value_or(15.0);
             if (action == Bindings::MediaSessionAction::Seekbackward)
                 offset = -offset;
-            position = clamp(element->current_time() + offset, 0.0, element->duration());
+            position = clamp(HTML::media_current_time(*element) + offset, 0.0, HTML::media_duration(*element));
         }
         if (action == Bindings::MediaSessionAction::Seekto && fast_seek.value_or(false))
-            element->fast_seek(position);
+            HTML::fast_seek_media(*element, position);
         else
-            element->set_current_time(position);
+            HTML::set_media_current_time(*element, position);
     }
 }
 
@@ -634,13 +634,13 @@ Optional<MediaSessionState> ActiveMediaSessionTracker::compute_state()
         if (entry.document_id != *m_active_document)
             continue;
         auto& element = as<HTML::HTMLMediaElement>(*DOM::Node::from_unique_id(entry.element_id));
-        if (!isfinite(element.duration()))
+        if (!isfinite(HTML::media_duration(element)))
             continue;
         has_finite_duration = true;
         if (!state.position.has_value() && controlled_element_count == 1) {
             state.position = MediaSessionPositionState {
-                element.duration(), element.potentially_playing() ? element.playback_rate() : 0.0,
-                element.current_time(), MonotonicTime::now()
+                HTML::media_duration(element), HTML::is_media_potentially_playing(element) ? HTML::media_playback_rate(element) : 0.0,
+                HTML::media_current_time(element), MonotonicTime::now()
             };
         }
     }

@@ -330,19 +330,19 @@ bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* node, u
         return false;
     switch (static_cast<FfiStateFact>(fact)) {
     case FfiStateFact::Buffering:
-        return media->blocked();
+        return HTML::is_media_blocked(*media);
     case FfiStateFact::Muted:
-        return media->muted();
+        return HTML::is_media_muted(*media);
     case FfiStateFact::Paused:
-        return media->paused();
+        return HTML::is_media_paused(*media);
     // :playing tracks the paused attribute alone: it flips synchronously on play() and load(), and does not require a
     // playable media resource.
     case FfiStateFact::Playing:
-        return !media->paused();
+        return !HTML::is_media_paused(*media);
     case FfiStateFact::Seeking:
-        return media->seeking();
+        return HTML::is_media_seeking(*media);
     case FfiStateFact::Stalled:
-        return media->stalled();
+        return HTML::is_media_stalled(*media);
     default:
         VERIFY_NOT_REACHED();
     }

@@ -39,7 +39,7 @@ void invalidate_style_after_media_seeking_state_change(HTML::HTMLMediaElement& e
 
 void invalidate_style_after_media_ready_state_change(HTML::HTMLMediaElement& element, bool was_buffering)
 {
-    auto is_buffering = element.blocked();
+    auto is_buffering = HTML::is_media_blocked(element);
     if (was_buffering != is_buffering)
         StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::Buffering, is_buffering);
 }

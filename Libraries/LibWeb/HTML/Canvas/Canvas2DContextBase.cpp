@@ -282,8 +282,8 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
     }
     case CanvasImageSourceKind::HTMLVideoElement: {
         auto& video = as<HTMLVideoElement>(cell);
-        facts.ready_state = to_underlying(video.ready_state());
-        facts.is_cors_cross_origin = video.media_data_is_cors_cross_origin();
+        facts.ready_state = to_underlying(media_ready_state(video));
+        facts.is_cors_cross_origin = media_data_is_cors_cross_origin(video);
         facts.width = video.video_width();
         facts.height = video.video_height();
         return;
@@ -325,7 +325,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame)
 {
     auto& video = as<HTMLVideoElement>(*static_cast<GC::Cell*>(source));
-    auto captured_frame = video.capture_current_video_frame();
+    auto captured_frame = capture_current_video_frame(video);
     if (!captured_frame.has_value())
         return false;
     VERIFY(captured_frame->hold);

@@ -431,8 +431,8 @@ public:
     // NB: The top-level traversable's, which the UI process tells every page representing it.
     void set_emulated_position_data(Geolocation::GeolocationPositionResult const*);
 
-    void register_media_element(Badge<HTML::HTMLMediaElement>, UniqueNodeID media_id);
-    void unregister_media_element(Badge<HTML::HTMLMediaElement>, UniqueNodeID media_id);
+    void register_media_element(UniqueNodeID media_id);
+    void unregister_media_element(UniqueNodeID media_id);
     void for_each_media_element(Function<void(HTML::HTMLMediaElement&)> const&);
     MediaSession::ActiveMediaSessionTracker& active_media_session_tracker() { return *m_active_media_session_tracker; }
     void handle_media_session_action(Bindings::MediaSessionAction, Optional<double> seek_offset = {}, Optional<double> seek_time = {}, Optional<bool> fast_seek = {});

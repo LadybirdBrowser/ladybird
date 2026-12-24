@@ -8,38 +8,17 @@
 
 #pragma once
 
-#include <AK/ByteBuffer.h>
-#include <AK/NonnullRefPtr.h>
-#include <AK/Optional.h>
-#include <AK/Time.h>
-#include <AK/Utf16View.h>
-#include <AK/Variant.h>
-#include <LibCompositing/Video/VideoFrameHold.h>
-#include <LibCompositing/Video/VideoSinkHandle.h>
-#include <LibCore/Forward.h>
-#include <LibGC/Function.h>
-#include <LibGfx/Rect.h>
-#include <LibWeb/DOM/Document.h>
-#include <LibWeb/FileAPI/Blob.h>
-#include <LibWeb/HTML/CORSSettingAttribute.h>
-#include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/MediaControls.h>
-#include <LibWeb/HTML/TextTrack.h>
-#include <LibWeb/MediaClient/Forward.h>
-#include <LibWeb/Page/ScreenWakeLockHandle.h>
-#include <LibWebCommon/PixelUnits.h>
+#include <LibWeb/HTML/HTMLMediaElementInlines.h>
 
 namespace Web::HTML {
-
-using MediaProvider = Variant<Empty, GC::Ref<MediaCapture::MediaStream>, GC::Ref<MediaSourceExtensions::MediaSource>, GC::Ref<FileAPI::Blob>>;
 
 class HTMLMediaElement : public HTMLElement {
     WEB_WRAPPABLE(HTMLMediaElement, HTMLElement);
 
     // NB: This is the first member, so that it starts right after the HTMLElement base, where libweb_rust finds it, see
-    //     Rust/src/html/media.rs. The getter of currentTime sets the official playback position, so it is mutable.
-    mutable DOM::RustFFI::MediaCore m_media_core {
+    //     Rust/src/html/media.rs.
+    DOM::RustFFI::MediaCore m_media_core {
         .current_src = {},
         .official_playback_position = 0,
         .official_playback_position_task_generation = 0,
@@ -69,168 +48,17 @@ class HTMLMediaElement : public HTMLElement {
         .attached_media_source = {},
         .assigned_media_provider_object_kind = DOM::RustFFI::MediaProviderKind::None,
         .state = nullptr,
+        .document_observer = {},
+        .presentation = nullptr,
     };
 
 public:
-    static bool rust_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
-    static void rust_queue_media_element_task(DOM::Node*, DOM::RustFFI::MediaTask, u64 argument);
-    static void rust_set_media_error(DOM::Node*, u8 code, size_t message);
-
-    // NB: A move runs no children changed steps, so the move algorithm reports these instead.
-    void child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
-    void child_moved_in();
-
     virtual ~HTMLMediaElement() override;
 
     virtual bool is_focusable() const override
     {
         return meets_focusable_area_rendering_requirements();
     }
-
-    void queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>>, Task::Retention = Task::Retention::DroppedWithDocument);
-    Task::Source media_element_event_task_source() const { return m_media_element_event_task_source.source; }
-
-    bool is_fetching() const;
-
-    GC::Ptr<MediaError> error() const { return m_media_core.error; }
-
-    Utf16String const& current_src() const { return m_media_core.current_src; }
-    Optional<URL::URL> fetched_url() const;
-
-    bool has_media_stream_provider() const { return m_media_core.assigned_media_provider_object_kind == DOM::RustFFI::MediaProviderKind::MediaStream; }
-
-    enum class NetworkState : u8 {
-        Empty,
-        Idle,
-        Loading,
-        NoSource,
-    };
-    NetworkState network_state() const { return static_cast<NetworkState>(m_media_core.network_state); }
-
-    [[nodiscard]] GC::Ref<TimeRanges> buffered() const;
-    [[nodiscard]] GC::Ref<TimeRanges> seekable() const;
-
-    enum class ReadyState : u8 {
-        HaveNothing,
-        HaveMetadata,
-        HaveCurrentData,
-        HaveFutureData,
-        HaveEnoughData,
-    };
-    ReadyState ready_state() const { return static_cast<ReadyState>(m_media_core.ready_state); }
-    // https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
-    bool blocked() const { return ready_state() <= ReadyState::HaveCurrentData; }
-    bool stalled() const;
-
-    bool seeking() const { return has_media_flag(DOM::RustFFI::MEDIA_SEEKING); }
-
-    double current_time() const;
-    void set_current_time(double);
-    void fast_seek(double);
-    void seek_from_media_controls(double);
-
-    double current_playback_position() const;
-
-    // FIXME: Handle unbounded media resources.
-    double duration() const { return m_media_core.duration; }
-    double timeline_offset_in_milliseconds() const;
-    bool show_poster() const { return has_media_flag(DOM::RustFFI::MEDIA_SHOW_POSTER); }
-    bool paused() const { return has_media_flag(DOM::RustFFI::MEDIA_PAUSED); }
-    bool ended() const { return has_media_flag(DOM::RustFFI::MEDIA_ENDED); }
-    // https://html.spec.whatwg.org/multipage/media.html#potentially-playing
-    bool potentially_playing() const { return !paused() && !ended() && !error() && !blocked(); }
-    void play(GC::Ref<WebIDL::Promise>);
-    void play_from_user_interaction();
-    void pause();
-
-    double volume() const { return m_media_core.volume; }
-    WebIDL::ExceptionOr<void> set_volume(double);
-
-    // NB: A MediaStream is not seekable, so the playback rate is 1.0 while one plays.
-    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    double playback_rate() const { return has_media_stream_provider() ? 1.0 : m_media_core.playback_rate; }
-    bool can_change_playback_rate() const { return !has_media_stream_provider(); }
-    void set_playback_rate_from_user(double);
-
-    bool muted() const { return has_media_flag(DOM::RustFFI::MEDIA_MUTED); }
-    void set_muted(bool);
-
-    // When a media element is created by an HTML or XML parser, and when it is popped off the stack of open elements of
-    // one: https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-    void set_blocked_on_parser();
-    void did_pop_off_parser_stack_of_open_elements();
-
-    void toggle_fullscreen();
-
-    double effective_media_volume() const;
-    bool is_playing_audio() const { return has_media_flag(DOM::RustFFI::MEDIA_IS_PLAYING_AUDIO); }
-
-    GC::Ref<AudioTrackList> audio_tracks() const { return m_media_core.audio_tracks.as_nonnull(); }
-    GC::Ref<VideoTrackList> video_tracks() const { return m_media_core.video_tracks.as_nonnull(); }
-
-    GC::Ref<TextTrackList> text_tracks() const { return m_media_core.text_tracks.as_nonnull(); }
-
-    void attach_selected_video_track_sink(u64 track_identifier);
-    void release_active_video_sink();
-
-    void add_current_video_sink();
-    enum class DocumentWasLaidOut {
-        No,
-        Yes,
-    };
-    void sync_video_sink_ticking(DocumentWasLaidOut = DocumentWasLaidOut::Yes) const;
-    void video_sink_ticking_inputs_changed();
-    void detach_video_sink_edge();
-
-    bool has_playback_manager() const { return m_media_core.playback_manager.playback_manager() != nullptr; }
-    MediaClient::RemotePlaybackManager playback_manager() const;
-
-    bool should_expose_user_interface() const;
-    void update_controls();
-    void update_screen_wake_lock();
-    void media_element_for_controls_changed();
-    void set_picture_in_picture_window_controls_in_use(bool);
-
-    // The statistics overlay describes how the media is decoded and played, for people diagnosing playback.
-    bool is_showing_statistics() const { return m_is_showing_statistics; }
-    void set_showing_statistics(bool);
-    // The playback describes itself at an interval to the controls that listen, for their statistics. These may be a
-    // Picture-in-Picture player's controls rather than this element's own.
-    void add_playback_debug_info_listener(MediaControls&);
-    void remove_playback_debug_info_listener(MediaControls&);
-    void clear_playback_debug_info() { DOM::RustFFI::rust_html_media_clear_playback_debug_info(&m_media_core); }
-
-    CORSSettingAttribute crossorigin() const { return m_crossorigin; }
-
-    Optional<Compositing::VideoSinkHandle> video_sink_handle() const;
-    Optional<Compositing::CapturedVideoFrame> capture_current_video_frame() const;
-    bool media_data_is_cors_cross_origin() const;
-
-    struct VideoFrameCounts {
-        u64 presented { 0 };
-        u64 dropped { 0 };
-
-        VideoFrameCounts operator+(VideoFrameCounts const& other) const { return { presented + other.presented, dropped + other.dropped }; }
-        VideoFrameCounts operator-(VideoFrameCounts const& other) const { return { presented - other.presented, dropped - other.dropped }; }
-        VideoFrameCounts& operator+=(VideoFrameCounts const& other) { return *this = *this + other; }
-    };
-    VideoFrameCounts video_frame_counts() const;
-    VideoFrameCounts video_frame_counts_since_last_load() const { return video_frame_counts() - m_video_frame_counts_at_last_load; }
-
-    struct PresentedVideoFrame {
-        u64 presented_frames { 0 };
-        AK::Duration media_time;
-        MonotonicTime presentation_time;
-        u32 width { 0 };
-        u32 height { 0 };
-    };
-    Optional<PresentedVideoFrame> hold_presented_video_frame_for_callbacks();
-    void release_presented_video_frame_held_for_callbacks();
-    virtual void request_rendering_update_for_video_frame_callbacks() { }
-
-    virtual void update_representation() { }
-
-    bool video_sink_is_ticking_for_testing() const { return m_video_sink_is_ticking.value_or(false); }
 
 protected:
     explicit HTMLMediaElement(DOM::RustMadePrefix);
@@ -243,75 +71,6 @@ protected:
     virtual void removed_from(IsSubtreeRoot, DOM::Node* old_ancestor, DOM::Node& old_root) override;
     virtual void adopted_from(DOM::Document&) override;
     virtual void children_changed(ChildrenChangedMetadata const& metadata) override;
-
-private:
-    bool has_playback_debug_info_listener() const;
-    void install_playback_debug_info_reporter();
-    void playback_debug_info_reported();
-
-    bool has_media_flag(u32 flag) const { return m_media_core.flags & flag; }
-    void set_media_flag(u32 flag, bool value) const
-    {
-        if (value)
-            m_media_core.flags |= flag;
-        else
-            m_media_core.flags &= ~flag;
-    }
-
-    class ActiveVideoSink;
-
-    WebIDL::ExceptionOr<void> load_element();
-    MediaProvider assigned_media_provider_object() const;
-
-    void add_current_video_sink(Compositing::VideoSinkHandle);
-
-    bool should_hold_screen_wake_lock() const;
-
-    void play_element();
-    void pause_element();
-    void seek_element(double playback_position);
-    void finish_seeking_element();
-    void update_audio_play_state();
-    void set_show_poster(bool);
-    void update_ended_attribute();
-
-    bool video_sink_should_tick(DocumentWasLaidOut) const;
-    virtual bool is_shown_elsewhere() const { return false; }
-    virtual HTMLMediaElement& media_element_for_controls() { return *this; }
-
-    // Mirrors what PlaybackManager was last told. A freshly reserved sink is undecided, and leaves its input unstarted
-    // until the first decision.
-    mutable Optional<bool> m_video_sink_is_ticking;
-    void note_frame_captured() const;
-
-    bool is_eligible_for_autoplay() const;
-    bool is_allowed_to_play() const;
-
-    void update_pending_activity();
-
-    void upon_has_ended_playback_possibly_changed();
-    void reached_end_of_media_playback();
-
-    // https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
-    UniqueTaskSource m_media_element_event_task_source;
-
-    // https://html.spec.whatwg.org/multipage/media.html#dom-media-crossorigin
-    CORSSettingAttribute m_crossorigin { CORSSettingAttribute::NoCORS };
-
-    GC::Ptr<DOM::DocumentObserver> m_document_observer;
-
-    mutable bool m_video_frame_was_recently_captured { false };
-
-    bool m_is_showing_statistics { false };
-
-    RefPtr<Core::Timer> m_playback_position_update_timer;
-    OwnPtr<ActiveVideoSink> m_active_video_sink;
-    VideoFrameCounts m_frame_counts_of_released_video_sinks;
-    VideoFrameCounts m_video_frame_counts_at_last_load;
-    mutable RefPtr<Core::Timer> m_video_frame_capture_keepalive_timer;
-    Optional<ScreenWakeLockHandle> m_screen_wake_lock;
-
-    OwnPtr<MediaControls> m_controls;
 };
 
 }
