@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        context.strokeStyle = "#ff000080";
+        context.globalAlpha = 0.5;
+        context.lineWidth = 8;
+        context.lineCap = "square";
+        context.lineJoin = "bevel";
+        context.lineDashOffset = 4;
+        context.stroke(new Path2D("M10 16 H50 V32"));
+
+        // The offset only takes effect once there is a dash pattern.
+        context.lineCap = "butt";
+        context.setLineDash([8, 8]);
+        context.stroke(new Path2D("M10 48 H50"));
+
+        function pixel(label, x, y) {
+            println(`${label}: ${context.getImageData(x, y, 1, 1).data}`);
+        }
+        pixel("square cap", 6, 12);
+        pixel("solid line", 16, 16);
+        pixel("inside join", 50, 16);
+        pixel("outside bevel", 53, 13);
+        pixel("gap", 16, 48);
+        pixel("dash", 24, 48);
+    });
+</script>

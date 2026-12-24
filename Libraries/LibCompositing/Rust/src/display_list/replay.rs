@@ -2003,6 +2003,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::Canvas2DFillPath
         | DisplayListCommandType::Canvas2DSolidFillPath
+        | DisplayListCommandType::Canvas2DSolidStrokePath
         | DisplayListCommandType::Canvas2DStrokePath
         | DisplayListCommandType::Canvas2DDrawGlyphRuns
         | DisplayListCommandType::Canvas2DClearRect

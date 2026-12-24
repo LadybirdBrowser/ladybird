@@ -572,6 +572,12 @@ fn validate_command_fields(
             p.enum_at::<WindingRule>(offset_of!(Canvas2DFillPath, winding_rule))?;
             validate_canvas_2d_compositing(p, offset_of!(Canvas2DFillPath, compositing))?;
         }
+        T::Canvas2DSolidStrokePath => {
+            p.span_at(offset_of!(Canvas2DSolidStrokePath, path_data))?;
+            validate_canvas_2d_global_alpha(p.f32_at(offset_of!(Canvas2DSolidStrokePath, global_alpha)))?;
+            p.enum_at::<CapStyle>(offset_of!(Canvas2DSolidStrokePath, cap_style))?;
+            p.enum_at::<JoinStyle>(offset_of!(Canvas2DSolidStrokePath, join_style))?;
+        }
         T::Canvas2DStrokePath => {
             p.span_at(offset_of!(Canvas2DStrokePath, path_data))?;
             validate_canvas_2d_paint(p, offset_of!(Canvas2DStrokePath, paint))?;

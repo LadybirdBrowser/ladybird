@@ -10,9 +10,9 @@ use super::commands::{
     Canvas2DClearCanvas, Canvas2DClearRect, Canvas2DClipPath, Canvas2DColorSpace, Canvas2DCompositing,
     Canvas2DDrawCanvas, Canvas2DDrawGlyphRuns, Canvas2DDrawImageFrame, Canvas2DDrawVideoFrame, Canvas2DFillPath,
     Canvas2DGlyphRun, Canvas2DPaint, Canvas2DPaintKind, Canvas2DPatternRepetition, Canvas2DPutImageFrame,
-    Canvas2DPutPixels, Canvas2DSetTransform, Canvas2DSolidFillPath, Canvas2DStrokePath, CanvasId, ClipMode,
-    DisplayListCommandType, DisplayListDataSpan, DisplayListGlyph, ImageFrameResourceId, OptionalColor,
-    OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
+    Canvas2DPutPixels, Canvas2DSetTransform, Canvas2DSolidFillPath, Canvas2DSolidStrokePath, Canvas2DStrokePath,
+    CanvasId, ClipMode, DisplayListCommandType, DisplayListDataSpan, DisplayListGlyph, ImageFrameResourceId,
+    OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
 };
 use super::nested_records::span_bytes;
 use super::placement::is_finite_rect;
@@ -172,14 +172,31 @@ impl Canvas2DState {
                         bytes: span_bytes(payload, command.path_data),
                         winding_rule: command.winding_rule,
                     };
-                    let paint = Paint {
-                        opacity: command.global_alpha,
-                        compositing_and_blending_operator: Operator::SourceOver,
-                        ..Paint::new(PaintSource::Color(command.color))
-                    };
+                    let paint = solid_source_over(command.color, command.global_alpha);
                     painter.fill(&shape, &paint);
                 }
                 DisplayListCommandType::Canvas2DFillPath => self.fill_path(painter, read_command(payload), payload),
+                DisplayListCommandType::Canvas2DSolidStrokePath => {
+                    let command: Canvas2DSolidStrokePath = read_command(payload);
+                    // NB: A stroke of no thickness would be a hairline.
+                    if command.thickness <= 0.0 {
+                        return;
+                    }
+                    let shape = Shape::Path {
+                        bytes: span_bytes(payload, command.path_data),
+                        winding_rule: WindingRule::Nonzero,
+                    };
+                    let stroke = Stroke {
+                        thickness: command.thickness,
+                        cap_style: command.cap_style,
+                        join_style: command.join_style,
+                        miter_limit: command.miter_limit,
+                        dash_array: Span::new(&[]),
+                        dash_offset: 0.0,
+                    };
+                    let paint = solid_source_over(command.color, command.global_alpha);
+                    painter.stroke(&shape, &stroke, &paint);
+                }
                 DisplayListCommandType::Canvas2DStrokePath => self.stroke_path(painter, read_command(payload), payload),
                 DisplayListCommandType::Canvas2DDrawGlyphRuns => {
                     self.draw_glyph_runs(painter, read_command(payload), payload);
@@ -549,6 +566,14 @@ fn canvas_image_draw(dst_rect: FloatRect, src_rect: FloatRect, scaling_mode: Sca
         scaling_mode,
         anti_aliased: false,
         ..Default::default()
+    }
+}
+
+fn solid_source_over<'a, R>(color: Color, global_alpha: f32) -> Paint<'a, R> {
+    Paint {
+        opacity: global_alpha,
+        compositing_and_blending_operator: Operator::SourceOver,
+        ..Paint::new(PaintSource::Color(color))
     }
 }
 
