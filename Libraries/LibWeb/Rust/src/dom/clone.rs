@@ -104,7 +104,7 @@ fn try_clone_uncustomized_element(
     Some(create_an_uncustomized_element(
         main_thread,
         document,
-        node.class_id(),
+        node.class_id().into(),
         name.parts(),
         registry,
     ))

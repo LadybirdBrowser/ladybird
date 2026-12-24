@@ -4787,7 +4787,7 @@ pub fn create_element_for_html_constructor(
             create_element_of_class(
                 main_thread,
                 document_node,
-                class_id,
+                class_id.into(),
                 name,
                 0,
                 CUSTOM_ELEMENT_STATE_UNDEFINED,

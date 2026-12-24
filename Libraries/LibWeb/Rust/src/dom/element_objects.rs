@@ -52,6 +52,7 @@ use super::node_class::RUST_OWNED_ELEMENT_CLASS_INDICES;
 use super::node_class::RUST_OWNED_ELEMENT_CLASSES;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
+use super::node_objects::ParserAllocations;
 use super::node_objects::allocate;
 use super::node_ref::NodeRef;
 use super::prefix::CxxWords;
@@ -687,6 +688,39 @@ unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClass
     }
 }
 
+/// A class to instantiate, with a local free list when making many of its
+/// elements for one parse. The index selects both the list and the initializer.
+#[derive(Clone, Copy)]
+pub(crate) struct ElementConstructor<'a> {
+    index: usize,
+    local: Option<(&'a ParserAllocations<'a>, NonNull<c_void>)>,
+}
+
+impl From<NodeClassId> for ElementConstructor<'_> {
+    fn from(class_id: NodeClassId) -> Self {
+        let index = RUST_OWNED_ELEMENT_CLASS_INDICES[class_id.index()];
+        assert!(index != u8::MAX, "Rust defines the objects of every class of elements");
+        Self {
+            index: usize::from(index),
+            local: None,
+        }
+    }
+}
+
+impl<'a> ElementConstructor<'a> {
+    pub(crate) fn for_parser(class_id: NodeClassId, allocations: &'a ParserAllocations<'a>) -> Self {
+        let mut constructor = Self::from(class_id);
+        let class = &element_objects().classes[constructor.index];
+        // Elements with a Rust payload have their own allocation routine and cell size.
+        if class.payload.is_none() {
+            constructor.local = allocations
+                .local_free_list(&class.allocator)
+                .map(|local| (allocations, local));
+        }
+        constructor
+    }
+}
+
 /// A new element of the class at `index` in RUST_OWNED_ELEMENT_CLASSES, with the node document `document`, named
 /// `name`, whose reference passes to it, with the ELEMENT_* flags `flags` and the custom element state
 /// `custom_element_state`, and otherwise as the constructors of the class make it, once the creation steps of the class
@@ -695,12 +729,13 @@ unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClass
 pub(super) fn create_element(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    index: usize,
+    constructor: ElementConstructor<'_>,
     name: NonNull<QualifiedNameImpl>,
     flags: u8,
     custom_element_state: u8,
 ) -> NodeRef {
     let objects = element_objects();
+    let index = constructor.index;
     let class = &objects.classes[index];
     let vtables = &class.vtables;
     let (class_id, layout, _) = RUST_OWNED_ELEMENT_CLASSES[index];
@@ -727,9 +762,24 @@ pub(super) fn create_element(
     let new_element = match (layout, class.payload) {
         (_, Some(payload)) => (payload.allocate)(main_thread, document, &class.allocator, &html_element),
         (NodeClassId::HTMLElement, None) => {
-            allocate(main_thread, document, &class.allocator, |node| HTMLElementObject {
+            let make = |node| HTMLElementObject {
                 html_element: html_element(node),
-            })
+            };
+            if let Some((allocations, local)) = constructor.local {
+                // SAFETY: The list belongs to this HTML class. Its registered size includes any C++
+                //         payload, which is constructed after the prefix as usual.
+                unsafe {
+                    allocations.allocate(
+                        main_thread,
+                        &class.allocator,
+                        local,
+                        class_id.facts().cell_size as usize,
+                        make,
+                    )
+                }
+            } else {
+                allocate(main_thread, document, &class.allocator, make)
+            }
         }
         (NodeClassId::MathMLElement, None) => {
             allocate(main_thread, document, &class.allocator, |node| MathMLElementObject {
@@ -756,27 +806,19 @@ unsafe extern "C" {
     fn web_dom_construct_element_payload(element: NonNull<NodeCell>, class_id: NodeClassId, custom_element_state: u8);
 }
 
-/// A new element of the class `class_id` with the node document `document`, named `name`, with the ELEMENT_* flags
+/// A new element of the class of `constructor` with the node document `document`, named `name`, with the ELEMENT_* flags
 /// `flags` and the custom element state `custom_element_state`, and otherwise as the constructors of the class make it.
 pub(super) fn create_element_of_class(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    class_id: NodeClassId,
+    constructor: ElementConstructor<'_>,
     name: &QualifiedNameImpl,
     flags: u8,
     custom_element_state: u8,
 ) -> NodeRef {
-    let index = RUST_OWNED_ELEMENT_CLASS_INDICES[class_id.index()];
-    assert!(index != u8::MAX, "Rust defines the objects of every class of elements");
+    let class_id = RUST_OWNED_ELEMENT_CLASSES[constructor.index].0;
     let name = attributes::hold_qualified_name(name);
-    let element = create_element(
-        main_thread,
-        document,
-        usize::from(index),
-        name,
-        flags,
-        custom_element_state,
-    );
+    let element = create_element(main_thread, document, constructor, name, flags, custom_element_state);
     if class_id.facts().flags & NODE_OBJECT_HAS_PAYLOAD != 0 {
         // SAFETY: The element is new, and only its prefix is made.
         unsafe { web_dom_construct_element_payload(NonNull::from(element.cell()), class_id, custom_element_state) };

@@ -16,6 +16,7 @@
 use super::attributes::add_to_subtree_name_filter;
 use super::child_index;
 use super::node_core::NodePointer;
+use super::node_objects::ParserAllocations;
 use super::node_objects::create_text_with_links;
 use super::node_ref::NodeRef;
 use super::tree_version;
@@ -262,10 +263,17 @@ pub(crate) fn finish_element_for_parser(element: NodeRef) -> Option<NodeRef> {
 
 /// Makes a Text node whose data is `data`, with the node document of `parent`, and appends it to the children of
 /// `parent`, for the fragment parser, see append_new_child_for_parser().
-pub(crate) fn append_new_text_for_parser(main_thread: &mut MainThread<'_>, parent: NodeRef, data: ak::Utf16String) {
+pub(crate) fn append_new_text_for_parser(
+    main_thread: &mut MainThread<'_>,
+    allocator: &ParserAllocations<'_>,
+    parent: NodeRef,
+    data: ak::Utf16String,
+) {
     debug_assert!(parent.is_element() && !parent.is_connected());
     // Initialize the Text node's own links during construction. Only the stores to existing nodes need barriers.
-    let text = create_text_with_links(main_thread, parent, data, |core| core.initialize_as_last_child(parent));
+    let text = create_text_with_links(main_thread, parent, data, Some(allocator), |core| {
+        core.initialize_as_last_child(parent);
+    });
     update_last_child(parent, text);
 }
 

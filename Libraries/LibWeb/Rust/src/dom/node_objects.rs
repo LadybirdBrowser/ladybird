@@ -99,6 +99,7 @@ pub struct NodeObjectHooks {
 
 /// The hooks C++ registers, and an allocator for each class, which live for the rest of the process.
 struct NodeObjects {
+    gc_layout: capi::GCLayout,
     hooks: &'static NodeObjectHooks,
     null_weak_impl: u64,
     text: Allocator,
@@ -171,6 +172,7 @@ pub unsafe extern "C" fn rust_dom_register_node_objects(hooks: &'static NodeObje
     // SAFETY: Guaranteed by the caller.
     unsafe {
         *NODE_OBJECTS.0.get() = Some(NodeObjects {
+            gc_layout: libgc_api::layout::check_layout(),
             hooks,
             null_weak_impl,
             text: allocator_of::<TextObject>(),
@@ -772,7 +774,75 @@ fn text_prefix(
 
 /// A new Text node with the data `data` in the node document of `context`.
 pub(crate) fn create_text(main_thread: &mut MainThread<'_>, context: NodeRef, data: ak::Utf16String) -> NodeRef {
-    create_text_with_links(main_thread, context, data, |_| {})
+    create_text_with_links(main_thread, context, data, None, |_| {})
+}
+
+/// The counters and local free lists the fragment parser allocates from. The list
+/// for Text is shared by the whole fragment. Each tag has its own element list.
+pub(crate) struct ParserAllocations<'a> {
+    document: &'a NodeRef,
+    objects: &'static NodeObjects,
+    info: cell::InlineAllocationInfo,
+    text_free_list: Option<NonNull<c_void>>,
+    used_local_cells: core::cell::Cell<bool>,
+}
+
+impl<'a> ParserAllocations<'a> {
+    pub(crate) fn new(document: &'a NodeRef) -> Self {
+        let objects = node_objects();
+        let heap = NonNull::new(document.document_core().heap()).expect("the document has a heap");
+        // SAFETY: The document keeps its heap alive, and the Text allocator lives for the process.
+        let local = unsafe { capi::gc_heap_allocator_local_free_list(heap.as_ptr(), objects.text.as_raw()) };
+        let info = cell::InlineAllocationInfo::new(heap, &objects.gc_layout);
+        Self {
+            document,
+            objects,
+            info,
+            text_free_list: NonNull::new(local),
+            used_local_cells: core::cell::Cell::new(false),
+        }
+    }
+
+    pub(crate) fn finish(self, _main_thread: &mut MainThread<'_>) {
+        if self.used_local_cells.get() {
+            // SAFETY: The document keeps the heap alive and all nodes in the fragment are initialized.
+            unsafe { capi::gc_heap_finish_local_allocations(self.document.document_core().heap()) };
+        }
+    }
+
+    pub(super) fn local_free_list(&self, allocator: &'static Allocator) -> Option<NonNull<c_void>> {
+        // SAFETY: As above, both the heap and the allocator outlive this fragment.
+        NonNull::new(unsafe {
+            capi::gc_heap_allocator_local_free_list(self.document.document_core().heap(), allocator.as_raw())
+        })
+    }
+
+    /// # Safety
+    ///
+    /// The list must belong to `allocator` on this heap and hand out cells of
+    /// `cell_size` bytes starting with a T. As with allocate(), the caller must
+    /// finish constructing the object before the next allocation.
+    #[inline]
+    pub(super) unsafe fn allocate<T: RustCell>(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        allocator: &Allocator,
+        local: NonNull<c_void>,
+        cell_size: usize,
+        make: impl FnOnce(NodePointer) -> T,
+    ) -> NodeRef {
+        // SAFETY: Guaranteed by the caller.
+        if let Some(storage) = unsafe { self.info.take_from_local_free_list(local, cell_size, true) } {
+            self.used_local_cells.set(true);
+            // SAFETY: As in allocate(), NodeCell has no size and make neither reads the cell nor allocates.
+            unsafe {
+                let cell = storage.cast::<NodeCell>();
+                storage.cast::<T>().write(make(compress(cell.as_ref())));
+                return NodeRef::from_cell_unchecked(cell);
+            }
+        }
+        allocate(main_thread, *self.document, allocator, make)
+    }
 }
 
 /// Initialize the new node's links before publishing it. The caller must update any links
@@ -782,13 +852,14 @@ pub(super) fn create_text_with_links(
     main_thread: &mut MainThread<'_>,
     context: NodeRef,
     data: ak::Utf16String,
+    parser_allocator: Option<&ParserAllocations<'_>>,
     initialize_links: impl FnOnce(&mut super::node_core::NodeCore),
 ) -> NodeRef {
-    let objects = node_objects();
+    let objects = parser_allocator.map_or_else(node_objects, |allocator| allocator.objects);
     // OPTIMIZATION: The node document is already a compressed pointer, even for
     //               the document itself. Use it as is when initializing a new node.
     let document_pointer = context.core().document();
-    allocate(main_thread, context, &objects.text, |node| {
+    let make = |node| {
         let mut text = text_prefix(
             objects.words(objects.hooks.text_vtable),
             NodeClassId::Text,
@@ -799,7 +870,15 @@ pub(super) fn create_text_with_links(
         );
         initialize_links(&mut text.character_data.node.core);
         TextObject { text }
-    })
+    };
+    if let Some(allocator) = parser_allocator
+        && let Some(local) = allocator.text_free_list
+    {
+        debug_assert!(context.document() == *allocator.document);
+        // SAFETY: The list belongs to this document's heap and hands out Text objects.
+        return unsafe { allocator.allocate(main_thread, &objects.text, local, size_of::<TextObject>(), make) };
+    }
+    allocate(main_thread, context, &objects.text, make)
 }
 
 /// A new CDATASection node with the node document `document` and the data `data`.

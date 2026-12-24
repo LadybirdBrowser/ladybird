@@ -19,6 +19,7 @@ use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_interface::html_element_interface;
 use super::element_interface::mathml_element_interface;
 use super::element_interface::svg_element_interface;
+use super::element_objects::ElementConstructor;
 use super::element_objects::create_element_of_class;
 use super::hooks::custom_element_hooks;
 use super::node::NodeCell;
@@ -131,7 +132,7 @@ pub(crate) fn with_qualified_name<R>(
 fn create_an_element_internal(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    interface: NodeClassId,
+    interface: ElementConstructor<'_>,
     name: &QualifiedNameImpl,
     state: u8,
     is: Option<&ak::Utf16FlyString>,
@@ -167,7 +168,7 @@ fn create_an_element_internal(
 pub(crate) fn create_an_uncustomized_element(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    interface: NodeClassId,
+    interface: ElementConstructor<'_>,
     name: &QualifiedNameImpl,
     registry: ElementRegistry,
 ) -> NodeRef {
@@ -228,7 +229,7 @@ pub(crate) fn create_an_element(
             let result = create_an_element_internal(
                 main_thread,
                 document,
-                interface,
+                interface.into(),
                 name,
                 CUSTOM_ELEMENT_STATE_UNDEFINED,
                 is,
@@ -280,7 +281,7 @@ pub(crate) fn create_an_element(
                 None => create_an_element_internal(
                     main_thread,
                     document,
-                    NodeClassId::HTMLUnknownElement,
+                    NodeClassId::HTMLUnknownElement.into(),
                     name,
                     CUSTOM_ELEMENT_STATE_FAILED,
                     None,
@@ -295,7 +296,7 @@ pub(crate) fn create_an_element(
         let result = create_an_element_internal(
             main_thread,
             document,
-            NodeClassId::HTMLElement,
+            NodeClassId::HTMLElement.into(),
             name,
             CUSTOM_ELEMENT_STATE_UNDEFINED,
             None,
@@ -333,7 +334,7 @@ pub(crate) fn create_an_element(
         };
 
     // 7. Return result.
-    create_an_element_internal(main_thread, document, interface, name, state, is, registry)
+    create_an_element_internal(main_thread, document, interface.into(), name, state, is, registry)
 }
 
 /// The names of the elements that Rust creates through [`create_html_element`]: those that the methods of tables, table
