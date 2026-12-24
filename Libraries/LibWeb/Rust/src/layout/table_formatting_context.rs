@@ -135,6 +135,7 @@ pub(crate) struct OwnedCollapsedTableBorders {
 enum TableParticipantPreparation {
     CellsOfEveryParticipant,
     CellsOfTableCellsOnly,
+    ReuseTableCells,
 }
 
 fn grid_line_offsets(sizes: impl ExactSizeIterator<Item = CssPixels>) -> Vec<CssPixels> {
@@ -148,6 +149,7 @@ fn grid_line_offsets(sizes: impl ExactSizeIterator<Item = CssPixels>) -> Vec<Css
     offsets
 }
 
+#[derive(Clone)]
 pub(crate) struct CollapsedBorderGrid {
     horizontal_lines: Vec<Vec<CollapsedBorderEdge>>,
     vertical_lines: Vec<Vec<CollapsedBorderEdge>>,
@@ -607,7 +609,7 @@ pub(crate) fn distribute_inline_size(columns: &mut [Column], available: CssPixel
 }
 
 /// What a table keeps of a cell while it lays the cell out.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct CellLayoutState {
     /// The input cells of the cell's box as this table sizes it, from the box's starting cells through the borders
     /// and padding of the table's border model and the sizes of its columns and rows to what the cell's run hands back.
@@ -820,6 +822,9 @@ fn finish_row_group(
 #[derive(Clone)]
 pub(crate) struct TableInlineLayout {
     table_box: Node,
+    frame: geometry::Frame,
+    cell_layouts: Vec<CellLayoutState>,
+    collapsed_border_grid: Option<CollapsedBorderGrid>,
     table_constraints: ContainingBlockConstraints,
     cells: Vec<TableCell>,
     columns: Vec<Column>,
@@ -1285,6 +1290,9 @@ impl<'pass> TableFormattingContext<'pass> {
     pub(super) fn take_inline_layout(&mut self) -> TableInlineLayout {
         TableInlineLayout {
             table_box: self.run.box_,
+            frame: self.run.pass.frame,
+            cell_layouts: std::mem::take(&mut self.cell_layouts),
+            collapsed_border_grid: self.collapsed_border_grid.take(),
             table_constraints: self.table_constraints,
             cells: std::mem::take(&mut self.cells),
             columns: std::mem::take(&mut self.columns),
@@ -1320,8 +1328,18 @@ impl<'pass> TableFormattingContext<'pass> {
 
         self.column_track_ranges = self.collect_column_track_ranges();
         self.needs_row_measurement = false;
-        self.prepare_table_participants(TableParticipantPreparation::CellsOfEveryParticipant);
-        self.border_conflict_resolution();
+        if self.run.pass.frame == layout.frame {
+            // The cells already have their resolved borders. Only the table box is new.
+            self.cell_layouts = layout.cell_layouts;
+            self.prepare_table_participants(TableParticipantPreparation::ReuseTableCells);
+            if let Some(grid) = layout.collapsed_border_grid {
+                self.apply_collapsed_table_borders(&grid);
+                self.collapsed_border_grid = Some(grid);
+            }
+        } else {
+            self.prepare_table_participants(TableParticipantPreparation::CellsOfEveryParticipant);
+            self.border_conflict_resolution();
+        }
         self.compute_table_inline_size();
         true
     }
@@ -1634,6 +1652,30 @@ impl<'pass> TableFormattingContext<'pass> {
         let table_borders = self.element_borders(self.run.box_);
         grid.apply_borders(table_borders, 0, row_count, 0, column_count, take_source_order());
 
+        self.apply_collapsed_table_borders(&grid);
+        for cell_index in 0..self.cells.len() {
+            let cell = self.cells[cell_index];
+            self.cell_layouts[cell_index].box_cells.uses_collapsing_borders_model = true;
+            // A missing cell (https://www.w3.org/TR/css-tables-3/#missing-cells-fixup) is an anonymous box without an
+            // element, so no border belongs to it: the borders at its edges are those of its neighbours, and it takes
+            // no share of them. That keeps a row made of missing cells at its specified block size, with the borders
+            // of the rows around it overlapping on the same grid line.
+            if node_facts::has_flag(self.node_data(cell.box_), NodeFlag::IsMissingTableCell) {
+                continue;
+            }
+            let row_end = cell.row_index + cell.row_span;
+            let columns = self.physical_columns(cell.column_index..cell.column_index + cell.column_span);
+            let widths = grid.resolve_used_widths_for_cell(cell.row_index, row_end, columns.start, columns.end);
+            let cell_box = &mut self.cell_layouts[cell_index].box_cells;
+            cell_box.border_top = widths.top;
+            cell_box.border_right = widths.right;
+            cell_box.border_bottom = widths.bottom;
+            cell_box.border_left = widths.left;
+        }
+        self.collapsed_border_grid = Some(grid);
+    }
+
+    fn apply_collapsed_table_borders(&mut self, grid: &CollapsedBorderGrid) {
         let outer = grid.outer_edge_widths();
         let table_used = &self.table_box_cells;
         let old_border_box_top = table_used.border_box_top(false);
@@ -1657,27 +1699,6 @@ impl<'pass> TableFormattingContext<'pass> {
         if let AvailableSize::Definite(available) = self.available_space.inline_size {
             self.available_space.inline_size = AvailableSize::definite(available + freed_inline);
         }
-
-        for cell_index in 0..self.cells.len() {
-            let cell = self.cells[cell_index];
-            self.cell_layouts[cell_index].box_cells.uses_collapsing_borders_model = true;
-            // A missing cell (https://www.w3.org/TR/css-tables-3/#missing-cells-fixup) is an anonymous box without an
-            // element, so no border belongs to it: the borders at its edges are those of its neighbours, and it takes
-            // no share of them. That keeps a row made of missing cells at its specified block size, with the borders
-            // of the rows around it overlapping on the same grid line.
-            if node_facts::has_flag(self.node_data(cell.box_), NodeFlag::IsMissingTableCell) {
-                continue;
-            }
-            let row_end = cell.row_index + cell.row_span;
-            let columns = self.physical_columns(cell.column_index..cell.column_index + cell.column_span);
-            let widths = grid.resolve_used_widths_for_cell(cell.row_index, row_end, columns.start, columns.end);
-            let cell_box = &mut self.cell_layouts[cell_index].box_cells;
-            cell_box.border_top = widths.top;
-            cell_box.border_right = widths.right;
-            cell_box.border_bottom = widths.bottom;
-            cell_box.border_left = widths.left;
-        }
-        self.collapsed_border_grid = Some(grid);
     }
 
     fn materialize_collapsed_table_borders(&mut self) {
@@ -1716,7 +1737,7 @@ impl<'pass> TableFormattingContext<'pass> {
         // cells of their columns (CSS 2.2 §17.5.1), so they get boxes, positioned by position_column_boxes().
         let column_boxes = self.column_boxes();
         let prepares_cells_of_rows_row_groups_and_columns =
-            preparation == TableParticipantPreparation::CellsOfEveryParticipant;
+            preparation != TableParticipantPreparation::CellsOfTableCellsOnly;
         let sizing = self.sizing();
         let note_percentage_block_size_dependency_of = |participant| {
             if sizing.own_style_depends_on_percentage_block_size(participant) {
@@ -1757,6 +1778,13 @@ impl<'pass> TableFormattingContext<'pass> {
         self.row_group_boxes = row_group_boxes;
         self.column_group_and_column_boxes = column_group_and_column_boxes;
         self.row_boxes = row_boxes;
+        if preparation == TableParticipantPreparation::ReuseTableCells {
+            // The dependency belongs to the current run even when the cells came from the wrapper.
+            for cell in &self.cells {
+                note_percentage_block_size_dependency_of(cell.box_);
+            }
+            return;
+        }
         let cell_layouts = self
             .cells
             .iter()
