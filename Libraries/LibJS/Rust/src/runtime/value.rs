@@ -1807,11 +1807,63 @@ fn bound_target_function(function: Gc<FunctionObject>) -> Option<Gc<FunctionObje
         .map(|bound_function| bound_function.bound_target_function())
 }
 
+/// Whether `function` gets its `@@hasInstance` from `function_prototype`, the `%Function.prototype%` of a realm, whose
+/// `@@hasInstance` is neither writable nor configurable: every object from `function` up to `function_prototype` has the
+/// ordinary lookup of properties named by symbols, and a shape that tells that it has no `@@hasInstance` of its own. Then
+/// the lookup of the method runs no code and finds OrdinaryHasInstance.
+pub(crate) fn inherits_has_instance_from(vm: &Vm, function: Gc<Object>, function_prototype: Gc<Object>) -> bool {
+    let has_instance = PropertyKey::from(vm.well_known_symbols().has_instance);
+    let mut object = function;
+    loop {
+        if !object.has_ordinary_named_property_lookup() || object.shape().lookup(&has_instance).is_some() {
+            return false;
+        }
+        match object.shape().prototype() {
+            Some(prototype) if prototype == function_prototype => return true,
+            Some(prototype) => object = prototype,
+            None => return false,
+        }
+    }
+}
+
+/// Where `function` keeps its `prototype` property, and the value of the property, if it is a data property.
+/// NB: ECMAScript functions create their prototype property lazily, but one in their shape is the one they have.
+pub(crate) fn own_prototype_data_property(function: Gc<Object>) -> Option<(u32, Value)> {
+    let prototype = function.shape().lookup(&NAMES.prototype)?;
+    let value = function.get_direct(prototype.offset);
+    (!value.is_accessor()).then_some((prototype.offset, value))
+}
+
+/// The `prototype` property of `target`, if InstanceofOperator with this target is known to run no code before it
+/// walks the prototype chain of the value: `target` is a function that gets its `@@hasInstance` from the
+/// `%Function.prototype%` of the current realm, and its `prototype` is a data property that holds an object.
+fn prototype_for_ordinary_has_instance(vm: &Vm, target: Value) -> Option<Gc<Object>> {
+    if !target.is_function() {
+        return None;
+    }
+    let function = target.as_object();
+    // NB: OrdinaryHasInstance starts over with the target of a bound function.
+    if function.class().id == ClassId::BoundFunction {
+        return None;
+    }
+    if !inherits_has_instance_from(vm, function, vm.current_realm()?.function_prototype()) {
+        return None;
+    }
+    let (_, prototype) = own_prototype_data_property(function)?;
+    prototype.is_object().then(|| prototype.as_object())
+}
+
 // 13.10.2 InstanceofOperator ( V, target ), https://tc39.es/ecma262/#sec-instanceofoperator
 pub fn instance_of(vm: &Vm, value: Value, target: Value) -> ThrowCompletionOr<Value> {
     // 1. If target is not an Object, throw a TypeError exception.
     if !target.is_object() {
         return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&target]);
+    }
+
+    // OPTIMIZATION: For a function with the @@hasInstance of %Function.prototype% and a prototype object, the steps
+    //               below get to step 6 of OrdinaryHasInstance without running any code.
+    if let Some(prototype) = prototype_for_ordinary_has_instance(vm, target) {
+        return has_in_prototype_chain(vm, value, prototype);
     }
 
     // 2. Let instOfHandler be ? GetMethod(target, @@hasInstance).
@@ -1867,8 +1919,6 @@ pub fn ordinary_has_instance(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletion
         return Ok(Value::FALSE);
     }
 
-    let mut lhs_object = lhs.as_object();
-
     // 4. Let P be ? Get(C, "prototype").
     let rhs_prototype = rhs.get_with_cache(
         vm,
@@ -1881,17 +1931,37 @@ pub fn ordinary_has_instance(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletion
         return vm.throw_completion(ErrorKind::TypeError, ErrorType::InstanceOfOperatorBadPrototype, &[&rhs]);
     }
 
+    has_in_prototype_chain(vm, lhs, rhs_prototype.as_object())
+}
+
+/// Steps 3 and 6 of OrdinaryHasInstance, https://tc39.es/ecma262/#sec-ordinaryhasinstance, for the P of its step 4.
+fn has_in_prototype_chain(vm: &Vm, lhs: Value, rhs_prototype: Gc<Object>) -> ThrowCompletionOr<Value> {
+    // 3. If O is not an Object, return false.
+    if !lhs.is_object() {
+        return Ok(Value::FALSE);
+    }
+
+    let mut lhs_object = lhs.as_object();
+
     // 6. Repeat,
     loop {
         // a. Set O to ? O.[[GetPrototypeOf]]().
+        // NB: The ordinary [[GetPrototypeOf]] returns the prototype of the shape, which runs no code.
+        let prototype = if lhs_object.has_ordinary_get_prototype_of() {
+            lhs_object.prototype()
+        } else {
+            lhs_object.internal_get_prototype_of(vm)?
+        };
+
         // b. If O is null, return false.
-        let Some(prototype) = lhs_object.internal_get_prototype_of(vm)? else {
+        let Some(prototype) = prototype else {
             return Ok(Value::FALSE);
         };
         lhs_object = prototype;
 
         // c. If SameValue(P, O) is true, return true.
-        if same_value(rhs_prototype, Value::from_object(lhs_object)) {
+        // NB: Both are objects, which are the same value only if they are the same object.
+        if lhs_object == rhs_prototype {
             return Ok(Value::TRUE);
         }
     }
