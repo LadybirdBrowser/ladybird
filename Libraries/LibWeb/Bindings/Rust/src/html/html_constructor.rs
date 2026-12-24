@@ -25,7 +25,7 @@ use crate::bindings::interface::{InterfaceCell, prototype_from_new_target, set_p
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::{set_prototype_of_main_world_wrapper, wrap_wrappable_in_realm};
 use crate::dom::document_or_shadow_root::{NodeObject, web_dom_node_object};
-use crate::html::custom_element_algorithms::take_active_custom_element_constructor_registry;
+use crate::html::custom_element_algorithms::active_custom_element_constructor_registry;
 use crate::html::custom_element_registry::CustomElementRegistry;
 
 /// What the [HTMLConstructor] steps of an interface need of it, which its generated bindings give.
@@ -75,10 +75,9 @@ fn html_constructor(
     }
 
     // 2. Let registry be null.
-    // 3. If the surrounding agent's active custom element constructor map[NewTarget] exists:
-    //    1. Set registry to the surrounding agent's active custom element constructor map[NewTarget].
-    //    2. Remove the surrounding agent's active custom element constructor map[NewTarget].
-    let registry = match take_active_custom_element_constructor_registry(new_target) {
+    // 3. If the surrounding agent's active custom element constructor map[NewTarget] exists, then set registry to the
+    //    surrounding agent's active custom element constructor map[NewTarget].
+    let registry = match active_custom_element_constructor_registry(new_target) {
         Some(registry) => registry.as_ptr(),
         // 4. Otherwise, set registry to current global object's associated Document's custom element registry.
         // SAFETY: The current global object is a Window, whose associated Document is live.

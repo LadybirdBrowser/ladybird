@@ -68,49 +68,55 @@ fn with_active_custom_element_constructor_map<R>(
 }
 
 /// Sets the active custom element constructor map of the surrounding agent for the constructor to the registry, a
-/// HTML::CustomElementRegistry, which can be null.
-fn set_active_custom_element_constructor(constructor: &CallbackFunction, registry: *mut c_void) {
-    let vm = Vm::of_this_thread();
+/// HTML::CustomElementRegistry, or removes the constructor from it where the registry is null. Returns what the map had
+/// for the constructor before, for restore_active_custom_element_constructor().
+fn set_active_custom_element_constructor(constructor: &CallbackFunction, registry: *mut c_void) -> Option<CppCell> {
     // SAFETY: The caller passes a live registry or null.
     let registry = NonNull::new(registry).map(|registry| unsafe { CppCell::from_raw(registry.as_ptr()) });
+    replace_active_custom_element_constructor(constructor, registry)
+}
+
+/// Sets the active custom element constructor map of the surrounding agent for the constructor back to the registry it
+/// had before set_active_custom_element_constructor() changed it, or removes the constructor from it where it had none.
+fn restore_active_custom_element_constructor(constructor: &CallbackFunction, previous_registry: Option<CppCell>) {
+    replace_active_custom_element_constructor(constructor, previous_registry);
+}
+
+fn replace_active_custom_element_constructor(
+    constructor: &CallbackFunction,
+    registry: Option<CppCell>,
+) -> Option<CppCell> {
+    let vm = Vm::of_this_thread();
     with_active_custom_element_constructor_map(vm, |map| {
         let mut map = map.borrow_mut(vm);
         let object = constructor.callback_object();
-        if let Some(entry) = map
-            .iter_mut()
-            .find(|entry| entry.constructor.callback_object() == object)
-        {
-            entry.registry = registry;
-        } else {
-            map.push(ActiveCustomElementConstructor {
-                constructor: constructor.clone(),
-                registry,
-            });
-        }
-    });
-}
-
-/// Removes the constructor from the active custom element constructor map of the surrounding agent.
-fn remove_active_custom_element_constructor(constructor: &CallbackFunction) {
-    let vm = Vm::of_this_thread();
-    let object = constructor.callback_object();
-    with_active_custom_element_constructor_map(vm, |map| {
-        map.borrow_mut(vm)
-            .retain(|entry| entry.constructor.callback_object() != object);
-    });
-}
-
-/// Steps 3.1 and 3.2 of the HTMLConstructor steps, https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor:
-/// the registry that the active custom element constructor map of the surrounding agent has for NewTarget, a function
-/// object, which this removes from it, or None if it has none, or has a null registry for it, which it keeps.
-pub(crate) fn take_active_custom_element_constructor_registry(new_target: Gc<Object>) -> Option<CppCell> {
-    let vm = Vm::of_this_thread();
-    with_active_custom_element_constructor_map(vm, |map| {
-        let mut map = map.borrow_mut(vm);
         let index = map
             .iter()
-            .position(|entry| entry.constructor.callback_object() == new_target && entry.registry.is_some())?;
-        map.remove(index).registry
+            .position(|entry| entry.constructor.callback_object() == object);
+        match (index, registry) {
+            (Some(index), Some(registry)) => map[index].registry.replace(registry),
+            (Some(index), None) => map.remove(index).registry,
+            (None, Some(registry)) => {
+                map.push(ActiveCustomElementConstructor {
+                    constructor: constructor.clone(),
+                    registry: Some(registry),
+                });
+                None
+            }
+            (None, None) => None,
+        }
+    })
+}
+
+/// Step 3 of the HTMLConstructor steps, https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor: the registry
+/// that the active custom element constructor map of the surrounding agent has for NewTarget, a function object, if any.
+pub(crate) fn active_custom_element_constructor_registry(new_target: Gc<Object>) -> Option<CppCell> {
+    let vm = Vm::of_this_thread();
+    with_active_custom_element_constructor_map(vm, |map| {
+        map.borrow()
+            .iter()
+            .find(|entry| entry.constructor.callback_object() == new_target)
+            .and_then(|entry| entry.registry.clone())
     })
 }
 
@@ -179,11 +185,15 @@ fn upgrade_an_element(
     // 7. Let C be definition's constructor.
     let constructor = definition.constructor();
 
-    // 8. Set the surrounding agent's active custom element constructor map[C] to element's custom element registry.
+    // 8. Let previousRegistry be the surrounding agent's active custom element constructor map[C] with default null.
+    // 9. If element's custom element registry is null, then remove the surrounding agent's active custom element
+    //    constructor map[C].
+    // 10. Otherwise, set the surrounding agent's active custom element constructor map[C] to element's custom element
+    //     registry.
     let registry = dom_bindings::custom_element_registry_of_element(cx, element_node.cell());
-    set_active_custom_element_constructor(constructor, registry.as_ptr());
+    let previous_registry = set_active_custom_element_constructor(constructor, registry.as_ptr());
 
-    // 9. Run the following steps while catching any exceptions:
+    // 11. Run the following steps while catching any exceptions:
     let result = (|| {
         // 1. If definition's disable shadow is true and element's shadow root is non-null, then throw a
         //    "NotSupportedError" DOMException.
@@ -225,8 +235,9 @@ fn upgrade_an_element(
     })();
 
     // Then, perform the following steps, regardless of whether the above steps threw an exception or not:
-    // 1. Remove the surrounding agent's active custom element constructor map[C].
-    remove_active_custom_element_constructor(constructor);
+    // 1. If previousRegistry is null, then remove the surrounding agent's active custom element constructor map[C].
+    // 2. Otherwise, set the surrounding agent's active custom element constructor map[C] to previousRegistry.
+    restore_active_custom_element_constructor(constructor, previous_registry);
 
     // 2. Remove the last entry from the end of definition's construction stack.
     definition.pop_construction_stack(vm);
@@ -298,10 +309,11 @@ pub unsafe extern "C" fn web_html_construct_autonomous_custom_element_and_report
     // 1. Let C be definition’s constructor.
     let constructor = definition.constructor();
 
-    // 2. Set the surrounding agent’s active custom element constructor map[C] to registry.
-    set_active_custom_element_constructor(constructor, registry);
+    // 2. Let previousRegistry be the surrounding agent’s active custom element constructor map[C] with default null.
+    // 3. Set the surrounding agent’s active custom element constructor map[C] to registry.
+    let previous_registry = set_active_custom_element_constructor(constructor, registry);
 
-    // 3. Run these steps while catching any exceptions:
+    // 4. Run these steps while catching any exceptions:
     let result = (|| -> ThrowCompletionOr<*mut c_void> {
         // 1. Set result to the result of constructing C, with no arguments.
         // NB: IDL does not currently convert the object for us, so we will have to do it here.
@@ -360,8 +372,9 @@ pub unsafe extern "C" fn web_html_construct_autonomous_custom_element_and_report
         Err(not_supported_error(vm, document_relevant_realm(document_ptr), message))
     })();
 
-    // 4. Remove the surrounding agent’s active custom element constructor map[C].
-    remove_active_custom_element_constructor(constructor);
+    // 5. If previousRegistry is null, then remove the surrounding agent’s active custom element constructor map[C].
+    // 6. Otherwise, set the surrounding agent’s active custom element constructor map[C] to previousRegistry.
+    restore_active_custom_element_constructor(constructor, previous_registry);
 
     match result {
         Ok(result) => result,
