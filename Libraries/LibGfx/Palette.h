@@ -55,18 +55,7 @@ public:
     Color inactive_selection() const { return color(ColorRole::InactiveSelection); }
     Color light_selection() const { return color(ColorRole::LightSelection); }
     Color dark_selection() const { return color(ColorRole::DarkSelection); }
-    Color base_text() const { return color(ColorRole::BaseText); }
     Color threed_shadow1() const { return color(ColorRole::ThreedShadow1); }
-
-    Color syntax_comment() const { return color(ColorRole::SyntaxComment); }
-    Color syntax_number() const { return color(ColorRole::SyntaxNumber); }
-    Color syntax_string() const { return color(ColorRole::SyntaxString); }
-    Color syntax_identifier() const { return color(ColorRole::SyntaxIdentifier); }
-    Color syntax_punctuation() const { return color(ColorRole::SyntaxPunctuation); }
-    Color syntax_operator() const { return color(ColorRole::SyntaxOperator); }
-    Color syntax_keyword() const { return color(ColorRole::SyntaxKeyword); }
-    Color syntax_control_keyword() const { return color(ColorRole::SyntaxControlKeyword); }
-    Color syntax_preprocessor_statement() const { return color(ColorRole::SyntaxPreprocessorStatement); }
 
     bool is_dark() const { return flag(FlagRole::IsDark); }
 
