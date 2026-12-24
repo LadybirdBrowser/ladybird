@@ -26,8 +26,6 @@ use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// https://dom.spec.whatwg.org/#dom-node-document_position_disconnected
 pub const DOCUMENT_POSITION_DISCONNECTED: u16 = 0x01;
 /// https://dom.spec.whatwg.org/#dom-node-document_position_preceding
@@ -211,15 +209,10 @@ pub(crate) fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
 
 /// The result of compareDocumentPosition(other) on `this`.
 /// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_compare_document_position(this: &NodeCell, other: &NodeCell) -> u16 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let [this, other] = [this, other].map(|cell| NodeRef::from_cell(cell, &main_thread));
+pub extern "C" fn rust_dom_compare_document_position(this: EntryNode<'_>, other: &NodeCell) -> u16 {
+    let (main_thread, this) = this.enter();
+    let other = NodeRef::from_cell(other, &main_thread);
     compare_document_position(this, other)
 }
 
@@ -331,19 +324,14 @@ pub(crate) fn is_shadow_including_inclusive_descendant_of(node: NodeRef, other: 
 
 /// Whether `node` is a shadow-including descendant of `other`, or an inclusive one where `inclusive` says so.
 /// https://dom.spec.whatwg.org/#concept-shadow-including-descendant
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_shadow_including_descendant_of(
-    node: &NodeCell,
+pub extern "C" fn rust_dom_is_shadow_including_descendant_of(
+    node: EntryNode<'_>,
     other: &NodeCell,
     inclusive: bool,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let [node, other] = [node, other].map(|cell| NodeRef::from_cell(cell, &main_thread));
+    let (main_thread, node) = node.enter();
+    let other = NodeRef::from_cell(other, &main_thread);
     if node == other {
         return inclusive;
     }
@@ -380,15 +368,10 @@ pub(crate) fn is_closed_shadow_hidden_from(a: NodeRef, b: NodeRef) -> bool {
 
 /// Whether `a` is closed-shadow-hidden from `b`, for DOM::Node.
 /// https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: &NodeCell, b: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let [a, b] = [a, b].map(|cell| NodeRef::from_cell(cell, &main_thread));
+pub extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: EntryNode<'_>, b: &NodeCell) -> bool {
+    let (main_thread, a) = a.enter();
+    let b = NodeRef::from_cell(b, &main_thread);
     is_closed_shadow_hidden_from(a, b)
 }
 
@@ -1025,15 +1008,10 @@ pub(super) fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -
 
 /// Whether the node is before `other` in tree order: in the same tree, and preceding it.
 /// https://dom.spec.whatwg.org/#concept-tree-preceding
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_before(node: &NodeCell, other: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let [node, other] = [node, other].map(|cell| NodeRef::from_cell(cell, &main_thread));
+pub extern "C" fn rust_dom_is_before(node: EntryNode<'_>, other: &NodeCell) -> bool {
+    let (main_thread, node) = node.enter();
+    let other = NodeRef::from_cell(other, &main_thread);
     is_before(node, other)
 }
 

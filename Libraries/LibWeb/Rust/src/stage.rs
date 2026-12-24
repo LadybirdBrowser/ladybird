@@ -16,8 +16,8 @@ use std::marker::PhantomData;
 ///
 /// Only FFI entry points mint one, and every wrapper around a C++ host callback requires it, so
 /// code that is not handed a token cannot call into C++. The host is reached only through it.
-/// An entry point that C++ calls with a node gets its token from the node, see
-/// [`EntryNode`](crate::dom::entry_node::EntryNode); a module needs a marker, see [`from_ffi_entry`], only for the
+/// An entry point that C++ calls with a node, or with another object that has an entry type, gets its token from it, see
+/// [`entry_node`](crate::dom::entry_node); a module needs a marker, see [`from_ffi_entry`], only for the
 /// others.
 /// The raw pointer marker makes the token neither [`Send`] nor [`Sync`], so the proof
 /// cannot cross onto another thread.
@@ -115,6 +115,17 @@ impl MainThread<'static> {
     }
 }
 
+impl<'host> MainThread<'host> {
+    /// The main thread token of a call made with `_on_main_thread` for the document of `host`.
+    #[inline(always)]
+    pub(crate) fn of_host(_on_main_thread: impl OnMainThread, host: &'host DocumentHost) -> Self {
+        Self {
+            host: Some(host),
+            not_send_or_sync: PhantomData,
+        }
+    }
+}
+
 /// Defines `MainThreadFfiEntry`, the marker of a module whose FFI entry points mint main thread tokens, which only that
 /// module can make, and `main_thread()`, which mints the token with it. The module's marker is listed below.
 /// With `without_host`, `main_thread()` takes no host and mints a token without one.
@@ -181,40 +192,24 @@ macro_rules! ffi_entry {
 ffi_entry!(crate::layout::ArenaMainThreadFfiEntry);
 ffi_entry!(crate::svg::geometry::MainThreadFfiEntry);
 ffi_entry!(crate::svg::animation::MainThreadFfiEntry);
-ffi_entry!(crate::dom::box_description::MainThreadFfiEntry);
 ffi_entry!(crate::animations::compositor_update::MainThreadFfiEntry);
 ffi_entry!(crate::animations::named_timelines::MainThreadFfiEntry);
 ffi_entry!(crate::animations::timeline_source::MainThreadFfiEntry);
 ffi_entry!(crate::svg::view_box::MainThreadFfiEntry);
-ffi_entry!(crate::layout::UpdateMainThreadFfiEntry);
 ffi_entry!(crate::layout::generated_image::MainThreadFfiEntry);
 ffi_entry!(crate::layout::style_images::MainThreadFfiEntry);
 ffi_entry!(crate::painting::ffi::MainThreadFfiEntry);
-ffi_entry!(crate::painting::display_list::dump::MainThreadFfiEntry);
-ffi_entry!(crate::painting::layout_tree_dump::MainThreadFfiEntry);
-ffi_entry!(crate::painting::stacking_context::dump::MainThreadFfiEntry);
 ffi_entry!(crate::render_state::OwedWorkPayment);
 ffi_entry!(crate::css::element_states::MainThreadFfiEntry);
 ffi_entry!(crate::css::state_invalidation::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::arrival_walk::MainThreadFfiEntry);
-ffi_entry!(crate::css::style::style_nodes::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::sheet_input::MainThreadFfiEntry);
-ffi_entry!(crate::css::style::reaction_application::MainThreadFfiEntry);
 ffi_entry!(crate::dom::dispatch::MainThreadFfiEntry);
-ffi_entry!(crate::dom::event_handlers::MainThreadFfiEntry);
-ffi_entry!(crate::dom::event_listeners::MainThreadFfiEntry);
-ffi_entry!(crate::dom::pre_insert::MainThreadFfiEntry);
-ffi_entry!(crate::dom::insert::MainThreadFfiEntry);
-ffi_entry!(crate::dom::remove::MainThreadFfiEntry);
-ffi_entry!(crate::dom::replace::MainThreadFfiEntry);
-ffi_entry!(crate::dom::move_node::MainThreadFfiEntry);
-ffi_entry!(crate::dom::range::MainThreadFfiEntry);
 ffi_entry!(crate::dom::traversal::MainThreadFfiEntry);
 ffi_entry!(crate::dom::tree_version::MainThreadFfiEntry);
 ffi_entry!(crate::dom::collection::MainThreadFfiEntry);
 ffi_entry!(crate::dom::attributes::MainThreadFfiEntry);
 ffi_entry!(crate::selection::core::MainThreadFfiEntry);
-ffi_entry!(crate::dom::queries::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_directory::MainThreadFfiEntry);
 ffi_entry!(crate::dom::xpath::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_tree_positions::MainThreadFfiEntry);
@@ -223,21 +218,15 @@ ffi_entry!(crate::html::custom_element_reactions::MainThreadFfiEntry);
 ffi_entry!(crate::html::custom_element_registry::MainThreadFfiEntry);
 ffi_entry!(crate::html::focus::MainThreadFfiEntry);
 ffi_entry!(crate::html::image_provider::MainThreadFfiEntry);
-ffi_entry!(crate::editing::clipboard::MainThreadFfiEntry);
 ffi_entry!(crate::html::the_end::MainThreadFfiEntry);
 ffi_entry!(crate::html::key_input::MainThreadFfiEntry);
-ffi_entry!(crate::html::text_directive::MainThreadFfiEntry);
-ffi_entry!(crate::html::link::MainThreadFfiEntry);
 ffi_entry!(crate::html::media::MainThreadFfiEntry);
 ffi_entry!(crate::html::parser::MainThreadFfiEntry);
 #[cfg(not(test))]
 #[cfg(not(test))]
 ffi_entry!(crate::incremental_document_parser::MainThreadFfiEntry);
-ffi_entry!(crate::html::xml_parser::MainThreadFfiEntry);
-ffi_entry!(crate::html::form::MainThreadFfiEntry);
 ffi_entry!(crate::html::navigable::MainThreadFfiEntry);
 ffi_entry!(crate::html::select_rendering::MainThreadFfiEntry);
-ffi_entry!(crate::dom::element_steps::MainThreadFfiEntry);
 ffi_entry!(crate::dom::qualified_name::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_core::MainThreadFfiEntry);
 ffi_entry!(crate::dom::attr::MainThreadFfiEntry);

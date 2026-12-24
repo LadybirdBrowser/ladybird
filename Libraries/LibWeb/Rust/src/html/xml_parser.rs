@@ -59,8 +59,6 @@ use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::html::the_end::update_the_current_document_readiness;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
 /// https://html.spec.whatwg.org/multipage/xhtml.html#xml-scripting-support
@@ -958,18 +956,17 @@ fn parse_xml_fragment(
 /// The nodes must be live, the input live for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_xml_parse_fragment(
-    target: &NodeCell,
+    target: EntryNode<'_>,
     context: &NodeCell,
     document: &NodeCell,
     input: RustFfiHtmlUtf16View,
     error: &mut usize,
 ) -> Option<NonNull<NodeCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let (mut main_thread, target) = target.enter();
     // SAFETY: The nodes are live, and C++ lends the input for the call.
     let (target, context, document, input) = unsafe {
         (
-            NodeRef::from_cell(target, &main_thread),
+            target,
             NodeRef::from_cell(context, &main_thread),
             NodeRef::from_cell(document, &main_thread),
             utf16_view_from_ffi(input),

@@ -9,6 +9,7 @@
 //! a token nor call an entry that does.
 
 use super::*;
+use crate::dom::entry_node::EntryHost;
 use crate::painting::host::FfiCaretAt;
 use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_passes::{PassEffect, run as run_paint_pass};
@@ -270,27 +271,32 @@ fn root_element_snaps(main_thread: &crate::stage::MainThread<'_>, document: crat
         .unwrap_or(false)
 }
 
+/// Whether the box in `slot` is a scroll snap container of `document`, the document of `host`. Runs no script.
+pub(crate) fn is_scroll_snap_container(
+    main_thread: &crate::stage::MainThread<'_>,
+    document: crate::dom::node_ref::NodeRef,
+    host: &crate::render_state::DocumentHost,
+    slot: NodeSlotId,
+) -> bool {
+    let root_element_snaps = root_element_snaps(main_thread, document);
+    // NB: The kind and style of a box say whether it snaps, without the rows being measured.
+    host.read_rows(super::node_read(), false, |rows| {
+        crate::painting::scroll_snap::is_scroll_snap_container(rows, slot, root_element_snaps)
+    })
+}
+
 /// Whether the box in `slot` is a scroll snap container, which the host registers for the next re-snap to snap where
 /// `register` says so. Runs no script.
-///
-/// # Safety
-///
-/// `host` must be the live document host of the live document `document`, on its document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_is_scroll_snap_container(
+pub extern "C" fn render_state_is_scroll_snap_container(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     slot: NodeSlotId,
     register: bool,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
-    let root_element_snaps = root_element_snaps(&main_thread, document);
-    // NB: The kind and style of a box say whether it snaps, without the rows being measured.
-    let is_scroll_snap_container = host.read_rows(super::node_read(), false, |rows| {
-        crate::painting::scroll_snap::is_scroll_snap_container(rows, slot, root_element_snaps)
-    });
+    let is_scroll_snap_container = is_scroll_snap_container(&main_thread, document, host, slot);
     if is_scroll_snap_container
         && register
         && let Some(host_tables) = main_thread.host_tables()
@@ -311,13 +317,12 @@ pub unsafe extern "C" fn render_state_is_scroll_snap_container(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_collect_scroll_snap_containers(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
     sink: *mut c_void,
     visit: unsafe extern "C" fn(*mut c_void, NodeSlotId),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let Some(host_tables) = main_thread.host_tables() else {
         return;
     };
@@ -710,17 +715,16 @@ pub unsafe extern "C" fn render_state_stacking_context_structure_verification_re
     }
 }
 
+///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread; the callbacks in `publish` are called
-/// synchronously with their context while the recording's resources are live.
+/// The callbacks in `publish` are called synchronously with their context while the recording's resources are live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_publish_recording(
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     publish: crate::painting::host::FfiRecordingPublishCallbacks,
 ) {
-    // SAFETY: Guaranteed by the entry point's contract.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let mut recording = host.recording();
     if let Some(publication) = recording.take_publication() {
         crate::painting::record::publish::publish_recording(host, publication, &main_thread, &publish);
@@ -728,16 +732,13 @@ pub unsafe extern "C" fn render_state_publish_recording(
 }
 
 /// Adds the trace of the recording that landed last, if it left one, to the recording traces of `host`.
-///
-/// # Safety
-///
-/// `host` must be the live document host of the live document `document`, on its document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_take_recording_trace(
+pub extern "C" fn render_state_take_recording_trace(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
 ) {
+    let (mut main_thread, host) = host.enter();
     let Some(pending) = host.recording().take_pending_recording_trace() else {
         return;
     };
@@ -745,8 +746,6 @@ pub unsafe extern "C" fn render_state_take_recording_trace(
     let Some(log) = recording.as_ref().and_then(|recording| recording.capture_log.as_ref()) else {
         return;
     };
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let mut name = |slot| {
         if slot == pending.viewport {
@@ -808,15 +807,14 @@ fn frame_inputs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_record_display_list(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
     text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
 ) -> FfiRecordingStart {
+    let (mut main_thread, host) = host.enter();
     let document_facts = {
-        // SAFETY: Guaranteed by the caller.
-        let mut main_thread = unsafe { main_thread(host) };
         crate::dom::highlight_states::document_recording_facts(
             &mut main_thread,
             document,
@@ -861,7 +859,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     poster: libipc_rust::cpp_connection::FfiThreadSafeMessagePoster,
     token: u64,
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
@@ -873,6 +871,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
 ) -> crate::painting::rasterize::RasterizationOutcome {
+    let (mut main_thread, host) = host.enter();
     use crate::painting::rasterize::{RasterizationOutcome, context_around_subtree, point_in_space_of_viewport_point};
     use libcompositing_rust::display_list::raster_inside_context::{
         MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, bounds_of_runs_inside_context, geometry_inside_context,
@@ -881,8 +880,6 @@ pub unsafe extern "C" fn render_state_snapshot_element(
 
     // SAFETY: Guaranteed by the caller.
     let poster = unsafe { crate::paint_stage::CompositorPoster::adopt(poster) };
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
     let document_facts = crate::dom::highlight_states::document_recording_facts(
         &mut main_thread,
         document,
@@ -1078,7 +1075,7 @@ unsafe fn commit_frame(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn render_state_commit_recorded_frame(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
@@ -1086,9 +1083,8 @@ pub unsafe extern "C" fn render_state_commit_recorded_frame(
     timestamp: f64,
     seal: &crate::painting::presentation::FfiSeal,
 ) {
+    let (mut main_thread, host) = host.enter();
     let document_facts = {
-        // SAFETY: Guaranteed by the caller.
-        let mut main_thread = unsafe { main_thread(host) };
         crate::dom::highlight_states::document_recording_facts(
             &mut main_thread,
             document,
@@ -1136,15 +1132,14 @@ pub unsafe extern "C" fn render_state_commit_unrecorded_frame(
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, whose committed frame landed as
-/// [`FfiRecordingLanding::NeedsVectorImages`]; the callbacks in `publish` are called synchronously with their context.
+/// The committed frame of `host` must have landed as [`FfiRecordingLanding::NeedsVectorImages`]; the callbacks in `publish`
+/// are called synchronously with their context.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_render_vector_images(
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     publish: crate::painting::host::FfiRecordingPublishCallbacks,
 ) {
-    // SAFETY: Guaranteed by the entry point's contract.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let (frame, recorder) = host
         .recording()
         .take_vector_image_frame()
@@ -1608,12 +1603,13 @@ pub(crate) fn hit_caret_position(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_paintable_flex_layout_json(
     document: &crate::dom::node::NodeCell,
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     paintable: NodeSlotId,
     container_node_id: i64,
     context: *mut c_void,
     consume: unsafe extern "C" fn(*mut c_void, *const u8, usize),
 ) {
+    let (main_thread, host) = host.enter();
     let data = {
         read_arena(host, node_read(), paintable, |arena, paintable| {
             if !arena.paintable_row_is_populated(paintable) {
@@ -1625,8 +1621,6 @@ pub unsafe extern "C" fn render_state_paintable_flex_layout_json(
     let Some(data) = data else {
         return;
     };
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let main_thread = core::cell::RefCell::new(main_thread);
     let json = crate::painting::devtools_layout::serialize_flex_layout(&data, container_node_id, |style_node| {

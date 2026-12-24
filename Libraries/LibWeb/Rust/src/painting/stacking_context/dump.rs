@@ -5,6 +5,7 @@
  */
 
 use crate::css::css_pixels::CssPixelRect;
+use crate::dom::entry_node::EntryHost;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::dump::push_css_pixel_rect;
@@ -27,8 +28,6 @@ pub struct FfiStackingContextDumpCallbacks {
     append_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
 }
 
-crate::stage::main_thread_ffi_entries!();
-
 impl FfiStackingContextDumpCallbacks {
     fn append_text(&self, _: &MainThread, text: &str) {
         // The C++ sink copies the completed dump synchronously.
@@ -36,20 +35,19 @@ impl FfiStackingContextDumpCallbacks {
     }
 }
 
+///
 /// # Safety
 ///
-/// `host` must be the live document host of the live document `document`, on its document's thread, and `append_text`
-/// copies the completed dump synchronously.
+/// `append_text` copies the completed dump synchronously.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_dump_stacking_context_tree(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     callbacks: FfiStackingContextDumpCallbacks,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
+    let (mut main_thread, host) = host.enter();
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     crate::painting::paint_passes::prepare_paint_properties(&mut main_thread, host, read);
     let lines = {

@@ -21,6 +21,7 @@ use super::nested_records::{
 use super::record_fields::visit_command_fields;
 use super::recorder::{RecordNotes, RecordOrigin};
 use super::storage::{ChunkIndexInList, DisplayListStorage};
+use crate::dom::entry_node::EntryHost;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::dump::{push_affine_transform, push_float_rect};
@@ -35,8 +36,6 @@ use libgfx_rust::{FloatPoint, FloatRect, IntRect, IntSize};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::fmt::Write;
-
-crate::stage::main_thread_ffi_entries!();
 
 /// What the display list dump prints besides what it always does.
 #[derive(Clone, Copy)]
@@ -230,7 +229,7 @@ impl FfiVisualContextNodeOwnerCallbacks {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     spatial_node_indices: *const u32,
@@ -239,8 +238,7 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
     effect_node_count: usize,
     callbacks: FfiVisualContextNodeOwnerCallbacks,
 ) -> u64 {
-    // SAFETY: Guaranteed by the entry point's contract.
-    let mut main_thread = unsafe { main_thread(host) };
+    let (mut main_thread, host) = host.enter();
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     // SAFETY: As above.
     let Some(visual_context_tree) = (unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }) else {
@@ -289,13 +287,14 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn painting_dump(
     document: &crate::dom::node::NodeCell,
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     device_viewport_rect: IntRect,
     options: FfiDisplayListDumpOptions,
     callbacks: FfiPaintingDumpCallbacks,
 ) {
+    let (mut main_thread, host) = host.enter();
     let options = if options.jsonl {
         FfiDisplayListDumpOptions {
             owners: true,
@@ -308,8 +307,6 @@ pub unsafe extern "C" fn painting_dump(
     } else {
         options
     };
-    // SAFETY: Guaranteed by the entry point's contract.
-    let mut main_thread = unsafe { main_thread(host) };
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     // SAFETY: As above.
     let published_visual_context_tree = unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }

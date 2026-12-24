@@ -18,6 +18,7 @@
 //! IDL attributes are of that world: they are in an event handler map of the target for that world, apart from the
 //! main world's, which content attributes set.
 
+use crate::dom::entry_node::EntryEventTarget;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -45,8 +46,6 @@ use super::node_ref::NodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// A field that holds a cell that is neither a node nor an event target, such as a WebIDL::CallbackType or a
 /// Bindings::WrapperWorld, or null, laid out as C++'s GC::Member: a compressed cell pointer in 32 bits, with 0 for null.
@@ -1028,16 +1027,8 @@ pub unsafe fn set_uncompiled_event_handler_value(handler: &UncompiledEventHandle
 
 /// Erases all event listeners and handlers of `event_target`, for C++.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
-///
-/// # Safety
-///
-/// The target must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_erase_all_event_listeners_and_handlers(
-    event_target: &super::event_target::EventTargetCell,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let event_target = EventTargetRef::from_cell(event_target, &main_thread);
+pub extern "C" fn rust_dom_erase_all_event_listeners_and_handlers(event_target: EntryEventTarget<'_>) {
+    let (mut main_thread, event_target) = event_target.enter();
     erase_all_event_listeners_and_handlers(&mut main_thread, event_target);
 }

@@ -38,8 +38,6 @@ use std::ffi::c_void;
 
 mod main_thread_entries;
 
-pub(crate) use main_thread_entries::MainThreadFfiEntry;
-
 /// Runs `job`, a layout round of `host`'s document, on the document's render state, and answers what the round owes the
 /// host, in `read`.
 fn run_layout_round_job(host: &DocumentHost, read: &BegunRead, job: LayoutRoundJob) -> LayoutRoundAnswer {

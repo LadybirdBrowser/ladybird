@@ -8,6 +8,8 @@
 //! indicate.
 //! https://wicg.github.io/scroll-to-text-fragment/#text-directives
 
+use crate::dom::entry_node::EntryHost;
+use crate::dom::entry_node::EntryNode;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use std::collections::HashMap;
@@ -32,8 +34,6 @@ use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!();
 
 /// A text directive, with its terms as UTF-16 code units.
 /// https://wicg.github.io/scroll-to-text-fragment/#text-directive
@@ -1877,15 +1877,14 @@ pub type TextDirectiveRangeAppend = unsafe extern "C" fn(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_invoke_text_directives(
     document: &NodeCell,
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     read: &BegunRead,
     fragment_directive: *const u8,
     length: usize,
     context: *mut c_void,
     append: TextDirectiveRangeAppend,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let document = NodeRef::from_cell(document, &main_thread);
     // SAFETY: Guaranteed by the caller.
     let fragment_directive = unsafe { ak::slice_from_raw_parts(fragment_directive, length) };
@@ -1923,18 +1922,12 @@ pub unsafe extern "C" fn rust_html_invoke_text_directives(
 
 /// Whether a text fragment can be generated for `range`, a range of `document`: it holds some text, and none of it is
 /// in or around editable content. Runs no script.
-///
-/// # Safety
-///
-/// The document and the range must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_selection_is_eligible_for_text_fragment_generation(
-    document: &NodeCell,
+pub extern "C" fn rust_html_selection_is_eligible_for_text_fragment_generation(
+    document: EntryNode<'_>,
     range: &RangeCell,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { crate::stage::from_hostless_ffi_entry(&MainThreadFfiEntry { _private: () }) };
-    let document = NodeRef::from_cell(document, &main_thread);
+    let (mut main_thread, document) = document.enter();
     let (start, end) = range_boundary_points(&main_thread, range);
     let (start, end) = ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1));
     super::text_directive_generator::selection_is_eligible_for_text_fragment_generation(
@@ -1958,7 +1951,7 @@ pub unsafe extern "C" fn rust_html_selection_is_eligible_for_text_fragment_gener
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_generate_text_fragment(
     document: &NodeCell,
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     read: &BegunRead,
     range: &RangeCell,
     fragment: *const u8,
@@ -1967,8 +1960,7 @@ pub unsafe extern "C" fn rust_html_generate_text_fragment(
     context: *mut c_void,
     set_fragment: unsafe extern "C" fn(context: *mut c_void, fragment: *const u8, length: usize),
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
+    let (mut main_thread, host) = host.enter();
     let document = NodeRef::from_cell(document, &main_thread);
     // SAFETY: Guaranteed by the caller.
     let current_fragment = has_fragment.then(|| unsafe { ak::slice_from_raw_parts(fragment, fragment_length) });

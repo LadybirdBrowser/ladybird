@@ -8,6 +8,7 @@
 //! selection shares, and its text/html representation, the styled markup of the rendered selection.
 
 use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::EntryRange;
 use std::collections::HashSet;
 use std::ptr::NonNull;
 
@@ -64,8 +65,6 @@ use crate::selection::caret_navigation::read_layout_for_editing;
 use crate::selection::core::selection_range_of;
 use crate::stage::MainThread;
 use ak::character_types::is_ascii_space;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 const SPACE: u16 = b' ' as u16;
 const TAB: u16 = b'\t' as u16;
@@ -1678,14 +1677,9 @@ fn serialize_accumulated_fragment(
 
 /// The text/plain representation of `range` for the clipboard, as the raw word of a string the caller takes. The layout
 /// must be up to date.
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_serialize_range_as_plain_text_for_clipboard(range: &RangeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+pub extern "C" fn rust_editing_serialize_range_as_plain_text_for_clipboard(range: EntryRange<'_>) -> usize {
+    let (mut main_thread, range) = range.enter();
     Utf16String::from_utf16(&serialize_range_as_plain_text(
         &mut main_thread,
         range,

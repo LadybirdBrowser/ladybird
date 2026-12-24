@@ -5,6 +5,7 @@
  */
 
 use crate::css::css_enums::{flex_direction, positioning};
+use crate::dom::entry_node::EntryHost;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -29,8 +30,6 @@ use ak::float_format::format_f32;
 use std::ffi::c_void;
 
 crate::render_state::held_node_entries!();
-
-crate::stage::main_thread_ffi_entries!();
 
 /// The layout root of a document nested in a row's node, which the dump hands back to the host
 /// to dump, without reading it.
@@ -161,21 +160,20 @@ impl FfiLayoutTreeDumpCallbacks {
     }
 }
 
+///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread. The host callbacks fill their sinks synchronously
-/// through `layout_arena_paint_push_bytes`; `dump_nested_layout_tree` may re-enter this function for a different
-/// document.
+/// The host callbacks fill their sinks synchronously through `layout_arena_paint_push_bytes`; `dump_nested_layout_tree`
+/// may re-enter this function for a different document.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_dump_layout_tree(
-    host: &crate::render_state::DocumentHost,
+    host: EntryHost<'_>,
     root: NodeSlotId,
     initial_indent: usize,
     interactive: bool,
     callbacks: FfiLayoutTreeDumpCallbacks,
 ) {
-    // SAFETY: Guaranteed by the entry point's contract.
-    let mut main_thread = unsafe { main_thread(host) };
+    let (mut main_thread, host) = host.enter();
     let plan = {
         crate::painting::ffi::read_arena(
             host,

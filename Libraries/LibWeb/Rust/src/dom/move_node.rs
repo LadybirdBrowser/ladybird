@@ -32,12 +32,11 @@ use super::traversal::run_node_iterator_pre_remove_steps;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
+use crate::dom::entry_node::EntryNode;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::named_properties;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Whether a node can be moved, or else which DOMException to throw and why.
 #[repr(u8)]
@@ -284,22 +283,15 @@ pub(crate) fn move_node(
 /// The moveBefore(node, child) method steps on `this`, for DOM::ParentNode, with `scope`, the C++ state the callbacks
 /// keep across the move, which answer which DOMException to throw if they throw one.
 /// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
-///
-/// # Safety
-///
-/// The nodes must be live, `scope` must be a DOM::MoveScope that lives for the call, and the call must be made on the
-/// main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_move_before(
-    this: &NodeCell,
+pub extern "C" fn rust_dom_move_before(
+    this: EntryNode<'_>,
     node: &NodeCell,
     child: RawNullableNodeRef,
     scope: &mut MoveScope,
 ) -> MoveValidity {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
-    let (this, node) = (reference(this), reference(node));
+    let (mut main_thread, this) = this.enter();
+    let node = NodeRef::from_cell(node, &main_thread);
 
     // 1. Let referenceChild be child.
     let mut reference_child: Option<NodeRef> = child.into();

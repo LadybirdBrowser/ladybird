@@ -33,9 +33,9 @@ use crate::layout::node_facts::{kind_and_style_make_scroll_container, kind_is_te
 use crate::layout::render_state_row_scroll_offset;
 use crate::layout::shell_reads::{layout_row_bound_to_style_node, layout_row_containing_block_if_live};
 use crate::painting::ffi::{
-    FfiOptionalOverflowData, layout_row_paintable_maximum_scroll_offset, layout_row_paintable_minimum_scroll_offset,
-    layout_row_paintable_wheel_scrollable_axes, render_state_has_paintable_row, render_state_is_scroll_snap_container,
-    render_state_paintable_scrollable_overflow, render_state_sticky_device_offset,
+    FfiOptionalOverflowData, is_scroll_snap_container, layout_row_paintable_maximum_scroll_offset,
+    layout_row_paintable_minimum_scroll_offset, layout_row_paintable_wheel_scrollable_axes,
+    render_state_has_paintable_row, render_state_paintable_scrollable_overflow, render_state_sticky_device_offset,
 };
 use crate::painting::host::FfiSnapAreaIdentity;
 use crate::painting::paint_read::{PaintRead, PaintRow};
@@ -265,10 +265,7 @@ fn snapped_axes(
     while !snap_container.is_invalid() && !is_scroll_container(host, read, snap_container) {
         snap_container = layout_row_containing_block_if_live(host, snap_container);
     }
-    // SAFETY: The document is live, and the row is one its layout bound.
-    if snap_container.is_invalid()
-        || !unsafe { render_state_is_scroll_snap_container(document.cell(), host, snap_container, false) }
-    {
+    if snap_container.is_invalid() || !is_scroll_snap_container(main_thread, document, host, snap_container) {
         return 0;
     }
 

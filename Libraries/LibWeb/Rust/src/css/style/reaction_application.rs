@@ -18,11 +18,10 @@ use super::pipeline::main_effects::InstalledElementEffects;
 use super::publication::PendingDemandInput;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::dom::element::Element;
+use crate::dom::entry_node::EntryHost;
 use crate::dom::node::{Node, NodeCell};
 use crate::render_state::{BegunRead, DocumentHost, RenderWait};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!();
 
 /// A `Web::DOM::Element`, which Rust names by pointer only.
 #[repr(C)]
@@ -331,16 +330,15 @@ pub(crate) fn take_style_trace(host: &DocumentHost, wait: impl RenderWait, root:
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, and `host_application` must be live for the call.
+/// `host_application` must be live for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_update_style(
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     read: &BegunRead,
     host_application: *mut HostStyleReactionApplication,
     drains_flown_transaction: bool,
 ) -> FfiStyleReactionCounts {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let application = Application {
         host,
         read,
@@ -495,18 +493,16 @@ impl Application<'_> {
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, and `host_application` and the element `first`
-/// names must be live for the call.
+/// `host_application` and the element `first` names must be live for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_read_settled_inheritance_chain(
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     read: &BegunRead,
     host_application: *mut HostStyleReactionApplication,
     first: FfiReactionElement,
     mode: FfiStyleUpdateMode,
 ) -> FfiTargetedStyleAnswer {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let application = Application {
         host,
         read,
@@ -522,19 +518,17 @@ pub unsafe extern "C" fn style_engine_read_settled_inheritance_chain(
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, and `host_application` and the element `first`
-/// names must be live for the call.
+/// `host_application` and the element `first` names must be live for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_update_style_for_inheritance_chain(
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     read: &BegunRead,
     host_application: *mut HostStyleReactionApplication,
     first: FfiReactionElement,
     mode: FfiStyleUpdateMode,
     embedding_document_layout_was_stale: bool,
 ) -> FfiTargetedStyleAnswer {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let application = Application {
         host,
         read,

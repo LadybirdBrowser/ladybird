@@ -10,6 +10,7 @@
 //! The image is the one entry of a client set of the document's CSS image resources, see the bindings crate's
 //! css::image_resources, which tells it when the image data of its resource changes.
 
+use crate::dom::entry_node::EntryHost;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -153,13 +154,14 @@ unsafe extern "C" fn image_did_update(
 /// CSS image resources of the document, and `image` a live style value.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn layout_attach_generated_image(
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     slot: NodeSlotId,
     document: &NodeCell,
     resources: NonNull<c_void>,
     image: *const c_void,
     device_pixels_per_css_pixel: f64,
 ) -> bool {
+    let (mut main_thread, host) = host.enter();
     // SAFETY: Guaranteed by the caller.
     let (resolution, image) = resolution_and_resource(unsafe { &*image.cast() }, device_pixels_per_css_pixel);
     let document = weak_node(document);
@@ -175,8 +177,6 @@ pub unsafe extern "C" fn layout_attach_generated_image(
         resolution,
     });
     if !image.is_null() {
-        // SAFETY: Guaranteed by the caller.
-        let mut main_thread = unsafe { main_thread(host) };
         let owner = NonNull::from(&*generated).cast();
         let mut image_data = [core::ptr::null_mut()];
         // SAFETY: Guaranteed by the caller. The image drops the client set before it goes, and its box keeps it where
