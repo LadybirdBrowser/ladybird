@@ -15,6 +15,7 @@ use crate::contrib::test262::is_htmldda::IsHTMLDDA;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array_buffer::{ArrayBuffer, detach_array_buffer};
@@ -33,8 +34,8 @@ use crate::script::Script;
 #[derive(Trace)]
 pub struct Dollar262Object {
     base: Object,
-    agent: Cell<Option<Gc<AgentObject>>>,
-    is_htmldda: Cell<Option<Gc<IsHTMLDDA>>>,
+    agent: RecordedCell<Option<Gc<AgentObject>>>,
+    is_htmldda: RecordedCell<Option<Gc<IsHTMLDDA>>>,
 }
 
 define_object_class!(Dollar262Object, extends: [Object], methods: {
@@ -50,8 +51,8 @@ impl Dollar262Object {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<Dollar262Object> {
         realm.create_object(vm, |_| Dollar262Object {
             base: Object::new_without_prototype(vm, Self::CLASS, realm, MayInterfereWithIndexedPropertyAccess::No),
-            agent: Cell::new(None),
-            is_htmldda: Cell::new(None),
+            agent: RecordedCell::new(None),
+            is_htmldda: RecordedCell::new(None),
         })
     }
 

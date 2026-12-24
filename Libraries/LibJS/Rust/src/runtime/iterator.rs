@@ -17,6 +17,7 @@ use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::FunctionObject;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, call_function_object};
@@ -42,17 +43,17 @@ pub use libjs_abi::IteratorHint;
 #[repr(C)]
 #[derive(Trace)]
 pub struct IteratorRecordImpl {
-    done: Cell<bool>,                   // [[Done]]
-    iterator: Cell<Option<Gc<Object>>>, // [[Iterator]]
-    next_method: Cell<Value>,           // [[NextMethod]]
+    done: Cell<bool>,                           // [[Done]]
+    iterator: RecordedCell<Option<Gc<Object>>>, // [[Iterator]]
+    next_method: RecordedCell<Value>,           // [[NextMethod]]
 }
 
 impl IteratorRecordImpl {
     pub fn new(iterator: Option<Gc<Object>>, next_method: Value, done: bool) -> Self {
         Self {
             done: Cell::new(done),
-            iterator: Cell::new(iterator),
-            next_method: Cell::new(next_method),
+            iterator: RecordedCell::new(iterator),
+            next_method: RecordedCell::new(next_method),
         }
     }
 
@@ -113,7 +114,7 @@ impl IteratorRecord {
 #[derive(Trace)]
 pub struct Iterator {
     base: Object,
-    iterated: Cell<Gc<IteratorRecord>>, // [[Iterated]]
+    iterated: RecordedCell<Gc<IteratorRecord>>, // [[Iterated]]
 }
 
 define_cell!(Iterator, Object, extends: [Object]);
@@ -136,7 +137,7 @@ impl Iterator {
                 Some(prototype),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            iterated: Cell::new(iterated),
+            iterated: RecordedCell::new(iterated),
         })
     }
 

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use core::mem::offset_of;
 use core::ops::Deref;
 
@@ -13,6 +12,7 @@ use libgc_api::Trace;
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::{Object, TypedArrayBase, ViewWindow};
 use crate::runtime::array_buffer::{ArrayBuffer, Order, array_buffer_byte_length};
 use crate::runtime::byte_length::ByteLength;
@@ -25,7 +25,7 @@ pub struct DataView {
     base: Object,
     #[gc(untraced)]
     window: ViewWindow,
-    viewed_array_buffer: Cell<Gc<ArrayBuffer>>,
+    viewed_array_buffer: RecordedCell<Gc<ArrayBuffer>>,
 }
 
 define_cell!(DataView, Object, extends: [Object]);
@@ -59,7 +59,7 @@ impl DataView {
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
             window: ViewWindow::new(byte_length, byte_offset),
-            viewed_array_buffer: Cell::new(viewed_buffer),
+            viewed_array_buffer: RecordedCell::new(viewed_buffer),
         }
     }
 

@@ -9,7 +9,7 @@ use core::ffi::{c_char, c_void};
 use libgc_api::cell::{destroy, trace, visit_edges};
 
 use super::class_id::ClassId;
-use super::visitor::{Trace, Visitor};
+use super::visitor::{EdgeStores, Trace, Visitor};
 use crate::layout::cell::{CellHeader, CellHeaderTail, CellKind, CellState};
 use crate::runtime::object::ObjectMethods;
 
@@ -43,6 +43,8 @@ pub struct Class {
     /// The trace of the cells of this class, which type_info.visit_edges calls with the visitor LibGC passes, for
     /// tracing them with a visitor that is not one of LibGC's (see record_cell_slots()).
     pub trace: unsafe fn(cell: *const c_void, visitor: &mut Visitor<'_>),
+    /// How the cells that the cells of this class reach can change, see has_write_barriers().
+    edge_stores: fn() -> EdgeStores,
 }
 
 // The layout module's mirror of the class, through which Layout.h tells an embedder where a class keeps its id and
@@ -112,6 +114,7 @@ impl Class {
             owner_thread_only: false,
             shares_allocator,
             trace: trace::<T>,
+            edge_stores: T::edge_stores,
         }
     }
 
@@ -160,11 +163,15 @@ impl Class {
 
     /// Minor collections can skip old cells of these classes when their cards are clean. This requires every
     /// new edge to go through a Member or a barrier in the runtime, interpreter and JIT, including writes into
-    /// storage owned by the cell. Changes to external memory must dirty the cell as well. Other classes,
-    /// including host classes, are traced every collection.
+    /// storage owned by the cell. Changes to external memory must dirty the cell as well.
+    ///
+    /// The types of a class's fields say whether they record their stores (see Trace::edge_stores()), so most classes
+    /// need nothing else, and a class that gets a field which does not goes back to being traced every collection. The
+    /// classes listed here have barriers in the code that writes their storage, which their types do not tell. Classes
+    /// derived at run time have the layout and the trace of the class they extend, so they record what it does.
     pub fn has_write_barriers(&self) -> bool {
-        !self.is_derived_at_run_time()
-            && matches!(
+        (self.edge_stores)().are_recorded()
+            || matches!(
                 self.id,
                 ClassId::PrimitiveString
                     | ClassId::RopeString
@@ -297,6 +304,8 @@ pub unsafe extern "C" fn finalize<T: Finalize>(cell: *mut c_void) {
 
 /// Cells that own memory outside the heap, which LibGC counts towards the bytes that make it collect, as C++ cells
 /// override Cell::external_memory_size().
+///
+/// If the cells also have write barriers (see Class::has_write_barriers()), a change of the size must dirty the cell.
 pub trait ExternalMemorySize {
     fn external_memory_size(&self) -> usize;
 }
@@ -363,6 +372,7 @@ impl Class {
             // NB: Heap::allocate_in() chooses the allocator of a class derived at run time.
             shares_allocator: false,
             trace: parent.trace,
+            edge_stores: parent.edge_stores,
         }));
         #[cfg(feature = "address-sanitizer")]
         // SAFETY: The class is a live allocation, which the process keeps for as long as it runs.

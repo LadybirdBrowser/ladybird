@@ -4,14 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
 use ak::Utf16FlyString;
 
 use crate::console::Console;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
@@ -28,7 +27,7 @@ use crate::runtime::realm::Realm;
 #[derive(libgc_api::Trace)]
 pub struct ConsoleObject {
     base: Object,
-    console: Cell<Option<Gc<Console>>>,
+    console: RecordedCell<Option<Gc<Console>>>,
 }
 
 define_object_class!(ConsoleObject, extends: [Object], methods: {
@@ -60,7 +59,7 @@ impl ConsoleObject {
                 Some(prototype.upcast()),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            console: Cell::new(None),
+            console: RecordedCell::new(None),
         })
     }
 

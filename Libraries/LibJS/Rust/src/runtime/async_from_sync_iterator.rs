@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use core::ops::Deref;
 
 use libgc_api::Trace;
@@ -12,6 +11,7 @@ use libgc_api::Trace;
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::runtime::iterator::IteratorRecord;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -22,7 +22,7 @@ use crate::runtime::realm::Realm;
 #[derive(Trace)]
 pub struct AsyncFromSyncIterator {
     base: Object,
-    sync_iterator_record: Cell<Gc<IteratorRecord>>, // [[SyncIteratorRecord]]
+    sync_iterator_record: RecordedCell<Gc<IteratorRecord>>, // [[SyncIteratorRecord]]
 }
 
 define_cell!(AsyncFromSyncIterator, Object, extends: [Object]);
@@ -45,7 +45,7 @@ impl AsyncFromSyncIterator {
                 Some(realm.intrinsics().async_from_sync_iterator_prototype()),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            sync_iterator_record: Cell::new(sync_iterator_record),
+            sync_iterator_record: RecordedCell::new(sync_iterator_record),
         })
     }
 

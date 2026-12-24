@@ -14,6 +14,7 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, get_options_object, ordinary_create_from_constructor};
@@ -471,7 +472,7 @@ pub struct ConcatIterator {
     iterables: GcRefCell<Vec<ConcatIterable>>,
     #[gc(untraced)]
     index: Cell<usize>,
-    inner_iterator: Cell<Option<Gc<IteratorRecord>>>,
+    inner_iterator: RecordedCell<Option<Gc<IteratorRecord>>>,
 }
 
 define_cell!(ConcatIterator, Other, finalize: finalize);
@@ -488,7 +489,7 @@ impl ConcatIterator {
             header: CellHeader::for_class(Self::CLASS),
             iterables: GcRefCell::new(Vec::new()),
             index: Cell::new(0),
-            inner_iterator: Cell::new(None),
+            inner_iterator: RecordedCell::new(None),
         })
     }
 
@@ -596,7 +597,7 @@ pub struct ZipIterator {
     open_iterator_count: Cell<usize>,
     keys: GcRefCell<Vec<PropertyKey>>,
     padding: GcRefCell<Vec<Value>>,
-    finish_results: Cell<Option<ZipFinishResults>>,
+    finish_results: RecordedCell<Option<ZipFinishResults>>,
 }
 
 define_cell!(ZipIterator, Other, finalize: finalize);
@@ -619,7 +620,7 @@ impl ZipIterator {
             open_iterator_count: Cell::new(0),
             keys: GcRefCell::new(Vec::new()),
             padding: GcRefCell::new(Vec::new()),
-            finish_results: Cell::new(None),
+            finish_results: RecordedCell::new(None),
         })
     }
 

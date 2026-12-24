@@ -20,7 +20,7 @@ use ak::Utf16FlyString;
 
 use crate::gc::class::{Class, Extends, GcCell, class_of, define_cell};
 use crate::gc::class_id::ClassId;
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::environment::DeclarativeEnvironment;
@@ -115,6 +115,10 @@ unsafe impl Trace for Environment {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.outer.trace(visitor);
         self.shape.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 

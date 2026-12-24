@@ -11,12 +11,12 @@ use ak::Utf16String;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::function_object::FUNCTION_LENGTH_AND_NAME_SLOTS;
-use crate::layout::member::Member;
+use crate::layout::member::{Member, RecordedCell};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -33,7 +33,7 @@ pub struct BoundFunction {
     #[gc(untraced = "the object traces its inline named storage")]
     inline_named_storage: [Cell<Value>; FUNCTION_LENGTH_AND_NAME_SLOTS],
     bound_target_function: Member<FunctionObject>, // [[BoundTargetFunction]]
-    bound_this: Cell<Value>,                       // [[BoundThis]]
+    bound_this: RecordedCell<Value>,               // [[BoundThis]]
     bound_arguments: BoundArguments,               // [[BoundArguments]]
 }
 
@@ -59,6 +59,11 @@ unsafe impl Trace for BoundArguments {
         // SAFETY: The values are storage that value_storage::allocate() returned.
         let storage = unsafe { value_storage::cell(values) };
         visitor.visit_interior_pointer(&self.values, storage);
+    }
+
+    // NB: BoundFunction::create() records the only store.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -167,7 +172,7 @@ impl BoundFunction {
             base,
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; FUNCTION_LENGTH_AND_NAME_SLOTS],
             bound_target_function: Member::new(target_function),
-            bound_this: Cell::new(bound_this),
+            bound_this: RecordedCell::new(bound_this),
             bound_arguments: BoundArguments {
                 values: Cell::new(core::ptr::null_mut()),
                 count: Cell::new(0),
@@ -180,6 +185,9 @@ impl BoundFunction {
             let values = value_storage::allocate(vm.heap(), count, Value::UNDEFINED);
             // SAFETY: The new storage has room for `count` values, and is other memory than the arguments.
             unsafe { core::ptr::copy_nonoverlapping(bound_arguments.as_ptr(), values, bound_arguments.len()) };
+            // NB: Allocating the function can collect garbage once it is in the heap, which leaves it old.
+            // SAFETY: The function is live and of the heap of this thread.
+            unsafe { libgc_api::member::remember(&raw const object.bound_arguments) };
             object.bound_arguments.values.set(values);
             object.bound_arguments.count.set(count);
         }

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use core::ops::Deref;
 
 use libgc_api::Trace;
@@ -12,6 +11,7 @@ use libgc_api::Trace;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
@@ -30,7 +30,7 @@ use crate::runtime::realm::Realm;
 #[derive(Trace)]
 pub struct NumberFormatFunction {
     base: NativeFunction,
-    number_format: Cell<Gc<NumberFormat>>, // [[NumberFormat]]
+    number_format: RecordedCell<Gc<NumberFormat>>, // [[NumberFormat]]
 }
 
 static NUMBER_FORMAT_FUNCTION_VIRTUAL_METHODS: NativeFunctionMethods = NativeFunctionMethods {
@@ -64,7 +64,7 @@ impl NumberFormatFunction {
     pub fn create(vm: &Vm, realm: Gc<Realm>, number_format: Gc<NumberFormat>) -> Gc<NumberFormatFunction> {
         realm.create_object(vm, |_| NumberFormatFunction {
             base: NativeFunction::new_with_prototype(vm, Self::CLASS, realm, realm.function_prototype(), None),
-            number_format: Cell::new(number_format),
+            number_format: RecordedCell::new(number_format),
         })
     }
 

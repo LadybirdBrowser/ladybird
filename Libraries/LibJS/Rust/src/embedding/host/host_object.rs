@@ -38,7 +38,7 @@ use crate::gc::class_id::ClassId;
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::heap::RuntimeClassAllocator;
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::host_class::{
@@ -72,6 +72,10 @@ unsafe impl Trace for HostObject {
         self.base.trace(visitor);
         self.wrappable.trace(visitor);
         self.host_data.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([Object::edge_stores(), ForeignCellSlot::edge_stores()])
     }
 }
 

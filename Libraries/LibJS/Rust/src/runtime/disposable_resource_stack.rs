@@ -12,6 +12,7 @@ use crate::gc::class::{Finalize, GcCell, class_of, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::RecordedCell;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     DisposeCapability, add_disposable_resource, call_function_object, dispose_resources, new_dispose_capability,
@@ -39,7 +40,7 @@ pub struct DisposableResourceStack {
     has_awaited: Cell<bool>,
     is_awaiting_dispose_result: Cell<bool>,
     // The [[Value]] of outputCompletion while it is a throw completion, and empty while it is a normal completion.
-    output_completion_value: Cell<Value>,
+    output_completion_value: RecordedCell<Value>,
 }
 
 define_cell!(DisposableResourceStack, Other, finalize: finalize);
@@ -67,7 +68,7 @@ impl DisposableResourceStack {
             needs_await: Cell::new(false),
             has_awaited: Cell::new(false),
             is_awaiting_dispose_result: Cell::new(false),
-            output_completion_value: Cell::new(Value::EMPTY),
+            output_completion_value: RecordedCell::new(Value::EMPTY),
         })
     }
 

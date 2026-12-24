@@ -18,9 +18,10 @@ use core::cell::Cell;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{Class, GcCell, define_cell};
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
@@ -96,11 +97,11 @@ pub struct SpecialPropertyCache {
     generation: Cell<u32>,
     /// The validity of the shape of the prototype of the objects that the cache watches in this generation, which it
     /// only watches once.
-    watched_prototype_chain_validity: Cell<Option<Gc<WatchpointSet>>>,
+    watched_prototype_chain_validity: RecordedCell<Option<Gc<WatchpointSet>>>,
     /// What Get of each key gives, or empty while that is not known.
-    values: [Cell<Value>; SPECIAL_PROPERTY_KEY_COUNT],
+    values: [RecordedCell<Value>; SPECIAL_PROPERTY_KEY_COUNT],
     /// What %Object.prototype.toString% gives for the objects, while that is known.
-    object_to_string: Cell<Option<Gc<PrimitiveString>>>,
+    object_to_string: RecordedCell<Option<Gc<PrimitiveString>>>,
     /// Whether ToPrimitive gives object_to_string with the preferred type string, and with the others.
     default_conversions: [Cell<DefaultConversion>; 2],
 }
@@ -116,6 +117,11 @@ unsafe impl Trace for SpecialPropertyCache {
         self.values.trace(visitor);
         self.object_to_string.trace(visitor);
     }
+
+    // NB: Every field it visits is a recorded cell.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 impl SpecialPropertyCache {
@@ -125,9 +131,9 @@ impl SpecialPropertyCache {
             class: Cell::new(None),
             gave_up: Cell::new(false),
             generation: Cell::new(0),
-            watched_prototype_chain_validity: Cell::new(None),
-            values: core::array::from_fn(|_| Cell::new(Value::EMPTY)),
-            object_to_string: Cell::new(None),
+            watched_prototype_chain_validity: RecordedCell::new(None),
+            values: core::array::from_fn(|_| RecordedCell::new(Value::EMPTY)),
+            object_to_string: RecordedCell::new(None),
             default_conversions: core::array::from_fn(|_| Cell::new(DefaultConversion::Unknown)),
         })
     }

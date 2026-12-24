@@ -65,9 +65,10 @@ use core::cell::Cell;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER;
@@ -200,7 +201,7 @@ fn watch_array_iterator_return(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<Watchpoin
 #[derive(Default)]
 pub struct WatchedCondition {
     /// The set that stays valid while the condition holds, since the realm last found it to hold.
-    set: Cell<Option<Gc<WatchpointSet>>>,
+    set: RecordedCell<Option<Gc<WatchpointSet>>>,
     /// Whether the condition stopped holding, after which the realm does not watch it anymore.
     stopped_holding: Cell<bool>,
 }
@@ -211,6 +212,10 @@ unsafe impl Trace for WatchedCondition {
         // NB: The set is visited in place, in the storage of its realm's cell, so that a collection that moves it
         //     rewrites it here rather than keeping it where it is.
         self.set.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -722,7 +727,7 @@ pub fn note_first_indexed_property_of_prototype() {
 #[derive(Default)]
 pub struct DefaultArrayPrototypeChain {
     /// The validity of the prototype chain of %Array.prototype% when the realm last found that the condition holds.
-    validity: Cell<Option<Gc<WatchpointSet>>>,
+    validity: RecordedCell<Option<Gc<WatchpointSet>>>,
     /// `PROTOTYPE_FIRST_INDEXED_PROPERTY_COUNT` when the realm last found that the condition holds.
     first_indexed_property_count: Cell<u64>,
 }
@@ -733,6 +738,10 @@ unsafe impl Trace for DefaultArrayPrototypeChain {
         // NB: The set is visited in place, in the storage of its realm's cell, so that a collection that moves it
         //     rewrites it here rather than keeping it where it is.
         self.validity.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 

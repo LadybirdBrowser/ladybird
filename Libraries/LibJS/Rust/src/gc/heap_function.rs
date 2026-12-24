@@ -10,7 +10,7 @@
 use core::mem::MaybeUninit;
 
 use super::class::{GcCell, define_cell};
-use super::visitor::{Trace, Visitor};
+use super::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::value::Value;
@@ -42,6 +42,11 @@ unsafe impl Trace for HeapFunction {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: create_heap_function() stored the captures that `trace` was instantiated for.
         unsafe { (self.trace)(&raw const self.storage, visitor) };
+    }
+
+    // NB: The captures are Copy, so nothing changes them in place, and a call only gets a copy of them.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Immutable
     }
 }
 

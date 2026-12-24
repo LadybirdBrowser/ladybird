@@ -76,6 +76,11 @@ pub mod gc_member {
         unreachable!()
     }
 
+    /// # Safety
+    ///
+    /// None, unlike the real one.
+    pub unsafe fn remember<T: ?Sized>(_slot: *const T) {}
+
     pub fn store_member(slot: &core::cell::Cell<u32>, compressed: u32) {
         slot.set(compressed);
     }

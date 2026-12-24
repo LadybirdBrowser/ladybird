@@ -11,11 +11,11 @@ use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::environment::Environment;
-use crate::layout::member::NullableMember;
+use crate::layout::member::{NullableMember, RecordedCell};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -41,7 +41,7 @@ pub struct ArgumentsObject {
     /// OPTIMIZATION: The named properties of arguments objects, "length", "callee" and @@iterator, are inline.
     #[gc(untraced = "the object traces its inline named storage")]
     inline_named_storage: [Cell<Value>; ARGUMENTS_OBJECT_NAMED_PROPERTY_COUNT],
-    environment: Cell<Gc<Environment>>,
+    environment: RecordedCell<Gc<Environment>>,
     parameter_map: ParameterMap,
 }
 
@@ -72,6 +72,11 @@ unsafe impl Trace for ParameterMap {
             visitor.visit_interior_pointer(&self.unmapped, storage);
         }
     }
+
+    // NB: The shared data is a member, and unmap() records the storage of the unmapped bits.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 impl ParameterMap {
@@ -97,8 +102,10 @@ impl ParameterMap {
         if self.unmapped.get().is_null() {
             let words = (self.mapped_count.get() as usize).div_ceil(UNMAPPED_BITS_PER_VALUE);
             let words = u32::try_from(words).expect("the mapped count fits in u32");
-            self.unmapped
-                .set(value_storage::allocate(vm.heap(), words, Value::from_i32(0)));
+            let unmapped = value_storage::allocate(vm.heap(), words, Value::from_i32(0));
+            // SAFETY: The parameter map is in its arguments object, a live cell of the heap of this thread.
+            unsafe { libgc_api::member::remember(self) };
+            self.unmapped.set(unmapped);
         }
         // SAFETY: As in is_unmapped().
         unsafe {
@@ -153,7 +160,7 @@ impl ArgumentsObject {
         allocate_object(vm, |_| ArgumentsObject {
             base,
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; ARGUMENTS_OBJECT_NAMED_PROPERTY_COUNT],
-            environment: Cell::new(environment),
+            environment: RecordedCell::new(environment),
             parameter_map: ParameterMap {
                 shared_data: NullableMember::null(),
                 mapped_count: Cell::new(0),

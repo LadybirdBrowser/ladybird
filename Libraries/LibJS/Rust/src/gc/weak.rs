@@ -11,7 +11,7 @@ use libgc_api::WeakImpl;
 
 use super::heap::Heap;
 use super::lint_markers::HoldsNoCells;
-use super::visitor::{Trace, Visitor};
+use super::visitor::{EdgeStores, Trace, Visitor};
 use crate::layout::cell::Gc;
 
 /// A type whose GC pointers do not keep their cells alive: wherever a value of it is, the pointers to cells that a
@@ -84,6 +84,10 @@ impl<T> Clone for GcWeak<T> {
 // SAFETY: A weak reference keeps nothing alive.
 unsafe impl<T> Trace for GcWeak<T> {
     fn trace(&self, _: &mut Visitor) {}
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::NoEdges
+    }
 }
 
 // SAFETY: A weak reference holds LibGC's weak impl of its cell, not the cell.

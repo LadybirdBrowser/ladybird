@@ -19,6 +19,8 @@ use syn::{Data, DeriveInput, Fields, Index, parse_macro_input};
 /// A field marked `#[gc(owned = "why")]` holds its cells in memory that the cell owns outside the heap, and says why
 /// nothing frees, moves or writes them until the collection is over, so that they are visited as owned slots (see
 /// Visitor::visit_owned_slots()).
+///
+/// It also works out Trace::edge_stores() from the types of the fields that it traces.
 #[proc_macro_derive(Trace, attributes(gc))]
 pub fn derive_trace(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -68,6 +70,10 @@ pub fn derive_trace(input: TokenStream) -> TokenStream {
     if let Err(error) = check_type_attributes(&input) {
         return error.to_compile_error().into();
     }
+    let traced_types = match traced_field_types(&input.data) {
+        Ok(traced_types) => traced_types,
+        Err(error) => return error.to_compile_error().into(),
+    };
     let lifetime = free_lifetime(&input.generics, "__c");
     quote! {
         // SAFETY: Traces every field that is not marked untraced.
@@ -77,9 +83,31 @@ pub fn derive_trace(input: TokenStream) -> TokenStream {
             fn trace<#lifetime>(&#lifetime self, visitor: &mut ::libgc_api::visitor::Visitor<#lifetime>) {
                 #body
             }
+
+            fn edge_stores() -> ::libgc_api::visitor::EdgeStores {
+                ::libgc_api::visitor::EdgeStores::of_parts([
+                    #(<#traced_types as ::libgc_api::visitor::Trace>::edge_stores()),*
+                ])
+            }
         }
     }
     .into()
+}
+
+/// The types of the fields that the trace visits.
+fn traced_field_types(data: &Data) -> syn::Result<Vec<&syn::Type>> {
+    let fields: Vec<&syn::Field> = match data {
+        Data::Struct(data) => data.fields.iter().collect(),
+        Data::Enum(data) => data.variants.iter().flat_map(|variant| &variant.fields).collect(),
+        Data::Union(_) => Vec::new(),
+    };
+    let mut types = Vec::new();
+    for field in fields {
+        if !matches!(field_tracing(field)?, FieldTracing::Untraced) {
+            types.push(&field.ty);
+        }
+    }
+    Ok(types)
 }
 
 /// The type itself takes no #[gc] attributes.

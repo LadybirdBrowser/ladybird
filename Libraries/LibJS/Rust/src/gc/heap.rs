@@ -501,7 +501,8 @@ impl Heap {
 
     /// # Safety
     ///
-    /// The allocator must be live, not yet used and exclusive to this class.
+    /// The allocator must be live, not yet used and only hand out cells of this class, or of classes that have the
+    /// layout and the trace of this one.
     unsafe fn configure_write_barriers(allocator: NonNull<GCAllocator>, class: &'static Class) {
         if class.has_write_barriers() {
             let values_offset = if class.id == ClassId::ValueStorage {
@@ -540,10 +541,8 @@ impl Heap {
             // SAFETY: The allocator is live and has not allocated yet.
             unsafe { capi::gc_allocator_set_traced_on_owner_thread_only(raw.as_ptr()) };
         }
-        if !class_in_tail {
-            // SAFETY: This new allocator only hands out cells of this class.
-            unsafe { Self::configure_write_barriers(raw, class) };
-        }
+        // SAFETY: The allocator is new. The classes that share one have the layout and the trace of `class`.
+        unsafe { Self::configure_write_barriers(raw, class) };
         // NB: The classes that share an allocator are never movable, even if the class they extend is.
         if class.is_movable() && !class_in_tail {
             // SAFETY: The allocator is live and has not allocated yet.

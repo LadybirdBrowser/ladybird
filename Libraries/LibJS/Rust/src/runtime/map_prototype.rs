@@ -4,13 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
@@ -55,7 +54,7 @@ pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPro
 #[derive(Trace)]
 pub struct MapPrototype {
     base: Object,
-    entries_function: Cell<Option<Gc<FunctionObject>>>,
+    entries_function: RecordedCell<Option<Gc<FunctionObject>>>,
 }
 
 define_object_class!(MapPrototype, extends: [Object], methods: {
@@ -79,7 +78,7 @@ impl MapPrototype {
                 Some(realm.object_prototype()),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            entries_function: Cell::new(None),
+            entries_function: RecordedCell::new(None),
         })
     }
 

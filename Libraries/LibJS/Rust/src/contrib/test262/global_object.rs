@@ -17,6 +17,7 @@ use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::gc::heap_function::create_heap_function;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call;
@@ -36,7 +37,7 @@ use crate::utf16::Utf16View;
 #[derive(Trace)]
 pub struct Test262GlobalObject {
     base: GlobalObject,
-    dollar_262: Cell<Option<Gc<Dollar262Object>>>,
+    dollar_262: RecordedCell<Option<Gc<Dollar262Object>>>,
     async_test_complete: Cell<bool>,
 }
 
@@ -51,7 +52,7 @@ impl Test262GlobalObject {
     pub fn allocate(vm: &Vm, realm: Gc<Realm>) -> Gc<Test262GlobalObject> {
         allocate_object(vm, |_| Test262GlobalObject {
             base: GlobalObject::new(vm, Self::CLASS, realm),
-            dollar_262: Cell::new(None),
+            dollar_262: RecordedCell::new(None),
             async_test_complete: Cell::new(false),
         })
     }

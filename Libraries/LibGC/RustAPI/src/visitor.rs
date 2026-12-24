@@ -630,6 +630,52 @@ impl<'c> Visitor<'c> {
     }
 }
 
+/// How the cells that a value in a cell reaches can change, which says whether a minor collection may skip the cell while
+/// its cards are clean. Ordered from the least to the most that a value asks of a collection, so that a value made of
+/// several parts has the maximum of theirs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EdgeStores {
+    /// The value reaches no cells.
+    NoEdges,
+    /// The cells it reaches are set when it is made, and never change behind a shared reference.
+    Immutable,
+    /// Every store of a cell into it dirties the card it is in, as long as the value is in the cell itself rather than
+    /// in memory that the cell owns outside the heap.
+    Recorded,
+    /// Stores may go unrecorded.
+    Unrecorded,
+}
+
+impl EdgeStores {
+    /// The stores into a value that is made of `parts`.
+    pub fn of_parts(parts: impl IntoIterator<Item = Self>) -> Self {
+        parts.into_iter().max().unwrap_or(Self::NoEdges)
+    }
+
+    /// The stores into a value of which a cell holds any number in memory outside the heap: what a part records on its
+    /// own is lost there, since that memory has no cards.
+    pub fn outside_the_heap(self) -> Self {
+        match self {
+            Self::NoEdges | Self::Immutable => self,
+            Self::Recorded | Self::Unrecorded => Self::Unrecorded,
+        }
+    }
+
+    /// The stores into a slot that dirties its own card whenever it is replaced or borrowed mutably, and that holds
+    /// values with these stores.
+    pub fn in_recording_slot(self) -> Self {
+        match self {
+            Self::Immutable => Self::Recorded,
+            _ => self,
+        }
+    }
+
+    /// Whether a minor collection may skip an old cell of such a value while its cards are clean.
+    pub fn are_recorded(self) -> bool {
+        self != Self::Unrecorded
+    }
+}
+
 /// A value that can reach cells, which it reports to the visitor.
 ///
 /// Derive it with `#[derive(Trace)]`, which traces every field, so that a field whose type cannot reach cells but does
@@ -644,9 +690,19 @@ impl<'c> Visitor<'c> {
 ///
 /// # Safety
 ///
-/// `trace` must visit every cell the value can reach directly; a cell it misses can be collected while still in use.
+/// `trace` must visit every cell the value can reach directly; a cell it misses can be collected while still in use. So
+/// can one that is stored in an old cell without a record, if `edge_stores` promises one.
 pub unsafe trait Trace {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>);
+
+    /// How the cells the value reaches can change. The derive works it out from the fields. An implementation by hand
+    /// that does not say is taken to miss stores, which is always safe.
+    fn edge_stores() -> EdgeStores
+    where
+        Self: Sized,
+    {
+        EdgeStores::Unrecorded
+    }
 
     /// Traces a slice of values, which some types can report in a single call.
     #[inline(always)]
@@ -671,6 +727,10 @@ macro_rules! impl_trace_for_cell_free_types {
 
                 #[inline(always)]
                 fn trace_slice(_: &[Self], _: &mut Visitor<'_>) {}
+
+                fn edge_stores() -> EdgeStores {
+                    EdgeStores::NoEdges
+                }
             }
         )*
     };
@@ -702,6 +762,10 @@ impl_trace_for_cell_free_types!(
 unsafe impl<T: ?Sized> Trace for core::marker::PhantomData<T> {
     #[inline(always)]
     fn trace(&self, _: &mut Visitor<'_>) {}
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::NoEdges
+    }
 }
 
 // SAFETY: Forwards to the boxed value.
@@ -725,12 +789,20 @@ unsafe impl<T: Trace, const N: usize> Trace for [T; N] {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         T::trace_slice(self, visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores()
+    }
 }
 
 // SAFETY: Forwards to every element.
 unsafe impl<T: Trace> Trace for Vec<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         T::trace_slice(self, visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().outside_the_heap()
     }
 }
 
@@ -740,6 +812,10 @@ unsafe impl<T: Trace> Trace for std::collections::VecDeque<T> {
         let (front, back) = self.as_slices();
         T::trace_slice(front, visitor);
         T::trace_slice(back, visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().outside_the_heap()
     }
 }
 
@@ -751,6 +827,10 @@ unsafe impl<K: Trace, V: Trace> Trace for std::collections::HashMap<K, V> {
             value.trace(visitor);
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([K::edge_stores(), V::edge_stores()]).outside_the_heap()
+    }
 }
 
 // SAFETY: Forwards to every key and value. A default-constructed hasher holds no cells.
@@ -760,6 +840,10 @@ unsafe impl<K: Trace, V: Trace, H> Trace for std::collections::HashMap<K, V, cor
             key.trace(visitor);
             value.trace(visitor);
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([K::edge_stores(), V::edge_stores()]).outside_the_heap()
     }
 }
 
@@ -771,6 +855,10 @@ unsafe impl<K: Trace, V: Trace> Trace for std::collections::BTreeMap<K, V> {
             value.trace(visitor);
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([K::edge_stores(), V::edge_stores()]).outside_the_heap()
+    }
 }
 
 // SAFETY: Forwards to every key and value. The default RandomState hasher holds no cells.
@@ -781,6 +869,10 @@ unsafe impl<K: Trace, V: Trace> Trace for indexmap::IndexMap<K, V> {
             value.trace(visitor);
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([K::edge_stores(), V::edge_stores()]).outside_the_heap()
+    }
 }
 
 // SAFETY: Forwards to the value once it exists.
@@ -788,6 +880,13 @@ unsafe impl<T: Trace> Trace for core::cell::OnceCell<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         if let Some(value) = self.get() {
             value.trace(visitor);
+        }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        match T::edge_stores() {
+            EdgeStores::NoEdges => EdgeStores::NoEdges,
+            _ => EdgeStores::Unrecorded,
         }
     }
 }
@@ -801,6 +900,10 @@ macro_rules! impl_trace_for_tuples {
                 fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
                     let ($($name,)+) = self;
                     $($name.trace(visitor);)+
+                }
+
+                fn edge_stores() -> EdgeStores {
+                    EdgeStores::of_parts([$($name::edge_stores()),+])
                 }
             }
         )*
@@ -825,6 +928,10 @@ unsafe impl<T: Trace> Trace for Option<T> {
             value.trace(visitor);
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores()
+    }
 }
 
 // SAFETY: Forwards to the contained value or error.
@@ -835,6 +942,10 @@ unsafe impl<T: Trace, E: Trace> Trace for Result<T, E> {
             Err(error) => error.trace(visitor),
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([T::edge_stores(), E::edge_stores()])
+    }
 }
 
 // SAFETY: Forwards to the current value, in place, so that a collection that moves cells can update a slot in it.
@@ -843,5 +954,12 @@ unsafe impl<T: Copy + Trace> Trace for Cell<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: Nothing writes the value while it is traced, since the mutator waits for tracing to end.
         unsafe { &*self.as_ptr() }.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        match T::edge_stores() {
+            EdgeStores::NoEdges => EdgeStores::NoEdges,
+            _ => EdgeStores::Unrecorded,
+        }
     }
 }

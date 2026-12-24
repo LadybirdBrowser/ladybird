@@ -9,11 +9,15 @@ use core::ops::{Deref, DerefMut};
 
 use super::defer_gc::DeferGc;
 use super::sweep::Sweep;
-use super::visitor::{Trace, Visitor};
+use super::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 
 /// Interior mutability for the compound state of a cell, which a collection reads. A mutable borrow defers collections
 /// for as long as it lives, so a collection never finds the state borrowed: allocating meanwhile only grows the heap.
+///
+/// Replacing the state or borrowing it mutably dirties the card that the GcRefCell is in, which records every store that
+/// the borrow makes, as no collection cleans the card before the borrow ends. A GcRefCell in memory that a cell owns
+/// outside the heap has no card, so code that changes its state dirties the owner itself.
 pub struct GcRefCell<T>(RefCell<T>);
 
 impl<T> GcRefCell<T> {
@@ -31,6 +35,7 @@ impl<T> GcRefCell<T> {
 
     pub fn borrow_mut<'a>(&'a self, vm: &'a Vm) -> GcRefMut<'a, T> {
         let defer_gc = DeferGc::new(vm);
+        self.record_store();
         GcRefMut {
             borrow: self.0.borrow_mut(),
             _defer_gc: defer_gc,
@@ -43,11 +48,20 @@ impl<T> GcRefCell<T> {
     }
 
     pub fn replace(&self, value: T) -> T {
+        self.record_store();
         self.0.replace(value)
     }
 
     pub fn swap(&self, other: &Self) {
+        self.record_store();
+        other.record_store();
         self.0.swap(&other.0);
+    }
+
+    #[inline(always)]
+    fn record_store(&self) {
+        // SAFETY: A GcRefCell in the heap is in a live cell of the heap of this thread, as it is borrowed.
+        unsafe { libgc_api::member::remember(self) };
     }
 }
 
@@ -62,6 +76,10 @@ unsafe impl<T: Trace> Trace for GcRefCell<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: Nothing writes the value while a collection traces it.
         unsafe { self.borrow_for_trace() }.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().in_recording_slot()
     }
 }
 

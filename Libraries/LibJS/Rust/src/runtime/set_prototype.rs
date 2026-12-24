@@ -4,14 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
@@ -54,7 +53,7 @@ pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(SetPr
 #[derive(Trace)]
 pub struct SetPrototype {
     base: Object,
-    values_function: Cell<Option<Gc<FunctionObject>>>,
+    values_function: RecordedCell<Option<Gc<FunctionObject>>>,
 }
 
 define_object_class!(SetPrototype, extends: [Object], methods: {
@@ -82,7 +81,7 @@ impl SetPrototype {
                 Some(realm.object_prototype()),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            values_function: Cell::new(None),
+            values_function: RecordedCell::new(None),
         })
     }
 

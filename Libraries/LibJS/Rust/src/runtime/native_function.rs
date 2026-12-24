@@ -14,7 +14,7 @@ use libjs_abi::Builtin;
 use libjs_abi::direct_getter::{DirectGetter, FieldKind, WrapperLink};
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
@@ -74,6 +74,10 @@ unsafe impl Trace for NativeFunction {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.base.trace(visitor);
         self.realm.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([FunctionObject::edge_stores(), Member::<Realm>::edge_stores()])
     }
 }
 
@@ -851,6 +855,10 @@ unsafe impl Trace for RawNativeFunction {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.base.trace(visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        NativeFunction::edge_stores()
+    }
 }
 
 impl Deref for RawNativeFunction {
@@ -987,6 +995,10 @@ define_cell!(
 unsafe impl Trace for DirectGetterFunction {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.base.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        RawNativeFunction::edge_stores()
     }
 }
 

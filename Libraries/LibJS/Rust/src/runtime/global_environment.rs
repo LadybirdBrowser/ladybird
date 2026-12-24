@@ -4,16 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
 use core::ops::Deref;
 
 use ak::Utf16FlyString;
 
 use crate::gc::class::{GcCell, define_cell};
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 pub use crate::layout::environment::GlobalEnvironment;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -35,6 +35,11 @@ unsafe impl Trace for GlobalEnvironment {
         self.object_record.trace(visitor);
         self.global_this_value.trace(visitor);
         self.declarative_record.trace(visitor);
+    }
+
+    // NB: The three records are in recorded cells.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -85,9 +90,9 @@ impl GlobalEnvironment {
         declarative_record.track_binding_assignments();
         vm.heap().allocate(|_| GlobalEnvironment {
             base: Environment::new(Self::CLASS, None, false),
-            object_record: Cell::new(Some(object_record)),
-            global_this_value: Cell::new(Some(this_value)),
-            declarative_record: Cell::new(Some(declarative_record)),
+            object_record: RecordedCell::new(Some(object_record)),
+            global_this_value: RecordedCell::new(Some(this_value)),
+            declarative_record: RecordedCell::new(Some(declarative_record)),
         })
     }
 

@@ -17,7 +17,7 @@ use crate::gc::class::{Extends, GcCell, cast_ref, define_cell};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::environment::{Environment, PrivateEnvironment};
@@ -77,6 +77,11 @@ unsafe impl Trace for EcmascriptFunctionObjectStorage {
             unsafe { visitor.visit_owned_slots(&**class_data) };
         }
     }
+
+    // NB: The class data is outside the heap, so class_data_to_add_to() dirties the function.
+    fn edge_stores() -> EdgeStores {
+        ClassData::edge_stores().in_recording_slot()
+    }
 }
 
 pub static ECMASCRIPT_FUNCTION_OBJECT_METHODS: ObjectMethods = ObjectMethods {
@@ -121,6 +126,10 @@ unsafe impl Trace for EcmascriptFunctionObject {
         self.fields().environment.trace(visitor);
         visitor.visit_member(&self.fields().shared_data);
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 define_cell!(
@@ -137,6 +146,14 @@ unsafe impl Trace for EcmascriptFunctionObjectWithRareData {
         self.private_environment.trace(visitor);
         self.home_object.trace(visitor);
         self.storage.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([
+            EcmascriptFunctionObject::edge_stores(),
+            NullableMember::<Object>::edge_stores(),
+            EcmascriptFunctionObjectStorage::edge_stores(),
+        ])
     }
 }
 
@@ -1049,6 +1066,9 @@ impl EcmascriptFunctionObject {
     }
 
     fn class_data_to_add_to(&self) -> &GcRefCell<ClassData> {
+        // NB: The class data is outside the heap, where its own barrier records nothing.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         self.with_rare_data()
             .expect("a class constructor or a field initializer has rare data")
             .storage

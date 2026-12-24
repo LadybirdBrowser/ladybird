@@ -155,6 +155,9 @@ impl RelativeTimeFormat {
 
     pub fn set_formatter(&self, vm: &Vm, formatter: unicode_relative_time_format::RelativeTimeFormat) {
         vm.heap().did_allocate_external_memory(formatter.memory_size());
+        // NB: LibGC keeps the external memory sizes of old cells until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         self.formatter.replace(Some(formatter));
     }
 }

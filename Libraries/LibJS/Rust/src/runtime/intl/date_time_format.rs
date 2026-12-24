@@ -13,6 +13,7 @@ use libgc_api::Trace;
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionType, big_floor};
@@ -87,7 +88,7 @@ pub struct DateTimeFormat {
     temporal_plain_date_time_format: RefCell<Option<CalendarPattern>>, // [[TemporalPlainDateTimeFormat]]
     #[gc(untraced)]
     temporal_instant_format: RefCell<Option<CalendarPattern>>, // [[TemporalInstantFormat]]
-    bound_format: Cell<Option<Gc<DateTimeFormatFunction>>>, // [[BoundFormat]]
+    bound_format: RecordedCell<Option<Gc<DateTimeFormatFunction>>>, // [[BoundFormat]]
 
     // Non-standard. Stores the ICU date-time formatters for the Intl object's formatting options.
     #[gc(untraced)]
@@ -166,7 +167,7 @@ impl DateTimeFormat {
             temporal_plain_time_format: RefCell::new(None),
             temporal_plain_date_time_format: RefCell::new(None),
             temporal_instant_format: RefCell::new(None),
-            bound_format: Cell::new(None),
+            bound_format: RecordedCell::new(None),
             icu_locale: RefCell::default(),
             formatter: RefCell::new(None),
             temporal_plain_date_formatter: RefCell::new(None),
@@ -269,6 +270,9 @@ impl DateTimeFormat {
 
     pub fn set_formatter(&self, vm: &Vm, formatter: unicode::DateTimeFormat) {
         vm.heap().did_allocate_external_memory(formatter.memory_size());
+        // NB: LibGC keeps the external memory sizes of old cells until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         self.formatter.replace(Some(formatter));
     }
 
@@ -368,6 +372,9 @@ impl DateTimeFormat {
             format,
         );
         vm.heap().did_allocate_external_memory(new_formatter.memory_size());
+        // NB: LibGC keeps the external memory sizes of old cells until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         formatter.replace(Some(new_formatter));
         true
     }
@@ -400,6 +407,9 @@ impl DateTimeFormat {
     ) -> R {
         let old_size = self.external_memory_size();
         let result = self.with_formatter(value_formatter, callback);
+        // NB: LibGC keeps the external memory sizes of old cells until their cards get dirty.
+        // SAFETY: The cell is live and of the heap of this thread.
+        unsafe { libgc_api::member::remember(self) };
         vm.heap()
             .account_external_memory_change(old_size, self.external_memory_size());
         result

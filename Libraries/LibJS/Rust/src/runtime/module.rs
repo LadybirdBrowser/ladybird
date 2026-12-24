@@ -26,6 +26,7 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::realm::Realm;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
@@ -215,10 +216,10 @@ pub const MODULE_METHODS: ModuleMethods = ModuleMethods {
 #[derive(Trace)]
 pub struct Module {
     header: CellHeader,
-    realm: Gc<Realm>,                                 // [[Realm]]
-    environment: Cell<Option<Gc<ModuleEnvironment>>>, // [[Environment]]
-    namespace: Cell<Option<Gc<Object>>>,              // [[Namespace]]
-    host_defined: ForeignCellSlot,                    // [[HostDefined]]
+    realm: Gc<Realm>,                                         // [[Realm]]
+    environment: RecordedCell<Option<Gc<ModuleEnvironment>>>, // [[Environment]]
+    namespace: RecordedCell<Option<Gc<Object>>>,              // [[Namespace]]
+    host_defined: ForeignCellSlot,                            // [[HostDefined]]
 
     // Needed for potential lookups of modules.
     filename: String,
@@ -232,8 +233,8 @@ impl Module {
         Module {
             header: CellHeader::for_class(class),
             realm,
-            environment: Cell::new(None),
-            namespace: Cell::new(None),
+            environment: RecordedCell::new(None),
+            namespace: RecordedCell::new(None),
             host_defined,
             filename,
         }
