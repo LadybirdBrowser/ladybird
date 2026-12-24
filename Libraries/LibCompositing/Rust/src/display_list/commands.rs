@@ -69,10 +69,11 @@ pub enum DisplayListCommandType {
     Canvas2DPutImageFrame,
     Canvas2DPutPixels,
     Canvas2DSolidFillPath,
+    Canvas2DSolidStrokePath,
 }
 ffi_enum_bytes!(DisplayListCommandType as u8);
 
-pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DSolidFillPath as usize + 1;
+pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DSolidStrokePath as usize + 1;
 
 impl DisplayListCommandType {
     pub fn from_u8(value: u8) -> Option<Self> {
@@ -586,6 +587,7 @@ pub fn visit_command_struct<V: CommandStructVisitor>(command_type: DisplayListCo
         T::CompositorNestedContextWheelRegion => visitor.visit::<CompositorNestedContextWheelRegion>(),
         T::Canvas2DSolidFillPath => visitor.visit::<Canvas2DSolidFillPath>(),
         T::Canvas2DFillPath => visitor.visit::<Canvas2DFillPath>(),
+        T::Canvas2DSolidStrokePath => visitor.visit::<Canvas2DSolidStrokePath>(),
         T::Canvas2DStrokePath => visitor.visit::<Canvas2DStrokePath>(),
         T::Canvas2DDrawGlyphRuns => visitor.visit::<Canvas2DDrawGlyphRuns>(),
         T::Canvas2DClearRect => visitor.visit::<Canvas2DClearRect>(),
@@ -1747,6 +1749,29 @@ display_list_record_fields!(Canvas2DFillPath {
     compositing
 });
 display_list_command_drawing_no_known_rect!(Canvas2DFillPath);
+
+/// An undashed stroke of a solid color composited source-over, without a filter or shadow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct Canvas2DSolidStrokePath {
+    pub path_data: DisplayListDataSpan,
+    pub color: Color,
+    pub global_alpha: f32,
+    pub thickness: f32,
+    pub cap_style: CapStyle,
+    pub join_style: JoinStyle,
+    pub miter_limit: f32,
+}
+display_list_record_fields!(Canvas2DSolidStrokePath {
+    path_data,
+    color,
+    global_alpha = 1.0,
+    thickness,
+    cap_style,
+    join_style,
+    miter_limit
+});
+display_list_command_drawing_no_known_rect!(Canvas2DSolidStrokePath);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]

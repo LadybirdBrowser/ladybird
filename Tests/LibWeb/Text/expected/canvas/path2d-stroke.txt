@@ -1,0 +1,6 @@
+square cap: 255,0,0,64
+solid line: 255,0,0,64
+inside join: 255,0,0,64
+outside bevel: 0,0,0,0
+gap: 0,0,0,0
+dash: 255,0,0,64

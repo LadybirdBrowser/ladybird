@@ -79,6 +79,19 @@ impl Default for Compositing<'_> {
 }
 
 impl Compositing<'_> {
+    // OPTIMIZATION: A solid source-over draw with no effects can leave the gradient, pattern,
+    //               shadow and filter fields out of its record.
+    fn solid_source_over(&self, paint: &Paint) -> Option<Color> {
+        if let Paint::Color(color) = *paint
+            && self.filter.is_none()
+            && self.shadow.is_none()
+            && self.compositing_and_blending_operator == CompositingAndBlendingOperator::SourceOver
+        {
+            return Some(color);
+        }
+        None
+    }
+
     /// Whether an opaque color drawn like this is what every pixel that it covers ends up as.
     pub fn replaces_what_is_below_with_opaque_color(&self) -> bool {
         self.filter.is_none()
@@ -261,13 +274,7 @@ impl TapeWriter {
     }
 
     pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
-        // OPTIMIZATION: A solid source-over fill with no effects needs only the color and alpha in
-        //               addition to the path. Leave out the gradient, pattern, shadow and filter fields.
-        if let Paint::Color(color) = *paint
-            && compositing.filter.is_none()
-            && compositing.shadow.is_none()
-            && compositing.compositing_and_blending_operator == CompositingAndBlendingOperator::SourceOver
-        {
+        if let Some(color) = compositing.solid_source_over(paint) {
             self.append_with_inline_data(|inline_data| Canvas2DSolidFillPath {
                 path_data: inline_data.append_path(|bytes| path.serialize_into(bytes)),
                 color,
@@ -285,6 +292,20 @@ impl TapeWriter {
     }
 
     pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
+        if stroke.dash_array.is_empty()
+            && let Some(color) = compositing.solid_source_over(paint)
+        {
+            self.append_with_inline_data(|inline_data| Canvas2DSolidStrokePath {
+                path_data: inline_data.append_path(|bytes| path.serialize_for_canvas_stroke_into(bytes)),
+                color,
+                global_alpha: compositing.global_alpha,
+                thickness: stroke.thickness,
+                cap_style: stroke.cap_style,
+                join_style: stroke.join_style,
+                miter_limit: stroke.miter_limit,
+            });
+            return;
+        }
         self.append_with_inline_data(|inline_data| Canvas2DStrokePath {
             path_data: inline_data.append_path(|bytes| path.serialize_for_canvas_stroke_into(bytes)),
             paint: inline_data.append_paint(paint),
@@ -668,8 +689,18 @@ mod tests {
     }
 
     #[test]
-    fn solid_fills_with_effects_or_other_operators_use_the_general_record() {
+    fn solid_draws_with_effects_or_other_operators_use_the_general_record() {
         let filter = Filter::blur(2.0, 2.0, None).serialize();
+        let path = triangle();
+        let paint = Paint::Color(Color(0xff00_0000));
+        let stroke = Stroke {
+            thickness: 2.0,
+            cap_style: CapStyle::Square,
+            join_style: JoinStyle::Bevel,
+            miter_limit: 8.0,
+            dash_array: &[],
+            dash_offset: 0.0,
+        };
         for compositing in [
             Compositing {
                 compositing_and_blending_operator: CompositingAndBlendingOperator::Copy,
@@ -689,16 +720,11 @@ mod tests {
             },
         ] {
             let mut writer = TapeWriter::default();
-            writer.fill_path(
-                &triangle(),
-                &Paint::Color(Color(0xff00_0000)),
-                WindingRule::Nonzero,
-                &compositing,
-            );
-            assert_eq!(
-                read_header(writer.bytes()).command_type,
-                DisplayListCommandType::Canvas2DFillPath
-            );
+            writer.fill_path(&path, &paint, WindingRule::Nonzero, &compositing);
+            writer.stroke_path(&path, &paint, &stroke, &compositing);
+            let commands = records(writer.bytes());
+            assert_eq!(commands[0].0, DisplayListCommandType::Canvas2DFillPath);
+            assert_eq!(commands[1].0, DisplayListCommandType::Canvas2DStrokePath);
             assert_eq!(validate_canvas_2d_tape(writer.bytes()), Ok(()));
         }
     }
@@ -939,6 +965,57 @@ mod tests {
         assert_eq!(
             records[0].1.len(),
             size_of::<Canvas2DDrawImageFrame>().next_multiple_of(8)
+        );
+    }
+
+    #[test]
+    fn a_solid_stroke_keeps_its_geometry_and_pruned_path() {
+        let path = triangle();
+        let color = Color(0x8070_5030);
+        let mut writer = TapeWriter::default();
+        let compositing = Compositing {
+            global_alpha: 0.375,
+            ..Compositing::default()
+        };
+        let mut stroke = Stroke {
+            thickness: 2.5,
+            cap_style: CapStyle::Square,
+            join_style: JoinStyle::Bevel,
+            miter_limit: 8.0,
+            dash_array: &[],
+            dash_offset: 1.5,
+        };
+        writer.stroke_path(&path, &Paint::Color(color), &stroke, &compositing);
+        assert_eq!(validate_canvas_2d_tape(writer.bytes()), Ok(()));
+        let compact = records(writer.bytes());
+        assert_eq!(compact[0].0, DisplayListCommandType::Canvas2DSolidStrokePath);
+        let payload = &compact[0].1;
+        let command = read_command::<Canvas2DSolidStrokePath>(payload);
+        let mut bytes = Vec::new();
+        path.serialize_for_canvas_stroke_into(&mut bytes);
+        assert_eq!(span_bytes(payload, command.path_data), bytes);
+        assert_eq!(command.color, color);
+        assert_eq!(command.global_alpha, compositing.global_alpha);
+        assert_eq!(command.thickness, stroke.thickness);
+        assert_eq!(command.cap_style, stroke.cap_style);
+        assert_eq!(command.join_style, stroke.join_style);
+        assert_eq!(command.miter_limit, stroke.miter_limit);
+        assert!(Canvas2DTapeSummary::of(writer.bytes()).draws);
+        for offset in [
+            std::mem::offset_of!(Canvas2DSolidStrokePath, cap_style),
+            std::mem::offset_of!(Canvas2DSolidStrokePath, join_style),
+        ] {
+            let mut invalid = writer.bytes().to_vec();
+            invalid[HEADER_SIZE + offset] = 0xff;
+            assert!(validate_canvas_2d_tape(&invalid).is_err());
+        }
+
+        writer.clear();
+        stroke.dash_array = &[1.0, 2.0];
+        writer.stroke_path(&path, &Paint::Color(color), &stroke, &compositing);
+        assert_eq!(
+            read_header(writer.bytes()).command_type,
+            DisplayListCommandType::Canvas2DStrokePath
         );
     }
 
