@@ -8,6 +8,7 @@ use core::ffi::c_void;
 
 use ak::{Span, Utf16String};
 use libjs_rust::api::{Root, Trace, Value, Vm};
+use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
 use libweb_rust::editing::spelling::SpellingError;
 
@@ -16,6 +17,8 @@ use super::text_services::{self, LentRequest, LentSuggestion};
 use super::translation::{self, LentRun, LentUnit};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
+use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::fetch::infrastructure::http::responses::ImmutableBytes;
 use crate::html::navigable::CppBrowsingContext;
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
@@ -56,6 +59,14 @@ unsafe extern "C" {
         colno: u32,
     );
     fn web_page_client_page_did_close_shared_worker(page_client: *mut c_void);
+    fn web_page_client_page_did_import_service_worker_script(
+        page_client: *mut c_void,
+        url: &RustUrl,
+        response: *mut c_void,
+        body: &ImmutableBytes,
+    );
+    fn web_page_client_page_did_use_service_worker_script(page_client: *mut c_void, url: &RustUrl);
+    fn web_page_client_page_did_fetch_imported_service_worker_script_from_network(page_client: *mut c_void);
     fn web_page_client_set_virtual_gamepad_button(page_client: *mut c_void, handle: u32, button: i32, down: bool);
     fn web_page_client_set_virtual_gamepad_axis(page_client: *mut c_void, handle: u32, axis: i32, value: i16);
     fn web_page_client_disconnect_virtual_gamepad(page_client: *mut c_void, handle: u32);
@@ -189,6 +200,33 @@ impl CppPageClient {
     pub(crate) fn page_did_close_shared_worker(&self) {
         // SAFETY: The page client is live.
         unsafe { web_page_client_page_did_close_shared_worker(self.0.as_ptr()) };
+    }
+
+    pub(crate) fn page_did_import_service_worker_script(
+        &self,
+        url: &Url,
+        response: &CppResponseView,
+        body: &ImmutableBytes,
+    ) {
+        // SAFETY: The page client and the response are live, and the URL and the body are lent for the call.
+        unsafe {
+            web_page_client_page_did_import_service_worker_script(
+                self.0.as_ptr(),
+                &RustUrl::from_url(url),
+                response.as_ptr(),
+                body,
+            );
+        }
+    }
+
+    pub(crate) fn page_did_use_service_worker_script(&self, url: &Url) {
+        // SAFETY: The page client is live, and the URL is lent for the call.
+        unsafe { web_page_client_page_did_use_service_worker_script(self.0.as_ptr(), &RustUrl::from_url(url)) };
+    }
+
+    pub(crate) fn page_did_fetch_imported_service_worker_script_from_network(&self) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_fetch_imported_service_worker_script_from_network(self.0.as_ptr()) };
     }
 
     pub(crate) fn set_virtual_gamepad_button(&self, handle: u32, button: i32, down: bool) {

@@ -29,11 +29,8 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
@@ -63,8 +60,6 @@ enum class GlobalScopeObject : u8 {
     LocalStorage,
     SessionStorage,
     Document,
-    ServiceWorkerRegistration,
-    ServiceWorker,
 };
 
 enum class WindowCrossOriginValue : u8 {
@@ -123,7 +118,6 @@ static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
-WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
 FlatPtr web_html_window_name(DOM::EventTarget*);
 void web_html_window_set_name(DOM::EventTarget*, FlatPtr);
@@ -148,6 +142,7 @@ void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callba
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget*);
 GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget*);
+GC::ForeignCell* web_html_service_worker_global_scope_state(DOM::EventTarget*);
 GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget*);
 }
 
@@ -201,10 +196,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(TRY(as_window(target).session_storage()));
         case GlobalScopeObject::Document:
             return object_to_wrap(GC::Ref { const_cast<DOM::Document&>(*as_window(target).document()) });
-        case GlobalScopeObject::ServiceWorkerRegistration:
-            return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).registration());
-        case GlobalScopeObject::ServiceWorker:
-            return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).service_worker());
         }
         VERIFY_NOT_REACHED();
     }();
@@ -212,11 +203,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
         return false;
     *result = value.release_value();
     return true;
-}
-
-WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget* target)
-{
-    return static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).skip_waiting().ptr();
 }
 
 FlatPtr web_html_window_name(DOM::EventTarget* target)
@@ -405,6 +391,11 @@ GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget* target)
 GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget* target)
 {
     return static_cast<DedicatedWorkerGlobalScope&>(*target).dedicated_worker_state().ptr();
+}
+
+GC::ForeignCell* web_html_service_worker_global_scope_state(DOM::EventTarget* target)
+{
+    return static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).service_worker_state().ptr();
 }
 
 GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget* target)

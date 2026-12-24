@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
@@ -26,25 +25,20 @@ class WEB_API ServiceWorkerGlobalScope : public HTML::WorkerGlobalScope {
 public:
     virtual ~ServiceWorkerGlobalScope() override;
 
-    GC::Ref<WebIDL::Promise> skip_waiting();
+    GC::Ref<GC::ForeignCell> service_worker_state() const { return m_service_worker_state; }
 
-    GC::Ref<ServiceWorkerRegistration> registration();
-    GC::Ref<ServiceWorker> service_worker();
-
-    void set_service_worker(ServiceWorkerDescriptor service_worker) { m_service_worker = move(service_worker); }
-    void set_registration(ServiceWorkerRegistrationSnapshot registration) { m_registration = move(registration); }
-    bool is_active_worker() const { return m_registration.active_worker.has_value() && m_registration.active_worker->id == m_service_worker.id; }
+    void set_service_worker(ServiceWorkerDescriptor const&);
+    void set_registration(ServiceWorkerRegistrationSnapshot const&);
     void service_worker_state_changed(ServiceWorkerDescriptor const&);
-    void registration_state_changed(ServiceWorkerRegistrationSlot, Optional<ServiceWorkerDescriptor>);
-    void registration_update_via_cache_changed(ServiceWorkerUpdateViaCache update_via_cache) { m_registration.update_via_cache = update_via_cache; }
+    void registration_state_changed(ServiceWorkerRegistrationSlot, Optional<ServiceWorkerDescriptor> const&);
+    void registration_update_via_cache_changed(ServiceWorkerUpdateViaCache);
     void prune_script_resource_map();
-    void set_force_bypass_cache_for_import_scripts(bool force_bypass_cache_for_import_scripts) { m_force_bypass_cache_for_import_scripts = force_bypass_cache_for_import_scripts; }
-    void set_registration_is_stale(bool registration_is_stale) { m_registration_is_stale = registration_is_stale; }
-    ServiceWorkerDescriptor const& service_worker_descriptor() const { return m_service_worker; }
+    void set_force_bypass_cache_for_import_scripts(bool);
+    void set_registration_is_stale(bool);
     void set_imported_script_resources(Vector<ServiceWorkerScriptResource>);
 
     virtual HTML::PerformTheFetchHook import_scripts_perform_the_fetch_hook() override;
-    HTML::PerformTheFetchHook module_scripts_perform_the_fetch_hook(GC::Ref<Fetch::Infrastructure::ResponseView> script_response, Core::ImmutableBytes script_body);
+    HTML::PerformTheFetchHook module_scripts_perform_the_fetch_hook(GC::Ref<Fetch::Infrastructure::ResponseView> script_response, Core::ImmutableBytes const& script_body);
     bool is_async_module(HTML::ModuleScript&) const;
 
 protected:
@@ -53,35 +47,8 @@ protected:
 private:
     virtual void visit_edges(Cell::Visitor&) override;
 
-    // https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope-service-worker
-    ServiceWorkerDescriptor m_service_worker;
-    ServiceWorkerRegistrationSnapshot m_registration;
-
-    struct ScriptResource {
-        GC::Ref<Fetch::Infrastructure::ResponseView> response;
-        Core::ImmutableBytes body;
-    };
-
-    enum class ImportedScriptKind : u8 {
-        Classic,
-        Module,
-    };
-    void fetch_imported_script(NonnullRefPtr<Fetch::Infrastructure::Request>, HTML::ProcessCustomFetchResponse, ImportedScriptKind);
-
-    // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
-    OrderedHashMap<URL::URL, ScriptResource> m_script_resource_map;
-
-    // https://w3c.github.io/ServiceWorker/#dfn-script-resource
-    Optional<ScriptResource> m_module_script_resource;
-
-    // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
-    Vector<URL::URL> m_set_of_used_scripts;
-
-    // https://w3c.github.io/ServiceWorker/#dfn-force-bypass-cache-for-import-scripts-flag
-    bool m_force_bypass_cache_for_import_scripts { false };
-
-    // https://w3c.github.io/ServiceWorker/#service-worker-registration-stale
-    bool m_registration_is_stale { false };
+    // The ServiceWorkerGlobalScope of Bindings/Rust/src/service_worker/service_worker_global_scope.rs.
+    GC::Ref<GC::ForeignCell> m_service_worker_state;
 };
 
 }

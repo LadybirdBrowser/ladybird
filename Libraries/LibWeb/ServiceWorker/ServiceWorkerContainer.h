@@ -25,12 +25,6 @@ WEB_API void service_worker_message_to_client(HTML::EnvironmentId const& client_
 WEB_API void service_worker_controller_changed(HTML::EnvironmentId const& client_id, ServiceWorkerDescriptor controller);
 WEB_API void enable_client_message_queue(HTML::EnvironmentSettingsObject&);
 
-// https://w3c.github.io/ServiceWorker/#get-the-service-worker-object
-WEB_API GC::Ref<ServiceWorker> get_the_service_worker_object(HTML::EnvironmentSettingsObject&, ServiceWorkerDescriptor const&);
-
-// https://w3c.github.io/ServiceWorker/#get-the-service-worker-registration-object
-WEB_API GC::Ref<ServiceWorkerRegistration> get_the_service_worker_registration_object(HTML::EnvironmentSettingsObject&, ServiceWorkerRegistrationSnapshot const&);
-
 WEB_API void dispatch_lifecycle_event(ServiceWorkerGlobalScope&, ServiceWorkerLifecycleEvent, void* ctx, void (*on_finished)(void*, bool failed));
 WEB_API void time_out_lifecycle_event();
 

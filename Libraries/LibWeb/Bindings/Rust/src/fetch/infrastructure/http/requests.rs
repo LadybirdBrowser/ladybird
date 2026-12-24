@@ -11,7 +11,10 @@ use std::rc::Rc;
 use ak::{Utf16String, Utf16StringUnits};
 use libfetch_rust::Embedder;
 use libfetch_rust::ffi::{FfiRequest, lend_request, request_from_ffi};
-use libfetch_rust::infrastructure::http::request::{Destination as RecordDestination, Request, RequestPolicyContainer};
+use libfetch_rust::infrastructure::http::request::{
+    Destination as RecordDestination, Request, RequestPolicyContainer, ServiceWorkersMode,
+};
+use libhttp_rust::cache::CacheMode;
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::strings::equals_ignoring_ascii_case;
 
@@ -89,6 +92,8 @@ unsafe extern "C" {
     fn web_fetch_request_done(request: *mut c_void) -> bool;
     fn web_fetch_request_set_header(request: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>);
     fn web_fetch_request_delete_header(request: *mut c_void, name: ak::Span<'_, u8>);
+    fn web_fetch_request_set_service_workers_mode(request: *mut c_void, service_workers_mode: ServiceWorkersMode);
+    fn web_fetch_request_set_cache_mode(request: *mut c_void, cache_mode: CacheMode);
     fn web_fetch_request_ref(request: *mut c_void);
     fn web_fetch_request_unref(request: *mut c_void);
 }
@@ -197,6 +202,18 @@ impl CppRequest {
     pub(crate) fn done(&self) -> bool {
         // SAFETY: This holds a reference to the request.
         unsafe { web_fetch_request_done(self.0.as_ptr()) }
+    }
+
+    /// https://fetch.spec.whatwg.org/#request-service-workers-mode
+    pub(crate) fn set_service_workers_mode(&self, service_workers_mode: ServiceWorkersMode) {
+        // SAFETY: This holds a reference to the request.
+        unsafe { web_fetch_request_set_service_workers_mode(self.0.as_ptr(), service_workers_mode) };
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-request-cache-mode
+    pub(crate) fn set_cache_mode(&self, cache_mode: CacheMode) {
+        // SAFETY: This holds a reference to the request.
+        unsafe { web_fetch_request_set_cache_mode(self.0.as_ptr(), cache_mode) };
     }
 
     /// https://fetch.spec.whatwg.org/#concept-header-list-set

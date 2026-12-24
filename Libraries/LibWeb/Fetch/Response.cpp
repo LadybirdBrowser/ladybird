@@ -35,6 +35,8 @@ Infrastructure::Response* web_fetch_response_record_clone(ResponseView const*);
 Infrastructure::Response* web_fetch_response_record_create_network_error(FlatPtr message);
 void web_fetch_response_record_set_unsafe_body(Infrastructure::Response*, Core::ImmutableBytes const*);
 void web_fetch_immutable_bytes(Core::ImmutableBytes const&, ReadonlyBytes& out_bytes);
+Core::ImmutableBytes* web_fetch_immutable_bytes_create(Core::ImmutableBytes const&);
+void web_fetch_immutable_bytes_destroy(Core::ImmutableBytes*);
 bool web_fetch_response_record_is_network_error(Infrastructure::Response const*);
 void web_fetch_response_record_ref(Infrastructure::Response const*);
 void web_fetch_response_record_unref(Infrastructure::Response const*);
@@ -215,6 +217,16 @@ void web_fetch_response_record_set_unsafe_body(Infrastructure::Response* respons
 void web_fetch_immutable_bytes(Core::ImmutableBytes const& immutable_bytes, ReadonlyBytes& out_bytes)
 {
     out_bytes = immutable_bytes.bytes();
+}
+
+Core::ImmutableBytes* web_fetch_immutable_bytes_create(Core::ImmutableBytes const& immutable_bytes)
+{
+    return new Core::ImmutableBytes(immutable_bytes);
+}
+
+void web_fetch_immutable_bytes_destroy(Core::ImmutableBytes* immutable_bytes)
+{
+    delete immutable_bytes;
 }
 
 bool web_fetch_response_record_is_network_error(Infrastructure::Response const* response)

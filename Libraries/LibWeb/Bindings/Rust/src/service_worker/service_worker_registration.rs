@@ -15,8 +15,8 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::global_object::service_worker_global_scope_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
@@ -24,7 +24,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
 use crate::html::worker::WorkerType;
 use crate::service_worker::navigation_preload_manager::NavigationPreloadManager;
-use crate::service_worker::service_worker::{ServiceWorker, get_the_service_worker_object};
+use crate::service_worker::service_worker::{ServiceWorker, ServiceWorkerState, get_the_service_worker_object};
 use crate::service_worker::service_worker_container::{ServiceWorkerJobType, schedule_job};
 use crate::service_worker::{LiveObjects, ServiceWorkerDescriptor, ServiceWorkerRegistrationSnapshot};
 
@@ -47,11 +47,6 @@ impl ServiceWorkerUpdateViaCache {
             _ => None,
         }
     }
-}
-
-unsafe extern "C" {
-    /// Whether the realm's global object is a ServiceWorkerGlobalScope whose service worker is installing.
-    fn web_service_worker_global_scope_is_installing(settings_object: *mut c_void) -> bool;
 }
 
 // https://w3c.github.io/ServiceWorker/#serviceworkerregistration-interface
@@ -194,12 +189,9 @@ impl ServiceWorkerRegistration {
         // 4. If this's relevant global object globalObject is a ServiceWorkerGlobalScope object, and globalObject's
         //    associated service worker's state is "installing", return a promise rejected with an "InvalidStateError"
         //    DOMException and abort these steps.
-        // SAFETY: The realm is live.
-        if unsafe {
-            web_service_worker_global_scope_is_installing(
-                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
-            )
-        } {
+        if service_worker_global_scope_from_global_object(self.realm.global_object())
+            .is_some_and(|global_scope| global_scope.service_worker().state == ServiceWorkerState::Installing)
+        {
             return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 self.realm,

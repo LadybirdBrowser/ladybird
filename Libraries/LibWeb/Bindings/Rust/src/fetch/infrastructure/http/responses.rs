@@ -18,6 +18,8 @@ unsafe extern "C" {
     fn web_fetch_response_record_create_network_error(message: usize) -> *mut c_void;
     fn web_fetch_response_record_set_unsafe_body(response: *mut c_void, bytes: *const ImmutableBytes);
     fn web_fetch_immutable_bytes(immutable_bytes: &ImmutableBytes, out_bytes: *mut ak::Span<'_, u8>);
+    fn web_fetch_immutable_bytes_create(immutable_bytes: &ImmutableBytes) -> NonNull<ImmutableBytes>;
+    fn web_fetch_immutable_bytes_destroy(immutable_bytes: NonNull<ImmutableBytes>);
     fn web_fetch_response_record_is_network_error(response: *mut c_void) -> bool;
     fn web_fetch_response_record_ref(response: *mut c_void);
     fn web_fetch_response_record_unref(response: *mut c_void);
@@ -34,6 +36,38 @@ impl ImmutableBytes {
         // SAFETY: LibWeb lends the bytes for as long as this is live.
         unsafe { web_fetch_immutable_bytes(self, &raw mut bytes) };
         bytes.as_slice()
+    }
+}
+
+/// A Core::ImmutableBytes, which shares its storage with those it was copied from.
+pub(crate) struct CppImmutableBytes(NonNull<ImmutableBytes>);
+
+impl CppImmutableBytes {
+    pub(crate) fn from_lent(bytes: &ImmutableBytes) -> Self {
+        // SAFETY: The bytes are live, and LibWeb hands over the copy.
+        Self(unsafe { web_fetch_immutable_bytes_create(bytes) })
+    }
+}
+
+impl core::ops::Deref for CppImmutableBytes {
+    type Target = ImmutableBytes;
+
+    fn deref(&self) -> &ImmutableBytes {
+        // SAFETY: This owns the bytes.
+        unsafe { self.0.as_ref() }
+    }
+}
+
+impl Clone for CppImmutableBytes {
+    fn clone(&self) -> Self {
+        Self::from_lent(self)
+    }
+}
+
+impl Drop for CppImmutableBytes {
+    fn drop(&mut self) {
+        // SAFETY: This owns the bytes.
+        unsafe { web_fetch_immutable_bytes_destroy(self.0) };
     }
 }
 
