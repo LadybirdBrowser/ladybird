@@ -8,12 +8,7 @@ use std::env;
 use std::error::Error;
 use std::path::PathBuf;
 
-const ENDPOINTS: [&str; 4] = [
-    "ImageDecoderClient",
-    "ImageDecoderControl",
-    "ImageDecoderControlClient",
-    "ImageDecoderServer",
-];
+const ENDPOINTS: [&str; 2] = ["ImageDecoderControl", "ImageDecoderControlClient"];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let definitions = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("..");
