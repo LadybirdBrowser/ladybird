@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::codec_parameters::ParsedCodec;
-use libipc_rust::wire::{Decode, Encode};
+use crate::codec_parameters::{ParsedCodec, all_video_support_keys, normalize_parsed_codec_for_support_keying};
+use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 use std::cell::OnceCell;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
@@ -23,6 +23,55 @@ impl DecoderCapabilities {
 }
 
 pub type DecoderCapabilitiesFunction = fn(&ParsedCodec) -> Option<DecoderCapabilities>;
+
+#[derive(Debug, PartialEq, Eq, Encode, Decode)]
+struct SupportedFormat {
+    support_key: ParsedCodec,
+    capabilities: DecoderCapabilities,
+}
+
+// What the video decoders that a process hosts can decode, for another process to know without asking. The Browser
+// carries it from one to the other as bytes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct VideoDecoderCapabilitiesTable {
+    supported_formats: Vec<SupportedFormat>,
+}
+
+impl VideoDecoderCapabilitiesTable {
+    pub fn create(capabilities: impl Fn(&ParsedCodec) -> Option<DecoderCapabilities>) -> Self {
+        Self {
+            supported_formats: all_video_support_keys()
+                .into_iter()
+                .filter_map(|support_key| {
+                    Some(SupportedFormat {
+                        capabilities: capabilities(&support_key)?,
+                        support_key,
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    pub fn capabilities(&self, codec: &ParsedCodec) -> Option<DecoderCapabilities> {
+        let support_key = normalize_parsed_codec_for_support_keying(codec);
+        self.supported_formats
+            .iter()
+            .find(|format| format.support_key == support_key)
+            .map(|format| format.capabilities)
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>, EncodeError> {
+        let mut encoder = Encoder::new();
+        encoder.encode(&self.supported_formats)?;
+        Ok(encoder.finish().0)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, DecodeError> {
+        Ok(Self {
+            supported_formats: Decoder::new(bytes, []).decode()?,
+        })
+    }
+}
 
 // A codec that decoder registrations are asked about. It is encoded once for all those that take it encoded.
 pub struct CodecQuery<'a> {
@@ -50,8 +99,7 @@ impl<'a> CodecQuery<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec_id::CodecID;
-    use libipc_rust::wire::{DecodeError, Decoder, Encoder};
+    use crate::codec_id::{ALL_CODEC_IDS, CodecID};
     use std::cell::Cell;
 
     #[test]
@@ -66,6 +114,26 @@ mod tests {
         assert_eq!(query.encoded_codec(encode), [1, 2]);
         assert_eq!(query.encoded_codec(encode), [1, 2]);
         assert_eq!(encode_count.get(), 1);
+    }
+
+    #[test]
+    fn a_table_answers_as_the_decoders_it_was_made_of() {
+        let capabilities = |codec: &ParsedCodec| {
+            [CodecID::VP9, CodecID::H265]
+                .contains(&codec.codec_id())
+                .then_some(DecoderCapabilities {
+                    smooth: true,
+                    power_efficient: codec.codec_id() == CodecID::H265,
+                })
+        };
+        let table = VideoDecoderCapabilitiesTable::create(capabilities);
+        let table = VideoDecoderCapabilitiesTable::from_bytes(&table.to_bytes().unwrap()).unwrap();
+        for codec_id in ALL_CODEC_IDS {
+            let codec = ParsedCodec::new(codec_id);
+            assert_eq!(table.capabilities(&codec), capabilities(&codec));
+        }
+
+        assert!(VideoDecoderCapabilitiesTable::from_bytes(&[]).is_err());
     }
 
     #[test]

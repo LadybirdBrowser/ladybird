@@ -418,6 +418,59 @@ fn unrecognized_profiles_share_one_support_key() {
 }
 
 #[test]
+fn every_video_format_has_its_support_key_enumerated() {
+    let keys = all_video_support_keys();
+    for (index, key) in keys.iter().enumerate() {
+        assert!(*key == normalize_parsed_codec_for_support_keying(key));
+        assert!(!keys[..index].contains(key));
+    }
+
+    let is_enumerated = |codec: &ParsedCodec| keys.contains(&normalize_parsed_codec_for_support_keying(codec));
+    for codec_id in ALL_CODEC_IDS {
+        assert_eq!(
+            is_enumerated(&ParsedCodec::new(codec_id)),
+            track_type_from_codec_id(codec_id) == TrackType::Video
+        );
+    }
+
+    // Every codec string of these shapes that is valid has its key among those enumerated.
+    let mut codec_strings = Vec::new();
+    for profile in 0..=9 {
+        for bit_depth in 0..=16 {
+            codec_strings.push(format!("vp09.{profile:02}.41.{bit_depth:02}"));
+            codec_strings.push(format!("av01.{profile}.05M.{bit_depth:02}"));
+            for subsampling in 0..=9 {
+                codec_strings.push(format!(
+                    "vp09.{profile:02}.41.{bit_depth:02}.{subsampling:02}.01.01.01.00"
+                ));
+            }
+            for monochrome in 0..=1 {
+                for subsampling in ["000", "100", "110", "111", "112", "113", "010"] {
+                    codec_strings.push(format!(
+                        "av01.{profile}.05M.{bit_depth:02}.{monochrome}.{subsampling}.01.01.01.0"
+                    ));
+                }
+            }
+        }
+    }
+    for profile in 0..=255 {
+        for constraint_flags in [0x00, 0x40, 0x80] {
+            codec_strings.push(format!("avc1.{profile:02x}{constraint_flags:02x}1e"));
+        }
+    }
+    for profile in 0..=31 {
+        for constraint_flags in 0..=255 {
+            codec_strings.push(format!("hvc1.{profile}.10.L93.{constraint_flags:02x}.8"));
+        }
+    }
+    let codecs: Vec<ParsedCodec> = codec_strings.iter().filter_map(|string| parse(string)).collect();
+    for codec_id in [CodecID::VP9, CodecID::AV1, CodecID::H264, CodecID::H265] {
+        assert!(codecs.iter().any(|codec| codec.codec_id() == codec_id));
+    }
+    assert!(codecs.iter().all(is_enumerated));
+}
+
+#[test]
 fn codecs_that_differ_in_any_parameter_are_not_equal() {
     // Each pair differs in only one parameter.
     let codec_string_pairs = [
