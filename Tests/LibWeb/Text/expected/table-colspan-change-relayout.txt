@@ -1,3 +1,6 @@
 width before: 100
 width after: 150
 layout after no-op colspan change: (no layout)
+fixed layout with a wider second row: 100
+automatic layout: 240
+fixed layout again: 100

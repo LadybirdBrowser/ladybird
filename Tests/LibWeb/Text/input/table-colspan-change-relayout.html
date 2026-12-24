@@ -16,19 +16,33 @@
     asyncTest(async (done) => {
         document.body.offsetHeight;
 
-        const widthBefore = document.getElementById("first").getBoundingClientRect().width;
-        document.getElementById("first").setAttribute("colspan", "2");
-        const widthAfter = document.getElementById("first").getBoundingClientRect().width;
+        const table = document.querySelector("table");
+        const first = document.getElementById("first");
+        const widthBefore = first.getBoundingClientRect().width;
+        first.setAttribute("colspan", "2");
+        const widthAfter = first.getBoundingClientRect().width;
 
         // A different attribute string with the same effective span must not relayout.
         const noopWork = layoutWork(() => {
-            document.getElementById("first").setAttribute("colspan", "02");
+            first.setAttribute("colspan", "02");
             document.body.offsetHeight;
         });
 
         println(`width before: ${widthBefore}`);
         println(`width after: ${widthAfter}`);
         println(`layout after no-op colspan change: ${noopWork.passes().join(" | ") || "(no layout)"}`);
+
+        // Only the first row determines the column widths in fixed layout.
+        first.colSpan = 1;
+        const row = table.insertRow();
+        for (const width of [240, 30, 30])
+            row.insertCell().style.width = `${width}px`;
+
+        println(`fixed layout with a wider second row: ${first.offsetWidth}`);
+        table.style.tableLayout = "auto";
+        println(`automatic layout: ${first.offsetWidth}`);
+        table.style.tableLayout = "fixed";
+        println(`fixed layout again: ${first.offsetWidth}`);
         done();
     });
 </script>
