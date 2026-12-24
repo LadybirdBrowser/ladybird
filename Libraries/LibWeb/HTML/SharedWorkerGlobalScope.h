@@ -19,21 +19,10 @@ class WEB_API SharedWorkerGlobalScope
 public:
     virtual ~SharedWorkerGlobalScope() override;
 
-    void set_constructor_origin(URL::Origin origin) { m_constructor_origin = move(origin); }
-
-    void set_constructor_url(URL::URL url) { m_constructor_url = move(url); }
-
-    Fetch::Infrastructure::Request::CredentialsMode credentials() const { return m_credentials; }
-    void set_credentials(Fetch::Infrastructure::Request::CredentialsMode credentials) { m_credentials = credentials; }
-
     void close();
 
 private:
     explicit SharedWorkerGlobalScope(GC::Ref<Web::Page>);
-
-    Optional<URL::Origin> m_constructor_origin;
-    URL::URL m_constructor_url;
-    Fetch::Infrastructure::Request::CredentialsMode m_credentials;
 };
 
 }
