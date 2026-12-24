@@ -7,6 +7,8 @@
 use crate::bitmap::Bitmap;
 use crate::gain_map::GainMapMetadata;
 use crate::{avif, bmp, gif, ico, jpeg, jpeg_xl, png, webp};
+use libipc_rust::wire::{Decode, Encode};
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -16,10 +18,16 @@ pub type EncodedImage = Arc<Vec<u8>>;
 #[derive(Clone, Copy, Debug)]
 pub struct DecodeError(pub &'static str);
 
+impl fmt::Display for DecodeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
 const DECODER_PANICKED: DecodeError = DecodeError("The image decoder panicked");
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
 pub struct IntSize {
     pub width: i32,
     pub height: i32,
@@ -51,6 +59,7 @@ impl IntSize {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub enum ColorSpace {
     Srgb,
     /// The parts of a coding-independent code point that set the color space of RGB pixels.
@@ -88,6 +97,7 @@ impl ColorSpace {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct GainMap {
     pub image: Bitmap,
     pub metadata: GainMapMetadata,

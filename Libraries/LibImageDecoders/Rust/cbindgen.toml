@@ -10,7 +10,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
-includes = ["AK/Span.h"]
+includes = ["AK/Span.h", "LibIPC/RawAttachment.h"]
 usize_is_size_t = true
 namespaces = ["ImageDecoders", "FFI"]
 
@@ -23,6 +23,7 @@ all_features = false
 [export.rename]
 "Span" = "AK::ReadonlySpan"
 "SpanMut" = "AK::Span"
+"RawAttachment" = "IPC::RawAttachment"
 
 [export.mangle]
 rename_types = "PascalCase"

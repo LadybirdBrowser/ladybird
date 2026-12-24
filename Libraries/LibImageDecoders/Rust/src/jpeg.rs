@@ -175,7 +175,9 @@ fn decode(
     };
     match arrived {
         // A reduced decode gives no rows at all of a file that was cut off short.
-        Ok(Arrived::SomeRows) if scale.is_some() => decode(data, header, 1, damage)?.reduced(reduction_denominator),
+        Ok(Arrived::SomeRows) if scale.is_some() => decode(data, header, 1, damage)?
+            .into_bitmap()
+            .reduced_into_buffer(reduction_denominator),
         Ok(_) => Ok(bitmap),
         Err(_) => Err(DecodeError("Failed to decode a JPEG")),
     }

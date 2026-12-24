@@ -38,33 +38,90 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn ladybird_image_bitmap_ref(bitmap: *mut c_void);
     fn ladybird_image_bitmap_unref(bitmap: *mut c_void);
+    /// Multiplies the color of the pixels by their alpha, unless that was done before.
+    fn ladybird_image_bitmap_premultiply(bitmap: *mut c_void);
 }
 
 /// A `Gfx::Bitmap` with a decoded frame, of which this holds a reference.
-pub struct Bitmap(NonNull<c_void>);
+#[derive(Debug, PartialEq)]
+pub struct Bitmap {
+    raw: NonNull<c_void>,
+    pixels: NonNull<u8>,
+    pitch: usize,
+    size: IntSize,
+    format: BitmapFormat,
+}
 
-// SAFETY: The references to a Gfx::Bitmap are counted atomically, and nothing here writes to the pixels of a shared one.
+// SAFETY: The references to a Gfx::Bitmap are counted atomically. Only into_premultiplied() writes to the pixels of a bitmap
+// that others can refer to, and those are in the decoder that the bitmap came from, which one thread uses at a time.
 unsafe impl Send for Bitmap {}
 
 impl Bitmap {
+    pub fn size(&self) -> IntSize {
+        self.size
+    }
+
+    pub fn as_raw(&self) -> *mut c_void {
+        self.raw.as_ptr()
+    }
+
     /// Hands the reference over to C++.
     pub fn into_raw(self) -> *mut c_void {
-        std::mem::ManuallyDrop::new(self).0.as_ptr()
+        std::mem::ManuallyDrop::new(self).as_raw()
+    }
+
+    /// The bitmap with premultiplied alpha. The decoder that it came from can still hold it, and has it converted as well.
+    pub fn into_premultiplied(self) -> Self {
+        // SAFETY: This holds a reference.
+        unsafe { ladybird_image_bitmap_premultiply(self.as_raw()) };
+        self
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &[Pixel]> {
+        // SAFETY: The bitmap has `height` rows of `pitch` initialized bytes.
+        let pixels = unsafe { ak::slice_from_raw_parts(self.pixels.as_ptr(), self.pitch * self.size.height as usize) };
+        pixels
+            .chunks_exact(self.pitch)
+            .map(|row| &row.as_chunks().0[..self.size.width as usize])
+    }
+
+    /// The bitmap at 1/denominator of its size, with the average of the pixels that each of its pixels stands for. The
+    /// bitmap is opaque or has premultiplied alpha, and the denominator is 1, 2, 4 or 8.
+    pub fn reduced(&self, denominator: u8) -> Result<Self, DecodeError> {
+        if denominator == 1 {
+            return Ok(self.clone());
+        }
+        Ok(self.reduced_into_buffer(denominator)?.into_bitmap())
+    }
+
+    /// As `reduced()`, for a denominator other than 1.
+    pub fn reduced_into_buffer(&self, denominator: u8) -> Result<BitmapBuffer, DecodeError> {
+        let mut reduced = BitmapBuffer::new(self.format, AlphaType::Premultiplied, self.size.reduced(denominator))?;
+        let rows: Vec<&[Pixel]> = self.rows().collect();
+        for (rows, output) in rows.chunks(denominator.into()).zip(reduced.rows_mut()) {
+            match denominator {
+                2 => write_averages::<2>(rows, output),
+                4 => write_averages::<4>(rows, output),
+                8 => write_averages::<8>(rows, output),
+                _ => return Err(DecodeError("There is no such reduction")),
+            }
+        }
+        Ok(reduced)
     }
 }
 
 impl Clone for Bitmap {
     fn clone(&self) -> Self {
         // SAFETY: This holds a reference, and the clone releases the one taken here.
-        unsafe { ladybird_image_bitmap_ref(self.0.as_ptr()) };
-        Self(self.0)
+        unsafe { ladybird_image_bitmap_ref(self.as_raw()) };
+        Self { ..*self }
     }
 }
 
 impl Drop for Bitmap {
     fn drop(&mut self) {
         // SAFETY: This holds a reference that nothing else releases.
-        unsafe { ladybird_image_bitmap_unref(self.0.as_ptr()) };
+        unsafe { ladybird_image_bitmap_unref(self.as_raw()) };
     }
 }
 
@@ -73,10 +130,6 @@ pub type Pixel = [u8; 4];
 /// A bitmap that a frame is being decoded into, which nothing else refers to yet.
 pub struct BitmapBuffer {
     bitmap: Bitmap,
-    pixels: NonNull<u8>,
-    pitch: usize,
-    size: IntSize,
-    format: BitmapFormat,
     alpha_type: AlphaType,
 }
 
@@ -98,32 +151,37 @@ impl BitmapBuffer {
                 &raw mut pitch,
             )
         };
-        let (Some(bitmap), Some(pixels)) = (NonNull::new(bitmap), NonNull::new(pixels)) else {
+        let (Some(raw), Some(pixels)) = (NonNull::new(bitmap), NonNull::new(pixels)) else {
             return Err(DecodeError("Could not allocate a bitmap"));
         };
-        Ok(Self {
-            bitmap: Bitmap(bitmap),
+        let bitmap = Bitmap {
+            raw,
             pixels,
             pitch,
             size,
             format,
-            alpha_type,
-        })
+        };
+        Ok(Self { bitmap, alpha_type })
     }
 
     /// The distance between the starts of two rows, which can be more than the pixels of one take up.
     pub fn pitch(&self) -> usize {
-        self.pitch
+        self.bitmap.pitch
     }
 
     pub fn pixels_mut(&mut self) -> &mut [u8] {
         // SAFETY: The bitmap has `height` rows of `pitch` initialized bytes, and this is the only reference to it.
-        unsafe { ak::slice_from_raw_parts_mut(self.pixels.as_ptr(), self.pitch * self.size.height as usize) }
+        unsafe {
+            ak::slice_from_raw_parts_mut(
+                self.bitmap.pixels.as_ptr(),
+                self.pitch() * self.bitmap.size.height as usize,
+            )
+        }
     }
 
     pub fn rows_mut(&mut self) -> impl Iterator<Item = &mut [Pixel]> {
-        let width = self.size.width as usize;
-        let pitch = self.pitch;
+        let width = self.bitmap.size.width as usize;
+        let pitch = self.pitch();
         self.pixels_mut()
             .chunks_exact_mut(pitch)
             .map(move |row| &mut row.as_chunks_mut().0[..width])
@@ -134,9 +192,13 @@ impl BitmapBuffer {
         if orientation == Orientation::Default {
             return Ok(self);
         }
-        let mut oriented = Self::new(self.format, self.alpha_type, orientation.oriented_size(self.size))?;
-        let destination_pitch = oriented.pitch / size_of::<Pixel>();
-        let steps = orientation.steps(self.size, destination_pitch);
+        let mut oriented = Self::new(
+            self.bitmap.format,
+            self.alpha_type,
+            orientation.oriented_size(self.bitmap.size),
+        )?;
+        let destination_pitch = oriented.pitch() / size_of::<Pixel>();
+        let steps = orientation.steps(self.bitmap.size, destination_pitch);
         let destination = oriented.pixels_mut().as_chunks_mut::<4>().0;
         for (y, row) in self.rows_mut().enumerate() {
             let mut position = steps.origin.wrapping_add_signed(steps.per_row * y as isize);
@@ -146,23 +208,6 @@ impl BitmapBuffer {
             }
         }
         Ok(oriented)
-    }
-
-    /// The bitmap at the reduced size, with the average of the pixels that each of its pixels stands for. The bitmap is
-    /// opaque or has premultiplied alpha.
-    pub fn reduced(mut self, denominator: u8) -> Result<Self, DecodeError> {
-        let mut reduced = Self::new(self.format, self.alpha_type, self.size.reduced(denominator))?;
-        let rows: Vec<&[Pixel]> = self.rows_mut().map(|row| &*row).collect();
-        for (rows, output) in rows.chunks(denominator.into()).zip(reduced.rows_mut()) {
-            match denominator {
-                2 => write_averages::<2>(rows, output),
-                4 => write_averages::<4>(rows, output),
-                8 => write_averages::<8>(rows, output),
-                _ => return Err(DecodeError("There is no such reduction")),
-            }
-        }
-        drop(rows);
-        Ok(reduced)
     }
 
     pub fn into_bitmap(self) -> Bitmap {

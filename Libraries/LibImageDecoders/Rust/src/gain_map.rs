@@ -8,6 +8,7 @@
 
 use crate::tiff::Tiff;
 use ak::math;
+use libipc_rust::wire::{Decode, Encode};
 use libxml_rust::tape::{NONE, kind};
 
 const APP1: u8 = 0xe1;
@@ -20,7 +21,7 @@ const GAIN_MAP_NAMESPACE: &[u8] = b"http://ns.adobe.com/hdr-gain-map/1.0/";
 const RDF_NAMESPACE: &[u8] = b"http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
 pub struct GainMapMetadata {
     // The gain bounds and headrooms are base-2 logarithms.
     pub gain_map_min: [f32; 3],
