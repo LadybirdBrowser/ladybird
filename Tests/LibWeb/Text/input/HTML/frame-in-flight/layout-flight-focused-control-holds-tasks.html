@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    .hidden { display: none; }
+    #scroller { width: 50px; height: 50px; overflow: auto; }
+</style>
+<div id="box">box</div>
+<button id="button">button</button>
+<div id="scroller"><div style="height: 200px"></div></div>
+<script>
+    // Once a rendering update has taken its style in, it knows whether the focused control is still focusable, and only
+    // holds the tasks beside its layout where the focus fixup rule may apply as the update ends.
+    async function holdsTasksBesideLayout(change) {
+        let holds;
+        const state = await whileRecordingInFlight(change, state => {
+            holds = internals.renderingUpdateHoldsTasksOf(document);
+            return state;
+        });
+        return `${state}, holds tasks: ${holds}`;
+    }
+
+    // What the first task after the update that made the button unfocusable sees, and the next animation frame.
+    async function activeElementsAfter(change) {
+        const seen = [];
+        button.focus();
+        await twoFramesLanded();
+        await nextFrame();
+        change();
+        box.firstChild.data += " changed";
+        const frame = nextFrame().then(() => seen.push(`next frame: ${document.activeElement.tagName}`));
+        await nextTask();
+        seen.unshift(`next task: ${document.activeElement.tagName}`);
+        await frame;
+        return seen.join(", ");
+    }
+
+    asyncTest(async done => {
+        println(`viewport focused: ${await holdsTasksBesideLayout(() => { box.firstChild.data = "one"; })}`);
+        button.focus();
+        println(`button focused: ${await holdsTasksBesideLayout(() => { box.firstChild.data = "two"; })}`);
+        println(`active element: ${document.activeElement.tagName}`);
+
+        scroller.focus();
+        println(`scroller focused: ${await holdsTasksBesideLayout(() => { box.firstChild.data = "three"; })}`);
+        println(`active element: ${document.activeElement.id}`);
+
+        println(`disabled: ${await activeElementsAfter(() => { button.disabled = true; })}`);
+        button.disabled = false;
+        println(`hidden: ${await activeElementsAfter(() => { button.classList.add("hidden"); })}`);
+        done();
+    });
+</script>

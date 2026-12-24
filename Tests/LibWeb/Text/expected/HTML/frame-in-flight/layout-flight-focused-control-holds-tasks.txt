@@ -1,0 +1,7 @@
+viewport focused: laying-out, holds tasks: false
+button focused: laying-out, holds tasks: true
+active element: BUTTON
+scroller focused: laying-out, holds tasks: true
+active element: scroller
+disabled: next task: BODY, next frame: BODY
+hidden: next task: BODY, next frame: BODY
