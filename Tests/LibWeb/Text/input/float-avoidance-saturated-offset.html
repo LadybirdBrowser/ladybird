@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    #container {
+        display: flow-root;
+        width: 100px;
+        position: relative;
+    }
+
+    #float {
+        float: left;
+        width: 10px;
+        height: 10px;
+    }
+
+    #box {
+        display: flow-root;
+        width: 40000000px;
+    }
+</style>
+<div id="container">
+    <div id="float"></div>
+    <div id="box"></div>
+</div>
+<script>
+    test(() => {
+        const box = document.getElementById("box");
+        const float = document.getElementById("float");
+        box.style.paddingTop = "1000px";
+        println(`top after clearing: ${box.offsetTop}`);
+
+        box.style.paddingTop = "40000000px";
+        println(`avoids float: ${box.offsetLeft >= float.offsetWidth || box.offsetTop >= float.offsetHeight}`);
+
+        float.style.cssText = "width: 100px; margin-bottom: 40000000px";
+        box.style.cssText = "display: block; width: auto; margin-top: -1px; overflow-wrap: anywhere";
+        box.textContent = "text";
+        println(`line laid out: ${box.offsetHeight > 0}`);
+    });
+</script>
