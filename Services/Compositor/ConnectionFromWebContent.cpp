@@ -164,9 +164,9 @@ Messages::CompositorWebContentServer::AnimatedImageStateForTestingResponse Conne
 {
     auto const* image = m_compositor_state->animated_image(*this, id);
     if (!image)
-        return { false, 0, 0, 0 };
+        return { false, 0, 0, 0, false };
     auto now = MonotonicTime::now();
-    return { image->is_animating(now), image->frame_index_at(now), image->shown_frame_index(), image->loops_completed_at(now) };
+    return { image->is_animating(now), image->frame_index_at(now), image->shown_frame_index(), image->loops_completed_at(now), m_open_animations.contains(id) };
 }
 
 bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::ImageFrameResourceId id, u32 start_frame_index)

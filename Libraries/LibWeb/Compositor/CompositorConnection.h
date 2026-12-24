@@ -70,6 +70,7 @@ struct AnimatedImageState {
     u32 frame_index { 0 };
     u32 shown_frame_index { 0 };
     u32 loops_completed { 0 };
+    bool is_open_in_decoder { false };
 };
 
 class WEB_API CompositorConnection final

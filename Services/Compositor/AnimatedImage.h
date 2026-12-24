@@ -52,6 +52,15 @@ public:
     // The first of the frames to ask the decoder for next, if any.
     Optional<u32> next_frames_to_request(MonotonicTime now) const;
     void did_request_frames(u32 start_frame_index) { m_requested_start_frame_index = start_frame_index; }
+    // Whether the image has every frame, and so no more use for the decoder.
+    bool has_all_frames() const;
+    // Lets go of all frames but the one the image shows, and of what the decoder was asked for.
+    void let_go_of_frames();
+
+    // An image that nothing draws keeps its frames until the time, in case it is drawn again soon.
+    MonotonicTime time_to_let_go_while_not_drawn(MonotonicTime now);
+    void was_drawn() { m_not_drawn_since.clear(); }
+
     // Takes the frames that the decoder was asked for, of which there are none if it could not decode them. Returns
     // whether any of them is one the image did not have.
     bool receive_frames(Vector<NonnullRefPtr<Gfx::Bitmap>>);
@@ -93,6 +102,7 @@ private:
     u64 m_write_generation { 0 };
     Optional<u32> m_requested_start_frame_index;
     u32 m_lost_requests { 0 };
+    Optional<MonotonicTime> m_not_drawn_since;
     Optional<MonotonicTime> m_earliest_next_request_time;
 
     Gfx::DecodedImageFrame m_shown_frame;
