@@ -1,0 +1,15 @@
+640x700
+Reused stable background = true
+Recorded fixed background = true
+Right edge = moving
+Original position = stable
+640x600
+Reused stable background = true
+Recorded fixed background = true
+Right edge = moving
+Original position = stable
+800x600
+Reused stable background = true
+Recorded fixed background = true
+Right edge = moving
+Original position = stable
