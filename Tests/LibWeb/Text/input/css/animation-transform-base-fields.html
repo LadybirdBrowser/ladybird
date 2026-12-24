@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: 80px;
+        height: 40px;
+        translate: 5px 8px;
+        rotate: 90deg;
+        transform-origin: 25% 75%;
+        transform-box: border-box;
+        perspective: 400px;
+        perspective-origin: 12px 17px;
+        backface-visibility: hidden;
+    }
+</style>
+<div id="target"></div>
+<div id="reference"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const reference = document.getElementById("reference");
+        function check(label) {
+            const actualBox = target.getBoundingClientRect();
+            const expectedBox = reference.getBoundingClientRect();
+            const actual = getComputedStyle(target);
+            const expected = getComputedStyle(reference);
+            const sameBox = ["x", "y", "width", "height"].every(key => actualBox[key] === expectedBox[key]);
+            const properties = [
+                "transform", "translate", "rotate", "scale", "transformOrigin", "transformBox",
+                "perspective", "perspectiveOrigin", "backfaceVisibility",
+            ];
+            const differences = properties.filter(name => actual[name] !== expected[name]);
+            if (!sameBox)
+                differences.push("bounding box");
+            println(`${label}: ${differences.join(", ") || "match"}`);
+        }
+
+        const animation = target.animate(
+            [{ transform: "translateX(0px)", scale: "1" }, { transform: "translateX(20px)", scale: "2" }],
+            1000
+        );
+        animation.pause();
+        animation.currentTime = 500;
+        reference.style.transform = "translateX(10px)";
+        reference.style.scale = "1.5";
+        check("sample");
+
+        target.style.transformOrigin = reference.style.transformOrigin = "80% 60%";
+        check("changed origin");
+
+        animation.cancel();
+        reference.style.transform = reference.style.scale = "";
+        check("cancel");
+    });
+</script>

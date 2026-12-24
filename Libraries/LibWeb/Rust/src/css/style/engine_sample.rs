@@ -300,62 +300,84 @@ impl RetainedState {
             groups |= 1 << group_index::MISC_LAYOUT;
         }
 
-        // Colors resolve against the element's font as it stood when the overlay was last
-        // published, or against the animated font where the overlay rebuilds the font group.
-        let record = RecordFont::of(&view);
-        let rebuilds_font = groups & (1 << group_index::FONT) != 0;
-        if rebuilds_font && font.is_none() {
-            return Err(NeedsHostFont);
-        }
-        let font_inputs = font.filter(|_| rebuilds_font);
-        let own_font = match font_inputs {
-            Some(font) => built_font_metrics(font),
-            None => record.metrics,
-        };
-        let length = FfiLengthResolutionContext::new(
-            self.document_style_computation_inputs.viewport_size(),
-            (own_font, record.depends_on_viewport_metrics),
-            self.root_font_metrics(),
-            record.inline_axis_is_horizontal,
-        );
-        // The element's own color resolves first, since every other group resolves `currentcolor`
-        // against it.
-        let color_data = longhands.effective_value(Some(overlay), prop::COLOR).optional_data();
-        let color = color_data
-            .and_then(|color| {
-                to_color(
-                    color,
-                    &ColorResolutionInput {
-                        scheme: Some(used_color_scheme),
-                        current_color: Some(Rgba::BLACK),
-                        current_color_value: color_data,
-                        length: Some(&length),
-                        channels: None,
-                    },
-                )
-            })
-            .unwrap_or(Rgba::BLACK);
-        let color_input = ColorResolutionInput {
-            scheme: Some(used_color_scheme),
-            current_color: Some(color),
-            current_color_value: color_data,
-            length: Some(&length),
-            channels: None,
-        };
-        let build_inputs = crate::css::table_group_builder::GroupBuildInputs {
-            color_input: &color_input,
-            used_color_scheme,
-            box_display_before_transformation_raw: display_before_box_type_transformation_raw,
-            font: font_inputs,
-            defaults: &self.process_style.default_groups,
-        };
         let mut rebuilt = [std::ptr::null(); group_index::COUNT];
         let source = crate::css::table_group_builder::LonghandSource::Longhands {
             longhands,
             animated_overlay: Some(overlay),
         };
-        unsafe {
-            crate::css::table_group_builder::build_group_payloads(&source, groups, &build_inputs, &mut rebuilt);
+        let transform = group_index::TRANSFORM;
+        if groups == 1 << transform
+            && longhands.same_record_as(view.longhands())
+            && overlay.entries().iter().all(|entry| {
+                matches!(
+                    entry.property,
+                    prop::TRANSFORM | prop::TRANSLATE | prop::ROTATE | prop::SCALE
+                )
+            })
+        {
+            // OPTIMIZATION: Only the transform functions changed. Reuse the base record's
+            //               origins, perspective and motion path without resolving fonts or colors.
+            // SAFETY: We copied the base record's live transform payload above.
+            rebuilt[transform] = unsafe {
+                patch_group_payload(
+                    transform,
+                    payloads[transform],
+                    |values| crate::css::table_group_builder::fill_transform_functions(&source, values),
+                    GroupShares::new(&self.process_style.default_groups, transform, None),
+                )
+            };
+        } else {
+            // Resolve colors against the animated font if the sample rebuilds the font group.
+            let record = RecordFont::of(&view);
+            let rebuilds_font = groups & (1 << group_index::FONT) != 0;
+            if rebuilds_font && font.is_none() {
+                return Err(NeedsHostFont);
+            }
+            let font_inputs = font.filter(|_| rebuilds_font);
+            let own_font = match font_inputs {
+                Some(font) => built_font_metrics(font),
+                None => record.metrics,
+            };
+            let length = FfiLengthResolutionContext::new(
+                self.document_style_computation_inputs.viewport_size(),
+                (own_font, record.depends_on_viewport_metrics),
+                self.root_font_metrics(),
+                record.inline_axis_is_horizontal,
+            );
+            // The element's own color resolves first, since every other group resolves `currentcolor`
+            // against it.
+            let color_data = longhands.effective_value(Some(overlay), prop::COLOR).optional_data();
+            let color = color_data
+                .and_then(|color| {
+                    to_color(
+                        color,
+                        &ColorResolutionInput {
+                            scheme: Some(used_color_scheme),
+                            current_color: Some(Rgba::BLACK),
+                            current_color_value: color_data,
+                            length: Some(&length),
+                            channels: None,
+                        },
+                    )
+                })
+                .unwrap_or(Rgba::BLACK);
+            let color_input = ColorResolutionInput {
+                scheme: Some(used_color_scheme),
+                current_color: Some(color),
+                current_color_value: color_data,
+                length: Some(&length),
+                channels: None,
+            };
+            let build_inputs = crate::css::table_group_builder::GroupBuildInputs {
+                color_input: &color_input,
+                used_color_scheme,
+                box_display_before_transformation_raw: display_before_box_type_transformation_raw,
+                font: font_inputs,
+                defaults: &self.process_style.default_groups,
+            };
+            unsafe {
+                crate::css::table_group_builder::build_group_payloads(&source, groups, &build_inputs, &mut rebuilt);
+            }
         }
         // A sample may add a will-change hint without changing any interaction longhand.
         // In that case keep the base group's scrolling, snapping and selection values.
@@ -372,7 +394,7 @@ impl RetainedState {
                         values.implicit_will_change =
                             RetainedWillChangePropertyList::from_vec(overlay.implicit_will_change.clone());
                     },
-                    GroupShares::new(build_inputs.defaults, interaction, None),
+                    GroupShares::new(&self.process_style.default_groups, interaction, None),
                 )
             };
             groups |= 1 << interaction;

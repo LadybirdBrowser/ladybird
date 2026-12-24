@@ -1355,6 +1355,36 @@ fn lower_transformation(data: &StyleValueData) -> ComputedResolvedTransform {
     baked_matrix_entry(transformation_to_matrix(function, values))
 }
 
+/// Updates the individual transforms, the transform list and their resolved sequence.
+pub(super) fn fill_transform_functions(values: &LonghandSource, payload: &mut TransformValues) {
+    let mut resolved: Vec<ComputedResolvedTransform> = Vec::new();
+    // Pre-lower in the order the transformation matrix accumulates them:
+    // translate, rotate, scale, then the transform property's functions.
+    let mut individual = |property: u16| -> ComputedStyleValueHandle {
+        match values.value(property) {
+            Some(data @ StyleValueData::Transformation { .. }) => {
+                resolved.push(lower_transformation(data));
+                ComputedStyleValueHandle::from_retained(values.handle(property))
+            }
+            _ => ComputedStyleValueHandle::empty(),
+        }
+    };
+    payload.translate = individual(property_id::TRANSLATE);
+    payload.rotate = individual(property_id::ROTATE);
+    payload.scale = individual(property_id::SCALE);
+
+    payload.transformations = match values.value(property_id::TRANSFORM) {
+        Some(StyleValueData::ValueList { values: list, .. }) => {
+            for value in list.as_slice() {
+                resolved.push(lower_transformation(value.data()));
+            }
+            ComputedStyleValueHandle::from_retained(values.handle(property_id::TRANSFORM))
+        }
+        _ => ComputedStyleValueHandle::empty(),
+    };
+    payload.resolved_transforms = RetainedComputedResolvedTransformList::from_vec(resolved);
+}
+
 /// Builds the complete transform payload in Rust, including paint-ready
 /// matrices and retained computed-value handles.
 fn build_transform_group(
@@ -1372,32 +1402,6 @@ fn build_transform_group(
             Some(_) => ComputedStyleValueHandle::from_retained(values.handle(property)),
             None => ComputedStyleValueHandle::empty(),
         }
-    };
-
-    let mut resolved: Vec<ComputedResolvedTransform> = Vec::new();
-    // Pre-lower in the order the transformation matrix accumulates them:
-    // translate, rotate, scale, then the transform property's functions.
-    let mut individual = |property: u16| -> ComputedStyleValueHandle {
-        match values.value(property) {
-            Some(data @ StyleValueData::Transformation { .. }) => {
-                resolved.push(lower_transformation(data));
-                retained(property)
-            }
-            _ => ComputedStyleValueHandle::empty(),
-        }
-    };
-    let translate = individual(property_id::TRANSLATE);
-    let rotate = individual(property_id::ROTATE);
-    let scale = individual(property_id::SCALE);
-
-    let transform_list = match values.value(property_id::TRANSFORM) {
-        Some(StyleValueData::ValueList { values: list, .. }) => {
-            for value in list.as_slice() {
-                resolved.push(lower_transformation(value.data()));
-            }
-            retained(property_id::TRANSFORM)
-        }
-        _ => ComputedStyleValueHandle::empty(),
     };
 
     let (transform_origin_x, transform_origin_y, transform_origin_z) = match values.value(property_id::TRANSFORM_ORIGIN)
@@ -1438,14 +1442,10 @@ fn build_transform_group(
 
     builder.finish_with(
         |payload: &mut TransformValues| {
-            payload.transformations = transform_list;
-            payload.resolved_transforms = RetainedComputedResolvedTransformList::from_vec(resolved);
+            fill_transform_functions(values, payload);
             payload.transform_origin_x = transform_origin_x;
             payload.transform_origin_y = transform_origin_y;
             payload.transform_origin_z = transform_origin_z;
-            payload.rotate = rotate;
-            payload.translate = translate;
-            payload.scale = scale;
             payload.has_perspective = has_perspective;
             payload.perspective_px = perspective_px;
             payload.perspective_origin_x = perspective_origin_x;
