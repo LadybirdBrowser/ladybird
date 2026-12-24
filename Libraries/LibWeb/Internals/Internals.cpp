@@ -1785,7 +1785,7 @@ bool web_internals_audio_capture_is_pending()
 
 bool web_internals_media_element_is_fetching(GC::Cell& element)
 {
-    return as<HTML::HTMLMediaElement>(element).is_fetching();
+    return HTML::is_media_fetching(as<HTML::HTMLMediaElement>(element));
 }
 
 WebIDL::Promise* web_internals_wait_for_media_session_artwork(HTML::Window& window)
@@ -1825,7 +1825,7 @@ void web_internals_tab_audibility_transitions(HTML::Window& window, void* transi
 
 bool web_internals_media_element_video_sink_is_ticking(GC::Cell& element)
 {
-    return as<HTML::HTMLMediaElement>(element).video_sink_is_ticking_for_testing();
+    return HTML::video_sink_is_ticking_for_testing(as<HTML::HTMLMediaElement>(element));
 }
 
 void web_internals_disconnect_media_server()

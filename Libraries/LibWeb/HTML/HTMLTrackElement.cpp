@@ -41,7 +41,7 @@ void* web_html_track_element_fetch(HTMLTrackElement& element, void* raw_track, F
     //    parent media element's crossorigin content attribute. Otherwise, let corsAttributeState be No CORS.
     auto cors_attribute_state = CORSSettingAttribute::NoCORS;
     if (auto* media_element = as_if<HTMLMediaElement>(element.parent()))
-        cors_attribute_state = media_element->crossorigin();
+        cors_attribute_state = media_cors_setting(*media_element);
 
     // 1. Let request be the result of creating a potential-CORS request given URL, "track", and corsAttributeState,
     // and with the same-origin fallback flag set.

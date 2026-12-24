@@ -141,7 +141,7 @@ static void queue_video_paint_facts(HTML::HTMLVideoElement const& element)
     case HTML::HTMLVideoElement::Representation::FirstVideoFrame:
     case HTML::HTMLVideoElement::Representation::VideoFrame: {
         facts.representation = Layout::RustFFI::FfiVideoRepresentation::VideoFrame;
-        auto sink_handle = video_element.video_sink_handle();
+        auto sink_handle = HTML::video_sink_handle(video_element);
         if (sink_handle.has_value() && video_element.natural_media_size().has_value()) {
             facts.has_video_frame = true;
             auto src_size = video_element.natural_media_size()->to_type<int>();

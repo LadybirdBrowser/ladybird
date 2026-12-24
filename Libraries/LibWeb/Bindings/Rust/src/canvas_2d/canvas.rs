@@ -184,14 +184,14 @@ struct ImageSourceFacts {
     has_image_data: bool,
     /// Whether the image data of an image element, or the media data of a video, is CORS-cross-origin.
     is_cors_cross_origin: bool,
-    /// The readyState of a video, as the C++ enum HTMLMediaElement::ReadyState has it.
+    /// The readyState of a video, as the C++ enum HTML::MediaReadyState has it.
     ready_state: u8,
     /// The width and the height of a video.
     width: i32,
     height: i32,
 }
 
-/// The values of the C++ enum HTMLMediaElement::ReadyState that the checks read.
+/// The values of the C++ enum HTML::MediaReadyState that the checks read.
 const READY_STATE_HAVE_NOTHING: u8 = 0;
 const READY_STATE_HAVE_METADATA: u8 = 1;
 

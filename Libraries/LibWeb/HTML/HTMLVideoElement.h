@@ -17,11 +17,6 @@
 
 namespace Web::HTML {
 
-struct VideoFrame {
-    RefPtr<Gfx::Bitmap> frame;
-    double position { 0.0 };
-};
-
 class HTMLVideoElement final : public HTMLMediaElement {
     WEB_WRAPPABLE(HTMLVideoElement, HTMLMediaElement);
 
@@ -32,7 +27,7 @@ public:
     u32 video_width() const;
     u32 video_height() const;
 
-    virtual void update_representation() override;
+    void update_representation();
     Optional<Gfx::Size<u32>> natural_media_size() const;
     Optional<CSSPixelSize> natural_element_size() const;
 
@@ -68,6 +63,7 @@ public:
     void set_visual_source(GC::Ptr<HTMLVideoElement>);
     void for_each_visual_clone(Function<void(HTMLVideoElement&)> const&) const;
     void clear_visual_clones();
+    bool is_shown_elsewhere() const;
 
     WebIDL::UnsignedLong request_video_frame_callback(GC::Ref<WebIDL::CallbackType>);
     void cancel_video_frame_callback(WebIDL::UnsignedLong handle);
@@ -75,7 +71,7 @@ public:
     void run_the_video_frame_request_callbacks(HighResolutionTime::DOMHighResTimeStamp now);
     // NB: Whether a callback being run is at the index, and its callback, which is null if it was canceled.
     bool running_video_frame_request_callback(size_t index, GC::Ptr<WebIDL::CallbackType>& callback) const;
-    virtual void request_rendering_update_for_video_frame_callbacks() override;
+    void request_rendering_update_for_video_frame_callbacks();
 
 private:
     explicit HTMLVideoElement(DOM::RustMadePrefix);
@@ -88,13 +84,9 @@ private:
     // https://html.spec.whatwg.org/multipage/media.html#the-video-element:dimension-attributes
     virtual bool supports_dimension_attributes() const override { return true; }
 
-    virtual bool is_shown_elsewhere() const override;
-    virtual HTMLMediaElement& media_element_for_controls() override;
-
     WebIDL::ExceptionOr<void> determine_element_poster_frame(Optional<Utf16String> const& poster);
     void run_disable_picture_in_picture_steps();
 
-    VideoFrame m_current_frame;
     Optional<Gfx::DecodedImageFrame> m_poster_frame;
 
     Optional<Gfx::Size<u32>> m_intrinsic_video_dimensions;

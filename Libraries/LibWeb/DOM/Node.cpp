@@ -855,9 +855,9 @@ void Node::end_move(Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previo
     // NB: A move runs no children changed steps, which is where a media element keeps its resource selection pointer in
     //     place and resumes a selection that waits for a new source.
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_parent))
-        media_element->child_moved_out(*this, old_previous_sibling.ptr());
+        HTML::media_element_child_moved_out(*media_element, *this, old_previous_sibling.ptr());
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(new_parent))
-        media_element->child_moved_in();
+        HTML::media_element_child_moved_in(*media_element);
 }
 
 // https://dom.spec.whatwg.org/#clone-a-single-node
@@ -3581,9 +3581,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .close_select_dropdown = web_page_close_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .data_list_step = RustDOMHooks::data_list_step,
-        .media_step = HTML::HTMLMediaElement::rust_media_step,
-        .queue_media_element_task = HTML::HTMLMediaElement::rust_queue_media_element_task,
-        .set_media_error = HTML::HTMLMediaElement::rust_set_media_error,
+        .media_step = HTML::run_media_step,
+        .queue_media_element_task = HTML::queue_media_task,
+        .set_media_error = HTML::set_media_error,
         .image_step = HTML::run_image_step,
         .image_request_step = HTML::run_image_request_step,
         .inline_behavior_is_blocked = web_rust_content_security_policy_inline_behavior_is_blocked,

@@ -20,9 +20,4 @@ ScreenWakeLockHandle::~ScreenWakeLockHandle()
     m_page->release_screen_wake_lock();
 }
 
-void ScreenWakeLockHandle::visit_edges(GC::Cell::Visitor& visitor)
-{
-    visitor.visit(m_page);
-}
-
 }

@@ -80,8 +80,6 @@ pub(crate) enum CanPlayTypeResult {
 }
 
 unsafe extern "C" {
-    fn web_html_media_element_timeline_offset(element: *mut c_void) -> f64;
-
     /// Returns the fetch controller. The response is given to web_rust_html_media_element_process_response().
     fn web_html_media_element_fetch(
         element: *mut c_void,
@@ -1031,8 +1029,7 @@ pub(crate) fn duration(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResu
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-getstartdate
 pub(crate) fn get_start_date<'w>(this: &DomNode, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
     // The getStartDate() method must return a new Date object representing the current timeline offset.
-    // SAFETY: The node is a live media element.
-    let timeline_offset = unsafe { web_html_media_element_timeline_offset(this.as_ptr()) };
+    let timeline_offset = number(this, MediaNumber::TimelineOffset);
     Ok(Value::from_object(Date::create(cx.vm(), cx.realm(), timeline_offset).upcast::<Object>()).to_world_value(cx))
 }
 

@@ -13,7 +13,6 @@
 #include <AK/Weakable.h>
 #include <AK/kmalloc.h>
 #include <LibCore/Timer.h>
-#include <LibGC/Cell.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/MediaControlsDOM.h>
@@ -30,8 +29,6 @@ class MediaControls : public Weakable<MediaControls> {
 public:
     MediaControls(HTMLMediaElement& host, HTMLMediaElement& media_element);
     ~MediaControls();
-
-    void visit_edges(GC::Cell::Visitor&);
 
     void update_visibility();
     void set_picture_in_picture_window_controls_in_use(bool);

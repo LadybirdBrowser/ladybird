@@ -907,7 +907,7 @@ public:
 
     // Whether a media element of this document is producing audible output (see HTMLMediaElement::update_audio_play_state()).
     bool is_playing_audio() const;
-    void media_element_audio_play_state_changed(Badge<HTML::HTMLMediaElement>);
+    void media_element_audio_play_state_changed();
 
     // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
     void update_the_visibility_state(HTML::VisibilityState);
