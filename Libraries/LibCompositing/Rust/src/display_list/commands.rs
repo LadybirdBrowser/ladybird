@@ -205,8 +205,8 @@ pub struct ReplayLayer {
     pub backdrop_corner_radii: CornerRadii,
     /// The color the backdrop is read over, transparent unless the parent layer is the root isolation layer.
     pub backdrop_base_color: Color,
-    /// Where a blur() in the backdrop filter mirrors: the region as the clips around the box leave it, in the
-    /// effect's space. None when the filter holds no such blur.
+    /// Where a blur() in the backdrop filter mirrors: the border box of the box, in the effect's space. The clips around
+    /// the box clip what the filter draws, not where it mirrors. None when the filter holds no such blur.
     pub backdrop_blur_edge: OptionalFloatRect,
     /// The same for as long as the effect's filters are, which lets a painter keep what it builds from them. Zero
     /// where nothing tells that, and a painter keeps nothing.
