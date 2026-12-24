@@ -42,6 +42,7 @@ pub mod dom;
 pub mod domurl;
 pub mod editing;
 pub mod html;
+pub mod image_decoder;
 pub(crate) mod layout;
 pub(crate) mod mathml;
 pub(crate) mod namespace;

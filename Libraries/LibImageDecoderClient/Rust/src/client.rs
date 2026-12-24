@@ -54,6 +54,15 @@ impl image_decoder_client::Handler for Rc<Client> {
     }
 }
 
+/// A copy of the bytes of an image file for the decoder, which holds nothing if there is no memory for them. The decoder refuses
+/// such a buffer.
+pub fn share_encoded_data(bytes: &[u8]) -> AnonymousBuffer {
+    AnonymousBuffer::create_with_bytes(bytes).unwrap_or_else(|error| {
+        ak::dbgln!("Could not share the data of an image: {error}");
+        AnonymousBuffer::empty()
+    })
+}
+
 pub struct Client {
     connection: Arc<Connection<image_decoder_client::Endpoint, image_decoder_server::Endpoint>>,
     dispatcher: DispatcherSlot<image_decoder_client::Endpoint, image_decoder_server::Endpoint>,

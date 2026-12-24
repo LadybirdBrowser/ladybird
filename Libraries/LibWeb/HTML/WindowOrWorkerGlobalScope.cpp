@@ -43,7 +43,6 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
@@ -77,18 +76,12 @@ static Compositor::CompositorHost* compositor_host_for(EnvironmentSettingsObject
     return &page->compositor_host();
 }
 
-// NB: This has the layout of DecodedFrameSlot in Bindings/Rust/src/html/create_image_bitmap.rs, which owns the frame.
-struct DecodedFrameSlot {
-    Gfx::DecodedImageFrame* frame { nullptr };
-    bool decoded { false };
-};
-
 // What Bindings/Rust/src/html/create_image_bitmap.rs asks of LibWeb.
 extern "C" {
 Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject&, Gfx::DecodedImageFrame const&, i32 width, i32 height, u8 scaling_mode, bool flip);
 Gfx::DecodedImageFrame* web_html_image_frame_reinterpreted_in_srgb(Gfx::DecodedImageFrame const&);
 void web_html_begin_image_decode_for_image_bitmap(EnvironmentSettingsObject&, GC::Cell* token);
-void web_html_decode_image_for_image_bitmap(u8 const* data, size_t size, GC::Cell* token, DecodedFrameSlot* slot, GC::Cell* cell, void (*steps)(void*));
+void web_html_end_image_decode_for_image_bitmap(GC::Cell* token);
 }
 
 Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject& settings_object, Gfx::DecodedImageFrame const& frame, i32 width, i32 height, u8 raw_scaling_mode, bool flip)
@@ -134,22 +127,9 @@ void web_html_begin_image_decode_for_image_bitmap(EnvironmentSettingsObject& set
         begin_rendering_pending_operation(token, window->associated_document(), RenderingPendingReason::ImageDecodes);
 }
 
-void web_html_decode_image_for_image_bitmap(u8 const* data, size_t size, GC::Cell* token, DecodedFrameSlot* slot, GC::Cell* cell, void (*steps)(void*))
+void web_html_end_image_decode_for_image_bitmap(GC::Cell* token)
 {
-    auto on_failed_decode = [token, cell = GC::Root(*cell), steps](Error&) {
-        if (Core::StatsLog::the())
-            end_rendering_pending_operation(token);
-        steps(cell.ptr());
-    };
-    auto on_successful_decode = [token, cell = GC::Root(*cell), steps, slot](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
-        if (Core::StatsLog::the())
-            end_rendering_pending_operation(token);
-        slot->decoded = true;
-        slot->frame = new Gfx::DecodedImageFrame { result.first_frame->without_gain_map() };
-        steps(cell.ptr());
-        return {};
-    };
-    (void)Web::Platform::ImageCodecPlugin::the().decode_image(ImageDecoderClient::share_encoded_data({ data, size }), {}, move(on_successful_decode), move(on_failed_decode));
+    end_rendering_pending_operation(token);
 }
 
 void queue_performance_entry(EnvironmentSettingsObject& global_settings_object, GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry)

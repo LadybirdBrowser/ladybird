@@ -10,8 +10,7 @@
 //! https://html.spec.whatwg.org/multipage/images.html#img-req-data
 //!
 //! The cell of decoded image data that the image's clients and requests hold, see html::decoded_image, owns a
-//! BitmapImage here. The decodes themselves are C++'s, which the policy here reaches through the web_html_bitmap_image_*
-//! hooks.
+//! BitmapImage here.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -24,12 +23,10 @@ use std::time::{Duration, Instant};
 use libgfx_rust::image_frame::ImageFrameHandle;
 
 use super::decoded_image::{DecodedImageKind, ImageClients, facts_of};
+use crate::image_decoder;
 use crate::painting::drawn_image::EncodedImageHandle;
 
 unsafe extern "C" {
-    /// Decodes the first frame of the Web::Compositor::EncodedImage at its full size while the caller waits, and returns it, with
-    /// the id `id` unless that is 0, allocated with new for the caller to take over, or null if it could not be had.
-    fn web_html_bitmap_image_decode_synchronously(image: *const c_void, id: u64) -> *mut c_void;
     /// Has the compositor of the element's page decode the Web::Compositor::EncodedImage, at 1/`reduction_denominator` of its
     /// natural size unless a display list draws it, and then runs `steps` with `decoded` or, if the image cannot be decoded,
     /// with `failed`, cells that it keeps alive until then.
@@ -219,14 +216,10 @@ impl BitmapImage {
 
         // NB: The pixels are those of the discarded frame, if there was one, so the frame keeps its id, by which caches may
         //     still hold it.
-        // SAFETY: The image is live for the call.
-        let raw = unsafe { web_html_bitmap_image_decode_synchronously(still_image.as_raw(), self.frame_id.get()) };
-        if raw.is_null() {
+        let Some(frame) = self.decode_synchronously(still_image) else {
             self.did_fail_to_decode_again();
             return core::ptr::null();
-        }
-        // SAFETY: C++ allocated the frame with new for this to take over.
-        let frame = unsafe { ImageFrameHandle::adopt(raw) };
+        };
         self.frame_id.set(frame.id());
         self.failed_attempts_to_decode_again.set(0);
         self.set_frame(Some(frame));
@@ -237,6 +230,16 @@ impl BitmapImage {
             self.clients.notify_later();
         }
         self.frame_if_any()
+    }
+
+    /// The first frame of the still image at its full size, under the id of the last frame the image had, if any.
+    fn decode_synchronously(&self, still_image: &EncodedImageHandle) -> Option<ImageFrameHandle> {
+        let frame = image_decoder::decode_first_frame_synchronously(still_image.encoded_data())
+            .inspect_err(|error| ak::dbgln!("Could not decode an image again: {error}"))
+            .ok()?;
+        // NB: The decoder parses untrusted data, so a frame of another size than the image's is not trusted.
+        ImageFrameHandle::receive_with_id(frame, self.frame_id.get())
+            .filter(|frame| (frame.width(), frame.height()) == self.natural_size)
     }
 
     /// Whether the image has a frame, or can have it decoded again.

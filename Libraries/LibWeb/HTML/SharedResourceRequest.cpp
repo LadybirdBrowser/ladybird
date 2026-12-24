@@ -27,7 +27,7 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/MimeSniff/Resource.h>
@@ -278,33 +278,30 @@ void SharedResourceRequest::decode_bitmap(Core::AnonymousBuffer encoded_data, bo
     bool leaves_out_large_frame = !document().is_decoded_svg() && !web_rust_shared_resource_request_has_user_that_reads_pixels(this);
     auto still_frame_byte_limit = leaves_out_large_frame ? Optional<u64> { DOM::RustFFI::MINIMUM_DISCARDABLE_FRAME_SIZE } : Optional<u64> {};
 
-    auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, ideal_size, encoded_data](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
+    Platform::decode_image(encoded_data, ideal_size, still_frame_byte_limit, [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, ideal_size, encoded_data](auto const* image) {
+        if (!image) {
+            strong_this->handle_failed_fetch();
+            return;
+        }
         GC::Ptr<DecodedImageData> image_data;
         // NB: The document of an SVG image shows the first frame of an animated image.
-        bool is_animated = result.frame_durations.size() > 1;
+        bool is_animated = image->frame_durations.size() > 1;
         if (is_animated && !strong_this->document().is_decoded_svg()) {
             // The compositor has the other frames decoded.
-            image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), result, *result.first_frame, encoded_data);
-        } else if (!result.first_frame.has_value()) {
+            image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), *image, encoded_data);
+        } else if (!image->first_frame) {
             // NB: Script can have taken the image out of its document meanwhile, and may read its pixels once it loads.
             if (web_rust_shared_resource_request_has_user_that_reads_pixels(strong_this.ptr())) {
                 strong_this->decode_bitmap(encoded_data, image_data_is_cors_cross_origin);
-                return {};
+                return;
             }
-            image_data = create_undecoded_bitmap_image_data(strong_this->document(), encoded_data, result.natural_size, result.can_decode_at_reduced_sizes, ideal_size);
+            image_data = create_undecoded_bitmap_image_data(strong_this->document(), encoded_data, image->natural_size, image->can_decode_at_reduced_sizes, ideal_size);
         } else {
-            image_data = create_bitmap_decoded_image_data(strong_this->document(), *result.first_frame, 1, encoded_data, result.natural_size, result.can_decode_at_reduced_sizes);
+            image_data = create_bitmap_decoded_image_data(strong_this->document(), *image->first_frame, 1, encoded_data, image->natural_size, image->can_decode_at_reduced_sizes);
         }
         image_data->set_is_cors_cross_origin(image_data_is_cors_cross_origin);
         web_rust_shared_resource_request_did_load(strong_this.ptr(), image_data.ptr());
-        return {};
-    };
-
-    auto handle_failed_decode = [strong_this = GC::Root(*this)](Error&) -> void {
-        strong_this->handle_failed_fetch();
-    };
-
-    (void)Web::Platform::ImageCodecPlugin::the().decode_image(move(encoded_data), ideal_size, move(handle_successful_bitmap_decode), move(handle_failed_decode), still_frame_byte_limit);
+    });
 }
 
 void SharedResourceRequest::handle_failed_fetch()

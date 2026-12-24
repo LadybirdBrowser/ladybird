@@ -270,6 +270,7 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/html/available_images.rs:NEXT_CACHE_TOUCH_SERIAL": "the serial of the last use of an entry of a list of available images, which only the main thread, whose documents own the lists, reads and writes",
     f"{RENDER_STATE_CRATE}/src/html/key_input.rs:HANDLES_KEY_PRESS_OR_PASTE_OF_USER": "whether a key press or a paste of the user is being handled, which only the main thread, which handles all input and runs every script of a document, reads and writes",
     f"{RENDER_STATE_CRATE}/src/html/bitmap_image.rs:IMAGES": "the raster images whose frames the main thread keeps, which only the main thread, whose cells own them and whose timer and draws reach them, reads and writes",
+    f"{RENDER_STATE_CRATE}/src/image_decoder.rs:IMAGE_DECODER": "the connection of the agent on the thread to its image decoder, which only the threads that run script have: they alone ask for decodes, and hear of them on their own event loops",
     f"{RENDER_STATE_CRATE}/src/html/navigable_container.rs:NAVIGABLE_CONTAINERS": "the navigable containers, which only the main thread, which makes and finalizes every element, reads and writes",
     f"{RENDER_STATE_CRATE}/src/html/parser.rs:PARSER_ALLOCATOR": "the allocator of HTML parsers, which only the main thread, which makes every parser, makes and reads, as its token proves",
     f"{RENDER_STATE_CRATE}/src/html/parser.rs:PARSER_TYPE_INFO": "the immutable type info LibGC allocates and dispatches every HTML parser with",

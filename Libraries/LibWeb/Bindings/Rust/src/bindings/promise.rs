@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::ref_cell_for_trace;
 
 use libjs_rust::api::{
-    Array, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, Promise,
+    Array, CellRoot, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, Promise,
     PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, Trace, Value, Visitor, Vm, call,
     new_promise_capability, safe_promise_resolve,
 };
@@ -801,10 +801,23 @@ impl OnceSteps {
         }))
     }
 
+    pub(crate) fn rooted(self) -> RootedOnceSteps {
+        RootedOnceSteps(CellRoot::new(self.0))
+    }
+
     pub(crate) fn run(self, vm: &Vm) {
         // NB: The cell keeps what the steps capture alive while they run, and lets go of it once they have.
         self.0.0.borrow().as_ref().expect("deferred steps run once").run(vm);
         self.0.0.take();
+    }
+}
+
+/// Steps that something outside of the heap holds, and keeps alive until it runs them.
+pub(crate) struct RootedOnceSteps(CellRoot<EmbedderCell<PendingSteps>>);
+
+impl RootedOnceSteps {
+    pub(crate) fn run(self) {
+        OnceSteps(self.0.cell()).run(Vm::of_this_thread());
     }
 }
 
