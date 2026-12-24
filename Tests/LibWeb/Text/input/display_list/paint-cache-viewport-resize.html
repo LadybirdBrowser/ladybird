@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { position: relative; margin: 0; width: 1200px; height: 1400px; }
+    div { width: 80px; height: 30px; z-index: 1; }
+    #stable { position: absolute; top: 540px; left: 20px; background: green; }
+    #moving { position: fixed; top: 10px; right: 0; background: blue; }
+    #image { position: absolute; top: 80px; left: 20px; background: linear-gradient(orange, red) fixed; }
+</style>
+<div id="stable"></div>
+<div id="moving"></div>
+<div id="image"></div>
+<script>
+    // The fixed-size body keeps the green box in place. Put it in a separate run
+    // so repainting the fixed background can leave that run alone.
+    promiseTest(async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        __outputElement.style.display = "none";
+        const output = [];
+        internals.recordDisplayListForTesting(true, true);
+        for (const [width, height] of [[640, 700], [640, 600], [800, 600]]) {
+            const resized = new Promise(resolve => addEventListener("resize", resolve, { once: true }));
+            internals.resizeWindow(width, height);
+            await resized;
+            internals.beginDisplayListTrace();
+            internals.recordDisplayListForTesting(true);
+            const trace = internals.takeDisplayListTrace();
+            output.push(`${innerWidth}x${innerHeight}`);
+            output.push(`Reused stable background = ${trace.includes("#stable COPY")}`);
+            output.push(`Recorded fixed background = ${trace.includes("#image/background RECORD")}`);
+            output.push(`Right edge = ${document.elementFromPoint(innerWidth - 30, 20)?.id}`);
+            output.push(`Original position = ${document.elementFromPoint(30, 550)?.id}`);
+        }
+
+        __outputElement.style.display = "";
+        for (const line of output)
+            println(line);
+    });
+</script>

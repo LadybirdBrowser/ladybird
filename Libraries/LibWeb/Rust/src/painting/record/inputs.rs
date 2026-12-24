@@ -18,8 +18,6 @@ use libgfx_rust::{Color, IntRect, IntSize};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct UncapturedContentInputs {
     pub root_background_source: RootBackgroundSource,
-    // Scroll commands use a scrollport at the origin. Its position is compositor state.
-    pub device_viewport_size: IntSize,
     pub has_blocking_wheel_event_region_covering_viewport: bool,
     // The compositor hands a wheel over a nested context to it only where no box painted later covers it, which it can
     // tell only from the wheel hit test targets of every box.
@@ -59,6 +57,9 @@ pub(crate) struct RecordingInputs {
     // Carried on the recording so the compositor can tell which listener state it saw; no
     // recorded content reads it.
     pub wheel_event_listener_state_generation: u64,
+    // Only the recording window needs the device viewport size. A resize can reuse
+    // runs that still cover the window and whose inputs are unchanged.
+    pub device_viewport_size: IntSize,
     pub css_viewport_rect: CssPixelRect,
     pub should_show_line_box_borders: bool,
     pub force_dark_enabled: bool,

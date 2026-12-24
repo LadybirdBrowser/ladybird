@@ -147,10 +147,6 @@ impl FfiRecordingInputs {
             device_pixels_per_css_pixel: 0.0,
             uncaptured: crate::painting::record::inputs::UncapturedContentInputs {
                 root_background_source: Default::default(),
-                device_viewport_size: libgfx_rust::IntSize {
-                    width: self.device_viewport_rect.width,
-                    height: self.device_viewport_rect.height,
-                },
                 has_blocking_wheel_event_region_covering_viewport: self
                     .has_blocking_wheel_event_region_covering_viewport,
                 has_navigable_container_with_composited_context: self.has_navigable_container_with_composited_context,
@@ -163,6 +159,10 @@ impl FfiRecordingInputs {
                 background_color: self.background_color,
             },
             wheel_event_listener_state_generation: self.wheel_event_listener_state_generation,
+            device_viewport_size: libgfx_rust::IntSize {
+                width: self.device_viewport_rect.width,
+                height: self.device_viewport_rect.height,
+            },
             css_viewport_rect: self.css_viewport_rect.into(),
             should_show_line_box_borders: self.should_show_line_box_borders,
             force_dark_enabled: self.force_dark_enabled,

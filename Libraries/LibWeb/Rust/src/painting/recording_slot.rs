@@ -499,7 +499,7 @@ fn window_to_record(
     Some(crate::painting::record::window::window_of_frame(
         published.and_then(|published| published.window.as_ref().zip(published.visual_context_tree.as_deref())),
         tree,
-        inputs.uncaptured.device_viewport_size,
+        inputs.device_viewport_size,
         inputs.device_pixels_per_css_pixel,
         paint_state.scroll_own_offsets(),
     ))
