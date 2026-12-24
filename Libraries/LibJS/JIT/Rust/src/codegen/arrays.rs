@@ -16,6 +16,7 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::asm::StoreAddress;
 use crate::code::Repr;
 use crate::ir::NodeId;
 use crate::ir::value;
@@ -55,7 +56,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // NB: Spill slots and locals are addressed from the stack pointer, which is `bytes` lower now.
         let below = bytes as i32;
         for index in 0..count {
-            let address = Address::new(M::STACK_POINTER, (index * 8) as i32);
+            let address = StoreAddress::outside_heap(Address::new(M::STACK_POINTER, (index * 8) as i32));
             let input = self.graph.node(node).inputs[index + first];
             debug_assert_eq!(
                 self.graph.node(input).repr.unwrap_or(Repr::Tagged),
@@ -266,7 +267,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let (object, index, value) = (self.input(node, 0), self.input(node, 1), self.input(node, 2));
         let (elements, output, scratch) = (self.temp(node, 0), self.output(node), self.pinned.scratch);
         let layout = self.runtime.layout;
-        let size = Address::new(object, layout.object_indexed_array_like_size as i32);
+        let size = StoreAddress::without_cells(Address::new(object, layout.object_indexed_array_like_size as i32));
         self.masm.move32(output, index);
         self.masm.add32_imm(output, output, 1);
         self.masm.store32(&size, output);
@@ -290,12 +291,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load_effective_address(element, &Address::indexed(element, output, Scale::Eight, 0));
         self.masm.store32(
-            &Address::new(object, layout.object_indexed_array_like_size as i32),
+            &StoreAddress::without_cells(Address::new(object, layout.object_indexed_array_like_size as i32)),
             new_size,
         );
         self.masm.load64(output, &Address::new(element, 0));
-        // NB: The empty value is no cell, which needs no write barrier.
-        self.masm.store_imm64(&Address::new(element, 0), value::EMPTY);
+        self.store_constant_value_in_cell(&Address::new(element, 0), value::EMPTY);
     }
 
     /// Puts the prototype of `object` in `dst`, or branches to `fail`

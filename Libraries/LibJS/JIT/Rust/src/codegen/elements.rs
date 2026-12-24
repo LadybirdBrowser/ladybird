@@ -15,6 +15,7 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::asm::StoreAddress;
 use crate::code::Repr;
 use crate::ir::ElementsKind;
 use crate::ir::NodeId;
@@ -322,10 +323,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_store_element_at(&mut self, node: NodeId, kind: ElementsKind) {
         let temp = self.temp(node, 0);
         let scratch = self.pinned.scratch;
-        let address = self.element_address(node, temp, kind);
+        let slot = self.element_address(node, temp, kind);
+        let ElementsKind::TypedArray(element) = kind else {
+            match self.input_value(node, 2) {
+                InputValue::Constant(bits) => self.store_constant_value_in_cell(&slot, bits),
+                InputValue::Register(source) => self.store_value_in_cell(&slot, source),
+            }
+            return;
+        };
+        let address = StoreAddress::outside_heap(slot);
         if kind.stored_repr() == Repr::Float64 {
             let source = self.float_input(node, 2);
-            if kind == ElementsKind::TypedArray(TypedArrayElement::Float32) {
+            if element == TypedArrayElement::Float32 {
                 self.masm.store_double_as_float(&address, source);
             } else {
                 self.masm.store_double(&address, source);
@@ -333,13 +342,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             return;
         }
         if let InputValue::Constant(bits) = self.input_value(node, 2) {
-            let ElementsKind::TypedArray(element) = kind else {
-                self.store_value(&address, bits);
-                if self.cell_encoding.is_cell_value(bits) {
-                    self.dirty_card(&address);
-                }
-                return;
-            };
             let integer = (bits as u32).cast_signed();
             match element {
                 TypedArrayElement::Uint8Clamped => self.masm.store_imm8(&address, integer.clamp(0, 255) as u8),
@@ -352,10 +354,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             return;
         }
         let source = self.input(node, 2);
-        let ElementsKind::TypedArray(element) = kind else {
-            self.store_value_in_cell(&address, source);
-            return;
-        };
         match element {
             TypedArrayElement::Uint8Clamped => {
                 let (clamp_low, clamp_high, store) =

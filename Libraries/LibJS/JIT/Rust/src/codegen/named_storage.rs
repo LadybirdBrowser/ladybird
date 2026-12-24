@@ -27,8 +27,10 @@ use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::Label;
+use crate::asm::NewCell;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::asm::StoreAddress;
 use crate::ir::NodeId;
 use crate::ir::value;
 
@@ -127,8 +129,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let offsets = self.runtime.offsets;
         let scratch = self.pinned.scratch;
         let at = |base: Gpr, offset: u32| Address::new(base, offset as i32);
-        let values =
-            |base: Gpr, index: Gpr| Address::indexed(base, index, Scale::Eight, info.storage_values_offset as i32);
         let work = &registers[..WORK_REGISTER_COUNT];
         let (object, storage, old_capacity, capacity, cell) = (work[0], work[1], work[2], work[3], work[4]);
         let save = |index: usize| 2 + index;
@@ -190,7 +190,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(found);
 
         // The cell, off the size class's local free list.
-        self.emit_pop_free_list_of(scratch, cell, storage, fail);
+        let mut new_cell = self.emit_pop_free_list_of(scratch, cell, storage, fail);
+        let value_at =
+            |cell: NewCell, index: Gpr| cell.at_index(index, Scale::Eight, info.storage_values_offset as i32);
         // NB: Storage cells count towards the next collection without checking for it, since storage never collects.
         self.masm.move32(object, capacity);
         self.masm.shl64_imm(object, object, 3);
@@ -201,7 +203,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             objects.heap_allocated_bytes_offset,
             objects.heap_total_allocated_bytes_offset,
         ] {
-            let counter = at(scratch, offset);
+            let counter = StoreAddress::outside_heap(at(scratch, offset));
             self.masm.load64(storage, &counter);
             self.masm.add64(storage, storage, object);
             self.masm.store64(&counter, storage);
@@ -209,28 +211,29 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // The header, then the values: undefined beyond the old ones.
         for (index, word) in snapshot[info.storage_template].iter().enumerate() {
-            self.masm.store_imm64(&at(cell, 8 * index as u32), *word);
+            self.masm.store_imm64(&new_cell.at(8 * index as i32), *word);
         }
-        self.masm.store32(&at(cell, info.storage_capacity_offset), capacity);
+        self.masm
+            .store32(&new_cell.at(info.storage_capacity_offset as i32), capacity);
         let fill = self.masm.new_label();
         let filled = self.masm.new_label();
-        self.masm.bind(fill);
+        self.masm.bind_with_new_cell(fill, &mut new_cell);
         self.masm
             .branch32(Condition::BelowOrEqual, capacity, old_capacity, filled);
         self.masm.sub32_imm(capacity, capacity, 1);
-        self.masm.store_imm64(&values(cell, capacity), value::UNDEFINED);
+        self.masm.store_imm64(&value_at(new_cell, capacity), value::UNDEFINED);
         self.masm.jump(fill);
-        self.masm.bind(filled);
+        self.masm.bind_with_new_cell(filled, &mut new_cell);
         self.masm.load64(object, &self.save_address(0));
         self.masm.load64(storage, &at(object, offsets.object_named_properties));
         let copy = self.masm.new_label();
         let copied = self.masm.new_label();
-        self.masm.bind(copy);
+        self.masm.bind_with_new_cell(copy, &mut new_cell);
         self.masm.branch_test32(Condition::Zero, old_capacity, u32::MAX, copied);
         self.masm.sub32_imm(old_capacity, old_capacity, 1);
         self.masm
             .load64(scratch, &Address::indexed(storage, old_capacity, Scale::Eight, 0));
-        self.masm.store64(&values(cell, old_capacity), scratch);
+        self.masm.store64(&value_at(new_cell, old_capacity), scratch);
         self.masm.jump(copy);
         self.masm.bind(copied);
         // NB: The inline storage of a plain object overlaps the indexed elements word, which is free again now.
@@ -238,14 +241,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load_effective_address(scratch, &at(object, objects.plain_inline_storage_offset));
         self.masm.branch64(Condition::NotEqual, storage, scratch, no_overlap);
-        self.masm
-            .store_imm64(&at(object, self.runtime.layout.object_indexed_elements), 0);
+        self.store_null_pointer_in_cell(&at(object, self.runtime.layout.object_indexed_elements));
         self.masm.bind(no_overlap);
         self.masm
             .load_effective_address(storage, &at(cell, info.storage_values_offset));
         let field = at(object, offsets.object_named_properties);
-        self.masm.store64(&field, storage);
-        self.dirty_card(&field);
+        self.store_pointer_in_cell(&field, storage);
         self.masm.move64(scratch, storage);
         self.masm.jump(done);
 

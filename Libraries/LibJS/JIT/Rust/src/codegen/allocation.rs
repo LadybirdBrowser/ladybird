@@ -14,12 +14,15 @@ use ak::ZoneVec;
 use super::Codegen;
 use super::call::ConstantField;
 use super::call::Field;
+use super::call::NewMemory;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::Label;
+use crate::asm::NewCell;
 use crate::asm::PortableMacroAssembler;
+use crate::asm::StoreAddress;
 use crate::ir::BlockId;
 use crate::ir::Graph;
 use crate::ir::NodeId;
@@ -141,7 +144,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let at = |base: Gpr, offset: u32| Address::new(base, offset as i32);
 
         self.emit_check_heap_threshold(size_class.cell_size, cell, heap, entry);
-        self.emit_pop_free_list(size_class.allocator, cell, next, entry);
+        let new_cell = self.emit_pop_free_list(size_class.allocator, cell, next, entry);
         self.emit_count_allocation(size_class.cell_size, size_class.cell_size, heap, true);
 
         // The template, with the shape, the inline capacity and every inline
@@ -193,11 +196,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .last_mut()
             .expect("the allocation's slow path was deferred")
             .constant_fields = constant_fields;
-        self.emit_constant_fields(cell, next, &mut fields)?;
+        self.emit_constant_fields(NewMemory::Cell(new_cell), next, &mut fields)?;
         self.spare_fields = fields;
         self.masm
             .load_effective_address(next, &at(cell, info.plain_inline_storage_offset));
-        self.masm.store64(&at(cell, info.named_properties_offset), next);
+        self.masm
+            .store64(&new_cell.at(info.named_properties_offset as i32), next);
         self.box_object(cell);
         self.masm.bind(resume);
         Ok(())
@@ -263,8 +267,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
             // NB: These constants were live before the allocation. If it collected, they are old too.
             //     No collection can intervene before the stores.
+            let new_cell = self.masm.new_cell(M::RETURN_GPRS[0]);
             for (offset, bits) in allocation.constant_fields {
-                self.store_value(&Address::new(M::RETURN_GPRS[0], *offset as i32), *bits);
+                self.store_value(&new_cell.at(*offset as i32), *bits);
             }
             self.masm.move64(output, M::RETURN_GPRS[0]);
             match allocation.call {
@@ -341,25 +346,51 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if !heap_loaded {
             self.masm.move_imm64(heap, heap_address);
         }
-        self.masm
-            .add64_to_memory_imm(&Address::new(heap, allocated), byte_count(collected_bytes));
-        self.masm
-            .add64_to_memory_imm(&Address::new(heap, total), byte_count(total_bytes));
+        self.masm.add64_to_memory_imm(
+            &StoreAddress::outside_heap(Address::new(heap, allocated)),
+            byte_count(collected_bytes),
+        );
+        self.masm.add64_to_memory_imm(
+            &StoreAddress::outside_heap(Address::new(heap, total)),
+            byte_count(total_bytes),
+        );
     }
 
     /// Takes a local free cell of `allocator` into `cell`, or branches to
     /// `slow` if there is none. Clobbers `temp` and the scratch register.
-    pub(super) fn emit_pop_free_list(&mut self, allocator: u64, cell: Gpr, temp: Gpr, slow: Label) {
+    pub(super) fn emit_pop_free_list(&mut self, allocator: u64, cell: Gpr, temp: Gpr, slow: Label) -> NewCell {
         let scratch = self.pinned.scratch;
         self.masm.move_imm64(scratch, allocator);
-        self.emit_pop_free_list_of(scratch, cell, temp, slow);
+        self.emit_pop_free_list_of(scratch, cell, temp, slow)
     }
 
     /// Takes a local free cell of the allocator in `allocator` into `cell`,
     /// or branches to `slow` if there is none. Clobbers `temp`.
-    pub(super) fn emit_pop_free_list_of(&mut self, allocator: Gpr, cell: Gpr, temp: Gpr, slow: Label) {
+    pub(super) fn emit_pop_free_list_of(&mut self, allocator: Gpr, cell: Gpr, temp: Gpr, slow: Label) -> NewCell {
+        let done = self.emit_pop_free_list_up_to_label(allocator, cell, temp, slow);
+        self.masm.bind(done);
+        self.masm.new_cell(cell)
+    }
+
+    /// Like `emit_pop_free_list()`, while `other` is a new cell too, which it stays.
+    fn emit_pop_free_list_with_new_cell(
+        &mut self,
+        allocator: u64,
+        [cell, temp]: [Gpr; 2],
+        slow: Label,
+        other: &mut NewCell,
+    ) -> NewCell {
+        let scratch = self.pinned.scratch;
+        self.masm.move_imm64(scratch, allocator);
+        let done = self.emit_pop_free_list_up_to_label(scratch, cell, temp, slow);
+        self.masm.bind_with_new_cell(done, other);
+        self.masm.new_cell(cell)
+    }
+
+    /// `emit_pop_free_list_of()` up to the label that the code ends with.
+    fn emit_pop_free_list_up_to_label(&mut self, allocator: Gpr, cell: Gpr, temp: Gpr, slow: Label) -> Label {
         let info = &self.runtime.object_allocation;
-        let cursor = Address::new(allocator, info.local_cursor_offset as i32);
+        let cursor = StoreAddress::outside_heap(Address::new(allocator, info.local_cursor_offset as i32));
         let end = Address::new(allocator, info.local_end_offset as i32);
         let stride = Address::new(allocator, info.local_stride_offset as i32);
         let done = self.masm.new_label();
@@ -371,7 +402,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // A word stride steps through addresses instead of cells.
         self.masm.branch64_memory_imm(Condition::NotEqual, &stride, 8, done);
         self.masm.load64(cell, &Address::new(cell, 0));
-        self.masm.bind(done);
+        done
     }
 
     /// Branches to `slow` unless the allocator in `allocator` has a local
@@ -436,10 +467,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.move_imm64(scratch, size_class.allocator);
             self.emit_branch_if_no_local_free_cell(scratch, temp, entry);
         }
-        self.emit_pop_free_list(info.allocator, array, temp, entry);
-        if let Some(size_class) = storage_size_class {
-            self.emit_pop_free_list(size_class.allocator, storage, temp, entry);
-        }
+        let mut new_array = self.emit_pop_free_list(info.allocator, array, temp, entry);
+        let new_storage = storage_size_class.map(|size_class| {
+            let new_storage =
+                self.emit_pop_free_list_with_new_cell(size_class.allocator, [storage, temp], entry, &mut new_array);
+            (size_class, new_storage)
+        });
         self.emit_count_allocation(
             info.cell_size + storage_cell_size,
             info.cell_size + storage_cell_size,
@@ -471,12 +504,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             *offset != objects.named_properties_offset && (count == 0 || *offset != layout.object_indexed_elements)
         });
         hold_image_slots(&mut fields, &self.snapshot[info.template_slots])?;
-        self.emit_constant_fields(array, temp, &mut fields)?;
+        self.emit_constant_fields(NewMemory::Cell(new_array), temp, &mut fields)?;
         self.masm
             .load_effective_address(temp, &at(array, objects.inline_storage_offset));
-        self.masm.store64(&at(array, objects.named_properties_offset), temp);
+        self.masm
+            .store64(&new_array.at(objects.named_properties_offset as i32), temp);
 
-        if let Some(size_class) = storage_size_class {
+        if let Some((size_class, new_storage)) = new_storage {
             fields.clear();
             // NB: The header of value storage holds no cells.
             fields.extend(
@@ -488,12 +522,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 let element = if index < count { value::UNDEFINED } else { value::EMPTY };
                 fields.push((info.storage_values_offset + 8 * index, 8, Field::Value(element)));
             }
-            self.emit_constant_fields(storage, temp, &mut fields)?;
+            self.emit_constant_fields(NewMemory::Cell(new_storage), temp, &mut fields)?;
             self.masm.move_imm32(temp, size_class.capacity);
-            self.masm.store32(&at(storage, info.storage_capacity_offset), temp);
+            self.masm
+                .store32(&new_storage.at(info.storage_capacity_offset as i32), temp);
             self.masm
                 .load_effective_address(temp, &at(storage, info.storage_values_offset));
-            self.masm.store64(&at(array, layout.object_indexed_elements), temp);
+            self.masm
+                .store64(&new_array.at(layout.object_indexed_elements as i32), temp);
         }
         self.spare_fields = fields;
         self.box_object(array);
@@ -538,10 +574,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // NB: The output may be in the register of the input.
         let output = self.output(node);
         let parent = self.input(node, 0);
-        let at = |base: Gpr, offset: u32| Address::new(base, offset as i32);
 
         self.emit_check_heap_threshold(template.cell_size, environment, temp, entry);
-        self.emit_pop_free_list(template.allocator, environment, temp, entry);
+        let new_environment = self.emit_pop_free_list(template.allocator, environment, temp, entry);
         self.emit_count_allocation(template.cell_size, template.cell_size, temp, false);
 
         let mut fields = self.spare_fields.take();
@@ -551,20 +586,20 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &stored,
             &mut fields,
         )?;
-        self.emit_constant_fields(environment, temp, &mut fields)?;
+        self.emit_constant_fields(NewMemory::Cell(new_environment), temp, &mut fields)?;
         self.spare_fields = fields;
         if template.inline_values_offset != 0 {
             self.masm
                 .load_effective_address(temp, &Address::new(environment, template.inline_values_offset as i32));
             self.masm
-                .store64(&at(environment, template.binding_values_offset), temp);
+                .store64(&new_environment.at(template.binding_values_offset as i32), temp);
         } else {
             self.masm
-                .store_imm64(&at(environment, template.binding_values_offset), 0);
+                .store_imm64(&new_environment.at(template.binding_values_offset as i32), 0);
         }
         // NB: A cell value has the cell's offset into the heap region below its tag, so its low 32 bits shifted like
         //     a cell pointer are the cell's compressed pointer.
-        self.emit_store_compressed_cell(&at(environment, template.outer_offset), parent, temp);
+        self.emit_store_compressed_cell(&new_environment.at(template.outer_offset as i32), parent, temp);
         self.masm.move64(output, environment);
         self.box_cell(output, output);
         self.masm.bind(resume);
@@ -619,7 +654,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .branch_test64(Condition::NonZero, private_environment, u64::MAX, entry);
         self.emit_check_heap_threshold(info.cell_size, function, temp, entry);
-        self.emit_pop_free_list(info.allocator, function, temp, entry);
+        let new_function = self.emit_pop_free_list(info.allocator, function, temp, entry);
         self.emit_count_allocation(info.cell_size, info.cell_size, temp, false);
 
         let mut fields = self.spare_fields.take();
@@ -629,13 +664,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &stored,
             &mut fields,
         )?;
-        self.emit_constant_fields(function, temp, &mut fields)?;
+        self.emit_constant_fields(NewMemory::Cell(new_function), temp, &mut fields)?;
         self.spare_fields = fields;
         self.masm
             .load_effective_address(temp, &at(function, objects.inline_storage_offset));
-        self.masm.store64(&at(function, objects.named_properties_offset), temp);
+        self.masm
+            .store64(&new_function.at(objects.named_properties_offset as i32), temp);
         self.emit_store_compressed_cell(
-            &at(function, offsets.ecmascript_function_environment),
+            &new_function.at(offsets.ecmascript_function_environment as i32),
             environment,
             temp,
         );

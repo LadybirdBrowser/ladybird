@@ -34,6 +34,7 @@ use super::Locals;
 use super::STUB_CODE_LIMIT;
 use super::STUB_ZONE_LIMIT;
 use super::call::Field;
+use super::call::NewMemory;
 use super::target_registers;
 use crate::CompileFailure;
 use crate::asm::Address;
@@ -44,6 +45,7 @@ use crate::asm::GprSet;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::asm::StoreAddress;
 use crate::bytecode::RESERVED_REGISTER_COUNT;
 use crate::bytecode::THIS_VALUE_REGISTER;
 use crate::code::JitStatus;
@@ -287,7 +289,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 displacement: 0,
             },
         );
-        self.emit_pop_free_list_of(scratch, cell, heap, from_runtime);
+        let mut new_cell = self.emit_pop_free_list_of(scratch, cell, heap, from_runtime);
 
         // The environment, from the template's words and the call.
         for index in 0..layout.declarative_environment_words {
@@ -295,7 +297,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 scratch,
                 &at(template, layout.call_environment_template_words + 8 * index),
             );
-            self.masm.store64(&at(cell, 8 * index), scratch);
+            self.masm.store64(&new_cell.at(8 * index as i32), scratch);
         }
         let outside_the_cell = self.masm.new_label();
         self.masm.load32(
@@ -306,31 +308,33 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch_test64(Condition::Zero, scratch, u64::MAX, outside_the_cell);
         self.masm.add64(scratch, scratch, cell);
         self.masm
-            .store64(&at(cell, layout.function_environment_binding_values), scratch);
+            .store64(&new_cell.at(layout.function_environment_binding_values as i32), scratch);
         // The low bits describe the slots in order. A final one bit marks the end.
         let initialize = self.masm.new_label();
         let undefined = self.masm.new_label();
         let next = self.masm.new_label();
         self.masm
             .load32(heap, &at(template, layout.call_environment_template_initial_values));
-        self.masm.bind(initialize);
+        self.masm.bind_with_new_cell(initialize, &mut new_cell);
         self.masm.branch_test64(Condition::NonZero, heap, 1, undefined);
-        self.masm.store_imm64(&at(scratch, 0), value::EMPTY);
+        self.masm.store_imm64(&new_cell.through(scratch).at(0), value::EMPTY);
         self.masm.jump(next);
-        self.masm.bind(undefined);
-        self.masm.store_imm64(&at(scratch, 0), value::UNDEFINED);
-        self.masm.bind(next);
+        self.masm.bind_with_new_cell(undefined, &mut new_cell);
+        self.masm
+            .store_imm64(&new_cell.through(scratch).at(0), value::UNDEFINED);
+        self.masm.bind_with_new_cell(next, &mut new_cell);
         self.masm.add64_imm(scratch, scratch, 8);
         self.masm.shr64_imm(heap, heap, 1);
         self.masm.branch64_imm(Condition::NotEqual, heap, 1, initialize);
-        self.masm.bind(outside_the_cell);
+        self.masm.bind_with_new_cell(outside_the_cell, &mut new_cell);
         // NB: The outer environment is the callee's environment, which stays
         //     compressed on the way.
         self.masm.load32(
             scratch,
             &at(function, self.runtime.offsets.ecmascript_function_environment),
         );
-        self.masm.store32(&at(cell, layout.function_environment_outer), scratch);
+        self.masm
+            .store32(&new_cell.at(layout.function_environment_outer as i32), scratch);
         // The rest of a function environment, which only some callees need.
         let no_function_fields = self.masm.new_label();
         self.masm.load64(
@@ -344,18 +348,20 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 scratch,
                 &at(template, layout.call_environment_template_words + 8 * index),
             );
-            self.masm.store64(&at(cell, 8 * index), scratch);
+            self.masm.store64(&new_cell.at(8 * index as i32), scratch);
         }
         self.masm.shr64_imm(scratch, function, COMPRESSED_POINTER_SHIFT);
-        self.masm
-            .store32(&at(cell, layout.function_environment_function_object), scratch);
+        self.masm.store32(
+            &new_cell.at(layout.function_environment_function_object as i32),
+            scratch,
+        );
         let no_this = self.masm.new_label();
         self.masm
             .load64(scratch, &at(template, layout.call_environment_template_binds_this));
         self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, no_this);
         self.masm.load64(scratch, &prepared_this);
         self.masm
-            .store64(&at(cell, layout.function_environment_this_value), scratch);
+            .store64(&new_cell.at(layout.function_environment_this_value as i32), scratch);
         self.masm.bind(no_this);
         self.masm.bind(no_function_fields);
         self.masm.store64(&environment_local, cell);
@@ -370,12 +376,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         ] {
             self.masm.load64(scratch, &at(heap, offset));
             self.masm.add64(scratch, scratch, template);
-            self.masm.store64(&at(heap, offset), scratch);
+            self.masm
+                .store64(&StoreAddress::outside_heap(at(heap, offset)), scratch);
         }
     }
 
-    fn stub_local(&self, offset: u32) -> Address {
-        self.frame.local(M::STACK_POINTER, offset)
+    fn stub_local(&self, offset: u32) -> StoreAddress {
+        StoreAddress::outside_heap(self.frame.local(M::STACK_POINTER, offset))
     }
 
     /// The address of the `index`th argument the stub's caller stored.
@@ -408,7 +415,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let vm = self.pinned.vm;
         let frame = self.pinned.frame;
-        let vm_field = |offset: u32| Address::new(vm, offset as i32);
+        let vm_field = |offset: u32| StoreAddress::outside_heap(Address::new(vm, offset as i32));
 
         let slow = self.masm.new_label();
         let leave = self.masm.new_label();
@@ -428,7 +435,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // Stack traces show the caller at its call.
         self.masm.store32(
-            &Address::new(frame, offsets.execution_context_program_counter as i32),
+            &StoreAddress::outside_heap(Address::new(frame, offsets.execution_context_program_counter as i32)),
             pcs,
         );
 
@@ -588,7 +595,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let vm = self.pinned.vm;
         let frame = self.pinned.frame;
-        let vm_field = |offset: u32| Address::new(vm, offset as i32);
+        let vm_field = |offset: u32| StoreAddress::outside_heap(Address::new(vm, offset as i32));
         let slot = |index: u32| offsets.execution_context_slots + 8 * index;
 
         self.masm
@@ -764,7 +771,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.store64(&vm_field(offsets.vm_interpreter_stack_top), scratch);
 
         // Fill in the frame like the interpreter's call fast path.
-        let field = |offset: u32| Address::new(callee_frame, offset as i32);
+        let field = |offset: u32| StoreAddress::outside_heap(Address::new(callee_frame, offset as i32));
         self.emit_function_fields(callee_frame, function_register, scratch);
         if !construct {
             let prepared_environment = self.masm.new_label();
@@ -806,7 +813,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         for register in (0..RESERVED_REGISTER_COUNT).filter(|register| *register != THIS_VALUE_REGISTER) {
             constants.push((slot(register), 8, Field::Value(value::EMPTY)));
         }
-        self.emit_constant_fields_with_vector(callee_frame, scratch, &mut constants, Some(M::ARGUMENT_FPRS[0]), &[])?;
+        self.emit_constant_fields_with_vector(
+            NewMemory::Frame(callee_frame),
+            scratch,
+            &mut constants,
+            Some(M::ARGUMENT_FPRS[0]),
+            &[],
+        )?;
         self.spare_fields = constants;
         if construct {
             // The frame of a constructor has its new target, and that of a
@@ -849,11 +862,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move_imm64(receiver, value::UNDEFINED);
         self.masm.bind(fill);
         self.masm.store64(
-            &Address {
+            &StoreAddress::outside_heap(Address {
                 base: scratch,
                 index: Some((temp, Scale::Eight)),
                 displacement: 0,
-            },
+            }),
             receiver,
         );
         self.masm.add32_imm(temp, temp, 1);
@@ -967,7 +980,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let offsets = runtime.offsets;
         let registers = M::ARGUMENT_GPRS;
         let (vm, frame, scratch) = (self.pinned.vm, self.pinned.frame, self.pinned.scratch);
-        let vm_field = |offset: u32| Address::new(vm, offset as i32);
+        let vm_field = |offset: u32| StoreAddress::outside_heap(Address::new(vm, offset as i32));
         let [result, status] = [M::RETURN_GPRS[0], M::RETURN_GPRS[1]];
         let (temp, other) = (registers[3], registers[4]);
         let pcs_local = self.stub_local(local::PCS);
@@ -1084,7 +1097,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         ecmascript: bool,
     ) -> [super::call::ConstantField; 8] {
         let offsets = self.runtime.offsets;
-        let field = |offset: u32| Address::new(new_frame, offset as i32);
+        let field = |offset: u32| StoreAddress::outside_heap(Address::new(new_frame, offset as i32));
         let argument_count_local = self.stub_local(local::ARGUMENT_COUNT);
         self.masm.load32(temp, &argument_count_local);
         self.masm
@@ -1118,11 +1131,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let source = self.stub_argument(index);
         self.masm.load64(value_register, &source);
         self.masm.store64(
-            &Address {
+            &StoreAddress::outside_heap(Address {
                 base: destination,
                 index: Some((index, Scale::Eight)),
                 displacement: 0,
-            },
+            }),
             value_register,
         );
         self.masm.add32_imm(index, index, 1);
@@ -1136,21 +1149,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let dst_local = self.stub_local(local::DST);
         self.masm.load32(temp, &dst_local);
         self.masm.store64(
-            &Address {
+            &StoreAddress::outside_heap(Address {
                 base: self.pinned.frame,
                 index: Some((temp, Scale::Eight)),
                 displacement: self.runtime.offsets.execution_context_slots as i32,
-            },
+            }),
             result,
         );
         // Stack traces show the caller at its next instruction from now on.
         let next_pc = Address::new(M::STACK_POINTER, self.stub_local(local::PCS).displacement + 4);
         self.masm.load32(temp, &next_pc);
         self.masm.store32(
-            &Address::new(
+            &StoreAddress::outside_heap(Address::new(
                 self.pinned.frame,
                 self.runtime.offsets.execution_context_program_counter as i32,
-            ),
+            )),
             temp,
         );
     }
@@ -1182,9 +1195,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let vm = self.pinned.vm;
         let frame = self.pinned.frame;
-        let vm_field = |offset: u32| Address::new(vm, offset as i32);
-        let frame_field = |offset: u32| Address::new(frame, offset as i32);
-        let field = |offset: u32| Address::new(native_frame, offset as i32);
+        let vm_field = |offset: u32| StoreAddress::outside_heap(Address::new(vm, offset as i32));
+        let frame_field = |offset: u32| StoreAddress::outside_heap(Address::new(frame, offset as i32));
+        let field = |offset: u32| StoreAddress::outside_heap(Address::new(native_frame, offset as i32));
         let field_of = |base: Gpr, offset: u32| Address::new(base, offset as i32);
 
         self.emit_native_stack_check(slow);
@@ -1227,7 +1240,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         constants.clear();
         constants.extend(self.emit_stub_call_site_fields(native_frame, temp, false));
         constants.extend([(offsets.execution_context_executable, 8, Field::Cell(CellId::NULL))]);
-        self.emit_constant_fields_with_vector(native_frame, temp, &mut constants, Some(M::ARGUMENT_FPRS[0]), &[])?;
+        self.emit_constant_fields_with_vector(
+            NewMemory::Frame(native_frame),
+            temp,
+            &mut constants,
+            Some(M::ARGUMENT_FPRS[0]),
+            &[],
+        )?;
         self.spare_fields = constants;
         self.masm.load_effective_address(
             other,

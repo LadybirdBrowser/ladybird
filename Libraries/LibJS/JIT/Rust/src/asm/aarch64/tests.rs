@@ -761,11 +761,11 @@ mod macro_assembler {
             "mov x16, #0x10; add x16, sp, x16; ldr x0, [x16, x2, lsl #0x3]" => |m| m.load64(X0, &indexed(SP, X2, Scale::Eight, 16));
             "mov x16, #0x3; add x16, x1, x16, uxtx; add x16, x16, x2, lsl #0x2; ldrb w0, [x16]" => |m| m.load8(X0, &indexed(X1, X2, Scale::Four, 3));
             "ldrsh x3, [x4, #0x2]" => |m| m.load16_sign_extend(X3, &base(X4, 2));
-            "str xzr, [sp, #0x8]" => |m| m.store_imm64(&base(SP, 8), 0);
-            "mov w17, #0x5; str w17, [x0]" => |m| m.store_imm32(&base(X0, 0), 5);
-            "mov w17, #0x41; strb w17, [x0, #0x3]" => |m| m.store_imm8(&base(X0, 3), 0x41);
-            "strh wzr, [x0, #0x2]" => |m| m.store_imm16(&base(X0, 2), 0);
-            "strh w5, [x6, #0x6]" => |m| m.store16(&base(X6, 6), X5);
+            "str xzr, [sp, #0x8]" => |m| m.store_imm64(&crate::asm::StoreAddress::outside_heap(base(SP, 8)), 0);
+            "mov w17, #0x5; str w17, [x0]" => |m| m.store_imm32(&crate::asm::StoreAddress::outside_heap(base(X0, 0)), 5);
+            "mov w17, #0x41; strb w17, [x0, #0x3]" => |m| m.store_imm8(&crate::asm::StoreAddress::outside_heap(base(X0, 3)), 0x41);
+            "strh wzr, [x0, #0x2]" => |m| m.store_imm16(&crate::asm::StoreAddress::outside_heap(base(X0, 2)), 0);
+            "strh w5, [x6, #0x6]" => |m| m.store16(&crate::asm::StoreAddress::outside_heap(base(X6, 6)), X5);
             "add x0, sp, x1, lsl #0x3; add x0, x0, #0x18" => |m| m.load_effective_address(X0, &indexed(SP, X1, Scale::Eight, 24));
             "mov x0, sp" => |m| m.move64(X0, SP);
         });

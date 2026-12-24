@@ -840,8 +840,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         self.masm.bind(has_room);
         let shape_field = Address::new(object, offsets.object_shape as i32);
-        self.emit_store_compressed_cell(&shape_field, shape, shape);
-        self.dirty_card(&shape_field);
+        self.store_compressed_cell_in_cell(&shape_field, shape, shape);
         self.masm.load32(scratch, &Address::new(entry, fields.property_offset));
         self.store_value_in_cell(&Address::indexed(storage, scratch, Scale::Eight, 0), source);
     }

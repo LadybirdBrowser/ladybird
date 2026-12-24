@@ -176,6 +176,116 @@ impl Address {
     }
 }
 
+/// Implemented only by the code that emits write barriers, for a type of its own.
+pub trait WriteBarrier: Copy {}
+
+/// An `Address` that instructions may store to, unlike others, which they only load from.
+///
+/// A minor collection finds the pointers from old cells to young ones by the cards that write barriers dirtied. So a
+/// store needs a barrier unless it is one of these, each of which has its constructor:
+/// - It goes outside the heap: `outside_heap()`.
+/// - It stores into a field that never holds a cell: `without_cells()`.
+/// - It stores into a cell that no collection has seen yet: `NewCell`.
+///
+/// Everything else goes through `codegen::barriers`, which alone has a `WriteBarrier` for `with_barrier()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreAddress {
+    address: Address,
+    /// For an address in a `NewCell`, where the code was when the cell was new.
+    new_cell_position: Option<CodePosition>,
+}
+
+impl StoreAddress {
+    /// Memory that is in no cell: the machine stack, execution contexts, the VM, the heap's own data, or the data of
+    /// buffers.
+    pub const fn outside_heap(address: Address) -> Self {
+        Self {
+            address,
+            new_cell_position: None,
+        }
+    }
+
+    /// A field of a cell which holds plain data, like a size, and never a cell.
+    pub const fn without_cells(address: Address) -> Self {
+        Self::outside_heap(address)
+    }
+
+    /// A slot whose write barrier the caller emits, or into which it stores no cell.
+    pub const fn with_barrier(address: Address, _: impl WriteBarrier) -> Self {
+        Self::outside_heap(address)
+    }
+
+    /// If code at `position` may store to the address.
+    pub(crate) fn is_valid_at(&self, position: CodePosition) -> bool {
+        self.new_cell_position.is_none_or(|new| new == position)
+    }
+}
+
+impl core::ops::Deref for StoreAddress {
+    type Target = Address;
+
+    fn deref(&self) -> &Address {
+        &self.address
+    }
+}
+
+/// A place in the code as far as `NewCell` is concerned: the number of calls and of labels before it. Between two places
+/// with the same numbers, the code runs from one to the other without a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CodePosition {
+    pub calls: u32,
+    pub labels: u32,
+}
+
+/// A cell that the code took off a free list and is initializing (see `PortableMacroAssembler::new_cell()`). It is
+/// young until a collection, and only a call can start one. It counts as new up to the next call or label, as the code
+/// after a label may also run after a call elsewhere (see `PortableMacroAssembler::bind_with_new_cell()`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewCell {
+    base: Gpr,
+    position: CodePosition,
+}
+
+impl NewCell {
+    pub(crate) const fn new(base: Gpr, position: CodePosition) -> Self {
+        Self { base, position }
+    }
+
+    /// The cell at `after`, where the code only gets to without a call since `before`.
+    pub(crate) fn moved_past_label(self, before: CodePosition, after: CodePosition) -> Self {
+        if self.position == before {
+            Self {
+                position: after,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+
+    /// The bytes at `displacement` in the cell.
+    pub const fn at(self, displacement: i32) -> StoreAddress {
+        self.at_address(Address::new(self.base, displacement))
+    }
+
+    /// The element `index` of the array at `displacement` in the cell.
+    pub const fn at_index(self, index: Gpr, scale: Scale, displacement: i32) -> StoreAddress {
+        self.at_address(Address::indexed(self.base, index, scale, displacement))
+    }
+
+    /// The same cell, for code that has an address inside of it in `cursor`.
+    pub const fn through(self, cursor: Gpr) -> Self {
+        Self { base: cursor, ..self }
+    }
+
+    const fn at_address(self, address: Address) -> StoreAddress {
+        StoreAddress {
+            address,
+            new_cell_position: Some(self.position),
+        }
+    }
+}
+
 /// Operand width of an integer instruction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Width {

@@ -12,6 +12,7 @@ use crate::asm::Address;
 use crate::asm::AtomicOperation;
 use crate::asm::Condition;
 use crate::asm::PortableMacroAssembler;
+use crate::asm::StoreAddress;
 use crate::ir::AtomicsOperation;
 use crate::ir::NodeId;
 use crate::ir::TypedArrayElement;
@@ -89,7 +90,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // NB: The data address is a `TypedArrayDataAddress`, from which the zero-extended index stays within the cage
         //     or its guard.
         self.masm.move32(temp, index);
-        let address = Address::indexed(data, temp, scale(element), 0);
+        let address = StoreAddress::outside_heap(Address::indexed(data, temp, scale(element), 0));
         let rmw = match op {
             AtomicsOperation::Load => {
                 let output = self.output(node);
