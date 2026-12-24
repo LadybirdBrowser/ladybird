@@ -544,7 +544,7 @@ pub(super) fn try_finish_element_removing_steps(
     {
         return false;
     }
-    // A name registered with the document and any custom highlight styles live in rare data.
+    // Any custom highlight styles live in rare data.
     // Anchor names come from the installed style. Leave animation cancellation to the callback.
     // SAFETY: The prefix belongs to a live HTML element, unchanged during the checks.
     if element.core.id().is_some()

@@ -794,7 +794,6 @@ private:
     bool m_is_style_query_container : 1 { false };
     bool m_is_size_query_container : 1 { false };
     bool m_style_uses_tree_counting_function : 1 { false };
-    bool m_has_name : 1 { false };
     // Whether the style attribute was set while the element was not connected, so that whether Content Security
     // Policy blocks it is decided when the element is inserted.
     bool m_style_attribute_awaits_content_security_policy_check : 1 { false };

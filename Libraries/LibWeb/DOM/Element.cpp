@@ -3313,8 +3313,6 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         unblock_rendering();
     }
 
-    auto value_or_empty = value.has_value() ? value->utf16_view() : u""sv;
-
     switch (local_name.raw_identity()) {
     case HTML::AttributeNames::id.raw_identity(): {
         // NB: libweb_rust has already kept the element's new ID, and staged it with the style engine, see
@@ -3331,14 +3329,6 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         }
         break;
     }
-    case HTML::AttributeNames::name.raw_identity():
-        m_has_name = !value_or_empty.is_empty();
-        if (m_has_name) {
-            ensure_element_rare_data().name = Utf16FlyString::from_utf16(value_or_empty);
-        } else if (auto* rare_data = element_rare_data()) {
-            rare_data->name = {};
-        }
-        break;
     case HTML::AttributeNames::class_.raw_identity():
         // NB: libweb_rust has already parsed the classes, and staged those that joined or left with the style engine,
         //     see Rust/src/dom/attributes.rs.
@@ -3434,12 +3424,10 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
 
 Optional<Utf16FlyString> Element::name() const
 {
-    if (!m_has_name)
+    auto name = get_attribute_ns({}, HTML::AttributeNames::name);
+    if (!name.has_value() || name->is_empty())
         return {};
-    auto const* rare_data = element_rare_data();
-    VERIFY(rare_data);
-    VERIFY(rare_data->name.has_value());
-    return rare_data->name;
+    return Utf16FlyString::from_utf16(name->utf16_view());
 }
 
 Optional<Utf16FlyString> Element::is_value() const

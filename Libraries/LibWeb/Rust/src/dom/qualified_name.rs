@@ -130,9 +130,7 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
     };
     let step_facts = match ascii {
         // The names DOM::Element::attribute_changed() acts on.
-        b"blocking" | b"name" | b"class" | b"style" | b"dir" | b"lang" | b"part" | b"exportparts" => {
-            LOCAL_NAME_HAS_BASE_STEPS
-        }
+        b"blocking" | b"class" | b"style" | b"dir" | b"lang" | b"part" | b"exportparts" => LOCAL_NAME_HAS_BASE_STEPS,
         // https://w3c.github.io/aria/#ARIAMixin
         b"aria-activedescendant"
         | b"aria-controls"
