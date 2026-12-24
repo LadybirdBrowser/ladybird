@@ -30,7 +30,9 @@ use super::node_ref::NodeRef;
 use super::rare_extras::ensure_rare_extras;
 use super::rare_extras::rare_extras;
 use super::slots::NodeListField;
+use crate::css::element_states::{is_being_activated, set_node_and_ancestors_being_activated};
 use crate::css::style::element_facts;
+use crate::dom::queries::flat_tree_parent;
 use crate::stage::MainThread;
 
 /// The top layer and the pending top layer removals of a document.
@@ -179,6 +181,10 @@ fn set_rendered_in_top_layer(main_thread: &mut MainThread<'_>, element: NodeRef,
     //     so the style mirror is told here rather than where the element arrives.
     element_facts::record_element_facts(main_thread, element, element_facts::ELEMENT_FACTS_ALL);
     hooks::top_layer_step(main_thread, element, TopLayerStep::RenderedInTopLayerChanged);
+    // NB: The being activated state reaches the flat tree ancestors up to the next top layer boundary.
+    if is_being_activated(element) {
+        set_node_and_ancestors_being_activated(main_thread, flat_tree_parent(element), !rendered_in_top_layer);
+    }
 }
 
 /// https://drafts.csswg.org/css-position-4/#add-an-element-to-the-top-layer

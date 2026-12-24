@@ -1246,13 +1246,6 @@ pub(crate) fn editing_host_focus_changed(main_thread: &mut MainThread<'_>, eleme
     set_editing_host_selection_anchor(main_thread, document, element, 0, false);
 }
 
-/// See [`editing_host_focus_changed`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_editing_host_focus_changed(element: EntryNode<'_>, focused: bool) {
-    let (mut main_thread, element) = element.enter();
-    editing_host_focus_changed(&mut main_thread, element, focused);
-}
-
 /// How a key scrolls the document, as its default action does where nothing else takes it.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

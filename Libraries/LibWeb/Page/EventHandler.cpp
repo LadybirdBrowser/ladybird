@@ -415,7 +415,7 @@ EventResult EventHandler::handle_keydown(Web::KeyEvent const& event, bool was_le
     // Using the keyboard means focus is indicated again, even if a click moved it last. A shortcut, with Ctrl, Alt, or
     // Super held, doesn't count.
     if (!(event.modifiers & (UIEvents::KeyModifier::Mod_Alt | UIEvents::KeyModifier::Mod_Ctrl | UIEvents::KeyModifier::Mod_Super)))
-        document->note_keyboard_interaction();
+        DOM::RustFFI::rust_html_note_keyboard_interaction(document.ptr());
 
     auto key = key_stroke_of(event);
     key.async_scroll_performed_default_action |= was_left_behind_by_compositor;

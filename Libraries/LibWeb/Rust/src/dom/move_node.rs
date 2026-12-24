@@ -318,7 +318,7 @@ pub(crate) fn move_node(
         for (&element, was_read_write) in elements.as_slice().iter().zip(previous_read_write_states) {
             invalidate_after_read_write_state_change(main_thread, element, was_read_write);
         }
-        invalidate_after_focused_element_keyboard_input_change(node.document());
+        invalidate_after_focused_element_keyboard_input_change(main_thread, node.document());
     }
 
     // NB: The callback does what the move does for a media element parent, see hooks::end_move().

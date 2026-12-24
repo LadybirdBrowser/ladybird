@@ -31,8 +31,6 @@ use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
-use super::node_class::NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
-use super::node_class::NODE_CLASS_HAS_FOCUSABILITY;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
@@ -1249,12 +1247,6 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.adopting_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
         }
-        if steps.is_focusable.is_some() {
-            bits[index] |= NODE_CLASS_HAS_FOCUSABILITY;
-        }
-        if steps.focus_change_steps.is_some() {
-            bits[index] |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
-        }
         if NodeClassId::from_index(index).is_a(NodeClassId::SVGElement) {
             bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS
                 | NODE_CLASS_HAS_REMOVING_STEPS
@@ -1268,7 +1260,7 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
 };
 
 #[inline(always)]
-fn element_steps(class: NodeClassId) -> &'static ElementSteps {
+pub(crate) fn element_steps(class: NodeClassId) -> &'static ElementSteps {
     &ELEMENT_STEPS[class.index()]
 }
 
@@ -1421,26 +1413,6 @@ pub(super) fn run_attribute_change_steps(
     if name.namespace().is_none() && is_form_associated_element(element) {
         form_controls::attribute_change_steps(main_thread, element, name.local_name().units(), old_value.is_some());
     }
-}
-
-/// The override of DOM::EventTarget::is_focusable() in the C++ class of `element`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_class_focusable(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
-    let is_focusable = element_steps(element.class_id())
-        .is_focusable
-        .expect("only the C++ class of a class whose focusability Rust decides forwards to it");
-    is_focusable(&mut main_thread, element)
-}
-
-/// The overrides of DOM::Element::did_receive_focus() and did_lose_focus() in the C++ class of `element`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_run_class_focus_change_steps(element: EntryNode<'_>, has_focus: bool) {
-    let (mut main_thread, element) = element.enter();
-    let focus_change_steps = element_steps(element.class_id())
-        .focus_change_steps
-        .expect("only the C++ class of a class with focus change steps in Rust forwards to them");
-    focus_change_steps(&mut main_thread, element, has_focus);
 }
 
 /// Runs the steps that Rust has for the class of `element`, if any, once the computed properties of `element` changed.

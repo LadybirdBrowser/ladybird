@@ -37,8 +37,6 @@ public:
 
     static GC::Ref<EventTarget> create();
 
-    virtual bool is_focusable() const { return false; }
-
     struct EventListenerOptions {
         bool capture { false };
     };

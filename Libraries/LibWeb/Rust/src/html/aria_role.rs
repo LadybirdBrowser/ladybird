@@ -25,7 +25,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::event_listeners::has_event_listener_of_type_in;
-use crate::dom::hooks::{self, FocusStep};
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -37,6 +36,7 @@ use crate::html::aria_attributes::{
     append_elements_referred_to, has_global_aria_attribute, value_or_default_semantics,
 };
 use crate::html::attr_associated::{ReflectedElementsAttribute, internal_content_attribute};
+use crate::html::focus::is_focusable;
 use crate::html::hyperlink;
 use crate::html::input_state::type_state;
 use crate::html::microsyntaxes::code_units;
@@ -1048,7 +1048,7 @@ fn role_from_role_value(
             // https://w3c.github.io/aria/#conflict_resolution_presentation_none
             // If an element is focusable, user agents MUST ignore the none/presentation
             // role and expose the element with its implicit role.
-            if hooks::focus_step(main_thread, element, FocusStep::IsFocusable).0 {
+            if is_focusable(main_thread, element) {
                 continue;
             }
             // If an element has global WAI-ARIA states or properties, user agents MUST

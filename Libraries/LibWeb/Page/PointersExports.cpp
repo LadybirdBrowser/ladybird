@@ -7,7 +7,6 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -73,23 +72,6 @@ GC::ForeignCell* web_page_key_input_facts(DOM::Node* node, DOM::RustFFI::KeyInpu
     };
     auto hosted_navigable = page.hosted_focused_navigable();
     return hosted_navigable ? &hosted_navigable->event_handler().pointers() : nullptr;
-}
-
-void web_dom_element_set_being_activated(DOM::Element* element, bool activated)
-{
-    element->set_being_activated(activated);
-}
-
-void web_page_set_node_and_ancestors_being_activated(DOM::Node* node, bool activated)
-{
-    // https://drafts.csswg.org/selectors-4/#useraction-pseudos
-    for (auto* ancestor = node; ancestor; ancestor = ancestor->flat_tree_parent()) {
-        if (auto* element = as_if<DOM::Element>(*ancestor)) {
-            element->set_being_activated(activated);
-            if (element->rendered_in_top_layer())
-                break;
-        }
-    }
 }
 
 void web_page_note_press_event(DOM::Document* document, PressEvent event)

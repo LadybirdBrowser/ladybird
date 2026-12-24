@@ -13,7 +13,6 @@
 use ak::Utf16StringUnits;
 
 use crate::css::element_states::element_matches_state;
-use crate::css::element_states::indicates_focus;
 use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::css::state_invalidation::invalidate_after_read_write_state_change;
 use crate::css::state_invalidation::record_current_state;
@@ -49,7 +48,7 @@ use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::color_well;
 use crate::html::data_list_suggestions::close_data_list_suggestions;
 use crate::html::date_time_fields;
-use crate::html::focus::focused_area;
+use crate::html::focus::{focused_area, should_indicate_focus};
 use crate::html::form::default_button_state_maybe_changed;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::submit_button_state_changed;
@@ -488,7 +487,7 @@ fn update_rendering_and_behavior_to_type_state(
         record_element_state_changed(
             focused_element,
             FfiStateFact::FocusVisible,
-            indicates_focus(focused_element),
+            should_indicate_focus(main_thread, focused_element),
         );
     }
 }

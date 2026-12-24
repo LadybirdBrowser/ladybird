@@ -186,6 +186,10 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
         Painting::push_form_control_paint_facts(input);
         input.set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
+    case DOM::RustFFI::InputStep::BeingActivatedChanged:
+        Painting::push_form_control_paint_facts(input);
+        input.set_needs_repaint(InvalidateDisplayList::PaintCommands);
+        return false;
     case DOM::RustFFI::InputStep::InputMethodContextChanged:
         input.document().page().client().page_did_change_input_method_context();
         return false;

@@ -26,7 +26,7 @@ use crate::dom::cssom_view::{
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_steps::element_box_kind;
-use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts, ImageStep};
+use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
@@ -37,7 +37,7 @@ use crate::dom::user_select::box_user_select_used_value;
 use crate::editing::spelling::spelling_marker_containing;
 use crate::html::focus::{
     FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, focus_candidate_inclusive_ancestor, focused_area,
-    run_focusing_steps,
+    is_focusable, run_focusing_steps,
 };
 use crate::html::hyperlink::{creates_a_hyperlink, publish_image_map_areas_if_needed};
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
@@ -593,7 +593,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             }
 
             if current != node {
-                let ancestor_is_focusable = hooks::focus_step(self.main_thread, current, FocusStep::IsFocusable).0;
+                let ancestor_is_focusable = is_focusable(self.main_thread, current);
                 // NB: Asking whether an element is focusable catches up its style, animations included, which can leave
                 //     layout stale for what is read of it next.
                 self.update_layout();

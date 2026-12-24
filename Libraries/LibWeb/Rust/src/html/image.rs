@@ -2407,12 +2407,8 @@ pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_
     while let Some(current) = image {
         // The shapes of area elements in an image map associated with an img element that is being rendered and is
         // not inert.
-        if hooks::focus_step(
-            main_thread,
-            current,
-            hooks::FocusStep::MeetsFocusableAreaRenderingRequirements,
-        )
-        .0 && !crate::html::focus::is_inert(current)
+        if crate::html::focus::meets_focusable_area_rendering_requirements(main_thread, current)
+            && !crate::html::focus::is_inert(current)
         {
             return true;
         }

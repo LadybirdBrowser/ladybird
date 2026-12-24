@@ -320,8 +320,6 @@ bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* node, u
         return element.is_target();
     case FfiStateFact::PictureInPicture:
         return element.is_picture_in_picture_element();
-    case FfiStateFact::FocusVisible:
-        return element.should_indicate_focus();
     default:
         break;
     }

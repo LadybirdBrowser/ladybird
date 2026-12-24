@@ -7,7 +7,6 @@
  */
 
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/DOM/ContentVisibility.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -203,7 +202,7 @@ Utf16String get_the_text_steps(HTMLElement& element)
 
     // INTEROP: Skipped contents of a content-visibility: hidden element have no rendered text, though they are not
     //          being rendered, in other engines too.
-    if (DOM::is_in_content_visibility_hidden_skipped_contents(element))
+    if (DOM::RustFFI::rust_dom_is_in_content_visibility_hidden_skipped_contents(&element))
         return {};
 
     if (!element.has_layout_box())

@@ -18,11 +18,9 @@ use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LABELABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::id_map::get_an_element_by_id;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::focus::run_focusing_steps_for;
@@ -205,12 +203,4 @@ pub(crate) fn activation_behavior(
     }
 
     run_focusing_steps_for(main_thread, control);
-}
-
-/// The labeled control of `label`, a label element, for C++.
-/// https://html.spec.whatwg.org/multipage/forms.html#labeled-control
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_label_control(label: EntryNode<'_>) -> *const NodeCell {
-    let (main_thread, label) = label.enter();
-    control(&main_thread, label).map_or(core::ptr::null(), |control| core::ptr::from_ref(control.cell()))
 }
