@@ -184,6 +184,20 @@ impl CssTransitionState {
     }
 }
 
+/// The end of a rendering update that a CSS animation which began beside one waits for, before which its pending task does
+/// not run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WaitsForUpdate {
+    /// None: the end of any update may run the task, and so may its update of the timelines.
+    No,
+    /// The end of the update in flight, which does not run the task. The timelines are updated next in the update after.
+    EndOfThis,
+    /// The end of the update after the one in flight.
+    EndOfNext,
+    /// The end of the update that runs next, which runs the task.
+    EndOfNextOnly,
+}
+
 /// What kind of animation an animation is, with the state of its kind.
 pub(crate) enum AnimationKind {
     /// An animation script created.
@@ -253,6 +267,7 @@ pub(crate) struct AnimationRecord {
     pub(crate) auto_align_start_time: bool,
     /// Whether the animation is disassociated from its target once it is inert.
     pub(crate) disassociation_from_target_pending: bool,
+    pub(crate) waits_for_update: WaitsForUpdate,
     /// https://www.w3.org/TR/web-animations-1/#dom-animation-id
     /// None where it is the empty string.
     pub(crate) dom_id: RetainedUtf16FlyString,
@@ -285,6 +300,7 @@ impl AnimationRecord {
             play_state_when_disassociated_from_target: None,
             auto_align_start_time: false,
             disassociation_from_target_pending: false,
+            waits_for_update: WaitsForUpdate::No,
             dom_id: RetainedUtf16FlyString::none(),
             global_animation_list_order: GlobalAnimationListOrder::mint(),
             // NB: The initial edges, normal, are the start and the end of the entire timeline.

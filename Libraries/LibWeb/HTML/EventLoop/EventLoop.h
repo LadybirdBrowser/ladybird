@@ -313,6 +313,7 @@ private:
     void process_input_events_that_waited_for_rendering_update();
     bool finish_ended_rendering_update_as_its_layout_flew();
     void note_script_ran_beside_rendering_update_in_flight();
+    void take_in_style_written_beside_rendering_update(RenderingUpdateInFlight&);
     // Goes on with the rendering update in flight where it has landed, and presents the recordings that have landed.
     void take_finished_frames_in();
     void update_hovers_that_may_be_stale(HoverUpdatePoint);

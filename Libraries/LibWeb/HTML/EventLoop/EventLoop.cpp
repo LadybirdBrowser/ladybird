@@ -1717,6 +1717,7 @@ void EventLoop::resume_rendering_update_in_flight()
     auto update = m_rendering_update_in_flight.release_nonnull();
     {
         TemporaryChange running { m_running_rendering_task, true };
+        take_in_style_written_beside_rendering_update(*update);
         // The style and layout of the doc whose transaction flew take it in, waiting for it to land.
         // NB: Script that ran beside the update ran after it, as far as the script can tell, so the elements its style
         //     changes give auto in contain-intrinsic-size record their sizes in the next update, as resize observations
@@ -1770,8 +1771,10 @@ bool EventLoop::finish_ended_rendering_update_as_its_layout_flew()
 
 void EventLoop::note_script_ran_beside_rendering_update_in_flight()
 {
-    if (m_rendering_update_in_flight)
-        m_rendering_update_in_flight->script_ran_beside = true;
+    if (!m_rendering_update_in_flight)
+        return;
+    m_rendering_update_in_flight->script_ran_beside = true;
+    Animations::RustFFI::animations_document_set_css_animations_begin(&m_rendering_update_in_flight->document().document_animations(), Animations::RustFFI::CssAnimationsBegin::AfterTheUpdateInFlight);
 }
 
 bool EventLoop::has_rendering_update_in_flight_of(DOM::Document const& document) const
@@ -1905,6 +1908,21 @@ bool EventLoop::rendering_update_in_flight_holds_tasks_of(DOM::Document const* d
     VERIFY_NOT_REACHED();
 }
 
+// Layout needs a style for every element, so the update takes in the style of what was written beside it before it goes
+// on. Script that wrote it came after the update, so the CSS animations this creates begin with the next one.
+void EventLoop::take_in_style_written_beside_rendering_update(RenderingUpdateInFlight& update)
+{
+    auto& document = update.document();
+    if (!update.script_ran_beside || !document.navigable() || document.navigable()->active_document().ptr() != &document)
+        return;
+    auto begin = [&](Animations::RustFFI::CssAnimationsBegin css_animations_begin) {
+        return Animations::RustFFI::animations_document_set_css_animations_begin(&document.document_animations(), css_animations_begin);
+    };
+    auto began = begin(Animations::RustFFI::CssAnimationsBegin::InTheNextUpdate);
+    document.update_style();
+    begin(began);
+}
+
 // The layout of the doc whose style update flew runs beside the event loop as well, once the event loop has taken
 // the transaction in. Answers whether it flies.
 bool EventLoop::let_layout_of_rendering_update_fly()
@@ -1912,6 +1930,7 @@ bool EventLoop::let_layout_of_rendering_update_fly()
     auto& update = *m_rendering_update_in_flight;
     VERIFY(!update.layout_flew);
     auto& document = update.document();
+    take_in_style_written_beside_rendering_update(update);
     if (!document.let_layout_fly(style_flight_blocker(document)))
         return false;
     update.layout_flew = true;
