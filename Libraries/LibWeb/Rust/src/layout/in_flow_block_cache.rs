@@ -657,18 +657,19 @@ impl InFlowBlockCacheStore {
 
     /// The memo kept of the box in `slot` for which `stands` holds and that placed the fragment `fragment_identity`,
     /// which the box committed.
-    pub(super) fn memo_shown_by(
+    pub(super) fn with_memo_shown_by<R>(
         &self,
         slot: u32,
         fragment_identity: u64,
         stands: impl Fn(&FlowMemo) -> bool,
-    ) -> Option<FlowMemo> {
+        read: impl FnOnce(&FlowMemo) -> Option<R>,
+    ) -> Option<R> {
         self.entries.with_row(slot as usize, |row| {
             row?.memos
                 .iter()
                 .flatten()
                 .find(|memo| memo.fragment_identity == fragment_identity && stands(memo))
-                .map(|memo| (**memo).clone())
+                .and_then(|memo| read(memo))
         })
     }
 
