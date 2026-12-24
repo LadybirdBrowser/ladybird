@@ -23,7 +23,7 @@ impl Clone for CppCell {
 /// The C++ classes of the cells that LibWeb's C++ code lends the exports of the crate, which name the class of a
 /// LentCppCell.
 pub(crate) mod cpp_class {
-    pub(crate) use libweb_rust::dom::node_class::node_classes::{Document, Element, Node};
+    pub(crate) use libweb_rust::dom::node_class::node_classes::{Document, Element};
 
     /// A GC::Cell of any class, which the code that the export hands it to does not rely on.
     pub(crate) enum Cell {}

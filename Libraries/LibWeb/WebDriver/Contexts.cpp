@@ -55,51 +55,17 @@ JsonObject window_proxy_reference_object(HTML::WindowProxy const& window)
     return object;
 }
 
-static GC::Ptr<HTML::LocalNavigable> find_navigable_with_handle(StringView handle, bool should_be_top_level)
-{
-    for (auto& navigable : Web::HTML::all_local_navigables()) {
-        if (navigable.is_top_level_traversable() != should_be_top_level)
-            continue;
+extern "C" HTML::WindowProxy* web_webdriver_window_proxy_with_handle(ReadonlyBytes handle, bool is_window);
 
-        if (window_handle(navigable) == handle)
-            return navigable;
+// NB: The associated window of the browsing context with the window handle, which is a top-level one if `is_window`, and
+//     not one otherwise.
+HTML::WindowProxy* web_webdriver_window_proxy_with_handle(ReadonlyBytes handle, bool is_window)
+{
+    for (auto& navigable : HTML::all_local_navigables()) {
+        if (navigable.is_top_level_traversable() == is_window && window_handle(navigable) == StringView { handle })
+            return navigable.active_window_proxy().ptr();
     }
-
-    return {};
-}
-
-// https://w3c.github.io/webdriver/#dfn-deserialize-a-web-frame
-// NB: Steps 1 and 2 are in Bindings/Rust/src/webdriver/json.rs, which passes the reference.
-ErrorOr<GC::Ref<HTML::WindowProxy>, WebDriver::Error> deserialize_web_frame(StringView reference)
-{
-    // 3. Let browsing context be the browsing context whose window handle is reference, or null if no such browsing
-    //    context exists.
-    auto navigable = find_navigable_with_handle(reference, false);
-
-    // 4. If browsing context is null or a top-level browsing context, return error with error code no such frame.
-    // NOTE: We filtered on the top-level browsing context condition in the previous step.
-    if (!navigable)
-        return WebDriver::Error::from_code(WebDriver::ErrorCode::NoSuchFrame, "Could not locate frame"sv);
-
-    // 5. Return success with data browsing context's associated window.
-    return *navigable->active_window_proxy();
-}
-
-// https://w3c.github.io/webdriver/#dfn-deserialize-a-web-frame
-// NB: Steps 1 and 2 are in Bindings/Rust/src/webdriver/json.rs, which passes the reference.
-ErrorOr<GC::Ref<HTML::WindowProxy>, WebDriver::Error> deserialize_web_window(StringView reference)
-{
-    // 3. Let browsing context be the browsing context whose window handle is reference, or null if no such browsing
-    //    context exists.
-    auto navigable = find_navigable_with_handle(reference, true);
-
-    // 4. If browsing context is null or not a top-level browsing context, return error with error code no such window.
-    // NOTE: We filtered on the top-level browsing context condition in the previous step.
-    if (!navigable)
-        return WebDriver::Error::from_code(WebDriver::ErrorCode::NoSuchWindow, "Could not locate window"sv);
-
-    // 5. Return success with data browsing context's associated window.
-    return *navigable->active_window_proxy();
+    return nullptr;
 }
 
 // https://w3c.github.io/webdriver/#dfn-no-longer-open

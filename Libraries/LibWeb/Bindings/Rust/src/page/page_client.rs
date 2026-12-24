@@ -195,8 +195,8 @@ impl CppPageClient {
     ) {
         let data = Root::new(vm, data);
         let mut steps = |builder: &JsonBuilder, error: &ErrorSlot| {
-            let mut session = Session::new(vm, browsing_context.clone(), error);
-            session.json_clone(builder, data.value()).is_ok()
+            let result = Session::new(vm, browsing_context.clone()).json_clone(builder, data.value());
+            result.inspect_err(|failure| failure.set_in(error)).is_ok()
         };
         let (context, steps) = json_clone_steps(&mut steps);
         // SAFETY: The page client and the name are live, and the context outlives the call.

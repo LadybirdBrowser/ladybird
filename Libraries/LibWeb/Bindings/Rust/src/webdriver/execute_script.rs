@@ -6,60 +6,48 @@
 
 //! Execute Script and Execute Async Script of WebDriver, https://w3c.github.io/webdriver/#executing-script
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::{Span, Utf16String};
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
-    EcmascriptFunctionObject, EmbedderCell, EmbedderClass, EmbedderValue, FunctionKind, Gc, MarkedVec, Realm, Root,
-    ThrowCompletionOr, Trace, Value, Vm, call, compile_dynamic_function,
+    EcmascriptFunctionObject, EmbedderCell, EmbedderClass, EmbedderValue, FunctionKind, Gc, GcRefCell, MarkedVec,
+    Realm, Root, ThrowCompletionOr, Trace, Value, Vm, call, compile_dynamic_function,
 };
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise, deferred_invoke, promise_object,
     react_to_promise, reject_promise, resolve_promise,
 };
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::document::CppDocument;
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
 };
 use crate::html::navigable::CppBrowsingContext;
 use crate::infra::json::utf16_string_of_utf8;
+use crate::page::state::PageStateRef;
+use crate::platform::timer::CppTimer;
+use crate::webdriver::commands::Command;
 use crate::webdriver::json::{
-    ErrorSlot, JsonBuilder, JsonCloneSteps, ScriptArguments, Session, json_clone_steps, script_arguments_from_raw,
+    ErrorCode, Json, ScriptArguments, Session, WebDriverError, json_deserialize_script_arguments,
 };
-
-unsafe extern "C" {
-    /// Completes the execution of a script whose promise settled, unless the timer of the execution timed out: stops
-    /// the timer, and runs the completion steps with the result of the JSON clone steps, which LibWeb runs given the
-    /// context, as the data of an error if the promise was rejected.
-    fn web_webdriver_complete_script(
-        timer: *mut c_void,
-        on_complete: *mut c_void,
-        rejected: bool,
-        context: *mut c_void,
-        steps: JsonCloneSteps,
-    );
-}
+use crate::webdriver::properties::{get_property, object_of};
 
 /// The state of an execution of a script, which the steps that run in parallel and the reactions to its promise share.
 #[derive(Trace)]
-struct ScriptExecution {
-    browsing_context: CppBrowsingContext,
+pub(crate) struct ScriptExecution {
     realm: Gc<Realm>,
-    #[gc(untraced)]
-    body: Utf16String,
+    #[gc(untraced = "it holds no GC cells")]
+    script: Rc<Script>,
     arguments: Gc<EmbedderCell<ScriptArguments>>,
-    #[gc(untraced)]
-    asynchronous: bool,
-    timer: CppCell,
-    on_complete: CppCell,
+    timer: GcRefCell<Option<CppTimer>>,
+    command: Command,
     promise: WebIdlPromise,
 }
+
+pub(crate) type ScriptExecutionRef = Gc<EmbedderCell<ScriptExecution>>;
 
 static SCRIPT_EXECUTION_CLASS: EmbedderClass<ScriptExecution> = EmbedderClass::new("WebDriverScriptExecution");
 
@@ -138,13 +126,21 @@ fn execute_a_function_body(
     completion
 }
 
+/// Ends the wait for the execution, and answers false if it ended before.
+fn stop_waiting_for_execution(vm: &Vm, execution: ScriptExecutionRef) -> bool {
+    let mut running_script = execution.command.page.webdriver_input.running_script.borrow_mut(vm);
+    if *running_script != Some(execution) {
+        return false;
+    }
+    *running_script = None;
+    if let Some(timer) = &*execution.timer.borrow() {
+        timer.stop();
+    }
+    true
+}
+
 /// Resolves or rejects the promise of the execution with the value, as the reactions to the promise of the script do.
-fn settle_promise_of_execution(
-    cx: &BrandedCallContext<'_>,
-    execution: Gc<EmbedderCell<ScriptExecution>>,
-    value: Value,
-    reject: bool,
-) {
+fn settle_promise_of_execution(cx: &BrandedCallContext<'_>, execution: ScriptExecutionRef, value: Value, reject: bool) {
     with_temporary_execution_context_and_callbacks(execution.realm, || {
         if reject {
             reject_promise(cx.vm(), execution.promise, value);
@@ -156,10 +152,10 @@ fn settle_promise_of_execution(
 
 /// Step 8 of Execute Script and of Execute Async Script, which run in parallel,
 /// https://w3c.github.io/webdriver/#execute-script and https://w3c.github.io/webdriver/#execute-async-script
-fn run_script_in_parallel(vm: &Vm, execution: Gc<EmbedderCell<ScriptExecution>>) {
+fn run_script_in_parallel(vm: &Vm, execution: ScriptExecutionRef) {
     let realm = execution.realm;
     with_temporary_execution_context_and_callbacks(realm, || {
-        if !execution.asynchronous {
+        if !execution.script.asynchronous {
             // 1. Let scriptPromise be the result of promise-calling execute a function body, with arguments body and
             //    arguments.
             // https://w3ctag.github.io/promises-guide/#should-promise-call
@@ -170,8 +166,8 @@ fn run_script_in_parallel(vm: &Vm, execution: Gc<EmbedderCell<ScriptExecution>>)
             // promise as if by using Promise.reject(). We call this "promise-calling" the function.
             let script_promise = match execute_a_function_body(
                 vm,
-                &execution.browsing_context,
-                &execution.body,
+                &execution.command.browsing_context,
+                &execution.script.body,
                 &execution.arguments.values,
             ) {
                 Ok(value) => create_resolved_promise(vm, realm, value),
@@ -205,8 +201,12 @@ fn run_script_in_parallel(vm: &Vm, execution: Gc<EmbedderCell<ScriptExecution>>)
         arguments.push(Value::from_object(resolving_functions.resolve));
 
         // 3. Let scriptResult be the result of calling execute a function body, with arguments body and arguments.
-        let script_result =
-            execute_a_function_body(vm, &execution.browsing_context, &execution.body, &arguments.values());
+        let script_result = execute_a_function_body(
+            vm,
+            &execution.command.browsing_context,
+            &execution.script.body,
+            &arguments.values(),
+        );
 
         // 4. If scriptResult.[[Type]] is not normal, then reject promise with value scriptResult.[[Value]], and abort
         //    these steps.
@@ -265,63 +265,77 @@ fn run_script_in_parallel(vm: &Vm, execution: Gc<EmbedderCell<ScriptExecution>>)
 }
 
 /// Completes the execution with the value of its promise, which was fulfilled with it, or rejected where `rejected`.
-fn complete_execution(
-    cx: &BrandedCallContext<'_>,
-    execution: Gc<EmbedderCell<ScriptExecution>>,
-    value: Value,
-    rejected: bool,
-) {
+fn complete_execution(cx: &BrandedCallContext<'_>, execution: ScriptExecutionRef, value: Value, rejected: bool) {
     let vm = cx.vm();
-    let value = Root::new(vm, value);
-    let mut steps = |builder: &JsonBuilder, error: &ErrorSlot| {
-        let mut session = Session::new(vm, execution.browsing_context.clone(), error);
-        session.json_clone(builder, value.value()).is_ok()
-    };
-    let (context, steps) = json_clone_steps(&mut steps);
-    // SAFETY: The execution keeps the timer and the completion steps alive, and the context outlives the call.
-    unsafe {
-        web_webdriver_complete_script(
-            execution.timer.as_ptr(),
-            execution.on_complete.as_ptr(),
-            rejected,
-            context,
-            steps,
-        );
+    if !stop_waiting_for_execution(vm, execution) {
+        return;
     }
+    let value = Root::new(vm, value);
+    execution.command.complete_with(|builder| {
+        // 11. If promise is fulfilled with value v, let result be JSON clone with session and v, and return success
+        //     with data result.
+        // 12. If promise is rejected with reason r, let result be JSON clone with session and r, and return error with
+        //     error code javascript error and data result.
+        // NB: LibWeb adds what the builder holds to the error.
+        Session::new(vm, execution.command.browsing_context.clone()).json_clone(builder, value.value())?;
+        if rejected {
+            return Err(WebDriverError::new(
+                ErrorCode::JavascriptError,
+                "Script returned an error",
+            ));
+        }
+        Ok(())
+    });
 }
 
-/// Steps 7 to 9 of Execute Script, or of Execute Async Script where `asynchronous`, given the body and the arguments of
-/// the script, the timer, and the steps that complete the execution, which run once the promise of step 7 settles,
-/// https://w3c.github.io/webdriver/#execute-script and https://w3c.github.io/webdriver/#execute-async-script
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webdriver_execute_script(
-    browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    body: Span<'_, u8>,
-    arguments: &LentCppCell<cpp_class::Cell>,
-    asynchronous: bool,
-    timer: &LentCppCell<cpp_class::Cell>,
-    on_complete: &LentCppCell<cpp_class::Cell>,
+/// A command that executes a script.
+pub(super) struct Script {
+    pub(super) body: Utf16String,
+    pub(super) asynchronous: bool,
+    pub(super) timeout: Option<u64>,
+}
+
+/// Steps 4 to 12 of Execute Script and of Execute Async Script, https://w3c.github.io/webdriver/#execute-script and
+/// https://w3c.github.io/webdriver/#execute-async-script
+pub(super) fn execute_script(
+    vm: &Vm,
+    command: Command,
+    document: &CppDocument,
+    script: Rc<Script>,
+    arguments: Gc<EmbedderCell<ScriptArguments>>,
 ) {
-    let vm = browsing_context.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    // SAFETY: C++ passes the arguments that web_webdriver_json_deserialize_script_arguments() returned.
-    let arguments = unsafe { script_arguments_from_raw(NonNull::from(arguments).as_ptr().cast()) };
+    let realm = document.relevant_settings_object().realm();
 
     // AD-HOC: An execution context is required for Promise creation hooks.
     with_temporary_execution_context_and_callbacks(realm, || {
         // 7. Let promise be a new Promise.
         let promise = create_promise(vm, realm);
+        let page = command.page;
         let execution = SCRIPT_EXECUTION_CLASS.allocate(vm, |_| ScriptExecution {
-            browsing_context: CppBrowsingContext::from_lent(browsing_context),
             realm,
-            body: utf16_string_of_utf8(body),
+            script: Rc::clone(&script),
             arguments,
-            asynchronous,
-            timer: CppCell::from_lent(timer),
-            on_complete: CppCell::from_lent(on_complete),
+            timer: GcRefCell::new(None),
+            command,
             promise,
         });
+        *page.webdriver_input.running_script.borrow_mut(vm) = Some(execution);
+
+        // 4. Let timeout be session's session timeouts' script timeout.
+        // 5. Let timer be a new timer.
+        // 6. If timeout is not null:
+        if let Some(timeout) = script.timeout {
+            // 1. Start the timer with timer and timeout.
+            let timer = CppTimer::create_single_shot(vm, timeout, execution, |vm, execution| {
+                // 10. If promise is still pending and timer's timeout fired flag is set, return error with error code
+                //     script timeout.
+                if stop_waiting_for_execution(vm, execution) {
+                    let error = WebDriverError::new(ErrorCode::ScriptTimeoutError, "Script timed out");
+                    execution.command.complete(Err(error));
+                }
+            });
+            *execution.timer.borrow_mut(vm) = Some(timer);
+        }
 
         // 8. Run the following substeps in parallel:
         deferred_invoke(vm, execution, run_script_in_parallel);
@@ -341,4 +355,40 @@ pub extern "C" fn web_webdriver_execute_script(
             }),
         );
     });
+}
+
+/// Completes the script that the page runs for a command, as a dialog opened.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webdriver_page_did_open_dialog(page: PageStateRef) {
+    // https://w3c.github.io/webdriver/#dfn-execute-a-function-body
+    // If at any point during the algorithm a user prompt appears, immediately return Completion { [[Type]]: normal,
+    // [[Value]]: null, [[Target]]: empty }, but continue to run the other steps of this algorithm in parallel.
+    let vm = Vm::of_this_thread();
+    let running_script = *page.webdriver_input.running_script.borrow();
+    if let Some(execution) = running_script.filter(|execution| stop_waiting_for_execution(vm, *execution)) {
+        execution.command.complete(Ok(Json::Null));
+    }
+}
+
+/// https://w3c.github.io/webdriver/#dfn-extract-the-script-arguments-from-a-request
+pub(super) fn extract_the_script_arguments_from_a_request(
+    vm: &Vm,
+    browsing_context: &CppBrowsingContext,
+    parameters: &Json,
+) -> Result<(Utf16String, Gc<EmbedderCell<ScriptArguments>>), WebDriverError> {
+    let parameters = object_of(parameters)?;
+
+    // 1. Let script be the result of getting a property named script from the parameters.
+    // 2. If script is not a String, return error with error code invalid argument.
+    let script = get_property::<&[u8]>(parameters, "script")?;
+
+    // 3. Let args be the result of getting a property named args from the parameters.
+    // 4. If args is not an Array return error with error code invalid argument.
+    let args = get_property::<&[Json]>(parameters, "args")?;
+
+    // 5. Let arguments be the result of calling the JSON deserialize algorithm with arguments args.
+    let arguments = json_deserialize_script_arguments(vm, browsing_context, args)?;
+
+    // 6. Return success with data script and arguments.
+    Ok((utf16_string_of_utf8(Span::new(script)), arguments))
 }

@@ -18,9 +18,6 @@ namespace Web::WebDriver {
 
 JsonObject window_proxy_reference_object(HTML::WindowProxy const&);
 
-ErrorOr<GC::Ref<HTML::WindowProxy>, WebDriver::Error> deserialize_web_frame(StringView reference);
-ErrorOr<GC::Ref<HTML::WindowProxy>, WebDriver::Error> deserialize_web_window(StringView reference);
-
 WEB_API ErrorOr<void, WebDriver::Error> ensure_browsing_context_is_open(GC::Ptr<HTML::BrowsingContext>);
 
 }

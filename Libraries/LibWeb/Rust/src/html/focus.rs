@@ -1221,7 +1221,7 @@ fn currently_focused_area_of_top_level_traversable(
 }
 
 /// Designates `focused_area`, or the viewport where it is none, as the focused area of `document`.
-fn set_focused_area(
+pub(crate) fn set_focused_area(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     focused_area: Option<NodeRef>,

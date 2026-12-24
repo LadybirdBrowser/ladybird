@@ -428,6 +428,13 @@ pub(crate) fn device_pixel_ratio_of(window: &CppWindow) -> f64 {
     unsafe { web_html_window_metric(window.as_ptr(), WindowMetric::DevicePixelRatio) }
 }
 
+/// The scrollX and the scrollY of the window.
+pub(crate) fn scroll_offset_of(window: &CppWindow) -> (f64, f64) {
+    // SAFETY: The Window is live.
+    let metric = |metric| unsafe { web_html_window_metric(window.as_ptr(), metric) };
+    (metric(WindowMetric::ScrollX), metric(WindowMetric::ScrollY))
+}
+
 #[inline(always)]
 fn integer_metric(this: &DomEventTarget, which: WindowMetric) -> WebIdlResult<i32> {
     // NB: LibWeb answers an integer metric as a double that holds it exactly.

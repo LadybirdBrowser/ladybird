@@ -1297,7 +1297,7 @@ pub(crate) fn set_inner_html(
 }
 
 /// The innerHTML setter steps of Element that follow the get trusted type compliant input algorithm.
-fn set_inner_html_to_compliant_input(
+pub(crate) fn set_inner_html_to_compliant_input(
     this: &DomNode,
     cx: impl OnMainThread,
     compliant_string: &Utf16String,

@@ -14,9 +14,9 @@ use ak::{Span, Utf16String};
 use libcompositing_rust::css_pixels::CssPixelPoint;
 use libjs_rust::api::{GcRefCell, Trace, Utf16View, Vm};
 use libweb_rust::crypto::crypto::generate_random_uuid;
-use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, with_temporary_execution_context};
 use crate::bindings::promise::deferred_invoke;
 use crate::bindings::world::StoredPromise;
@@ -29,8 +29,9 @@ use crate::webdriver::action_objects::{
     Action, ActionObject, ActionsOptions, Origin, PointerFields, PointerMoveFields, PointerUpDownFields,
     extract_an_action_sequence,
 };
-use crate::webdriver::bidi::complete_command;
+use crate::webdriver::commands::{Command, complete_command};
 use crate::webdriver::element_references::get_or_create_a_reference;
+use crate::webdriver::execute_script::ScriptExecutionRef;
 use crate::webdriver::input_state::{InputId, InputSourceType, InputState};
 use crate::webdriver::json::{ErrorCode, ErrorSlot, Json, JsonBuilder, JsonNode, WebDriverError};
 
@@ -49,6 +50,8 @@ pub(crate) struct WebDriverInput {
     //     are dispatched. Commands for a traversable run one at a time here, so that only one of them waits in the
     //     queue.
     bidi_commands: GcRefCell<VecDeque<BidiInputCommand>>,
+    /// The script that a command waits for.
+    pub(super) running_script: GcRefCell<Option<ScriptExecutionRef>>,
 }
 
 impl WebDriverInput {
@@ -86,9 +89,9 @@ pub(crate) enum Completion {
 impl Completion {
     pub(super) fn complete(&self, vm: &Vm, page: PageStateRef, result: Result<(), WebDriverError>) {
         match self {
-            Self::Command(on_complete) => complete(on_complete, &result),
+            Self::Command(on_complete) => complete(on_complete, result),
             Self::BidiCommand(on_complete) => {
-                complete(on_complete, &result);
+                complete(on_complete, result);
                 let commands = &page.webdriver_input.bidi_commands;
                 commands.borrow_mut(vm).pop_front();
                 if !commands.borrow().is_empty() {
@@ -111,16 +114,11 @@ impl Completion {
 }
 
 /// Runs the completion steps of a command.
-fn complete(on_complete: &CppCell, result: &Result<(), WebDriverError>) {
-    complete_command(on_complete.as_ptr(), |builder, error| match result {
-        Ok(()) => {
-            Json::Null.append_to(builder);
-            true
-        }
-        Err(failure) => {
-            failure.set_in(error);
-            false
-        }
+fn complete(on_complete: &CppCell, result: Result<(), WebDriverError>) {
+    complete_command(on_complete, |builder| {
+        result?;
+        Json::Null.append_to(builder);
+        Ok(())
     });
 }
 
@@ -252,38 +250,15 @@ pub extern "C" fn web_bidi_enqueue_input_command(
     }
 }
 
-/// Performs the command Perform Actions with the parameters, or Release Actions without.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webdriver_run_actions_command(
-    page: PageStateRef,
-    browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
-    parameters: Option<&Span<'_, JsonNode<'_>>>,
-    on_complete: &LentCppCell<cpp_class::Cell>,
-) {
-    let vm = Vm::of_this_thread();
-    let browsing_context = CppBrowsingContext::from_lent(browsing_context);
-    let completion = Completion::Command(CppCell::from_lent(on_complete));
-    let options = ActionsOptions::WebElementOrigins;
-    match parameters {
-        Some(parameters) => {
-            let parameters = Json::of_nodes(&mut parameters.as_slice().iter());
-            perform_actions(vm, page, browsing_context, &parameters, options, completion);
-        }
-        None => release_actions(vm, page, browsing_context, options, completion),
-    }
-}
-
 /// Clicks the element, https://w3c.github.io/webdriver/#dfn-element-click: the steps for an element that is no option
 /// element.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webdriver_click_element(
-    page: PageStateRef,
-    browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
-    element: &NodeCell,
-    on_complete: &LentCppCell<cpp_class::Cell>,
-) {
-    let vm = Vm::of_this_thread();
-    let browsing_context = CppBrowsingContext::from_lent(browsing_context);
+pub(super) fn click_an_element_with_a_pointer(vm: &Vm, command: Command, element: DomNode) {
+    let Command {
+        page,
+        browsing_context,
+        on_complete,
+        ..
+    } = command;
 
     // 1. Let input state be the result of get the input state given current session and current top-level browsing
     //    context.
@@ -314,11 +289,11 @@ pub extern "C" fn web_webdriver_click_element(
     // 8. Set a property x to 0 on pointer move action.
     // 9. Set a property y to 0 on pointer move action.
     // 10. Set a property origin to element on pointer move action.
-    let reference = match get_or_create_a_reference(vm, &browsing_context, element.into()) {
+    let reference = match get_or_create_a_reference(vm, &browsing_context, element) {
         Ok(reference) => reference,
         Err(error) => {
             input_state.borrow_mut().remove_an_input_source(&input_id);
-            return Completion::Command(CppCell::from_lent(on_complete)).complete(vm, page, Err(error));
+            return Completion::Command(on_complete).complete(vm, page, Err(error));
         }
     };
     let pointer_move_action = Action::PointerMove(PointerMoveFields {
@@ -358,7 +333,7 @@ pub extern "C" fn web_webdriver_click_element(
         browsing_context,
         actions_options,
         Afterwards::RemoveInputSource(input_id),
-        Completion::Command(CppCell::from_lent(on_complete)),
+        Completion::Command(on_complete),
     );
 }
 
@@ -419,13 +394,9 @@ fn actions_for_a_typeable_string(input_id: &InputId, text: &str) -> Vec<Vec<Acti
 }
 
 /// Types the text, https://w3c.github.io/webdriver/#dfn-element-send-keys: the steps from getting the input state on.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webdriver_type_text(
-    page: PageStateRef,
-    browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
-    text: Span<'_, u8>,
-    on_complete: &LentCppCell<cpp_class::Cell>,
-) {
+pub(super) fn type_text(vm: &Vm, command: Command, text: &[u8]) {
+    let page = command.page;
+
     // 9. Let input state be the result of get the input state with session and session's current top-level browsing
     //    context.
     let input_state = page.webdriver_input.input_state();
@@ -487,13 +458,13 @@ pub extern "C" fn web_webdriver_type_text(
 
     // 14. Remove an input source with input state and input id.
     dispatch_actions(
-        Vm::of_this_thread(),
+        vm,
         page,
-        actions_for_a_typeable_string(&input_id, &String::from_utf8_lossy(text.as_slice())),
-        CppBrowsingContext::from_lent(browsing_context),
+        actions_for_a_typeable_string(&input_id, &String::from_utf8_lossy(text)),
+        command.browsing_context,
         ActionsOptions::WebElementOrigins,
         Afterwards::RemoveInputSource(input_id),
-        Completion::Command(CppCell::from_lent(on_complete)),
+        Completion::Command(command.on_complete),
     );
 }
 
