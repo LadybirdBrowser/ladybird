@@ -1511,7 +1511,6 @@ public:
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
-    GC::Ptr<HTML::CustomElementRegistry> effective_global_custom_element_registry() const;
 
     Vector<URL::Origin> internal_ancestor_origin_objects_list_creation_steps(ReferrerPolicy::ReferrerPolicy, GC::Ptr<Element> embedder = {}) const;
     Optional<Vector<URL::Origin>>& internal_ancestor_origin_objects_list() { return m_internal_ancestor_origin_objects_list; }

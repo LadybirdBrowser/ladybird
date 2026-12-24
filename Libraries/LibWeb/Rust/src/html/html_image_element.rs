@@ -11,6 +11,8 @@
 //! An img element whose image is known not to render shows its alternative text in a shadow tree instead. The img element
 //! of an image document fits its viewport, and a click shows it at its natural size. Its image requests are in image.rs.
 
+use crate::dom::shadow_root::create_user_agent_shadow_root;
+use crate::dom::shadow_root::remove_shadow_root;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -313,7 +315,7 @@ fn record_box_kind(main_thread: &mut MainThread<'_>, img: NodeRef) {
 
 fn create_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img: NodeRef) {
     assert!(img.shadow_root().is_none());
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, img, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, img, false);
 
     let wrapper = element_factory::create_html_element(main_thread, img.document(), CreatedElementName::Div);
     // Keep the wrapper from introducing a block or a bidi isolate so the fallback behaves as ordinary phrasing content.
@@ -334,7 +336,7 @@ pub(super) fn remove_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img:
         return;
     }
 
-    hooks::remove_shadow_root(main_thread, img);
+    remove_shadow_root(main_thread, img);
     image_core(&img).alt_text_node.set(None);
 }
 

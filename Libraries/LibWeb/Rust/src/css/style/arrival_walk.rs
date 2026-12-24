@@ -1169,6 +1169,11 @@ pub(super) fn cancel_deferred_element_initial_features(host: &DocumentHost, elem
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_shadow_root_connected(shadow_root: EntryNode<'_>) {
     let (_, shadow_root) = shadow_root.enter();
+    record_shadow_root_connected(shadow_root);
+}
+
+/// See [`style_engine_record_shadow_root_connected`].
+pub(crate) fn record_shadow_root_connected(shadow_root: NodeRef) {
     if !shadow_root.is_connected() {
         return;
     }

@@ -7739,22 +7739,6 @@ void Document::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> 
     RustFFI::rust_html_set_custom_element_registry_of_document(this, custom_element_registry.ptr());
 }
 
-// https://dom.spec.whatwg.org/#effective-global-custom-element-registry
-GC::Ptr<HTML::CustomElementRegistry> Document::effective_global_custom_element_registry() const
-{
-    // A document document’s effective global custom element registry is:
-
-    // 1. If document’s custom element registry is a global custom element registry, then return document’s custom
-    //    element registry.
-    // OPTIMIZATION: Whether the registry is a global custom element registry is kept when it is set, so that this does
-    //               not ask the registry each time an element looks its registry up.
-    if (m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL)
-        return custom_element_registry();
-
-    // 2. Return null.
-    return nullptr;
-}
-
 Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& options)
 {
     Layout::ForcedReadScope read { *this };

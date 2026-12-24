@@ -8,9 +8,8 @@
 //! https://dom.spec.whatwg.org/#concept-node-clone
 //!
 //! Rust runs "clone a node": it walks the subtree, clones each node, and appends each copy to the copy of its parent. C++
-//! makes the copy of a document and of a document fragment, runs the cloning steps of other specifications, and attaches
-//! a shadow root to the copy of a shadow host, through the clone hooks, which put a thrown exception in the
-//! HookException slot of the caller of the clone.
+//! makes the copy of a document and of a document fragment, and runs the cloning steps of other specifications,
+//! through the clone hooks, which put a thrown exception in the HookException slot of the caller of the clone.
 //!
 //! The spec clones the descendants by recursing into each child, and into the children of each clonable shadow root.
 //! The walk keeps the current node and its copy in local variables. It saves suspended pairs on the stack
@@ -39,6 +38,15 @@ use super::pre_insert::pre_insert;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
+use super::shadow_root::AttachShadowRootOptions;
+use super::shadow_root::attach_a_shadow_root;
+use super::shadow_root::core_of;
+use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
+use super::slots::SHADOW_ROOT_CLONABLE;
+use super::slots::SHADOW_ROOT_DECLARATIVE;
+use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
+use super::slots::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
+use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::strings::units_contain_ascii;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
@@ -194,7 +202,7 @@ impl Cloning<'_> {
 
 /// Why cloning a node threw.
 pub(crate) enum CloneError {
-    /// A step that C++ runs threw, and the exception slot of the clone holds the exception.
+    /// A step threw, and the exception slot of the clone holds the exception.
     Threw,
     /// Appending a copy to its parent threw this exception.
     Append(PreInsertValidity),
@@ -438,21 +446,53 @@ fn clone_children_and_shadow_roots(
             && let Some(shadow_root) = parent.shadow_root()
         {
             // 6. If node is an element, node is a shadow host, and node's shadow root's clonable is true:
-            //    1. Assert: copy is not a shadow host.
-            //    2. Let shadowRootRegistry be node's shadow root's custom element registry.
-            //    3. If shadowRootRegistry is a global custom element registry, then set shadowRootRegistry to
-            //       document's effective global custom element registry.
-            //    4. Attach a shadow root with copy, node's shadow root's mode, true, node's shadow root's serializable,
-            //       node's shadow root's delegates focus, node's shadow root's slot assignment, and shadowRootRegistry.
-            //    5. Set copy's shadow root's declarative to node's shadow root's declarative.
-            //    6. Set copy's shadow root's keep custom element registry null to node's shadow root's keep custom
-            //       element registry null.
-            if let Some(shadow_root_copy) =
-                hooks::attach_shadow_root_copy(main_thread, cloning.exception, parent, parent_copy)
-                    .map_err(|()| CloneError::Threw)?
-            {
-                // 7. For each child of node's shadow root's children, in tree order: clone a node given child with
-                //    document set to document, subtree set to true, and parent set to copy's shadow root.
+            let core = core_of(&shadow_root);
+            if core.flags() & SHADOW_ROOT_CLONABLE != 0 {
+                // 1. Assert: copy is not a shadow host.
+                assert!(parent_copy.shadow_root().is_none());
+
+                // 2. Let shadowRootRegistry be node's shadow root's custom element registry.
+                let mut shadow_root_registry = core.custom_element_registry().get();
+
+                // 3. If shadowRootRegistry is a global custom element registry, then set shadowRootRegistry to
+                //    document's custom element registry's effective global custom element registry.
+                if is_a_global_custom_element_registry(shadow_root_registry) {
+                    shadow_root_registry =
+                        ElementRegistry::of_effective_global_registry(cloning.document).registry(cloning.document);
+                }
+
+                // 4. Attach a shadow root with copy, node's shadow root's mode, node's shadow root's delegates focus,
+                //    node's shadow root's serializable, node's shadow root's slot assignment, true, and
+                //    shadowRootRegistry.
+                let options = AttachShadowRootOptions {
+                    closed: shadow_root.is_closed_shadow_root(),
+                    delegates_focus: core.flags() & SHADOW_ROOT_DELEGATES_FOCUS != 0,
+                    serializable: core.flags() & SHADOW_ROOT_SERIALIZABLE != 0,
+                    slot_assignment: core.slot_assignment(),
+                    clonable: true,
+                    registry: shadow_root_registry,
+                };
+                if let Err(error) = attach_a_shadow_root(main_thread, parent_copy, &options) {
+                    hooks::throw_not_supported_error(main_thread, cloning.exception, error.message());
+                    return Err(CloneError::Threw);
+                }
+                let shadow_root_copy = parent_copy.shadow_root().expect("a shadow root was attached");
+
+                // 5. Set copy's shadow root's declarative to node's shadow root's declarative.
+                // 6. Set copy's shadow root's keep custom element registry null to node's shadow root's keep custom
+                //    element registry null.
+                // AD-HOC: The copy is not custom yet, so attaching its shadow root did not make it available to element
+                //         internals. That is taken from node's shadow root, so that a cloned custom element's
+                //         internals reach the shadow root it was cloned with.
+                core_of(&shadow_root_copy).add_flags(
+                    core.flags()
+                        & (SHADOW_ROOT_DECLARATIVE
+                            | SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL
+                            | SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS),
+                );
+
+                // 7. Clone the children of node's shadow root into copy's shadow root with document set to document and
+                //    excludeDescendant set to excludeDescendant.
                 // NB: These leave fallbackRegistry at its default, null.
                 frame.step = CloneStep::Done;
                 path.push(frame, parent, parent_copy, copies);

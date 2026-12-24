@@ -415,13 +415,19 @@ impl ShadowRootCore {
     }
 
     #[inline(always)]
-    pub(super) fn add_flags(&self, flags: u16) {
+    pub(crate) fn add_flags(&self, flags: u16) {
         self.flags.set(self.flags.get() | flags);
     }
 
     #[inline(always)]
     pub(super) fn remove_flags(&self, flags: u16) {
         self.flags.set(self.flags.get() & !flags);
+    }
+
+    /// The slot assignment, as SLOT_ASSIGNMENT_*.
+    #[inline(always)]
+    pub(super) fn slot_assignment(&self) -> u8 {
+        self.slot_assignment.get()
     }
 
     #[inline(always)]
