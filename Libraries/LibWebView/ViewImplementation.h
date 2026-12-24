@@ -243,6 +243,7 @@ public:
     void did_stop_loading(Badge<CanonicalTraversable>, bool stopped_navigation);
     void did_change_ongoing_navigation(Badge<CanonicalNavigable>);
     void did_change_active_document(Badge<CanonicalTraversable>);
+    void did_traverse_to_another_document(Badge<CanonicalTraversable>, Web::HTML::CrossProcessId previous_document_id);
 
     void set_text_fragment_indication_visibility(Badge<WebContentPage>, bool);
     // The URL of the tab's active document.
@@ -975,6 +976,7 @@ protected:
     void did_apply_top_level_history_traversal_step(Web::HTML::CrossProcessId operation_id);
     void did_finish_history_traversal(Web::HTML::CrossProcessId operation_id);
     void did_commit_history_step();
+    void did_resume_history_traversal(size_t previous_step_index);
 
     virtual Web::Clipboard::SystemClipboardItem clipboard_item() const;
     virtual void read_clipboard_item(Function<void(Web::Clipboard::SystemClipboardItem)>) const;
@@ -1212,6 +1214,9 @@ protected:
         // navigable. A lost page never finishes the events it held.
         NonnullRefPtr<WebContentPage> endpoint;
 
+        // The view's own page when the event was delivered.
+        NonnullRefPtr<WebContentPage> tab_page;
+
         // Set once a page forwarded the event to a child frame another process hosts.
         bool forwarded_to_child_frame { false };
 
@@ -1276,6 +1281,7 @@ protected:
     Vector<InputToOpenLinkInNewTab> m_inputs_to_open_links_in_new_tabs;
     u64 m_next_input_event_id { 1 };
     u64 m_first_history_input_id { 1 };
+    Optional<Web::HTML::CrossProcessId> m_history_input_document_id;
     size_t m_history_input_step_index { 0 };
     bool m_debugger_is_attached { false };
     bool m_debugger_paused { false };
