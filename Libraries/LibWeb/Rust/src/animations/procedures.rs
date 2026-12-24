@@ -10,7 +10,9 @@
 //! A procedure changes the records it runs on and records what it asks the host to do as `HostEffects`, in the order
 //! its steps ask for them, which the host performs once it has returned.
 
-use super::animation::{AnimationCell, AnimationHandle, AnimationKind, AnimationRecord, CssAnimationFlag};
+use super::animation::{
+    AnimationCell, AnimationHandle, AnimationKind, AnimationRecord, CssAnimationFlag, WaitsForUpdate,
+};
 use super::composite_order::{TreeOrder, composite_order};
 use super::effect::{EffectFlag, EffectHandle};
 use super::host_effects::{HostEffectKind, HostEffects, PlaybackEventType};
@@ -1545,10 +1547,17 @@ impl Procedures<'_> {
             }
         }
 
-        // NB: Act on the pending play or pause task.
-        self.run_pending_play_task_if_ready();
+        // NB: Act on the pending play or pause task, unless the update that would have created the animation is this one,
+        //     whose style update comes after this.
+        let waits = matches!(
+            self.animation.borrow().waits_for_update,
+            WaitsForUpdate::EndOfNext | WaitsForUpdate::EndOfNextOnly
+        );
+        if !waits {
+            self.run_pending_play_task_if_ready();
+        }
 
-        if self.playback().has_pending_pause_task && self.is_ready_to_run_pending_pause_task() {
+        if !waits && self.playback().has_pending_pause_task && self.is_ready_to_run_pending_pause_task() {
             self.set_has_pending_pause_task(false);
             self.run_pending_pause_task();
         }

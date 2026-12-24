@@ -9,7 +9,7 @@
 use core::cell::RefCell;
 use std::rc::Rc;
 
-use super::animation::{AnimationCell, AnimationHandle, WeakAnimationSet};
+use super::animation::{AnimationCell, AnimationHandle, AnimationKind, WaitsForUpdate, WeakAnimationSet};
 use super::compositor_update::ForcedCompositorFrames;
 use super::effect::{AnimationEffectCell, EffectHandle, WeakEffectSet};
 use super::named_timelines::NamedTimelines;
@@ -51,6 +51,26 @@ pub struct DocumentAnimations {
     pub(crate) in_style_stabilization_epoch: bool,
     /// The timelines the elements of the document declare by name, once an animation looked one up.
     pub(crate) named_timelines: Option<Rc<RefCell<NamedTimelines>>>,
+    /// The rendering update that a CSS animation begins with which is associated with the document now.
+    pub(crate) css_animations_begin: CssAnimationsBegin,
+    /// The CSS animations that began beside a rendering update in flight, and wait for the next one.
+    pub(crate) waiting_for_next_update: WeakAnimationSet,
+}
+
+/// The rendering update that a CSS animation which a style update of the document creates now begins with.
+#[expect(dead_code, reason = "C++ constructs the variants")]
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CssAnimationsBegin {
+    /// The one that runs, or else the next one.
+    #[default]
+    WithTheUpdate,
+    /// The next one, whose update of the timelines finds the animation: script beside an update in flight had its style
+    /// updated.
+    AfterTheUpdateInFlight,
+    /// The next one, whose style update would have created the animation, had the update in flight not taken in what was
+    /// written beside it.
+    InTheNextUpdate,
 }
 
 /// One of the sets of animations a document knows of.
@@ -126,8 +146,35 @@ impl DocumentAnimations {
     /// `in_style_stabilization_epoch`.
     pub(crate) fn associate(&mut self, animation: &AnimationHandle, in_style_stabilization_epoch: bool) {
         self.associated.insert(animation);
+        if self.css_animations_begin != CssAnimationsBegin::WithTheUpdate
+            && matches!(animation.borrow().kind(), AnimationKind::CssAnimation(_))
+        {
+            animation.borrow_mut().waits_for_update = match self.css_animations_begin {
+                CssAnimationsBegin::InTheNextUpdate => WaitsForUpdate::EndOfNext,
+                _ => WaitsForUpdate::EndOfThis,
+            };
+            self.waiting_for_next_update.insert(animation);
+        }
         if in_style_stabilization_epoch {
             self.created_in_stabilization_epoch.insert(animation);
+        }
+    }
+
+    /// Has the CSS animations that wait for the end of a rendering update of the document know that one ends.
+    pub(crate) fn note_end_of_rendering_update(&mut self) {
+        self.css_animations_begin = CssAnimationsBegin::WithTheUpdate;
+        if self.waiting_for_next_update.entry_count() == 0 {
+            return;
+        }
+        for animation in std::mem::take(&mut self.waiting_for_next_update).alive() {
+            let waits_for_update = match animation.borrow().waits_for_update {
+                WaitsForUpdate::EndOfNext => WaitsForUpdate::EndOfNextOnly,
+                _ => WaitsForUpdate::No,
+            };
+            animation.borrow_mut().waits_for_update = waits_for_update;
+            if waits_for_update != WaitsForUpdate::No {
+                self.waiting_for_next_update.insert(&animation);
+            }
         }
     }
 

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    @keyframes move { from { left: 0px; } to { left: 100px; } }
+    .animated { position: relative; animation: move 1000s linear; }
+    .paused { animation-play-state: paused; }
+    #box.changed { color: green; }
+</style>
+<div id="box">x</div>
+<div id="host"></div>
+<script>
+    // An element that a task adds beside the style update of a rendering update belongs to the next one: its animation
+    // begins then, and says so in the update after that, as where the task runs once the first update is over. Where
+    // the task reads the style, the animation is there at once, and the next update is the first it moves in.
+    async function run(name, className, read, hold) {
+        const log = [];
+        await twoFramesLanded();
+        const listener = () => log.push("animationstart");
+        document.addEventListener("animationstart", listener);
+        const add = () => {
+            host.innerHTML = `<div class="${className}">y</div>`;
+            if (read)
+                getComputedStyle(host.firstChild).left;
+        };
+        const frames = async () => {
+            for (let i = 1; i <= 4; ++i) {
+                await nextFrame();
+                const animation = host.firstChild.getAnimations()[0];
+                log.push(`frame ${i}: ${animation.pending ? "pending" : animation.playState}, ${animation.currentTime > 0 ? "moved" : "at its start"}`);
+            }
+        };
+        let done;
+        if (hold) {
+            await whileRecordingInFlight(() => box.classList.add("changed"), () => { add(); done = frames(); }, "style");
+        } else {
+            requestAnimationFrame(() => box.classList.add("changed"));
+            await twoFramesLanded();
+            add();
+            done = frames();
+        }
+        await done;
+        document.removeEventListener("animationstart", listener);
+        println(`${name}, ${hold ? "beside the style" : "after the update"}: ${log.join("; ")}`);
+        host.replaceChildren();
+        box.classList.remove("changed");
+    }
+
+    promiseTest(async () => {
+        for (const [name, className, read] of [["running", "animated"], ["paused", "animated paused"], ["running and read", "animated", true], ["paused and read", "animated paused", true]]) {
+            await run(name, className, read, false);
+            await run(name, className, read, true);
+        }
+    });
+</script>

@@ -1,0 +1,8 @@
+running, after the update: frame 1: pending, at its start; animationstart; frame 2: running, moved; frame 3: running, moved; frame 4: running, moved
+running, beside the style: frame 1: pending, at its start; animationstart; frame 2: running, moved; frame 3: running, moved; frame 4: running, moved
+paused, after the update: frame 1: pending, at its start; animationstart; frame 2: paused, at its start; frame 3: paused, at its start; frame 4: paused, at its start
+paused, beside the style: frame 1: pending, at its start; animationstart; frame 2: paused, at its start; frame 3: paused, at its start; frame 4: paused, at its start
+running and read, after the update: animationstart; frame 1: running, at its start; frame 2: running, moved; frame 3: running, moved; frame 4: running, moved
+running and read, beside the style: animationstart; frame 1: running, at its start; frame 2: running, moved; frame 3: running, moved; frame 4: running, moved
+paused and read, after the update: animationstart; frame 1: paused, at its start; frame 2: paused, at its start; frame 3: paused, at its start; frame 4: paused, at its start
+paused and read, beside the style: animationstart; frame 1: paused, at its start; frame 2: paused, at its start; frame 3: paused, at its start; frame 4: paused, at its start
