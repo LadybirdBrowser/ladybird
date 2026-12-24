@@ -35,7 +35,6 @@ struct JPEGLoadingContext {
 
     // What the header says, before the EXIF orientation turns the image.
     IntSize stored_size;
-    bool is_cmyk_or_ycck { false };
     bool can_decode_at_reduced_sizes { false };
 
     RefPtr<Gfx::Bitmap> rgb_bitmap;
@@ -162,7 +161,6 @@ ErrorOr<void> JPEGLoadingContext::read_header()
         return Error::from_string_literal("Failed to read JPEG header");
 
     stored_size = { static_cast<int>(read.cinfo.image_width), static_cast<int>(read.cinfo.image_height) };
-    is_cmyk_or_ycck = read.cinfo.jpeg_color_space == JCS_CMYK || read.cinfo.jpeg_color_space == JCS_YCCK;
     can_decode_at_reduced_sizes = can_be_decoded_at_reduced_sizes(read.cinfo);
     read_exif_metadata(read.cinfo);
     read_icc_profile(read.cinfo);
@@ -395,19 +393,6 @@ ErrorOr<void> JPEGLoadingContext::apply_exif_orientation()
         return {};
 
     rgb_bitmap = TRY(orient_bitmap(*rgb_bitmap, orientation));
-
-    if (cmyk_bitmap) {
-        auto size = cmyk_bitmap->size();
-        auto oriented_cmyk = TRY(CMYKBitmap::create_with_size(ExifOrientedBitmap::oriented_size(size, orientation)));
-        for (int y = 0; y < size.height(); ++y) {
-            auto const* row = cmyk_bitmap->scanline(y);
-            for (int x = 0; x < size.width(); ++x) {
-                auto position = ExifOrientedBitmap::oriented_position({ x, y }, size, orientation);
-                oriented_cmyk->scanline(position.y())[position.x()] = row[x];
-            }
-        }
-        cmyk_bitmap = move(oriented_cmyk);
-    }
     return {};
 }
 
@@ -515,21 +500,6 @@ ErrorOr<Optional<ReadonlyBytes>> JPEGImageDecoderPlugin::icc_data()
     if (m_context->ensure_header().is_error() || m_context->icc_data.is_empty())
         return OptionalNone {};
     return m_context->icc_data;
-}
-
-NaturalFrameFormat JPEGImageDecoderPlugin::natural_frame_format() const
-{
-    if (const_cast<JPEGLoadingContext&>(*m_context).ensure_header().is_error() || !m_context->is_cmyk_or_ycck)
-        return NaturalFrameFormat::RGB;
-    return NaturalFrameFormat::CMYK;
-}
-
-ErrorOr<NonnullRefPtr<CMYKBitmap>> JPEGImageDecoderPlugin::cmyk_frame()
-{
-    TRY(frame(0));
-    if (!m_context->cmyk_bitmap)
-        return Error::from_string_literal("JPEGImageDecoderPlugin: No CMYK data available");
-    return *m_context->cmyk_bitmap;
 }
 
 }

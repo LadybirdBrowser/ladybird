@@ -9,7 +9,6 @@
 #include <AK/Stream.h>
 #include <AK/Vector.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/CMYKBitmap.h>
 #include <LibGfx/ImageFormats/JPEGWriter.h>
 #include <jpeglib.h>
 #include <setjmp.h>
@@ -53,7 +52,7 @@ struct MemoryDestinationManager : public jpeg_destination_mgr {
     }
 };
 
-ErrorOr<void> JPEGWriter::encode_impl(Stream& stream, auto const& bitmap, Options const& options, ColorSpace color_space)
+ErrorOr<void> JPEGWriter::encode(Stream& stream, Bitmap const& bitmap, Options const& options)
 {
     // NB: Everything with a destructor is constructed before setjmp(), so that a longjmp() from libjpeg does not
     //     skip any destructors. The guard comes last, so it destroys cinfo while the objects it points to still live.
@@ -61,12 +60,6 @@ ErrorOr<void> JPEGWriter::encode_impl(Stream& stream, auto const& bitmap, Option
     //     that calls setjmp() have indeterminate values after the longjmp().
     Vector<u8> buffer;
     MemoryDestinationManager dest_manager(buffer);
-
-    // NB: We store CMYK data inverted, as Photoshop does. This is the convention our decoder (and every browser)
-    //     expects from CMYK JPEGs with an Adobe marker, which libjpeg writes for YCCK.
-    Vector<JSAMPLE> inverted_row;
-    if (color_space == ColorSpace::CMYK)
-        TRY(inverted_row.try_resize(bitmap.size().width() * 4));
 
     struct JPEGErrorManager jerr;
 
@@ -93,21 +86,10 @@ ErrorOr<void> JPEGWriter::encode_impl(Stream& stream, auto const& bitmap, Option
         cinfo.image_width = bitmap.size().width();
         cinfo.image_height = bitmap.size().height();
         cinfo.input_components = 4;
-
-        switch (color_space) {
-        case ColorSpace::RGB:
-            cinfo.in_color_space = JCS_EXT_BGRX;
-            break;
-        case ColorSpace::CMYK:
-            cinfo.in_color_space = JCS_CMYK;
-            break;
-        default:
-            VERIFY_NOT_REACHED();
-        }
+        cinfo.in_color_space = JCS_EXT_BGRX;
 
         jpeg_set_defaults(&cinfo);
-        // NB: libjpeg can only convert CMYK input to YCCK, not to YCbCr.
-        jpeg_set_colorspace(&cinfo, color_space == ColorSpace::CMYK ? JCS_YCCK : JCS_YCbCr);
+        jpeg_set_colorspace(&cinfo, JCS_YCbCr);
         jpeg_set_quality(&cinfo, options.quality, TRUE);
 
         jpeg_start_compress(&cinfo, TRUE);
@@ -119,11 +101,6 @@ ErrorOr<void> JPEGWriter::encode_impl(Stream& stream, auto const& bitmap, Option
         while (cinfo.next_scanline < cinfo.image_height) {
             auto const* row_ptr = reinterpret_cast<u8 const*>(bitmap.scanline(cinfo.next_scanline));
             JSAMPROW row_pointer = const_cast<JSAMPROW>(row_ptr);
-            if (color_space == ColorSpace::CMYK) {
-                for (size_t i = 0; i < inverted_row.size(); ++i)
-                    inverted_row[i] = 255 - row_ptr[i];
-                row_pointer = inverted_row.data();
-            }
             jpeg_write_scanlines(&cinfo, &row_pointer, 1);
         }
 
@@ -136,16 +113,6 @@ ErrorOr<void> JPEGWriter::encode_impl(Stream& stream, auto const& bitmap, Option
 
     TRY(stream.write_until_depleted(buffer));
     return {};
-}
-
-ErrorOr<void> JPEGWriter::encode(Stream& stream, Bitmap const& bitmap, Options const& options)
-{
-    return encode_impl(stream, bitmap, options, ColorSpace::RGB);
-}
-
-ErrorOr<void> JPEGWriter::encode(Stream& stream, CMYKBitmap const& bitmap, Options const& options)
-{
-    return encode_impl(stream, bitmap, options, ColorSpace::CMYK);
 }
 
 }

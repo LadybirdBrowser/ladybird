@@ -1156,10 +1156,6 @@ TEST_CASE(test_jpeg_exif_orientation_cmyk)
     auto plugin_decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(file->bytes()));
     auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 20, 40 }));
     expect_quadrant_corners(*frame.image, { 'b', 'r', 'y', 'l' });
-
-    EXPECT_EQ(plugin_decoder->natural_frame_format(), Gfx::NaturalFrameFormat::CMYK);
-    auto cmyk_frame = TRY_OR_FAIL(plugin_decoder->cmyk_frame());
-    EXPECT_EQ(cmyk_frame->size(), Gfx::IntSize(20, 40));
 }
 
 TEST_CASE(test_avif_rotation_and_mirroring)

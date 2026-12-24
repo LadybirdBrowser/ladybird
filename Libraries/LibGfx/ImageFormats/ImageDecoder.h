@@ -12,7 +12,6 @@
 #include <AK/RefPtr.h>
 #include <AK/String.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/CMYKBitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/GainMap.h>
 #include <LibGfx/Size.h>
@@ -66,12 +65,6 @@ inline u8 reduction_denominator_covering(IntSize size, Optional<IntSize> ideal_s
 // The frame at the reduced size, each of whose pixels is the average of those it stands for, or the frame itself if its
 // format has other than four bytes for each pixel. The frame is opaque or has premultiplied alpha.
 ErrorOr<NonnullRefPtr<Bitmap>> reduced_bitmap(NonnullRefPtr<Bitmap>, u8 denominator);
-
-enum class NaturalFrameFormat {
-    RGB,
-    Grayscale,
-    CMYK,
-};
 
 class ImageDecoderPlugin {
 public:
@@ -127,9 +120,6 @@ public:
     virtual float maximum_content_light_level() const { return 0; }
     virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() { return OptionalNone {}; }
 
-    virtual NaturalFrameFormat natural_frame_format() const { return NaturalFrameFormat::RGB; }
-    virtual ErrorOr<NonnullRefPtr<CMYKBitmap>> cmyk_frame() { VERIFY_NOT_REACHED(); }
-
 protected:
     ImageDecoderPlugin() = default;
 };
@@ -156,11 +146,6 @@ public:
     Optional<Metadata const&> metadata() const { return m_plugin->metadata(); }
     ErrorOr<ColorSpace> color_space();
     ErrorOr<Optional<ReadonlyBytes>> icc_data() const { return m_plugin->icc_data(); }
-
-    NaturalFrameFormat natural_frame_format() { return m_plugin->natural_frame_format(); }
-
-    // Call only if natural_frame_format() == NaturalFrameFormat::CMYK.
-    ErrorOr<NonnullRefPtr<CMYKBitmap>> cmyk_frame() { return m_plugin->cmyk_frame(); }
 
 private:
     explicit ImageDecoder(NonnullOwnPtr<ImageDecoderPlugin>);
