@@ -49,7 +49,7 @@ endpoint CompositorWebContentServer
     unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id) =|
     // A still image is registered like an image frame. The compositor has it decoded, over the channel to the image
     // decoder, while a display list draws it, at the size its draws need.
-    register_still_images(Vector<Compositing::StillImageResource> still_images) =|
+    register_encoded_images(Vector<Compositing::EncodedImageResource> images) =|
     // Answers once the image is decoded, or cannot be. The reduction is for an image that no display list draws yet.
     [RustReceiver] decode_still_image(Compositing::ImageFrameResourceId image_id, u8 reduction_denominator) => async (bool is_decoded)
     // The size of the pixels the image has, which is empty for one that has none.

@@ -412,7 +412,7 @@ void CompositorState::image_decoder_was_lost(ConnectionFromWebContent& client)
     RustFFI::compositor_core_image_decoder_was_lost(m_core, client.web_content_client_id().value());
 }
 
-void CompositorState::register_still_image(ConnectionFromWebContent& client, Compositing::StillImageResource const& image, Optional<u8> reduction_denominator_of_pixels)
+void CompositorState::register_still_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image, Optional<u8> reduction_denominator_of_pixels)
 {
     RustFFI::compositor_core_register_still_image(m_core, client.web_content_client_id().value(), image.id.value(), image.natural_size, image.can_decode_at_reduced_sizes, reduction_denominator_of_pixels.value_or(0));
 }

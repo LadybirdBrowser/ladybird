@@ -32,7 +32,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     explicit RegisteredImageFrame(Gfx::DecodedImageFrame);
-    explicit RegisteredImageFrame(StillImageResource);
+    explicit RegisteredImageFrame(EncodedImageResource);
 
     // None for a still image that has no pixels at the time.
     Optional<Gfx::DecodedImageFrame> const& frame() const { return m_frame; }
@@ -64,7 +64,7 @@ private:
 class COMPOSITING_API RegisteredImageFrames {
 public:
     void register_image_frame(DisplayListImageFrameResource);
-    void register_still_image(StillImageResource);
+    void register_encoded_image(EncodedImageResource);
     void unregister_image_frame(ImageFrameResourceId);
 
     RefPtr<RegisteredImageFrame> image_frame(ImageFrameResourceId) const;

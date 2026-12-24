@@ -58,7 +58,7 @@ RegisteredImageFrame::RegisteredImageFrame(Gfx::DecodedImageFrame frame)
 {
 }
 
-RegisteredImageFrame::RegisteredImageFrame(StillImageResource image)
+RegisteredImageFrame::RegisteredImageFrame(EncodedImageResource image)
     : m_frame(move(image.pixels))
     , m_natural_size(image.natural_size)
     , m_encoded_data(move(image.encoded_data))
@@ -96,7 +96,7 @@ void RegisteredImageFrames::register_image_frame(DisplayListImageFrameResource r
     m_image_frames_by_id.set(resource.id.value(), make_ref_counted<RegisteredImageFrame>(move(resource.frame)));
 }
 
-void RegisteredImageFrames::register_still_image(StillImageResource resource)
+void RegisteredImageFrames::register_encoded_image(EncodedImageResource resource)
 {
     auto id = resource.id.value();
     m_image_frames_by_id.set(id, make_ref_counted<RegisteredImageFrame>(move(resource)));

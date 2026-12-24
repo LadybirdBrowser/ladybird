@@ -307,7 +307,7 @@ pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) 
             // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
             let image = unsafe { &*facts.content.cast::<BitmapImage>() };
             if let Some(still_image) = image.still_image() {
-                return ImageContent::Raster(DrawnImage::Still(still_image.clone()));
+                return ImageContent::Raster(DrawnImage::Encoded(still_image.clone()));
             }
             image.ensure_frame()
         }

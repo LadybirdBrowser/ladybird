@@ -14,7 +14,7 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
-#include <LibWeb/Compositor/StillImage.h>
+#include <LibWeb/Compositor/EncodedImage.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -410,7 +410,7 @@ void web_html_decoded_image_data_deferred_invoke(void* context, void (*steps)(vo
 
 void* web_html_bitmap_image_decode_synchronously(void const* still_image, u64 id)
 {
-    auto const& image = *static_cast<Compositor::StillImage const*>(still_image);
+    auto const& image = *static_cast<Compositor::EncodedImage const*>(still_image);
     auto frame = [&] -> ErrorOr<Gfx::DecodedImageFrame> {
         auto decoded = TRY(Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(image.encoded_data()));
         // NB: The decoder parses untrusted data, so a bitmap of another size than the image's is not trusted.
@@ -433,7 +433,7 @@ void web_html_still_image_decode(void* element, void const* still_image, u8 redu
         steps(is_decoded ? decoded.ptr() : failed.ptr());
     };
     if (auto* compositor = HTML::ensure_compositor_connection(static_cast<DOM::Element*>(element)->document().page()))
-        compositor->decode_still_image(*static_cast<Compositor::StillImage const*>(still_image), reduction_denominator, move(run_steps));
+        compositor->decode_still_image(*static_cast<Compositor::EncodedImage const*>(still_image), reduction_denominator, move(run_steps));
     else
         run_steps(true);
 }

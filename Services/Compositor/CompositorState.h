@@ -84,7 +84,7 @@ public:
     void image_decoder_was_lost(ConnectionFromWebContent&);
 
     // The logic in Rust decides when the still images of a client are decoded, and when their pixels go again.
-    void register_still_image(ConnectionFromWebContent&, Compositing::StillImageResource const&, Optional<u8> reduction_denominator_of_pixels);
+    void register_still_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&, Optional<u8> reduction_denominator_of_pixels);
     void unregister_still_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     void still_image_was_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Compositing::RegisteredImageFrame&, Optional<Gfx::DecodedImageFrame>);
     AnimatedImage const* animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId) const;
