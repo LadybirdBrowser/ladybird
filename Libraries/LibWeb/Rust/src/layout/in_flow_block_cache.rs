@@ -8,7 +8,8 @@
 //! the flow now puts it. A block container that does not establish a formatting context is laid out inside its
 //! parent's run, so the formatting context run cache cannot see it. Its contents collapse their margins in a margin
 //! state of their own, so reuse collapses what they left there with the margins before the box again, as the flow does
-//! after laying them out.
+//! after laying them out. A block with its own formatting context can also reuse its placement, but none of its
+//! interior margins collapse with those of the parent flow.
 
 use super::*;
 
@@ -192,6 +193,8 @@ impl FlowMemoFlags {
     /// The child clears left or right floats, so it may get clearance where a float is placed on that side.
     pub(super) const CLEARS_LEFT_FLOATS: u32 = 1 << 2;
     pub(super) const CLEARS_RIGHT_FLOATS: u32 = 1 << 3;
+    /// The box establishes an independent block formatting context and was placed without floats.
+    pub(super) const INDEPENDENT_BLOCK: u32 = 1 << 4;
     /// The container derives its baselines from those of the child.
     pub(super) const GIVES_CONTAINER_BASELINES: u32 = 1 << 5;
     pub(super) const DEPENDS_ON_PERCENTAGE_BLOCK_SIZE: u32 = 1 << 6;
@@ -244,7 +247,8 @@ pub(super) struct FlowMemoParts {
     pub(super) flags: FlowMemoFlags,
     pub(super) content_inline_offset: CssPixels,
     pub(super) baselines_from_content_top: formatting_context::DerivedBaselines,
-    pub(super) margins_left_by_contents: block_formatting_context::BlockMarginState,
+    /// None for an independent block, whose contents do not participate in this flow.
+    pub(super) margins_left_by_contents: Option<block_formatting_context::BlockMarginState>,
     pub(super) floats_read_by_contents: FloatsReadByContents,
     pub(super) floats_placed_by_contents: Vec<block_formatting_context::PlacedFloat>,
     pub(super) outgoing_outside_marker_line: Option<block_formatting_context::OutsideMarkerLine>,
@@ -326,12 +330,15 @@ impl FlowMemo {
                 baselines.inline_alignment_mirror_shift,
             )),
         };
-        match margins_left_by_contents.compact() {
-            Some((margins, margin_flags)) => {
+        if let Some(contents) = margins_left_by_contents {
+            if let Some((margins, margin_flags)) = contents.compact() {
                 contents_margins = margins;
-                flags = FlowMemoFlags(flags.0 | margin_flags.0 | FlowMemoFlags::MARGINS_COMPACT);
+                flags.0 |= margin_flags.0 | FlowMemoFlags::MARGINS_COMPACT;
+            } else {
+                rare.contents_margins = Some(contents);
             }
-            None => rare.contents_margins = Some(margins_left_by_contents),
+        } else {
+            flags.0 |= FlowMemoFlags::INDEPENDENT_BLOCK;
         }
         debug_assert_eq!(flags.0 & !Self::FLAG_MASK, 0);
         Self {
@@ -421,26 +428,39 @@ impl FlowMemo {
         }
     }
 
-    /// No interior margin joins the block-start margin, and the block end resets the flow's margins.
-    pub(super) fn contents_leave_no_adjoining_margins(&self) -> bool {
+    /// Skip the interior margins when none joins the block-start margin and the block end resets the flow's margins.
+    pub(super) fn adjoining_margins(&self, node: Node) -> Option<block_formatting_context::BlockMarginState> {
         let [_, _, group_positive, group_negative] = self.contents_margins;
-        self.holds(FlowMemoFlags::MARGINS_COMPACT)
+        if self.holds(FlowMemoFlags::MARGINS_COMPACT)
             && !self.holds(
                 FlowMemoFlags::COLLAPSES_THROUGH_WITHOUT_CLEARANCE | FlowMemoFlags::LAST_CHILD_MARGIN_BOTTOM_COLLAPSED,
             )
             && group_positive == CssPixels::default()
             && group_negative == CssPixels::default()
+        {
+            return None;
+        }
+        self.margins_left_by_contents(node)
     }
 
     /// What the contents of `node`, the child, left in their margin state.
-    pub(super) fn margins_left_by_contents(&self, node: Node) -> block_formatting_context::BlockMarginState {
+    fn margins_left_by_contents(&self, node: Node) -> Option<block_formatting_context::BlockMarginState> {
         if self.holds(FlowMemoFlags::MARGINS_COMPACT) {
-            return block_formatting_context::BlockMarginState::of_compact(node, self.contents_margins, self.flags());
+            return Some(block_formatting_context::BlockMarginState::of_compact(
+                node,
+                self.contents_margins,
+                self.flags(),
+            ));
         }
-        self.rare
-            .as_ref()
-            .and_then(|rare| rare.contents_margins.clone())
-            .expect("a memo keeps the margins of the contents in the compact form or with the rare facts")
+        if self.holds(FlowMemoFlags::INDEPENDENT_BLOCK) {
+            return None;
+        }
+        Some(
+            self.rare
+                .as_ref()
+                .and_then(|rare| rare.contents_margins.clone())
+                .expect("a non-compact margin state is kept with the rare facts"),
+        )
     }
 
     pub(super) fn float_read_start_from_border_box(&self) -> Option<CssPixels> {
@@ -487,8 +507,11 @@ impl FlowMemo {
             (
                 "margins",
                 // NB: Whether the contents joined an open top margin group is decided anew where the child is placed.
-                self.margins_left_by_contents(node).joining_no_enclosing_group()
-                    == other.margins_left_by_contents(node).joining_no_enclosing_group(),
+                self.margins_left_by_contents(node)
+                    .map(|margins| margins.joining_no_enclosing_group())
+                    == other
+                        .margins_left_by_contents(node)
+                        .map(|margins| margins.joining_no_enclosing_group()),
             ),
             (
                 "floats placed",

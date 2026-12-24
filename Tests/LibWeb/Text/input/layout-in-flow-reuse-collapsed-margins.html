@@ -26,9 +26,9 @@
                           BlockContainer<DIV>#own.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>#o2 REUSE IN-FLOW SUBTREE
                             BlockContainer<DIV>#o3 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#joined.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#switch.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#stretch.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#joined.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#switch.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#stretch.scenario REUSE IN-FLOW SUBTREE
                 `,
                 check: equal => {
                     equal(topIn(o2, own), 30, "box top");
@@ -48,9 +48,9 @@
                           BlockContainer<DIV>#own.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>#o2 REUSE IN-FLOW SUBTREE
                             BlockContainer<DIV>#o3 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#joined.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#switch.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#stretch.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#joined.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#switch.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#stretch.scenario REUSE IN-FLOW SUBTREE
                 `,
                 check: equal => {
                     equal(topIn(o2, own), 17, "box top");
@@ -66,12 +66,12 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer<DIV>#own.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#own.scenario REUSE IN-FLOW SUBTREE
                           BlockContainer<DIV>#joined.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>#j1 REUSE IN-FLOW SUBTREE
                             BlockContainer<DIV>#j2 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#switch.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#stretch.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#switch.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#stretch.scenario REUSE IN-FLOW SUBTREE
                 `,
                 check: equal => {
                     equal(topIn(wrapper, joined), 20, "parent top");
@@ -88,11 +88,11 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer<DIV>#own.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#joined.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#own.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#joined.scenario REUSE IN-FLOW SUBTREE
                           BlockContainer<DIV>#switch.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>#s1 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#stretch.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#stretch.scenario REUSE IN-FLOW SUBTREE
                 `,
                 check: equal => {
                     equal(topIn(sw, switchScenario()), 12, "parent top");
@@ -108,11 +108,11 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer<DIV>#own.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#joined.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#own.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#joined.scenario REUSE IN-FLOW SUBTREE
                           BlockContainer<DIV>#switch.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>#s1 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#stretch.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#stretch.scenario REUSE IN-FLOW SUBTREE
                 `,
                 check: equal => {
                     equal(topIn(sw, switchScenario()), 0, "parent top");
@@ -128,9 +128,9 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer<DIV>#own.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#joined.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#switch.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#own.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#joined.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#switch.scenario REUSE IN-FLOW SUBTREE
                           BlockContainer<DIV>#stretch.scenario/block RUN (cache=miss)
                 `,
                 check: equal => {
@@ -146,9 +146,9 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer<DIV>#own.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#joined.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#switch.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#own.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#joined.scenario REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#switch.scenario REUSE IN-FLOW SUBTREE
                           BlockContainer<DIV>#stretch.scenario/block RUN (cache=miss)
                 `,
                 check: equal => {
