@@ -1043,12 +1043,13 @@ static DOM::AbstractElement abstract_element_from_rust(DOM::Node const* element,
     return { originating_element, static_cast<PseudoElement>(pseudo_element) };
 }
 
-void StyleEngineFFI::web_css_update_style_for_element(DOM::Node const* element, u8 pseudo_element, FfiStyleUpdateMode mode)
+bool StyleEngineFFI::web_css_update_style_for_element(DOM::Node const* element, u8 pseudo_element, FfiStyleUpdateMode mode)
 {
     static_assert(to_underlying(FfiStyleUpdateMode::Normal) == to_underlying(StyleUpdateMode::Normal));
     static_assert(to_underlying(FfiStyleUpdateMode::OnlyIfNeeded) == to_underlying(StyleUpdateMode::OnlyIfNeeded));
+    static_assert(to_underlying(FfiStyleUpdateMode::StopAtDisplayNone) == to_underlying(StyleUpdateMode::StopAtDisplayNone));
     auto abstract_element = abstract_element_from_rust(element, pseudo_element);
-    abstract_element.document().update_style_for_element(abstract_element, static_cast<StyleUpdateMode>(mode));
+    return abstract_element.document().update_style_for_element(abstract_element, static_cast<StyleUpdateMode>(mode));
 }
 
 // Install the style engine's record for a synthetic pseudo-element a CSSOM read asks for, settled against its

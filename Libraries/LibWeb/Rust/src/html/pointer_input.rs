@@ -10,6 +10,7 @@
 use core::ptr::NonNull;
 
 use crate::css::css_pixels::CssPixelPoint;
+use crate::css::element_states;
 use crate::css::style::arrival_walk::record_hover;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
@@ -381,6 +382,18 @@ pub fn document_element(cx: impl OnMainThread, document: &NodeCell) -> Option<No
 pub fn focused_area_of(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<NodeCell>> {
     let (_, document) = main_thread_and_node(cx, document);
     focus::focused_area(document).map(|node| NonNull::from(node.cell()))
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-active
+pub fn set_being_activated(cx: impl OnMainThread, element: &NodeCell, active: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    element_states::set_being_activated(&mut main_thread, element, active);
+}
+
+/// https://drafts.csswg.org/selectors-4/#useraction-pseudos
+pub fn set_node_and_ancestors_being_activated(cx: impl OnMainThread, node: &NodeCell, active: bool) {
+    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    element_states::set_node_and_ancestors_being_activated(&mut main_thread, Some(node), active);
 }
 
 /// Whether `node` is in a link, as the flat tree has it.

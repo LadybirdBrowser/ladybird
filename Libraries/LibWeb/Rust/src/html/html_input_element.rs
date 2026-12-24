@@ -23,7 +23,6 @@ use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
-use crate::dom::hooks::FocusStep;
 use crate::dom::hooks::InputStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::layout_invalidation::set_needs_repaint;
@@ -32,6 +31,7 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::html::data_list_suggestions::close_data_list_suggestions;
 use crate::html::date_time_fields;
+use crate::html::focus::{FocusTrigger, last_focus_trigger};
 use crate::html::input_interaction::commit_changes_that_lost_focus;
 use crate::html::input_shadow_tree::ensure_text_node;
 use crate::html::input_state;
@@ -164,8 +164,8 @@ pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, input: NodeRe
 
 fn did_receive_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let document = input.document();
-    let given_by_pointer = hooks::focus_step(main_thread, document, FocusStep::FocusWasGivenByPointer).0;
-    let given_by_keyboard = hooks::focus_step(main_thread, document, FocusStep::FocusWasGivenByKeyboard).0;
+    let given_by_pointer = last_focus_trigger(document) == FocusTrigger::Click;
+    let given_by_keyboard = last_focus_trigger(document) == FocusTrigger::Key;
     web_authentication_field_received_focus(main_thread, input, given_by_pointer || given_by_keyboard);
 
     let facts = facts(type_state(input));

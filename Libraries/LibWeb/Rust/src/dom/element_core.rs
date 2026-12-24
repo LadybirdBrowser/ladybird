@@ -1399,7 +1399,8 @@ pub const ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS: u8 = 1 << 7;
 /// Whether script changed the declarations of the element's style attribute since C++ last wrote them to the attribute,
 /// which C++ does as the attribute is next read.
 pub const ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY: u8 = 1 << 2;
-/// Whether the element is being activated, which C++ sets as the pointer presses it, see Element::set_being_activated().
+/// Whether the element is being activated, which is set as the pointer or a key presses it, see
+/// css/element_states.rs.
 /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-active
 pub const ELEMENT_STATE_BEING_ACTIVATED: u8 = 1 << 0;
 /// Whether `:focus-within` holds on the element, as one walk up from the focused area marks it for the arrivals of a

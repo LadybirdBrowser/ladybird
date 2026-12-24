@@ -61,7 +61,8 @@ const NO_PSEUDO_ELEMENT: u8 = u8::MAX;
 
 unsafe extern "C" {
     /// Brings the style of `element`, or of its pseudo-element `pseudo_element`, up to date for a read of it.
-    fn web_css_update_style_for_element(element: &NodeCell, pseudo_element: u8, mode: FfiStyleUpdateMode);
+    /// Answers whether it has a style then.
+    fn web_css_update_style_for_element(element: &NodeCell, pseudo_element: u8, mode: FfiStyleUpdateMode) -> bool;
     /// Has each of the `count` elements hold the style the engine answers for its synthetic pseudo-element
     /// `pseudo_element`, in order.
     fn web_css_install_pseudo_element_styles_for_cssom(
@@ -195,6 +196,20 @@ pub(crate) fn has_inclusive_ancestor_hidden_by_display_none(main_thread: &MainTh
             .map(|parent| parent.node().into());
     }
     false
+}
+
+/// Updates the style of `element`, and answers whether it has one, which it does not beneath a display: none element.
+pub(crate) fn update_style_stopping_at_display_none(_: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The element is live.
+    unsafe {
+        web_css_update_style_for_element(element.cell(), NO_PSEUDO_ELEMENT, FfiStyleUpdateMode::StopAtDisplayNone)
+    }
+}
+
+/// Whether the style of `element`, or one it inherits from, depends on a query container size that is not settled yet.
+pub(crate) fn container_query_style_awaits_layout(_: &MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The element is live.
+    unsafe { web_css_container_query_style_awaits_layout(element.cell(), NO_PSEUDO_ELEMENT) }
 }
 
 /// See [`has_inclusive_ancestor_hidden_by_display_none`].
@@ -1253,7 +1268,9 @@ mod ffi_test_stubs {
     use super::*;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_update_style_for_element(_: &NodeCell, _: u8, _: FfiStyleUpdateMode) {}
+    extern "C" fn web_css_update_style_for_element(_: &NodeCell, _: u8, _: FfiStyleUpdateMode) -> bool {
+        true
+    }
     #[unsafe(no_mangle)]
     extern "C" fn web_css_install_pseudo_element_styles_for_cssom(_: *const *const NodeCell, _: usize, _: u8) {}
     #[unsafe(no_mangle)]

@@ -912,7 +912,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_fallback_svg_favicon);
     visitor.visit(m_browsing_context);
     visitor.visit(m_active_element);
-    visitor.visit(m_focus_visibility_request_target);
     visitor.visit(m_target_element);
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_text_fragment_ranges);
@@ -3146,17 +3145,13 @@ void RustFFI::web_dom_document_will_change_focused_area(Node* document)
     as<Document>(*document).will_change_focused_area();
 }
 
-void RustFFI::web_dom_document_did_change_focused_area(Node* document, Node* focused_area)
+void RustFFI::web_dom_document_did_change_focused_area(Node* document)
 {
-    as<Document>(*document).did_change_focused_area(focused_area);
+    as<Document>(*document).did_change_focused_area();
 }
 
-void Document::did_change_focused_area(GC::Ptr<Node> node)
+void Document::did_change_focused_area()
 {
-    auto* new_focused_element = as_if<Element>(node.ptr());
-    if (new_focused_element)
-        new_focused_element->did_receive_focus();
-
     reset_cursor_blink_cycle();
 
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
@@ -3178,30 +3173,6 @@ void Document::did_change_focused_area(GC::Ptr<Node> node)
 
     if (navigable())
         page().client().page_did_change_input_method_context();
-}
-
-void Document::note_keyboard_interaction()
-{
-    if (!m_last_user_focus_was_by_pointer)
-        return;
-    auto indicated_focus = focused_element_indicates_focus();
-    m_last_user_focus_was_by_pointer = false;
-    publish_focus_visibility_change(indicated_focus);
-}
-
-bool Document::focused_element_indicates_focus() const
-{
-    auto const* focused_element = as_if<Element>(focused_area().ptr());
-    return focused_element && focused_element->should_indicate_focus();
-}
-
-// The focused element's :focus-visible can change without focus moving, so the style engine has to hear the new state
-// from the element rather than from a focus move.
-void Document::publish_focus_visibility_change(bool indicated_focus_before)
-{
-    auto* focused_element = as_if<Element>(focused_area().ptr());
-    if (focused_element && focused_element->should_indicate_focus() != indicated_focus_before)
-        CSS::StyleEngineFFI::style_engine_record_element_state_changed(focused_element, CSS::StyleEngineFFI::FfiStateFact::FocusVisible, !indicated_focus_before);
 }
 
 Element const* Document::active_element() const

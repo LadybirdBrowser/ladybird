@@ -28,10 +28,6 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::html::navigable_scrolling::for_pointers as scrolls;
 
-unsafe extern "C" {
-    fn web_dom_element_set_being_activated(element: *mut c_void, activated: bool);
-}
-
 fn event_handler_of(pointers: &LentPointers) -> EventHandlerRef {
     EventHandlerRef::new(NonNull::from(pointers).cast())
 }
@@ -53,8 +49,7 @@ impl Pointers {
     fn set_keyboard_activation_target(&self, vm: &Vm, target: Option<DomNode>) {
         let set_being_activated = |element: Option<DomNode>, activated| {
             if let Some(element) = element {
-                // SAFETY: The element is live.
-                unsafe { web_dom_element_set_being_activated(element.as_ptr(), activated) };
+                pointer_input::set_being_activated(on_main_thread(vm), element.cell(), activated);
             }
         };
         if target.is_none() {

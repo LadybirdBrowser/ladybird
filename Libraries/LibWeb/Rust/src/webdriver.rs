@@ -20,7 +20,6 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_RESET_BUTTON, INPUT_TYPE_STATE_SUBMIT_BUTTON,
 };
 use crate::dom::element_steps;
-use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -86,7 +85,7 @@ pub fn is_element_keyboard_interactable(cx: impl OnMainThread, element: &NodeCel
     // A keyboard-interactable element is any element that has a focusable area, is a body element, or is the document
     // element.
     let (mut main_thread, element) = main_thread_and_node(cx, element);
-    hooks::focus_step(&mut main_thread, element, FocusStep::IsFocusable).0
+    focus::is_focusable(&mut main_thread, element)
         || element.class_id() == NodeClassId::HTMLBodyElement
         || element.parent().is_some_and(NodeRef::is_document)
 }

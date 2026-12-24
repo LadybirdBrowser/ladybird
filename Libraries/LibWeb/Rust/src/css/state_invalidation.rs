@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use crate::css::element_states::{
     ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, focus_within_chain,
-    indicates_focus, matches_focus_within, user_validity_state, validity_state,
+    matches_focus_within, user_validity_state, validity_state,
 };
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -26,7 +26,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::is_slot;
-use crate::html::focus::focused_area;
+use crate::html::focus::{focused_area, should_indicate_focus};
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::input::InputRangeState;
 use crate::html::input_state::{INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_READONLY_APPLIES, facts, type_state};
@@ -103,22 +103,18 @@ pub(crate) fn invalidate_after_pseudo_class_state_change(
         return;
     }
 
-    // `:focus-visible` is not focus. It is focus the user agent has decided to indicate, which the element answers for
-    // itself, so a focus move publishes what the element says rather than the move. Publishing the move lights up every
-    // element script focuses.
-    let visit = |element: NodeRef, value: bool| {
-        let value = value && (fact != FfiStateFact::FocusVisible || indicates_focus(element));
-        record_element_state_changed(element, fact, value);
-    };
-
     if fact != FfiStateFact::FocusWithin {
         let old_element = old_state.filter(|node| node.is_element());
         let new_element = new_state.filter(|node| node.is_element());
         if let Some(element) = old_element.filter(|&element| Some(element) != new_element) {
-            visit(element, false);
+            record_element_state_changed(element, fact, false);
         }
         if let Some(element) = new_element.filter(|&element| Some(element) != old_element) {
-            visit(element, true);
+            // `:focus-visible` is not focus. It is focus the user agent has decided to indicate, which the element
+            // answers for itself, so a focus move publishes what the element says rather than the move. Publishing the
+            // move lights up every element script focuses.
+            let value = fact != FfiStateFact::FocusVisible || should_indicate_focus(main_thread, element);
+            record_element_state_changed(element, fact, value);
         }
         return;
     }
@@ -134,13 +130,13 @@ pub(crate) fn invalidate_after_pseudo_class_state_change(
                 if new_set.contains(&element) {
                     break;
                 }
-                visit(element, false);
+                record_element_state_changed(element, fact, false);
             }
             for &element in new_chain.as_slice() {
                 if old_set.contains(&element) {
                     break;
                 }
-                visit(element, true);
+                record_element_state_changed(element, fact, true);
             }
         });
     });
@@ -323,17 +319,21 @@ pub extern "C" fn style_engine_record_element_state(element: EntryNode<'_>, fact
 
 /// Has the style engine hear whether the focused element of `document` indicates focus, which whether it takes keyboard
 /// input decides, and which then changes without focus moving.
-pub(crate) fn invalidate_after_focused_element_keyboard_input_change(document: NodeRef) {
+pub(crate) fn invalidate_after_focused_element_keyboard_input_change(main_thread: &MainThread<'_>, document: NodeRef) {
     if let Some(element) = focused_area(document).filter(|area| area.is_element()) {
-        record_element_state_changed(element, FfiStateFact::FocusVisible, indicates_focus(element));
+        record_element_state_changed(
+            element,
+            FfiStateFact::FocusVisible,
+            should_indicate_focus(main_thread, element),
+        );
     }
 }
 
 /// As for [`invalidate_after_focused_element_keyboard_input_change`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_invalidate_after_focused_element_keyboard_input_change(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    invalidate_after_focused_element_keyboard_input_change(document);
+    let (main_thread, document) = document.enter();
+    invalidate_after_focused_element_keyboard_input_change(&main_thread, document);
 }
 
 /// Has the style engine hear whether `element` is in the state `fact` now, `:default` or `:read-write`, where it moved

@@ -214,8 +214,6 @@ enum ForwardedStep {
     ChildrenChanged,
     Adopting,
     ActivationBehavior,
-    Focusability,
-    FocusChange,
 }
 
 impl ForwardedStep {
@@ -228,8 +226,6 @@ impl ForwardedStep {
             "children changed steps" => Some(Self::ChildrenChanged),
             "adopting steps" => Some(Self::Adopting),
             "activation behavior" => Some(Self::ActivationBehavior),
-            "focusability" => Some(Self::Focusability),
-            "focus change steps" => Some(Self::FocusChange),
             _ => None,
         }
     }
@@ -244,8 +240,6 @@ impl ForwardedStep {
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
-            Self::Focusability => "NODE_CLASS_HAS_FOCUSABILITY",
-            Self::FocusChange => "NODE_CLASS_HAS_FOCUS_CHANGE_STEPS",
         }
     }
 
@@ -300,22 +294,6 @@ impl ForwardedStep {
                 "    virtual bool has_activation_behavior() const override\n    \
                  {\n        \
                  return DOM::RustFFI::rust_dom_has_activation_behavior(this);\n    \
-                 }\n"
-            }
-            Self::Focusability => {
-                "    virtual bool is_focusable() const override\n    \
-                 {\n        \
-                 return DOM::RustFFI::rust_dom_is_class_focusable(this);\n    \
-                 }\n"
-            }
-            Self::FocusChange => {
-                "    virtual void did_receive_focus() override\n    \
-                 {\n        \
-                 DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, true);\n    \
-                 }\n\n    \
-                 virtual void did_lose_focus() override\n    \
-                 {\n        \
-                 DOM::RustFFI::rust_dom_run_class_focus_change_steps(this, false);\n    \
                  }\n"
             }
         }
@@ -1025,6 +1003,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/layout_invalidation.rs"),
             manifest_dir.join("src/dom/element_kind_facts.rs"),
             manifest_dir.join("src/dom/element_steps.rs"),
+            manifest_dir.join("src/dom/element_visibility.rs"),
             manifest_dir.join("src/dom/attr.rs"),
             manifest_dir.join("src/dom/attributes.rs"),
             manifest_dir.join("src/dom/character_data.rs"),

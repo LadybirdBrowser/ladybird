@@ -14,10 +14,10 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::mouse_selection::{
     MouseSelectionInput, MouseSelectionOutcome, MouseSelectionStep, mouse_selection_step,
 };
+use libweb_rust::html::pointer_input;
 
 use super::Pointers;
 use super::contact::ContentPointers;
-use super::mouse::web_page_set_node_and_ancestors_being_activated;
 use super::mouse_input::MouseInput;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
@@ -143,8 +143,7 @@ impl Pointers {
         self.mouse.end_media_controls_slider_drag(Vm::of_this_thread());
         let press = &self.press;
         if let Some(target) = press.target.get() {
-            // SAFETY: The node is live.
-            unsafe { web_page_set_node_and_ancestors_being_activated(target.as_ptr(), false) };
+            pointer_input::set_node_and_ancestors_being_activated(target.on_main_thread(), target.cell(), false);
         }
         press.target.clear();
         press.position.set(None);

@@ -407,7 +407,6 @@ public:
     bool is_focused() const;
 
     bool is_being_activated() const { return has_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED); }
-    void set_being_activated(bool);
 
     bool is_target() const;
     bool is_document_element() const;
@@ -496,10 +495,8 @@ public:
 
     bool is_void_element() const;
 
-    virtual void did_receive_focus();
-    virtual void did_lose_focus();
-    bool should_indicate_focus() const;
-    virtual bool is_focusable() const override;
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    bool is_focusable() const;
 
     // https://html.spec.whatwg.org/multipage/links.html#api-for-hyperlink-elements:extract-an-origin
     virtual Optional<URL::Origin> extract_an_origin() const override;
@@ -612,8 +609,6 @@ public:
 
     // https://drafts.csswg.org/css-images-4/#element-not-rendered
     bool not_rendered(Layout::BegunRead const& read) const;
-
-    bool meets_focusable_area_rendering_requirements() const;
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name
     Optional<Utf16FlyString> document_scoped_view_transition_name();

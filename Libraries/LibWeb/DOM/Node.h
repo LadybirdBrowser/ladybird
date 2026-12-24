@@ -694,11 +694,6 @@ struct CellConstructionHook<T> {
         if constexpr (IsBaseOf<DOM::Element, T>) {
             if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
                 steps |= NODE_CLASS_HAS_BOX_KIND;
-            if (!IsSame<decltype(&T::is_focusable), bool (DOM::Element::*)() const>)
-                steps |= NODE_CLASS_HAS_FOCUSABILITY;
-            if (!IsSame<decltype(&T::did_receive_focus), void (DOM::Element::*)()>
-                || !IsSame<decltype(&T::did_lose_focus), void (DOM::Element::*)()>)
-                steps |= NODE_CLASS_HAS_FOCUS_CHANGE_STEPS;
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;

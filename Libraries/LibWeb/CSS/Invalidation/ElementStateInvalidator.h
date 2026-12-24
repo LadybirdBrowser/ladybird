@@ -24,8 +24,6 @@ namespace Web::CSS::Invalidation {
 // changed to. The value is what StyleEngine needs: a state fact is a delta, and an engine told only
 // that "something changed" cannot tell a transition from a repetition. What the change invalidates
 // is StyleEngine's to decide, so publishing the fact is the whole of the work.
-void invalidate_style_after_active_state_change(DOM::Element&, bool is_active);
-
 void invalidate_style_after_media_muted_state_change(HTML::HTMLMediaElement&, bool is_muted);
 void invalidate_style_after_media_paused_state_change(HTML::HTMLMediaElement&, bool is_paused);
 void invalidate_style_after_media_seeking_state_change(HTML::HTMLMediaElement&, bool is_seeking);

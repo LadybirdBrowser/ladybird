@@ -7,8 +7,6 @@
 //! The pointer events of the mouse, and the mouse events that go with them.
 //! https://w3c.github.io/pointerevents/#mapping-for-devices-that-support-hover
 
-use core::ffi::c_void;
-
 use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libcompositing_rust::node_slot_id::NodeSlotId;
@@ -77,12 +75,6 @@ impl DispatchedPointerEvent {
         result: PointerEventDispatchResult::CancelledByPage,
         ended_resize: false,
     };
-}
-
-unsafe extern "C" {
-    /// Marks `node` and its ancestors in the flat tree as being activated, up to the first in the top layer, or not.
-    /// https://drafts.csswg.org/selectors-4/#useraction-pseudos
-    pub(super) fn web_page_set_node_and_ancestors_being_activated(node: *mut c_void, activated: bool);
 }
 
 impl Pointers {
@@ -267,8 +259,11 @@ impl Pointers {
             let is_down = event_type == PointerEventType::Down;
             let activated_node = if is_down { Some(node) } else { event.mousedown_target };
             if let Some(activated_node) = activated_node {
-                // SAFETY: The node is live.
-                unsafe { web_page_set_node_and_ancestors_being_activated(activated_node.as_ptr(), is_down) };
+                pointer_input::set_node_and_ancestors_being_activated(
+                    on_main_thread(vm),
+                    activated_node.cell(),
+                    is_down,
+                );
             }
         }
 

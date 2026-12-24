@@ -180,6 +180,12 @@ void republish_presentational_hints(DOM::Element& element)
     record_element_declarations_changed(element, ElementDeclarationKind::SvgPresentationAttribute, true, true);
 }
 
+void StyleEngineFFI::web_css_republish_active_link_color_hint(DOM::Node const* element)
+{
+    if (element->document().active_link_color().has_value())
+        republish_presentational_hints(const_cast<DOM::Element&>(as<DOM::Element>(*element)));
+}
+
 // Whether the element has hints to publish that come from beside its own presentational attributes.
 static bool element_has_presentational_hints_from_context(DOM::Element const& element, bool is_link)
 {
@@ -421,8 +427,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     };
     set(FfiStateFact::Target, element.is_target());
     set(FfiStateFact::PictureInPicture, element.is_picture_in_picture_element());
-    if (asks & ARRIVAL_ASKS_FOCUS_VISIBLE)
-        set(FfiStateFact::FocusVisible, element.should_indicate_focus());
     if (asks & ARRIVAL_ASKS_LOCAL_LINK)
         set(FfiStateFact::LocalLink, element.matches_local_link_pseudo_class());
     if (asks & ARRIVAL_ASKS_MEDIA_STATES) {
