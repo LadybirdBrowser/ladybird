@@ -39,7 +39,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> XMLParser::parse_fragment(Va
     // 1. Let context be target if target is an Element; otherwise target's host.
     auto* context = target.has<GC::Ref<DOM::Element>>()
         ? target.get<GC::Ref<DOM::Element>>().ptr()
-        : target.get<GC::Ref<DOM::DocumentFragment>>()->host();
+        : host_of(*target.get<GC::Ref<DOM::DocumentFragment>>());
 
     // 2. Assert: context is non-null.
     VERIFY(context);

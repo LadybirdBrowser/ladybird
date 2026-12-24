@@ -2724,9 +2724,9 @@ void Element::set_associated_shadow_host_pseudo_element(CSS::PseudoElement type)
     VERIFY(is<ShadowRoot>(root));
 
     auto& shadow_root = as<ShadowRoot>(root);
-    VERIFY(shadow_root.host());
+    VERIFY(host_of(shadow_root));
 
-    shadow_root.host()->register_element_reference_pseudo_element(type, *this);
+    host_of(shadow_root)->register_element_reference_pseudo_element(type, *this);
 
     ensure_element_rare_data().associated_shadow_host_pseudo_element = type;
     if (type == CSS::PseudoElement::Placeholder)

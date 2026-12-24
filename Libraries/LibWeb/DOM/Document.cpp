@@ -2403,7 +2403,7 @@ void Document::set_quirks_mode(QuirksMode mode)
         CSS::StyleEngineFFI::style_engine_set_fold_id_and_class_name_case(style_computer->style_engine().host(), in_quirks_mode());
     style_scope().invalidate_style_cache();
     for_each_shadow_root([](auto& shadow_root) {
-        shadow_root.style_scope().invalidate_style_cache();
+        CSS::StyleScope { shadow_root }.invalidate_style_cache();
     });
     record_style_environment_change(StyleEnvironmentChange::Everything);
 }
@@ -2418,7 +2418,7 @@ void Document::require_namespace_style_sheet(CSS::NamespaceStyleSheets sheet)
     // already styled needs marking.
     style_scope().invalidate_style_cache();
     for_each_shadow_root([](auto& shadow_root) {
-        shadow_root.style_scope().invalidate_style_cache();
+        CSS::StyleScope { shadow_root }.invalidate_style_cache();
     });
 }
 
@@ -3242,9 +3242,9 @@ void Document::report_accessibility_focus()
     if (auto const* focused_element = as_if<Element>(focused_area().ptr())) {
         focused_node = focused_element;
         while (auto const* shadow_root = as_if<ShadowRoot>(focused_node->root())) {
-            if (!shadow_root->is_user_agent_internal())
+            if (!is_user_agent_internal(*shadow_root))
                 break;
-            focused_node = shadow_root->host();
+            focused_node = host_of(*shadow_root);
         }
     }
     // Only the top-level traversable's active document reports: the accessibility tree is built from that document
@@ -4323,8 +4323,8 @@ bool Document::has_matching_dark_color_scheme_query() const
     };
     style_scope().for_each_active_css_style_sheet(check_sheet);
     for_each_shadow_root([&](ShadowRoot& root) {
-        if (!matched && !root.is_user_agent_internal() && root.is_connected())
-            root.style_scope().for_each_active_css_style_sheet(check_sheet);
+        if (!matched && !is_user_agent_internal(root) && root.is_connected())
+            CSS::StyleScope { root }.for_each_active_css_style_sheet(check_sheet);
     });
     m_dark_color_scheme_query_generation = style_sheet_set_generation();
     m_style_sheets_match_dark_color_scheme = matched;

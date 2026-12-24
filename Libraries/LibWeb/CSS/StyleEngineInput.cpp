@@ -455,7 +455,7 @@ void StyleEngineFFI::web_css_publish_dom_paint_facts_of_arrivals(DOM::Node const
         }
         // The node may also be in the shadow tree of the focused text control.
         if (focused_text_control) {
-            if (auto* shadow_root = as_if<DOM::ShadowRoot>(node->root()); shadow_root && shadow_root->host() == focused_text_control)
+            if (auto* shadow_root = as_if<DOM::ShadowRoot>(node->root()); shadow_root && DOM::host_of(*shadow_root) == focused_text_control)
                 DOM::RustFFI::rust_html_publish_is_in_focused_text_control(node.ptr(), true);
         }
     }

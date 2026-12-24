@@ -24,6 +24,7 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Namespace.h>
@@ -57,7 +58,7 @@ void StyleScope::for_each_css_and_adopted_style_sheet(Function<void(StyleSheetSt
 u16& StyleScope::flags() const
 {
     if (auto* shadow_root = as_if<DOM::ShadowRoot>(*m_node))
-        return shadow_root->m_shadow_root_core.style_scope_flags;
+        return shadow_root_core(*shadow_root).style_scope_flags;
     return as<DOM::Document>(*m_node).m_document_core.style_scope_flags;
 }
 
@@ -76,7 +77,7 @@ void StyleScope::set_flag(u16 flag, bool value) const
 StyleEngineFFI::StyleScopeFields const* StyleScope::fields_if_any() const
 {
     if (auto* shadow_root = as_if<DOM::ShadowRoot>(*m_node))
-        return static_cast<StyleEngineFFI::StyleScopeFields const*>(shadow_root->m_shadow_root_core.style_scope);
+        return static_cast<StyleEngineFFI::StyleScopeFields const*>(shadow_root_core(*shadow_root).style_scope);
     return static_cast<StyleEngineFFI::StyleScopeFields const*>(as<DOM::Document>(*m_node).m_document_core.style_scope);
 }
 

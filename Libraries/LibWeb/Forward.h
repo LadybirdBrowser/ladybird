@@ -140,8 +140,6 @@ enum class RequestRedirect : u8;
 enum class ResponseType : u8;
 enum class ServiceWorkerState : u8;
 enum class ServiceWorkerUpdateViaCache : u8;
-enum class ShadowRootMode : u8;
-enum class SlotAssignmentMode : u8;
 enum class TransferFunction : u8;
 enum class XMLHttpRequestResponseType : u8;
 
@@ -365,9 +363,6 @@ class XMLDocument;
 enum class QuirksMode;
 enum class SetNeedsLayoutReason;
 enum class UpdateLayoutReason;
-
-using ShadowRootMode = Bindings::ShadowRootMode;
-using SlotAssignmentMode = Bindings::SlotAssignmentMode;
 
 }
 

@@ -229,7 +229,7 @@ Directives::Directive::Result should_navigation_request_of_type_be_blocked_by_co
 static bool is_in_shadow_tree_with_user_agent_content(DOM::Element& element)
 {
     auto shadow_root = element.containing_shadow_root();
-    return shadow_root && shadow_root->is_user_agent_internal() && !is<SVG::SVGUseElement>(shadow_root->host());
+    return shadow_root && is_user_agent_internal(*shadow_root) && !is<SVG::SVGUseElement>(host_of(*shadow_root));
 }
 
 // https://w3c.github.io/webappsec-csp/#should-block-inline

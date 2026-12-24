@@ -229,8 +229,7 @@ impl<'a> Node<'a> {
     /// https://dom.spec.whatwg.org/#concept-documentfragment-host
     #[inline(always)]
     pub fn host(self) -> Option<Node<'a>> {
-        // NB: An element starts with its node, which DocumentFragment::set_host() verifies, so the core names the host
-        //     as a node.
+        // NB: An element starts with its node, so the core names the host as a node.
         self.follow(self.fragment_core().host())
     }
 
@@ -258,7 +257,7 @@ impl<'a> Node<'a> {
     #[inline(always)]
     fn fragment_core(self) -> &'a DocumentFragmentCore {
         assert!(self.node_type() == NodeType::DOCUMENT_FRAGMENT_NODE);
-        // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix, which DocumentFragment.cpp asserts.
+        // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix.
         &unsafe { prefix_of::<DocumentFragmentPrefix, _>(self.cell) }.core
     }
 

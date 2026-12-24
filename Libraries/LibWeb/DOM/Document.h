@@ -42,7 +42,6 @@
 #include <LibWeb/CSS/StyleUpdateInputs.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/DocumentReadyState.h>
@@ -355,9 +354,6 @@ public:
     // NB: The animations of the document die when it is swept, not when it is finalized, so that the finalizer of
     //     another dead cell can still reach them.
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Document() override;
-
-    // The version counters of the document's tree, see Node::dom_tree_version().
-    RustFFI::TreeVersions const& tree_versions() const { return m_tree_versions; }
 
     // Whether something but the document's mutation observers hears of every mutation in it: an assistive technology,
     // the document's translator or DevTools. libweb_rust reads it as well.

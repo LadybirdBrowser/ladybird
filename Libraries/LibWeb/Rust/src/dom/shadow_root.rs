@@ -269,7 +269,6 @@ pub(crate) fn attach_a_shadow_root(
     // 6. Set shadow’s host to element.
     // 7. Set shadow’s mode to mode.
     let shadow = node_objects::create_shadow_root(main_thread, element.document(), element, options.closed);
-    hooks::construct_shadow_root(main_thread, shadow);
 
     // 8. Set shadow’s delegates focus to delegatesFocus.
     let mut flags = 0;
@@ -393,7 +392,6 @@ pub(crate) fn create_user_agent_shadow_root(
     manual_slot_assignment: bool,
 ) -> NodeRef {
     let shadow_root = node_objects::create_shadow_root(main_thread, host.document(), host, true);
-    hooks::construct_shadow_root(main_thread, shadow_root);
     core_of(&shadow_root).add_flags(SHADOW_ROOT_IS_USER_AGENT_INTERNAL);
     if manual_slot_assignment {
         core_of(&shadow_root).set_slot_assignment(SLOT_ASSIGNMENT_MANUAL);
@@ -460,10 +458,7 @@ pub(super) fn did_change_document(shadow_root: NodeRef, old_document: NodeRef) {
         .set_style_engine_tree_scope(TreeScopeID::DOCUMENT);
 }
 
-/// Has the document of `shadow_root` forget it, for DOM::ShadowRoot::finalize().
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_shadow_root_finalize(shadow_root: EntryNode<'_>) {
-    let (_, shadow_root) = shadow_root.enter();
+pub(super) fn finalize(shadow_root: NodeRef) {
     unregister(shadow_root.document(), shadow_root);
 }
 

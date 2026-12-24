@@ -8,8 +8,8 @@
 //! https://dom.spec.whatwg.org/#concept-node-clone
 //!
 //! Rust runs "clone a node": it walks the subtree, clones each node, and appends each copy to the copy of its parent. C++
-//! makes the copy of a document and of a document fragment, and runs the cloning steps of other specifications,
-//! through the clone hooks, which put a thrown exception in the HookException slot of the caller of the clone.
+//! makes the copy of a document, and runs the cloning steps of other specifications, through the clone hooks,
+//! which put a thrown exception in the HookException slot of the caller of the clone.
 //!
 //! The spec clones the descendants by recursing into each child, and into the children of each clonable shadow root.
 //! The walk keeps the current node and its copy in local variables. It saves suspended pairs on the stack
@@ -276,8 +276,7 @@ fn clone_and_append(
 ) -> Result<NodeRef, CloneError> {
     // 2. Let copy be the result of cloning a single node given node, document, and fallbackRegistry.
     // NB: A node of a class whose objects Rust defines that is no element has no cloning steps for step 3. The callback
-    //     makes the copy of a document and of a document fragment, and runs step 3 for it too, as it has no attributes to
-    //     copy first.
+    //     makes the copy of a document, and runs step 3 for it too, as it has no attributes to copy first.
     // OPTIMIZATION: An uncustomized element with no inline style or rare data has no declarations or nonce
     //               for the C++ steps to copy. Its class can still have cloning steps, such as copying the value
     //               and checkedness of an input element.
