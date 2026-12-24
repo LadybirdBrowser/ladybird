@@ -1,0 +1,2 @@
+PASS: the decoder lets go of the animation once the compositor has all of its frames
+PASS: the image goes on without the decoder

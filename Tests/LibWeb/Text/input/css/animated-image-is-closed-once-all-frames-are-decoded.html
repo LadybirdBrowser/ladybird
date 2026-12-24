@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<img src="../../data/animated-image-loops-forever.gif">
+<script>
+    const imageURL = "../../data/animated-image-loops-forever.gif";
+
+    promiseTest(async () => {
+        const frameCount = 3;
+        await waitForShownImageFrames(imageURL, frameCount);
+        await waitForImageAnimationState(imageURL, state => !state.isOpenInDecoder);
+        println("PASS: the decoder lets go of the animation once the compositor has all of its frames");
+
+        const state = await waitForShownImageFrames(imageURL, frameCount);
+        println(`${state.isAnimating && !state.isOpenInDecoder ? "PASS" : "FAIL"}: the image goes on without the decoder`);
+    });
+</script>

@@ -436,25 +436,43 @@ void CompositorState::update_animated_images()
 {
     auto now = MonotonicTime::now();
     Optional<MonotonicTime> next_update;
+    auto update_at = [&](MonotonicTime time) {
+        if (!next_update.has_value() || time < *next_update)
+            next_update = time;
+    };
     for (auto& client_entry : m_animated_images) {
         auto* client = client_entry.key;
         for (auto& image_entry : client_entry.value) {
             Compositing::ImageFrameResourceId id { image_entry.key };
             auto& image = *image_entry.value;
+            auto let_go = [&] {
+                client->close_animation(id);
+                image.let_go_of_frames();
+            };
 
-            // An image nothing shows costs nothing. It finds its place by the clock once something shows it again.
-            if (!animated_image_is_drawn(client, id))
+            // An image that nothing shows comes to cost nothing. It finds its place by the clock once something shows it again.
+            if (!animated_image_is_drawn(client, id)) {
+                if (auto time_to_let_go = image.time_to_let_go_while_not_drawn(now); time_to_let_go > now)
+                    update_at(time_to_let_go);
+                else
+                    let_go();
                 continue;
+            }
+            image.was_drawn();
 
             if (image.advance_to(now))
                 show_animated_image_frame(client, id, image.shown_frame());
 
-            if (image.has_nothing_more_to_show(now))
+            if (image.has_nothing_more_to_show(now)) {
+                let_go();
                 continue;
+            }
             if (auto start_frame_index = image.next_frames_to_request(now); start_frame_index.has_value() && client->decode_frames_of_animated_image(id, *start_frame_index))
                 image.did_request_frames(*start_frame_index);
-            if (auto next_update_time = image.next_update_time(now); next_update_time.has_value() && (!next_update.has_value() || *next_update_time < *next_update))
-                next_update = next_update_time;
+            if (image.has_all_frames())
+                client->close_animation(id);
+            if (auto next_update_time = image.next_update_time(now); next_update_time.has_value())
+                update_at(*next_update_time);
         }
     }
     if (next_update.has_value())

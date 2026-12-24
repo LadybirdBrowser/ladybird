@@ -47,6 +47,7 @@ public:
     // These answer whether there is an image decoder to ask. Without one, WebContent is asked for a channel to it.
     [[nodiscard]] bool decode_frames_of_animated_image(Compositing::ImageFrameResourceId, u32 start_frame_index);
     [[nodiscard]] bool decode_still_image(Compositing::ImageFrameResourceId, u8 reduction_denominator);
+    void close_animation(Compositing::ImageFrameResourceId);
     void cancel_decode_of_still_image(Compositing::ImageFrameResourceId);
     void drop_pixels_of_still_image(Compositing::ImageFrameResourceId);
     CanvasHost& canvas_host() { return m_canvas_host; }
@@ -88,7 +89,6 @@ private:
 
     Function<void(ConnectionFromWebContent&)> m_on_death;
 
-    void close_animation(Compositing::ImageFrameResourceId);
     bool ensure_image_decoder();
     void set_image_decoder(RefPtr<ImageDecoderClient::Client>);
     void drop_image_decoder();

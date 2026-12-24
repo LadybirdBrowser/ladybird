@@ -10,6 +10,8 @@
 
 namespace Compositor {
 
+static constexpr auto IDLE_TIME_BEFORE_LETTING_GO = AK::Duration::from_seconds(5);
+
 AnimatedImage::AnimatedImage(Gfx::DecodedImageFrame first_frame, Compositing::ImageAnimation animation)
     : m_frame_durations_in_milliseconds(move(animation.frame_durations_in_milliseconds))
     , m_loop_count(animation.loop_count)
@@ -143,6 +145,31 @@ Optional<u32> AnimatedImage::next_frames_to_request(MonotonicTime now) const
         return {};
 
     return target_frame_is_missing ? target_frame_index : (target_frame_index + frames_ahead + 1) % frame_count();
+}
+
+bool AnimatedImage::has_all_frames() const
+{
+    if (frame_count() > BUFFER_POOL_SIZE)
+        return false;
+    for (u32 i = 0; i < frame_count(); ++i) {
+        if (!find_slot(i))
+            return false;
+    }
+    return true;
+}
+
+void AnimatedImage::let_go_of_frames()
+{
+    for (auto& slot : m_buffer_slots)
+        slot = {};
+    m_requested_start_frame_index.clear();
+}
+
+MonotonicTime AnimatedImage::time_to_let_go_while_not_drawn(MonotonicTime now)
+{
+    if (!m_not_drawn_since.has_value())
+        m_not_drawn_since = now;
+    return *m_not_drawn_since + IDLE_TIME_BEFORE_LETTING_GO;
 }
 
 AnimatedImage::BufferSlot const* AnimatedImage::find_slot(u32 frame_index) const
