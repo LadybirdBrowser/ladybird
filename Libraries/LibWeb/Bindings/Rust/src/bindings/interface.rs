@@ -30,6 +30,7 @@ use libjs_rust::api::{
     ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets, get_function_realm, host_class_of,
     host_data_of, is_host_instance_of,
 };
+use libweb_rust::dom::bindings::InterfaceObjectRef;
 
 use libweb_rust::dom::direct_getters::{self, Field, node_class_id_range};
 use libweb_rust::dom::node_class::NodeClassId;
@@ -688,6 +689,19 @@ fn create_wrapper<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc
 /// Web::Bindings::RustInterfaceCell.
 pub(crate) fn cell_into_abi<T: Interface>(object: Ref<T>) -> *mut c_void {
     object.as_ptr().cast()
+}
+
+/// The object of the interface, as libweb_rust holds it.
+pub(crate) fn interface_object_ref<T: Interface>(object: Ref<T>) -> InterfaceObjectRef {
+    let cell = NonNull::new(cell_into_abi(object)).expect("a cell has an address");
+    // SAFETY: The object is live, and the bindings implement its interface.
+    unsafe { InterfaceObjectRef::from_cell(cell) }
+}
+
+/// The cell of an object that libweb_rust holds, whose interface it says. The caller holds the object on the stack.
+pub(crate) fn interface_cell(object: &InterfaceObjectRef) -> &InterfaceCell {
+    // SAFETY: The object is live for as long as it is held, and the bindings implement its interface.
+    unsafe { InterfaceCell::from_raw(object.cell().as_ptr()) }
 }
 
 /// The cell of an object of an interface implemented in Rust, which LibWeb's C++ code holds as a pointer to a class that

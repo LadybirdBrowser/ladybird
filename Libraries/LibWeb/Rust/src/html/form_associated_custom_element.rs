@@ -9,8 +9,6 @@
 
 use core::cell::OnceCell;
 use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -20,6 +18,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
+use crate::dom::trace::InterfaceObjectRef;
 use crate::dom::trace::WrappableMember;
 use crate::stage::OnMainThread;
 
@@ -28,11 +27,10 @@ pub enum FormValue {
     #[default]
     Null,
     String(Utf16String),
-    /// The start of the cell of a File.
-    File(NonNull<c_void>),
-    /// The start of the cell of a FormData object that only the element references, whose entry list is the list of
-    /// entries.
-    Entries(NonNull<c_void>),
+    /// A File.
+    File(InterfaceObjectRef),
+    /// A FormData object that only the element references, whose entry list is the list of entries.
+    Entries(InterfaceObjectRef),
 }
 
 #[derive(Default)]
@@ -46,9 +44,9 @@ enum FormValueMember {
 
 impl From<FormValue> for FormValueMember {
     fn from(value: FormValue) -> Self {
-        let member = |cell| {
+        let member = |object: InterfaceObjectRef| {
             let member = WrappableMember::null();
-            member.set(cell);
+            member.set(object.cell());
             member
         };
         match value {
@@ -62,12 +60,14 @@ impl From<FormValue> for FormValueMember {
 
 impl FormValueMember {
     fn get(&self) -> FormValue {
-        let cell = |member: &WrappableMember| member.get().expect("a form value holds its cell");
+        // SAFETY: The element traces the member, which From<FormValue> alone sets.
+        let object =
+            |member: &WrappableMember| unsafe { member.interface_object() }.expect("a form value holds its object");
         match self {
             Self::Null => FormValue::Null,
             Self::String(string) => FormValue::String(string.clone()),
-            Self::File(file) => FormValue::File(cell(file)),
-            Self::Entries(form_data) => FormValue::Entries(cell(form_data)),
+            Self::File(file) => FormValue::File(object(file)),
+            Self::Entries(form_data) => FormValue::Entries(object(form_data)),
         }
     }
 }

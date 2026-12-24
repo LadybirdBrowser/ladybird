@@ -269,6 +269,12 @@ impl CppWindow {
         unsafe { web_bindings_window_give_transient_activation(self.0.as_ptr()) };
     }
 
+    /// The Window, as the event target that it is.
+    pub(crate) fn event_target_cell(&self) -> &EventTargetCell {
+        // SAFETY: The Window is live, and its cell starts where its EventTarget does.
+        unsafe { &*self.0.as_ptr().cast::<EventTargetCell>() }
+    }
+
     /// The Window that the event target is, if it is one.
     pub(crate) fn of_event_target(cx: impl OnMainThread, target: &EventTargetCell) -> Option<Self> {
         dom_bindings::event_target_is_window(cx, target).then(|| {

@@ -3871,8 +3871,6 @@ static struct RustDOMHooksRegistration {
     RustDOMHooksRegistration()
     {
         RustFFI::rust_dom_register_hooks(&s_rust_dom_hooks);
-        HTML::web_html_register_entry_list_ops();
-        HTML::web_html_register_file_list_ops();
     }
 } s_rust_dom_hooks_registration;
 

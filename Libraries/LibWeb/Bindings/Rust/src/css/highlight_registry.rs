@@ -12,9 +12,11 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Map, MarkedVec, Trace, Value, Vm};
-use libweb_rust::dom::bindings::{OnMainThreadByContract, RangeCell};
+use libweb_rust::dom::bindings::{InterfaceObjectRef, OnMainThreadByContract, RangeCell};
 use libweb_rust::dom::cssom_view::range_client_rects_contain_point;
-use libweb_rust::dom::document_highlights::{self, CustomHighlight, HighlightRegistryFunctions};
+use libweb_rust::dom::document_highlights::{
+    self, CustomHighlight, HighlightRegistryOps, register_highlight_registry_ops,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::range::{AbstractRangeRef, range_is_invalid_static_range};
 use libweb_rust::html::mouse_selection::point_is_in_viewport_outside_other_shadow_trees;
@@ -23,8 +25,10 @@ use smallvec::SmallVec;
 use super::highlight::Highlight;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, ToJs};
-use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, implementation_of, wrap};
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::interface::{
+    Ref, Wrappable, allocate, implementation_of, interface_cell, interface_object_ref, wrap,
+};
 use crate::bindings::maplike::with_context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
@@ -67,31 +71,23 @@ pub(crate) struct HighlightRegistry {
 
 impl Wrappable for HighlightRegistry {}
 
-/// How the highlights of a document read its registry.
-const REGISTRY_FUNCTIONS: HighlightRegistryFunctions = HighlightRegistryFunctions {
-    contains_range,
-    for_each_highlight_in_stacking_order,
-};
-
-/// # Safety
-///
-/// `registry` must be a live HighlightRegistry.
-unsafe fn contains_range(registry: NonNull<c_void>, range: NonNull<RangeCell>) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let registry: Ref<HighlightRegistry> = unsafe { cell_from_abi(registry.as_ptr()) };
-    registry.contains_range(range.as_ptr().cast())
+/// Registers how the highlights of a document read its registry, which each agent does as it starts.
+pub(crate) fn register() {
+    register_highlight_registry_ops(HighlightRegistryOps {
+        contains_range,
+        for_each_highlight_in_stacking_order,
+    });
 }
 
-/// # Safety
-///
-/// `registry` must be a live HighlightRegistry.
-unsafe fn for_each_highlight_in_stacking_order(
-    registry: NonNull<c_void>,
-    callback: &mut dyn FnMut(CustomHighlight<'_>),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, registry): (_, Ref<HighlightRegistry>) =
-        unsafe { (vm_of_cell(registry.as_ptr()), cell_from_abi(registry.as_ptr())) };
+fn contains_range(registry: InterfaceObjectRef, range: NonNull<RangeCell>) -> bool {
+    interface_cell(&registry)
+        .object::<HighlightRegistry>()
+        .contains_range(range.as_ptr().cast())
+}
+
+fn for_each_highlight_in_stacking_order(registry: InterfaceObjectRef, callback: &mut dyn FnMut(CustomHighlight<'_>)) {
+    let cell = interface_cell(&registry);
+    let (vm, registry) = (cell.vm(), cell.object::<HighlightRegistry>());
     for entry in registry.highlights_in_stacking_order(vm).values().iter() {
         let ranges = entry.highlight.ranges(vm);
         let lent_ranges: SmallVec<[AbstractRangeRef; 4]> = ranges
@@ -127,12 +123,10 @@ impl HighlightRegistry {
         // SAFETY: The document is live.
         let node = unsafe { document.as_ptr().cast::<NodeCell>().as_ref() }.expect("a document is not null");
         if let Some(registry) = document_highlights::highlight_registry(cx, node) {
-            // SAFETY: The document holds a HighlightRegistry only, which it keeps alive.
-            return unsafe { cell_from_abi(registry.as_ptr()) };
+            return interface_cell(&registry).object();
         }
         let registry = Self::create(cx.vm(), document);
-        let cell = NonNull::new(registry.as_ptr().cast()).expect("a registry has a cell");
-        document_highlights::set_highlight_registry(cx, node, cell, &REGISTRY_FUNCTIONS);
+        document_highlights::set_highlight_registry(cx, node, interface_object_ref(registry));
         registry
     }
 

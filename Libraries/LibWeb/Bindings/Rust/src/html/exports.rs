@@ -36,6 +36,7 @@ use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
+use crate::css::highlight_registry;
 use crate::dom::event::EventInit;
 use crate::dom::event_hooks;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
@@ -44,6 +45,7 @@ use crate::html::structured_serialize::cpp::SerializedTransferRecord;
 use crate::html::structured_serialize::message_record::MessageRecord;
 use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder, TransferPayload};
 use crate::html::structured_serialize::transfer_record::TransferRecord;
+use crate::html::{close_watcher, file_input, form_submission};
 use crate::storage_api::storage_area_mirror::StorageEndpointType;
 use crate::storage_api::storage_bottle::{obtain_a_local_storage_bottle_map, obtain_a_session_storage_bottle_map};
 use crate::storage_api::storage_key::StorageKey;
@@ -221,6 +223,10 @@ unsafe extern "C" {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_create_agent_vm() {
     event_hooks::register();
+    close_watcher::register();
+    file_input::register();
+    form_submission::register();
+    highlight_registry::register();
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };
 }

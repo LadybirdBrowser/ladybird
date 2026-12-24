@@ -7,7 +7,6 @@
 //! The members of HTMLInputElement that are implemented in Rust.
 
 pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
-use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Date, Object, Value};
@@ -25,7 +24,7 @@ use super::text_control::{
 };
 pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_range, set_selection_range};
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, interface_cell, interface_object_ref};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::node::node_of;
@@ -136,15 +135,12 @@ pub(crate) fn set_checked(this: &DomNode, cx: &BrandedCallContext<'_>, value: bo
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
 pub(crate) fn files(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<FileList>>> {
-    // SAFETY: The cell is that of a FileList, which the input element keeps alive.
-    Ok(dom_bindings::input_files(cx, this.cell()).map(|files| unsafe { cell_from_abi::<FileList>(files.as_ptr()) }))
+    Ok(dom_bindings::input_files(cx, this.cell()).map(|files| interface_cell(&files).object()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
 pub(crate) fn set_files(this: &DomNode, cx: &BrandedCallContext<'_>, value: Option<Ref<FileList>>) -> WebIdlResult<()> {
-    let files = value.and_then(|files| NonNull::new(cell_into_abi(files)));
-    // SAFETY: The caller keeps the file list alive.
-    unsafe { dom_bindings::input_set_files(cx, this.cell(), files) };
+    dom_bindings::input_set_files(cx, this.cell(), value.map(interface_object_ref));
     Ok(())
 }
 

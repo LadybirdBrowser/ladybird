@@ -26,11 +26,12 @@ use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use std::sync::OnceLock;
 
 use libgc_api::Trace;
 use libgc_api::capi::GCVisitor;
 
+use crate::dom::bindings::event_target_is_window;
 use crate::dom::dispatch::{CANCEL, EVENT_INIT_CANCELABLE, fire_an_event};
 use crate::dom::event_target::EventTargetCell;
 use crate::dom::event_target::EventTargetRef;
@@ -39,6 +40,7 @@ use crate::dom::hooks::WindowStep;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::dom::trace::InterfaceObjectRef;
 use crate::dom::trace::WrappableMember;
 use crate::html::dialog;
 use crate::html::popover;
@@ -66,7 +68,7 @@ enum CloseWatcherAction {
 enum HeldAction {
     Popover(NodeRef),
     Dialog(NodeRef),
-    Script(NonNull<c_void>),
+    Script(InterfaceObjectRef),
 }
 
 impl CloseWatcherAction {
@@ -79,7 +81,9 @@ impl CloseWatcherAction {
             Self::Dialog(dialog) => HeldAction::Dialog(
                 unsafe { NodeRef::from_member(dialog) }.expect("a dialog close watcher has its dialog"),
             ),
-            Self::Script(object) => HeldAction::Script(object.get().expect("a script close watcher has its object")),
+            Self::Script(object) => {
+                HeldAction::Script(unsafe { object.interface_object() }.expect("a script close watcher has its object"))
+            }
         }
     }
 
@@ -228,30 +232,28 @@ fn associated_document_is_fully_active(main_thread: &mut MainThread<'_>, window:
     hooks::window_step(main_thread, window, WindowStep::AssociatedDocumentIsFullyActive)
 }
 
-/// What the Rust bindings do for the internal close watchers of CloseWatcher objects.
+/// What the Rust bindings do for the internal close watchers of CloseWatcher objects, which register it with
+/// [`register_close_watcher_script_ops`].
 pub struct CloseWatcherScriptOps {
-    /// Fires an event named cancel at the CloseWatcher object whose cell starts at `object`, with the cancelable
-    /// attribute initialized to `cancelable`, and answers the result.
-    pub fire_cancel_event: unsafe fn(object: NonNull<c_void>, cancelable: bool) -> bool,
-    /// Fires an event named close at the CloseWatcher object whose cell starts at `object`.
-    pub fire_close_event: unsafe fn(object: NonNull<c_void>),
+    /// Fires an event named cancel at `object`, a CloseWatcher object, with the cancelable attribute initialized to
+    /// `cancelable`, and answers the result.
+    pub fire_cancel_event: fn(object: InterfaceObjectRef, cancelable: bool) -> bool,
+    /// Fires an event named close at `object`, a CloseWatcher object.
+    pub fire_close_event: fn(object: InterfaceObjectRef),
 }
 
-/// The operations of the Rust bindings, which they hand over with the first internal close watcher they establish,
-/// before any close watcher acts as one, and which never change after that.
-#[repr(transparent)]
-struct RegisteredScriptOps(Cell<Option<&'static CloseWatcherScriptOps>>);
-
-// SAFETY: Only the main thread, which establishes and runs every close watcher, reads and writes the table.
-unsafe impl Sync for RegisteredScriptOps {}
-
-static SCRIPT_OPS: RegisteredScriptOps = RegisteredScriptOps(Cell::new(None));
+static SCRIPT_OPS: OnceLock<CloseWatcherScriptOps> = OnceLock::new();
 
 fn script_ops() -> &'static CloseWatcherScriptOps {
     SCRIPT_OPS
-        .0
         .get()
-        .expect("a script close watcher is established with the operations of the Rust bindings")
+        .expect("the bindings register the close watcher operations before any close watcher exists")
+}
+
+/// Registers what the Rust bindings do for the internal close watchers of CloseWatcher objects, which each agent does as
+/// it starts, before any close watcher exists in it. All of them register the same operations, of which the first stay.
+pub fn register_close_watcher_script_ops(ops: CloseWatcherScriptOps) {
+    SCRIPT_OPS.get_or_init(|| ops);
 }
 
 /// Runs the cancel action of a close watcher that does `action`, given `can_prevent_close`.
@@ -269,8 +271,7 @@ fn run_cancel_action(main_thread: &mut MainThread<'_>, action: HeldAction, can_p
         }
         // - cancelAction given canPreventClose being to return the result of firing an event named cancel at this, with
         //   the cancelable attribute initialized to canPreventClose.
-        // SAFETY: The object is live, held on the stack.
-        HeldAction::Script(object) => unsafe { (script_ops().fire_cancel_event)(object, can_prevent_close) },
+        HeldAction::Script(object) => (script_ops().fire_cancel_event)(object, can_prevent_close),
     }
 }
 
@@ -285,8 +286,7 @@ fn run_close_action(main_thread: &mut MainThread<'_>, action: HeldAction) {
         //   request close source element.
         HeldAction::Dialog(dialog) => dialog::close_watcher_close_action(main_thread, dialog),
         // - closeAction being to fire an event named close at this.
-        // SAFETY: The object is live, held on the stack.
-        HeldAction::Script(object) => unsafe { (script_ops().fire_close_event)(object) },
+        HeldAction::Script(object) => (script_ops().fire_close_event)(object),
     }
 }
 
@@ -549,34 +549,24 @@ pub enum CloseWatcherException {
     DocumentNotFullyActive,
 }
 
-/// The window that the Rust bindings hand over as the start of its cell.
-///
-/// # Safety
-///
-/// `window` must be the start of a live Window, which the caller keeps alive for the call.
-unsafe fn window_from_bindings(window: NonNull<c_void>, main_thread: &MainThread<'_>) -> EventTargetRef {
-    // SAFETY: Guaranteed by the caller; a Window starts with its event target.
-    unsafe { EventTargetRef::from_cell(window.cast::<EventTargetCell>().as_ref(), main_thread) }
+/// The main thread token, and `window`, which must be a Window, as this module holds it.
+fn main_thread_and_window(cx: impl OnMainThread, window: &EventTargetCell) -> (MainThread<'_>, EventTargetRef) {
+    assert!(event_target_is_window(cx, window), "a close watcher is one of a Window");
+    let main_thread = MainThread::of(cx);
+    let window = EventTargetRef::from_cell(window, &main_thread);
+    (main_thread, window)
 }
 
-/// Steps 1 to 3 of the CloseWatcher constructor for the object whose cell starts at `object`, whose relevant global
-/// object is the Window whose cell starts at `window`, which answer the id of its internal close watcher. The bindings
-/// add the abort algorithm of step 3, and set the internal close watcher of the object.
+/// Steps 1 to 3 of the CloseWatcher constructor for `object`, a CloseWatcher object whose relevant global object is
+/// `window`, a Window, which answer the id of its internal close watcher. The bindings add the abort algorithm of step 3,
+/// and set the internal close watcher of the object.
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher
-///
-/// # Safety
-///
-/// `window` and `object` must be live.
-pub unsafe fn establish_for_script(
+pub fn establish_for_script(
     cx: impl OnMainThread,
-    window: NonNull<c_void>,
-    object: NonNull<c_void>,
-    ops: &'static CloseWatcherScriptOps,
+    window: &EventTargetCell,
+    object: InterfaceObjectRef,
 ) -> Result<CloseWatcherId, CloseWatcherException> {
-    let mut main_thread = MainThread::of(cx);
-    // SAFETY: Guaranteed by the caller.
-    let window = unsafe { window_from_bindings(window, &main_thread) };
-    SCRIPT_OPS.0.set(Some(ops));
+    let (mut main_thread, window) = main_thread_and_window(cx, window);
 
     // AD-HOC: Not in spec explicitly, but this should account for detached iframes too. See
     //         /close-watcher/frame-removal.html WPT.
@@ -596,7 +586,7 @@ pub unsafe fn establish_for_script(
     //    - closeAction being to fire an event named close at this.
     //    - getEnabledState being to return true.
     let member = WrappableMember::null();
-    member.set(object);
+    member.set(object.cell());
     Ok(establish_a_close_watcher(
         &mut main_thread,
         window,
@@ -604,30 +594,18 @@ pub unsafe fn establish_for_script(
     ))
 }
 
-/// Requests to close the internal close watcher `id` of a CloseWatcher object whose window starts at `window` with
+/// Requests to close the internal close watcher `id` of a CloseWatcher object whose window is `window` with
 /// false.
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-requestclose
-///
-/// # Safety
-///
-/// `window` must be live.
-pub unsafe fn request_to_close_for_script(cx: impl OnMainThread, window: NonNull<c_void>, id: CloseWatcherId) {
-    let mut main_thread = MainThread::of(cx);
-    // SAFETY: Guaranteed by the caller.
-    let window = unsafe { window_from_bindings(window, &main_thread) };
+pub fn request_to_close_for_script(cx: impl OnMainThread, window: &EventTargetCell, id: CloseWatcherId) {
+    let (mut main_thread, window) = main_thread_and_window(cx, window);
     request_to_close(&mut main_thread, window, id, false);
 }
 
-/// Closes the internal close watcher `id` of a CloseWatcher object whose window starts at `window`.
+/// Closes the internal close watcher `id` of a CloseWatcher object whose window is `window`.
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-close
-///
-/// # Safety
-///
-/// `window` must be live.
-pub unsafe fn close_for_script(cx: impl OnMainThread, window: NonNull<c_void>, id: CloseWatcherId) {
-    let mut main_thread = MainThread::of(cx);
-    // SAFETY: Guaranteed by the caller.
-    let window = unsafe { window_from_bindings(window, &main_thread) };
+pub fn close_for_script(cx: impl OnMainThread, window: &EventTargetCell, id: CloseWatcherId) {
+    let (mut main_thread, window) = main_thread_and_window(cx, window);
     let Some(close_watcher) = manager_of(&mut main_thread, window).find(id) else {
         return;
     };
@@ -635,16 +613,10 @@ pub unsafe fn close_for_script(cx: impl OnMainThread, window: NonNull<c_void>, i
     close(&mut main_thread, window, id, action);
 }
 
-/// Destroys the internal close watcher `id` of a CloseWatcher object whose window starts at `window`.
+/// Destroys the internal close watcher `id` of a CloseWatcher object whose window is `window`.
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-destroy
-///
-/// # Safety
-///
-/// `window` must be live.
-pub unsafe fn destroy_for_script(cx: impl OnMainThread, window: NonNull<c_void>, id: CloseWatcherId) {
-    let mut main_thread = MainThread::of(cx);
-    // SAFETY: Guaranteed by the caller.
-    let window = unsafe { window_from_bindings(window, &main_thread) };
+pub fn destroy_for_script(cx: impl OnMainThread, window: &EventTargetCell, id: CloseWatcherId) {
+    let (mut main_thread, window) = main_thread_and_window(cx, window);
     destroy(&mut main_thread, window, id);
 }
 
