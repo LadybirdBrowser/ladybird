@@ -1,0 +1,8 @@
+Grid width: 200
+margins: 20,10 160x80
+content: 21,110 158x80
+centered: 80,200 40x100
+Grid width: 300
+margins: 30,15 240x70
+content: 31,115 238x70
+centered: 130,200 40x100

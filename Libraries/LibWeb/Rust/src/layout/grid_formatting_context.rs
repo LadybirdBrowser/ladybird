@@ -3235,7 +3235,7 @@ impl<'pass> GridFormattingContext<'pass> {
         self.initialize_gaps_for_axis(Axis::Column, available_inline_size);
         self.resolve_item_metrics(Axis::Column);
         self.run_track_sizing(Axis::Column);
-        self.resolve_item_metrics(Axis::Column);
+        self.resolve_percentage_inline_edges();
         self.resolve_item_sizes(Axis::Column);
         self.distribute_column_space_for_row_sizing();
         self.resolve_item_metrics(Axis::Row);
@@ -4368,7 +4368,9 @@ impl<'pass> GridFormattingContext<'pass> {
                 context.items = items;
                 context.resolve_item_metrics(axis_along_parent_columns);
                 context.run_track_sizing(axis_along_parent_columns);
-                context.resolve_item_metrics(axis_along_parent_columns);
+                if axis_along_parent_columns.is_column() {
+                    context.resolve_percentage_inline_edges();
+                }
                 context.resolve_item_sizes(axis_along_parent_columns);
                 if axis_along_parent_columns.is_column() {
                     context.distribute_column_space_for_row_sizing();
@@ -5025,11 +5027,23 @@ impl<'pass> GridFormattingContext<'pass> {
         self.store_interleaved_tracks(axis, &tracks);
     }
 
-    fn resolve_item_metrics(&mut self, axis: Axis) {
+    fn resolve_item_metrics(&self, axis: Axis) {
         self.resolve_metrics_of_items_where(axis, |_| true);
     }
 
-    fn resolve_metrics_of_items_where(&mut self, axis: Axis, filter: impl Fn(GridItem) -> bool) {
+    // Only percentage margins and padding depend on the new column widths. Even vertical
+    // edges resolve against the inline size, so sizing rows needs no second pass.
+    fn resolve_percentage_inline_edges(&self) {
+        self.resolve_metrics_of_items_where(Axis::Column, |item| {
+            let style = self.item_style(item);
+            style.margin_left().contains_percentage()
+                || style.margin_right().contains_percentage()
+                || style.padding_left().contains_percentage()
+                || style.padding_right().contains_percentage()
+        });
+    }
+
+    fn resolve_metrics_of_items_where(&self, axis: Axis, filter: impl Fn(GridItem) -> bool) {
         for item_index in 0..self.items.len() {
             if filter(self.items[item_index]) {
                 self.resolve_metrics_of_item(item_index, axis);
@@ -5037,7 +5051,7 @@ impl<'pass> GridFormattingContext<'pass> {
         }
     }
 
-    fn resolve_metrics_of_item(&mut self, item_index: usize, axis: Axis) {
+    fn resolve_metrics_of_item(&self, item_index: usize, axis: Axis) {
         let item = self.items[item_index];
         let style = self.item_style(item);
         let inline_basis = self.containing_block_size(item, Axis::Column);
@@ -6103,7 +6117,6 @@ impl<'pass> GridFormattingContext<'pass> {
         self.initialize_gaps_for_axis(Axis::Row, AvailableSize::definite(block_size));
         self.resolve_item_metrics(Axis::Row);
         self.run_track_sizing(Axis::Row);
-        self.resolve_item_metrics(Axis::Row);
         self.resolve_item_sizes(Axis::Row);
     }
 
@@ -7521,11 +7534,10 @@ impl<'pass> GridFormattingContext<'pass> {
         self.resolve_item_metrics(Axis::Column);
         self.run_track_sizing(Axis::Column);
         if !self.items_with_column_contributions_depending_on_row_sizes().is_empty() {
-            self.resolve_item_metrics(Axis::Column);
+            self.resolve_percentage_inline_edges();
             self.resolve_item_sizes(Axis::Column);
             self.resolve_item_metrics(Axis::Row);
             self.run_track_sizing(Axis::Row);
-            self.resolve_item_metrics(Axis::Row);
             self.resolve_item_sizes(Axis::Row);
             self.re_resolve_columns_with_row_sizes();
         }
@@ -7556,21 +7568,13 @@ impl<'pass> GridFormattingContext<'pass> {
             self.run_grid_lanes_track_sizing_and_placement(lanes);
             return grid_style;
         }
-        // Do the first pass of resolving grid items box metrics to compute values that are independent of a track
-        // width
         self.resolve_item_metrics(Axis::Column);
         self.run_track_sizing(Axis::Column);
-        // Do the second pass of resolving box metrics to compute values that depend on a track width
-        self.resolve_item_metrics(Axis::Column);
-        // Once the sizes of column tracks, which determine the widths of the grid areas forming the containing
-        // blocks for grid items, ara calculated, it becomes possible to determine the final widths of the grid
-        // items.
+        self.resolve_percentage_inline_edges();
         self.resolve_item_sizes(Axis::Column);
 
         self.distribute_column_space_for_row_sizing();
 
-        // Do the first pass of resolving grid items box metrics to compute values that are independent of a track
-        // height
         self.resolve_item_metrics(Axis::Row);
         if will_lay_out_items {
             self.offer_runs_of_items_measured_in_their_rows(RowMeasurementsAhead::RowTrackSizingAndItemBlockSizes);
@@ -7579,7 +7583,6 @@ impl<'pass> GridFormattingContext<'pass> {
         // A caller measuring the grid only needs the sizes of the tracks. Resolve the sizes
         // that depend on the row heights when we're going to lay out the items in those rows.
         if will_lay_out_items {
-            self.resolve_item_metrics(Axis::Row);
             self.resolve_item_sizes(Axis::Row);
         }
         grid_style

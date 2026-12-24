@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<style>
+    #grid {
+        display: grid;
+        position: relative;
+        grid-template: repeat(3, 100px) / 1fr;
+    }
+    #margins {
+        margin: 5% 10%;
+    }
+    #padding {
+        padding: 5% calc(10% + 1px);
+    }
+    #content {
+        height: 100%;
+    }
+    #centered {
+        width: 40px;
+        margin-inline: auto;
+    }
+</style>
+<div id="grid">
+    <div id="margins"></div>
+    <div id="padding"><div id="content"></div></div>
+    <div id="centered"></div>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const grid = document.getElementById("grid");
+        for (const width of [200, 300]) {
+            grid.style.width = width + "px";
+            println(`Grid width: ${width}`);
+            for (const id of ["margins", "content", "centered"]) {
+                const box = document.getElementById(id);
+                println(`${id}: ${box.offsetLeft},${box.offsetTop} ${box.offsetWidth}x${box.offsetHeight}`);
+            }
+        }
+    });
+</script>
