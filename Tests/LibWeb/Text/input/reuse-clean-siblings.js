@@ -43,6 +43,15 @@ const reuseScenarios = [
         () => ($("a").style.height = "60px"),
     ],
     [
+        "a collapsed top margin moves siblings past a float",
+        `<div style="padding-top: 1px"><div style="float: left; width: 40px; height: 31px"></div>
+         <div><div id=a class=b style="margin-top: 16px"></div><div id=b2 style="margin-bottom: 5px"><span id=text>two</span></div>
+         <div id=b3>three</div><div id=b4>four</div></div></div>`,
+        () => ($("a").style.marginTop = "30px"),
+        undefined,
+        () => `text left ${$("text").offsetLeft - stage.offsetLeft}`,
+    ],
+    [
         "a float after the moved boxes",
         `<div id=a class=b></div><div id=b2 class=b></div><div style="float: left; width: 10px; height: 10px"></div><div id=b4>text</div>`,
         () => ($("a").style.height = "20px"),

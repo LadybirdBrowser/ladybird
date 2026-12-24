@@ -1577,7 +1577,7 @@ pub(crate) struct BlockFormattingContext<'pass> {
     last_unstamped_container: Cell<Option<(Node, bool)>>,
     /// The margin states of the block containers whose contents this flow is laying out, the innermost last.
     margin_states: RefCell<FlowMargins>,
-    /// The adjustment for the last box we measured, until any margin state changes.
+    /// The adjustment for the last box we measured, until a margin it depends on changes.
     last_margin_adjustment: Cell<Option<(Node, CssPixels)>>,
     /// The outside markers of the list items whose first line box is yet to be laid out.
     outside_marker_line: Cell<Option<OutsideMarkerLine>>,
@@ -4026,8 +4026,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 
     pub(crate) fn block_offset_adjustment_from_pending_ancestor_block_start_margins(&self, node: Node) -> CssPixels {
-        // A line asks about floats several times at the same position in the flow.
-        // Its block container keeps the same adjustment even across lines until a margin changes.
+        // Lines and reused children of the same block container can ask for the same adjustment.
         if let Some((previous, adjustment)) = self.last_margin_adjustment.get()
             && previous == node
         {
@@ -6668,7 +6667,16 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.block_offset_of_current_block_container
                 .set(Some(border_box_block_end));
         }
-        *self.margin_state_mut() = margin_state;
+        // Only the top margin group of the innermost state contributes to the adjustment.
+        // Once it closes, the margins between siblings can change without affecting it.
+        let block_container = margin_state.block_container;
+        if was_in_open_top_margin_group {
+            *self.margin_state_mut() = margin_state;
+        } else {
+            let mut states = self.margin_states.borrow_mut();
+            debug_assert_eq!(states.innermost.top_margin_group, margin_state.top_margin_group);
+            states.innermost = margin_state;
+        }
         // NB: Clearing reads floats from where the border box goes, which a margin can take up beside floats the flow
         //     is already past, as laying the box out notes.
         if clears {
@@ -6701,8 +6709,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                 })
                 .collect(),
         );
+        // The margin stack ends at the container, so its children share the adjustment.
         self.note_floats_read_by_reused_contents(
-            child,
+            block_container,
             &clean,
             content_offset,
             containing_block_position_in_root,
@@ -7140,7 +7149,7 @@ impl<'pass> BlockFormattingContext<'pass> {
 
     fn note_floats_read_by_reused_contents(
         &self,
-        node: Node,
+        block_container: Node,
         clean: &CleanFlowChild,
         content_offset: FfiCssPixelPoint,
         containing_block_position_in_root: FfiCssPixelPoint,
@@ -7151,7 +7160,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         };
         self.note_float_read_from(
             containing_block_position_in_root.y
-                + self.block_offset_adjustment_from_pending_ancestor_block_start_margins(node)
+                + self.block_offset_adjustment_from_pending_ancestor_block_start_margins(block_container)
                 + content_offset.y
                 - clean.sizes.border_box_top()
                 + read_start_from_border_box,

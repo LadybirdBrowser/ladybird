@@ -6,6 +6,7 @@ checked: a changed margin before the next box: reused [#b2.b #b3.b], matches a f
 checked: an empty box that margins collapse through: reused [#e #b3.b], matches a full rebuild
 checked: negative margins: reused [#b2.b #b3.b #b4.b], matches a full rebuild
 checked: a float before the changed box: reused [], matches a full rebuild
+checked: a collapsed top margin moves siblings past a float: reused [#b3 #b4], text left 0, matches a full rebuild
 checked: a float after the moved boxes: reused [#b2.b #b4], matches a full rebuild
 checked: a box with clearance: reused [#c.b #b3.b], matches a full rebuild
 checked: a percentage height: reused [#pc #b3.b], matches a full rebuild
