@@ -50,9 +50,11 @@ use crate::stage::MainThread;
 unsafe extern "C" {
     /// Answers the element the hover is on or inside of, or null.
     fn web_css_begin_subtree_arrivals(document: &NodeCell) -> *const NodeCell;
-    /// Gives `node`, an element or text node, the style node identity `style_node`, or none where it is zero, and
-    /// answers an element's `SIZE_CONTAINER_*` facts.
-    fn web_css_set_style_node_id(node: &NodeCell, style_node: u32) -> u8;
+    /// Gives `element` the style node identity `style_node`, or none where it is zero, and answers its
+    /// `SIZE_CONTAINER_*` facts.
+    fn web_css_set_element_style_node_id(element: &NodeCell, style_node: u32) -> u8;
+    /// Tells the layout that `text`, a Text node, no longer has the style node identity `old_style_node`.
+    fn web_css_text_style_node_cleared(text: &NodeCell, old_style_node: u32);
     /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them, adding the states C++ keeps the
     /// input of to those `facts` holds.
     fn web_css_element_arrival_facts(element: &NodeCell, asks: u8, facts: &mut FfiElementArrivalFacts);
@@ -161,13 +163,22 @@ fn mint_elements(host: &DocumentHost, count: usize) -> MintedElements {
 
 fn set_element_style_node_id(element: NodeRef, style_node: StyleNodeID) -> u8 {
     // SAFETY: The element is live.
-    unsafe { web_css_set_style_node_id(element.cell(), style_node.raw()) }
+    unsafe { web_css_set_element_style_node_id(element.cell(), style_node.raw()) }
 }
 
 /// Takes the identity off `node`, an element or text node that held one.
 pub(super) fn clear_style_node_id(node: NodeRef) {
-    // SAFETY: The node is live.
-    unsafe { web_css_set_style_node_id(node.cell(), 0) };
+    if node.is_element() {
+        // SAFETY: The element is live.
+        unsafe { web_css_set_element_style_node_id(node.cell(), 0) };
+        return;
+    }
+    let Some(old_style_node) = node.style_node_id() else {
+        return;
+    };
+    node.set_style_node_id(None);
+    // SAFETY: The Text node is live.
+    unsafe { web_css_text_style_node_cleared(node.cell(), old_style_node.raw()) };
 }
 
 fn register(host: &DocumentHost, style_node: StyleNodeID, node: NodeRef) {

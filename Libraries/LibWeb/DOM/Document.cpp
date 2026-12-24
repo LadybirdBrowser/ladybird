@@ -3079,11 +3079,6 @@ bool RustFFI::web_dom_document_is_temporary_for_fragment_parsing(Node* document)
     return as<Document>(*document).is_temporary_document_for_fragment_parsing();
 }
 
-GC::Ref<Text> Document::create_text_node(Utf16String data)
-{
-    return Text::create(*this, move(data));
-}
-
 bool RustFFI::web_dom_documents_have_same_relevant_settings_object(Node* a, Node* b)
 {
     return &as<Document>(*a).relevant_settings_object() == &as<Document>(*b).relevant_settings_object();

@@ -12,8 +12,8 @@ use core::ffi::c_void;
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
-use crate::dom::character_data::units_of_view;
 use crate::dom::strings::BorrowedString;
+use crate::dom::strings::units_of_view;
 use crate::html::microsyntaxes::parse_integer_digits;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 

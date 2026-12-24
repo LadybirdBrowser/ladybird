@@ -188,7 +188,6 @@ impl<'a> Node<'a> {
         self.class_id().is_a(NodeClassId::ShadowRoot)
     }
 
-    /// The data of a CharacterData node, which DOM::CharacterData keeps in its core.
     /// https://dom.spec.whatwg.org/#concept-cd-data
     #[inline(always)]
     pub fn data(self) -> &'a StringField {
@@ -199,7 +198,7 @@ impl<'a> Node<'a> {
                 | NodeType::PROCESSING_INSTRUCTION_NODE
                 | NodeType::COMMENT_NODE
         ));
-        // SAFETY: Every CharacterData node starts with a CharacterDataPrefix, which CharacterData.cpp asserts.
+        // SAFETY: Every CharacterData node starts with a CharacterDataPrefix.
         unsafe { prefix_of::<CharacterDataPrefix, _>(self.cell) }.core.data()
     }
 

@@ -160,8 +160,8 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         auto title_element = TRY(DOM::create_element(document, HTML::TagNames::title, Namespace::HTML));
         TRY(document->head()->append_child(title_element));
 
-        auto title_text = DOM::Text::create(document, move(title));
-        TRY(title_element->append_child(*title_text));
+        GC::Ref title_text = *DOM::RustFFI::rust_dom_create_text(document.ptr(), move(title).into_raw());
+        TRY(title_element->append_child(title_text));
         return {};
     };
 

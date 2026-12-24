@@ -109,7 +109,7 @@ void web_devtools_node_grip_fields(DOM::Node& node, void* context, WebDriver::JS
         preview.set("attributes"sv, move(attributes));
         preview.set("attributesLength"sv, element->attribute_list_size());
     } else if (auto const* character_data = as_if<DOM::CharacterData>(node)) {
-        preview.set("textContent"sv, preview_text(character_data->data()));
+        preview.set("textContent"sv, preview_text(DOM::data_of(*character_data)));
     } else if (auto const* document = as_if<DOM::Document>(node)) {
         preview.set("location"sv, document->url().serialize());
     }

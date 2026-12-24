@@ -18,7 +18,6 @@ use core::ptr::NonNull;
 
 use hashbrown::HashTable;
 
-use super::character_data::units_of_view;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
@@ -26,6 +25,7 @@ use super::strings::code_units;
 use super::strings::string_hash;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
+use super::strings::units_of_view;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;

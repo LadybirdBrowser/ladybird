@@ -13,7 +13,7 @@ use smallvec::SmallVec;
 
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::named_colors::named_color_from_name;
-use crate::dom::character_data::units_of_view;
+use crate::dom::strings::units_of_view;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 

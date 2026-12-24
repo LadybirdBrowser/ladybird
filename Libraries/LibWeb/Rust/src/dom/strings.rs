@@ -362,6 +362,23 @@ pub unsafe fn raw_strings_equal(a: usize, b: usize) -> bool {
     unsafe { units_equal(ak::utf16_string_units(&a), ak::utf16_string_units(&b)) }
 }
 
+/// The code units of the view C++ passes for `latin1`, `utf16` and `length`: `length` Latin-1 code units at `latin1`
+/// where it is not null, and UTF-16 code units at `utf16` otherwise.
+///
+/// # Safety
+///
+/// The code units must be live for the lifetime the caller picks.
+#[inline(always)]
+pub(crate) unsafe fn units_of_view<'a>(latin1: *const u8, utf16: *const u16, length: usize) -> Utf16StringUnits<'a> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        match latin1.is_null() {
+            false => Utf16StringUnits::Latin1(ak::slice_from_raw_parts(latin1, length)),
+            true => Utf16StringUnits::Utf16(ak::slice_from_raw_parts(utf16, length)),
+        }
+    }
+}
+
 /// Whether two strings have the same code units, however AK stores them.
 #[inline]
 pub fn units_equal(a: Utf16StringUnits<'_>, b: Utf16StringUnits<'_>) -> bool {
