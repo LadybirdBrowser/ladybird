@@ -530,3 +530,34 @@ describe("synchronous throw after an async dependency", () => {
         expect(importAndCollectError("./throw-after-async-dependency-cycle-b.mjs")).toBe(error);
     });
 });
+
+describe("star export resolution", () => {
+    test("eight paths at each of ten successive renames", () => {
+        expectModulePassed("./star-many-paths.mjs");
+    });
+
+    test("a cycle beside two paths to the same binding", () => {
+        expectModulePassed("./star-named.mjs");
+    });
+
+    test("a namespace excludes conflicting bindings and default", () => {
+        const { namespace } = expectModulePassed("./star-named.mjs");
+        expect(Object.keys(namespace)).toEqual(["hidden", "ns", "other", "shared"]);
+        expect(namespace.hidden).toBe("local");
+        expect(namespace.ns.default).toBe(3);
+    });
+
+    test("a cycle of indirect exports has no binding", () => {
+        expectedModuleToThrowSyntaxError("./star-indirect-cycle.mjs", "Invalid or ambiguous export entry 'first'");
+    });
+
+    test("a default export never follows a star", () => {
+        expectedModuleToThrowSyntaxError("./star-default.mjs", "Invalid or ambiguous export entry 'default'");
+    });
+
+    test("indirect exports are checked before imports, each in source order", () => {
+        expectedModuleToThrowSyntaxError("./star-invalid-export.mjs", "Invalid or ambiguous export entry 'alias'");
+        expectedModuleToThrowSyntaxError("./star-ambiguous.mjs", "Invalid or ambiguous export entry 'conflict'");
+        expectedModuleToThrowSyntaxError("./star-missing.mjs", "Invalid or ambiguous export entry 'missing'");
+    });
+});

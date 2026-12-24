@@ -819,6 +819,19 @@ unsafe impl<T: Trace> Trace for std::collections::VecDeque<T> {
     }
 }
 
+// SAFETY: Forwards to every element. The default RandomState hasher holds no cells.
+unsafe impl<T: Trace> Trace for std::collections::HashSet<T> {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        for value in self {
+            value.trace(visitor);
+        }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().outside_the_heap()
+    }
+}
+
 // SAFETY: Forwards to every key and value. The default RandomState hasher holds no cells.
 unsafe impl<K: Trace, V: Trace> Trace for std::collections::HashMap<K, V> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
