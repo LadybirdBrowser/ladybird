@@ -13,6 +13,7 @@ use crate::css::style::bridge::{
 };
 use crate::css::style::bridge::{REBUILD_LEVEL, RELAYOUT_LEVEL, REPAINT_LEVEL};
 use crate::css::style::hover_lane::hover_row_generated_for;
+use crate::css::style::pipeline::install::RecentStylePins;
 use crate::css::style::pipeline::main_effects::InstalledElementEffects;
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::node_data::NodeFlag;
@@ -43,6 +44,13 @@ pub(crate) struct StyledRows {
     pub(crate) elements: Vec<StyledElement>,
     pub(crate) boxes: Vec<StyledBox>,
     pub(crate) pinned_records: Vec<u64>,
+}
+
+#[derive(Default)]
+struct RowInstallation {
+    styled: StyledRows,
+    recent_pins: RecentStylePins,
+    propagates_to_viewport: bool,
 }
 
 /// What installing one row asks of the render side.
@@ -194,9 +202,8 @@ impl LayoutNodeArena {
         rows: &[FfiStyleDelta],
         effects: &mut [InstalledElementEffects],
     ) -> StyledRows {
-        let mut styled = StyledRows::default();
+        let mut installation = RowInstallation::default();
         let mut effects = effects.iter_mut().peekable();
-        let mut propagates_to_viewport = false;
         for group in FfiStyleDelta::element_groups(rows) {
             let first = &group[0];
             let Some(node) = StyleNodeID::from_raw(first.style_node) else {
@@ -224,16 +231,10 @@ impl LayoutNodeArena {
                     row.effects |= MainEffects::HOST_BOX_FACTS;
                 }
             }
-            let installed = self.install_element_styles(
-                host_calls,
-                node,
-                group,
-                effect.as_deref_mut(),
-                &mut styled,
-                &mut propagates_to_viewport,
-            );
+            let installed =
+                self.install_element_styles(host_calls, node, group, effect.as_deref_mut(), &mut installation);
             if installed {
-                styled.elements.push(StyledElement {
+                installation.styled.elements.push(StyledElement {
                     node,
                     style_record: first.new_style_record,
                 });
@@ -249,7 +250,7 @@ impl LayoutNodeArena {
             effects.next().is_none(),
             "expected each effect to match an element in installation order"
         );
-        if propagates_to_viewport {
+        if installation.propagates_to_viewport {
             let viewport = self.bound_viewport_row();
             if !viewport.is_invalid() {
                 crate::layout::viewport_propagation::propagate_root_styles_to_viewport(
@@ -260,6 +261,7 @@ impl LayoutNodeArena {
                 );
             }
         }
+        let mut styled = installation.styled;
         styled.elements.sort_unstable_by_key(|element| element.node);
         styled.boxes.sort_unstable_by_key(|styled| styled.slot.slot_index());
         styled
@@ -273,9 +275,13 @@ impl LayoutNodeArena {
         node: StyleNodeID,
         group: &[FfiStyleDelta],
         effect: Option<&mut InstalledElementEffects>,
-        styled: &mut StyledRows,
-        propagates_to_viewport: &mut bool,
+        installation: &mut RowInstallation,
     ) -> bool {
+        let RowInstallation {
+            styled,
+            recent_pins,
+            propagates_to_viewport,
+        } = installation;
         if let Some(row) = effect {
             if row
                 .effects
@@ -307,13 +313,11 @@ impl LayoutNodeArena {
                 continue;
             };
             self.install_style_row(host_calls, row, node, slot, repaint);
-            self.with_style_engine(|engine| {
-                engine.pin_layout_style_record(row.old_style_record);
-                engine.pin_layout_style_record(row.new_style_record);
-            });
-            styled
-                .pinned_records
-                .extend([row.old_style_record, row.new_style_record]);
+            for record in [row.old_style_record, row.new_style_record] {
+                recent_pins.pin(record, &mut styled.pinned_records, |record| {
+                    self.with_style_engine(|engine| engine.pin_layout_style_record(record));
+                });
+            }
             *propagates_to_viewport |= generated_for == 0
                 && self.data(slot).flags.get() & (NodeFlag::IsDocumentElement as u32 | NodeFlag::IsBody as u32) != 0;
             styled.boxes.push(StyledBox {
