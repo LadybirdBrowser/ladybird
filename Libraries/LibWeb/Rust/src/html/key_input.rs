@@ -509,8 +509,8 @@ pub enum KeyboardActivationStep {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TextEditingCommand {
-    command_type: TextEditingCommandType,
-    extend_selection: bool,
+    pub command_type: TextEditingCommandType,
+    pub extend_selection: bool,
 }
 
 /// The type of a TextEditingCommand, as Web::TextEditingCommand::Type, which this type is laid out as.

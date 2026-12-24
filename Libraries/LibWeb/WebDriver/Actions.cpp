@@ -15,29 +15,6 @@
 
 namespace Web::WebDriver {
 
-// NB: The input of a pointer or a wheel, as PointerInput in Bindings/Rust/src/webdriver/action_dispatch.rs lays it out.
-struct PointerInput {
-    CSSPixelPoint position;
-    double wheel_delta_x;
-    double wheel_delta_y;
-    PointerProperties properties;
-    UIEvents::MouseButton button;
-    UIEvents::MouseButton buttons;
-    UIEvents::KeyModifier modifiers;
-    i32 click_count;
-    MouseEvent::Type type;
-};
-
-// NB: The input of a key, as KeyInput in Bindings/Rust/src/webdriver/action_dispatch.rs lays it out.
-struct KeyInput {
-    UIEvents::KeyCode key;
-    UIEvents::KeyModifier modifiers;
-    u32 code_point;
-    bool is_down;
-    bool repeat;
-    bool should_insert_text;
-};
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/webdriver/input_commands.rs.
@@ -51,8 +28,24 @@ void web_webdriver_send_key_input(DOM::Document&, KeyInput const&);
 
 void web_webdriver_send_pointer_input(DOM::Document& document, PointerInput const& input, GC::Cell& cell, void (*steps)(GC::Cell*))
 {
+    document.page().client().page_did_request_webdriver_mouse_event(document.navigable()->local_root()->id(), mouse_event_from(document, input), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { cell }, steps), [](auto& cell, auto steps) {
+        steps(cell.ptr());
+    }));
+}
+
+void web_webdriver_send_key_input(DOM::Document& document, KeyInput const& input)
+{
+    if (input.is_down)
+        document.page().handle_keydown(key_event_from(input));
+    else
+        document.page().handle_keyup(key_event_from(input));
+}
+}
+
+MouseEvent mouse_event_from(DOM::Document& document, PointerInput const& input)
+{
     auto& page = document.page();
-    auto position = page.css_to_device_point(input.position);
+    auto position = page.css_to_device_point(input.is_in_viewport_of_document ? document.navigable()->to_page_position(input.position) : input.position);
     MouseEvent event;
     event.type = input.type;
     event.position = position;
@@ -62,18 +55,20 @@ void web_webdriver_send_pointer_input(DOM::Document& document, PointerInput cons
     event.modifiers = input.modifiers;
     event.wheel_delta_x = input.wheel_delta_x;
     event.wheel_delta_y = input.wheel_delta_y;
-    event.wheel_tick_120ths_x = wheel_tick_120ths_from_pixel_delta(event.wheel_delta_x, event.wheel_delta_precision);
-    event.wheel_tick_120ths_y = wheel_tick_120ths_from_pixel_delta(event.wheel_delta_y, event.wheel_delta_precision);
+    event.wheel_tick_120ths_x = input.wheel_tick_120ths_x;
+    event.wheel_tick_120ths_y = input.wheel_tick_120ths_y;
+    event.wheel_delta_precision = input.wheel_delta_precision;
+    event.scroll_gesture_phase = input.scroll_gesture_phase;
     event.click_count = input.click_count;
     // NB: Native mouse input keeps the empty payload and avoids allocating per-action pointer data.
     if (input.properties.pointer_type != PointerType::Mouse)
         event.pointer_data = PointerInputData { input.properties };
-    page.client().page_did_request_webdriver_mouse_event(document.navigable()->local_root()->id(), move(event), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { cell }, steps), [](auto& cell, auto steps) {
-        steps(cell.ptr());
-    }));
+    if (auto const* movement = input.locked_pointer_movement)
+        event.locked_pointer_movement = movement->scaled(page.client().device_pixels_per_css_pixel()).to_type<float>();
+    return event;
 }
 
-void web_webdriver_send_key_input(DOM::Document& document, KeyInput const& input)
+KeyEvent key_event_from(KeyInput const& input)
 {
     KeyEvent event {
         .type = input.is_down ? KeyEvent::Type::KeyDown : KeyEvent::Type::KeyUp,
@@ -82,12 +77,14 @@ void web_webdriver_send_key_input(DOM::Document& document, KeyInput const& input
         .code_point = input.code_point,
         .repeat = input.repeat,
         .should_insert_text = input.should_insert_text,
+        .physical_key = input.physical_key,
+        .unmodified_key = input.unmodified_key,
     };
-    if (input.is_down)
-        document.page().handle_keydown(move(event));
-    else
-        document.page().handle_keyup(move(event));
-}
+    if (input.editing_command) {
+        event.editing_commands.append(*input.editing_command);
+        event.native_editing_binding_resolved = true;
+    }
+    return event;
 }
 
 JsonValue serialize_input_state(Page& page)

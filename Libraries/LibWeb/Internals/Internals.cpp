@@ -59,7 +59,6 @@
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
-#include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
@@ -126,39 +125,6 @@ namespace Web::Internals {
 extern "C" bool web_rust_decoded_image_data_animated_facts_for_testing(HTML::DecodedImageData const*, DOM::RustFFI::AnimatedImageFactsForTesting*);
 
 // Same as Internals.idl
-static constexpr unsigned short BUTTON_MIDDLE = 1;
-static constexpr unsigned short BUTTON_RIGHT = 2;
-
-struct LockedPointerMovement {
-    double x;
-    double y;
-};
-
-// Laid out as PointerInit in Bindings/Rust/src/internals/internals.rs.
-struct PointerInit {
-    WebIDL::Long pointer_id;
-    WebIDL::Long twist;
-    double width;
-    double height;
-    float pressure;
-    float tangential_pressure;
-    WebIDL::Long const* tilt_x;
-    WebIDL::Long const* tilt_y;
-    double const* altitude_angle;
-    double const* azimuth_angle;
-    FlatPtr pointer_type;
-};
-
-// Laid out as MouseEventOptions in Bindings/Rust/src/internals/internals.rs.
-struct MouseEventOptions {
-    WebIDL::UnsignedShort button;
-    WebIDL::UnsignedShort modifiers;
-    WebIDL::UnsignedShort click_count;
-    WebIDL::UnsignedShort const* buttons;
-    LockedPointerMovement const* locked_pointer_movement;
-    PointerInit const* pointer;
-};
-
 // The statistics of the style updates of a document, StyleUpdateStatistics in Bindings/Rust/src/internals/internals.rs.
 struct InternalsStyleUpdateStatistics {
     u64 reaction_batch_runs;
@@ -175,34 +141,6 @@ struct InternalsStyleUpdateStatistics {
 
 static u16 s_echo_server_port { 0 };
 static u16 s_https_echo_server_port { 0 };
-
-static Web::WheelDeltaPrecision wheel_delta_precision_from(bool precise)
-{
-    return precise ? Web::WheelDeltaPrecision::Precise : Web::WheelDeltaPrecision::Discrete;
-}
-
-static Web::ScrollGesturePhase scroll_gesture_phase_from(Bindings::ScrollGesturePhase scroll_gesture_phase)
-{
-    switch (scroll_gesture_phase) {
-    case Bindings::ScrollGesturePhase::None:
-        return Web::ScrollGesturePhase::None;
-    case Bindings::ScrollGesturePhase::Ongoing:
-        return Web::ScrollGesturePhase::Ongoing;
-    case Bindings::ScrollGesturePhase::Momentum:
-        return Web::ScrollGesturePhase::Momentum;
-    case Bindings::ScrollGesturePhase::Ended:
-        return Web::ScrollGesturePhase::Ended;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static double wheel_tick_120ths_from(Optional<double> wheel_ticks, double pixel_delta, Web::WheelDeltaPrecision wheel_delta_precision)
-{
-    static constexpr double wheel_tick_120ths_per_tick = 120;
-    if (wheel_ticks.has_value())
-        return *wheel_ticks * wheel_tick_120ths_per_tick;
-    return Web::wheel_tick_120ths_from_pixel_delta(pixel_delta, wheel_delta_precision);
-}
 
 static GC::Ptr<HTML::LocalNavigable> local_root_of(HTML::Window const& window)
 {
@@ -428,118 +366,6 @@ static WebIDL::ExceptionOr<Utf16String> set_time_zone(Utf16String const& time_zo
     return current_time_zone;
 }
 
-struct WebDriverKeyData {
-    UIEvents::KeyCode key_code;
-    u32 additional_modifiers;
-    u32 code_point_to_send;
-};
-
-// Maps WebDriver-style key codes (0xE000-0xE05D) to KeyCode and modifiers.
-// https://w3c.github.io/webdriver/#keyboard-actions
-static constexpr Optional<WebDriverKeyData> webdriver_key_to_key_code(u32 code_point)
-{
-    switch (code_point) {
-    case 0xE003: // Backspace
-        return WebDriverKeyData { UIEvents::Key_Backspace, 0, '\b' };
-    case 0xE004: // Tab
-        return WebDriverKeyData { UIEvents::Key_Tab, 0, '\t' };
-    case 0xE006: // Return (main keyboard)
-        return WebDriverKeyData { UIEvents::Key_Return, 0, '\n' };
-    case 0xE007: // Enter (numpad)
-        return WebDriverKeyData { UIEvents::Key_Return, UIEvents::Mod_Keypad, '\n' };
-    case 0xE008: // Shift
-        return WebDriverKeyData { UIEvents::Key_LeftShift, UIEvents::Mod_Shift, 0 };
-    case 0xE009: // Control
-        return WebDriverKeyData { UIEvents::Key_LeftControl, UIEvents::Mod_Ctrl, 0 };
-    case 0xE00A: // Alt
-        return WebDriverKeyData { UIEvents::Key_LeftAlt, UIEvents::Mod_Alt, 0 };
-    case 0xE00C: // Escape
-        return WebDriverKeyData { UIEvents::Key_Escape, 0, 0 };
-    case 0xE00D: // Space
-        return WebDriverKeyData { UIEvents::Key_Space, 0, ' ' };
-    case 0xE010: // End
-        return WebDriverKeyData { UIEvents::Key_End, 0, 0 };
-    case 0xE011: // Home
-        return WebDriverKeyData { UIEvents::Key_Home, 0, 0 };
-    case 0xE012: // Left Arrow
-        return WebDriverKeyData { UIEvents::Key_Left, 0, 0 };
-    case 0xE013: // Up Arrow
-        return WebDriverKeyData { UIEvents::Key_Up, 0, 0 };
-    case 0xE014: // Right Arrow
-        return WebDriverKeyData { UIEvents::Key_Right, 0, 0 };
-    case 0xE015: // Down Arrow
-        return WebDriverKeyData { UIEvents::Key_Down, 0, 0 };
-    case 0xE017: // Delete
-        return WebDriverKeyData { UIEvents::Key_Delete, 0, 0 };
-    case 0xE03D: // Meta
-        return WebDriverKeyData { UIEvents::Key_LeftSuper, UIEvents::Mod_Super, 0 };
-    }
-    return {};
-}
-
-static Web::KeyEvent key_event(Web::KeyEvent::Type type, UIEvents::KeyCode key, u32 modifiers, u32 code_point)
-{
-    return { .type = type, .key = key, .modifiers = static_cast<UIEvents::KeyModifier>(modifiers), .code_point = code_point };
-}
-
-static WebIDL::ExceptionOr<void> send_text_editing_command(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& command_name, bool extend_selection)
-{
-    using Type = Web::TextEditingCommand::Type;
-    struct NamedCommand {
-        Utf16View name;
-        Type type;
-    };
-    static constexpr NamedCommand commands[] = {
-        { u"MoveBackward"sv, Type::MoveBackward },
-        { u"MoveForward"sv, Type::MoveForward },
-        { u"MoveWordBackward"sv, Type::MoveWordBackward },
-        { u"MoveWordForward"sv, Type::MoveWordForward },
-        { u"MoveUp"sv, Type::MoveUp },
-        { u"MoveDown"sv, Type::MoveDown },
-        { u"MoveToBeginningOfParagraph"sv, Type::MoveToBeginningOfParagraph },
-        { u"MoveToEndOfParagraph"sv, Type::MoveToEndOfParagraph },
-        { u"MoveToBeginningOfLine"sv, Type::MoveToBeginningOfLine },
-        { u"MoveToEndOfLine"sv, Type::MoveToEndOfLine },
-        { u"MoveToLeftEndOfLine"sv, Type::MoveToLeftEndOfLine },
-        { u"MoveToRightEndOfLine"sv, Type::MoveToRightEndOfLine },
-        { u"PageUp"sv, Type::PageUp },
-        { u"PageDown"sv, Type::PageDown },
-        { u"DeleteBackward"sv, Type::DeleteBackward },
-        { u"DeleteForward"sv, Type::DeleteForward },
-        { u"DeleteWordBackward"sv, Type::DeleteWordBackward },
-        { u"DeleteWordForward"sv, Type::DeleteWordForward },
-        { u"DeleteToEndOfParagraph"sv, Type::DeleteToEndOfParagraph },
-    };
-    for (auto const& command : commands) {
-        if (command_name.utf16_view() != command.name)
-            continue;
-        DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-        auto event = key_event(Web::KeyEvent::Type::KeyDown, UIEvents::KeyCode::Key_A, UIEvents::Mod_Ctrl, 'a');
-        event.editing_commands.append({ command.type, extend_selection });
-        event.native_editing_binding_resolved = true;
-        window.page().handle_keydown(event);
-        return {};
-    }
-    return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Unknown text editing command"_utf16 };
-}
-
-static void send_text(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& text, WebIDL::UnsignedShort modifiers)
-{
-    auto& page = window.page();
-    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-
-    for (auto code_point : text) {
-        auto data = webdriver_key_to_key_code(code_point);
-        auto key = data.has_value() ? data->key_code : UIEvents::code_point_to_key_code(code_point);
-        auto all_modifiers = data.has_value() ? modifiers | data->additional_modifiers : modifiers;
-        auto code_point_to_send = data.has_value() ? data->code_point_to_send : code_point;
-        auto event = key_event(Web::KeyEvent::Type::KeyDown, key, all_modifiers, code_point_to_send);
-        event.should_insert_text = code_point_to_send != 0;
-        page.handle_keydown(event);
-        page.handle_keyup(key_event(Web::KeyEvent::Type::KeyUp, key, all_modifiers, code_point_to_send));
-    }
-}
-
 // The compositor context that the UI routes this page's input through.
 static Compositor::CompositorContextHandle* compositor_context_routing_input_for(HTML::Window& window)
 {
@@ -567,33 +393,6 @@ static void synchronize_compositor(HTML::Window& window)
     let_compositor_take_in_every_rendered_frame(window);
 }
 
-static void send_text_through_ui_process(HTML::Window& window, Utf16String const& text)
-{
-    let_compositor_take_in_every_rendered_frame(window);
-    for (auto code_point : text) {
-        for (auto type : { Web::KeyEvent::Type::KeyDown, Web::KeyEvent::Type::KeyUp }) {
-            Web::KeyEvent event;
-            event.type = type;
-            event.key = UIEvents::code_point_to_key_code(code_point);
-            event.code_point = code_point;
-            event.should_insert_text = type == Web::KeyEvent::Type::KeyDown;
-            window.page().client().page_did_request_key_event_for_testing(move(event));
-        }
-    }
-}
-
-static void send_key_through_ui_process(HTML::Window& window, Utf16String const& key_name, WebIDL::UnsignedShort modifiers)
-{
-    let_compositor_take_in_every_rendered_frame(window);
-    for (auto type : { Web::KeyEvent::Type::KeyDown, Web::KeyEvent::Type::KeyUp }) {
-        Web::KeyEvent event;
-        event.type = type;
-        event.key = UIEvents::key_code_from_string(key_name.utf16_view());
-        event.modifiers = static_cast<UIEvents::KeyModifier>(modifiers);
-        window.page().client().page_did_request_key_event_for_testing(move(event));
-    }
-}
-
 static void grant_transient_activation(HTML::Window& window)
 {
     window.notify_about_user_activation();
@@ -604,295 +403,15 @@ static void set_blocks_pop_ups(HTML::Window& window, bool blocks)
     window.page().set_should_block_pop_ups(blocks);
 }
 
-namespace {
-
-struct MouseEventsTheUIProcessHasNotHandledYet : public RefCounted<MouseEventsTheUIProcessHasNotHandledYet> {
-    GC_HOLDS_NO_CELL_EDGES;
-
-    size_t count { 0 };
-};
-
-}
-
-// A mouse event at a position in this document's viewport, as the UI process sends it to the page hosting the document.
-static Web::MouseEvent mouse_event_through_ui_process_at(HTML::Window& window, Web::MouseEvent::Type type, double x, double y)
-{
-    auto position = window.page().css_to_device_point(window.navigable()->to_page_position({ x, y }));
-    Web::MouseEvent event;
-    event.type = type;
-    event.position = position;
-    event.screen_position = position;
-    return event;
-}
-
-// Sends mouse events through the UI process as it sends the user's, and resolves the promise once the UI has handled
-// every one of them.
-static void send_mouse_events_through_ui_process(HTML::Window& window, Vector<Web::MouseEvent> events, GC::Ref<WebIDL::Promise> promise)
-{
-    let_compositor_take_in_every_rendered_frame(window);
-
-    auto& page = window.page();
-    auto local_root_id = window.navigable()->local_root()->id();
-    auto& settings_object = window.relevant_settings_object();
-    auto unhandled_events = make_ref_counted<MouseEventsTheUIProcessHasNotHandledYet>();
-    unhandled_events->count = events.size();
-    for (auto& event : events) {
-        page.client().page_did_request_webdriver_mouse_event(local_root_id, move(event), GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise, unhandled_events), [](auto& settings_object, auto& promise, auto& unhandled_events) {
-            if (--unhandled_events->count != 0)
-                return;
-            HTML::TemporaryExecutionContext execution_context { settings_object };
-            WebIDL::resolve_promise(promise);
-        }));
-    }
-}
-
-static void click_through_ui_process(HTML::Window& window, double x, double y, GC::Ref<WebIDL::Promise> promise)
-{
-    Vector<Web::MouseEvent> events;
-    for (auto type : { Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp }) {
-        auto event = mouse_event_through_ui_process_at(window, type, x, y);
-        event.button = UIEvents::MouseButton::Primary;
-        event.buttons = type == Web::MouseEvent::Type::MouseDown ? UIEvents::MouseButton::Primary : UIEvents::MouseButton::None;
-        event.click_count = 1;
-        events.append(move(event));
-    }
-    send_mouse_events_through_ui_process(window, move(events), promise);
-}
-
-static Web::MouseEvent::Type mouse_event_type_from(Bindings::MouseEventThroughUIProcessType type)
-{
-    switch (type) {
-    case Bindings::MouseEventThroughUIProcessType::Mousedown:
-        return Web::MouseEvent::Type::MouseDown;
-    case Bindings::MouseEventThroughUIProcessType::Mouseup:
-        return Web::MouseEvent::Type::MouseUp;
-    case Bindings::MouseEventThroughUIProcessType::Mousemove:
-        return Web::MouseEvent::Type::MouseMove;
-    case Bindings::MouseEventThroughUIProcessType::Mouseleave:
-        return Web::MouseEvent::Type::MouseLeave;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static UIEvents::MouseButton button_from_unsigned_short(WebIDL::UnsignedShort button)
-{
-    switch (button) {
-    case BUTTON_MIDDLE:
-        return UIEvents::MouseButton::Middle;
-    case BUTTON_RIGHT:
-        return UIEvents::MouseButton::Secondary;
-    default:
-        return UIEvents::MouseButton::Primary;
-    }
-}
-
-static void mouse_event_through_ui_process(HTML::Window& window, Bindings::MouseEventThroughUIProcessType type, double x, double y, MouseEventOptions const& options, GC::Ref<WebIDL::Promise> promise)
-{
-    auto event = mouse_event_through_ui_process_at(window, mouse_event_type_from(type), x, y);
-    event.button = button_from_unsigned_short(options.button);
-    if (options.buttons)
-        event.buttons = static_cast<UIEvents::MouseButton>(*options.buttons);
-    else if (event.type == Web::MouseEvent::Type::MouseDown)
-        event.buttons = event.button;
-    event.modifiers = static_cast<UIEvents::KeyModifier>(options.modifiers);
-    event.click_count = options.click_count;
-    if (auto const* movement = options.locked_pointer_movement) {
-        auto device_pixels_per_css_pixel = window.page().client().device_pixels_per_css_pixel();
-        event.locked_pointer_movement = Gfx::FloatPoint { movement->x * device_pixels_per_css_pixel, movement->y * device_pixels_per_css_pixel };
-    }
-    auto pointer_type = options.pointer ? Utf16String::from_raw(options.pointer->pointer_type) : Utf16String {};
-    if (pointer_type == u"pen"sv || pointer_type == u"touch"sv) {
-        auto const& init = *options.pointer;
-        PointerProperties properties;
-        properties.pointer_id = init.pointer_id;
-        properties.pointer_type = pointer_type == u"touch"sv ? PointerType::Touch : PointerType::Pen;
-        properties.width = init.width;
-        properties.height = init.height;
-        properties.pressure = init.pressure;
-        properties.tangential_pressure = init.tangential_pressure;
-        properties.tilt_x = init.tilt_x ? *init.tilt_x : 0;
-        properties.tilt_y = init.tilt_y ? *init.tilt_y : 0;
-        properties.twist = init.twist;
-        properties.altitude_angle = init.altitude_angle ? *init.altitude_angle : AK::Pi<double> / 2;
-        properties.azimuth_angle = init.azimuth_angle ? *init.azimuth_angle : 0;
-        event.pointer_data = PointerInputData { properties };
-    }
-    Vector<Web::MouseEvent> events;
-    events.append(move(event));
-    send_mouse_events_through_ui_process(window, move(events), promise);
-}
-
-static void wheel_through_ui_process(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Optional<double> ticks_x, Optional<double> ticks_y, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise> promise)
-{
-    auto event = mouse_event_through_ui_process_at(window, Web::MouseEvent::Type::MouseWheel, x, y);
-    event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
-    event.wheel_delta_x = delta_x;
-    event.wheel_delta_y = delta_y;
-    event.wheel_delta_precision = wheel_delta_precision_from(precise);
-    event.wheel_tick_120ths_x = wheel_tick_120ths_from(ticks_x, delta_x, event.wheel_delta_precision);
-    event.wheel_tick_120ths_y = wheel_tick_120ths_from(ticks_y, delta_y, event.wheel_delta_precision);
-    event.scroll_gesture_phase = scroll_gesture_phase_from(phase);
-    Vector<Web::MouseEvent> events;
-    events.append(move(event));
-    send_mouse_events_through_ui_process(window, move(events), promise);
-}
-
-static void send_key(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& key_name, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedLong repeat_count)
-{
-    if (repeat_count == 0)
-        return;
-
-    auto key_code = UIEvents::key_code_from_string(key_name.utf16_view());
-    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-
-    auto event = key_event(Web::KeyEvent::Type::KeyDown, key_code, modifiers, 0);
-    for (u32 press = 0; press < repeat_count; ++press) {
-        event.repeat = press > 0;
-        window.page().handle_keydown(event);
-    }
-    window.page().handle_keyup(key_event(Web::KeyEvent::Type::KeyUp, key_code, modifiers, 0));
-}
-
 static WebIDL::UnsignedLongLong speculative_request_count()
 {
     return ResourceLoader::speculative_requests_for_testing();
 }
 
-static void send_key_at_position(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& position_key_name, Utf16String const& character, WebIDL::UnsignedShort modifiers, Utf16String const& unmodified_character)
+static void paste(HTML::Window& window, Utf16String const& text)
 {
-    auto physical_key = UIEvents::key_code_from_string(position_key_name.utf16_view());
-    u32 code_point = 0;
-    for (auto c : character) {
-        code_point = c;
-        break;
-    }
-    auto key_code = UIEvents::code_point_to_key_code(code_point);
-    auto unmodified_key = unmodified_character.is_empty() ? UIEvents::KeyCode::Key_Invalid : UIEvents::code_point_to_key_code(unmodified_character.code_unit_at(0));
-    // With Ctrl, a letter key types the control character for that letter, as the UI reports it.
-    if ((modifiers & UIEvents::Mod_Ctrl) && is_ascii_alpha(code_point))
-        code_point = to_ascii_uppercase(code_point) - '@';
-    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-
-    for (auto type : { Web::KeyEvent::Type::KeyDown, Web::KeyEvent::Type::KeyUp }) {
-        auto event = key_event(type, key_code, modifiers, code_point);
-        event.physical_key = physical_key;
-        event.unmodified_key = unmodified_key;
-        if (type == Web::KeyEvent::Type::KeyDown)
-            window.page().handle_keydown(event);
-        else
-            window.page().handle_keyup(event);
-    }
-}
-
-static void paste(HTML::Window& window, HTML::HTMLElement& target, Utf16String const& text)
-{
-    auto& page = window.page();
-    DOM::RustFFI::rust_html_focus(&target, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-
-    if (auto navigable = page.hosted_focused_navigable())
+    if (auto navigable = window.page().hosted_focused_navigable())
         navigable->paste(text);
-}
-
-static void commit_text(HTML::Window& window)
-{
-    auto event = key_event(Web::KeyEvent::Type::KeyDown, UIEvents::Key_Return, 0, 0x0d);
-    event.should_insert_text = true;
-    window.page().handle_keydown(event);
-}
-
-static void mouse_down(HTML::Window& window, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, Optional<WebIDL::UnsignedShort> buttons)
-{
-    auto& page = window.page();
-    auto position = page.css_to_device_point({ x, y });
-    auto pressed_button = button_from_unsigned_short(button);
-    page.handle_mousedown(position, position, pressed_button, buttons.value_or(pressed_button), modifiers, click_count);
-}
-
-static void mouse_up(HTML::Window& window, double x, double y, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons)
-{
-    auto& page = window.page();
-    auto position = page.css_to_device_point({ x, y });
-    page.handle_mouseup(position, position, button_from_unsigned_short(button), buttons, modifiers);
-}
-
-static void mouse_move(HTML::Window& window, double x, double y, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons)
-{
-    auto& page = window.page();
-    auto position = page.css_to_device_point({ x, y });
-    page.handle_mousemove(position, position, buttons, modifiers);
-}
-
-static void mouse_leave(HTML::Window& window)
-{
-    window.page().handle_mouseleave();
-}
-
-static void mouse_cancel(HTML::Window& window)
-{
-    window.page().handle_mousecancel();
-}
-
-static void click_and_hold(HTML::Window& window, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers)
-{
-    auto& page = window.page();
-    auto position = page.css_to_device_point({ x, y });
-    auto mouse_button = button_from_unsigned_short(button);
-    page.handle_mousedown(position, position, mouse_button, mouse_button, modifiers, click_count);
-}
-
-static void click(HTML::Window& window, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers)
-{
-    click_and_hold(window, x, y, click_count, button, modifiers);
-    mouse_up(window, x, y, button, modifiers, 0);
-}
-
-static void wheel(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Optional<double> ticks_x, Optional<double> ticks_y, GC::Ref<WebIDL::Promise> promise)
-{
-    auto& page = window.page();
-    // The compositor scrolls by the event from the frames it has. Like a user's, the event comes once the page has
-    // presented what changed in it.
-    for (auto& navigable : page.local_traversable()->hosted_inclusive_descendant_navigables())
-        navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::EventHandlerHandleMouseWheel);
-    let_compositor_take_in_every_rendered_frame(window);
-
-    auto wheel_delta_precision = wheel_delta_precision_from(precise);
-    auto scroll_gesture_phase = scroll_gesture_phase_from(phase);
-    auto position = page.css_to_device_point({ x, y });
-    AsyncScrollOperation async_scroll_operation;
-    Web::MouseEvent event {
-        .type = Web::MouseEvent::Type::MouseWheel,
-        .position = position,
-        .screen_position = position,
-        .wheel_delta_x = delta_x,
-        .wheel_delta_y = delta_y,
-        .wheel_tick_120ths_x = wheel_tick_120ths_from(ticks_x, delta_x, wheel_delta_precision),
-        .wheel_tick_120ths_y = wheel_tick_120ths_from(ticks_y, delta_y, wheel_delta_precision),
-        .wheel_delta_precision = wheel_delta_precision,
-        .scroll_gesture_phase = scroll_gesture_phase,
-    };
-    page.handle_mousewheel(page.local_traversable(), event, &async_scroll_operation, nullptr);
-
-    if (auto scrolling = async_scroll_operation.scrolling) {
-        auto scrolls_a_navigable = any_of(HTML::all_local_navigables(), [&](auto& navigable) {
-            return !navigable.has_been_destroyed() && &navigable.scrolling() == scrolling.ptr();
-        });
-        HTML::web_navigable_scrolling_wait_for_async_scroll_operation(*scrolling, async_scroll_operation.id, promise.ptr(), !scrolls_a_navigable);
-        return;
-    }
-
-    GC::RootVector<GC::Ref<WebIDL::Promise>> scroll_promises;
-    for (auto& navigable : HTML::all_local_navigables()) {
-        if (&navigable.page() == &page && !navigable.has_been_destroyed())
-            HTML::web_navigable_scrolling_wait_for_wheel_scrolls(navigable.scrolling(), &scroll_promises, [](void* receiver, WebIDL::Promise* promise) {
-                static_cast<GC::RootVector<GC::Ref<WebIDL::Promise>>*>(receiver)->append(*promise);
-            });
-    }
-    auto& settings_object = window.relevant_settings_object();
-    auto resolve = GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        WebIDL::resolve_promise(promise);
-    });
-    WebIDL::wait_for_all(settings_object, scroll_promises, resolve, resolve);
 }
 
 static JsonValue compositor_scroll_state(HTML::Window& window, GC::Ptr<DOM::Element> scroller)
@@ -2728,24 +2247,10 @@ FlatPtr web_internals_devtools_properties_text(void* context, DevToolsProperties
 
 // NB: Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/internals/internals.rs.
 extern "C" {
-void web_internals_mouse_down(HTML::Window&, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons);
-void web_internals_mouse_up(HTML::Window&, double x, double y, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons);
-void web_internals_mouse_move(HTML::Window&, double x, double y, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons);
-void web_internals_mouse_leave(HTML::Window&);
-void web_internals_mouse_cancel(HTML::Window&);
-void web_internals_click(HTML::Window&, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers);
-void web_internals_click_and_hold(HTML::Window&, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers);
 void web_internals_pinch(HTML::Window&, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers);
 void web_internals_pinch_through_ui_process(HTML::Window&, double x, double y, double scale_delta, bool continues_gesture);
 void web_internals_reset_zoom(HTML::Window&);
-void web_internals_send_text(HTML::Window&, GC::Cell& target, FlatPtr text, WebIDL::UnsignedShort modifiers);
-void web_internals_send_text_through_ui_process(HTML::Window&, FlatPtr text);
-void web_internals_send_key_through_ui_process(HTML::Window&, FlatPtr key_name, WebIDL::UnsignedShort modifiers);
-void web_internals_send_key(HTML::Window&, GC::Cell& target, FlatPtr key_name, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedLong repeat_count);
-void web_internals_send_key_at_position(HTML::Window&, GC::Cell& target, FlatPtr position_key_name, FlatPtr character, WebIDL::UnsignedShort modifiers, FlatPtr unmodified_character);
-bool web_internals_send_text_editing_command(DOM::RustFFI::HookException*, HTML::Window&, GC::Cell& target, FlatPtr command_name, bool extend_selection);
-void web_internals_paste(HTML::Window&, GC::Cell& target, FlatPtr text);
-void web_internals_commit_text(HTML::Window&);
+void web_internals_paste(HTML::Window&, FlatPtr text);
 void web_internals_set_marked_text_from_input_method(HTML::Window&, FlatPtr text);
 void web_internals_commit_text_from_input_method(HTML::Window&, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length);
 void web_internals_unmark_text_from_input_method(HTML::Window&);
@@ -2821,6 +2326,8 @@ void web_internals_note_animated_content_moved_under_pointer(HTML::Window&, doub
 u64 web_internals_queue_mouse_move(HTML::Window&, double x, double y, u32 buttons);
 FlatPtr web_internals_frame_scheduler_state();
 void web_internals_synchronize_compositor(HTML::Window&);
+GC::ForeignCell* web_internals_dispatch_pointer_input(DOM::Document&, WebDriver::PointerInput const&, Compositing::AsyncScrollOperationID& operation_id);
+void web_internals_send_key_input_through_ui_process(DOM::Document&, WebDriver::KeyInput const&);
 void web_internals_hold_next_frame(bool layout);
 u64 web_internals_wheel_event_listener_state_generation(HTML::Window&);
 void web_internals_compositor_animation_timers(HTML::Window&, bool* wakeup_is_armed, bool* observation_is_armed);
@@ -2896,11 +2403,7 @@ bool web_internals_remove_css(HTML::Window&, FlatPtr css, Bindings::InternalsCSS
 FlatPtr web_internals_dump_display_list(HTML::Window&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
 FlatPtr web_internals_dump_display_list_for_changes(HTML::Window&, bool raw_node_indices, i64& document_id);
 void web_internals_set_highlighted_node(HTML::Window&, GC::Cell* node);
-void web_internals_click_through_ui_process(HTML::Window&, double x, double y, WebIDL::Promise&);
-void web_internals_mouse_event_through_ui_process(HTML::Window&, Bindings::MouseEventThroughUIProcessType, double x, double y, MouseEventOptions const&, WebIDL::Promise& promise);
 void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps);
-void web_internals_wheel_through_ui_process(HTML::Window&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise);
-void web_internals_wheel(HTML::Window&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise);
 void web_internals_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
 void web_internals_deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
 MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException*, ReadonlyBytes media, bool answers_key_frame_requests);
@@ -2908,44 +2411,6 @@ GC::ForeignCell* web_internals_connect_virtual_gamepad(HTML::Window&);
 void web_internals_trigger_now_playing_action_for_testing(HTML::Window&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
 void web_internals_trigger_media_session_action(HTML::Window&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
 Streams::ReadableStream* web_internals_create_stream_pulling_from_bytes(HTML::Window&, ReadonlyBytes bytes, u32 pull_size);
-}
-
-void web_internals_mouse_down(HTML::Window& window, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
-{
-    Optional<WebIDL::UnsignedShort> pressed_buttons;
-    if (buttons)
-        pressed_buttons = *buttons;
-    mouse_down(window, x, y, click_count, button, modifiers, pressed_buttons);
-}
-
-void web_internals_mouse_up(HTML::Window& window, double x, double y, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons)
-{
-    mouse_up(window, x, y, button, modifiers, buttons);
-}
-
-void web_internals_mouse_move(HTML::Window& window, double x, double y, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons)
-{
-    mouse_move(window, x, y, modifiers, buttons);
-}
-
-void web_internals_mouse_leave(HTML::Window& window)
-{
-    mouse_leave(window);
-}
-
-void web_internals_mouse_cancel(HTML::Window& window)
-{
-    mouse_cancel(window);
-}
-
-void web_internals_click(HTML::Window& window, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers)
-{
-    click(window, x, y, click_count, button, modifiers);
-}
-
-void web_internals_click_and_hold(HTML::Window& window, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers)
-{
-    click_and_hold(window, x, y, click_count, button, modifiers);
 }
 
 void web_internals_pinch(HTML::Window& window, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers)
@@ -2963,44 +2428,9 @@ void web_internals_reset_zoom(HTML::Window& window)
     reset_zoom(window);
 }
 
-void web_internals_send_text(HTML::Window& window, GC::Cell& target, FlatPtr text, WebIDL::UnsignedShort modifiers)
+void web_internals_paste(HTML::Window& window, FlatPtr text)
 {
-    send_text(window, as<HTML::HTMLElement>(target), Utf16String::from_raw(text), modifiers);
-}
-
-void web_internals_send_text_through_ui_process(HTML::Window& window, FlatPtr text)
-{
-    send_text_through_ui_process(window, Utf16String::from_raw(text));
-}
-
-void web_internals_send_key_through_ui_process(HTML::Window& window, FlatPtr key_name, WebIDL::UnsignedShort modifiers)
-{
-    send_key_through_ui_process(window, Utf16String::from_raw(key_name), modifiers);
-}
-
-void web_internals_send_key(HTML::Window& window, GC::Cell& target, FlatPtr key_name, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedLong repeat_count)
-{
-    send_key(window, as<HTML::HTMLElement>(target), Utf16String::from_raw(key_name), modifiers, repeat_count);
-}
-
-void web_internals_send_key_at_position(HTML::Window& window, GC::Cell& target, FlatPtr position_key_name, FlatPtr character, WebIDL::UnsignedShort modifiers, FlatPtr unmodified_character)
-{
-    send_key_at_position(window, as<HTML::HTMLElement>(target), Utf16String::from_raw(position_key_name), Utf16String::from_raw(character), modifiers, Utf16String::from_raw(unmodified_character));
-}
-
-bool web_internals_send_text_editing_command(DOM::RustFFI::HookException* exception, HTML::Window& window, GC::Cell& target, FlatPtr command_name, bool extend_selection)
-{
-    return DOM::completed_normally(*exception, send_text_editing_command(window, as<HTML::HTMLElement>(target), Utf16String::from_raw(command_name), extend_selection));
-}
-
-void web_internals_paste(HTML::Window& window, GC::Cell& target, FlatPtr text)
-{
-    paste(window, as<HTML::HTMLElement>(target), Utf16String::from_raw(text));
-}
-
-void web_internals_commit_text(HTML::Window& window)
-{
-    commit_text(window);
+    paste(window, Utf16String::from_raw(text));
 }
 
 void web_internals_set_marked_text_from_input_method(HTML::Window& window, FlatPtr text)
@@ -3398,6 +2828,47 @@ FlatPtr web_internals_frame_scheduler_state()
 void web_internals_synchronize_compositor(HTML::Window& window)
 {
     synchronize_compositor(window);
+}
+
+GC::ForeignCell* web_internals_dispatch_pointer_input(DOM::Document& document, WebDriver::PointerInput const& input, Compositing::AsyncScrollOperationID& operation_id)
+{
+    auto& page = document.page();
+    auto event = WebDriver::mouse_event_from(document, input);
+    switch (event.type) {
+    case MouseEvent::Type::MouseDown:
+        page.handle_mousedown(event.position, event.screen_position, event.button, event.buttons, event.modifiers, event.click_count);
+        break;
+    case MouseEvent::Type::MouseUp:
+        page.handle_mouseup(event.position, event.screen_position, event.button, event.buttons, event.modifiers);
+        break;
+    case MouseEvent::Type::MouseMove:
+        page.handle_mousemove(event.position, event.screen_position, event.buttons, event.modifiers);
+        break;
+    case MouseEvent::Type::MouseLeave:
+        page.handle_mouseleave();
+        break;
+    case MouseEvent::Type::MouseCancel:
+        page.handle_mousecancel();
+        break;
+    case MouseEvent::Type::MouseWheel: {
+        // The compositor scrolls by the event from the frames it has. Like a user's, the event comes once the page has
+        // presented what changed in it.
+        for (auto& navigable : page.local_traversable()->hosted_inclusive_descendant_navigables())
+            navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::EventHandlerHandleMouseWheel);
+        let_compositor_take_in_every_rendered_frame(*document.window());
+
+        AsyncScrollOperation async_scroll_operation;
+        page.handle_mousewheel(page.local_traversable(), event, &async_scroll_operation, nullptr);
+        operation_id = async_scroll_operation.id;
+        return async_scroll_operation.scrolling.ptr();
+    }
+    }
+    return nullptr;
+}
+
+void web_internals_send_key_input_through_ui_process(DOM::Document& document, WebDriver::KeyInput const& input)
+{
+    document.page().client().page_did_request_key_event_for_testing(WebDriver::key_event_from(input));
 }
 
 u64 web_internals_wheel_event_listener_state_generation(HTML::Window& window)
@@ -3839,30 +3310,10 @@ void web_internals_set_highlighted_node(HTML::Window& window, GC::Cell* node)
     set_highlighted_node(window, as_if<DOM::Node>(node));
 }
 
-void web_internals_click_through_ui_process(HTML::Window& window, double x, double y, WebIDL::Promise& promise)
-{
-    click_through_ui_process(window, x, y, promise);
-}
-
-void web_internals_mouse_event_through_ui_process(HTML::Window& window, Bindings::MouseEventThroughUIProcessType type, double x, double y, MouseEventOptions const& options, WebIDL::Promise& promise)
-{
-    mouse_event_through_ui_process(window, type, x, y, options, promise);
-}
-
 void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps steps)
 {
     if (auto value = JsonValue::from_string(Utf16String::from_raw(text).to_utf8()); !value.is_error())
         WebDriver::lend_json_nodes(value.value(), context, steps);
-}
-
-void web_internals_wheel_through_ui_process(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise)
-{
-    wheel_through_ui_process(window, x, y, delta_x, delta_y, precise, scroll_gesture_phase, optional_double(ticks_x), optional_double(ticks_y), modifiers, promise);
-}
-
-void web_internals_wheel(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise)
-{
-    wheel(window, x, y, delta_x, delta_y, precise, scroll_gesture_phase, optional_double(ticks_x), optional_double(ticks_y), promise);
 }
 
 void web_internals_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels)

@@ -168,17 +168,6 @@ enum KeyCode : u8 {
 #undef __ENUMERATE_KEY_CODE
 };
 
-constexpr KeyCode key_code_from_string(Utf16View key_name)
-{
-#define __ENUMERATE_KEY_CODE(name, ui_name, code) \
-    if (key_name == u##ui_name##sv)               \
-        return KeyCode::Key_##name;
-    ENUMERATE_KEY_CODES
-#undef __ENUMERATE_KEY_CODE
-
-    VERIFY_NOT_REACHED();
-}
-
 enum KeyModifier {
     Mod_None = 0x00,
     Mod_Alt = (1 << 0),

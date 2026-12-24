@@ -19,7 +19,7 @@ use super::adopt::FfiAsyncScrollUpdates;
 use super::{
     CompositorScrollRequest, NavigableFacts, NavigableScrolling, NodeCell, NodeSlotId, ScrollBehavior, ScrollBox,
     ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection, StableId, create, on_main_thread,
-    queue_resolution_of, scrolling_of_document,
+    scrolling_of_document,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::promise::promise_from_abi;
@@ -126,54 +126,6 @@ pub extern "C" fn web_navigable_scrolling_re_snap(
 pub extern "C" fn web_navigable_scrolling_extend_user_scroll_gesture_of(scrolling: &Scrolling, id: StableId) {
     let _call_in = scrolling.call_in(None);
     scrolling.extend_user_scroll_gesture_of(id);
-}
-
-/// # Safety
-///
-/// `promise` must be a live WebIDL::Promise.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_wait_for_async_scroll_operation(
-    scrolling: &Scrolling,
-    operation_id: u64,
-    promise: *mut c_void,
-    navigable_is_gone: bool,
-) {
-    let _call_in = scrolling.call_in(None);
-    // SAFETY: Guaranteed by the caller.
-    let promise = StoredPromise::from(unsafe { crate::bindings::promise::promise_from_abi(promise) });
-    if navigable_is_gone {
-        queue_resolution_of(scrolling.vm(), promise);
-        return;
-    }
-
-    let ended = scrolling
-        .state
-        .borrow_mut()
-        .async_scroll_operations_with_expected_wait
-        .remove(&operation_id);
-    if ended == Some(true) {
-        queue_resolution_of(scrolling.vm(), promise);
-        return;
-    }
-
-    // The compositor may have reported the scroll it started for this operation already, which registered it here.
-    scrolling.ensure_pending_async_scroll_operation(operation_id, |pending| pending.promises.push(promise));
-}
-
-/// # Safety
-///
-/// `append` must take a WebIDL::Promise for `receiver`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_wait_for_wheel_scrolls(
-    scrolling: &Scrolling,
-    receiver: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, *mut c_void),
-) {
-    let _call_in = scrolling.call_in(None);
-    scrolling.wait_for_wheel_scrolls(&mut |promise| {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { append(receiver, promise.as_ptr().cast()) };
-    });
 }
 
 /// Only updates that change something need this called, see ScrollingWork.

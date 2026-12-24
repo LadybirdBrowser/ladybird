@@ -15,13 +15,16 @@ use std::rc::Rc;
 use ak::math::{atan, atan2, cos, sin, tan};
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint};
-use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
+use libcompositing_rust::scrolling::{
+    KeyCode, MouseEventType, ScrollGesturePhase, WheelDeltaPrecision, wheel_tick_120ths_from_pixel_delta,
+};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::crypto::crypto::generate_random_uuid;
 use libweb_rust::dom::cssom_view::{
     element_border_offset, element_bounding_client_rect, element_client_rects, navigable_container_of,
 };
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::html::key_input::TextEditingCommand;
 use libweb_rust::paint_timing::viewport_size;
 
 use crate::bindings::dom_node::DomNode;
@@ -31,6 +34,7 @@ use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::navigable_scrolling::wait_for_wheel_scrolls;
+use crate::internals::internals::LockedPointerMovement;
 use crate::page::state::{PageStateRef, document_of};
 use crate::platform::timer::CppTimer;
 use crate::ui_events::platform_event::{
@@ -49,78 +53,130 @@ use crate::webdriver::json::{ErrorCode, WebDriverError};
 /// UIEvents::KeyModifier::Mod_Keypad.
 const KEY_MODIFIER_KEYPAD: u32 = 1 << 4;
 
-/// Web::MouseEvent::Type.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-enum MouseEventType {
-    Down,
-    Up,
-    Move,
-    Cancel = 4,
-    Wheel,
-}
-
-/// The input of a pointer or a wheel, laid out as WebDriver::PointerInput in Libraries/LibWeb/WebDriver/Actions.cpp.
+/// The input of a pointer or a wheel, laid out as WebDriver::PointerInput in Libraries/LibWeb/WebDriver/Actions.h.
 #[repr(C)]
-struct PointerInput {
-    position: FfiCssPixelPoint,
-    wheel_delta_x: f64,
-    wheel_delta_y: f64,
-    properties: PointerProperties,
-    /// UIEvents::MouseButton flags.
-    button: u8,
-    buttons: u8,
+pub(crate) struct PointerInput<'a> {
+    pub(crate) position: FfiCssPixelPoint,
+    pub(crate) wheel_delta_x: f64,
+    pub(crate) wheel_delta_y: f64,
+    pub(crate) wheel_tick_120ths_x: f64,
+    pub(crate) wheel_tick_120ths_y: f64,
+    pub(crate) properties: PointerProperties,
+    pub(crate) locked_pointer_movement: Option<&'a LockedPointerMovement>,
     /// UIEvents::KeyModifier flags.
-    modifiers: u32,
-    click_count: i32,
-    event_type: MouseEventType,
+    pub(crate) modifiers: u32,
+    pub(crate) click_count: i32,
+    /// UIEvents::MouseButton flags.
+    pub(crate) button: u8,
+    pub(crate) buttons: u8,
+    pub(crate) event_type: MouseEventType,
+    pub(crate) wheel_delta_precision: WheelDeltaPrecision,
+    pub(crate) scroll_gesture_phase: ScrollGesturePhase,
+    /// Whether the position is one in the viewport of the document, rather than in that of the local root.
+    pub(crate) is_in_viewport_of_document: bool,
 }
 
-impl PointerInput {
-    fn new(event_type: MouseEventType, position: CssPixelPoint, global_key_state: GlobalKeyState) -> Self {
+impl PointerInput<'_> {
+    pub(crate) fn new(event_type: MouseEventType, position: CssPixelPoint, modifiers: u32) -> Self {
         Self {
             position: position.into(),
             wheel_delta_x: 0.0,
             wheel_delta_y: 0.0,
+            wheel_tick_120ths_x: 0.0,
+            wheel_tick_120ths_y: 0.0,
             properties: PointerProperties::OF_MOUSE,
+            locked_pointer_movement: None,
+            modifiers,
+            click_count: 0,
             button: 0,
             buttons: 0,
-            modifiers: global_key_state.modifiers(),
-            click_count: 0,
             event_type,
+            wheel_delta_precision: WheelDeltaPrecision::Discrete,
+            scroll_gesture_phase: ScrollGesturePhase::None,
+            is_in_viewport_of_document: false,
+        }
+    }
+
+    /// The input of a wheel, whose ticks are those of the delta.
+    pub(crate) fn new_wheel(
+        position: CssPixelPoint,
+        (delta_x, delta_y): (f64, f64),
+        precision: WheelDeltaPrecision,
+        modifiers: u32,
+    ) -> Self {
+        Self {
+            wheel_delta_x: delta_x,
+            wheel_delta_y: delta_y,
+            wheel_tick_120ths_x: wheel_tick_120ths_from_pixel_delta(delta_x, precision),
+            wheel_tick_120ths_y: wheel_tick_120ths_from_pixel_delta(delta_y, precision),
+            wheel_delta_precision: precision,
+            ..Self::new(MouseEventType::MouseWheel, position, modifiers)
         }
     }
 }
 
-/// The input of a key, laid out as WebDriver::KeyInput in Libraries/LibWeb/WebDriver/Actions.cpp.
+/// The input of a key, laid out as WebDriver::KeyInput in Libraries/LibWeb/WebDriver/Actions.h.
 #[repr(C)]
-struct KeyInput {
-    key: KeyCode,
+#[derive(Clone, Copy)]
+pub(crate) struct KeyInput<'a> {
+    /// The command that the platform's key bindings give the key, if they were asked for it.
+    pub(crate) editing_command: Option<&'a TextEditingCommand>,
     /// UIEvents::KeyModifier flags.
-    modifiers: u32,
-    code_point: u32,
-    is_down: bool,
-    repeat: bool,
-    should_insert_text: bool,
+    pub(crate) modifiers: u32,
+    pub(crate) code_point: u32,
+    pub(crate) key: KeyCode,
+    pub(crate) physical_key: KeyCode,
+    pub(crate) unmodified_key: KeyCode,
+    pub(crate) is_down: bool,
+    pub(crate) repeat: bool,
+    pub(crate) should_insert_text: bool,
+}
+
+impl KeyInput<'_> {
+    /// The press of a key that inserts no text.
+    pub(crate) fn press(key: KeyCode, modifiers: u32, code_point: u32) -> Self {
+        Self {
+            editing_command: None,
+            modifiers,
+            code_point,
+            key,
+            physical_key: KeyCode::Key_Invalid,
+            unmodified_key: KeyCode::Key_Invalid,
+            is_down: true,
+            repeat: false,
+            should_insert_text: false,
+        }
+    }
+
+    /// The release of the key that this presses.
+    pub(crate) fn release(self) -> Self {
+        Self {
+            editing_command: None,
+            is_down: false,
+            repeat: false,
+            should_insert_text: false,
+            ..self
+        }
+    }
 }
 
 unsafe extern "C" {
     /// Sends the input through the UI process to the local root of the navigable of the document, and runs the steps
     /// with the cell once it was handled, maybe before this returns.
-    fn web_webdriver_send_pointer_input(
+    pub(crate) fn web_webdriver_send_pointer_input(
         document: *mut c_void,
-        input: &PointerInput,
+        input: &PointerInput<'_>,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
     /// Sends the input to the focused navigable of the page of the document.
-    fn web_webdriver_send_key_input(document: *mut c_void, input: &KeyInput);
+    pub(crate) fn web_webdriver_send_key_input(document: *mut c_void, input: &KeyInput<'_>);
 }
 
 /// What dispatching an action sends to the page.
 enum Input {
-    Pointer(PointerInput),
-    Key(KeyInput),
+    Pointer(PointerInput<'static>),
+    Key(KeyInput<'static>),
 }
 
 pub(super) fn window_not_found() -> WebDriverError {
@@ -417,12 +473,12 @@ fn normalized_key_value(key: u32) -> Cow<'static, str> {
     })
 }
 
-struct KeyCodeData {
+pub(crate) struct KeyCodeData {
     key: u32,
     alternate_key: Option<u32>,
-    code: KeyCode,
+    pub(crate) code: KeyCode,
     /// UIEvents::KeyModifier flags.
-    modifiers: u32,
+    pub(crate) modifiers: u32,
 }
 
 const fn key(key: char, alternate_key: char, code: KeyCode) -> KeyCodeData {
@@ -562,7 +618,7 @@ static KEY_CODE_DATA: &[KeyCodeData] = &[
 ];
 
 /// https://w3c.github.io/webdriver/#dfn-code
-fn key_code_data(code_point: u32) -> Option<&'static KeyCodeData> {
+pub(crate) fn key_code_data(code_point: u32) -> Option<&'static KeyCodeData> {
     // The code for key is the value in the last column of the following table on the row with key in either the first or
     // second column, if any such row exists, otherwise it is undefined.
     KEY_CODE_DATA
@@ -576,9 +632,9 @@ pub(super) fn is_shifted_character(code_point: u32) -> bool {
     key_code_data(code_point).is_some_and(|data| data.alternate_key == Some(code_point))
 }
 
-/// The input of the raw key, with the UIEvents::KeyModifier flags.
-fn key_input(raw_key: u32, modifiers: u32, is_down: bool, repeat: bool) -> KeyInput {
-    let code_point = match raw_key {
+/// The code point that the raw key types, or 0 if it types none.
+pub(crate) fn code_point_of_key(raw_key: u32) -> u32 {
+    match raw_key {
         0xE003 => 0x08,
         0xE004 => '\t'.into(),
         0xE007 => '\n'.into(),
@@ -594,24 +650,26 @@ fn key_input(raw_key: u32, modifiers: u32, is_down: bool, repeat: bool) -> KeyIn
         0xE029 => '/'.into(),
         0xE000..=0xE05D => 0,
         _ => raw_key,
-    };
+    }
+}
 
+/// The input of the raw key, with the UIEvents::KeyModifier flags.
+fn key_input(raw_key: u32, modifiers: u32, is_down: bool, repeat: bool) -> KeyInput<'static> {
     let code = key_code_data(raw_key);
     let modifiers = modifiers | code.map_or(0, |code| code.modifiers);
     let shifted_code_point = code
         .filter(|_| modifiers & KEY_MODIFIER_SHIFT != 0)
         .and_then(|code| code.alternate_key);
-    let code_point = shifted_code_point.unwrap_or(code_point);
+    let code_point = shifted_code_point.unwrap_or_else(|| code_point_of_key(raw_key));
 
     let inserts_text = (1..0xE000).contains(&code_point)
         && modifiers & (KEY_MODIFIER_CTRL | KEY_MODIFIER_ALT | KEY_MODIFIER_SUPER) == 0;
+    let key = code.map_or(KeyCode::Key_Invalid, |code| code.code);
     KeyInput {
-        key: code.map_or(KeyCode::Key_Invalid, |code| code.code),
-        modifiers,
-        code_point,
         is_down,
         repeat,
         should_insert_text: is_down && inserts_text,
+        ..KeyInput::press(key, modifiers, code_point)
     }
 }
 
@@ -834,7 +892,7 @@ fn dispatch_a_pointer_down_action(
         buttons: source.pressed as u8,
         click_count,
         properties: pointer_properties(&action_object.pointer, source, true),
-        ..PointerInput::new(MouseEventType::Down, source.position, global_key_state)
+        ..PointerInput::new(MouseEventType::MouseDown, source.position, global_key_state.modifiers())
     }))
 }
 
@@ -878,7 +936,7 @@ fn dispatch_a_pointer_up_action(
         buttons: source.pressed as u8,
         click_count,
         properties: pointer_properties(&action_object.pointer, source, source.pressed != 0),
-        ..PointerInput::new(MouseEventType::Up, source.position, global_key_state)
+        ..PointerInput::new(MouseEventType::MouseUp, source.position, global_key_state.modifiers())
     }))
 }
 
@@ -927,7 +985,7 @@ fn perform_a_pointer_move(
     Some(Input::Pointer(PointerInput {
         buttons: buttons as u8,
         properties: pointer_properties(action_object, source, buttons != 0),
-        ..PointerInput::new(MouseEventType::Move, coordinates, global_key_state)
+        ..PointerInput::new(MouseEventType::MouseMove, coordinates, global_key_state.modifiers())
     }))
 
     // FIXME: 9. If last is true, return.
@@ -1018,11 +1076,14 @@ fn dispatch_a_scroll_action(
     // AD-HOC: A scroll action emulates a mouse wheel, so its deltas are stepwise wheel input. A snap container the
     //         action scrolls therefore ends at the snap position the input selects, rather than at the requested delta.
     // 12. Return success with data null.
-    Ok(Input::Pointer(PointerInput {
-        wheel_delta_x: action_object.delta_x as f64,
-        wheel_delta_y: action_object.delta_y as f64,
-        ..PointerInput::new(MouseEventType::Wheel, coordinates, global_key_state)
-    }))
+    let delta = (action_object.delta_x as f64, action_object.delta_y as f64);
+    let modifiers = global_key_state.modifiers();
+    Ok(Input::Pointer(PointerInput::new_wheel(
+        coordinates,
+        delta,
+        WheelDeltaPrecision::Discrete,
+        modifiers,
+    )))
 }
 
 fn dispatch_a_pointer_cancel_action(
@@ -1036,7 +1097,11 @@ fn dispatch_a_pointer_cancel_action(
     source.pressed = 0;
     Ok(Input::Pointer(PointerInput {
         properties: pointer_properties(&PointerFields::of_type(source.subtype), source, false),
-        ..PointerInput::new(MouseEventType::Cancel, source.position, global_key_state)
+        ..PointerInput::new(
+            MouseEventType::MouseCancel,
+            source.position,
+            global_key_state.modifiers(),
+        )
     }))
 }
 
