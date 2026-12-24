@@ -1,0 +1,7 @@
+10000 lists: 9999 rows
+10001 lists: 10000 rows
+20000 lists: 10000 rows
+combined: 10000x10000, item at 9999
+used lines: 10001, includes late: false
+subgrid [b] [b] [b] [b]
+subgrid [a] [] [a]
