@@ -285,6 +285,20 @@ fn style_references_differ(element: NodeRef, old: ComputedValuesView<'_>, new: O
         || mask_layer_urls(Some(old)) != mask_layer_urls(new)
 }
 
+/// An SVG element that has never published a resource atom has no old atoms to clear. Keep this
+/// bit set once a resource is published, even if the element moves or loses its installed style.
+fn should_publish_style_references(element: NodeRef, atoms: [u32; 7]) -> bool {
+    const HAS_PUBLISHED_STYLE_REFERENCES: u8 = 1 << 0;
+    let core = element
+        .element_core()
+        .expect("only an SVG element publishes SVG style references");
+    if atoms != [0; 7] {
+        core.set_class_state(core.class_state() | HAS_PUBLISHED_STYLE_REFERENCES);
+        return true;
+    }
+    core.class_state() & HAS_PUBLISHED_STYLE_REFERENCES != 0
+}
+
 /// Writes the atoms of the resources the style of the SVG element `element` names into `facts`.
 pub(crate) fn write_style_reference_facts(
     main_thread: &mut MainThread<'_>,
@@ -307,7 +321,9 @@ pub(crate) fn write_style_reference_facts(
         references.marker_end_reference_atom,
     ] = atoms;
     facts.set_style_references(references);
-    note_referenced_marker_ids(main_thread, host, element, atoms);
+    if should_publish_style_references(element, atoms) {
+        note_referenced_marker_ids(main_thread, host, element, atoms);
+    }
 }
 
 /// Publishes the resources the style of the SVG element `element` names. Republished on its own when an element's style
@@ -351,6 +367,8 @@ fn publish_svg_element_references(
             atoms[0] = 0;
         }
         set_css_box_mask_layer_references(host, style_node, mask_layers.into_vec().into_boxed_slice());
+    } else if !should_publish_style_references(element, atoms) {
+        return;
     }
     set_svg_style_references(host, style_node, atoms);
     note_referenced_marker_ids(main_thread, host, element, atoms);

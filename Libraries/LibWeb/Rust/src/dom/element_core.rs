@@ -1465,7 +1465,8 @@ pub struct ElementCore {
     /// A state of the element that its class keeps here: the type attribute state of an input element or a button
     /// element, see INPUT_TYPE_STATE_* and BUTTON_TYPE_STATE_*, which C++ writes for an input element and Rust for a
     /// button element as the state changes, or the flags of a label element, an option element, see OPTION_*, a datalist
-    /// element, a selectedcontent element, or a dialog element, see DIALOG_IS_MODAL, which Rust keeps.
+    /// element, a selectedcontent element, a dialog element, see DIALOG_IS_MODAL, or an SVG element, see
+    /// svg::style_references, which Rust keeps.
     class_state: Cell<u8>,
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root
     shadow_root: ShadowRootMember,
