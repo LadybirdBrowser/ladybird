@@ -17,6 +17,7 @@
 #include <LibCore/File.h>
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibRequests/Request.h>
@@ -681,6 +682,92 @@ TEST_CASE(private_download_outlives_its_windows)
     for (auto const& cookies : server.request_cookies())
         VERIFY(cookies == "marker=original"sv);
     VERIFY(!downloader.download(id).has_value());
+}
+
+static void set_downloads_directory(ByteString const& path)
+{
+    VERIFY(setenv("XDG_DOWNLOAD_DIR", path.characters(), 1) == 0);
+}
+
+TEST_CASE(default_download_path_creates_a_missing_downloads_directory)
+{
+    Test::HeadlessTestEnvironment environment { "TestMissingDownloadsDirectory"sv };
+    auto downloads_directory = LexicalPath::join(environment.directory(), "Downloads"sv).string();
+    set_downloads_directory(downloads_directory);
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto path = TRY_OR_FAIL(app->default_path_for_downloaded_file("file.bin"sv));
+    EXPECT_EQ(path.string(), LexicalPath::join(downloads_directory, "file.bin"sv).string());
+    EXPECT(FileSystem::is_directory(downloads_directory));
+
+    // Only the directory itself is created, not the one it is in.
+    auto missing_parent = LexicalPath::join(environment.directory(), "missing"sv).string();
+    set_downloads_directory(LexicalPath::join(missing_parent, "Downloads"sv).string());
+    EXPECT(app->default_path_for_downloaded_file("file.bin"sv).is_error());
+    EXPECT(!FileSystem::exists(missing_parent));
+
+    // A relative path is not taken to be in the current directory.
+    auto relative_directory = "TestMissingDownloadsDirectory-relative"sv;
+    set_downloads_directory(relative_directory);
+    EXPECT(app->default_path_for_downloaded_file("file.bin"sv).is_error());
+    EXPECT(!FileSystem::exists(relative_directory));
+
+    // A file in place of the directory is left alone.
+    auto file_path = LexicalPath::join(environment.directory(), "file"sv).string();
+    (void)TRY_OR_FAIL(Core::File::open(file_path, Core::File::OpenMode::Write));
+    set_downloads_directory(file_path);
+    EXPECT(app->default_path_for_downloaded_file("file.bin"sv).is_error());
+    EXPECT(FileSystem::is_regular_file(file_path));
+
+    // A link whose target is missing is left alone too, and its target is not created.
+    auto link_path = LexicalPath::join(environment.directory(), "link"sv).string();
+    TRY_OR_FAIL(Core::System::symlink(missing_parent, link_path));
+    set_downloads_directory(link_path);
+    EXPECT(app->default_path_for_downloaded_file("file.bin"sv).is_error());
+    EXPECT(!FileSystem::exists(missing_parent));
+}
+
+namespace {
+
+// Asks the user where to save each file, who cancels.
+class SaveDialogApplication : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(SaveDialogApplication)
+
+public:
+    using Test::HeadlessApplication::HeadlessApplication;
+
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
+    {
+        browser_options.headless_mode.clear();
+        browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
+        web_content_options.is_test_mode = WebView::IsTestMode::Yes;
+    }
+
+    virtual NonnullRefPtr<Core::Promise<ByteString>> ask_user_for_download_path(ByteString const& file) const override
+    {
+        suggestion = file;
+        return Core::Promise<ByteString>::rejected(Error::from_errno(ECANCELED));
+    }
+
+    mutable ByteString suggestion;
+};
+
+}
+
+TEST_CASE(canceled_save_dialog_does_not_create_a_missing_downloads_directory)
+{
+    Test::HeadlessTestEnvironment environment { "TestCanceledSaveDialog"sv };
+    auto downloads_directory = LexicalPath::join(environment.directory(), "Downloads"sv).string();
+    set_downloads_directory(downloads_directory);
+    auto app = TRY_OR_FAIL(environment.create_application<SaveDialogApplication>());
+
+    (void)app->path_for_downloaded_file("file.bin"sv);
+    EXPECT_EQ(app->suggestion, "file.bin"sv);
+    EXPECT(!FileSystem::exists(downloads_directory));
+
+    TRY_OR_FAIL(Core::System::mkdir(downloads_directory, 0755));
+    (void)app->path_for_downloaded_file("file.bin"sv);
+    EXPECT_EQ(app->suggestion, LexicalPath::join(downloads_directory, "file.bin"sv).string());
 }
 
 TEST_CASE(file_downloader)

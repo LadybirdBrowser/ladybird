@@ -32,6 +32,13 @@ WEBVIEW_API ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString con
 // macOS, or a process information or sysfs file on Linux.
 WEBVIEW_API ErrorOr<IPC::File> open_local_file_for_renderer(ByteString const& path);
 
+// Returns the user's downloads directory, which has to be an absolute path, or an error if it does not exist.
+WEBVIEW_API ErrorOr<ByteString> existing_downloads_directory();
+
+// As above, but creates a missing directory, though not the one that it is in, whose absence is more likely a drive that
+// is not mounted.
+WEBVIEW_API ErrorOr<ByteString> ensure_downloads_directory();
+
 WEBVIEW_API ErrorOr<JsonObject> read_json_file(ByteString const& path);
 
 // Shown by the desktop for an inhibition of sleep, as "Playing audio on example.com". Any application can read it, so
