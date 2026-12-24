@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const terms = Array(4000).fill("(x y)").join(" and ");
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`@container style(${terms}) { div { color: red } }`);
+        println(sheet.cssRules.length);
+        println(sheet.cssRules[0].conditionText === `style(${terms})`);
+        sheet.replaceSync(`@container scroll-state(${terms}) { div { color: red } }`);
+        println(sheet.cssRules[0].conditionText === `scroll-state(${terms})`);
+        sheet.replaceSync("@container style((--a: x and y) or (--b > 2px)) { div { color: red } }");
+        println(sheet.cssRules[0].conditionText);
+
+        const container = document.createElement("div");
+        container.style.setProperty("--match", "yes");
+        const child = container.appendChild(document.createElement("span"));
+        document.body.append(container);
+        sheet.replaceSync("@container style((x y) or (--match: yes)) { span { --result: matched } }");
+        document.adoptedStyleSheets = [sheet];
+        println(getComputedStyle(child).getPropertyValue("--result") || "no match");
+        sheet.replaceSync("@container style((--missing) or (--match: yes)) { span { --result: matched } }");
+        println(getComputedStyle(child).getPropertyValue("--result"));
+    });
+</script>
