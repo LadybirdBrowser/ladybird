@@ -198,14 +198,6 @@
 #    cmakedefine01 SYSTEM_FFMPEG_DEBUG
 #endif
 
-#ifndef SYNTAX_HIGHLIGHTING_DEBUG
-#    cmakedefine01 SYNTAX_HIGHLIGHTING_DEBUG
-#endif
-
-#ifndef TEXTEDITOR_DEBUG
-#    cmakedefine01 TEXTEDITOR_DEBUG
-#endif
-
 #ifndef TIFF_DEBUG
 #    cmakedefine01 TIFF_DEBUG
 #endif
