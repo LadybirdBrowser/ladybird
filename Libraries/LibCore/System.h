@@ -108,7 +108,6 @@ CORE_API ErrorOr<void> chmod(StringView pathname, mode_t mode);
 ErrorOr<off_t> lseek(int fd, off_t, int whence);
 CORE_API ErrorOr<void> link(StringView old_path, StringView new_path);
 CORE_API ErrorOr<void> symlink(StringView target, StringView link_path);
-CORE_API ErrorOr<void> mkdir(StringView path, mode_t);
 CORE_API ErrorOr<void> rmdir(StringView path);
 CORE_API ErrorOr<int> mkstemp(Span<char> pattern);
 CORE_API ErrorOr<void> fchmod(int fd, mode_t mode);
@@ -210,6 +209,7 @@ ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servnam
 // Process and miscellaneous helpers; operation-named, native on all platforms.
 CORE_API ErrorOr<ByteString> getcwd();
 CORE_API ErrorOr<void> chdir(StringView path);
+CORE_API ErrorOr<void> mkdir(StringView path, mode_t);
 CORE_API ErrorOr<bool> isatty(Handle const&);
 #if !defined(AK_OS_WINDOWS)
 CORE_API ErrorOr<bool> isatty(int fd);
