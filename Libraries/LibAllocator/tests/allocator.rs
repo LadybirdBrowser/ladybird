@@ -436,9 +436,40 @@ fn small_aligned_allocations_use_the_next_matching_size_class() {
     }
 }
 
+/// Linux leaves discarded pages in place until it wants the memory. This makes it take them now, and tells which
+/// pages are still there. A page in use loses its contents if it was discarded by mistake. One that was not
+/// discarded keeps them, but may be in swap.
+///
+/// # Safety
+///
+/// The range must be mapped.
+#[cfg(target_os = "linux")]
+unsafe fn resident_pages_after_page_out(base: *mut u8, length: usize) -> Vec<bool> {
+    let mut resident = vec![0u8; length / page_size()];
+    // SAFETY: The caller keeps the range mapped.
+    unsafe {
+        assert_eq!(libc::madvise(base.cast(), length, libc::MADV_PAGEOUT), 0);
+        assert_eq!(libc::mincore(base.cast(), length, resident.as_mut_ptr()), 0);
+    }
+    resident.into_iter().map(|status| status & 1 != 0).collect()
+}
+
+/// Keeps the calling thread on one CPU. The kernel collects discarded pages in a list for each CPU, and paging out
+/// only takes those in the list of the CPU it runs on.
+#[cfg(target_os = "linux")]
+fn stay_on_one_cpu() {
+    // SAFETY: The set is plain data, and the calls only read it.
+    unsafe {
+        let mut cpus: libc::cpu_set_t = core::mem::zeroed();
+        libc::CPU_SET(libc::sched_getcpu() as usize, &mut cpus);
+        assert_eq!(libc::sched_setaffinity(0, size_of::<libc::cpu_set_t>(), &cpus), 0);
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn collection_keeps_both_pages_of_a_straddling_slot() {
+    stay_on_one_cpu();
     let heap = Allocator::new();
     let page = page_size();
     const STRIDE: usize = 576;
@@ -462,12 +493,14 @@ fn collection_keeps_both_pages_of_a_straddling_slot() {
         }
     }
     heap.collect();
-    let mut resident = vec![0u8; SLAB / page];
+    // Only the pages after the slot are free.
+    let kept = (4032 + STRIDE).next_multiple_of(page);
+    assert_eq!(heap.statistics().returned_bytes as usize, SLAB - kept);
     // SAFETY: The slab is mapped until the heap drops. Only keep is live.
     unsafe {
-        assert_eq!(libc::mincore(base.cast(), SLAB, resident.as_mut_ptr()), 0);
-        for (i, status) in resident.into_iter().enumerate() {
-            assert_eq!(status & 1 != 0, i * page < 4032 + STRIDE);
+        let resident = resident_pages_after_page_out(base, SLAB);
+        for (i, is_resident) in resident.into_iter().enumerate() {
+            assert!(!is_resident || i * page < kept);
         }
         assert_eq!(keep.read(), 0x5a);
         assert_eq!(keep.add(STRIDE - 1).read(), 0x5a);
@@ -478,6 +511,7 @@ fn collection_keeps_both_pages_of_a_straddling_slot() {
 #[cfg(target_os = "linux")]
 #[test]
 fn collection_discards_only_free_runs_between_live_pages() {
+    stay_on_one_cpu();
     let heap = Allocator::new();
     let page = page_size();
     let count = 65536 / page;
@@ -496,12 +530,12 @@ fn collection_discards_only_free_runs_between_live_pages() {
         }
     }
     heap.collect();
-    let mut resident = vec![0u8; count];
+    assert_eq!(heap.statistics().returned_bytes as usize, (count - 2) * page);
     unsafe {
         // The entire range is still mapped, including the discarded pages.
-        assert_eq!(libc::mincore(base.cast(), page * count, resident.as_mut_ptr()), 0);
-        for (i, status) in resident.into_iter().enumerate() {
-            assert_eq!(status & 1 != 0, i == 0 || i == count - 1);
+        let resident = resident_pages_after_page_out(base, page * count);
+        for (i, is_resident) in resident.into_iter().enumerate() {
+            assert!(!is_resident || i == 0 || i == count - 1);
         }
         let last = pointers[count - 1];
         assert_eq!(base.add(page - 1).read(), 0xa5);

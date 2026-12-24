@@ -204,8 +204,10 @@ pub(super) unsafe fn discard(base: *mut u8, length: usize) -> usize {
     if length == 0 {
         return 0;
     }
+    // The pages stay mapped until the kernel needs memory, so reusing them
+    // before then takes no page fault.
     #[cfg(target_os = "linux")]
-    let advice = libc::MADV_DONTNEED;
+    let advice = libc::MADV_FREE;
     // MADV_FREE would leave the pages in the process footprint until the
     // kernel needs memory. The heap calls reuse() before handing out any
     // of these pages again, so the kernel counts them once more.
