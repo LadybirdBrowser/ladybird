@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Date, Object, Value, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HookException, MediaException, MediaFlag, MediaNumber, MediaSteps,
+    self as dom_bindings, HookException, MediaException, MediaFlag, MediaNumber, MediaObject, MediaSteps,
 };
 use libweb_rust::dom::node::NodeCell;
 
@@ -66,7 +66,6 @@ unsafe extern "C" {
         kind: MediaProviderKind,
         provider: *mut c_void,
     ) -> bool;
-    fn web_html_media_element_error(element: *mut c_void) -> *mut c_void;
 }
 
 fn flag(this: &DomNode, flag: MediaFlag) -> bool {
@@ -93,10 +92,9 @@ fn steps(this: &DomNode, steps: MediaSteps, value: f64) -> WebIdlResult<()> {
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
 pub(crate) fn error(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<MediaError>>> {
-    // SAFETY: The node is a live media element.
-    let error = unsafe { web_html_media_element_error(this.as_ptr()) };
-    // SAFETY: LibWeb returns null or the live cell of the MediaError of the element, which the element keeps alive.
-    Ok((!error.is_null()).then(|| unsafe { cell_from_abi(error) }))
+    let error = dom_bindings::media_object(this.on_main_thread(), this.cell(), MediaObject::Error);
+    // SAFETY: The object is the live cell of a MediaError.
+    Ok(error.map(|error| unsafe { cell_from_abi(error.as_ptr()) }))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject

@@ -70,6 +70,10 @@ class HTMLMediaElement : public HTMLElement {
         .network_state = DOM::RustFFI::NETWORK_EMPTY,
         .ready_state = DOM::RustFFI::HAVE_NOTHING,
         .error_code = DOM::RustFFI::MEDIA_ERROR_NONE,
+        .error = {},
+        .audio_tracks = {},
+        .video_tracks = {},
+        .text_tracks = {},
     };
 
 public:
@@ -95,8 +99,7 @@ public:
     void cancel_the_fetching_process();
     bool is_fetching() const;
 
-    GC::Ptr<MediaError> error() const { return m_error; }
-    static constexpr size_t error_offset() { return offsetof(HTMLMediaElement, m_error); }
+    GC::Ptr<MediaError> error() const { return m_media_core.error; }
     void set_decoder_error(Utf16String error_message);
 
     Utf16String const& current_src() const { return m_media_core.current_src; }
@@ -173,11 +176,11 @@ public:
     double effective_media_volume() const;
     bool is_playing_audio() const { return has_media_flag(DOM::RustFFI::MEDIA_IS_PLAYING_AUDIO); }
 
-    GC::Ref<AudioTrackList> audio_tracks() const { return *m_audio_tracks; }
-    GC::Ref<VideoTrackList> video_tracks() const { return *m_video_tracks; }
+    GC::Ref<AudioTrackList> audio_tracks() const { return m_media_core.audio_tracks.as_nonnull(); }
+    GC::Ref<VideoTrackList> video_tracks() const { return m_media_core.video_tracks.as_nonnull(); }
 
     GC::Ptr<MediaSourceExtensions::MediaSource> attached_media_source() const { return m_attached_media_source; }
-    GC::Ref<TextTrackList> text_tracks() const { return *m_text_tracks; }
+    GC::Ref<TextTrackList> text_tracks() const { return m_media_core.text_tracks.as_nonnull(); }
     enum class TimeMarchesOnReason : u8 {
         NormalPlayback,
         Other,
@@ -292,7 +295,6 @@ private:
         else
             m_media_core.flags &= ~flag;
     }
-    void set_error(GC::Ptr<MediaError>);
 
     class ActiveVideoSink;
     struct RemoteFetchData;
@@ -396,9 +398,6 @@ private:
     // https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
     UniqueTaskSource m_media_element_event_task_source;
 
-    // https://html.spec.whatwg.org/multipage/media.html#dom-media-error
-    GC::Ptr<MediaError> m_error;
-
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-crossorigin
     CORSSettingAttribute m_crossorigin { CORSSettingAttribute::NoCORS };
 
@@ -420,15 +419,6 @@ private:
     //     promise reaction that refers to the element can't keep it alive through a task that never runs.
     HashMap<u64, Vector<GC::Ref<WebIDL::Promise>>> m_play_promises_held_for_kept_tasks;
     u64 m_next_held_play_promises_id { 0 };
-
-    // https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
-    GC::Ptr<AudioTrackList> m_audio_tracks;
-
-    // https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks
-    GC::Ptr<VideoTrackList> m_video_tracks;
-
-    // https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
-    GC::Ptr<TextTrackList> m_text_tracks;
 
     // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     Optional<DOM::DocumentLoadEventDelayer> m_delaying_the_load_event;

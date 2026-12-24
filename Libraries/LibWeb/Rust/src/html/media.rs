@@ -20,7 +20,10 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::time::{Duration, MonotonicTime};
+use libgc_api::Trace;
+use libgc_api::Visitor;
 use libgc_api::WeakImpl;
+use libgc_api::capi::GCVisitor;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekDecision;
 use libmediaclient_rust::ffi::playback_manager_from_facade;
@@ -37,6 +40,8 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
+use crate::dom::trace::WrappableMember;
+use crate::dom::trace::fields_without_cells;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -45,7 +50,16 @@ use crate::stage::OnMainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+// NB: C++ sees these as GC::Members of the object they hold, see build.rs.
+type MediaErrorMember = WrappableMember;
+type AudioTrackListMember = WrappableMember;
+type VideoTrackListMember = WrappableMember;
+type TextTrackListMember = WrappableMember;
+
+fields_without_cells!(PlaybackManagerField);
+
 /// The state of a media element that libweb_rust keeps, which C++ embeds in HTMLMediaElement.
+#[derive(Trace)]
 #[repr(C)]
 pub struct MediaCore {
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc
@@ -95,6 +109,14 @@ pub struct MediaCore {
     /// returns null.
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
     pub error_code: Cell<u8>,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
+    pub(crate) error: MediaErrorMember,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
+    pub(crate) audio_tracks: AudioTrackListMember,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks
+    pub(crate) video_tracks: VideoTrackListMember,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
+    pub(crate) text_tracks: TextTrackListMember,
 }
 
 /// Whether the loadeddata event has been fired since the media element load algorithm last ran.
@@ -362,6 +384,15 @@ impl MediaCore {
     fn direction_of_playback_is_forwards(&self) -> bool {
         self.playback_rate.get() >= 0.0
     }
+}
+
+/// # Safety
+///
+/// `core` must be the core of a live media element, and `visitor` a visitor LibGC passed its visit_edges().
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_trace_media_element(core: &MediaCore, visitor: *mut GCVisitor) {
+    // SAFETY: Guaranteed by the caller.
+    core.trace(&mut unsafe { Visitor::from_raw(visitor) });
 }
 
 fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: usize) -> bool {
@@ -1581,7 +1612,10 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
     }
 
     // 9. Set the error attribute to null and the can autoplay flag to true.
-    step(main_thread, element, MediaStep::ClearError);
+    let core = media_core(&element);
+    core.error.clear();
+    core.error_code.set(MEDIA_ERROR_NONE);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
     set_can_autoplay(main_thread, element, true);
 
     // 10. Invoke the media element's resource selection algorithm.
@@ -1753,13 +1787,13 @@ fn first_source_element_child(element: NodeRef) -> Option<NodeRef> {
 
 /// The candidate of the resource selection algorithm of `element`, where it has one.
 fn source_candidate(element: &NodeRef) -> Option<NodeRef> {
-    // SAFETY: The element keeps its candidate alive, which C++ visits.
+    // SAFETY: The element keeps its candidate alive.
     unsafe { NodeRef::from_member(&media_core(element).source_candidate) }
 }
 
 /// The node after the pointer of the resource selection algorithm of `element`, where that is not the end of the list.
 fn node_after_pointer(element: NodeRef) -> Option<NodeRef> {
-    // SAFETY: The element keeps the node before its pointer alive, which C++ visits.
+    // SAFETY: The element keeps the node before its pointer alive.
     match unsafe { NodeRef::from_member(&media_core(&element).node_before_pointer) } {
         Some(node_before_pointer) => node_before_pointer.next_sibling(),
         None => element.first_child(),

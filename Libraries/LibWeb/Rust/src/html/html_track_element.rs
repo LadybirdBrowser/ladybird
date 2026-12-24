@@ -25,10 +25,10 @@ use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
+use crate::html::media::media_core;
 use crate::stage::MainThread;
 
 #[repr(u8)]
@@ -40,11 +40,6 @@ pub enum TrackElementAttribute {
     Src,
     Id,
     Default,
-}
-
-unsafe extern "C" {
-    // Defined in HTML/HTMLMediaElement.cpp.
-    fn web_html_media_element_text_tracks(media_element: RawNodeRef) -> NonNull<c_void>;
 }
 
 #[derive(Trace)]
@@ -85,8 +80,7 @@ pub(crate) fn parent_is_media_element(track: NodeRef) -> bool {
 }
 
 fn text_tracks_of_media_element(node: Option<NodeRef>) -> Option<NonNull<c_void>> {
-    // SAFETY: The node is a live media element.
-    as_media_element(node).map(|media_element| unsafe { web_html_media_element_text_tracks(media_element) })
+    as_media_element(node).and_then(|media_element| media_core(&media_element).text_tracks.get())
 }
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, track: NodeRef) {

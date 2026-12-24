@@ -29,7 +29,7 @@ use libmedia_rust::time_ranges::Range;
 use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
-use libweb_rust::dom::bindings::{MediaNumber, OnMainThreadByContract, media_number};
+use libweb_rust::dom::bindings::{MediaNumber, MediaObject, OnMainThreadByContract, media_number, media_object};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::media_element_playback_manager;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
@@ -93,7 +93,6 @@ unsafe extern "C" {
         media_element: *mut c_void,
         failure_steps: MediaSourceFailureSteps,
     );
-    fn web_media_source_media_element_track_list(media_element: *mut c_void, kind: TrackListKind) -> *mut c_void;
     pub(crate) fn web_media_source_media_element_add_track(
         media_element: *mut c_void,
         kind: TrackListKind,
@@ -308,8 +307,15 @@ fn set_live_seekable_range_of_media_element(media_element: *mut c_void, range: O
 
 /// The list of tracks of the kind of the media element.
 pub(crate) fn media_element_track_list(media_element: *mut c_void, kind: TrackListKind) -> *mut c_void {
-    // SAFETY: The media element is live, and it returns the live cell of its list.
-    unsafe { web_media_source_media_element_track_list(media_element, kind) }
+    let list = match kind {
+        TrackListKind::Audio => MediaObject::AudioTracks,
+        TrackListKind::Video => MediaObject::VideoTracks,
+        TrackListKind::Text => MediaObject::TextTracks,
+    };
+    // SAFETY: The media element is live, and the bindings run on the main thread.
+    unsafe { media_object(OnMainThreadByContract::new(), &*media_element.cast::<NodeCell>(), list) }
+        .expect("a media element has its lists of tracks once it is created")
+        .as_ptr()
 }
 
 // https://w3c.github.io/media-source/#dom-mediasource
