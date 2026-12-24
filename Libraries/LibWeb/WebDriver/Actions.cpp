@@ -1774,7 +1774,7 @@ static GC::Ref<GC::Cell> dispatch_the_events_for_a_typeable_string(Web::WebDrive
     //    and the get element origin steps set to get a WebElement origin.
     Web::WebDriver::ActionsOptions actions_options {
         .is_element_origin = &Web::WebDriver::represents_a_web_element,
-        .get_element_origin = &Web::WebDriver::get_web_element_origin,
+        .get_element_origin = &Web::WebDriver::get_known_element,
     };
 
     // 2. For each char of text:

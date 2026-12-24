@@ -31,8 +31,8 @@ use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct CrossProcessId {
-    namespace_id: u64,
-    local_id: u64,
+    pub(crate) namespace_id: u64,
+    pub(crate) local_id: u64,
 }
 
 unsafe extern "C" {

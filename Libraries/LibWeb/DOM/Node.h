@@ -483,9 +483,6 @@ public:
     [[nodiscard]] UniqueNodeID unique_id() const;
     static Node* from_unique_id(UniqueNodeID);
 
-    Optional<String> webdriver_node_id() const;
-    void set_webdriver_node_id(String) const;
-
     // NB: Empty if the steps threw.
     Optional<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
 
@@ -560,8 +557,6 @@ protected:
         // NB: libweb_rust owns and traces the extras, at RustFFI::RARE_DATA_EXTRAS_OFFSET, see
         //     Rust/src/dom/rare_extras.rs.
         RustFFI::RareExtrasField rust_extras {};
-
-        Optional<String> webdriver_node_id;
 
         GC::Member<NodeList> child_nodes;
         GC::Member<HTMLCollection> children;

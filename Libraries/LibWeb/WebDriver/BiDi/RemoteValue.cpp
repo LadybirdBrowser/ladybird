@@ -14,7 +14,6 @@
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
-#include <LibWeb/WebDriver/ElementReference.h>
 
 namespace Web::WebDriver::BiDi {
 
@@ -41,7 +40,10 @@ String realm_id(HTML::EnvironmentSettingsObject& settings)
 }
 
 // NB: Defined in Bindings/Rust/src/webdriver/bidi.rs.
-extern "C" void web_bidi_end_session();
+extern "C" {
+void web_bidi_end_session();
+DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>&, HTML::EnvironmentSettingsObject&, ReadonlyBytes shared_id);
+}
 
 void forget_all_realms()
 {
@@ -49,68 +51,13 @@ void forget_all_realms()
     other_realm_ids().clear();
 }
 
-// https://w3c.github.io/webdriver-bidi/#get-shared-id-for-a-node
-static Optional<String> get_shared_id_for_a_node(DOM::Node const& node)
-{
-    // 1. Let node be unwrapped node.
-    // 2. If node does not implement Node, return null.
-    // 3. Let navigable be node's node navigable.
-    auto navigable = node.navigable();
-
-    // 4. If navigable is null, return null.
-    if (!navigable || !navigable->active_browsing_context())
-        return {};
-
-    // 5. Return get or create a node reference with session, navigable and node.
-    return get_or_create_a_node_reference(*navigable->active_browsing_context(), node);
-}
-
 // https://w3c.github.io/webdriver-bidi/#deserialize-shared-reference
 ErrorOr<GC::Ref<DOM::Node>, Error> deserialize_shared_reference(JsonObject const& shared_reference, HTML::EnvironmentSettingsObject& settings)
 {
-    // 1. Assert shared reference matches the script.SharedReference production.
-    // 2. Let navigable be get the navigable with realm.
-    // https://w3c.github.io/webdriver-bidi/#get-the-navigable
-    auto* window = as_if<HTML::Window>(settings.global_object_impl());
-    auto navigable = window ? window->associated_document().navigable() : nullptr;
-
-    // 3. If navigable is null, return error with error code no such node.
-    if (!navigable)
-        return Error::from_code(ErrorCode::NoSuchNode, "Realm is not the realm of a window"sv);
-
-    // 4. Let shared id be the value of the sharedId field of shared reference.
-    auto shared_id = shared_reference.get_string("sharedId"sv).value();
-
-    // 5. Let node be result of trying to get a node with session, navigable and shared id.
-    // NB: Getting a node looks it up in the node id map of navigable's browsing context group, so a node of another
-    //     browsing context group is not found.
-    auto node = get_node(shared_id);
-    auto browsing_context_group_id = [](GC::Ptr<HTML::BrowsingContext> browsing_context) -> Optional<u64> {
-        if (!browsing_context || !browsing_context->top_level_browsing_context())
-            return {};
-        return browsing_context->top_level_browsing_context()->browsing_context_group_id();
-    };
-    if (node && browsing_context_group_id(node->document().browsing_context()) != browsing_context_group_id(navigable->active_browsing_context()))
-        node = nullptr;
-
-    // 6. If node is null, return error with error code no such node.
-    if (!node)
-        return Error::from_code(ErrorCode::NoSuchNode, "Node not found"sv);
-
-    // 7. Let environment settings be the environment settings object whose realm execution context's Realm component
-    //    is realm.
-    // 8. If node's node document's origin is not same origin domain with environment settings's origin then return
-    //    error with error code no such node.
-    if (!node->document().origin().is_same_origin_domain(settings.origin()))
-        return Error::from_code(ErrorCode::NoSuchNode, "Node is not accessible from the realm"sv);
-
-    // 9. Let realm global object be the global object of the realm.
-    // 10. If the realm global object is SandboxWindowProxy object, set node to the SandboxProxy wrapping node in the
-    //     realm.
-    // NB: The Rust bindings wrap the node in the realm.
-
-    // 11. Return success with data node.
-    return GC::Ref { *node };
+    Optional<Error> error;
+    if (auto* node = web_bidi_deserialize_shared_reference(error, settings, shared_reference.get_string("sharedId"sv)->bytes()))
+        return *node;
+    return error.release_value();
 }
 
 using StringSteps = void (*)(void* context, ReadonlyBytes);
@@ -119,24 +66,14 @@ using StringSteps = void (*)(void* context, ReadonlyBytes);
 //     values.
 extern "C" {
 void web_bidi_realm_id(HTML::EnvironmentSettingsObject&, void* context, StringSteps);
-bool web_bidi_get_shared_id_for_a_node(DOM::Node&, void* context, StringSteps);
 bool web_bidi_window_proxy_navigable_id(HTML::WindowProxy&, void* context, StringSteps);
-DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>&, HTML::EnvironmentSettingsObject&, ReadonlyBytes shared_id);
+bool web_bidi_are_in_the_same_browsing_context_group(DOM::Document const&, HTML::LocalNavigable&);
 }
 
 void web_bidi_realm_id(HTML::EnvironmentSettingsObject& settings, void* context, StringSteps steps)
 {
     auto id = realm_id(settings);
     steps(context, id.bytes());
-}
-
-bool web_bidi_get_shared_id_for_a_node(DOM::Node& node, void* context, StringSteps steps)
-{
-    auto shared_id = get_shared_id_for_a_node(node);
-    if (!shared_id.has_value())
-        return false;
-    steps(context, shared_id->bytes());
-    return true;
 }
 
 bool web_bidi_window_proxy_navigable_id(HTML::WindowProxy& window_proxy, void* context, StringSteps steps)
@@ -149,16 +86,14 @@ bool web_bidi_window_proxy_navigable_id(HTML::WindowProxy& window_proxy, void* c
     return true;
 }
 
-DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>& error, HTML::EnvironmentSettingsObject& settings, ReadonlyBytes shared_id)
+bool web_bidi_are_in_the_same_browsing_context_group(DOM::Document const& document, HTML::LocalNavigable& navigable)
 {
-    JsonObject shared_reference;
-    shared_reference.set("sharedId"sv, String::from_utf8_without_validation(shared_id));
-    auto node = deserialize_shared_reference(shared_reference, settings);
-    if (node.is_error()) {
-        error = node.release_error();
-        return nullptr;
-    }
-    return node.release_value().ptr();
+    auto browsing_context_group_id = [](GC::Ptr<HTML::BrowsingContext const> browsing_context) -> Optional<u64> {
+        if (!browsing_context || !browsing_context->top_level_browsing_context())
+            return {};
+        return browsing_context->top_level_browsing_context()->browsing_context_group_id();
+    };
+    return browsing_context_group_id(document.browsing_context()) == browsing_context_group_id(navigable.active_browsing_context());
 }
 
 }

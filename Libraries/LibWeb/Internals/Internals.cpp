@@ -766,7 +766,7 @@ static GC::Ptr<GC::Cell> perform_actions(HTML::Window& window, GC::Ref<GC::Forei
     auto& input_state = WebDriver::get_input_state(*window.navigable()->top_level_traversable());
     WebDriver::ActionsOptions options {
         .is_element_origin = &WebDriver::represents_a_web_element,
-        .get_element_origin = &WebDriver::get_web_element_origin,
+        .get_element_origin = &WebDriver::get_known_element,
     };
     auto actions = WebDriver::extract_an_action_sequence(input_state, value.release_value(), options);
     if (actions.is_error()) {
@@ -787,7 +787,7 @@ static GC::Ptr<GC::Cell> perform_actions(HTML::Window& window, GC::Ref<GC::Forei
 
 static String web_element_reference(HTML::Window& window, DOM::Element& element)
 {
-    return WebDriver::get_or_create_a_web_element_reference(*window.associated_document().browsing_context(), element);
+    return WebDriver::extract_web_element_reference(WebDriver::node_reference_object(*window.associated_document().browsing_context(), element));
 }
 
 // https://w3c.github.io/webdriver/#release-actions

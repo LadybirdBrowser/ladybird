@@ -46,9 +46,11 @@ use crate::html::running_scripts::run_a_classic_script;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::create_a_classic_script;
 use crate::infra::json::utf16_string_of_utf8;
+use crate::page::state::document_of;
+use crate::webdriver::element_references::{get_a_node, get_or_create_a_node_reference};
 use crate::webdriver::json::{
-    ErrorCode, ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, JsonObject, json_clone_steps,
-    web_webdriver_set_error,
+    ErrorCode, ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, JsonObject, WebDriverError,
+    json_clone_steps, web_webdriver_set_error,
 };
 
 /// The steps that C++ gives a string to given their context, for the call.
@@ -57,9 +59,6 @@ type StringSteps = unsafe extern "C" fn(*mut c_void, Span<'_, u8>);
 unsafe extern "C" {
     /// Gives the realm id of the realm of the settings object to the steps.
     fn web_bidi_realm_id(settings: *mut c_void, context: *mut c_void, steps: StringSteps);
-
-    /// Gives the shared id of the node to the steps, or returns false if it has none.
-    fn web_bidi_get_shared_id_for_a_node(node: *mut c_void, context: *mut c_void, steps: StringSteps) -> bool;
 
     /// Gives the navigable id of the navigable of the window of the WindowProxy to the steps, or returns false if it
     /// has none.
@@ -78,12 +77,8 @@ unsafe extern "C" {
     /// set.
     fn web_bidi_active_document_settings(navigable: *mut c_void, execution_ready: &mut bool) -> *mut c_void;
 
-    /// The node that the shared id names for the realm of the settings object, or null and the error in the slot.
-    fn web_bidi_deserialize_shared_reference(
-        error: &ErrorSlot,
-        settings: *mut c_void,
-        shared_id: Span<'_, u8>,
-    ) -> *mut c_void;
+    /// Whether the document and the navigable are of the same browsing context group.
+    fn web_bidi_are_in_the_same_browsing_context_group(document: *mut c_void, navigable: *mut c_void) -> bool;
 
     /// Runs the completion steps of a command with the result of the JSON clone steps.
     fn web_bidi_complete_command(on_complete: *mut c_void, context: *mut c_void, steps: JsonCloneSteps);
@@ -143,6 +138,84 @@ pub(crate) fn wtf8_contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 fn random_uuid() -> Vec<u8> {
     Utf16View::of_string(&generate_random_uuid()).to_wtf8()
+}
+
+/// https://w3c.github.io/webdriver-bidi/#get-shared-id-for-a-node
+fn get_shared_id_for_a_node(vm: &Vm, node: DomNode) -> Option<String> {
+    // 1. Let node be unwrapped node.
+    // 2. If node does not implement Node, return null.
+    // 3. Let navigable be node's node navigable.
+    // 4. If navigable is null, return null.
+    let navigable = document_of(vm, node.cell()).navigable()?;
+
+    // 5. Return get or create a node reference with session, navigable and node.
+    Some(get_or_create_a_node_reference(vm, node, || navigable))
+}
+
+/// https://w3c.github.io/webdriver-bidi/#deserialize-shared-reference
+pub(super) fn deserialize_shared_reference(
+    vm: &Vm,
+    settings: &CppEnvironmentSettingsObject,
+    shared_id: &[u8],
+) -> Result<DomNode, WebDriverError> {
+    let no_such_node = |message| WebDriverError::new(ErrorCode::NoSuchNode, message);
+
+    // 1. Assert shared reference matches the script.SharedReference production.
+    // 2. Let navigable be get the navigable with realm.
+    // https://w3c.github.io/webdriver-bidi/#get-the-navigable
+    // SAFETY: LibWeb returns the live associated Document of the realm's Window, or null.
+    let document = unsafe { DomNode::from_ptr(realm_window_associated_document(settings.realm())) };
+    let navigable = document.and_then(|document| document_of(vm, document.cell()).navigable());
+
+    // 3. If navigable is null, return error with error code no such node.
+    let navigable = navigable.ok_or_else(|| no_such_node("Realm is not the realm of a window"))?;
+
+    // 4. Let shared id be the value of the sharedId field of shared reference.
+    // 5. Let node be result of trying to get a node with session, navigable and shared id.
+    // NB: Getting a node looks it up in the node id map of navigable's browsing context group, so a node of another
+    //     browsing context group is not found.
+    let node = get_a_node(vm, shared_id).filter(|node| {
+        let document = document_of(vm, node.cell());
+        // SAFETY: The document and the navigable are live.
+        unsafe { web_bidi_are_in_the_same_browsing_context_group(document.as_ptr(), navigable.as_ptr()) }
+    });
+
+    // 6. If node is null, return error with error code no such node.
+    let node = node.ok_or_else(|| no_such_node("Node not found"))?;
+
+    // 7. Let environment settings be the environment settings object whose realm execution context's Realm component
+    //    is realm.
+    // 8. If node's node document's origin is not same origin domain with environment settings's origin then return
+    //    error with error code no such node.
+    let origin = document_of(vm, node.cell()).origin();
+    if !origin.is_same_origin_domain(&settings.origin()) {
+        return Err(no_such_node("Node is not accessible from the realm"));
+    }
+
+    // 9. Let realm global object be the global object of the realm.
+    // 10. If the realm global object is SandboxWindowProxy object, set node to the SandboxProxy wrapping node in the
+    //     realm.
+    // NB: The callers that need a JS object wrap the node in the realm.
+
+    // 11. Return success with data node.
+    Ok(node)
+}
+
+/// The node that the shared id names for the realm of the settings object, or null and the error in the slot.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bidi_deserialize_shared_reference(
+    error: &ErrorSlot,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    shared_id: Span<'_, u8>,
+) -> *mut c_void {
+    let settings = CppEnvironmentSettingsObject::from_lent(settings);
+    match deserialize_shared_reference(Vm::of_this_thread(), &settings, shared_id.as_slice()) {
+        Ok(node) => node.as_ptr(),
+        Err(failure) => {
+            failure.set_in(error);
+            core::ptr::null_mut()
+        }
+    }
 }
 
 /// https://w3c.github.io/webdriver-bidi/#realm-id
@@ -994,16 +1067,13 @@ impl<'a> Serializer<'a> {
         ownership_type: ResultOwnership,
     ) -> Json {
         // 1. Let shared id be get shared id for a node with value and session.
-        let shared_id = string_given_by_cpp(|context, steps| {
-            // SAFETY: The node is live, and the context outlives the call.
-            unsafe { web_bidi_get_shared_id_for_a_node(node.as_ptr(), context, steps) };
-        });
+        let shared_id = get_shared_id_for_a_node(self.vm, node);
 
         // 2. Let remote value be a map matching the script.NodeRemoteValue production in the local end definition,
         //    with the sharedId property set to shared id if it's not null, or omitted otherwise, and the handle
         //    property set to handle id if it's not null, or omitted otherwise.
         if let Some(shared_id) = shared_id {
-            remote_value.set("sharedId", Json::String(shared_id));
+            remote_value.set("sharedId", Json::string(&shared_id));
         }
 
         // 3. Set internal ids if needed with serialization internal map, remote value and value.
@@ -2248,15 +2318,10 @@ impl Command<'_> {
 
             // 1. Let start node be the result of trying to deserialize shared reference given serialized start node,
             //    realm and session.
-            // SAFETY: The slot and the settings object are live, and LibWeb returns null or a live node.
-            let start_node = unsafe {
-                DomNode::from_ptr(web_bidi_deserialize_shared_reference(
-                    self.error,
-                    settings.as_ptr(),
-                    Span::new(shared_id),
-                ))
-            }
-            .ok_or(Failed)?;
+            let start_node = deserialize_shared_reference(self.vm, settings, shared_id).map_err(|error| {
+                error.set_in(self.error);
+                Failed
+            })?;
 
             // 2. Append start node to context nodes.
             // INTEROP: A start node is a node that can have element children: an element, a document, or a document
@@ -3282,15 +3347,10 @@ impl<'a> Deserializer<'a> {
 
     /// https://w3c.github.io/webdriver-bidi/#deserialize-shared-reference
     fn deserialize_shared_reference(&self, shared_id: &[u8]) -> Result<Value, Failed> {
-        // SAFETY: The slot and the settings object are live, and LibWeb returns null or a live node.
-        let node = unsafe {
-            DomNode::from_ptr(web_bidi_deserialize_shared_reference(
-                self.error,
-                self.settings.as_ptr(),
-                Span::new(shared_id),
-            ))
-        }
-        .ok_or(Failed)?;
+        let node = deserialize_shared_reference(self.vm, self.settings, shared_id).map_err(|error| {
+            error.set_in(self.error);
+            Failed
+        })?;
         Ok(Value::from_object(wrap_node_in_realm(self.realm, node.cell())))
     }
 

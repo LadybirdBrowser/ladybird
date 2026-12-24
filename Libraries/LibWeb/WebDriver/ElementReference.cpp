@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
@@ -19,136 +18,24 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/WebDriver/ElementReference.h>
+#include <LibWeb/WebDriver/JSON.h>
 
 namespace Web::WebDriver {
+
+extern "C" {
+// Defined in Bindings/Rust/src/webdriver/element_references.rs.
+DOM::Node* web_webdriver_get_known_node(Optional<Error>&, HTML::BrowsingContext const&, ReadonlyBytes reference, bool is_shadow_root);
+void web_webdriver_append_reference_object(JSONBuilder&, HTML::BrowsingContext const&, DOM::Node const&);
+}
 
 // https://w3c.github.io/webdriver/#dfn-web-element-identifier
 static auto const& web_element_identifier = *new String("element-6066-11e4-a52e-4f735466cecf"_string);
 
-// https://w3c.github.io/webdriver/#dfn-shadow-root-identifier
-static auto const& shadow_root_identifier = *new String("shadow-6066-11e4-a52e-4f735466cecf"_string);
-
-// NB: Every process hosting part of a tab hands out node ids, so the ids of this process share a prefix unique to it.
-static String const& node_id_prefix()
-{
-    static auto const& prefix = *new String(Crypto::generate_random_uuid());
-    return prefix;
-}
-
-// NB: A node id also names the navigable the node was seen in, which stands in for the navigable seen nodes map: a
-//     process which later hosts that navigable did not hand out the id, but can still tell it from the ids seen in
-//     other navigables.
-static String node_id_navigable_prefix(HTML::Navigable const& navigable)
-{
-    return MUST(String::formatted("{}-{}_", navigable.id().namespace_id, navigable.id().local_id));
-}
-
-static String node_id_for_node(HTML::BrowsingContext const& browsing_context, Web::DOM::Node const& node)
-{
-    auto navigable = browsing_context.active_document()->navigable();
-    return MUST(String::formatted("{}{}_{}", node_id_navigable_prefix(*navigable), node_id_prefix(), node.unique_id().value()));
-}
-
-static Optional<UniqueNodeID> unique_id_of_node_id(StringView node_id)
-{
-    auto parts = node_id.split_view('_');
-    if (parts.is_empty())
-        return {};
-    auto unique_id = parts.last().to_number<i64>();
-    if (!unique_id.has_value())
-        return {};
-    return UniqueNodeID(*unique_id);
-}
-
-// https://w3c.github.io/webdriver/#dfn-get-a-node
-GC::Ptr<Web::DOM::Node> get_node(StringView reference)
-{
-    // 1. Let browsing context group node map be session's browsing context group node map.
-    // 2. Let browsing context group be browsing context's browsing context group.
-    // 3. If browsing context group node map does not contain browsing context group, return null.
-    // 4. Let node id map be browsing context group node map[browsing context group].
-    // 5. Let node be the entry in node id map whose value is reference, if such an entry exists, or null otherwise.
-    // NB: A node holds its node id, as the entry the weak map keeps for it. The browsing context group keying the map
-    //     narrows nothing: a node reference is known only in the navigable its node was seen in, and a navigable
-    //     changes group only with its active document, whose nodes are then stale.
-    auto unique_id = unique_id_of_node_id(reference);
-    if (!unique_id.has_value())
-        return nullptr;
-
-    auto* node = Web::DOM::Node::from_unique_id(*unique_id);
-    if (!node)
-        return nullptr;
-
-    auto node_id = node->webdriver_node_id();
-    if (!node_id.has_value() || *node_id != reference)
-        return nullptr;
-
-    // 6. Return node.
-    return node;
-}
-
-// https://w3c.github.io/webdriver/#dfn-get-or-create-a-node-reference
-String get_or_create_a_node_reference(HTML::BrowsingContext const& browsing_context, Web::DOM::Node const& node)
-{
-    // 1. Let browsing context group node map be session's browsing context group node map.
-    // 2. Let browsing context group be browsing context's browsing context group.
-    // 3. If browsing context group node map does not contain browsing context group, set browsing context group node
-    //    map[browsing context group] to a new weak map.
-    // 4. Let node id map be browsing context group node map[browsing context group].
-
-    // 5. If node id map does not contain node:
-    if (!node.webdriver_node_id().has_value()) {
-        // 1. Let node id be a new globally unique string.
-        // 2. Set node id map[node] to node id.
-        // 3. Let navigable be browsing context's active document's node navigable.
-        // 4. Let navigable seen nodes map be session's navigable seen nodes map.
-        // 5. If navigable seen nodes map does not contain navigable, set navigable seen nodes map[navigable] to an empty set.
-        // 6. Append node id to navigable seen nodes map[navigable].
-        node.set_webdriver_node_id(node_id_for_node(browsing_context, node));
-    }
-
-    // 6. Return node id map[node].
-    return *node.webdriver_node_id();
-}
-
-// https://w3c.github.io/webdriver/#dfn-node-reference-is-known
-bool node_reference_is_known(HTML::BrowsingContext const& browsing_context, StringView reference)
-{
-    // 1. Let navigable be browsing context's active document's node navigable.
-    auto navigable = browsing_context.active_document()->navigable();
-    if (!navigable)
-        return false;
-
-    // 2. Let navigable seen nodes map be session's navigable seen nodes map.
-    // 3. If navigable seen nodes map contains navigable and navigable seen nodes map[navigable] contains reference,
-    //    return true, otherwise return false.
-    return reference.starts_with(node_id_navigable_prefix(*navigable));
-}
-
-// https://w3c.github.io/webdriver/#dfn-get-or-create-a-web-element-reference
-String get_or_create_a_web_element_reference(HTML::BrowsingContext const& browsing_context, Web::DOM::Node const& element)
-{
-    // 1. Assert: element implements Element.
-    VERIFY(element.is_element());
-
-    // 2. Return the result of trying to get or create a node reference given session, session's current browsing
-    //    context, and element.
-    return get_or_create_a_node_reference(browsing_context, element);
-}
-
 // https://w3c.github.io/webdriver/#dfn-web-element-reference-object
-JsonObject web_element_reference_object(HTML::BrowsingContext const& browsing_context, Web::DOM::Node const& element)
+// https://w3c.github.io/webdriver/#dfn-shadow-root-reference-object
+JsonObject node_reference_object(HTML::BrowsingContext const& browsing_context, DOM::Node const& node)
 {
-    // 1. Let identifier be the web element identifier.
-    auto identifier = web_element_identifier;
-
-    // 2. Let reference be the result of get or create a web element reference given element.
-    auto reference = get_or_create_a_web_element_reference(browsing_context, element);
-
-    // 3. Return a JSON Object initialized with a property with name identifier and value reference.
-    JsonObject object;
-    object.set(identifier, move(reference));
-    return object;
+    return build_json_value([&](auto& builder) { web_webdriver_append_reference_object(builder, browsing_context, node); }).as_object();
 }
 
 // https://w3c.github.io/webdriver/#dfn-represents-a-web-element
@@ -166,46 +53,22 @@ String extract_web_element_reference(JsonObject const& object)
     return object.get_string(web_element_identifier).release_value();
 }
 
-// https://w3c.github.io/webdriver/#dfn-get-a-webelement-origin
-ErrorOr<GC::Ref<Web::DOM::Element>, Web::WebDriver::Error> get_web_element_origin(Web::HTML::BrowsingContext const& browsing_context, StringView origin)
-{
-    // 1. Assert: browsing context is the current browsing context.
-
-    // 2. Let element be equal to the result of trying to get a known element with session and origin.
-    auto element = TRY(get_known_element(browsing_context, origin));
-
-    // 3. Return success with data element.
-    return element;
-}
-
 // https://w3c.github.io/webdriver/#dfn-get-a-known-element
-ErrorOr<GC::Ref<Web::DOM::Element>, Web::WebDriver::Error> get_known_element(Web::HTML::BrowsingContext const& browsing_context, StringView reference)
+ErrorOr<GC::Ref<DOM::Element>, Error> get_known_element(HTML::BrowsingContext const& browsing_context, StringView reference)
 {
-    // 1. If not node reference is known with session, session's current browsing context, and reference return error
-    //    with error code no such element.
-    if (!node_reference_is_known(browsing_context, reference))
-        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchElement, MUST(String::formatted("Element reference '{}' is not known", reference)));
-
-    // 2. Let node be the result of get a node with session, session's current browsing context, and reference.
-    auto node = get_node(reference);
-
-    // 3. If node is not null and node does not implement Element return error with error code no such element.
-    if (node && !node->is_element())
-        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchElement, MUST(String::formatted("Could not find element with reference '{}'", reference)));
-
-    // 4. If node is null or node is stale return error with error code stale element reference.
-    if (!node || is_element_stale(*node))
-        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::StaleElementReference, MUST(String::formatted("Element reference '{}' is stale", reference)));
-
-    // 5. Return success with data node.
-    return static_cast<Web::DOM::Element&>(*node);
+    Optional<Error> error;
+    if (auto* element = web_webdriver_get_known_node(error, browsing_context, reference.bytes(), false))
+        return as<DOM::Element>(*element);
+    return error.release_value();
 }
 
-// https://w3c.github.io/webdriver/#dfn-is-stale
-bool is_element_stale(Web::DOM::Node const& element)
+// https://w3c.github.io/webdriver/#dfn-get-a-known-shadow-root
+ErrorOr<GC::Ref<DOM::ShadowRoot>, Error> get_known_shadow_root(HTML::BrowsingContext const& browsing_context, StringView reference)
 {
-    // An element is stale if its node document is not the active document or if it is not connected.
-    return !element.document().is_active() || !element.is_connected();
+    Optional<Error> error;
+    if (auto* shadow_root = web_webdriver_get_known_node(error, browsing_context, reference.bytes(), true))
+        return as<DOM::ShadowRoot>(*shadow_root);
+    return error.release_value();
 }
 
 // https://w3c.github.io/webdriver/#dfn-interactable
@@ -385,60 +248,6 @@ GC::RootVector<GC::Ref<Web::DOM::Element>> pointer_interactable_tree(Web::HTML::
         static_cast<GC::RootVector<GC::Ref<Web::DOM::Element>>*>(elements)->append(const_cast<Web::DOM::Element&>(as<Web::DOM::Element>(*element)));
     });
     return elements;
-}
-
-// https://w3c.github.io/webdriver/#dfn-get-or-create-a-shadow-root-reference
-String get_or_create_a_shadow_root_reference(HTML::BrowsingContext const& browsing_context, Web::DOM::ShadowRoot const& shadow_root)
-{
-    // 1. Assert: element implements ShadowRoot.
-    // 2. Return the result of trying to get or create a node reference with session, session's current browsing context,
-    //    and element.
-    return get_or_create_a_node_reference(browsing_context, shadow_root);
-}
-
-// https://w3c.github.io/webdriver/#dfn-shadow-root-reference-object
-JsonObject shadow_root_reference_object(HTML::BrowsingContext const& browsing_context, Web::DOM::ShadowRoot const& shadow_root)
-{
-    // 1. Let identifier be the shadow root identifier.
-    auto identifier = shadow_root_identifier;
-
-    // 2. Let reference be the result of get or create a shadow root reference with session and shadow root.
-    auto reference = get_or_create_a_shadow_root_reference(browsing_context, shadow_root);
-
-    // 3. Return a JSON Object initialized with a property with name identifier and value reference.
-    JsonObject object;
-    object.set(identifier, move(reference));
-    return object;
-}
-
-// https://w3c.github.io/webdriver/#dfn-get-a-known-shadow-root
-ErrorOr<GC::Ref<Web::DOM::ShadowRoot>, Web::WebDriver::Error> get_known_shadow_root(HTML::BrowsingContext const& browsing_context, StringView reference)
-{
-    // 1. If not node reference is known with session, session's current browsing context, and reference return error with error code no such shadow root.
-    if (!node_reference_is_known(browsing_context, reference))
-        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchShadowRoot, MUST(String::formatted("Shadow root reference '{}' is not known", reference)));
-
-    // 2. Let node be the result of get a node with session, session's current browsing context, and reference.
-    auto node = get_node(reference);
-
-    // 3. If node is not null and node does not implement ShadowRoot return error with error code no such shadow root.
-    if (node && !node->is_shadow_root())
-        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchShadowRoot, MUST(String::formatted("Could not find shadow root with reference '{}'", reference)));
-
-    // 4. If node is null or node is detached return error with error code detached shadow root.
-    if (!node || is_shadow_root_detached(static_cast<Web::DOM::ShadowRoot&>(*node)))
-        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::DetachedShadowRoot, MUST(String::formatted("Element reference '{}' is stale", reference)));
-
-    // 5. Return success with data node.
-    return static_cast<Web::DOM::ShadowRoot&>(*node);
-}
-
-// https://w3c.github.io/webdriver/#dfn-is-detached
-bool is_shadow_root_detached(Web::DOM::ShadowRoot const& shadow_root)
-{
-    // A shadow root is detached if its node document is not the active document or if the element node referred to as
-    // its host is stale.
-    return !shadow_root.document().is_active() || !shadow_root.host() || is_element_stale(*shadow_root.host());
 }
 
 // https://w3c.github.io/webdriver/#dfn-bot-dom-getvisibletext

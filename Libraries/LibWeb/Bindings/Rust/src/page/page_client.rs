@@ -16,6 +16,7 @@ use super::text_services::{self, LentRequest, LentSuggestion};
 use super::translation::{self, LentRun, LentUnit};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
+use crate::html::navigable::CppBrowsingContext;
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 /// Gamepad::ReceivedDualRumbleEffect.
@@ -188,14 +189,13 @@ impl CppPageClient {
     pub(crate) fn received_message_from_web_ui(
         &self,
         vm: &Vm,
-        browsing_context: &CppCell,
+        browsing_context: &CppBrowsingContext,
         name: &Utf16String,
         data: Value,
     ) {
         let data = Root::new(vm, data);
         let mut steps = |builder: &JsonBuilder, error: &ErrorSlot| {
-            // SAFETY: The browsing context is live, and outlives the session.
-            let mut session = unsafe { Session::new(vm, browsing_context.as_ptr(), error) };
+            let mut session = Session::new(vm, browsing_context.clone(), error);
             session.json_clone(builder, data.value()).is_ok()
         };
         let (context, steps) = json_clone_steps(&mut steps);

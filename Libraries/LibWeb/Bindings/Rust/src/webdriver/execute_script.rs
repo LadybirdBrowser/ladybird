@@ -27,15 +27,13 @@ use crate::bindings::world::BrandedCallContext;
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
 };
+use crate::html::navigable::CppBrowsingContext;
 use crate::infra::json::utf16_string_of_utf8;
 use crate::webdriver::json::{
     ErrorSlot, JsonBuilder, JsonCloneSteps, ScriptArguments, Session, json_clone_steps, script_arguments_from_raw,
 };
 
 unsafe extern "C" {
-    /// The environment settings object for the associated window of the active document of the browsing context.
-    fn web_webdriver_active_window_settings(browsing_context: *mut c_void) -> *mut c_void;
-
     /// Completes the execution of a script whose promise settled, unless the timer of the execution timed out: stops
     /// the timer, and runs the completion steps with the result of the JSON clone steps, which LibWeb runs given the
     /// context, as the data of an error if the promise was rejected.
@@ -51,7 +49,7 @@ unsafe extern "C" {
 /// The state of an execution of a script, which the steps that run in parallel and the reactions to its promise share.
 #[derive(Trace)]
 struct ScriptExecution {
-    browsing_context: CppCell,
+    browsing_context: CppBrowsingContext,
     realm: Gc<Realm>,
     #[gc(untraced)]
     body: Utf16String,
@@ -72,16 +70,16 @@ impl EmbedderValue for ScriptExecution {
 /// https://w3c.github.io/webdriver/#dfn-execute-a-function-body
 fn execute_a_function_body(
     vm: &Vm,
-    browsing_context: &CppCell,
+    browsing_context: &CppBrowsingContext,
     body: &Utf16String,
     parameters: &[Value],
 ) -> ThrowCompletionOr<Value> {
     // 1. Let window be the associated window of the current browsing context’s active document.
     // 2. Let environment settings be the environment settings object for window.
-    // SAFETY: The browsing context is live, and LibWeb returns the live settings object.
-    let environment_settings = unsafe {
-        CppEnvironmentSettingsObject::from_raw(web_webdriver_active_window_settings(browsing_context.as_ptr()))
-    };
+    let environment_settings = browsing_context
+        .active_document()
+        .expect("the current browsing context has an active document")
+        .relevant_settings_object();
 
     // 3. Let global scope be environment settings realm’s global environment.
     let realm = environment_settings.realm();
@@ -275,10 +273,8 @@ fn complete_execution(
 ) {
     let vm = cx.vm();
     let value = Root::new(vm, value);
-    let browsing_context = execution.browsing_context.as_ptr();
     let mut steps = |builder: &JsonBuilder, error: &ErrorSlot| {
-        // SAFETY: The execution keeps the browsing context alive.
-        let mut session = unsafe { Session::new(vm, browsing_context, error) };
+        let mut session = Session::new(vm, execution.browsing_context.clone(), error);
         session.json_clone(builder, value.value()).is_ok()
     };
     let (context, steps) = json_clone_steps(&mut steps);
@@ -299,7 +295,7 @@ fn complete_execution(
 /// https://w3c.github.io/webdriver/#execute-script and https://w3c.github.io/webdriver/#execute-async-script
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webdriver_execute_script(
-    browsing_context: &LentCppCell<cpp_class::Cell>,
+    browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
     settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     body: Span<'_, u8>,
     arguments: &LentCppCell<cpp_class::Cell>,
@@ -317,7 +313,7 @@ pub extern "C" fn web_webdriver_execute_script(
         // 7. Let promise be a new Promise.
         let promise = create_promise(vm, realm);
         let execution = SCRIPT_EXECUTION_CLASS.allocate(vm, |_| ScriptExecution {
-            browsing_context: CppCell::from_lent(browsing_context),
+            browsing_context: CppBrowsingContext::from_lent(browsing_context),
             realm,
             body: utf16_string_of_utf8(body),
             arguments,

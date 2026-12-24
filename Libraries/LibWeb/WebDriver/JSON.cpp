@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
@@ -12,12 +13,10 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/WebDriver/Contexts.h>
-#include <LibWeb/WebDriver/ElementReference.h>
 #include <LibWeb/WebDriver/JSON.h>
 
 namespace Web::WebDriver {
@@ -190,15 +189,20 @@ void lend_json_nodes(JsonValue const& value, Function<void(ReadonlySpan<JSONNode
     callback(nodes.span());
 }
 
-// NB: The error codes of the errors that the Rust bindings report themselves.
-enum class JSONErrorCode : u8 {
-    JavascriptError,
-    InvalidArgument,
-    NoSuchHandle,
-    NoSuchFrame,
-    UnknownError,
-    UnsupportedOperation,
-    InvalidSelector,
+// NB: The codes of the errors that the Rust bindings report, in the order of ErrorCode in json.rs.
+static constexpr Array rust_error_codes {
+    ErrorCode::JavascriptError,
+    ErrorCode::InvalidArgument,
+    ErrorCode::NoSuchHandle,
+    ErrorCode::NoSuchFrame,
+    ErrorCode::UnknownError,
+    ErrorCode::UnsupportedOperation,
+    ErrorCode::InvalidSelector,
+    ErrorCode::NoSuchElement,
+    ErrorCode::NoSuchNode,
+    ErrorCode::NoSuchShadowRoot,
+    ErrorCode::StaleElementReference,
+    ErrorCode::DetachedShadowRoot,
 };
 
 extern "C" {
@@ -209,12 +213,8 @@ DOM::Event* web_webdriver_json_deserialize_into_custom_event(Optional<Error>&, H
 bool web_webdriver_get_element_property(JSONBuilder&, Optional<Error>&, HTML::BrowsingContext const&, HTML::EnvironmentSettingsObject&, DOM::Node& element, ReadonlyBytes name);
 
 void web_webdriver_json_append(JSONBuilder&, JSONPart, bool boolean, double number, u32 length, ReadonlyBytes string);
-void web_webdriver_set_error(Optional<Error>&, JSONErrorCode, ReadonlyBytes message);
-bool web_webdriver_json_append_element_reference(JSONBuilder&, Optional<Error>&, HTML::BrowsingContext const&, DOM::Node& element);
-bool web_webdriver_json_append_shadow_root_reference(JSONBuilder&, Optional<Error>&, HTML::BrowsingContext const&, DOM::Node& shadow_root);
+void web_webdriver_set_error(Optional<Error>&, u8 code, ReadonlyBytes message);
 bool web_webdriver_json_append_window_proxy_reference(JSONBuilder&, Optional<Error>&, HTML::WindowProxy&);
-DOM::Node* web_webdriver_get_known_element(Optional<Error>&, HTML::BrowsingContext const&, ReadonlyBytes reference);
-DOM::Node* web_webdriver_get_known_shadow_root(Optional<Error>&, HTML::BrowsingContext const&, ReadonlyBytes reference);
 HTML::WindowProxy* web_webdriver_deserialize_web_frame_or_window(Optional<Error>&, ReadonlyBytes reference, bool is_window);
 }
 
@@ -223,62 +223,9 @@ void web_webdriver_json_append(JSONBuilder& builder, JSONPart part, bool boolean
     builder.append(part, boolean, number, length, string);
 }
 
-void web_webdriver_set_error(Optional<Error>& error, JSONErrorCode code, ReadonlyBytes message)
+void web_webdriver_set_error(Optional<Error>& error, u8 code, ReadonlyBytes message)
 {
-    auto error_code = [&] {
-        switch (code) {
-        case JSONErrorCode::JavascriptError:
-            return ErrorCode::JavascriptError;
-        case JSONErrorCode::InvalidArgument:
-            return ErrorCode::InvalidArgument;
-        case JSONErrorCode::NoSuchHandle:
-            return ErrorCode::NoSuchHandle;
-        case JSONErrorCode::NoSuchFrame:
-            return ErrorCode::NoSuchFrame;
-        case JSONErrorCode::UnknownError:
-            return ErrorCode::UnknownError;
-        case JSONErrorCode::UnsupportedOperation:
-            return ErrorCode::UnsupportedOperation;
-        case JSONErrorCode::InvalidSelector:
-            return ErrorCode::InvalidSelector;
-        }
-        VERIFY_NOT_REACHED();
-    }();
-    error = Error::from_code(error_code, StringView { message });
-}
-
-// NB: Part of internal JSON clone, matching on an instance of Element.
-bool web_webdriver_json_append_element_reference(JSONBuilder& builder, Optional<Error>& error, HTML::BrowsingContext const& browsing_context, DOM::Node& element)
-{
-    // If the element is stale, return error with error code stale element reference.
-    if (is_element_stale(element)) {
-        error = Error::from_code(ErrorCode::StaleElementReference, "Referenced element has become stale"sv);
-        return false;
-    }
-
-    // Otherwise:
-    // 1. Let reference be the web element reference object for session and value.
-    // 2. Return success with data reference.
-    builder.append_value(web_element_reference_object(browsing_context, element));
-    return true;
-}
-
-// NB: Part of internal JSON clone, matching on an instance of ShadowRoot.
-bool web_webdriver_json_append_shadow_root_reference(JSONBuilder& builder, Optional<Error>& error, HTML::BrowsingContext const& browsing_context, DOM::Node& node)
-{
-    auto& shadow_root = as<DOM::ShadowRoot>(node);
-
-    // If the shadow root is detached, return error with error code detached shadow root.
-    if (is_shadow_root_detached(shadow_root)) {
-        error = Error::from_code(ErrorCode::DetachedShadowRoot, "Referenced shadow root has become detached"sv);
-        return false;
-    }
-
-    // Otherwise:
-    // 1. Let reference be the shadow root reference object for session and value.
-    // 2. Return success with data reference.
-    builder.append_value(shadow_root_reference_object(browsing_context, shadow_root));
-    return true;
+    error = Error::from_code(rust_error_codes[code], StringView { message });
 }
 
 // NB: Part of internal JSON clone, matching on a WindowProxy object.
@@ -297,26 +244,6 @@ bool web_webdriver_json_append_window_proxy_reference(JSONBuilder& builder, Opti
     // 2. Return success with data reference.
     builder.append_value(window_proxy_reference_object(window_proxy));
     return true;
-}
-
-DOM::Node* web_webdriver_get_known_element(Optional<Error>& error, HTML::BrowsingContext const& browsing_context, ReadonlyBytes reference)
-{
-    auto element = get_known_element(browsing_context, StringView { reference });
-    if (element.is_error()) {
-        error = element.release_error();
-        return nullptr;
-    }
-    return element.release_value().ptr();
-}
-
-DOM::Node* web_webdriver_get_known_shadow_root(Optional<Error>& error, HTML::BrowsingContext const& browsing_context, ReadonlyBytes reference)
-{
-    auto shadow_root = get_known_shadow_root(browsing_context, StringView { reference });
-    if (shadow_root.is_error()) {
-        error = shadow_root.release_error();
-        return nullptr;
-    }
-    return shadow_root.release_value().ptr();
 }
 
 HTML::WindowProxy* web_webdriver_deserialize_web_frame_or_window(Optional<Error>& error, ReadonlyBytes reference, bool is_window)

@@ -26,6 +26,8 @@ Fetch::Infrastructure::ResponseView* web_html_navigation_params_response(Navigat
 DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
 bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
 void web_html_navigable_reload(LocalNavigable&);
+void web_html_navigable_id(LocalNavigable const&, CrossProcessId&);
+DOM::Document* web_html_browsing_context_active_document(BrowsingContext const&);
 }
 
 GC_DEFINE_ALLOCATOR(NavigationParams);
@@ -71,6 +73,16 @@ bool web_html_navigable_is_top_level_traversable(LocalNavigable const& navigable
 void web_html_navigable_reload(LocalNavigable& navigable)
 {
     navigable.reload();
+}
+
+void web_html_navigable_id(LocalNavigable const& navigable, CrossProcessId& id)
+{
+    id = navigable.id();
+}
+
+DOM::Document* web_html_browsing_context_active_document(BrowsingContext const& browsing_context)
+{
+    return const_cast<DOM::Document*>(browsing_context.active_document());
 }
 
 bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport)

@@ -21,13 +21,7 @@ extern "C" {
 // Defined in Bindings/Rust/src/webdriver/execute_script.rs.
 void web_webdriver_execute_script(HTML::BrowsingContext const&, HTML::EnvironmentSettingsObject&, ReadonlyBytes body, GC::Cell& arguments, bool is_async, GC::Timer&, OnScriptComplete&);
 
-HTML::EnvironmentSettingsObject* web_webdriver_active_window_settings(HTML::BrowsingContext const&);
 void web_webdriver_complete_script(GC::Timer&, OnScriptComplete&, bool rejected, void* context, JSONCloneSteps);
-}
-
-HTML::EnvironmentSettingsObject* web_webdriver_active_window_settings(HTML::BrowsingContext const& browsing_context)
-{
-    return &HTML::relevant_settings_object(*browsing_context.active_document()->window());
 }
 
 void web_webdriver_complete_script(GC::Timer& timer, OnScriptComplete& on_complete, bool rejected, void* context, JSONCloneSteps steps)
