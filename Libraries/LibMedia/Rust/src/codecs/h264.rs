@@ -40,6 +40,21 @@ pub enum Profile {
     StereoHigh,
 }
 
+pub const ALL_PROFILES: [Profile; 12] = [
+    Profile::Baseline,
+    Profile::Main,
+    Profile::Extended,
+    Profile::High,
+    Profile::High10,
+    Profile::High422,
+    Profile::High444,
+    Profile::CAVLC444Intra,
+    Profile::ScalableBaseline,
+    Profile::ScalableHigh,
+    Profile::MultiviewHigh,
+    Profile::StereoHigh,
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Parameters {
     pub profile_idc: u8,

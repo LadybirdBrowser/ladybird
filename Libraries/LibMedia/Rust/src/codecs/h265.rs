@@ -45,6 +45,17 @@ pub enum Profile {
     Main444_12,
 }
 
+pub const ALL_PROFILES: [Profile; 8] = [
+    Profile::Main,
+    Profile::Main10,
+    Profile::Main12,
+    Profile::Main422_10,
+    Profile::Main422_12,
+    Profile::Main444,
+    Profile::Main444_10,
+    Profile::Main444_12,
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Parameters {
     pub constraint_indicator_flags: [u8; 6],

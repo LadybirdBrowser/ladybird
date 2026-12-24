@@ -99,7 +99,7 @@ fn profile_and_color_config_is_valid(profile: u8, bit_depth: u8, subsampling: Su
     }
 }
 
-fn parameters_are_valid(parameters: &Parameters) -> bool {
+pub fn parameters_are_valid(parameters: &Parameters) -> bool {
     if parameters.level > 23 && parameters.level != 31 {
         return false;
     }
