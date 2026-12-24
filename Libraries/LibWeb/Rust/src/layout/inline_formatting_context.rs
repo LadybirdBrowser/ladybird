@@ -3450,6 +3450,30 @@ impl<'context> InlineFormattingContext<'context> {
             .set(state.text_box_trim_end_of_latest_formatted_line);
     }
 
+    // A taller line only needs refitting if it changes the available width or the left edge.
+    // With just text and inline edges, lines advance down the flow without placing any new floats.
+    fn can_skip_float_fit_trial(
+        &self,
+        items: &[inline_level_iterator::Item],
+        item_count: usize,
+        block_offset: CssPixels,
+    ) -> bool {
+        matches!(self.input.available_space.inline_size, AvailableSize::Definite(_))
+            && items.len() == item_count
+            && !self.text_box_trim_sides.start
+            && self.style(self.containing_block).writing_mode() == writing_mode::HORIZONTAL_TB
+            && !self.pass.is_discarded_run()
+            && items.iter().all(|item| {
+                matches!(
+                    item.type_,
+                    inline_level_iterator::ItemType::Text | inline_level_iterator::ItemType::InlineEdge
+                )
+            })
+            && self
+                .parent
+                .line_space_is_independent_of_height_from(self.content_box_position_in_bfc_root().y + block_offset)
+    }
+
     /// Finds the heights that line fitting needs before placing floats or atomic content. Trials stop at block-level
     /// content, whose layout can change the space available to the following lines.
     fn fit_lines_around_floats<'builder>(
@@ -3466,6 +3490,11 @@ impl<'context> InlineFormattingContext<'context> {
             .take_while(|item| item.type_ != inline_level_iterator::ItemType::BlockLevelBox)
             .any(|item| item.type_ == inline_level_iterator::ItemType::FloatingElement);
         if self.parent.floating_box_count() == 0 && !segment_has_float {
+            return;
+        }
+        if !segment_has_float && self.can_skip_float_fit_trial(items, item_count, line_builder.current_block_offset()) {
+            // Reset the builder and record the first line's float read just as an empty trial would.
+            line_builder.set_float_fit_heights(Vec::new(), false);
             return;
         }
         let first_changed_line = self.line_data().line_boxes.len().saturating_sub(2);

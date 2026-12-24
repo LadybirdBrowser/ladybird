@@ -3191,6 +3191,30 @@ impl<'pass> BlockFormattingContext<'pass> {
         });
     }
 
+    /// Whether the space beside floats is independent of line height from this block offset onwards.
+    pub(crate) fn line_space_is_independent_of_height_from(&self, block_offset_in_root: CssPixels) -> bool {
+        if self.has_shaped_floats() {
+            return false;
+        }
+        // Committing the pending margins on the first line must leave its position in the flow unchanged.
+        let margins = self.margin_state();
+        if margins.pending_margin_for_next_box() != CssPixels::default()
+            || margins
+                .top_margin_group
+                .is_some_and(|group| group.open && group.margins != margins.margins_since_reset)
+        {
+            return false;
+        }
+        // merged_band_of takes the maximum intrusion on each side over the line's height.
+        // If neither increases, both maxima occur at the top of the line.
+        let bands = self.bands.borrow();
+        bands[FloatBand::index_at(&bands, block_offset_in_root)..]
+            .windows(2)
+            .all(|pair| {
+                pair[1].left_intrusion <= pair[0].left_intrusion && pair[1].right_intrusion <= pair[0].right_intrusion
+            })
+    }
+
     pub(crate) fn next_float_band_block_start_after(&self, block_offset_in_root: CssPixels) -> Option<CssPixels> {
         self.note_float_read_from(block_offset_in_root);
         let bands = self.bands.borrow();

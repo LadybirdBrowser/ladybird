@@ -1,6 +1,7 @@
 left-plain: float=0,30,100,50 line-height=24 text=0,0,48,24;72,0,48,24 atoms=
 left-nested: float=0,30,100,50 line-height=100 text=100,13,48,24;100,63,48,24 atoms=
 left-direct: float=0,30,100,50 line-height=100 text=100,13,48,24;100,63,48,24 atoms=
+left-beside: float=0,0,100,50 line-height=100 text=100,13,48,24;0,63,48,24;72,63,48,24 atoms=
 left-atomic: float=0,30,100,50 line-height=69 text=100,45,48,24 atoms=100,0,60,40
 left-shift-up: float=0,30,100,50 line-height=78 text=100,0,48,24;100,54,48,24 atoms=
 left-shift-down: float=0,30,100,50 line-height=78 text=100,30,48,24;100,54,48,24 atoms=
@@ -18,6 +19,7 @@ left-atomic-beyond: float=0,42,100,50 line-height=69 text=100,45,48,24 atoms=100
 right-plain: float=100,30,100,50 line-height=24 text=0,0,48,24;72,0,48,24 atoms=
 right-nested: float=100,30,100,50 line-height=100 text=0,13,48,24;0,63,48,24 atoms=
 right-direct: float=100,30,100,50 line-height=100 text=0,13,48,24;0,63,48,24 atoms=
+right-beside: float=100,0,100,50 line-height=100 text=0,13,48,24;0,63,48,24;72,63,48,24 atoms=
 right-atomic: float=100,30,100,50 line-height=69 text=0,45,48,24 atoms=0,0,60,40
 right-shift-up: float=100,30,100,50 line-height=78 text=0,0,48,24;0,54,48,24 atoms=
 right-shift-down: float=100,30,100,50 line-height=78 text=0,30,48,24;0,54,48,24 atoms=
