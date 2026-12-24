@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #box { height: 30px; font-size: 0; }
+    span { display: inline-block; width: 40px; }
+</style>
+<div id="box"><span></span> <span></span></div>
+<script>
+    test(() => {
+        const box = document.getElementById("box");
+        function widths(label) {
+            box.style.width = "min-content";
+            const min = box.offsetWidth;
+            box.style.width = "max-content";
+            println(`${label}: ${min} ${box.offsetWidth}`);
+        }
+
+        widths("content");
+        box.style.aspectRatio = "2";
+        widths("aspect ratio");
+        box.style.aspectRatio = "auto";
+        box.style.contain = "size";
+        box.style.containIntrinsicWidth = "55px";
+        widths("size containment");
+        box.style.contain = "none";
+        widths("content again");
+    });
+</script>
