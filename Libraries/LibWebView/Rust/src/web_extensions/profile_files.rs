@@ -74,8 +74,12 @@ pub fn lock(lock_path: &Path, missing_directory: MissingDirectory) -> Result<Fil
     take_lock(open_lock(lock_path, missing_directory)?, lock_path)
 }
 
+/// The message of an error with a lock. Extensions can get it, and their content scripts, so the path, which can have
+/// the name of the user, only goes to the log of the browser.
 fn lock_error(lock_path: &Path, error: std::io::Error) -> String {
-    format!("Could not lock {}: {error}", lock_path.display())
+    // NB: eprintln!() panics if it cannot write.
+    writeln!(std::io::stderr(), "Could not lock {}: {error}", lock_path.display()).ok();
+    format!("Could not lock a file of the profile: {error}")
 }
 
 fn open_lock(lock_path: &Path, missing_directory: MissingDirectory) -> Result<File, String> {
@@ -102,10 +106,7 @@ fn take_lock(lock: File, lock_path: &Path) -> Result<FileLock, String> {
                 std::thread::sleep(LOCK_RETRY_INTERVAL);
             }
             Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(format!(
-                    "Could not lock {}: another process holds it",
-                    lock_path.display()
-                ));
+                return Err(lock_error(lock_path, std::io::Error::other("another process holds it")));
             }
             // NB: A profile on a file system without locks still works, if without the lock.
             Err(std::fs::TryLockError::Error(error)) if error.kind() == std::io::ErrorKind::Unsupported => break,
@@ -232,5 +233,14 @@ mod tests {
         drop(replacement);
         assert!(take_lock(opened, &lock_path).is_err());
         assert!(lock(&lock_path, MissingDirectory::Fail).is_ok());
+    }
+
+    #[test]
+    fn lock_errors_do_not_tell_where_the_profile_is() {
+        let directory = TemporaryDirectory::new("profile-files-lock-errors");
+        let path = directory.path.join("missing").join("file.json.lock");
+        let error = lock(&path, MissingDirectory::Fail).err().expect("nothing is locked");
+        assert!(error.starts_with("Could not lock a file of the profile: "), "{error}");
+        assert!(!error.contains("profile-files-lock-errors"), "{error}");
     }
 }
