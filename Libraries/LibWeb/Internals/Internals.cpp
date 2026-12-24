@@ -111,8 +111,6 @@
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/WebAudio/AudioServerConnection.h>
 #include <LibWeb/WebDriver/Actions.h>
-#include <LibWeb/WebDriver/ElementReference.h>
-#include <LibWeb/WebDriver/InputState.h>
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -744,79 +742,6 @@ static Web::MouseEvent::Type mouse_event_type_from(Bindings::MouseEventThroughUI
         return Web::MouseEvent::Type::MouseLeave;
     }
     VERIFY_NOT_REACHED();
-}
-
-extern "C" {
-// Implemented in Bindings/Rust/src/internals/internals.rs.
-void web_internals_did_finish_actions(GC::ForeignCell& internals);
-}
-
-// Returns the executor of the actions, or null if it rejected the promise instead of starting them.
-static GC::Ptr<GC::Cell> perform_actions(HTML::Window& window, GC::Ref<GC::ForeignCell> internals, Utf16String const& json, GC::Ref<WebIDL::Promise> promise)
-{
-    auto& settings_object = window.relevant_settings_object();
-    auto reject = [&](String const& message) {
-        WebIDL::reject_promise(promise, Utf16String::from_utf8(message));
-    };
-    auto value = JsonValue::from_string(json.to_utf8());
-    if (value.is_error()) {
-        reject("Invalid action JSON"_string);
-        return {};
-    }
-    auto& input_state = WebDriver::get_input_state(*window.navigable()->top_level_traversable());
-    WebDriver::ActionsOptions options {
-        .is_element_origin = &WebDriver::represents_a_web_element,
-        .get_element_origin = &WebDriver::get_known_element,
-    };
-    auto actions = WebDriver::extract_an_action_sequence(input_state, value.release_value(), options);
-    if (actions.is_error()) {
-        reject(actions.error().message);
-        return {};
-    }
-    let_compositor_take_in_every_rendered_frame(window);
-    return WebDriver::dispatch_actions(input_state, actions.release_value(), *window.associated_document().browsing_context(), options,
-        GC::create_function(GC::Heap::the(), GC::captures(internals, promise, settings_object), [](auto& internals, auto& promise, auto& settings_object, WebDriver::Response response) {
-            HTML::TemporaryExecutionContext context { settings_object };
-            if (response.is_error())
-                WebIDL::reject_promise(promise, Utf16String::from_utf8(response.error().message));
-            else
-                WebIDL::resolve_promise(promise);
-            web_internals_did_finish_actions(internals);
-        }));
-}
-
-static String web_element_reference(HTML::Window& window, DOM::Element& element)
-{
-    return WebDriver::extract_web_element_reference(WebDriver::node_reference_object(*window.associated_document().browsing_context(), element));
-}
-
-// https://w3c.github.io/webdriver/#release-actions
-static GC::Ref<GC::Cell> release_actions(HTML::Window& window, GC::Ref<GC::ForeignCell> internals, GC::Ref<WebIDL::Promise> promise)
-{
-    auto& settings_object = window.relevant_settings_object();
-    GC::Ref top_level_traversable = *window.navigable()->top_level_traversable();
-    auto& input_state = WebDriver::get_input_state(top_level_traversable);
-
-    // 6. Let undo actions be input state's input cancel list in reverse order.
-    auto undo_actions = input_state.input_cancel_list;
-    undo_actions.reverse();
-
-    // 7. Try to dispatch actions with input state, undo actions, current browsing context, and actions options.
-    WebDriver::ActionsOptions options;
-    options.is_element_origin = [](JsonValue const&) { return false; };
-    return WebDriver::dispatch_actions(input_state, { move(undo_actions) }, *window.associated_document().browsing_context(), options,
-        GC::create_function(GC::Heap::the(), GC::captures(internals, promise, settings_object, top_level_traversable), [](auto& internals, auto& promise, auto& settings_object, auto& top_level_traversable, WebDriver::Response response) {
-            HTML::TemporaryExecutionContext context { settings_object };
-
-            // 8. Reset the input state with session and session's current top-level browsing context.
-            WebDriver::reset_input_state(top_level_traversable);
-
-            if (response.is_error())
-                WebIDL::reject_promise(promise, Utf16String::from_utf8(response.error().message));
-            else
-                WebIDL::resolve_promise(promise);
-            web_internals_did_finish_actions(internals);
-        }));
 }
 
 static UIEvents::MouseButton button_from_unsigned_short(WebIDL::UnsignedShort button)
@@ -2118,7 +2043,7 @@ static void perform_per_test_cleanup(HTML::Window& window)
     // Clear any input state
     if (auto local_root = local_root_of(window)) {
         local_root->event_handler().clear_per_test_input_state();
-        WebDriver::reset_input_state(*local_root->top_level_traversable());
+        WebDriver::reset_input(window.page());
     }
     if (auto* compositor_context = compositor_context_routing_input_for(window))
         compositor_context->clear_per_test_input_state_for_testing();
@@ -3405,9 +3330,7 @@ void web_internals_set_highlighted_node(HTML::Window&, GC::Cell* node);
 FlatPtr web_internals_dump_style_records(HTML::Window&, GC::Cell* root, bool custom_property_environments, bool layout, bool groups);
 void web_internals_click_through_ui_process(HTML::Window&, double x, double y, WebIDL::Promise&);
 void web_internals_mouse_event_through_ui_process(HTML::Window&, Bindings::MouseEventThroughUIProcessType, double x, double y, MouseEventOptions const&, WebIDL::Promise& promise);
-GC::Cell* web_internals_perform_actions(HTML::Window&, GC::ForeignCell& internals, FlatPtr actions, WebIDL::Promise&);
-FlatPtr web_internals_web_element_reference(HTML::Window&, GC::Cell& element);
-GC::Cell* web_internals_release_actions(HTML::Window&, GC::ForeignCell& internals, WebIDL::Promise&);
+void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps);
 void web_internals_wheel_through_ui_process(HTML::Window&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise);
 void web_internals_wheel(HTML::Window&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise);
 void web_internals_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
@@ -4393,19 +4316,10 @@ void web_internals_mouse_event_through_ui_process(HTML::Window& window, Bindings
     mouse_event_through_ui_process(window, type, x, y, options, promise);
 }
 
-GC::Cell* web_internals_perform_actions(HTML::Window& window, GC::ForeignCell& internals, FlatPtr actions, WebIDL::Promise& promise)
+void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps steps)
 {
-    return perform_actions(window, internals, Utf16String::from_raw(actions), promise).ptr();
-}
-
-FlatPtr web_internals_web_element_reference(HTML::Window& window, GC::Cell& element)
-{
-    return Utf16String::from_utf8(web_element_reference(window, as<DOM::Element>(element))).into_raw();
-}
-
-GC::Cell* web_internals_release_actions(HTML::Window& window, GC::ForeignCell& internals, WebIDL::Promise& promise)
-{
-    return release_actions(window, internals, promise).ptr();
+    if (auto value = JsonValue::from_string(Utf16String::from_raw(text).to_utf8()); !value.is_error())
+        WebDriver::lend_json_nodes(value.value(), context, steps);
 }
 
 void web_internals_wheel_through_ui_process(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise)

@@ -9,7 +9,7 @@
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/Page/EventHandler.h>
-#include <LibWeb/WebDriver/InputState.h>
+#include <LibWeb/WebDriver/Actions.h>
 #include <WebContent/ConnectionFromClient.h>
 #include <WebContent/PageClient.h>
 #include <WebContent/TestConnection.h>
@@ -49,7 +49,7 @@ void TestConnection::reset_state_for_testing(Web::PageId page_id)
                 navigable->compositor_context().clear_per_test_input_state_for_testing();
         }
         page->page().reset_hover_link_for_testing();
-        Web::WebDriver::reset_input_state(*page->page().top_level_traversable());
+        Web::WebDriver::reset_input(page->page());
 
         // A test that times out may never restore automatic rendering in its finally block. Both controls outlive
         // the document, so restore them at the test boundary before acknowledging the reset.

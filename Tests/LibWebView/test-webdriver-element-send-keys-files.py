@@ -18,7 +18,7 @@ from pathlib import Path
 
 helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-session.py")))
 
-PAGE = "data:text/html,<input id=text><input id=file type=file multiple>"
+PAGE = "data:text/html,<input id=text><input id=mixed><input id=file type=file multiple>"
 
 
 def main():
@@ -58,6 +58,11 @@ def main():
             value_of("POST", f"element/{text_input}/value", {"text": str(file_path)})
             assert script("return document.getElementById('text').value") == str(file_path)
             print("PASS: a text input takes a file's path as text")
+
+            # The shift that the last character needs is not held for the first one.
+            value_of("POST", f"element/{element('#mixed')}/value", {"text": "mixed Case!"})
+            assert script("return document.getElementById('mixed').value") == "mixed Case!"
+            print("PASS: text that ends in a shifted character keeps the case of its first one")
 
             value_of("POST", f"element/{file_input}/value", {"text": str(file_path)})
             files = script("return Array.from(document.getElementById('file').files, file => [file.name, file.size])")

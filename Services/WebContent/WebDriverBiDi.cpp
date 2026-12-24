@@ -12,9 +12,9 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/BrowsingContext.h>
-#include <LibWeb/WebDriver/BiDi/Input.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <WebContent/ConnectionFromClient.h>
 #include <WebContent/PageClient.h>
@@ -116,7 +116,7 @@ void run_webdriver_bidi_command(PageClient& page_client, Web::HTML::CrossProcess
         return Web::WebDriver::BiDi::capture_screenshot(*navigable, params, *screenshot_request_id, move(on_complete));
     }
     if (method == "input.performActions"sv)
-        return Web::WebDriver::BiDi::perform_actions(*navigable, params, move(on_complete));
+        return Web::WebDriver::BiDi::perform_actions(*navigable, params_value, move(on_complete));
     if (method == "input.releaseActions"sv)
         return Web::WebDriver::BiDi::release_actions(*navigable, move(on_complete));
     if (method == "browsingContext.create"sv)

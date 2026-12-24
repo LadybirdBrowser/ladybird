@@ -87,6 +87,9 @@ pub(crate) enum ErrorCode {
     NoSuchShadowRoot,
     StaleElementReference,
     DetachedShadowRoot,
+    NoSuchWindow,
+    ElementNotInteractable,
+    MoveTargetOutOfBounds,
 }
 
 /// An error of an algorithm, https://w3c.github.io/webdriver/#dfn-error
@@ -101,6 +104,10 @@ impl WebDriverError {
             code,
             message: message.into(),
         }
+    }
+
+    pub(crate) fn message(&self) -> &str {
+        &self.message
     }
 
     /// Fills the slot, which C++ takes the error from.
@@ -1005,6 +1012,20 @@ impl Json {
             lend(context, steps);
         }
         result.expect("C++ lends a JSON value")
+    }
+
+    /// The integer that the number is, if it is one that an i64 holds.
+    pub(crate) fn as_integer(&self) -> Option<i64> {
+        match self {
+            Self::Integer(integer) => Some(*integer),
+            Self::Number(number)
+                if number.fract() == 0.0
+                    && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(number) =>
+            {
+                Some(*number as i64)
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn as_number(&self) -> Option<f64> {

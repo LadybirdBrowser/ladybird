@@ -27,6 +27,7 @@ DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
 bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
 void web_html_navigable_reload(LocalNavigable&);
 void web_html_navigable_id(LocalNavigable const&, CrossProcessId&);
+BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable&);
 DOM::Document* web_html_browsing_context_active_document(BrowsingContext const&);
 }
 
@@ -78,6 +79,13 @@ void web_html_navigable_reload(LocalNavigable& navigable)
 void web_html_navigable_id(LocalNavigable const& navigable, CrossProcessId& id)
 {
     id = navigable.id();
+}
+
+BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable& navigable)
+{
+    if (navigable.has_been_destroyed())
+        return nullptr;
+    return navigable.active_browsing_context().ptr();
 }
 
 DOM::Document* web_html_browsing_context_active_document(BrowsingContext const& browsing_context)

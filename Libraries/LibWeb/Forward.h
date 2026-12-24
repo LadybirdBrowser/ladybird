@@ -852,13 +852,6 @@ class Promise;
 
 }
 
-namespace Web::WebDriver {
-
-struct ActionObject;
-struct InputState;
-
-}
-
 namespace Web::XHR {
 
 class FormData;

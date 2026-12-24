@@ -16,8 +16,8 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libjs_rust::api::{
-    CellRoot, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
-    MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
+    DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, MarkedVec,
+    Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
@@ -32,7 +32,7 @@ use crate::bindings::conversions::{
 };
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{
-    dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
+    DomNode, dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
 };
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{
@@ -63,6 +63,7 @@ use crate::html::console_input_completion;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::message_port::MessagePort;
+use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::html::window_proxy::web_html_window_proxy_window;
@@ -80,6 +81,9 @@ use crate::streams::readable_stream::ReadableStream;
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
+use crate::webdriver::action_objects::ActionsOptions;
+use crate::webdriver::element_references::get_or_create_a_reference;
+use crate::webdriver::input_commands::{Completion, perform_actions, release_actions};
 use crate::webdriver::json::{
     ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_clone_steps,
     json_node_steps,
@@ -657,16 +661,8 @@ unsafe extern "C" {
         options: &MouseEventOptions<'_>,
         promise: *mut c_void,
     );
-    /// The executor of the actions, or null if this rejected the promise instead of starting them.
-    fn web_internals_perform_actions(
-        window: *mut c_void,
-        internals: *mut c_void,
-        actions: usize,
-        promise: *mut c_void,
-    ) -> *mut c_void;
-    fn web_internals_web_element_reference(window: *mut c_void, element: *mut c_void) -> usize;
-    /// The executor of the actions.
-    fn web_internals_release_actions(window: *mut c_void, internals: *mut c_void, promise: *mut c_void) -> *mut c_void;
+    /// Lends the JSON value that the text is to the steps, unless it is none.
+    fn web_internals_lend_json(text: usize, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_wheel_through_ui_process(
         window: *mut c_void,
         x: f64,
@@ -912,7 +908,6 @@ pub(crate) fn define_internals_property(realm: Gc<Realm>) {
     let internals = allocate(vm, |_| Internals {
         window,
         actions_running: Cell::new(false),
-        actions_executor: RefCell::default(),
         pending_action_test_result: RefCell::default(),
         display_list_dump_for_changes: RefCell::default(),
         gamepads: GcRefCell::default(),
@@ -925,14 +920,6 @@ pub(crate) fn define_internals_property(realm: Gc<Realm>) {
         Value::from_object(wrapper),
         DEFAULT_ATTRIBUTES,
     );
-}
-
-/// Called once the actions of perform_actions() or release_actions() have finished and their promise is settled.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_internals_did_finish_actions(internals: &InterfaceCell) {
-    internals
-        .implementation::<Internals>()
-        .did_finish_actions(Vm::of_this_thread());
 }
 
 /// The associated Document of the window of the Internals object.
@@ -1163,13 +1150,6 @@ pub(crate) struct Internals {
     window: CppWindow,
     #[gc(untraced)]
     actions_running: Cell<bool>,
-    /// Keeps the executor alive until its actions have finished, which clears this.
-    #[gc(untraced)]
-    #[cfg_attr(
-        ladybird_gc_lints,
-        expect(root_in_traced_type, reason = "the root is cleared once the actions finish")
-    )]
-    actions_executor: RefCell<Option<CellRoot<c_void>>>,
     #[gc(untraced)]
     pending_action_test_result: RefCell<Option<Utf16String>>,
     #[gc(untraced)]
@@ -4864,32 +4844,31 @@ impl Internals {
         Ok(())
     }
 
-    /// Runs an action sequence, which the steps start given the cell of the Internals object, unless one is running.
+    /// Runs an action sequence, which the steps start, unless one is running.
     fn run_actions(
         this: &Ref<Self>,
         cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
-        start: impl FnOnce(*mut c_void) -> *mut c_void,
+        start: impl FnOnce(PageStateRef, CppBrowsingContext, Completion),
     ) {
         if this.actions_running.replace(true) {
             promise.reject(cx.vm(), Utf16String::from_utf8("An action sequence is already running"));
             return;
         }
-        let Some(executor) = NonNull::new(start(cell_into_abi(*this))) else {
-            this.actions_running.set(false);
-            return;
+        let browsing_context = this
+            .window
+            .browsing_context()
+            .expect("a document that runs script has one");
+        let completion = Completion::Internals {
+            internals: *this,
+            promise,
         };
-        // NB: The actions may have finished already.
-        if this.actions_running.get() {
-            // SAFETY: C++ returns a live cell.
-            let executor = CellRoot::new(unsafe { Gc::from_non_null(executor) });
-            this.actions_executor.replace(Some(executor));
-        }
+        start(PageState::of_document(&document(cx)), browsing_context, completion);
     }
 
-    fn did_finish_actions(&self, vm: &Vm) {
+    /// Called once the actions of perform_actions() or release_actions() have finished and their promise is settled.
+    pub(crate) fn did_finish_actions(&self, vm: &Vm) {
         self.actions_running.set(false);
-        self.actions_executor.take();
         if let Some(text) = self.pending_action_test_result.take() {
             self.finish_test(vm, text);
         }
@@ -4901,40 +4880,50 @@ impl Internals {
         promise: StoredPromise,
         actions: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window, the Internals object and the promise are live, and the actions are lent for the call.
-        Self::run_actions(this, cx, promise, |internals| unsafe {
-            web_internals_perform_actions(
-                this.window.as_ptr(),
-                internals,
-                actions.raw_identity(),
-                promise.raw().as_ptr().cast(),
-            )
+        let vm = cx.vm();
+        let mut parameters = None;
+        let mut take_in = |nodes: &[JsonNode<'_>]| parameters = Some(Json::of_nodes(&mut nodes.iter()));
+        let (context, steps) = json_node_steps(&mut take_in);
+        // SAFETY: The actions are lent for the call, which the context outlives.
+        unsafe { web_internals_lend_json(actions.raw_identity(), context, steps) };
+        let Some(parameters) = parameters else {
+            promise.reject(vm, Utf16String::from_utf8("Invalid action JSON"));
+            return Ok(());
+        };
+
+        // SAFETY: The window is live.
+        unsafe { web_internals_synchronize_compositor(this.window.as_ptr()) };
+        let options = ActionsOptions::WebElementOrigins;
+        Self::run_actions(this, cx, promise, |page, browsing_context, completion| {
+            perform_actions(vm, page, browsing_context, &parameters, options, completion);
         });
         Ok(())
     }
 
     pub(crate) fn web_element_reference(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window and the element are live, and the callee gives up the string.
-        Ok(unsafe {
-            Utf16String::from_raw_owned(web_internals_web_element_reference(
-                self.window.as_ptr(),
-                element.cell().as_ptr(),
-            ))
-        })
+        let browsing_context = self
+            .window
+            .browsing_context()
+            .expect("a document that runs script has one");
+        // SAFETY: The element is live.
+        let element = unsafe { DomNode::from_ptr(element.cell().as_ptr()) }.expect("the element is not null");
+        let reference = get_or_create_a_reference(cx.vm(), &browsing_context, element);
+        Ok(Utf16String::from_utf8(&reference))
     }
 
+    /// https://w3c.github.io/webdriver/#release-actions
     pub(crate) fn release_actions(
         this: &Ref<Self>,
         cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window, the Internals object and the promise are live.
-        Self::run_actions(this, cx, promise, |internals| unsafe {
-            web_internals_release_actions(this.window.as_ptr(), internals, promise.raw().as_ptr().cast())
+        let options = ActionsOptions::WebElementOrigins;
+        Self::run_actions(this, cx, promise, |page, browsing_context, completion| {
+            release_actions(cx.vm(), page, browsing_context, options, completion);
         });
         Ok(())
     }

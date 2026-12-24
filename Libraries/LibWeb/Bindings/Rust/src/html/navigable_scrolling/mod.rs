@@ -185,6 +185,15 @@ fn scrolling_of_document(document: &NodeCell) -> Option<ScrollingRef> {
     Some(unsafe { Gc::from_non_null(scrolling.cast()) })
 }
 
+/// Adds a promise to each wheel scroll in flight of the navigable of `document`, which it resolves as it ends, and hands
+/// it to `wait`.
+pub(crate) fn wait_for_wheel_scrolls(document: &CppDocument, wait: &mut dyn FnMut(StoredPromise)) {
+    if let Some(scrolling) = scrolling_of_document(document.cell()) {
+        let _call_in = scrolling.call_in(None);
+        scrolling.wait_for_wheel_scrolls(wait);
+    }
+}
+
 /// Has `document` painted again, with a frame that shows it, if it has a navigable.
 pub(crate) fn request_repaint(document: &CppDocument) {
     if let Some(navigable) = document.navigable() {
