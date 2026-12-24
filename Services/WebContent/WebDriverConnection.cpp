@@ -1183,7 +1183,7 @@ Web::WebDriver::Response WebDriverConnection::get_active_element()
         // 4. If active element is a non-null element, return success with data set to web element reference object for active element.
         //    Otherwise, return error with error code no such element.
         if (active_element) {
-            auto serialized = Web::WebDriver::node_reference_object(connection->current_browsing_context(), *active_element);
+            auto serialized = WEBDRIVER_TRY(Web::WebDriver::node_reference_object(connection->current_browsing_context(), *active_element));
             connection->driver_execution_complete({ move(serialized) });
             return;
         }
@@ -1217,7 +1217,7 @@ Web::WebDriver::Response WebDriverConnection::get_element_shadow_root(String ele
         }
 
         // 6. Let serialized be the shadow root reference object for session and shadow root.
-        auto serialized = Web::WebDriver::node_reference_object(connection->current_browsing_context(), *shadow_root);
+        auto serialized = WEBDRIVER_TRY(Web::WebDriver::node_reference_object(connection->current_browsing_context(), *shadow_root));
 
         // 7. Return success with data serialized.
         connection->driver_execution_complete({ move(serialized) });
@@ -2854,7 +2854,7 @@ private:
             // 9. For each element in elements returned, append the web element reference object for session and element,
             //    to result.
             for (size_t i = 0; i < elements->length(); ++i)
-                result.must_append(Web::WebDriver::node_reference_object(m_browsing_context, *elements->item(i)));
+                result.must_append(TRY(Web::WebDriver::node_reference_object(m_browsing_context, *elements->item(i))));
 
             // 10. Return success with data result.
             return JsonValue { move(result) };

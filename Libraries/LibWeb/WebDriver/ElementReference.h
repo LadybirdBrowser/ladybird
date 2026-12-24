@@ -18,7 +18,7 @@
 namespace Web::WebDriver {
 
 // NB: The reference object of an element or a shadow root.
-WEB_API JsonObject node_reference_object(HTML::BrowsingContext const&, DOM::Node const&);
+WEB_API ErrorOr<JsonObject, Error> node_reference_object(HTML::BrowsingContext const&, DOM::Node const&);
 WEB_API bool represents_a_web_element(JsonValue const&);
 WEB_API String extract_web_element_reference(JsonObject const&);
 WEB_API ErrorOr<GC::Ref<DOM::Element>, Error> get_known_element(HTML::BrowsingContext const&, StringView reference);

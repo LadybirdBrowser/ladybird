@@ -4911,7 +4911,8 @@ impl Internals {
             .expect("a document that runs script has one");
         // SAFETY: The element is live.
         let element = unsafe { DomNode::from_ptr(element.cell().as_ptr()) }.expect("the element is not null");
-        let reference = get_or_create_a_reference(cx.vm(), &browsing_context, element);
+        let reference = get_or_create_a_reference(cx.vm(), &browsing_context, element)
+            .map_err(|_| dom_exception("InvalidStateError", "The window is closed"))?;
         Ok(Utf16String::from_utf8(&reference))
     }
 

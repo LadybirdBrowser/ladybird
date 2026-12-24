@@ -123,7 +123,7 @@ enum Input {
     Key(KeyInput),
 }
 
-fn window_not_found() -> WebDriverError {
+pub(super) fn window_not_found() -> WebDriverError {
     WebDriverError::new(ErrorCode::NoSuchWindow, "Window not found")
 }
 

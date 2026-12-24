@@ -23,6 +23,25 @@ RETURN_BODY_FROM_GETTER_THAT_REMOVES_FRAME = """
     };
 """
 
+# The frame goes away while Find Element waits for an element in it, or before that if this machine is slow, and either
+# way the browsing context is no longer open.
+DEFINE_FRAME_REMOVAL = """
+    window.removeFrameAndAddElementToItsDocument = () => {
+        const frame = document.querySelector("iframe");
+        const frameDocument = frame.contentDocument;
+        const addElementOnceFrameIsGone = () => {
+            if (frameDocument.defaultView)
+                setTimeout(addElementOnceFrameIsGone, 0);
+            else
+                frameDocument.body.append(frameDocument.createElement("b"));
+        };
+        setTimeout(() => {
+            frame.remove();
+            addElementOnceFrameIsGone();
+        }, 200);
+    };
+"""
+
 
 def run_test(webdriver_binary):
     process, port = webdriver.launch_webdriver(webdriver_binary, "--headless")
@@ -54,6 +73,14 @@ def run_test(webdriver_binary):
         body = command("POST", "element", {"using": "css selector", "value": "body"})
         assert body_from_removed_frame() == body
         assert command("GET", f"element/{body[ELEMENT]}/name") == "body"
+
+        open_page()
+        command("POST", "timeouts", {"implicit": 30000})
+        command("POST", "execute/sync", {"script": DEFINE_FRAME_REMOVAL, "args": []})
+        command("POST", "frame", {"id": 0})
+        command("POST", "execute/sync", {"script": "parent.removeFrameAndAddElementToItsDocument()", "args": []})
+        error = command("POST", "element", {"using": "css selector", "value": "b"}, expected_status=404)
+        assert error["error"] == "no such window", error
 
         webdriver.request(port, "DELETE", f"/session/{session}")
     finally:

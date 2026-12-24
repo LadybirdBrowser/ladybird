@@ -314,7 +314,13 @@ pub extern "C" fn web_webdriver_click_element(
     // 8. Set a property x to 0 on pointer move action.
     // 9. Set a property y to 0 on pointer move action.
     // 10. Set a property origin to element on pointer move action.
-    let reference = get_or_create_a_reference(vm, &browsing_context, element.into());
+    let reference = match get_or_create_a_reference(vm, &browsing_context, element.into()) {
+        Ok(reference) => reference,
+        Err(error) => {
+            input_state.borrow_mut().remove_an_input_source(&input_id);
+            return Completion::Command(CppCell::from_lent(on_complete)).complete(vm, page, Err(error));
+        }
+    };
     let pointer_move_action = Action::PointerMove(PointerMoveFields {
         duration: None,
         origin: Origin::Element(reference.into_bytes().into()),
