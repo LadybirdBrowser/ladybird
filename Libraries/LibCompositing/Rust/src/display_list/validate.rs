@@ -312,6 +312,13 @@ fn validate_canvas_2d_paint(payload: Payload, offset: usize) -> Result<(), Valid
     )
 }
 
+fn validate_canvas_2d_global_alpha(global_alpha: f32) -> Result<(), ValidationError> {
+    if !(0.0..=1.0).contains(&global_alpha) {
+        return Err("Canvas 2D stream command has a global alpha outside 0 to 1");
+    }
+    Ok(())
+}
+
 fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(), ValidationError> {
     payload.span_at(offset + offset_of!(Canvas2DCompositing, filter))?;
     payload.bool_at(offset + offset_of!(Canvas2DCompositing, has_filter))?;
@@ -321,11 +328,7 @@ fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(),
         payload.filter_span_at(offset + offset_of!(Canvas2DCompositing, filter))?;
     }
     payload.bool_at(offset + offset_of!(Canvas2DCompositing, filter_in_bitmap_space))?;
-    // The global alpha is the opacity of what the canvas draws, which only a value from 0 to 1 is.
-    let global_alpha = payload.f32_at(offset + offset_of!(Canvas2DCompositing, global_alpha));
-    if !(0.0..=1.0).contains(&global_alpha) {
-        return Err("Canvas 2D stream command has a global alpha outside 0 to 1");
-    }
+    validate_canvas_2d_global_alpha(payload.f32_at(offset + offset_of!(Canvas2DCompositing, global_alpha)))?;
     payload.enum_at::<CompositingAndBlendingOperator>(
         offset + offset_of!(Canvas2DCompositing, compositing_and_blending_operator),
     )?;
@@ -558,6 +561,11 @@ fn validate_command_fields(
             p.bool_at(offset_of!(CompositorScrollbar, ignores_pointer_input))?;
         }
         T::PaintScrollBar => p.bool_at(offset_of!(PaintScrollBar, vertical))?,
+        T::Canvas2DSolidFillPath => {
+            p.span_at(offset_of!(Canvas2DSolidFillPath, path_data))?;
+            validate_canvas_2d_global_alpha(p.f32_at(offset_of!(Canvas2DSolidFillPath, global_alpha)))?;
+            p.enum_at::<WindingRule>(offset_of!(Canvas2DSolidFillPath, winding_rule))?;
+        }
         T::Canvas2DFillPath => {
             p.span_at(offset_of!(Canvas2DFillPath, path_data))?;
             validate_canvas_2d_paint(p, offset_of!(Canvas2DFillPath, paint))?;

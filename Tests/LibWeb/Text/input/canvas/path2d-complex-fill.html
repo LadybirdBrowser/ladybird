@@ -62,5 +62,13 @@
         pixel("clipped center", 50, 50);
         pixel("clipped arm", 50, 20);
         pixel("clipped outside", 5, 5);
+
+        // Combine the color's alpha with globalAlpha on the transparent half of the canvas.
+        context.translate(100, 0);
+        context.fillStyle = "#ff000080";
+        context.globalAlpha = 0.5;
+        context.fill(path, "evenodd");
+        pixel("translucent center", 150, 50);
+        pixel("translucent arm", 150, 20);
     });
 </script>

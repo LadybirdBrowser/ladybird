@@ -10,9 +10,9 @@ use super::commands::{
     Canvas2DClearCanvas, Canvas2DClearRect, Canvas2DClipPath, Canvas2DColorSpace, Canvas2DCompositing,
     Canvas2DDrawCanvas, Canvas2DDrawGlyphRuns, Canvas2DDrawImageFrame, Canvas2DDrawVideoFrame, Canvas2DFillPath,
     Canvas2DGlyphRun, Canvas2DPaint, Canvas2DPaintKind, Canvas2DPatternRepetition, Canvas2DPutImageFrame,
-    Canvas2DPutPixels, Canvas2DSetTransform, Canvas2DStrokePath, CanvasId, ClipMode, DisplayListCommandType,
-    DisplayListDataSpan, DisplayListGlyph, ImageFrameResourceId, OptionalColor, OptionalFloatRect, Repeat, ReplayClip,
-    ReplayLayer, VideoSinkHandle,
+    Canvas2DPutPixels, Canvas2DSetTransform, Canvas2DSolidFillPath, Canvas2DStrokePath, CanvasId, ClipMode,
+    DisplayListCommandType, DisplayListDataSpan, DisplayListGlyph, ImageFrameResourceId, OptionalColor,
+    OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
 };
 use super::nested_records::span_bytes;
 use super::placement::is_finite_rect;
@@ -166,6 +166,19 @@ impl Canvas2DState {
                 self.give_to_painter(painter);
             }
             match command_type {
+                DisplayListCommandType::Canvas2DSolidFillPath => {
+                    let command: Canvas2DSolidFillPath = read_command(payload);
+                    let shape = Shape::Path {
+                        bytes: span_bytes(payload, command.path_data),
+                        winding_rule: command.winding_rule,
+                    };
+                    let paint = Paint {
+                        opacity: command.global_alpha,
+                        compositing_and_blending_operator: Operator::SourceOver,
+                        ..Paint::new(PaintSource::Color(command.color))
+                    };
+                    painter.fill(&shape, &paint);
+                }
                 DisplayListCommandType::Canvas2DFillPath => self.fill_path(painter, read_command(payload), payload),
                 DisplayListCommandType::Canvas2DStrokePath => self.stroke_path(painter, read_command(payload), payload),
                 DisplayListCommandType::Canvas2DDrawGlyphRuns => {

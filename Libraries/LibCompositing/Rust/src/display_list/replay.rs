@@ -2002,6 +2002,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             unreachable!("the replay skips declarations of mask content and compositor metadata")
         }
         DisplayListCommandType::Canvas2DFillPath
+        | DisplayListCommandType::Canvas2DSolidFillPath
         | DisplayListCommandType::Canvas2DStrokePath
         | DisplayListCommandType::Canvas2DDrawGlyphRuns
         | DisplayListCommandType::Canvas2DClearRect
