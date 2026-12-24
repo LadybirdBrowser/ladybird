@@ -61,8 +61,6 @@ struct Element::RareData : Node::RareData {
         return *additional_data;
     }
 
-    Optional<Utf16FlyString> name;
-
     // NB: Among the bools, where it takes no padding of its own.
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element;
 
