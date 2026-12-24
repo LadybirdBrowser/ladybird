@@ -580,6 +580,9 @@ struct ChangeQueue {
     /// Whether a style write queued now is held: a style update flew, whose reactions the host has not begun to
     /// drain.
     holds_style: Cell<bool>,
+    /// Whether a publication queued now, and an engine write that goes with one, is held: the host published as it
+    /// drained the reactions of a style update, with a publication made beside the update still held.
+    holds_publications: Cell<bool>,
     /// The rows whose style record the writes queued set by name, where they write no other row's but anonymous rows'.
     styled_rows: RefCell<crate::css::style::fast_hash::FastSet<crate::layout::node_data::NodeSlotId>>,
     /// Whether the writes queued give anonymous rows their parent's style again.
@@ -679,22 +682,29 @@ impl ChangeQueue {
 
     /// Whether `change`, queued now, is held behind the drain of the reactions of the style update that flew.
     fn holds(&self, change: &ArenaChange) -> bool {
-        self.holds_style.get() && change.writes_style()
+        (self.holds_style.get() && change.writes_style())
+            || (self.holds_publications.get()
+                && matches!(change, ArenaChange::Engine(write) if write.goes_with_publications()))
     }
 
-    fn push(&self, change: ArenaChange, mut follow: impl FnMut(QueuedStyleChange<'_>)) {
+    /// Whether the host published as it drained the reactions of a style update, and the publication is held.
+    fn holds_publication_of_drain(&self) -> bool {
+        self.holds_publications.get()
+    }
+
+    fn push(&self, change: ArenaChange, follow: impl FnOnce(QueuedStyleChange<'_>)) {
         use crate::css::style::boundary::StyleChange;
         use crate::css::style::engine_calls::EngineWrite;
         use crate::layout::layout_changes::LayoutChange;
         use crate::painting::paint_changes::PaintChange;
-        let held = self.holds(&change);
+        let mut held = self.holds(&change);
         // NB: A publication holds the rows the host has written so far, and says which it wrote since the one before:
         //     the publications held or set aside before it, whose rows it holds, go ahead of it, with the style writes
-        //     they come with, or the engine reads their rows and hears of them only later.
+        //     they come with, or the engine reads their rows and hears of them only later. So one made while a style
+        //     update is drained waits behind those held beside the update, whose rows are the next update's input.
         if !held && change.is_publication() {
-            if self.held_style.borrow().iter().any(ArenaChange::is_publication) {
-                self.queue_held_style(&mut follow);
-            }
+            held = self.held_style.borrow().iter().any(ArenaChange::is_publication);
+            self.holds_publications.set(held);
             self.queue_style_set_aside_with_a_publication();
         }
         let mut queued = if held {
@@ -825,6 +835,7 @@ impl ChangeQueue {
 
     /// Queues the style writes held beside the transaction that flew behind the writes queued meanwhile.
     fn queue_held_style(&self, mut follow: impl FnMut(QueuedStyleChange<'_>)) {
+        self.holds_publications.set(false);
         let mut held = self.held_style.borrow_mut();
         held.iter().for_each(|change| self.enqueue(change, &mut follow));
         self.queued.borrow_mut().append(&mut held);

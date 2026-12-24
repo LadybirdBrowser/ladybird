@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    @keyframes grow {
+        to {
+            width: 9px;
+        }
+    }
+    .animated {
+        animation: grow 100s;
+    }
+    .fade {
+        --start: 0.2;
+        opacity: 1;
+        transition: opacity 1000s;
+    }
+    @starting-style {
+        .fade {
+            opacity: var(--start);
+        }
+    }
+</style>
+<div id="other"></div>
+<script>
+    // The drain of the style update publishes as it starts the animation or builds the text control, ahead of the
+    // transition of the element after it. What script changed beside the update stays the next update's input: the
+    // transition starts as it does where script makes the change after the update.
+    const sheet = document.styleSheets[0];
+    const ruleCount = sheet.cssRules.length;
+    const changes = {
+        "nothing": () => {},
+        "another element added": () => other.append(document.createElement("p")),
+        "another element removed": () => other.firstChild?.remove(),
+        "its class added to": fade => fade.classList.add("more"),
+        "its class removed": fade => fade.className = "",
+        "its opacity set": fade => fade.style.opacity = 0.5,
+        "its custom property set": fade => fade.style.setProperty("--start", 0.7),
+        "its parent's class set": fade => fade.parentNode.className = "parent",
+        "its parent hidden": fade => fade.parentNode.style.display = "none",
+        "a rule for it added": () => sheet.insertRule("@starting-style { .fade { opacity: 0.9; } }", ruleCount),
+    };
+    const publishers = {
+        "an animation": () => {
+            const animated = document.createElement("div");
+            animated.className = "animated";
+            return animated;
+        },
+        "a text control": () => {
+            const input = document.createElement("input");
+            input.value = "text";
+            return input;
+        },
+    };
+    asyncTest(async done => {
+        for (const [publisher, publish] of Object.entries(publishers)) {
+            println(`Beside a drain that publishes for ${publisher}:`);
+            for (const [name, change] of Object.entries(changes)) {
+                const parent = document.createElement("div");
+                const fade = document.createElement("div");
+                fade.className = "fade";
+                await whileRecordingInFlight(() => {
+                    parent.append(publish(), fade);
+                    document.body.append(parent);
+                }, state => {
+                    change(fade);
+                    const opacity = Number(getComputedStyle(fade).opacity).toFixed(1);
+                    println(`  ${name}: ${state}, opacity ${opacity}, ${fade.getAnimations().length} transitions`);
+                }, "style");
+                parent.remove();
+                if (sheet.cssRules.length > ruleCount)
+                    sheet.deleteRule(ruleCount);
+            }
+        }
+        done();
+    });
+</script>

@@ -215,6 +215,13 @@ impl Application<'_> {
         // SAFETY: As above.
         unsafe { web_css_has_pending_style_update(self.host_application) }
     }
+
+    /// Whether the update takes another transaction. One that drains a transaction that flew leaves what the host
+    /// published meanwhile, with what it published beside the transaction, to the next update.
+    fn takes_another_transaction(self) -> bool {
+        // NB: Asking for a pending transaction can publish what the host wrote, so what is held is checked after it.
+        self.has_pending_transaction() && !self.host.holds_publication_of_style_drain()
+    }
 }
 
 /// Applies the reactions of the style updates of one update_style(), from the first, computed beside the event
@@ -232,7 +239,7 @@ fn update_style(application: Application<'_>, drains_flown_transaction: bool) ->
         }
         web_css_sample_animations_for_style_update(application.host_application);
     }
-    if is_empty(&taken) && application.has_pending_transaction() {
+    if is_empty(&taken) && application.takes_another_transaction() {
         taken = application.take_transaction(false);
     }
     // SAFETY: As above.
@@ -268,7 +275,7 @@ fn update_style(application: Application<'_>, drains_flown_transaction: bool) ->
         counts.apply_microseconds += apply_started_at.elapsed().as_micros() as u64;
 
         // The consequences produced while installing become the next transaction in this stabilization epoch.
-        taken = match application.has_pending_transaction() {
+        taken = match application.takes_another_transaction() {
             true => application.take_transaction(false),
             false => StyleInstallation::default(),
         };

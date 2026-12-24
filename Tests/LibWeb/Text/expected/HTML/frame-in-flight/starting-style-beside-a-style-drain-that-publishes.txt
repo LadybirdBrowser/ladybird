@@ -1,0 +1,22 @@
+Beside a drain that publishes for an animation:
+  nothing: in-flight, opacity 0.2, 1 transitions
+  another element added: in-flight, opacity 0.2, 1 transitions
+  another element removed: in-flight, opacity 0.2, 1 transitions
+  its class added to: in-flight, opacity 0.2, 1 transitions
+  its class removed: in-flight, opacity 0.2, 1 transitions
+  its opacity set: in-flight, opacity 0.2, 1 transitions
+  its custom property set: in-flight, opacity 0.2, 1 transitions
+  its parent's class set: in-flight, opacity 0.2, 1 transitions
+  its parent hidden: in-flight, opacity 1.0, 0 transitions
+  a rule for it added: in-flight, opacity 0.2, 1 transitions
+Beside a drain that publishes for a text control:
+  nothing: in-flight, opacity 0.2, 1 transitions
+  another element added: in-flight, opacity 0.2, 1 transitions
+  another element removed: in-flight, opacity 0.2, 1 transitions
+  its class added to: in-flight, opacity 0.2, 1 transitions
+  its class removed: in-flight, opacity 0.2, 1 transitions
+  its opacity set: in-flight, opacity 0.2, 1 transitions
+  its custom property set: in-flight, opacity 0.2, 1 transitions
+  its parent's class set: in-flight, opacity 0.2, 1 transitions
+  its parent hidden: in-flight, opacity 1.0, 0 transitions
+  a rule for it added: in-flight, opacity 0.2, 1 transitions
