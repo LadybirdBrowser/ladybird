@@ -293,19 +293,16 @@ pub(crate) enum TimerHandler {
 #[repr(u8)]
 pub(crate) enum GlobalScopeObject {
     History = 0,
-    Navigation = 1,
-    FrameElement = 2,
-    Event = 3,
-    LocalStorage = 4,
-    SessionStorage = 5,
-    Document = 6,
+    FrameElement = 1,
+    LocalStorage = 2,
+    SessionStorage = 3,
+    Document = 4,
 }
 
 unsafe extern "C" {
     fn web_html_global_scope_object(
         exception: *mut HookException,
         global_scope: *mut c_void,
-        wrapper_world: *mut c_void,
         which: GlobalScopeObject,
         result: *mut ObjectToWrap,
     ) -> bool;
@@ -340,21 +337,13 @@ pub(crate) fn global_scope_object(
         is_rust_interface_object: false,
         interface_name: 0,
     };
-    let wrapper_world = wrapper_world_of(cx.vm(), cx.realm()).as_ptr();
-    // SAFETY: The slot holds no exception, and the global scope and the world are live.
-    let completed = unsafe {
-        web_html_global_scope_object(&raw mut exception, global_scope, wrapper_world, which, &raw mut object)
-    };
+    // SAFETY: The slot holds no exception, and the global scope is live.
+    let completed = unsafe { web_html_global_scope_object(&raw mut exception, global_scope, which, &raw mut object) };
     if !completed {
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     let Some(cell) = NonNull::new(object.cell) else {
-        // NB: The event of a Window that is not handling one is undefined, and any other object that is missing null.
-        return Ok(if matches!(which, GlobalScopeObject::Event) {
-            Value::UNDEFINED
-        } else {
-            Value::NULL
-        });
+        return Ok(Value::NULL);
     };
     if !object.is_rust_interface_object {
         // SAFETY: LibWeb returns the cell of a live Bindings::GCAllocatedWrappable.

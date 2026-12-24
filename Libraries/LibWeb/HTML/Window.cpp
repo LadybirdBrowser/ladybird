@@ -159,6 +159,15 @@ bool web_html_window_named_navigable(Web::HTML::Window& window, FlatPtr name, vo
 
 namespace Web::HTML {
 
+extern "C" {
+// Defined in Bindings/Rust/src/html/window.rs.
+GC::ForeignCell* web_html_window_create(Window&);
+MediaCapture::MediaDevices* web_html_window_media_devices_if_created(GC::ForeignCell&);
+DOM::RustFFI::CloseWatcherManager* web_html_window_close_watcher_manager(GC::ForeignCell&);
+Navigation* web_html_window_navigation(GC::ForeignCell&);
+void web_html_window_did_dispatch_scroll_event(GC::ForeignCell&);
+}
+
 GC_DEFINE_ALLOCATOR(Window);
 
 static GC::WeakHashSet<Window>& all_windows()
@@ -189,6 +198,7 @@ GC::Ref<Window> Window::create()
 
 Window::Window()
     : DOM::EventTarget()
+    , m_state(*web_html_window_create(*this))
 {
     set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WINDOW);
     all_windows().set(*this);
@@ -213,20 +223,7 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
 
     visitor.visit(m_associated_document);
     visitor.visit(m_environment_settings_object);
-    visitor.visit(m_current_event);
-    for (auto& [world, event] : m_current_event_of_other_worlds) {
-        visitor.visit(world);
-        visitor.visit(event);
-    }
-    visitor.visit(m_media_devices);
-    visitor.visit(m_navigation);
-    DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
-}
-
-void Window::finalize()
-{
-    Base::finalize();
-    DOM::RustFFI::rust_html_close_watcher_manager_destroy(&m_close_watcher_manager);
+    visitor.visit(m_state);
 }
 
 Window::~Window() = default;
@@ -632,7 +629,7 @@ void Window::notify_about_user_activation()
     m_has_sticky_activation = true;
 
     // 5.4. Notify the close watcher manager about user activation given window.
-    DOM::RustFFI::rust_html_notify_the_close_watcher_manager_about_user_activation(&m_close_watcher_manager);
+    DOM::RustFFI::rust_html_notify_the_close_watcher_manager_about_user_activation(&close_watcher_manager());
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
@@ -724,47 +721,12 @@ void Window::set_environment_settings_object(Badge<WindowEnvironmentSettingsObje
     m_environment_settings_object = &settings_object;
 }
 
-// Called by Bindings/Rust/src/bindings/global_object.rs.
-extern "C" {
-DOM::Event* web_html_window_current_event(Window*, Bindings::WrapperWorld*);
-void web_html_window_set_current_event(Window*, Bindings::WrapperWorld*, DOM::Event*);
-}
-
-DOM::Event* web_html_window_current_event(Window* window, Bindings::WrapperWorld* world)
-{
-    return window->current_event(*world);
-}
-
-void web_html_window_set_current_event(Window* window, Bindings::WrapperWorld* world, DOM::Event* event)
-{
-    window->set_current_event(*world, event);
-}
-
 // Called by the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
 extern "C" void web_html_window_set_has_dispatched_scroll_event(DOM::EventTarget*);
 
 void web_html_window_set_has_dispatched_scroll_event(DOM::EventTarget* window)
 {
-    as<Window>(*window).set_has_dispatched_scroll_event();
-}
-
-DOM::Event* Window::current_event(Bindings::WrapperWorld const& world) const
-{
-    if (world.is_main_world())
-        return m_current_event.ptr();
-    if (auto event = m_current_event_of_other_worlds.get(const_cast<Bindings::WrapperWorld&>(world)); event.has_value())
-        return event->ptr();
-    return nullptr;
-}
-
-void Window::set_current_event(Bindings::WrapperWorld& world, DOM::Event* event)
-{
-    if (world.is_main_world())
-        m_current_event = event;
-    else if (event)
-        m_current_event_of_other_worlds.set(world, *event);
-    else
-        m_current_event_of_other_worlds.remove(world);
+    web_html_window_did_dispatch_scroll_event(as<Window>(*window).state());
 }
 
 GC::Ptr<BrowsingContext const> Window::browsing_context() const
@@ -1076,12 +1038,14 @@ WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> Window::open(Optional<Utf16String> con
     return window_open_steps(*url, *target, *features);
 }
 
-// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
-GC::Ref<MediaCapture::MediaDevices> Window::media_devices()
+GC::Ptr<MediaCapture::MediaDevices> Window::media_devices_if_created() const
 {
-    if (!m_media_devices)
-        m_media_devices = MediaCapture::MediaDevices::create(*this);
-    return *m_media_devices;
+    return web_html_window_media_devices_if_created(m_state);
+}
+
+DOM::RustFFI::CloseWatcherManager& Window::close_watcher_manager() const
+{
+    return *web_html_window_close_watcher_manager(m_state);
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-print
@@ -1162,15 +1126,6 @@ void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16
         else
             queue(nullptr);
     });
-}
-
-// https://dom.spec.whatwg.org/#dom-window-event
-Variant<GC::Ref<DOM::Event>, Empty> Window::event(Bindings::WrapperWorld const& world) const
-{
-    // The event getter steps are to return this’s current event.
-    if (auto* current_event = this->current_event(world))
-        return GC::Ref<DOM::Event> { *current_event };
-    return Empty {};
 }
 
 // The viewport of a nested navigable has the size of the box of its container, which the layout of the container
@@ -1297,15 +1252,9 @@ bool Window::origin_agent_cluster() const
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
-GC::Ref<Navigation> Window::navigation()
+GC::Ref<Navigation> Window::navigation() const
 {
-    // Upon creation of the Window object, its navigation API must be set
-    // to a new Navigation object created in the Window object's relevant realm.
-    if (!m_navigation)
-        m_navigation = Navigation::create(*this);
-
-    // The navigation getter steps are to return this's navigation API.
-    return *m_navigation;
+    return *web_html_window_navigation(m_state);
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-window-customelements

@@ -2808,7 +2808,7 @@ public:
         return element.dispatch_event(HTML::create_toggle_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)), HTML::EventNames::beforetoggle, { .cancelable = cancelable }, old_state, new_state, as_if<HTML::HTMLElement>(source)));
     }
 
-    static RustFFI::CloseWatcherManagerField* close_watcher_manager(EventTarget* window)
+    static RustFFI::CloseWatcherManager* close_watcher_manager(EventTarget* window)
     {
         return &as<HTML::Window>(*window).close_watcher_manager();
     }

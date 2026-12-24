@@ -61,7 +61,6 @@ using OnDisplayCaptureFailed = void (*)(GC::Cell* opening, DisplayCaptureVideoSo
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_capture/media_devices.rs.
-MediaDevices* web_rust_media_devices_create(HTML::Window*);
 HTML::Window* web_rust_media_devices_window(MediaDevices const*);
 void web_rust_media_devices_audio_device_list_changed(MediaDevices*);
 void web_rust_media_devices_camera_list_changed(MediaDevices*);
@@ -94,11 +93,6 @@ void web_media_devices_request_display_capture(HTML::Window*, DisplayMediaReques
 FlatPtr web_media_devices_start_display_capture(HTML::Window*, u64 session_id, ScreenCapture::SurfaceKind, DisplayMediaRequest const*, TrackMedia*, GC::Cell* opening, OnDisplayCaptureStarted, OnDisplayCaptureFailed);
 void web_media_devices_apply_display_capture_settings(DisplayCaptureVideoSource const*, MediaStreamTrack*);
 void web_media_devices_did_fail_to_start_display_capture(HTML::Window*, u64 session_id);
-}
-
-GC::Ref<MediaDevices> MediaDevices::create(HTML::Window& window)
-{
-    return *web_rust_media_devices_create(&window);
 }
 
 HTML::Window& MediaDevices::window() const

@@ -8,14 +8,13 @@
 //! Close watchers and the close watcher manager of a Window,
 //! https://html.spec.whatwg.org/multipage/interaction.html#close-requests-and-close-watchers
 //!
-//! A Window points at its close watcher manager from a CloseWatcherManagerField, allocated the first time it is needed,
-//! and traces it from its visit_edges(). The groups of the manager own the close watchers, so a close watcher is active
-//! for as long as a group holds it, and destroying it drops it. Who established a close watcher finds it again by what
-//! it does: a popover or a dialog element has at most one active close watcher of its kind, and a CloseWatcher object
-//! at most one internal close watcher, so each keeps only whether its close watcher is null, and asks the manager of its
-//! window for the rest. Each close watcher also has an id that its manager never hands out again, which the algorithms
-//! here hold across the script that the cancel action runs, as the close watcher may be destroyed, and another one
-//! established for the same element, while it runs.
+//! A Window keeps its close watcher manager, see Bindings/Rust/src/html/window.rs. The groups of the manager own the
+//! close watchers, so a close watcher is active for as long as a group holds it, and destroying it drops it. Who
+//! established a close watcher finds it again by what it does: a popover or a dialog element has at most one active
+//! close watcher of its kind, and a CloseWatcher object at most one internal close watcher, so each keeps only whether
+//! its close watcher is null, and asks the manager of its window for the rest. Each close watcher also has an id that
+//! its manager never hands out again, which the algorithms here hold across the script that the cancel action runs, as
+//! the close watcher may be destroyed, and another one established for the same element, while it runs.
 //!
 //! The cancel and close actions of a CloseWatcher object fire events at it, which the Rust bindings do through the
 //! functions they hand over as they establish its internal close watcher, see Bindings/Rust/src/html/close_watcher.rs.
@@ -25,11 +24,9 @@
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
-use core::ffi::c_void;
 use std::sync::OnceLock;
 
 use libgc_api::Trace;
-use libgc_api::capi::GCVisitor;
 
 use crate::dom::bindings::event_target_is_window;
 use crate::dom::dispatch::{CANCEL, EVENT_INIT_CANCELABLE, fire_an_event};
@@ -107,7 +104,7 @@ struct CloseWatcher {
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
-struct CloseWatcherManager {
+pub struct CloseWatcherManager {
     /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager-groups
     groups: UnsafeCell<Vec<Vec<CloseWatcher>>>,
     /// https://html.spec.whatwg.org/multipage/interaction.html#allowed-number-of-groups
@@ -118,8 +115,8 @@ struct CloseWatcherManager {
     next_id: Cell<u64>,
 }
 
-impl CloseWatcherManager {
-    fn new() -> Self {
+impl Default for CloseWatcherManager {
+    fn default() -> Self {
         Self {
             // Groups, a list of lists of close watchers, initially empty.
             groups: UnsafeCell::new(Vec::new()),
@@ -130,7 +127,9 @@ impl CloseWatcherManager {
             next_id: Cell::new(1),
         }
     }
+}
 
+impl CloseWatcherManager {
     /// The groups, read for as long as the borrow lasts, during which nothing may call out of this module.
     fn groups(&self) -> &Vec<Vec<CloseWatcher>> {
         // SAFETY: Only the main thread writes the groups, through groups_mut(), whose borrow ends before anything reads
@@ -161,41 +160,12 @@ impl CloseWatcherManager {
     }
 }
 
-/// A field of HTML::Window that points at its close watcher manager, or is null until the window needs one.
-#[repr(C)]
-pub struct CloseWatcherManagerField {
-    manager: Cell<*mut c_void>,
-}
-
-const _: () = assert!(size_of::<CloseWatcherManagerField>() == 8 && align_of::<CloseWatcherManagerField>() == 8);
-
-impl CloseWatcherManagerField {
-    /// The manager, if the window has one.
-    fn get<'a>(&self) -> Option<&'a CloseWatcherManager> {
-        // SAFETY: The field points at a manager that only this module allocates and frees, and that lives as long as
-        //         the window.
-        unsafe { self.manager.get().cast::<CloseWatcherManager>().as_ref() }
-    }
-
-    /// The manager, which is allocated if the window has none yet.
-    fn ensure<'a>(&self) -> &'a CloseWatcherManager {
-        if self.manager.get().is_null() {
-            self.manager
-                .set(Box::into_raw(Box::new(CloseWatcherManager::new())).cast());
-        }
-        self.get().expect("the manager was allocated")
-    }
-}
-
-// SAFETY: Visits the elements and objects of the close watchers in place, in the allocation the window owns, which only
-//         the algorithms here grow, write and free while it lives, never a finalizer or sweep callback.
-unsafe impl Trace for CloseWatcherManagerField {
+// SAFETY: Visits the elements and objects of the close watchers in place, in the groups the window owns, which only the
+//         algorithms here grow, write and free while it lives, never a finalizer or sweep callback.
+unsafe impl Trace for CloseWatcherManager {
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
-        let Some(manager) = self.get() else {
-            return;
-        };
         // SAFETY: Tracing runs while the main thread, which alone writes the groups, is stopped.
-        let groups = unsafe { &*manager.groups.get() };
+        let groups = unsafe { &*self.groups.get() };
         for close_watcher in groups.iter().flatten() {
             // SAFETY: See above.
             unsafe {
@@ -210,21 +180,11 @@ unsafe impl Trace for CloseWatcherManagerField {
     }
 }
 
-/// The close watcher manager of `window`, which is allocated if it has none yet.
+/// The close watcher manager of `window`.
 fn manager_of<'a>(main_thread: &mut MainThread<'_>, window: EventTargetRef) -> &'a CloseWatcherManager {
-    let field = hooks::close_watcher_manager(main_thread, window);
-    // SAFETY: The window owns the field, and outlives the borrow, which nothing holds across script.
-    unsafe { field.as_ref() }.ensure()
-}
-
-/// The close watcher manager of `window`, if it has one.
-fn existing_manager_of<'a>(
-    main_thread: &mut MainThread<'_>,
-    window: EventTargetRef,
-) -> Option<&'a CloseWatcherManager> {
-    let field = hooks::close_watcher_manager(main_thread, window);
-    // SAFETY: See manager_of().
-    unsafe { field.as_ref() }.get()
+    let manager = hooks::close_watcher_manager(main_thread, window);
+    // SAFETY: The window owns the manager, and outlives the borrow, which nothing holds across script.
+    unsafe { manager.as_ref() }
 }
 
 /// Whether `window`'s associated Document is fully active.
@@ -454,9 +414,7 @@ fn close(main_thread: &mut MainThread<'_>, window: EventTargetRef, id: CloseWatc
 /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-destroy
 fn destroy(main_thread: &mut MainThread<'_>, window: EventTargetRef, id: CloseWatcherId) {
     // 1. Let manager be closeWatcher's window's close watcher manager.
-    let Some(manager) = existing_manager_of(main_thread, window) else {
-        return;
-    };
+    let manager = manager_of(main_thread, window);
     let groups = manager.groups_mut();
 
     // 2. For each group of manager's groups: remove closeWatcher from group.
@@ -489,7 +447,7 @@ fn find_element_close_watcher(
     element: NodeRef,
 ) -> Option<(EventTargetRef, CloseWatcherId)> {
     let window = window_of_element(element)?;
-    let manager = existing_manager_of(main_thread, window)?;
+    let manager = manager_of(main_thread, window);
     let id = manager
         .groups()
         .iter()
@@ -622,10 +580,7 @@ pub fn destroy_for_script(cx: impl OnMainThread, window: &EventTargetCell, id: C
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#process-close-watchers
 pub(crate) fn process_close_watchers(main_thread: &mut MainThread<'_>, window: EventTargetRef) -> bool {
-    let Some(manager) = existing_manager_of(main_thread, window) else {
-        // NB: A window without a manager has no groups, and its allowed number of groups is 1.
-        return false;
-    };
+    let manager = manager_of(main_thread, window);
 
     // 1. Let processedACloseWatcher be false.
     let mut processed_a_close_watcher = false;
@@ -699,13 +654,12 @@ pub(crate) fn process_close_watchers(main_thread: &mut MainThread<'_>, window: E
 ///
 /// # Safety
 ///
-/// `field` must be the close watcher manager field of a live Window, and the call must be made on the main thread.
+/// `manager` must be the close watcher manager of a live Window, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_notify_the_close_watcher_manager_about_user_activation(
-    field: &CloseWatcherManagerField,
+    manager: &CloseWatcherManager,
 ) {
     // 1. Let manager be window's close watcher manager.
-    let manager = field.ensure();
 
     // 2. If manager's next user interaction allows a new group is true, then increment manager's allowed number of
     //    groups.
@@ -717,33 +671,4 @@ pub unsafe extern "C" fn rust_html_notify_the_close_watcher_manager_about_user_a
 
     // 3. Set manager's next user interaction allows a new group to false.
     manager.next_user_interaction_allows_a_new_group.set(false);
-}
-
-/// Traces the close watchers of the manager `field` points at, for the visit_edges() of its Window.
-///
-/// # Safety
-///
-/// `field` must be the close watcher manager field of a live Window, and `visitor` a visitor LibGC passed its
-/// visit_edges().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_trace_close_watcher_manager(
-    field: &CloseWatcherManagerField,
-    visitor: *mut GCVisitor,
-) {
-    // SAFETY: Guaranteed by the caller.
-    field.trace(&mut unsafe { libgc_api::Visitor::from_raw(visitor) });
-}
-
-/// Frees the manager `field` points at, as its Window is destroyed.
-///
-/// # Safety
-///
-/// Nothing may read the manager after this.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_close_watcher_manager_destroy(field: &CloseWatcherManagerField) {
-    let manager = field.manager.replace(core::ptr::null_mut());
-    if !manager.is_null() {
-        // SAFETY: The manager was allocated as a Box, and nothing reads it anymore.
-        drop(unsafe { Box::from_raw(manager.cast::<CloseWatcherManager>()) });
-    }
 }
