@@ -1,0 +1,240 @@
+manual popover, shown, removed iframe to page, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, shown, removed iframe to page, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, shown, iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, shown, iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, shown, page to iframe, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, shown, page to iframe, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, just hidden, removed iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, just hidden, removed iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, just hidden, iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, just hidden, iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, just hidden, page to iframe, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+manual popover, just hidden, page to iframe, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, shown, removed iframe to page, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, shown, removed iframe to page, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, shown, iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, shown, iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, shown, page to iframe, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, shown, page to iframe, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, just hidden, removed iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, just hidden, removed iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, just hidden, iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, just hidden, iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, just hidden, page to iframe, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+auto popover, just hidden, page to iframe, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, shown, removed iframe to page, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, shown, removed iframe to page, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, shown, iframe to page, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, shown, iframe to page, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, shown, page to iframe, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, shown, page to iframe, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, just hidden, removed iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, just hidden, removed iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, just hidden, iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, just hidden, iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, just hidden, page to iframe, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+dialog, just hidden, page to iframe, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, shown, removed iframe to page, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, shown, removed iframe to page, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, shown, iframe to page, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, shown, iframe to page, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, shown, page to iframe, append
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, shown, page to iframe, adoptNode
+    moved: open=true above=false
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, just hidden, removed iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, just hidden, removed iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, just hidden, iframe to page, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, just hidden, iframe to page, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, just hidden, page to iframe, append
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box
+nested dialog, just hidden, page to iframe, adoptNode
+    moved: open=false above=no box
+    hidden: open=false above=no box
+    shown: open=true above=true
+    hidden: open=false above=no box

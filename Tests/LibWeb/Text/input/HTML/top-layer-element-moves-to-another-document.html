@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<style>
+    iframe {
+        width: 300px;
+        height: 200px;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
+    function isAboveEverythingElse(element) {
+        if (element.getClientRects().length === 0) return "no box";
+        const document = element.ownerDocument;
+        const cover = document.createElement("div");
+        cover.style.cssText = "position: fixed; inset: 0; z-index: 2147483647; background: white";
+        document.body.append(cover);
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        cover.remove();
+        return hit === element;
+    }
+
+    const isDialog = kind => kind.endsWith("dialog");
+
+    function show(element, kind) {
+        if (isDialog(kind)) element.showModal();
+        else element.showPopover();
+    }
+
+    function hide(element, kind) {
+        if (isDialog(kind)) element.close();
+        else element.hidePopover();
+    }
+
+    function describe(element, kind) {
+        const open = isDialog(kind) ? element.open : element.matches(":popover-open");
+        return `open=${open} above=${isAboveEverythingElse(element)}`;
+    }
+
+    async function moveElement(kind, state, route, move) {
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        const [from, to] =
+            route === "page to iframe" ? [document, iframe.contentDocument] : [iframe.contentDocument, document];
+
+        const element = from.createElement(isDialog(kind) ? "dialog" : "div");
+        element.textContent = "text";
+        if (!isDialog(kind)) element.popover = kind.split(" ")[0];
+        const root = kind.startsWith("nested") ? from.createElement("div") : element;
+        if (root !== element) root.append(element);
+        from.body.append(root);
+        show(element, kind);
+        await nextFrame();
+        if (state === "just hidden") hide(element, kind);
+        if (route === "removed iframe to page") iframe.remove();
+
+        if (move === "adoptNode") to.adoptNode(root);
+        to.body.append(root);
+        const steps = [`moved: ${describe(element, kind)}`];
+        await nextFrame();
+        hide(element, kind);
+        steps.push(`hidden: ${describe(element, kind)}`);
+        show(element, kind);
+        await nextFrame();
+        steps.push(`shown: ${describe(element, kind)}`);
+        hide(element, kind);
+        await nextFrame();
+        steps.push(`hidden: ${describe(element, kind)}`);
+
+        println(`${kind}, ${state}, ${route}, ${move}`);
+        for (const step of steps) println(`    ${step}`);
+        root.remove();
+        iframe.remove();
+    }
+
+    asyncTest(async done => {
+        for (const kind of ["manual popover", "auto popover", "dialog", "nested dialog"]) {
+            for (const state of ["shown", "just hidden"]) {
+                for (const route of ["removed iframe to page", "iframe to page", "page to iframe"]) {
+                    for (const move of ["append", "adoptNode"]) await moveElement(kind, state, route, move);
+                }
+            }
+        }
+        done();
+    });
+</script>
