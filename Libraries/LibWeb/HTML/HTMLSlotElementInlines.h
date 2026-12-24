@@ -22,7 +22,7 @@ inline DOM::RustFFI::SlotCore const& slot_core(HTMLSlotElement const& slot)
 }
 
 // https://dom.spec.whatwg.org/#slot-assigned-nodes, which libweb_rust keeps in the slot's core. NB: The list is current
-// only once rust_html_slot_assign_slottables_if_needed() has brought it up to date.
+// only once libweb_rust has brought it up to date, see assign_slottables_of_slot_if_needed() in slots.rs.
 inline ReadonlySpan<GC::Member<DOM::Node>> assigned_nodes_internal(HTMLSlotElement const& slot)
 {
     auto const& core = slot_core(slot);

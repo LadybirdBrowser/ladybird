@@ -35,6 +35,14 @@ pub enum LayoutTreeUpdateReason {
     WhitespaceTextBoxChange,
 }
 
+/// Whether the backdrop of the box paints again too.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum RepaintBackdrop {
+    No,
+    Yes,
+}
+
 unsafe extern "C" {
     fn web_dom_set_needs_layout_update(node: RawNodeRef, reason: LayoutUpdateReason);
     fn web_dom_set_needs_layout_tree_update(node: RawNodeRef, reason: LayoutTreeUpdateReason);
@@ -47,6 +55,23 @@ unsafe extern "C" {
     fn web_dom_set_needs_repaint(node: RawNodeRef);
     fn web_dom_document_body_element_may_have_changed(document: RawNodeRef, has_body: bool);
     fn web_dom_set_needs_repaint_and_hit_test(node: RawNodeRef);
+    fn web_dom_set_subtree_needs_repaint(node: RawNodeRef, backdrop: RepaintBackdrop);
+}
+
+/// Whether `node` has a layout box, or may turn out to have one once the frame in flight lands.
+pub(super) fn may_have_layout_box(node: NodeRef) -> bool {
+    if node.core().has_layout_box() {
+        return true;
+    }
+    if !matches!(
+        node.node_type(),
+        NodeType::ELEMENT_NODE | NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE
+    ) {
+        return false;
+    }
+    node.document_core()
+        .style_engine_host()
+        .is_some_and(|host| host.host_tables().has_layout_arena() && host.layout_waits_for_no_frame().is_none())
 }
 
 pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
@@ -101,4 +126,10 @@ pub(crate) fn document_body_element_may_have_changed(_: &mut MainThread<'_>, doc
 pub(crate) fn set_needs_repaint_and_hit_test(_: &mut MainThread<'_>, node: NodeRef) {
     // SAFETY: The node is live.
     unsafe { web_dom_set_needs_repaint_and_hit_test(node) };
+}
+
+/// Has the box of `node` and all those below it paint again and answer hit tests anew.
+pub(super) fn set_subtree_needs_repaint(_: &mut MainThread<'_>, node: NodeRef, backdrop: RepaintBackdrop) {
+    // SAFETY: The node is live.
+    unsafe { web_dom_set_subtree_needs_repaint(node, backdrop) };
 }
