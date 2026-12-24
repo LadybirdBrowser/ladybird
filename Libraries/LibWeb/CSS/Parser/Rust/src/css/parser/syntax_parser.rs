@@ -369,6 +369,20 @@ fn timeline_range_name_of(value: &ComponentValue) -> Option<u8> {
     Some(u8::try_from(range + 1).expect("there are few timeline range names"))
 }
 
+/// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+/// The named timeline range a `<timeline-range-name> <percentage>` keyframe selector `source` names, and the source
+/// text of the value after it, which is left for the caller to parse as a percentage.
+pub(crate) fn split_named_range_keyframe_selector(source: TokenizerInput<'_>) -> Option<(u8, Vec<u16>)> {
+    let values = consume_a_list_of_component_values(tokenize_for_parser(source)).ok()?;
+    let [name, value] = non_whitespace(&values)[..] else {
+        return None;
+    };
+    Some((
+        timeline_range_name_of(name)?,
+        value.original_source_text.iter().collect(),
+    ))
+}
+
 fn parse_keyframe_selectors(values: &[ComponentValue]) -> ParsedRulePrelude {
     let mut selectors = Vec::new();
     for selector in values.split(ComponentValue::is_comma) {

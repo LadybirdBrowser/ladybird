@@ -1401,6 +1401,14 @@ pub fn timeline_range_name_from_string(name: &str) -> Option<u8> {
     (1..=7).find(|&range| timeline_range_name_to_string(range) == Some(name))
 }
 
+/// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+/// The named timeline range, the host's `TimelineRangeName`, that a `<timeline-range-name> <percentage>` keyframe
+/// selector `text` names, and the source text of the value after it, left to be parsed as a percentage.
+#[must_use]
+pub fn split_named_range_keyframe_selector(text: &[u16]) -> Option<(u8, Vec<u16>)> {
+    libweb_css_parser::css::keyframes::split_named_range_keyframe_selector(text)
+}
+
 pub use super::css_events::FfiCssEventType as CssEventType;
 pub use super::pending_animation_events::{
     FfiPendingAnimationEvent as PendingAnimationEvent, PendingAnimationEventKind, TimeEventType,
