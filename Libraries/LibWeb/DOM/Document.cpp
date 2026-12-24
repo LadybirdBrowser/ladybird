@@ -752,7 +752,7 @@ void Document::flush_dirty_svg_presentation_attribute_styles()
     for (auto& element : elements) {
         if (element.is_connected() && &element.document() == this) {
             flush_deferred_style_change_event();
-            CSS::StyleComputer::collect_presentational_hint_properties({ element });
+            CSS::publish_presentational_hints(element);
         }
     }
 }

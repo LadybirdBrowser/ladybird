@@ -32,5 +32,15 @@
         rect = measure("fill beaten by a rule", rect => { rect.setAttribute("fill", "blue"); rect.classList.add("styled"); return rect; }, rect);
         rect = measure("attribute under the rule", rect => { rect.setAttribute("fill", "red"); return rect; }, rect);
         rect = measure("rule removed", rect => { rect.classList.remove("styled"); return rect; }, rect);
+
+        document.body.setAttribute("link", "#010203");
+        const link = document.createElementNS("http://www.w3.org/2000/svg", "a");
+        link.setAttribute("href", "#target");
+        svg.append(link);
+        println(`link color: ${getComputedStyle(link).color}`);
+        link.setAttribute("color", "red");
+        println(`attribute over link color: ${getComputedStyle(link).color}`);
+        link.removeAttribute("color");
+        println(`link color restored: ${getComputedStyle(link).color}`);
     });
 </script>

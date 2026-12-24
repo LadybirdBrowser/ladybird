@@ -5,3 +5,6 @@ fill removal: x 40px, fill rgb(0, 0, 0), width 10px
 fill beaten by a rule: x 40px, fill rgb(0, 128, 0), width 10px
 attribute under the rule: x 40px, fill rgb(0, 128, 0), width 10px
 rule removed: x 40px, fill rgb(255, 0, 0), width 10px
+link color: rgb(1, 2, 3)
+attribute over link color: rgb(255, 0, 0)
+link color restored: rgb(1, 2, 3)

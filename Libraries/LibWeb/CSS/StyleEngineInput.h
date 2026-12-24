@@ -64,6 +64,7 @@ Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Eleme
 // Called where what an element gives the natural size of its replaced content moves.
 WEB_API void record_element_replaced_content_input(DOM::Element&);
 WEB_API void record_element_presentational_hint_properties(DOM::Element&, ReadonlySpan<PresentationalHint>);
+WEB_API void publish_presentational_hints(DOM::Element&);
 // Publish the element's hints again, after something they are mapped from beside its own attributes moved.
 WEB_API void republish_presentational_hints(DOM::Element&);
 // Called where an effect takes keyframes or a target: ahead of the read that samples it, as an attr() in the keyframes
