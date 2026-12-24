@@ -574,9 +574,10 @@ TEST_CASE(history_input_does_not_traverse_a_replacement_document_in_the_same_pag
 enum class FirstBack {
     Proceed,
     Cancel,
+    FinishBeforeSecondReply,
 };
 
-static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back = FirstBack::Proceed)
+static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back = FirstBack::Proceed, StringView host_of_b = "127.0.0.1"sv)
 {
     Test::HeadlessTestEnvironment environment { "ConsecutiveBack"sv };
     auto app = TRY_OR_FAIL(environment.create_application());
@@ -609,7 +610,7 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
     loop.spin_until([&] { return loads == 1; });
     for (auto path : { "/a"sv, "/b"sv, "/c"sv }) {
         auto before = loads;
-        view->load_from_browser_ui(server.url("127.0.0.1"sv, path));
+        view->load_from_browser_ui(server.url(path == "/b"sv ? host_of_b : "127.0.0.1"sv, path));
         loop.spin_until([&] { return loads > before; });
     }
 
@@ -620,11 +621,11 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
         view->run_javascript("onbeforeunload = event => event.preventDefault()"_string);
         view->on_request_before_unload = [&](auto const&, auto answer) { answer(++prompts == 2); };
         view->on_browser_history_traversal_complete = [&] { first_back_finished = true; };
-        view->on_finish_handling_mouse_event = [&](auto const& event, auto) {
-            if (event.type == Web::MouseEvent::Type::MouseDown)
-                ++mouse_downs;
-        };
     }
+    view->on_finish_handling_mouse_event = [&](auto const& event, auto) {
+        if (event.type == Web::MouseEvent::Type::MouseDown)
+            ++mouse_downs;
+    };
 
     auto destination = server.url("127.0.0.1"sv, first_back == FirstBack::Cancel ? "/b"sv : "/a"sv);
     bool destination_loaded = false;
@@ -642,8 +643,9 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
             press_history_traversal_key(*view, Web::UIEvents::Key_Left);
     }
     // The page can cancel the first Back before or after it handles the second press.
-    loop.spin_until([&] { return timed_out || (waiting && (first_back_finished || view->traversable().effective_current_session_history_step_index() == 1)); });
-    if (first_back == FirstBack::Cancel && use_mouse)
+    // The second press can also come after the first Back is over, for B to handle.
+    loop.spin_until([&] { return timed_out || destination_loaded || (waiting && (first_back_finished || view->traversable().effective_current_session_history_step_index() == 1)); });
+    if (first_back != FirstBack::Proceed && use_mouse)
         loop.spin_until([&] { return timed_out || mouse_downs == 2; });
     server.send_held_responses();
     if (first_back == FirstBack::Cancel) {
@@ -655,6 +657,16 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
         EXPECT_EQ(view->traversable().effective_current_session_history_step_index(), 2u);
         auto& client = static_cast<WebContentClientPageStub&>(view->page());
         client.did_finish_handling_input_event(reply->event_id(), reply->event_result(), reply->scrolling_navigable_id());
+    }
+    if (first_back == FirstBack::FinishBeforeSecondReply) {
+        NonnullRefPtr page_of_c { view->page() };
+        auto reply = page_of_c->client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
+        VERIFY(reply || !page_of_c->is_open());
+        auto b = server.url(host_of_b, "/b"sv);
+        loop.spin_until([&] { return timed_out || view->url() == b; });
+        // A page that is closed can't reply anymore, so the view finishes the press by itself.
+        if (reply && page_of_c->is_open())
+            static_cast<WebContentClientPageStub&>(*page_of_c).did_finish_handling_input_event(reply->event_id(), reply->event_result(), reply->scrolling_navigable_id());
     }
     loop.spin_until([&] { return timed_out || destination_loaded; });
     EXPECT(!timed_out);
@@ -673,6 +685,26 @@ TEST_CASE(consecutive_back_mouse_buttons)
     test_consecutive_back_presses(true);
 }
 
+TEST_CASE(pending_back_key_after_finished_back)
+{
+    test_consecutive_back_presses(false, FirstBack::FinishBeforeSecondReply);
+}
+
+TEST_CASE(pending_back_mouse_button_after_finished_back)
+{
+    test_consecutive_back_presses(true, FirstBack::FinishBeforeSecondReply);
+}
+
+TEST_CASE(pending_back_key_after_finished_back_to_another_site)
+{
+    test_consecutive_back_presses(false, FirstBack::FinishBeforeSecondReply, "localhost"sv);
+}
+
+TEST_CASE(pending_back_mouse_button_after_finished_back_to_another_site)
+{
+    test_consecutive_back_presses(true, FirstBack::FinishBeforeSecondReply, "localhost"sv);
+}
+
 TEST_CASE(pending_back_key_after_canceled_back)
 {
     test_consecutive_back_presses(false, FirstBack::Cancel);
@@ -681,6 +713,215 @@ TEST_CASE(pending_back_key_after_canceled_back)
 TEST_CASE(pending_back_mouse_button_after_canceled_back)
 {
     test_consecutive_back_presses(true, FirstBack::Cancel);
+}
+
+TEST_CASE(back_key_canceled_by_a_removed_frame)
+{
+    Test::HeadlessTestEnvironment environment { "CanceledBackInRemovedFrame"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    String parent;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/parent"sv)
+            return Test::PageResponse { .body = parent.bytes_as_string_view() };
+        return Test::PageResponse { .body = "<script>onkeydown = event => event.preventDefault();</script>"sv };
+    } };
+    parent = MUST(String::formatted(R"(<iframe src="{}" style="position:fixed;inset:0;border:0"></iframe>)", server.url("localhost"sv, "/child"sv)));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    auto& loop = Core::EventLoop::current();
+    loop.spin_until([&] { return loads == 1; });
+    for (auto path : { "/first"sv, "/parent"sv }) {
+        auto before = loads;
+        view->load_from_browser_ui(server.url("127.0.0.1"sv, path));
+        loop.spin_until([&] { return loads > before; });
+    }
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    auto& child = *traversable.children().first();
+    RefPtr child_page = traversable.page_hosting(child);
+    VERIFY(child_page && &child_page->client() != &view->page().client());
+    bool clicked = false;
+    view->on_finish_handling_mouse_event = [&](auto const& event, auto) {
+        if (event.type == Web::MouseEvent::Type::MouseUp)
+            clicked = true;
+    };
+    press_history_traversal_button(*view, Web::UIEvents::MouseButton::Primary);
+    loop.spin_until([&] { return clicked && traversable.focused_navigable_host() == child_page; });
+    unsigned navigations = 0;
+    view->on_before_browser_initiated_navigation = [&] { ++navigations; };
+    press_history_traversal_key(*view, Web::UIEvents::Key_Left);
+    auto reply = child_page->client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
+    VERIFY(reply);
+    EXPECT_EQ(reply->event_result(), Web::EventResult::Cancelled);
+
+    view->run_javascript("document.querySelector('iframe').remove()"_string);
+    loop.spin_until([&] { return !child_page->is_open(); });
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool finished = false;
+    Core::deferred_invoke([&] { finished = true; });
+    loop.spin_until([&] { return finished; });
+    EXPECT_EQ(navigations, 0u);
+    EXPECT_EQ(view->url(), server.url("127.0.0.1"sv, "/parent"sv));
+}
+
+TEST_CASE(back_key_canceled_by_a_frame_that_an_earlier_back_closes)
+{
+    Test::HeadlessTestEnvironment environment { "CanceledBackInReplacedFrame"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    String parent;
+    bool hold = false;
+    bool waiting = false;
+    bool leaving = false;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/parent"sv)
+            return Test::PageResponse { .body = parent.bytes_as_string_view() };
+        if (path == "/second"sv && hold) {
+            hold = false;
+            waiting = true;
+            return Test::PageResponse { .body = "<title>second</title>"sv, .hold = true };
+        }
+        if (path == "/leave"sv) {
+            leaving = true;
+            return Test::PageResponse { .hold = true };
+        }
+        return Test::PageResponse { .body = "<script>onkeydown = event => event.preventDefault();</script>"sv };
+    } };
+    parent = MUST(String::formatted(R"(<iframe src="{}" style="position:fixed;inset:0;border:0"></iframe><script>
+        onpagehide = () => {{
+            const request = new XMLHttpRequest();
+            request.open("GET", "/leave", false);
+            request.send();
+        }};
+    </script>)",
+        server.url("localhost"sv, "/child"sv)));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    auto& loop = Core::EventLoop::current();
+    loop.spin_until([&] { return loads == 1; });
+    for (auto path : { "/first"sv, "/second"sv, "/parent"sv }) {
+        auto before = loads;
+        view->load_from_browser_ui(server.url("127.0.0.1"sv, path));
+        loop.spin_until([&] { return loads > before; });
+    }
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    RefPtr child_page = traversable.page_hosting(*traversable.children().first());
+    VERIFY(child_page && &child_page->client() != &view->page().client());
+    bool clicked = false;
+    view->on_finish_handling_mouse_event = [&](auto const& event, auto) {
+        if (event.type == Web::MouseEvent::Type::MouseUp)
+            clicked = true;
+    };
+    press_history_traversal_button(*view, Web::UIEvents::MouseButton::Primary);
+    loop.spin_until([&] { return clicked && traversable.focused_navigable_host() == child_page; });
+
+    unsigned navigations = 0;
+    view->on_before_browser_initiated_navigation = [&] { ++navigations; };
+    hold = true;
+    view->traverse_the_history_by_delta(-1);
+    loop.spin_until([&] { return waiting; });
+    press_history_traversal_key(*view, Web::UIEvents::Key_Left);
+    auto reply = child_page->client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
+    VERIFY(reply);
+    EXPECT_EQ(reply->event_result(), Web::EventResult::Cancelled);
+
+    auto navigations_before_answer = navigations;
+    server.send_held_responses();
+    loop.spin_until([&] { return leaving; });
+    server.send_held_responses();
+    // The view finishes the lost press only after the frame's page has closed. Hold back the news of that until the next
+    // document is active too, so that the press is finished on that document.
+    VERIFY(view->page().client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidChangeTitle>(MonotonicTime::now() + AK::Duration::from_seconds(5)));
+    loop.spin_until([&] { return !child_page->is_open() && view->url() == server.url("127.0.0.1"sv, "/second"sv); });
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool finished = false;
+    Core::deferred_invoke([&] { finished = true; });
+    loop.spin_until([&] { return finished; });
+    EXPECT_EQ(navigations, navigations_before_answer);
+}
+
+static void test_pending_back_after_intercepted_back(bool use_mouse)
+{
+    Test::HeadlessTestEnvironment environment { "PendingInterceptedBack"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    bool waiting = false;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/wait"sv) {
+            waiting = true;
+            return Test::PageResponse { .hold = true };
+        }
+        return Test::PageResponse { .body = R"(<script>
+            for (let i = 1; i <= 3; ++i)
+                history.pushState(null, "", "/" + i);
+            navigation.onnavigate = event => event.intercept({ handler: async () => {} });
+            let presses = 0;
+            onkeydown = onmouseup = () => {
+                if (++presses === 2) {
+                    const request = new XMLHttpRequest();
+                    request.open("GET", "/wait", false);
+                    request.send();
+                }
+            };
+        </script>)"sv };
+    } };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    loop.spin_until([&] { return loads == 1; });
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/0"sv));
+    auto& history = view->traversable();
+    loop.spin_until([&] { return loads > 1 && history.session_history().current_used_step_index() == 3; });
+
+    auto press_back = [&] {
+        if (use_mouse)
+            press_history_traversal_button(*view, Web::UIEvents::MouseButton::Backward);
+        else
+            press_history_traversal_key(*view, Web::UIEvents::Key_Left);
+    };
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [&] { timed_out = true; });
+    timer->start();
+    unsigned navigations = 0;
+    view->on_before_browser_initiated_navigation = [&] { ++navigations; };
+    unsigned mouse_downs = 0;
+    view->on_finish_handling_mouse_event = [&](auto const& event, auto) {
+        if (event.type == Web::MouseEvent::Type::MouseDown)
+            ++mouse_downs;
+    };
+    press_back();
+    loop.spin_until([&] { return timed_out || navigations == 1; });
+    press_back();
+    loop.spin_until([&] { return timed_out || (waiting && (!use_mouse || mouse_downs == 2)); });
+    VERIFY(!timed_out);
+    server.send_held_responses();
+    auto& client = static_cast<WebContentClientPageStub&>(view->page());
+    auto reply = view->page().client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
+    VERIFY(reply);
+    // The page intercepts the first Back, and then goes on with it in an operation of its own.
+    loop.spin_until([&] { return timed_out || history.session_history().current_used_step_index() == 2; });
+    client.did_finish_handling_input_event(reply->event_id(), reply->event_result(), reply->scrolling_navigable_id());
+    EXPECT_EQ(navigations, 2u);
+    loop.spin_until([&] { return timed_out || history.session_history().current_used_step_index() == 1; });
+    EXPECT(!timed_out);
+}
+
+TEST_CASE(pending_back_key_after_intercepted_back)
+{
+    test_pending_back_after_intercepted_back(false);
+}
+
+TEST_CASE(pending_back_mouse_button_after_intercepted_back)
+{
+    test_pending_back_after_intercepted_back(true);
 }
 
 enum class InterveningAction {

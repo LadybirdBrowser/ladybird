@@ -78,6 +78,9 @@ public:
         WebContentPage const* page { nullptr };
         i32 target_step { 0 };
         Web::HTML::UserNavigationInvolvement user_involvement { Web::HTML::UserNavigationInvolvement::None };
+        bool from_browser_ui { false };
+        // The index of the step that the traversal leaves, set once it resumes.
+        size_t previous_step_index { 0 };
     };
     void pause_traversal_for_testing(PausedTraversal paused_traversal) { m_paused_traversals.set(paused_traversal.check_id, paused_traversal); }
 

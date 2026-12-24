@@ -1730,6 +1730,7 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
         reload->value.activated = true;
     }
     auto const* replaced_document = &navigable.active_document();
+    auto replaced_document_id = replaced_document->id();
     // NB: A traversal to another document that it did not have to load starts no navigation either, so extensions learn of
     //     its start as the document becomes active.
     if (!finalized_navigation(operation) && !changing_navigable.extensions_saw_load_start && target_entry.document_state->populated_document && target_entry.document_state->populated_document.ptr() != replaced_document)
@@ -1750,8 +1751,11 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
 
     if (&navigable == this) {
         if (auto view = this->view(); view.has_value()) {
-            if (&navigable.active_document() != replaced_document)
+            if (&navigable.active_document() != replaced_document) {
+                if (operation.is_browser_traversal())
+                    view->did_traverse_to_another_document({}, replaced_document_id);
                 view->did_change_active_document({});
+            }
             // NB: The address bar can already show a pending navigation's URL while the old document
             //     is still visible. Only apply the destination's zoom after its document is activated.
             view->apply_zoom_for_current_host();
@@ -2780,7 +2784,8 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             finish_history_operation(operation.operation_id);
         },
         [&](Web::ResumeTraverseHistoryOperationParameters const&) {
-            auto const& resumed_traversal = *operation.resumed_traversal;
+            auto& resumed_traversal = *operation.resumed_traversal;
+            resumed_traversal.previous_step_index = m_session_history.current_used_step_index();
             resume_applying_the_traverse_history_step(operation, resumed_traversal.target_step, resumed_traversal.user_involvement);
         },
         [&](Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&) {
@@ -2981,8 +2986,11 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
 
     auto committed_step = operation->algorithm ? operation->algorithm->committed_step() : Optional<i32> {};
     if (committed_step.has_value()) {
-        if (auto view = this->view(); view.has_value())
+        if (auto view = this->view(); view.has_value()) {
             view->did_commit_history_step();
+            if (operation->resumed_traversal.has_value() && operation->resumed_traversal->from_browser_ui)
+                view->did_resume_history_traversal(operation->resumed_traversal->previous_step_index);
+        }
     }
 
     // The step of the entry the requesting page's operation targets: the committed step, or for a created child's
@@ -3351,7 +3359,7 @@ void CanonicalTraversable::dispatch_next_beforeunload_group(Web::HTML::CrossProc
             auto user_involvement = *group.user_involvement_for_navigate_event == Web::HTML::UserNavigationInvolvement::None
                 ? Web::HTML::UserNavigationInvolvement::None
                 : Web::HTML::UserNavigationInvolvement::Activation;
-            m_paused_traversals.set(check_id, PausedTraversal { check_id, group.endpoint.ptr(), check->value.target_entry->step, user_involvement });
+            m_paused_traversals.set(check_id, PausedTraversal { check_id, group.endpoint.ptr(), check->value.target_entry->step, user_involvement, *group.user_involvement_for_navigate_event == Web::HTML::UserNavigationInvolvement::BrowserUI });
         }
         group.endpoint->async_run_beforeunload_check(check_id, group.document_ids, navigation_id, target_entry, group.user_involvement_for_navigate_event, check->value.unload_prompt_shown,
             group.endpoint->history_requests().track([weak_this = make_weak_ptr<CanonicalTraversable>(), check_id, next_group = check->value.next_group](IPC::ReplyOr<Messages::WebContentServer::RunBeforeunloadCheckResponse> reply) {

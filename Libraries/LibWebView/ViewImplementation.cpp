@@ -557,6 +557,13 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
         on_find_in_page(0, {});
 }
 
+// A Back or Forward press applies to the tab, so it goes on to the document that an earlier press led to.
+void ViewImplementation::did_traverse_to_another_document(Badge<CanonicalTraversable>, Web::HTML::CrossProcessId previous_document_id)
+{
+    if (m_history_input_document_id == previous_document_id)
+        m_history_input_document_id = traversable().active_document().id();
+}
+
 void ViewImplementation::update_displayed_url()
 {
     auto displayed_url = url();
@@ -1430,6 +1437,13 @@ void ViewImplementation::did_commit_history_step()
     update_navigation_action_state();
 }
 
+void ViewImplementation::did_resume_history_traversal(size_t previous_step_index)
+{
+    // A press made before the page went on with the traversal counts from the step it reached.
+    if (m_history_input_step_index == previous_step_index)
+        m_history_input_step_index = traversable().effective_current_session_history_step_index();
+}
+
 void ViewImplementation::did_finish_history_traversal(Web::HTML::CrossProcessId operation_id)
 {
     m_history_input_step_index = traversable().effective_current_session_history_step_index();
@@ -1738,7 +1752,7 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
     // prevented the default event behavior, at which point we either discard or handle that event, and then try to
     // process the next one.
     Web::set_input_event_id(event, m_next_input_event_id++);
-    m_pending_input_events.append({ move(event), page() });
+    m_pending_input_events.append({ .event = move(event), .endpoint = page(), .tab_page = page() });
 
     auto& pending = m_pending_input_events.last();
     if (gives_user_activation) {
@@ -1758,10 +1772,11 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
 
     pending.history_delta = history_traversal_delta(pending.event);
     if (pending.history_delta) {
-        pending.shortcut_document = traversable().active_document();
+        auto document_id = traversable().active_document().id();
         auto step_index = traversable().effective_current_session_history_step_index();
-        if (step_index != m_history_input_step_index) {
+        if (document_id != m_history_input_document_id || step_index != m_history_input_step_index) {
             m_first_history_input_id = Web::input_event_id(pending.event);
+            m_history_input_document_id = document_id;
             m_history_input_step_index = step_index;
         }
     } else if (key && key->type == Web::KeyEvent::Type::KeyDown && Application::has_extension_registry() && !Application::extension_registry().extensions().is_empty()) {
@@ -2128,7 +2143,9 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
 void ViewImplementation::finish_input_event(PendingInputEvent const& pending, Web::EventResult event_result)
 {
     auto traverse = [&] {
-        if (pending.endpoint->is_open() && page().is_open() && pending.shortcut_document.ptr() == &traversable().active_document()
+        // A frame can cancel a press and be removed before it answers, so its press is dropped.
+        auto lost_answer = !pending.endpoint->is_open() && pending.endpoint != pending.tab_page;
+        if (!lost_answer && page().is_open() && m_history_input_document_id == traversable().active_document().id()
             && Web::input_event_id(pending.event) >= m_first_history_input_id
             && m_history_input_step_index == traversable().effective_current_session_history_step_index())
             traverse_the_history_by_delta_impl(pending.history_delta, nullptr);
