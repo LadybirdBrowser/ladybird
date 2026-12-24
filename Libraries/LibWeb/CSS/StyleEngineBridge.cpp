@@ -642,6 +642,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
     auto const& root_font_metrics = m_style_computer->root_element_font_metrics();
     auto const& initial_font = m_style_computer->document().font_computer().initial_font();
     Length::FontMetrics const initial_font_metrics { initial_font.pixel_size(), initial_font.pixel_metrics(), normal_line_height(initial_font.pixel_metrics()) };
+    m_last_style_update_has_starting_style_rules = has_starting_style_rules();
     lent.inputs = {
         .in_quirks_mode = m_style_computer->document().in_quirks_mode(),
         .viewport_width = viewport_rect.width().to_double(),
@@ -677,7 +678,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         .media_length_resolution_context = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_environment.length_resolution_context),
         .custom_functions = lent.custom_functions ? reinterpret_cast<StyleEngineFFI::FfiHostHandle>(StyleEngineFFI::style_engine_lent_custom_functions_entries(lent.custom_functions)) : StyleEngineFFI::FfiHostHandle {},
         .custom_function_count = lent.custom_functions ? StyleEngineFFI::style_engine_lent_custom_functions_count(lent.custom_functions) : 0,
-        .has_starting_style_rules = has_starting_style_rules(),
+        .has_starting_style_rules = m_last_style_update_has_starting_style_rules,
     };
     if (auto supported = m_style_computer->document().supported_color_schemes(); supported.has_value()) {
         lent.inputs.has_document_supported_schemes = true;
