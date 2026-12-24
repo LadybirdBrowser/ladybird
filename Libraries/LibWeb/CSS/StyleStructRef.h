@@ -69,11 +69,6 @@ public:
         m_is_borrowed = true;
     }
 
-    bool ptr_equals(StyleStructRef const& other) const { return m_payload == other.m_payload; }
-
-    // Whether the payload holds the group's initial values.
-    bool is_default() const { return ComputedValuesFFI::rust_style_group_holds_default_values(T::style_group_index, m_payload); }
-
 private:
     // NB: Must match header_size() in computed_values.rs.
     static constexpr size_t payload_header_size = max(alignof(T), sizeof(size_t));

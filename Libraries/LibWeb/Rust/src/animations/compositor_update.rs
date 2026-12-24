@@ -962,7 +962,7 @@ impl Pass<'_> {
         // NB: Asking whether the transform animations of a box keep its axes in place can call into the host, so the
         //     boxes up to the observation root are read first.
         let ancestors = {
-            let mut main_thread = self.main_thread.borrow_mut();
+            let main_thread = self.main_thread.borrow_mut();
             let document = animated_target.document();
             let snapshot = self.document_host.fresh_rows(self.read);
             self.document_host.read_rows(self.read, false, |rows| {
@@ -976,7 +976,7 @@ impl Pass<'_> {
                     });
                     ancestors.push((slot, transform_can_map_axes));
                     if transform_can_map_axes
-                        || dom_node_of_row(&mut main_thread, document, &snapshot, slot) == Some(observation_root)
+                        || dom_node_of_row(&main_thread, document, &snapshot, slot) == Some(observation_root)
                     {
                         break;
                     }
@@ -1028,7 +1028,7 @@ impl Pass<'_> {
         {
             return false;
         }
-        let mut main_thread = self.main_thread.borrow_mut();
+        let main_thread = self.main_thread.borrow_mut();
         // SAFETY: The target of an effect is a live element.
         let element = unsafe { NodeRef::from_cell(target.element.cast().as_ref(), &main_thread) };
         let document = element.document();
@@ -1097,7 +1097,7 @@ impl Pass<'_> {
                     continue;
                 };
                 if node_facts::kind_is_svg_box(kind) {
-                    let dom_node = dom_node_of_row(&mut main_thread, document, &snapshot, slot);
+                    let dom_node = dom_node_of_row(&main_thread, document, &snapshot, slot);
                     if !query.can_include_svg_descendants
                         || !dom_node.is_some_and(|node| {
                             is_svg_element(node) && !svg_element_can_be_painted_elsewhere(&main_thread, node)
@@ -1137,7 +1137,7 @@ impl Pass<'_> {
                         || style_queries::is_sticky_position(style)
                         || style_queries::handle_value(&style.effects().filter.filter_list).is_some()
                 }) || self
-                    .ancestor_animation_moves_paint(slot, dom_node_of_row(&mut main_thread, document, &snapshot, slot));
+                    .ancestor_animation_moves_paint(slot, dom_node_of_row(&main_thread, document, &snapshot, slot));
                 if can_move_or_expand_paint {
                     // NB: A transform or filter outside a clip can bring its paint into view. A later, outer clip
                     //     can still prove that the entire transformed or filtered subtree remains offscreen.
@@ -1199,7 +1199,7 @@ fn svg_box_uses_its_bounding_box(
     let Some(style) = rows.node_style_if_live(slot) else {
         return true;
     };
-    let mut resource_in_user_space = |kind| {
+    let resource_in_user_space = |kind| {
         let mut child = rows.node_first_child_if_live(slot);
         while let Some(resource) = child {
             if rows.node_kind_if_live(resource) == Some(kind) {

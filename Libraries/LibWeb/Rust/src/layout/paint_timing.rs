@@ -684,7 +684,7 @@ pub fn paint_timing_frame(
                 return false;
             }
             // NB: Generated text has no DOM node. It belongs to the element whose box contains it, like any other text.
-            let text = dom_node_of_row(&mut main_thread, document, snapshot, row)
+            let text = dom_node_of_row(&main_thread, document, snapshot, row)
                 .filter(|node| matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE));
             if text.is_some_and(|text| !text.is_connected() || text.document() != document) {
                 return false;

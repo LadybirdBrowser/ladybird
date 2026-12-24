@@ -13,6 +13,7 @@ use super::animation::{
     AnimationCell, AnimationHandle, AnimationRecord, HostCellKind, SmilHolder, WeakAnimationHandle,
 };
 use super::composite_order::{TreeOrder, composite_order};
+use super::keyframes::KeyframeSet;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::animations::CssDefinedAnimation;
 use crate::css::style::effect_descriptions::EffectDescription;
@@ -22,6 +23,7 @@ use crate::heap_size::small_vec_bytes;
 use crate::render_state::{ArenaChange, DocumentHost};
 use smallvec::SmallVec;
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -391,6 +393,29 @@ impl ElementAnimations {
                 })
                 .sum::<usize>()
     }
+}
+
+/// The bytes that `animations`, the lists of an element's animations, hold, with the records of the animations associated
+/// with the element and of their effects, and the keyframe sets those run that are not in `counted_keyframe_sets` yet.
+pub(crate) fn record_memory_size(
+    animations: &ElementAnimations,
+    counted_keyframe_sets: &mut HashSet<*const KeyframeSet>,
+) -> usize {
+    let mut bytes = animations.memory_size();
+    for animation in animations.associated() {
+        bytes += animation.memory_size();
+        let Some(effect) = animation.borrow().effect().cloned() else {
+            continue;
+        };
+        bytes += effect.memory_size();
+        let keyframes = effect.borrow().keyframes().cloned();
+        if let Some(keyframes) = keyframes
+            && counted_keyframe_sets.insert(Arc::as_ptr(&keyframes))
+        {
+            bytes += crate::heap_size::ARC_HEADER_BYTES + size_of::<KeyframeSet>() + keyframes.heap_size();
+        }
+    }
+    bytes
 }
 
 /// Publishes `animations` to `engine` as the CSS animations the owner at `slot` holds, in its order: the name of each and

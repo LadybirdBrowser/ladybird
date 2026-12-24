@@ -15,10 +15,10 @@ use super::generated_image::GeneratedImage;
 use super::layout_node_arena::{FfiStyleRecordHostCallbacks, ShellFactory};
 use super::node_data::{NodeKind, NodeSlotId};
 use super::style_images::StyleImages;
-use super::trace::DescribeNode;
 use super::update_layout::FfiLayoutUpdateHostCallbacks;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use crate::painting::host::{FfiGeometryHostCallbacks, FfiPaintPreparationHostCallbacks};
+use libgc_api::WeakImpl;
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -42,8 +42,8 @@ pub(crate) struct HostTables {
     pub(crate) geometry_host: Cell<Option<FfiGeometryHostCallbacks>>,
     /// What preparing the paint and hit testing properties asks of the document, and tells it.
     pub(crate) paint_preparation_host: Cell<Option<FfiPaintPreparationHostCallbacks>>,
-    /// How the host names a node a layout trace mentions, set when tracing begins.
-    pub(super) layout_trace_describe_node: Cell<Option<DescribeNode>>,
+    /// The document, once a trace of its layout began, for naming the boxes the trace mentions.
+    pub(super) layout_traced_document: RefCell<Option<WeakImpl>>,
     /// The image of generated content each row whose image comes from its style owns, made for the
     /// row and destroyed when the row is freed.
     pub(super) owned_image_providers: RefCell<HashMap<NodeSlotId, Box<GeneratedImage>>>,

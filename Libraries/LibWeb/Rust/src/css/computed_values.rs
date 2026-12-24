@@ -947,17 +947,6 @@ impl StyleGroups {
     }
 }
 
-/// Whether `payload`, a live payload of the group at `group_index`, holds the group's default
-/// values.
-///
-/// # Safety
-/// `payload` must be a live payload of the group.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_group_holds_default_values(group_index: usize, payload: *const c_void) -> bool {
-    // SAFETY: The caller passes a live payload of the group.
-    unsafe { GroupPayloadRef::new(group_index, payload) }.is_some_and(GroupPayloadRef::holds_the_defaults)
-}
-
 /// The bytes of the allocation of `payload`, a payload of the group at `group_index`. What the
 /// payload holds beyond its own size is not counted.
 pub(crate) fn group_payload_allocation_bytes(group_index: usize, payload: *const c_void) -> usize {

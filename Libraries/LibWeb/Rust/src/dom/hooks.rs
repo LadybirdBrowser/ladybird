@@ -4002,6 +4002,8 @@ pub enum GeometryRead {
     HTMLInputElementHeight,
     /// Brings layout up to date for the element, as the SVG DOM text methods of a text content element read it.
     SVGTextContentElementTextQuery,
+    /// Brings the whole layout of the node's document up to date, as a test reads it through Internals.
+    Internals,
     /// Brings the whole layout of the node, a document, up to date, as a press that selects text reads it.
     MouseSelection,
     /// Brings the whole layout of the node, a document, up to date, as caretPositionFromPoint() reads it.

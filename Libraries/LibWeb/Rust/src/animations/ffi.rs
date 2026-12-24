@@ -2700,32 +2700,6 @@ fn cancel_taken_animations(
     }
 }
 
-/// The bytes the lists of the animations of an element hold, with the records of the animations associated with it and
-/// of their effects, and the keyframe sets those run that `first_counted` with `context` answers are counted here first.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_record_memory_size(
-    animations: &ElementAnimations,
-    first_counted: unsafe extern "C" fn(context: *mut c_void, set: *const KeyframeSet) -> bool,
-    context: *mut c_void,
-) -> usize {
-    let mut bytes = animations.memory_size();
-    for animation in animations.associated() {
-        bytes += animation.memory_size();
-        let Some(effect) = animation.borrow().effect().cloned() else {
-            continue;
-        };
-        bytes += effect.memory_size();
-        let keyframes = effect.borrow().keyframes().cloned();
-        // SAFETY: The host only notes the address of the set.
-        if let Some(keyframes) = keyframes
-            && unsafe { first_counted(context, Arc::as_ptr(&keyframes)) }
-        {
-            bytes += crate::heap_size::ARC_HEADER_BYTES + size_of::<KeyframeSet>() + keyframes.heap_size();
-        }
-    }
-    bytes
-}
-
 /// Forgets the descriptions of the effects of the element `animations` belongs to that the host published to the style
 /// engine, as the element's identity in the engine changes.
 #[unsafe(no_mangle)]

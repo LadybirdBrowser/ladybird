@@ -15,16 +15,20 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
+use libcompositing_rust::scrolling::{
+    AsyncScrollNodeKind, FirstWheelStepRouteForTesting, InputRoutingDecision, UniqueNodeId,
+};
 use libjs_rust::api::{
     DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, MarkedVec,
-    Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
+    Object, PrimitiveString, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::dom::render_state_testing;
+use libweb_rust::dom::render_state_testing::{self, FrameHold, StyleRecordsDumpFacts};
 use libweb_rust::html::pointer_input;
 
+use crate::animations::animation::{Animation, existing_animation_object};
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{
@@ -65,7 +69,7 @@ use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::message_port::MessagePort;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
-use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
+use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any, unsafe_shared_current_time};
 use crate::html::window_proxy::web_html_window_proxy_window;
 use crate::infra::json::utf16_string_of_utf8;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
@@ -94,7 +98,7 @@ use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::editing::spelling;
-use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations};
+use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations, pseudo_element_name};
 
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -255,8 +259,6 @@ unsafe extern "C" {
         context: *mut c_void,
         steps: JsonNodeSteps,
     );
-    fn web_internals_style_engine_counters(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
-    fn web_internals_style_memory_report(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
 
     /// Lends the scrolling state of the compositor to the steps, and returns the document that it names, if any.
     fn web_internals_compositor_scroll_state(
@@ -264,27 +266,10 @@ unsafe extern "C" {
         scroller: *mut c_void,
         context: *mut c_void,
         steps: JsonNodeSteps,
-    ) -> *const NodeCell;
-
-    /// Lends the scrolling state that the document last recorded to the steps, and returns the document that it names,
-    /// if any.
-    fn web_internals_recorded_async_scrolling_state(
-        window: *mut c_void,
-        context: *mut c_void,
-        steps: JsonNodeSteps,
-    ) -> *const NodeCell;
+    );
 
     fn web_internals_take_input_trace(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_compositor_wheel_target_at(
-        window: *mut c_void,
-        x: f64,
-        y: f64,
-        delta_x: f64,
-        delta_y: f64,
-        context: *mut c_void,
-        steps: JsonNodeSteps,
-    );
-    fn web_internals_recorded_display_list_wheel_target_at(
         window: *mut c_void,
         x: f64,
         y: f64,
@@ -477,8 +462,6 @@ unsafe extern "C" {
     safe fn web_internals_disconnect_media_server();
     safe fn web_internals_disconnect_audio_server();
     fn web_internals_dump_layout_tree(node: *mut c_void) -> usize;
-    fn web_internals_dump_stacking_context_tree(window: *mut c_void) -> usize;
-    fn web_internals_stacking_context_structure_verification_report(window: *mut c_void) -> usize;
     fn web_internals_dump_gc_graph() -> usize;
     fn web_internals_heap_census() -> usize;
     fn web_internals_dump_session_history(window: *mut c_void) -> usize;
@@ -503,20 +486,24 @@ unsafe extern "C" {
         cadence_ms: Option<&f64>,
         display_tick: bool,
     );
-    fn web_internals_inject_hover_pointer(
-        window: *mut c_void,
-        x: f64,
-        y: f64,
-        frame_time_ms: Option<&f64>,
-        input_event_id: Option<&u64>,
-        buttons: u32,
-    );
     fn web_internals_note_animated_content_moved_under_pointer(window: *mut c_void, frame_time_ms: f64);
     fn web_internals_queue_mouse_move(window: *mut c_void, x: f64, y: f64, buttons: u32) -> u64;
-    fn web_internals_move_hover_pointer(window: *mut c_void, x: f64, y: f64, input_event_id: Option<&u64>);
     fn web_internals_frame_scheduler_state() -> usize;
     fn web_internals_synchronize_compositor(window: *mut c_void);
-    fn web_internals_hold_next_frame(hold: usize);
+    safe fn web_internals_hold_next_frame(layout: bool);
+    fn web_internals_wheel_event_listener_state_generation(window: *mut c_void) -> u64;
+    fn web_internals_compositor_animation_timers(
+        window: *mut c_void,
+        wakeup_is_armed: &mut bool,
+        observation_is_armed: &mut bool,
+    );
+    fn web_internals_style_update_statistics(window: *mut c_void, statistics: &mut StyleUpdateStatistics);
+    /// Hands `append` the active document of each local navigable of the document of the window and its descendants.
+    fn web_internals_for_each_active_document_of_frames(
+        window: *mut c_void,
+        context: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, NonNull<NodeCell>),
+    );
     fn web_internals_last_frame_presented_by(document: *mut c_void) -> usize;
     fn web_internals_display_list_window_scroll_positions(document: *mut c_void) -> usize;
     fn web_internals_last_frame_keyboard_scroll_state_is_current(window: *mut c_void) -> bool;
@@ -536,18 +523,13 @@ unsafe extern "C" {
     fn web_internals_set_force_dark_enabled(window: *mut c_void, enabled: bool);
     fn web_internals_set_show_line_box_borders(window: *mut c_void, enabled: bool);
     fn web_internals_set_force_dark_thresholds(window: *mut c_void, foreground: i32, background: i32);
-    fn web_internals_dump_visual_context_nodes(window: *mut c_void, element: *mut c_void) -> usize;
-    fn web_internals_dump_compositor_animations(window: *mut c_void) -> usize;
     fn web_internals_send_mismatched_visual_context_tree_update_to_compositor(window: *mut c_void);
     fn web_internals_load_reference_test_metadata(exception: *mut HookException, window: *mut c_void) -> bool;
     fn web_internals_has_pending_image_loads(window: *mut c_void) -> bool;
     fn web_internals_discard_pixels_of_still_images(window: *mut c_void, includes_needed_pixels: bool) -> u64;
     fn web_internals_set_delay_before_decoding_still_images_smaller(window: *mut c_void, milliseconds: u32);
-    fn web_internals_update_layout_for_testing(window: *mut c_void);
-    fn web_internals_update_visual_contexts_for_testing(window: *mut c_void);
     fn web_internals_describe_owners_of_visual_context_nodes(window: *mut c_void) -> u64;
     fn web_internals_begin_input_trace(window: *mut c_void);
-    fn web_internals_recorded_display_list_blocks_wheel_event_at(window: *mut c_void, x: f64, y: f64) -> bool;
     fn web_internals_record_display_list_for_testing(
         window: *mut c_void,
         paint_overlay: bool,
@@ -559,7 +541,6 @@ unsafe extern "C" {
     fn web_internals_screen_wake_lock_active(window: *mut c_void) -> bool;
     fn web_internals_needs_repaint(window: *mut c_void) -> bool;
     fn web_internals_needs_display_list_record(window: *mut c_void) -> bool;
-    fn web_internals_style_memory_of_frames(window: *mut c_void) -> u64;
     fn web_internals_update_style(window: *mut c_void);
     fn web_internals_set_user_style(window: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(window: *mut c_void, color_scheme: usize);
@@ -624,7 +605,6 @@ unsafe extern "C" {
     );
     fn web_internals_insert_css(window: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> u64;
     fn web_internals_remove_css(window: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> bool;
-    fn web_internals_begin_layout_trace(window: *mut c_void, tree_builds: bool);
     fn web_internals_dump_display_list(
         window: *mut c_void,
         owners: bool,
@@ -642,16 +622,7 @@ unsafe extern "C" {
         raw_node_indices: bool,
         document_id: &mut i64,
     ) -> usize;
-    /// The changes from the previous dump, or 0 for none, to the other, an AK::Utf16String that the callee gives up.
-    fn web_internals_display_list_dump_changes(previous_jsonl: usize, jsonl: usize) -> usize;
     fn web_internals_set_highlighted_node(window: *mut c_void, node: *mut c_void);
-    fn web_internals_dump_style_records(
-        window: *mut c_void,
-        root: *mut c_void,
-        custom_property_environments: bool,
-        layout: bool,
-        groups: bool,
-    ) -> usize;
     fn web_internals_click_through_ui_process(window: *mut c_void, x: f64, y: f64, promise: *mut c_void);
     fn web_internals_mouse_event_through_ui_process(
         window: *mut c_void,
@@ -794,11 +765,7 @@ fn replace_node_ids(cx: &BrandedCallContext<'_>, object: Gc<Object>, node_keys: 
         if !node_id.is_number() {
             continue;
         }
-        let node = match live_node_from_unique_id(cx, node_id.as_f64() as i64) {
-            // SAFETY: The node directory names only live nodes.
-            Some(node) => Value::from_object(wrap_node_in_realm(cx.realm(), unsafe { node.as_ref() })),
-            None => Value::NULL,
-        };
+        let node = node_with_id_or_null(cx, node_id.as_f64() as i64);
         object
             .create_data_property_or_throw(cx.vm(), &key, node)
             .expect("CreateDataPropertyOrThrow does not throw on the objects of a report");
@@ -810,17 +777,53 @@ fn of_world_of_call<'w>(cx: &BrandedCallContext<'w>, report: Gc<Object>) -> worl
     Value::from_object(report).to_world_value(cx)
 }
 
-/// A scrolling state report as a script reads it, with the document it is the state of.
-fn scrolling_state_report(cx: &BrandedCallContext<'_>, report: Gc<Object>, document: *const NodeCell) -> Gc<Object> {
-    // SAFETY: C++ returns a live node or null.
-    let document = match unsafe { document.as_ref() } {
-        Some(document) => Value::from_object(wrap_node_in_realm(cx.realm(), document)),
+/// The scrolling state that the JSON is, as a script reads it.
+fn scrolling_state_of_json(cx: &BrandedCallContext<'_>, json: &str) -> Gc<Object> {
+    let json = Utf16String::from_utf8(json);
+    // SAFETY: The text is lent for the call, which the steps outlive.
+    let (report, ()) = report(cx, |context, steps| unsafe {
+        web_internals_lend_json(json.raw_identity(), context, steps);
+    });
+    report
+}
+
+/// A scrolling state report as a script reads it, with the document that its documentID names, if it is still around.
+fn with_document_of_scrolling_state(cx: &BrandedCallContext<'_>, report: Gc<Object>) -> Gc<Object> {
+    let document_id = get_own(cx, report, &PropertyKey::from_utf8("documentID"));
+    let document = document_id
+        .is_number()
+        .then(|| node_with_id_or_null(cx, document_id.as_f64() as i64));
+    define_on_report(cx, report, "document", document.unwrap_or(Value::NULL));
+    report
+}
+
+/// Defines a property of an object of a report.
+fn define_on_report(cx: &BrandedCallContext<'_>, object: Gc<Object>, name: &str, value: Value) {
+    object
+        .create_data_property_or_throw(cx.vm(), &PropertyKey::from_utf8(name), value)
+        .expect("CreateDataPropertyOrThrow does not throw on the objects of a report");
+}
+
+fn js_text(cx: &BrandedCallContext<'_>, text: &str) -> Value {
+    Value::from_string(PrimitiveString::create(cx.vm(), Utf16String::from_utf8(text)))
+}
+
+/// An object of a report with the names and the numbers as its properties.
+fn report_of_numbers<'a>(cx: &BrandedCallContext<'_>, numbers: impl IntoIterator<Item = (&'a str, u64)>) -> Gc<Object> {
+    let object = Object::create(cx.vm(), cx.realm(), None);
+    for (name, value) in numbers {
+        define_on_report(cx, object, name, Value::from_f64(value as f64));
+    }
+    object
+}
+
+/// The node with the unique ID, or null if it is gone.
+fn node_with_id_or_null(cx: &BrandedCallContext<'_>, node_id: i64) -> Value {
+    match live_node_from_unique_id(cx, node_id) {
+        // SAFETY: The node directory names only live nodes.
+        Some(node) => Value::from_object(wrap_node_in_realm(cx.realm(), unsafe { node.as_ref() })),
         None => Value::NULL,
-    };
-    report
-        .create_data_property_or_throw(cx.vm(), &PropertyKey::from_utf8("document"), document)
-        .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
-    report
+    }
 }
 
 /// The keys of the input hooks' reports whose values are nodes.
@@ -1140,6 +1143,22 @@ struct PointerInit<'a> {
     pointer_type: usize,
 }
 
+/// The statistics of the style updates of a document, laid out as InternalsStyleUpdateStatistics in Internals.cpp.
+#[repr(C)]
+#[derive(Default)]
+struct StyleUpdateStatistics {
+    reaction_batch_runs: u64,
+    reaction_elements: u64,
+    published_reactions: u64,
+    transaction_setups: u64,
+    transaction_setup_microseconds: u64,
+    update_microseconds: u64,
+    submission_microseconds: u64,
+    bridge_microseconds: u64,
+    apply_microseconds: u64,
+    remainder_microseconds: u64,
+}
+
 struct DisplayListDumpForChanges {
     document_id: i64,
     jsonl: Utf16String,
@@ -1174,46 +1193,65 @@ impl Internals {
     }
 
     pub(crate) fn style_engine_counters<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report(cx, |context, steps| unsafe {
-            web_internals_style_engine_counters(window, context, steps);
-        });
+        let counters = render_state_testing::style_engine_counters(&*cx, associated_document(cx));
+        let mut statistics = StyleUpdateStatistics::default();
+        // SAFETY: The window is live.
+        unsafe { web_internals_style_update_statistics(self.window.as_ptr(), &mut statistics) };
+        let statistics = [
+            ("styleEngineReactionBatchRuns", statistics.reaction_batch_runs),
+            ("styleEngineReactionElements", statistics.reaction_elements),
+            ("styleEnginePublishedReactions", statistics.published_reactions),
+            ("styleEngineTransactionSetups", statistics.transaction_setups),
+            (
+                "styleEngineTransactionSetupMicroseconds",
+                statistics.transaction_setup_microseconds,
+            ),
+            ("styleUpdateMicroseconds", statistics.update_microseconds),
+            ("styleUpdateSubmissionMicroseconds", statistics.submission_microseconds),
+            ("styleUpdateBridgeMicroseconds", statistics.bridge_microseconds),
+            ("styleUpdateApplyMicroseconds", statistics.apply_microseconds),
+            ("styleUpdateRemainderMicroseconds", statistics.remainder_microseconds),
+        ];
+        let report = report_of_numbers(cx, counters.into_iter().chain(statistics));
         Ok(of_world_of_call(cx, report))
     }
 
     pub(crate) fn style_memory_report<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report(cx, |context, steps| unsafe {
-            web_internals_style_memory_report(window, context, steps);
-        });
+        let document = associated_document(cx);
+        let memory = render_state_testing::style_memory(&*cx, document);
+        // NB: A CSS animation or transition only has an object once script asks for it.
+        let animation_objects = associated_animations(&*cx, document, true)
+            .iter()
+            .filter_map(existing_animation_object)
+            .map(Animation::memory_size)
+            .sum();
+        let owners = memory.owners.into_iter().chain([
+            ("cppInstalledStyles", memory.installed_styles),
+            ("animationObjects", animation_objects),
+            ("animationRecords", memory.animation_records),
+        ]);
+        let owners = report_of_numbers(cx, owners.map(|(name, bytes)| (name, bytes as u64)));
+        let report = Object::create(cx.vm(), cx.realm(), None);
+        define_on_report(cx, report, "owners", Value::from_object(owners));
+        define_on_report(cx, report, "elements", Value::from_f64(memory.elements as f64));
+        define_on_report(
+            cx,
+            report,
+            "styledElements",
+            Value::from_f64(memory.styled_elements as f64),
+        );
         Ok(of_world_of_call(cx, report))
     }
 
     pub(crate) fn layout_memory_report<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         let memory = render_state_testing::layout_memory(&*cx, associated_document(cx));
-        let vm = cx.vm();
-        let define = |object: Gc<Object>, name: &str, value: usize| {
-            object
-                .create_data_property_or_throw(vm, &PropertyKey::from_utf8(name), Value::from_f64(value as f64))
-                .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
-        };
-        let owners = Object::create(vm, cx.realm(), None);
-        for (name, bytes) in memory.owners {
-            define(owners, name, bytes);
-        }
-        let report = Object::create(vm, cx.realm(), None);
-        report
-            .create_data_property_or_throw(
-                vm,
-                const { &PropertyKey::from_constant_string("owners") },
-                Value::from_object(owners),
-            )
-            .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
-        define(report, "slots", memory.slots);
-        define(report, "liveRows", memory.live_rows);
-        define(report, "layoutNodes", memory.layout_nodes);
+        let owners = memory.owners.into_iter().map(|(name, bytes)| (name, bytes as u64));
+        let owners = report_of_numbers(cx, owners);
+        let report = Object::create(cx.vm(), cx.realm(), None);
+        define_on_report(cx, report, "owners", Value::from_object(owners));
+        define_on_report(cx, report, "slots", Value::from_f64(memory.slots as f64));
+        define_on_report(cx, report, "liveRows", Value::from_f64(memory.live_rows as f64));
+        define_on_report(cx, report, "layoutNodes", Value::from_f64(memory.layout_nodes as f64));
         Ok(of_world_of_call(cx, report))
     }
 
@@ -1223,28 +1261,25 @@ impl Internals {
         scroller: Option<CppInterface>,
     ) -> WebIdlResult<world::Value<'w>> {
         let window = self.window.as_ptr();
+        let scroller = scroller.map_or(core::ptr::null_mut(), |scroller| scroller.cell().as_ptr());
         // SAFETY: The window and the scroller are live, and the steps outlive the call.
-        let (report, document) = report(cx, |context, steps| unsafe {
-            web_internals_compositor_scroll_state(
-                window,
-                scroller.map_or(core::ptr::null_mut(), |scroller| scroller.cell().as_ptr()),
-                context,
-                steps,
-            )
+        let (report, ()) = lent_report(cx, None, &[], |context, steps| unsafe {
+            web_internals_compositor_scroll_state(window, scroller, context, steps);
         });
-        Ok(of_world_of_call(cx, scrolling_state_report(cx, report, document)))
+        let report = match report {
+            Some(report) => report.as_object(),
+            None => scrolling_state_of_json(cx, &render_state_testing::empty_async_scrolling_state()),
+        };
+        Ok(of_world_of_call(cx, with_document_of_scrolling_state(cx, report)))
     }
 
     pub(crate) fn recorded_async_scrolling_state<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, document) = report(cx, |context, steps| unsafe {
-            web_internals_recorded_async_scrolling_state(window, context, steps)
-        });
-        Ok(of_world_of_call(cx, scrolling_state_report(cx, report, document)))
+        let state = render_state_testing::recorded_async_scrolling_state(&*cx, associated_document(cx));
+        let report = scrolling_state_of_json(cx, &state);
+        Ok(of_world_of_call(cx, with_document_of_scrolling_state(cx, report)))
     }
 
     pub(crate) fn take_input_trace<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
@@ -1280,12 +1315,34 @@ impl Internals {
         delta_x: f64,
         delta_y: f64,
     ) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
-            web_internals_recorded_display_list_wheel_target_at(window, x, y, delta_x, delta_y, context, steps);
-        });
-        Ok(report.to_world_value(cx))
+        // SAFETY: The window is live.
+        let generation = unsafe { web_internals_wheel_event_listener_state_generation(self.window.as_ptr()) };
+        let route = render_state_testing::recorded_display_list_wheel_route(
+            &*cx,
+            associated_document(cx),
+            generation,
+            (x, y),
+            (delta_x, delta_y),
+        );
+        let (decision, scroller, document_id) = match route {
+            Some(FirstWheelStepRouteForTesting { route, document_id }) => (route.decision, route.scroller, document_id),
+            None => (InputRoutingDecision::NoAsyncScrollingState, None, None),
+        };
+        let node_or_null = |id: Option<UniqueNodeId>| id.map_or(Value::NULL, |id| node_with_id_or_null(cx, id.0));
+        let report = Object::create(cx.vm(), cx.realm(), None);
+        define_on_report(cx, report, "decision", js_text(cx, &decision.name()));
+        define_on_report(
+            cx,
+            report,
+            "scroller",
+            node_or_null(scroller.map(|scroller| scroller.node_id)),
+        );
+        if let Some(scroller) = scroller.filter(|scroller| scroller.kind == AsyncScrollNodeKind::PseudoElement) {
+            let name = pseudo_element_name(scroller.pseudo_element_type);
+            define_on_report(cx, report, "scrollerPseudoElement", js_text(cx, name));
+        }
+        define_on_report(cx, report, "document", node_or_null(document_id));
+        Ok(of_world_of_call(cx, report))
     }
 
     pub(crate) fn take_context_menu_request<'w>(
@@ -3538,21 +3595,20 @@ impl Internals {
         Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_layout_tree(node.cell().as_ptr())) })
     }
 
-    pub(crate) fn dump_stacking_context_tree(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_stacking_context_tree(self.window.as_ptr())) })
+    pub(crate) fn dump_stacking_context_tree(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(text(render_state_testing::dump_stacking_context_tree(
+            cx,
+            associated_document(cx),
+        )))
     }
 
     pub(crate) fn stacking_context_structure_verification_report(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe {
-            Utf16String::from_raw_owned(web_internals_stacking_context_structure_verification_report(
-                self.window.as_ptr(),
-            ))
-        })
+        Ok(text(
+            render_state_testing::stacking_context_structure_verification_report(cx, associated_document(cx)),
+        ))
     }
 
     pub(crate) fn dump_gc_graph(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -3723,24 +3779,25 @@ impl Internals {
 
     pub(crate) fn inject_hover_pointer(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         x: f64,
         y: f64,
         frame_time_ms: Option<f64>,
         input_event_id: Option<u64>,
         buttons: u32,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_inject_hover_pointer(
-                self.window.as_ptr(),
-                x,
-                y,
-                frame_time_ms.as_ref(),
-                input_event_id.as_ref(),
-                buttons,
-            );
-        }
+        let frame_time = match frame_time_ms {
+            Some(frame_time_ms) => frame_time_nanoseconds(cx, frame_time_ms),
+            None => (unsafe_shared_current_time() * 1_000_000.0) as i64,
+        };
+        render_state_testing::inject_pointer(
+            cx,
+            associated_document(cx),
+            (x, y),
+            buttons,
+            frame_time,
+            input_event_id.unwrap_or(0),
+        );
         Ok(())
     }
 
@@ -3767,13 +3824,12 @@ impl Internals {
 
     pub(crate) fn move_hover_pointer(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         x: f64,
         y: f64,
         input_event_id: Option<u64>,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_move_hover_pointer(self.window.as_ptr(), x, y, input_event_id.as_ref()) };
+        render_state_testing::move_pointer(cx, associated_document(cx), (x, y), input_event_id.unwrap_or(0));
         Ok(())
     }
 
@@ -3788,9 +3844,18 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn hold_next_frame(&self, _: &BrandedCallContext<'_>, hold: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The hold is lent for the call.
-        unsafe { web_internals_hold_next_frame(hold.raw_identity()) };
+    pub(crate) fn hold_next_frame(&self, cx: &BrandedCallContext<'_>, hold: Utf16String) -> WebIdlResult<()> {
+        let part = if hold == "claim" {
+            FrameHold::StyleClaim
+        } else if hold == "style" {
+            FrameHold::Style
+        } else {
+            FrameHold::Recording
+        };
+        render_state_testing::hold_next_frame(cx, part);
+        if part != FrameHold::StyleClaim {
+            web_internals_hold_next_frame(hold == "layout");
+        }
         Ok(())
     }
 
@@ -3821,7 +3886,8 @@ impl Internals {
         Ok(unsafe { web_internals_last_frame_keyboard_scroll_state_is_current(self.window.as_ptr()) })
     }
 
-    pub(crate) fn release_held_frame(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    pub(crate) fn release_held_frame(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        render_state_testing::release_held_frame(cx);
         web_internals_release_held_frame();
         Ok(())
     }
@@ -3969,21 +4035,34 @@ impl Internals {
 
     pub(crate) fn dump_visual_context_nodes(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window and the element are live, and the callee gives up the string.
-        Ok(unsafe {
-            Utf16String::from_raw_owned(web_internals_dump_visual_context_nodes(
-                self.window.as_ptr(),
-                element.cell().as_ptr(),
-            ))
-        })
+        Ok(text(render_state_testing::dump_visual_context_nodes(
+            cx,
+            node_of(&element),
+        )))
     }
 
-    pub(crate) fn dump_compositor_animations(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_compositor_animations(self.window.as_ptr())) })
+    pub(crate) fn dump_compositor_animations(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        let animations = render_state_testing::dump_compositor_animations(cx, associated_document(cx));
+        let (mut wakeup_is_armed, mut observation_is_armed) = (false, false);
+        // SAFETY: The window is live.
+        unsafe {
+            web_internals_compositor_animation_timers(
+                self.window.as_ptr(),
+                &mut wakeup_is_armed,
+                &mut observation_is_armed,
+            );
+        }
+        let mut dump = animations.to_utf16().into_owned();
+        if wakeup_is_armed {
+            dump.extend("wakeup timer armed\n".encode_utf16());
+        }
+        if observation_is_armed {
+            dump.extend("observation timer armed\n".encode_utf16());
+        }
+        Ok(Utf16String::from_utf16(&dump))
     }
 
     pub(crate) fn send_mismatched_visual_context_tree_update_to_compositor(
@@ -4019,15 +4098,13 @@ impl Internals {
         Ok(dom_bindings::document_had_user_edits(cx, associated_document(cx)))
     }
 
-    pub(crate) fn update_layout_for_testing(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_update_layout_for_testing(self.window.as_ptr()) };
+    pub(crate) fn update_layout_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        render_state_testing::update_layout(cx, associated_document(cx));
         Ok(())
     }
 
-    pub(crate) fn update_visual_contexts_for_testing(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_update_visual_contexts_for_testing(self.window.as_ptr()) };
+    pub(crate) fn update_visual_contexts_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        render_state_testing::update_visual_contexts(cx, associated_document(cx));
         Ok(())
     }
 
@@ -4044,12 +4121,15 @@ impl Internals {
 
     pub(crate) fn recorded_display_list_blocks_wheel_event_at(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         x: f64,
         y: f64,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_recorded_display_list_blocks_wheel_event_at(self.window.as_ptr(), x, y) })
+        Ok(render_state_testing::recorded_display_list_blocks_wheel_event_at(
+            cx,
+            associated_document(cx),
+            (x, y),
+        ))
     }
 
     pub(crate) fn record_display_list_for_testing(
@@ -4092,9 +4172,19 @@ impl Internals {
         Ok(unsafe { web_internals_needs_display_list_record(self.window.as_ptr()) })
     }
 
-    pub(crate) fn style_memory_of_frames(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_style_memory_of_frames(self.window.as_ptr()) })
+    pub(crate) fn style_memory_of_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+        unsafe extern "C" fn append(documents: *mut c_void, document: NonNull<NodeCell>) {
+            // SAFETY: The context is the vector below.
+            unsafe { (*documents.cast::<Vec<NonNull<NodeCell>>>()).push(document) };
+        }
+        let mut documents: Vec<NonNull<NodeCell>> = Vec::new();
+        // SAFETY: The window is live, and the vector outlives the call.
+        unsafe {
+            web_internals_for_each_active_document_of_frames(self.window.as_ptr(), (&raw mut documents).cast(), append);
+        }
+        // SAFETY: The navigables keep their active documents alive, and measuring them runs no script.
+        let documents = documents.iter().map(|document| unsafe { document.as_ref() });
+        Ok(render_state_testing::style_memory_of_documents(cx, documents) as u64)
     }
 
     pub(crate) fn style_engine_matched_rules(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -4697,11 +4787,10 @@ impl Internals {
 
     pub(crate) fn begin_layout_trace(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         options: LayoutTraceOptions,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_begin_layout_trace(self.window.as_ptr(), options.tree_builds) };
+        render_state_testing::begin_layout_trace(cx, associated_document(cx), options.tree_builds);
         Ok(())
     }
 
@@ -4747,13 +4836,12 @@ impl Internals {
                 jsonl: jsonl.clone(),
             }))
             .filter(|previous| previous.document_id == document_id);
-        // SAFETY: The dumps are lent for the call, and the callee gives up the string.
-        Ok(unsafe {
-            Utf16String::from_raw_owned(web_internals_display_list_dump_changes(
-                previous.as_ref().map_or(0, |previous| previous.jsonl.raw_identity()),
-                jsonl.raw_identity(),
-            ))
-        })
+        Ok(text(render_state_testing::display_list_dump_changes(
+            previous
+                .map(|previous| String::from_utf16_lossy(&previous.jsonl.to_utf16()))
+                .as_deref(),
+            &String::from_utf16_lossy(&jsonl.to_utf16()),
+        )))
     }
 
     pub(crate) fn set_highlighted_node(
@@ -4769,21 +4857,23 @@ impl Internals {
 
     pub(crate) fn dump_style_records(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         root: Option<CppInterface>,
         options: StyleRecordsDumpOptions,
     ) -> WebIdlResult<Utf16String> {
-        let root = root.map_or(core::ptr::null_mut(), |root| root.cell().as_ptr());
-        // SAFETY: The window is live, and so is the root, if any, and the callee gives up the string.
-        Ok(unsafe {
-            Utf16String::from_raw_owned(web_internals_dump_style_records(
-                self.window.as_ptr(),
-                root,
-                options.custom_property_environments,
-                options.layout,
-                options.groups,
-            ))
-        })
+        if !options.layout {
+            // SAFETY: The window is live.
+            unsafe { web_internals_update_style(self.window.as_ptr()) };
+        }
+        Ok(render_state_testing::dump_style_records(
+            cx,
+            root.as_ref().map_or_else(|| associated_document(cx), node_of),
+            StyleRecordsDumpFacts {
+                custom_property_environments: options.custom_property_environments,
+                layout: options.layout,
+                groups: options.groups,
+            },
+        ))
     }
 
     pub(crate) fn click_through_ui_process(

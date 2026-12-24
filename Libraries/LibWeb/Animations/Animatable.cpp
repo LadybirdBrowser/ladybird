@@ -75,11 +75,6 @@ bool Animatable::has_associated_animations() const
     return !associated_animations_unordered().is_empty();
 }
 
-size_t Animatable::animation_record_memory_size(bool (*first_counted)(void*, RustFFI::KeyframeSet const*), void* context) const
-{
-    return m_animations ? RustFFI::animations_element_animations_record_memory_size(m_animations, first_counted, context) : 0;
-}
-
 void Animatable::associate_with_animation(AnimationRef const& animation)
 {
     auto& element = static_cast<DOM::Element&>(*this);

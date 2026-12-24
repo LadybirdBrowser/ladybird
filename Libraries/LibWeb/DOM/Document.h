@@ -239,7 +239,6 @@ enum class InvalidateLayoutTreeReason {
     X(InspectDOMTree, false)                        \
     X(InspectDevToolsLayoutData, false)             \
     X(InputCaretRect, false)                        \
-    X(InternalsLayoutTest, false)                   \
     X(InternalsHitTest, false)                      \
     X(MediaQueryListMatches, false)                 \
     X(NavigableSelectedText, false)                 \
@@ -1490,7 +1489,6 @@ public:
 
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
-    Utf16String dump_stacking_context_tree();
 
     // https://www.w3.org/TR/css-properties-values-api-1/#dom-window-registeredpropertyset-slot
     HashMap<Utf16FlyString, CSS::CustomPropertyRegistration>& registered_property_set();

@@ -789,16 +789,6 @@ bool StyleEngine::begin_deferred_geometry_transaction_flush(Layout::BegunRead co
     return StyleEngineFFI::style_engine_begin_deferred_geometry_transaction_flush(m_render_document->host(), &read);
 }
 
-bool StyleEngine::counter(Layout::BegunRead const& read, size_t index, StringView& out_name, u64& out_value) const
-{
-    size_t name_length = 0;
-    auto const* name = StyleEngineFFI::style_engine_counter(m_render_document->host(), &read, index, &out_value, &name_length);
-    if (!name)
-        return false;
-    out_name = StringView { name, name_length };
-    return true;
-}
-
 // Resolves the children's environments over what the element hands down, and substitutes the element's own values under
 // what its animations sampled, laid over what its style resolves to: name the environment the element holds, and the
 // one its animation overlay lies over, with what each hands down under the registrations as they are now.

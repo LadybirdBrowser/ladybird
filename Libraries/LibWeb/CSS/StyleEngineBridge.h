@@ -321,9 +321,6 @@ public:
     void note_element_custom_property_environments(Layout::BegunRead const& read, DOM::Element const&, CustomPropertyData const&, IsAnimationOverlay);
     void republish_element_custom_property_environments(Layout::BegunRead const& read, DOM::Document&);
 
-    // Enumerates the engine's counters. Returns false once index is past the last counter.
-    bool counter(Layout::BegunRead const& read, size_t index, StringView& out_name, u64& out_value) const;
-
     // The render state that owns the engine, which the document's layout node arena shares.
     [[nodiscard]] Layout::RenderDocument& render_document() { return *m_render_document; }
     [[nodiscard]] Layout::RenderDocument const& render_document() const { return *m_render_document; }
