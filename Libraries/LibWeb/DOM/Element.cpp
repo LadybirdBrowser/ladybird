@@ -2253,12 +2253,14 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::ScrollHeight:
         document.update_layout(UpdateLayoutReason::ElementScrollHeight);
         break;
+    // OPTIMIZATION: Client and offset sizes only need the box index. Client sizes that use the viewport
+    //               request DocumentState separately.
     case RustFFI::GeometryRead::ClientWidth:
         answer_committed_box(UpdateLayoutReason::ElementClientWidth);
-        break;
+        return;
     case RustFFI::GeometryRead::ClientHeight:
         answer_committed_box(UpdateLayoutReason::ElementClientHeight);
-        break;
+        return;
     case RustFFI::GeometryRead::OffsetTop:
         document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLElementOffsetTop);
         break;
@@ -2267,10 +2269,10 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         break;
     case RustFFI::GeometryRead::OffsetWidth:
         answer_committed_box(UpdateLayoutReason::HTMLElementOffsetWidth);
-        break;
+        return;
     case RustFFI::GeometryRead::OffsetHeight:
         answer_committed_box(UpdateLayoutReason::HTMLElementOffsetHeight);
-        break;
+        return;
     case RustFFI::GeometryRead::OffsetParent:
         document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLElementOffsetParent);
         break;
