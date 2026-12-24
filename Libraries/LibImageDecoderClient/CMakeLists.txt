@@ -18,3 +18,6 @@ set(GENERATED_SOURCES
 
 ladybird_lib(LibImageDecoderClient imagedecoderclient)
 target_link_libraries(LibImageDecoderClient PRIVATE LibCore LibIPC LibGfx)
+
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libimagedecoderclient_rust IN imagedecoder_service)
+add_rust_test_dependencies(libimagedecoderclient_rust LibCore LibIPC)

@@ -53,7 +53,7 @@ impl Connection {
     }
 
     fn dispatch(self: &Rc<Self>) {
-        let mut handler = Rc::clone(self);
+        let mut handler = MessagesFromClient(Rc::clone(self));
         self.dispatcher.dispatch_arrived(&mut handler);
     }
 
@@ -73,7 +73,9 @@ impl Connection {
     }
 }
 
-impl image_decoder_server::Handler for Rc<Connection> {
+struct MessagesFromClient(Rc<Connection>);
+
+impl image_decoder_server::Handler for MessagesFromClient {
     fn decode_image(
         &mut self,
         message: messages::DecodeImage,
@@ -105,14 +107,15 @@ impl image_decoder_server::Handler for Rc<Connection> {
 
     fn open_animation(&mut self, message: messages::OpenAnimation) -> Result<(), Misbehavior> {
         let animation = Animation::new(Arc::new(message.data.into_received_bytes().unwrap_or_default()));
-        self.animations
+        self.0
+            .animations
             .borrow_mut()
             .insert(message.animation_id, Arc::new(animation));
         Ok(())
     }
 
     fn close_animation(&mut self, message: messages::CloseAnimation) -> Result<(), Misbehavior> {
-        self.animations.borrow_mut().remove(&message.animation_id);
+        self.0.animations.borrow_mut().remove(&message.animation_id);
         Ok(())
     }
 
@@ -127,7 +130,7 @@ impl image_decoder_server::Handler for Rc<Connection> {
             });
             Ok(())
         };
-        let Some(animation) = self.animations.borrow().get(&message.animation_id).cloned() else {
+        let Some(animation) = self.0.animations.borrow().get(&message.animation_id).cloned() else {
             return fail(reply, "No such animation");
         };
         if !matches!(message.reduction_denominator, 1 | 2 | 4 | 8) {
@@ -160,8 +163,8 @@ impl image_decoder_server::Handler for Rc<Connection> {
                 return Ok(());
             }
         };
-        let frame_client = Connection::construct(self.server.clone(), transport);
-        let last_frame_client = self.frame_client.replace(Some(frame_client));
+        let frame_client = Connection::construct(self.0.server.clone(), transport);
+        let last_frame_client = self.0.frame_client.replace(Some(frame_client));
         if let Some(last_frame_client) = last_frame_client {
             last_frame_client.shutdown();
         }
@@ -169,6 +172,6 @@ impl image_decoder_server::Handler for Rc<Connection> {
     }
 
     fn peer_disconnected(&mut self) {
-        self.die();
+        self.0.die();
     }
 }

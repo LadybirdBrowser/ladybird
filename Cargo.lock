@@ -2146,6 +2146,8 @@ name = "libimagedecoderclient_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "ladybird_build_support",
+ "libcore_rust",
  "libipc_rust",
 ]
 

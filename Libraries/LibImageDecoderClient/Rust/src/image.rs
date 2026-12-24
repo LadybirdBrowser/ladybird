@@ -27,6 +27,16 @@ impl IntSize {
         }
     }
 
+    /// How many bytes a bitmap of the size takes up, or None for a size that no bitmap has, see
+    /// Gfx::Bitmap::size_would_overflow().
+    pub fn byte_count_of_bitmap(self) -> Option<u64> {
+        const MAX_SIDE: i32 = u16::MAX as i32;
+        let has_side = |side: i32| (1..=MAX_SIDE).contains(&side);
+        let byte_count = i64::from(self.width) * i64::from(self.height) * 4;
+        (has_side(self.width) && has_side(self.height) && byte_count <= i64::from(i32::MAX))
+            .then_some(byte_count as u64)
+    }
+
     /// Of the reductions 1/8, 1/4 and 1/2 of this size, the denominator of the smallest that still covers the ideal
     /// size, or 1 if none does.
     pub fn reduction_denominator_covering(self, ideal_size: Option<Self>) -> u8 {

@@ -6,11 +6,7 @@
 
 #![allow(non_camel_case_types)]
 
-pub use libimagedecoderclient_rust::frame::DecodedImageFrame as Gfx_DecodedImageFrame;
-pub use libimagedecoderclient_rust::image::IntSize as Gfx_IntSize;
-pub use libipc_rust::BufferCopiedOnReceipt as IPC_BufferCopiedOnReceipt;
+pub use libimagedecoderclient_rust::ipc_types::*;
 
-include!(concat!(env!("OUT_DIR"), "/ImageDecoderClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/ImageDecoderControlEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/ImageDecoderControlClientEndpoint.rs"));
-include!(concat!(env!("OUT_DIR"), "/ImageDecoderServerEndpoint.rs"));

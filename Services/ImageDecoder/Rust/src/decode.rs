@@ -14,21 +14,11 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Whether an image reaches the limit from which its frame is left out of the answer.
+/// Whether an image reaches the limit from which its frame is left out of the answer. One that is too large to be decoded is
+/// decoded anyway, which fails it now rather than once its frame is needed.
 fn leaves_out_frame(image: &OpenImage, still_frame_byte_limit: Option<u64>) -> bool {
-    // The largest side of a bitmap, as Gfx::Bitmap::size_would_overflow() has it.
-    const MAX_SIDE: i32 = u16::MAX as i32;
-
-    let (Some(limit), true) = (still_frame_byte_limit, image.header_tells_still_image) else {
-        return false;
-    };
-    // An image that is too large to be decoded is decoded anyway, which fails it now rather than once its frame is needed.
-    let Gfx_IntSize { width, height } = image.size;
-    if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
-        return false;
-    }
-    let byte_count = i64::from(width) * i64::from(height) * 4;
-    byte_count <= i64::from(i32::MAX) && byte_count as u64 >= limit
+    let byte_count_and_limit = image.size.byte_count_of_bitmap().zip(still_frame_byte_limit);
+    image.header_tells_still_image && byte_count_and_limit.is_some_and(|(byte_count, limit)| byte_count >= limit)
 }
 
 pub fn decode_image(
