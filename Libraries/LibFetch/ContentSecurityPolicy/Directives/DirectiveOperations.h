@@ -29,11 +29,6 @@ class Policy;
 
 namespace Web::ContentSecurityPolicy::Directives {
 
-enum class [[nodiscard]] ShouldExecute {
-    No,
-    Yes,
-};
-
 enum class [[nodiscard]] MatchResult {
     DoesNotMatch,
     Matches,
@@ -41,8 +36,6 @@ enum class [[nodiscard]] MatchResult {
 
 // NB: libfetch_rust runs these algorithms, see LibFetch/Rust/src/content_security_policy/directives.rs.
 [[nodiscard]] Optional<Utf16FlyString> get_the_effective_directive_for_request(Fetch::Infrastructure::Request const&);
-[[nodiscard]] FETCH_API Vector<Utf16FlyString> get_fetch_directive_fallback_list(Optional<Utf16FlyString> directive_name);
-FETCH_API ShouldExecute should_fetch_directive_execute(Optional<Utf16FlyString> effective_directive_name, Utf16FlyString const& directive_name, Policy const& policy);
 FETCH_API MatchResult does_url_match_source_list_in_origin_with_redirect_count(URL::URL const& url, Vector<Utf16String> const& source_list, URL::Origin const& origin, u8 redirect_count);
 
 FETCH_API Directive::Result form_action_pre_navigation_check(Directive const& directive, NonnullRefPtr<Fetch::Infrastructure::Request const> request, Directive::NavigationType navigation_type, Policy const& policy);

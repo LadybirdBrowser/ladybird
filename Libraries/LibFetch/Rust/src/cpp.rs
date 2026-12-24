@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::time::{Duration, UnixDateTime};
-use ak::{Span, SpanMut, Utf16String, Utf16StringUnits};
+use ak::{Span, Utf16String, Utf16StringUnits};
 use libhttp_rust::cache::CacheMode;
 use libhttp_rust::header_list::HeaderListView;
 use liburl_rust::{FfiOrigin, RustUrl};
@@ -673,37 +673,6 @@ pub unsafe extern "C" fn fetch_csp_does_url_match_source_list_in_origin_with_red
             &origin,
             redirect_count,
         ) == directives::MatchResult::Matches
-    })
-}
-
-/// https://w3c.github.io/webappsec-csp/#should-directive-execute, for a policy with the given directive names.
-#[unsafe(no_mangle)]
-pub extern "C" fn fetch_csp_should_fetch_directive_execute(
-    has_effective_directive_name: bool,
-    effective_directive_name: DirectiveKind,
-    directive_name: DirectiveKind,
-    policy_directive_names: Span<'_, DirectiveKind>,
-) -> bool {
-    abort_on_panic(|| {
-        directives::should_fetch_directive_execute(
-            has_effective_directive_name.then_some(effective_directive_name),
-            directive_name,
-            policy_directive_names.as_slice().iter().copied(),
-        ) == directives::ShouldExecute::Yes
-    })
-}
-
-/// Writes the fetch directive fallback list of the directive to the start of `fallback_list`, which has room for
-/// any, and gives its size, https://w3c.github.io/webappsec-csp/#directive-fallback-list
-#[unsafe(no_mangle)]
-pub extern "C" fn fetch_csp_get_fetch_directive_fallback_list(
-    directive_name: DirectiveKind,
-    fallback_list: SpanMut<'_, DirectiveKind>,
-) -> usize {
-    abort_on_panic(|| {
-        let list = directives::get_fetch_directive_fallback_list(Some(directive_name));
-        fallback_list.into_slice()[..list.len()].copy_from_slice(list);
-        list.len()
     })
 }
 
