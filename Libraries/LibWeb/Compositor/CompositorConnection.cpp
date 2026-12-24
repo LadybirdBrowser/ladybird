@@ -386,7 +386,7 @@ AnimatedImageState CompositorConnection::animated_image_state_for_testing(Encode
         did_lose_compositor();
         return {};
     }
-    return { .is_animating = response->is_animating(), .frame_index = response->frame_index(), .shown_frame_index = response->shown_frame_index(), .loops_completed = response->loops_completed(), .is_open_in_decoder = response->is_open_in_decoder() };
+    return { .is_animating = response->is_animating(), .frame_index = response->frame_index(), .shown_frame_index = response->shown_frame_index(), .loops_completed = response->loops_completed(), .is_open_in_decoder = response->is_open_in_decoder(), .shown_frame_size = response->shown_frame_size() };
 }
 
 void CompositorConnection::add_video_sink(Compositing::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)

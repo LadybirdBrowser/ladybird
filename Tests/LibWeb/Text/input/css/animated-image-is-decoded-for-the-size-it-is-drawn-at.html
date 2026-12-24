@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="animated-image-url.js"></script>
+<style>
+    img {
+        width: 100px;
+        height: 75px;
+    }
+</style>
+<img id="short">
+<img id="long">
+<script>
+    // Waits until a frame of the size shows, and prints that size.
+    async function printShownFrameSize(description, url, size) {
+        const state = await waitForImageAnimationState(url, state => state.shownFrameSize === size);
+        println(`${description}: ${state.shownFrameSize}`);
+    }
+
+    promiseTest(async () => {
+        const shortURL = animatedImageURL(4, 200, 150);
+        const longURL = animatedImageURL(20, 200, 150);
+        short.src = shortURL;
+        long.src = longURL;
+        await printShownFrameSize("short animation at half its size", shortURL, "100x75");
+        await printShownFrameSize("long animation at half its size", longURL, "100x75");
+
+        // NB: The compositor has all frames of the short animation, and needs them again in more detail.
+        await waitForImageAnimationState(shortURL, state => !state.isOpenInDecoder);
+        for (const image of [short, long]) {
+            image.style.width = "200px";
+            image.style.height = "150px";
+        }
+        await printShownFrameSize("short animation at its own size", shortURL, "200x150");
+        await printShownFrameSize("long animation at its own size", longURL, "200x150");
+
+        long.style.width = "20px";
+        long.style.height = "15px";
+        await printShownFrameSize("long animation at a tenth of its size", longURL, "25x19");
+
+        internals.pinch(10, 10, 1);
+        await printShownFrameSize("long animation at a tenth of its size, zoomed in twice", longURL, "50x38");
+        internals.resetZoom();
+        println(`size of the image for script: ${long.naturalWidth}x${long.naturalHeight}`);
+    });
+</script>

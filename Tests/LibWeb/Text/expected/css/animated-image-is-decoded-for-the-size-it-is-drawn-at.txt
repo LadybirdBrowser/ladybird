@@ -1,0 +1,7 @@
+short animation at half its size: 100x75
+long animation at half its size: 100x75
+short animation at its own size: 200x150
+long animation at its own size: 200x150
+long animation at a tenth of its size: 25x19
+long animation at a tenth of its size, zoomed in twice: 50x38
+size of the image for script: 200x150

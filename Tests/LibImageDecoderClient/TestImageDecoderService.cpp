@@ -54,11 +54,11 @@ TEST_CASE(animation_frames_are_decoded_from_a_copy_of_the_shared_buffer)
     client->async_open_animation(animation_id, shared_buffer);
     // NB: The decoder handles a client's messages in order, so it has taken in the data once it answers.
     bool has_answered = false;
-    client->async_decode_animation_frames(animation_id, 0, 0, [&](auto const&) { has_answered = true; });
+    client->async_decode_animation_frames(animation_id, 0, 0, 1, [&](auto const&) { has_answered = true; });
     event_loop.spin_until([&] { return has_answered; });
 
     memset(shared_buffer.data<u8>(), 0, shared_buffer.size());
-    client->async_decode_animation_frames(animation_id, 1, 1, [&](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
+    client->async_decode_animation_frames(animation_id, 1, 1, 1, [&](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
         if (response.is_error() || response.value().has<String>())
             client->failed = true;
         else

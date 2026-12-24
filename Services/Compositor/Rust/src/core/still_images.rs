@@ -40,7 +40,7 @@ const DEFAULT_DELAY_BEFORE_DECODING_SMALLER: Duration = Duration::from_seconds(5
 /// slack so that an image drawn at about the size of a reduction is not decoded at twice its size.
 const DEVICE_PIXELS_PER_FRAME_PIXEL_SLACK: f32 = 1.05;
 
-fn reduction_denominator_for_draws_at(device_pixels_per_image_pixel: f32) -> u8 {
+pub(super) fn reduction_denominator_for_draws_at(device_pixels_per_image_pixel: f32) -> u8 {
     [8u8, 4, 2]
         .into_iter()
         .find(|&denominator| {

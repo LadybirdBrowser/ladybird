@@ -63,6 +63,10 @@ inline u8 reduction_denominator_covering(IntSize size, Optional<IntSize> ideal_s
     return 1;
 }
 
+// The frame at the reduced size, each of whose pixels is the average of those it stands for, or the frame itself if its
+// format has other than four bytes for each pixel. The frame is opaque or has premultiplied alpha.
+ErrorOr<NonnullRefPtr<Bitmap>> reduced_bitmap(NonnullRefPtr<Bitmap>, u8 denominator);
+
 enum class NaturalFrameFormat {
     RGB,
     Grayscale,

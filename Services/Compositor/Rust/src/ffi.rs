@@ -601,8 +601,9 @@ pub extern "C" fn compositor_core_register_animated_image(
     core: &CompositorCore,
     web_content_client_id: u64,
     image_id: u64,
+    natural_size: IntSize,
 ) {
-    core.register_animated_image(WebContentClientId(web_content_client_id), image_id);
+    core.register_animated_image(WebContentClientId(web_content_client_id), image_id, natural_size);
 }
 
 #[unsafe(no_mangle)]
@@ -614,13 +615,16 @@ pub extern "C" fn compositor_core_unregister_animated_image(
     core.unregister_animated_image(WebContentClientId(web_content_client_id), image_id);
 }
 
+/// The reduction at which the animated image has a pixel for each device pixel that the context draws it on, or 0 for one that
+/// it does not draw in view.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_context_shows_animated_image(
+pub extern "C" fn compositor_core_reduction_denominator_of_animated_image_in_view(
     core: &CompositorCore,
     context_id: u64,
     image_id: u64,
-) -> bool {
-    core.context_shows_animated_image(CompositorContextId(context_id), image_id)
+) -> u8 {
+    core.reduction_denominator_of_animated_image_in_view(CompositorContextId(context_id), image_id)
+        .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
