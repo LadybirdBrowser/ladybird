@@ -40,6 +40,7 @@ use super::steps::insertion_steps_do_nothing;
 use super::steps::note_connected_auto_directionality;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
+use super::tree::shadow_including_inclusive_descendants_from;
 use super::tree_version::bump_dom_tree_version;
 use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_li;
@@ -504,29 +505,30 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             facts = None;
         }
         let (old_root, root) = (node.pointer(), node.core().root());
-        for descendant in shadow_including_inclusive_descendants(node) {
-            // NB: The nodes below node take its root here where linking left them their old one.
-            links::settle_root(descendant, old_root, root);
-            // OPTIMIZATION: Until we encounter a node with steps to run, we can finish
-            //               connecting plain elements and text here. They have no IDs to
-            //               register and no auto directionality to note. An element with
-            //               dir=auto that comes later cannot be an ancestor of this text.
-            if let Some(prefix) = &facts {
-                if connecting_steps_do_nothing(descendant, prefix, ConnectionMode::PlainPrefix, node) {
-                    descendant.core().set_is_connected(true);
-                    continue;
+        let mut first_pending = node;
+        if let Some(prefix) = facts.take() {
+            // OPTIMIZATION: Every element we finish here has no shadow root. Until we reach one
+            //               that needs insertion steps, ordinary tree order visits the same nodes
+            //               and they all take the same root.
+            loop {
+                if !connecting_steps_do_nothing(first_pending, &prefix, ConnectionMode::PlainPrefix, node) {
+                    break;
                 }
-                // The first node still awaiting its steps failed the test above. The
-                // walk below will refresh the facts after it runs those steps.
-                facts = None;
+                first_pending.core().set_is_connected(true);
+                let Some(next) = first_pending.next_in_subtree(node) else {
+                    return;
+                };
+                next.core().set_root(root);
+                first_pending = next;
             }
+        }
+        // NB: Include the first pending node as it may itself host a shadow tree.
+        for descendant in shadow_including_inclusive_descendants_from(node, first_pending) {
+            links::settle_root(descendant, old_root, root);
             descendant.core().set_connected_by_insertion();
             id_map::element_connected(main_thread, descendant);
             named_properties::element_connected(main_thread, descendant);
             note_connected_auto_directionality(main_thread, descendant);
-        }
-        if facts.is_some() {
-            return;
         }
     }
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
