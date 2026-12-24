@@ -446,6 +446,7 @@ impl LayoutNodeArena {
         slot: NodeSlotId,
         repaint: Repaint,
     ) {
+        let needs_relayout = (row.record_damage & FfiStyleInvalidationField::LevelMask as u32) >= RELAYOUT_LEVEL;
         let previous_payloads = self.data(slot).style.get();
         let payloads = self.with_style_engine(|engine| {
             engine
@@ -465,12 +466,21 @@ impl LayoutNodeArena {
                 self.node_flags(slot) & NodeFlag::HasPreserve3dTransformStyle as u32 != 0,
             );
             self.publish_new_size_container_geometry(slot);
+        } else if needs_relayout {
+            // OPTIMIZATION: Marking the box for relayout below invalidates fragments and intrinsic
+            //               sizes up the ancestor chain. Only position fallbacks need checking here.
+            self.forget_last_successful_position_option_after_fallback_sensitive_change(
+                slot,
+                previous_payloads,
+                payloads,
+            );
+            self.install_style_record(slot, row.new_style_record, payloads, None);
         } else {
             self.install_style_record(slot, row.new_style_record, payloads, Some(previous_payloads));
         }
         self.set_node_flag(slot, NodeFlag::HasAnimatedOpacityOrTransform, false);
         self.reinherit_anonymous_descendants(HostCalls(host_calls.0), slot);
-        if row.record_damage & FfiStyleInvalidationField::LevelMask as u32 >= RELAYOUT_LEVEL {
+        if needs_relayout {
             self.mark_row_for_relayout_after_style_change(node, slot);
         }
         self.note_style_visual_context_moves(slot, row.record_damage);
