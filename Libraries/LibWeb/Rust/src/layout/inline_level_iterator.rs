@@ -2886,12 +2886,16 @@ impl<'context> RunItemResolver<'_, 'context> {
         let sides = self.context().sides_of_entered_inline_box(node);
         // NB: No item tells the line builder about an inline box that holds no in-flow item, so it's kept apart, for
         //     the line it's on to place it and take its strut from.
-        if in_flow_item_count_at_start == self.in_flow_item_count {
-            if !self.context().atomic_items_are_right_to_left
-                && self.prepared.empty_inline_bidi_position(node).is_some()
-            {
-                self.closed_bidi_empty_boxes.push(node);
-            }
+        let is_empty = in_flow_item_count_at_start == self.in_flow_item_count;
+        if !self.context().atomic_items_are_right_to_left
+            && self
+                .prepared
+                .empty_inline_bidi_position(node)
+                .is_some_and(|empty| is_empty || empty.requires_whitespace_collapse)
+        {
+            self.closed_bidi_empty_boxes.push(node);
+        }
+        if is_empty {
             let empty_box = EmptyInlineBox {
                 position: self.item_count,
                 node,
