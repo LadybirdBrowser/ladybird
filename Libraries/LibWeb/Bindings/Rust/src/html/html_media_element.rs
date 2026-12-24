@@ -11,13 +11,15 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Date, Object, Value, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaSteps,
+    self as dom_bindings, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaException, MediaFlag, MediaNumber, MediaObject,
+    MediaProviderKind, MediaSteps,
 };
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi, interface_object_ref};
+use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
@@ -48,7 +50,6 @@ pub(crate) enum CanPlayTypeResult {
 unsafe extern "C" {
     fn web_html_media_element_can_play_type(element: *mut c_void, r#type: usize) -> u8;
     fn web_html_media_element_timeline_offset(element: *mut c_void) -> f64;
-    fn web_html_media_element_play(element: *mut c_void, promise: *mut c_void);
 }
 
 fn flag(this: &DomNode, flag: MediaFlag) -> bool {
@@ -266,11 +267,55 @@ pub(crate) fn ended(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-play
-pub(crate) fn play(this: &DomNode, _: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    // SAFETY: The node is a live media element, and the promise is live.
-    unsafe { web_html_media_element_play(this.as_ptr(), promise.as_ptr().cast()) };
+pub(crate) fn play(this: &DomNode, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
+    play_with_promise(cx.vm(), this.cell(), promise);
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-play
+fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
+    let on_main_thread = world::on_main_thread(vm);
+
+    // 1. If the media element is not allowed to play, then return a promise rejected with a "NotAllowedError"
+    //    DOMException.
+    if !dom_bindings::media_is_allowed_to_play(on_main_thread, this) {
+        promise.reject_with_exception(
+            vm,
+            dom_exception(
+                "NotAllowedError",
+                "Media playback is not allowed without user interaction",
+            ),
+        );
+        return;
+    }
+
+    // 2. If the media element's error attribute is not null and its code is MEDIA_ERR_SRC_NOT_SUPPORTED, then return a
+    //    promise rejected with a "NotSupportedError" DOMException.
+    if let Some(error) = dom_bindings::media_object(on_main_thread, this, MediaObject::Error) {
+        // SAFETY: The object is the live cell of a MediaError.
+        let error: Ref<MediaError> = unsafe { cell_from_abi(error.as_ptr()) };
+        if error.code == u16::from(MEDIA_ERR_SRC_NOT_SUPPORTED) {
+            promise.reject_with_exception(vm, Exception::Dom("NotSupportedError", error.message.clone()));
+            return;
+        }
+    }
+
+    // 3. Let promise be a new promise and append promise to the list of pending play promises.
+    // SAFETY: The promise is live.
+    unsafe {
+        dom_bindings::append_media_pending_play_promise(on_main_thread, this, promise.raw().as_non_null().cast());
+    }
+
+    // 4. Run the internal play steps for the media element.
+    dom_bindings::media_steps(on_main_thread, this, MediaSteps::InternalPlaySteps, 0.0);
+}
+
+/// The steps of play(), for C++, with a promise that it made.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_html_media_element_play(element: &NodeCell, promise: *mut c_void) {
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    play_with_promise(Vm::of_this_thread(), element, promise.into());
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause

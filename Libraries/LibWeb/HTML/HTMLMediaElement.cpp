@@ -15,7 +15,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
-#include <LibGC/RootVector.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -43,7 +42,6 @@
 #include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/MediaStreamPlayback.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/TextTrack.h>
 #include <LibWeb/HTML/TextTrackList.h>
 #include <LibWeb/HTML/TimeRanges.h>
@@ -76,8 +74,8 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 560);
-static_assert(sizeof(HTMLAudioElement) == 560);
+static_assert(sizeof(HTMLMediaElement) == 504);
+static_assert(sizeof(HTMLAudioElement) == 504);
 static_assert(sizeof(HTMLSourceElement) == 184);
 #endif
 
@@ -94,6 +92,7 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/html_media_element.rs.
 void* web_rust_html_media_element_buffered(DOM::Node const*);
 void* web_rust_html_media_element_seekable(DOM::Node const*);
+void web_rust_html_media_element_play(DOM::Node const*, WebIDL::Promise*);
 
 // Defined in Bindings/Rust/src/html/text_track_list.rs.
 void web_rust_text_track_list_time_marches_on(void* list, HTMLMediaElement::TimeMarchesOnReason);
@@ -416,9 +415,6 @@ void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     DOM::RustFFI::rust_html_trace_media_element(&m_media_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_document_observer);
-    visitor.visit(m_pending_play_promises);
-    for (auto const& promises : m_play_promises_held_for_kept_tasks)
-        visitor.visit(promises.value);
     visitor.visit(m_selected_video_track);
     visitor.visit(m_playback_manager_failure_callback);
     if (m_remote_fetch_data)
@@ -683,7 +679,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
             return task.source() == self.media_element_event_task_source();
         });
-        self.m_play_promises_held_for_kept_tasks.clear();
         // AD-HOC: The task that performs automatic text track selection after a track element's text track is added
         //         is on the same task source, but nothing in the load algorithm queues it again. Queue it again, so
         //         that a track added in the same task as a load is still selected.
@@ -698,17 +693,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::ForgetMediaResourceSpecificTracks:
         self.forget_media_resource_specific_tracks();
         return false;
-    case Step::RejectPendingPlayPromisesForAbortedLoad: {
-        auto promises = self.take_pending_play_promises();
-        self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was aborted"_utf16);
-        return false;
-    }
-    case Step::FirePauseAndRejectPendingPlayPromisesForEndedPlayback: {
-        auto promises = self.take_pending_play_promises();
-        self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::pause));
-        self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback has ended"_utf16);
-        return false;
-    }
     case Step::FireChangeAtTextTracks:
         self.text_tracks()->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::change));
         return false;
@@ -835,47 +819,12 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
             self.update_ready_state();
         }));
         return;
-    case Task::ResolvePendingPlayPromises: {
-        auto promises_id = self.hold_pending_play_promises_for_kept_task();
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(promises_id), [](auto promises_id, HTMLMediaElement& self) {
-            auto promises = self.take_play_promises_held_for_kept_task(promises_id);
-            self.resolve_pending_play_promises(promises);
+    case Task::NotifyAboutPlaying:
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(argument, self.current_playback_position()), [](auto promises_id, auto starting_position, HTMLMediaElement& self) {
+            DOM::RustFFI::rust_html_media_notify_about_playing_task_ran(&self, promises_id, starting_position);
         }),
             HTML::Task::Retention::KeptUntilRunnable);
         return;
-    }
-    case Task::InternalPauseSteps: {
-        auto promises_id = self.hold_pending_play_promises_for_kept_task();
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(promises_id), [](auto promises_id, HTMLMediaElement& self) {
-            auto promises = self.take_play_promises_held_for_kept_task(promises_id);
-
-            // 1. Fire an event named timeupdate at the element.
-            DOM::RustFFI::rust_html_media_dispatch_time_update_event(&self);
-
-            // 2. Fire an event named pause at the element.
-            self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::pause));
-
-            // 3. Reject pending play promises with promises and an "AbortError" DOMException.
-            self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was paused"_utf16);
-        }),
-            HTML::Task::Retention::KeptUntilRunnable);
-        return;
-    }
-    case Task::NotifyAboutPlaying: {
-        auto promises_id = self.hold_pending_play_promises_for_kept_task();
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(promises_id, self.current_playback_position()), [](auto promises_id, auto& starting_position, HTMLMediaElement& self) {
-            auto promises = self.take_play_promises_held_for_kept_task(promises_id);
-            DOM::RustFFI::rust_html_media_set_official_playback_position(&self, starting_position);
-
-            // 1. Fire an event named playing at element.
-            self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::playing));
-
-            // 2. Resolve pending play promises with promises.
-            self.resolve_pending_play_promises(promises);
-        }),
-            HTML::Task::Retention::KeptUntilRunnable);
-        return;
-    }
     case Task::SelectResourceInStableState:
     case Task::FailedWithElements:
     case Task::ContinueAfterFailure:
@@ -886,6 +835,8 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
         }),
             HTML::Task::Retention::KeptUntilNodeDocumentIsFullyActive);
         return;
+    case Task::ResolvePendingPlayPromises:
+    case Task::InternalPauseSteps:
     case Task::FinishSeeking:
     case Task::PauseIfEndedPlayback:
     case Task::NotifyAboutTextTrackChange:
@@ -999,26 +950,7 @@ void HTMLMediaElement::set_duration(double duration, Optional<double> playback_p
 
 void HTMLMediaElement::play(GC::Ref<WebIDL::Promise> promise)
 {
-    // 1. If the media element is not allowed to play, then return a promise rejected with a "NotAllowedError" DOMException.
-    if (!is_allowed_to_play()) {
-        auto exception = WebIDL::NotAllowedError::create("Media playback is not allowed without user interaction"_utf16);
-        WebIDL::reject_promise(promise, exception);
-        return;
-    }
-
-    // 2. If the media element's error attribute is not null and its code is MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise
-    //    rejected with a "NotSupportedError" DOMException.
-    if (error() && error()->code() == MediaError::Code::SrcNotSupported) {
-        auto exception = WebIDL::NotSupportedError::create(error()->message());
-        WebIDL::reject_promise(promise, exception);
-        return;
-    }
-
-    // 3. Let promise be a new promise and append promise to the list of pending play promises.
-    m_pending_play_promises.append(promise);
-
-    // 4. Run the internal play steps for the media element.
-    play_element();
+    web_rust_html_media_element_play(this, promise.ptr());
 }
 
 void HTMLMediaElement::play_from_user_interaction()
@@ -1119,7 +1051,7 @@ void HTMLMediaElement::load_assigned_media_provider_object()
         // 4. Failed with media provider: Reaching this step indicates that the media resource failed to load. Take pending play promises and queue
         //    a media element task given the media element to run the dedicated media source failure steps with the result.
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
-            self.handle_media_source_failure(error_message);
+            DOM::RustFFI::rust_html_media_dedicated_media_source_failure_steps(&self, error_message.raw_identity());
         }),
             Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
@@ -1155,7 +1087,7 @@ void HTMLMediaElement::load_src_attribute()
         // 6. Failed with attribute: Reaching this step indicates that the media resource failed to load or that the given URL could not be parsed. Take
         //    pending play promises and queue a media element task given the media element to run the dedicated media source failure steps with the result.
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
-            self.handle_media_source_failure(error_message);
+            DOM::RustFFI::rust_html_media_dedicated_media_source_failure_steps(&self, error_message.raw_identity());
         }),
             Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
@@ -2498,24 +2430,6 @@ void HTMLMediaElement::process_media_data(DOM::RustFFI::MediaFetchingStatus fetc
     DOM::RustFFI::rust_html_media_process_media_data(this, fetching_status);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dedicated-media-source-failure-steps
-void HTMLMediaElement::handle_media_source_failure(Utf16String const& error_message)
-{
-    auto promises = take_pending_play_promises();
-    if (!DOM::RustFFI::rust_html_media_dedicated_media_source_failure_steps(this, error_message.raw_identity())) {
-        // AD-HOC: The load algorithm aborted these steps after the promises were taken, so it couldn't reject them.
-        //         Reject them as it rejects pending play promises.
-        reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was aborted"_utf16);
-        return;
-    }
-
-    // 6. Reject pending play promises with promises and a "NotSupportedError" DOMException.
-    reject_pending_play_promises<WebIDL::NotSupportedError>(promises, "Media is not supported"_utf16);
-
-    // 7. Set the element's delaying-the-load-event flag to false. This stops delaying the load event.
-    DOM::RustFFI::rust_html_media_set_delaying_the_load_event(this, false);
-}
-
 // https://w3c.github.io/media-source/#mediasource-detach
 void HTMLMediaElement::detach_attached_media_source()
 {
@@ -2788,60 +2702,6 @@ void web_html_media_element_queue_text_track_event_task(HTMLMediaElement& elemen
     }));
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#take-pending-play-promises
-GC::RootVector<GC::Ref<WebIDL::Promise>> HTMLMediaElement::take_pending_play_promises()
-{
-    // 1. Let promises be an empty list of promises.
-    // 2. Copy the media element's list of pending play promises to promises.
-    // 3. Clear the media element's list of pending play promises.
-    GC::RootVector<GC::Ref<WebIDL::Promise>> promises;
-    promises.extend(move(m_pending_play_promises));
-
-    // 4. Return promises.
-    return promises;
-}
-
-u64 HTMLMediaElement::hold_pending_play_promises_for_kept_task()
-{
-    auto id = ++m_next_held_play_promises_id;
-    m_play_promises_held_for_kept_tasks.set(id, move(m_pending_play_promises));
-    return id;
-}
-
-GC::RootVector<GC::Ref<WebIDL::Promise>> HTMLMediaElement::take_play_promises_held_for_kept_task(u64 id)
-{
-    GC::RootVector<GC::Ref<WebIDL::Promise>> promises;
-    if (auto it = m_play_promises_held_for_kept_tasks.find(id); it != m_play_promises_held_for_kept_tasks.end()) {
-        promises.extend(move(it->value));
-        m_play_promises_held_for_kept_tasks.remove(it);
-    }
-    return promises;
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#resolve-pending-play-promises
-void HTMLMediaElement::resolve_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises)
-{
-    // AD-HOC: An execution context is required for Promise resolving hooks.
-    TemporaryExecutionContext execution_context { relevant_settings_object(*this) };
-
-    // To resolve pending play promises for a media element with a list of promises promises, the user agent
-    // must resolve each promise in promises with undefined.
-    for (auto const& promise : promises)
-        WebIDL::resolve_promise(promise);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#reject-pending-play-promises
-void HTMLMediaElement::reject_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises, GC::Ref<WebIDL::DOMException> error)
-{
-    // AD-HOC: An execution context is required for Promise rejection hooks.
-    TemporaryExecutionContext execution_context { relevant_settings_object(*this) };
-
-    // To reject pending play promises for a media element with a list of promise promises and an exception name
-    // error, the user agent must reject each promise in promises with error.
-    for (auto const& promise : promises)
-        WebIDL::reject_promise(promise, error);
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#attr-media-controls
 bool HTMLMediaElement::should_expose_user_interface() const
 {
@@ -2948,7 +2808,6 @@ namespace Web::HTML {
 extern "C" {
 u8 web_html_media_element_can_play_type(HTMLMediaElement*, FlatPtr type);
 double web_html_media_element_timeline_offset(HTMLMediaElement*);
-void web_html_media_element_play(HTMLMediaElement*, WebIDL::Promise*);
 }
 
 u8 web_html_media_element_can_play_type(HTMLMediaElement* element, FlatPtr type)
@@ -2968,11 +2827,6 @@ u8 web_html_media_element_can_play_type(HTMLMediaElement* element, FlatPtr type)
 double web_html_media_element_timeline_offset(HTMLMediaElement* element)
 {
     return element->timeline_offset_in_milliseconds();
-}
-
-void web_html_media_element_play(HTMLMediaElement* element, WebIDL::Promise* promise)
-{
-    element->play(*promise);
 }
 
 }

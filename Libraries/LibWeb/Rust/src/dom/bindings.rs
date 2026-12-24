@@ -281,6 +281,7 @@ use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
 pub use crate::html::media::{HAVE_ENOUGH_DATA, MediaException, MediaProviderKind};
+pub use crate::html::media_data::MEDIA_ERR_SRC_NOT_SUPPORTED;
 use crate::html::named_properties;
 use crate::html::navigable::{self as html_navigable, NavigableRef, NavigateParams, SecurityError};
 use crate::html::option;
@@ -5758,9 +5759,27 @@ pub fn queue_media_time_update_event_if_due(cx: impl OnMainThread, this: &NodeCe
     crate::html::media::queue_time_update_event_if_due(&mut main_thread, element);
 }
 
-/// The steps of a media element that its setters and its load(), fastSeek() and pause() methods run.
+/// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
+pub fn media_is_allowed_to_play(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::step(&mut main_thread, element, crate::dom::hooks::MediaStep::IsAllowedToPlay)
+}
+
+/// Appends `promise` to the list of pending play promises of `this`, a media element.
+/// https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
+///
+/// # Safety
+///
+/// `promise` must be a live WebIDL::Promise.
+pub unsafe fn append_media_pending_play_promise(cx: impl OnMainThread, this: &NodeCell, promise: NonNull<c_void>) {
+    crate::html::media::append_pending_play_promise(node(cx, this), promise);
+}
+
+/// The steps of a media element that its setters and its load(), fastSeek(), play() and pause() methods run.
 #[derive(Clone, Copy)]
 pub enum MediaSteps {
+    /// https://html.spec.whatwg.org/multipage/media.html#internal-play-steps
+    InternalPlaySteps,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
     Load,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
@@ -5784,6 +5803,7 @@ pub fn media_steps(cx: impl OnMainThread, this: &NodeCell, steps: MediaSteps, va
     use crate::html::media;
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     match steps {
+        MediaSteps::InternalPlaySteps => media::play_element(&mut main_thread, element),
         MediaSteps::Load => return media::load(&mut main_thread, element, true),
         MediaSteps::SetCurrentTime => media::set_current_time(&mut main_thread, element, value),
         MediaSteps::FastSeek => media::fast_seek(&mut main_thread, element, value),

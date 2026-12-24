@@ -24,7 +24,6 @@ public:
 
     [[nodiscard]] static GC::Ref<MediaError> create(Code, Utf16String const& message);
 
-    Code code() const;
     Utf16String message() const;
 };
 

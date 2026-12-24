@@ -19,8 +19,8 @@ use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
 pub(crate) struct MediaError {
-    code: u16,
-    message: Utf16String,
+    pub(crate) code: u16,
+    pub(crate) message: Utf16String,
 }
 
 impl Wrappable for MediaError {}
@@ -42,11 +42,6 @@ pub extern "C" fn web_rust_media_error_create(code: u16, message: LentUtf16Strin
     let vm = Vm::of_this_thread();
     let message = message.to_utf16_string();
     cell_into_abi(allocate(vm, |_| MediaError { code, message }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_error_code(error: &InterfaceCell) -> u16 {
-    error.implementation::<MediaError>().code
 }
 
 #[unsafe(no_mangle)]

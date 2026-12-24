@@ -849,6 +849,8 @@ pub struct ElementStepHooks {
     ),
     /// See [`resolve_promise`].
     pub resolve_promise: unsafe extern "C" fn(promise: *mut c_void),
+    /// See [`reject_promises`].
+    pub reject_promises: unsafe extern "C" fn(promises: *const *mut c_void, count: usize, name: usize, message: usize),
     /// See [`with_temporary_execution_context`].
     pub with_temporary_execution_context:
         unsafe extern "C" fn(node: RawNodeRef, run: unsafe extern "C" fn(*mut c_void), context: *mut c_void),
@@ -1014,6 +1016,22 @@ pub(crate) fn scroll_window(
 pub(crate) fn resolve_promise(main_thread: &mut MainThread<'_>, promise: *mut c_void) {
     // SAFETY: The callback is called on the main thread with a live promise.
     unsafe { (hooks(main_thread).element_steps.resolve_promise)(promise) }
+}
+
+/// Rejects each of `promises`, live WebIDL::Promises, with one DOMException with `name` and `message`. Can run script.
+#[inline]
+pub(crate) fn reject_promises(main_thread: &mut MainThread<'_>, promises: &[*mut c_void], name: &str, message: &str) {
+    let name = ak::Utf16String::from_utf8(name);
+    let message = ak::Utf16String::from_utf8(message);
+    // SAFETY: The callback is called on the main thread with live promises, and the strings outlive the call.
+    unsafe {
+        (hooks(main_thread).element_steps.reject_promises)(
+            promises.as_ptr(),
+            promises.len(),
+            name.raw_identity(),
+            message.raw_identity(),
+        );
+    }
 }
 
 /// Runs `steps` with a temporary execution context of the relevant realm of the node document of `node`, see
@@ -2068,12 +2086,6 @@ pub enum MediaStep {
     DetachAttachedMediaSource,
     /// https://html.spec.whatwg.org/multipage/media.html#forget-the-media-element's-media-resource-specific-tracks
     ForgetMediaResourceSpecificTracks,
-    /// Takes the pending play promises of the element and rejects them with an "AbortError" DOMException, as the
-    /// media element load algorithm does.
-    RejectPendingPlayPromisesForAbortedLoad,
-    /// Takes the pending play promises of the element, fires an event named pause at it, and rejects the promises with
-    /// an "AbortError" DOMException. Runs script.
-    FirePauseAndRejectPendingPlayPromisesForEndedPlayback,
     /// Fires an event named change at the TextTrackList of the element. Runs script.
     FireChangeAtTextTracks,
     /// Fires the event of the MediaTask that the argument names, one that fires an event, at the element. Runs script.
@@ -2139,14 +2151,15 @@ pub enum MediaTask {
     FireSuspend,
     /// Fires an event named timeupdate at the element.
     TimeUpdate,
-    /// Takes the pending play promises of the element as the task is queued, and resolves them.
+    /// Resolves the pending play promises that the argument names, which rust_html_media_element_task_ran() runs.
     /// https://html.spec.whatwg.org/multipage/media.html#resolve-pending-play-promises
     ResolvePendingPlayPromises,
-    /// The steps that the internal pause steps queue, with the pending play promises taken as the task is queued.
+    /// The steps that the internal pause steps queue, with the pending play promises that the argument names, which
+    /// rust_html_media_element_task_ran() runs.
     /// https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps
     InternalPauseSteps,
-    /// The steps that notifying about playing queues, with the pending play promises taken, and the current playback
-    /// position read, as the task is queued.
+    /// The steps that notifying about playing queues, with the pending play promises that the argument names, and the
+    /// current playback position read as the task is queued.
     /// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
     NotifyAboutPlaying,
     /// The steps that finish a seek, which rust_html_media_element_task_ran() runs.
