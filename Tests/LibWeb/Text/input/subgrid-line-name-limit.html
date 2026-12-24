@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    #parent {
+        display: grid;
+        grid-auto-columns: 1px;
+        grid-auto-rows: 1px;
+    }
+
+    #subgrid {
+        display: grid;
+        position: relative;
+    }
+</style>
+<div id="parent"><div id="subgrid"><div id="item"></div></div></div>
+<script>
+    test(() => {
+        const subgrid = document.getElementById("subgrid");
+        const item = document.getElementById("item");
+        for (const count of [10000, 10001, 20000]) {
+            subgrid.style.gridTemplateRows = `subgrid repeat(${count}, [])`;
+            println(`${count} lists: ${subgrid.offsetHeight} rows`);
+        }
+
+        subgrid.style.gridTemplateRows = "subgrid repeat(6000, []) repeat(6000, [b]) [late]";
+        subgrid.style.gridTemplateColumns = "subgrid repeat(6000, [a] [])";
+        item.style.gridRow = "late";
+        println(`combined: ${subgrid.offsetWidth}x${subgrid.offsetHeight}, item at ${item.offsetTop}`);
+        const rows = getComputedStyle(subgrid).gridTemplateRows;
+        println(`used lines: ${rows.split("[").length - 1}, includes late: ${rows.includes("late")}`);
+
+        subgrid.style.gridColumn = "1 / 3";
+        subgrid.style.gridRow = "span 3";
+        subgrid.style.gridTemplateRows = "subgrid repeat(auto-fill, [a]) repeat(20000, [b])";
+        println(getComputedStyle(subgrid).gridTemplateRows);
+        println(getComputedStyle(subgrid).gridTemplateColumns);
+    });
+</script>

@@ -8932,14 +8932,14 @@ pub(crate) fn expand_standalone(
 pub(crate) fn count_subgrid_line_name_lists(source: TrackListSource<'_>, list: ComputedGridTrackList) -> usize {
     let mut count = 0usize;
     source.for_each_entry(list, |_index, entry| match entry.kind {
-        kind if kind == ComputedGridTrackEntryKind::LineNames as u8 => count += 1,
+        kind if kind == ComputedGridTrackEntryKind::LineNames as u8 => count = count.saturating_add(1),
         kind if kind == ComputedGridTrackEntryKind::Repeat as u8 => {
             let nested = count_subgrid_line_name_lists(source, entry.repeat_list);
-            count += if entry.repeat_type == REPEAT_FIXED {
+            count = count.saturating_add(if entry.repeat_type == REPEAT_FIXED {
                 nested.saturating_mul(entry.repeat_count)
             } else {
                 nested
-            };
+            });
         }
         _ => {}
     });
@@ -8947,7 +8947,10 @@ pub(crate) fn count_subgrid_line_name_lists(source: TrackListSource<'_>, list: C
 }
 
 pub(crate) fn automatic_subgrid_span(source: TrackListSource<'_>, list: ComputedGridTrackList) -> usize {
-    count_subgrid_line_name_lists(source, list).saturating_sub(1).max(1)
+    // https://drafts.csswg.org/css-grid-2/#overlarge-grids
+    count_subgrid_line_name_lists(source, list)
+        .saturating_sub(1)
+        .clamp(1, MAX_GRID_LINE_NUMBER as usize)
 }
 
 fn expand_subgrid_names(
@@ -8957,18 +8960,13 @@ fn expand_subgrid_names(
     line_index: &mut usize,
     names_left: &mut usize,
 ) {
-    let entries = {
-        let mut entries: Vec<(u32, &ComputedGridTrackEntry)> = Vec::new();
-        source.for_each_entry(list, |index, entry| entries.push((index, entry)));
-        entries
-    };
-
-    for (position, (_entry_index, entry)) in entries.iter().enumerate() {
+    source.for_each_entry(list, |_index, entry| {
+        if *line_index >= lines.len() {
+            return;
+        }
         match entry.kind {
             kind if kind == ComputedGridTrackEntryKind::LineNames as u8 => {
-                if let Some(line) = lines.get_mut(*line_index) {
-                    extend_line_names(line, source.names(entry), names_left);
-                }
+                extend_line_names(&mut lines[*line_index], source.names(entry), names_left);
                 *line_index += 1;
             }
             kind if kind == ComputedGridTrackEntryKind::Repeat as u8 => {
@@ -8981,22 +8979,14 @@ fn expand_subgrid_names(
                         // subgrid's specified grid span, falling back to 0 if the span is already
                         // fulfilled.
                         let per_repeat = count_subgrid_line_name_lists(source, entry.repeat_list);
-                        let remaining = entries[position + 1..]
-                            .iter()
-                            .map(|(_, entry)| match entry.kind {
-                                kind if kind == ComputedGridTrackEntryKind::LineNames as u8 => 1,
-                                kind if kind == ComputedGridTrackEntryKind::Repeat as u8 => {
-                                    count_subgrid_line_name_lists(source, entry.repeat_list)
-                                        * if entry.repeat_type == REPEAT_FIXED {
-                                            entry.repeat_count
-                                        } else {
-                                            1
-                                        }
-                                }
-                                _ => 0,
-                            })
-                            .sum::<usize>();
-                        if per_repeat > 0 && *line_index < lines.len() && lines.len() - *line_index > remaining {
+                        let remaining = count_subgrid_line_name_lists(
+                            source,
+                            ComputedGridTrackList {
+                                first_entry: entry.next_sibling,
+                                ..list
+                            },
+                        );
+                        if per_repeat > 0 && lines.len() - *line_index > remaining {
                             (lines.len() - *line_index - remaining) / per_repeat
                         } else {
                             0
@@ -9014,7 +9004,7 @@ fn expand_subgrid_names(
             }
             _ => {}
         }
-    }
+    });
 }
 
 pub(crate) fn expand_subgrid<'pass>(
