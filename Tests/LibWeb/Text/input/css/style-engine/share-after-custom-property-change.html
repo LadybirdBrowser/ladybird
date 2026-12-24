@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    main { --size: 10px; }
+    .local { --size: 40px; }
+    span { display: block; width: var(--size); }
+</style>
+<main>
+    <section><div><span></span></div><div><span></span></div><div class="local"><span></span></div></section>
+    <section><div><span></span></div><div><span></span></div></section>
+</main>
+<script>
+    test(() => {
+        const [first, second] = document.querySelectorAll("section");
+        const widths = () => Array.from(document.querySelectorAll("span"), span => getComputedStyle(span).width);
+
+        println(widths().join(" "));
+        first.style.setProperty("--size", "20px");
+        second.style.setProperty("--size", "30px");
+        println(widths().join(" "));
+        first.style.removeProperty("--size");
+        second.style.removeProperty("--size");
+        println(widths().join(" "));
+    });
+</script>
