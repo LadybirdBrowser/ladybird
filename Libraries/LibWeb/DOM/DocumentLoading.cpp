@@ -14,7 +14,6 @@
 #include <LibCore/Resource.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
-#include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>

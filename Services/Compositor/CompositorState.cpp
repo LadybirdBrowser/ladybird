@@ -26,7 +26,6 @@
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ExportFormat.h>
-#include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
 #include <LibIPC/ReplyScope.h>

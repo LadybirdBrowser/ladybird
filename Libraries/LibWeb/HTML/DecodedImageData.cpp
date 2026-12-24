@@ -9,7 +9,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/ImageFormats/ImageDecoder.h>
+#include <LibGfx/ImageReduction.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>

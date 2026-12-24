@@ -5,7 +5,7 @@
  */
 
 #include <Compositor/ConnectionFromWebContent.h>
-#include <LibGfx/ImageFormats/ImageDecoder.h>
+#include <LibGfx/ImageReduction.h>
 #include <LibWebCommon/Page/InputEvent.h>
 
 namespace Compositor {
