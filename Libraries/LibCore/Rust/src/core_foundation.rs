@@ -130,6 +130,18 @@ impl CfRetained {
         .expect("a new string")
     }
 
+    pub fn integer(value: i32) -> CfRetained {
+        // SAFETY: The value is a 32-bit integer, and the answer is a new number the caller owns.
+        unsafe {
+            CfRetained::adopt(CFNumberCreate(
+                std::ptr::null(),
+                CF_NUMBER_SINT32_TYPE,
+                (&raw const value).cast(),
+            ))
+        }
+        .expect("a new number")
+    }
+
     pub fn number(value: f64) -> CfRetained {
         // SAFETY: The value is a double, and the answer is a new number the caller owns.
         unsafe {

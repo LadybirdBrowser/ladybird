@@ -25,12 +25,12 @@ pub struct FrameGainMap {
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct FramePixels {
-    memory: FrameMemory,
+    pub memory: FrameMemory,
     pub size: IntSize,
     /// The number of a `Gfx::BitmapFormat`, which C++ checks along with the rest once it maps the pixels.
-    format: u32,
+    pub format: u32,
     /// The number of a `Gfx::AlphaType`.
-    alpha_type: u32,
+    pub alpha_type: u32,
     pub color_space: ColorSpace,
 }
 

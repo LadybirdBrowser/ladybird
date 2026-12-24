@@ -196,9 +196,6 @@ namespace IPC {
 template<>
 ErrorOr<void> encode(Encoder&, Gfx::DecodedImageFrame const&);
 
-// The first part of what a frame goes as, without its gain map.
-ErrorOr<void> encode_pixels_of_frame(Encoder&, Gfx::DecodedImageFrame const&);
-
 template<>
 ErrorOr<Gfx::DecodedImageFrame> decode(Decoder&);
 

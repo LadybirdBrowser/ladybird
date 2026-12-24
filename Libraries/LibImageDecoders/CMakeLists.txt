@@ -16,14 +16,14 @@ import_rust_crate(
 # themselves.
 set(SOURCES
     AVIFShim.cpp
-    BitmapShim.cpp
     GIFShim.cpp
     WebPShim.cpp
 )
 ladybird_lib(LibImageDecoderShims imagedecodershims TYPE STATIC)
-add_dependencies(LibImageDecoderShims libimagedecoders_rust-ffi-headers)
+# NB: The header of the crate includes headers of LibGfx, which the shims do not link.
+add_dependencies(LibImageDecoderShims libimagedecoders_rust-ffi-headers generate_PointCodecs.h generate_SizeCodecs.h)
 target_include_directories(LibImageDecoderShims PRIVATE ${WUFFS_INCLUDE_DIR})
-target_link_libraries(LibImageDecoderShims PRIVATE LibCore LibGfx LibIPC WebP::webpdecoder WebP::webpdemux avif)
+target_link_libraries(LibImageDecoderShims PRIVATE LibCore WebP::webpdecoder WebP::webpdemux avif)
 
 target_link_libraries(LibImageDecoders PRIVATE LibCore LibGfx LibIPC libimagedecoders_rust LibImageDecoderShims)
 

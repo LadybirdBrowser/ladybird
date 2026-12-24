@@ -4,8 +4,8 @@ set(CMAKE_AUTOUIC OFF)
 
 # A decoder that panics over a damaged image fails that image, not the process.
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME imagedecoder_service FEATURES allocator PANIC_UNWIND)
-# The crate calls into the C++ event loop, transports, thread pool and image codecs through their C interfaces.
-target_link_libraries(imagedecoder_service INTERFACE LibImageDecoderShims LibCore LibIPC LibThreading)
+# The crate calls into the C++ event loop, thread pool and image codecs through their C interfaces.
+target_link_libraries(imagedecoder_service INTERFACE LibImageDecoderShims LibCore LibThreading)
 
 add_executable(ImageDecoder main.cpp)
 
@@ -21,6 +21,8 @@ target_link_libraries(ImageDecoder PRIVATE imagedecoder_service LibCore LibMain 
 
 if (WIN32)
     ladybird_windows_bin(ImageDecoder CONSOLE)
+    # The transport of the crate has handles duplicated through the handle broker of LibIPC.
+    target_link_libraries(ImageDecoder PRIVATE LibIPC)
 endif()
 
 set_target_properties(ImageDecoder PROPERTIES OUTPUT_NAME ladybird-image)

@@ -35,6 +35,8 @@ mod jpeg;
 
 mod jpeg_xl;
 
+mod pixel_memory;
+
 mod png;
 
 mod tiff;

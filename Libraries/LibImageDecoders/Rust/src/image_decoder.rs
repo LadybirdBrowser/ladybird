@@ -33,11 +33,11 @@ pub struct GainMap {
 
 impl GainMap {
     /// The gain map for another process to map.
-    pub fn share(self) -> Result<FrameGainMap, DecodeError> {
-        Ok(FrameGainMap {
+    pub fn share(self) -> FrameGainMap {
+        FrameGainMap {
             metadata: self.metadata,
-            image: self.image.share(ColorSpace::Srgb)?,
-        })
+            image: self.image.share(ColorSpace::Srgb),
+        }
     }
 }
 

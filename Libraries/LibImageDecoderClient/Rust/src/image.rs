@@ -60,6 +60,24 @@ impl IntSize {
     }
 }
 
+/// `Gfx::BitmapFormat`. The last byte of a pixel in the formats with an x has no meaning.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BitmapFormat {
+    BGRx8888 = 1,
+    BGRA8888 = 2,
+    RGBx8888 = 3,
+    RGBA8888 = 4,
+}
+
+/// `Gfx::AlphaType`.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlphaType {
+    Premultiplied = 0,
+    Unpremultiplied = 1,
+}
+
 /// `Gfx::ColorSpace`.
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub enum ColorSpace {
