@@ -258,7 +258,6 @@ static bool is_media_allowed_to_play(HTMLMediaElement const&);
 static void upon_has_ended_playback_possibly_changed(HTMLMediaElement&);
 static void media_element_for_controls_changed(HTMLMediaElement&);
 static void video_sink_ticking_inputs_changed(HTMLMediaElement&);
-static double media_current_playback_position(HTMLMediaElement const&);
 
 static bool has_playback_manager(HTMLMediaElement const& element)
 {
@@ -675,106 +674,6 @@ void set_media_error(DOM::Node* node, u8 code, size_t message)
     self.document().page().active_media_session_tracker().mark_dirty();
 }
 
-static Utf16FlyString const& event_name_of_media_task(DOM::RustFFI::MediaTask task)
-{
-    using Task = DOM::RustFFI::MediaTask;
-    switch (task) {
-    case Task::FireAbort:
-        return HTML::EventNames::abort;
-    case Task::FireCanplay:
-        return HTML::EventNames::canplay;
-    case Task::FireCanplaythrough:
-        return HTML::EventNames::canplaythrough;
-    case Task::FireDurationchange:
-        return HTML::EventNames::durationchange;
-    case Task::FireEmptied:
-        return HTML::EventNames::emptied;
-    case Task::FireEnded:
-        return HTML::EventNames::ended;
-    case Task::FireLoadeddata:
-        return HTML::EventNames::loadeddata;
-    case Task::FireLoadedmetadata:
-        return HTML::EventNames::loadedmetadata;
-    case Task::FireLoadstart:
-        return HTML::EventNames::loadstart;
-    case Task::FirePlay:
-        return HTML::EventNames::play;
-    case Task::FireRatechange:
-        return HTML::EventNames::ratechange;
-    case Task::FireSeeked:
-        return HTML::EventNames::seeked;
-    case Task::FireSeeking:
-        return HTML::EventNames::seeking;
-    case Task::FireVolumechange:
-        return HTML::EventNames::volumechange;
-    case Task::FireWaiting:
-        return HTML::EventNames::waiting;
-    case Task::FireError:
-        return HTML::EventNames::error;
-    case Task::FireProgress:
-        return HTML::EventNames::progress;
-    case Task::FireSuspend:
-        return HTML::EventNames::suspend;
-    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-
-void queue_media_task(DOM::Node* node, DOM::RustFFI::MediaTask task, u64 argument)
-{
-    using Task = DOM::RustFFI::MediaTask;
-    auto& self = as<HTMLMediaElement>(*node);
-    switch (task) {
-    case Task::TimeUpdate:
-        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_dispatch_time_update_event(&self);
-        }));
-        return;
-    case Task::NotifyAboutPlaying:
-        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(argument, media_current_playback_position(self)), [](auto promises_id, auto starting_position, HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_notify_about_playing_task_ran(&self, promises_id, starting_position);
-        }),
-            HTML::Task::Retention::KeptUntilRunnable);
-        return;
-    case Task::SelectResourceInStableState:
-    case Task::FailedWithElements:
-    case Task::ContinueAfterFailure:
-    case Task::StopDelayingTheLoadEventForWait:
-    case Task::StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent:
-        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
-        }),
-            HTML::Task::Retention::KeptUntilNodeDocumentIsFullyActive);
-        return;
-    case Task::ResolvePendingPlayPromises:
-    case Task::InternalPauseSteps:
-    case Task::FinishSeeking:
-    case Task::PauseIfEndedPlayback:
-    case Task::NotifyAboutTextTrackChange:
-        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
-        }),
-            HTML::Task::Retention::KeptUntilRunnable);
-        return;
-    case Task::ResumeWaitingSourceSelection:
-    case Task::SetNetworkStateToLoadingForMediaData:
-    case Task::FireSuspendWhileWaitingForAnImplementationDefinedEvent:
-    case Task::UpdateReadyState:
-    case Task::UpdateReadyStateIfHaveMetadata:
-    case Task::RemoteBufferedRangesChanged:
-    case Task::MediaSourceBufferedRangesChanged:
-        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
-        }));
-        return;
-    default:
-        queue_a_media_element_task(self, GC::create_function(GC::Heap::the(), GC::captures(task), [](auto task, HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), event_name_of_media_task(task)));
-        }));
-        return;
-    }
-}
-
 GC::Ref<TimeRanges> media_buffered(HTMLMediaElement const& element)
 {
     return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_buffered(&element)) };
@@ -803,11 +702,6 @@ void fast_seek_media(HTMLMediaElement& element, double time)
 void seek_from_media_controls(HTMLMediaElement& element, double time)
 {
     DOM::RustFFI::rust_html_media_seek_from_media_controls(&element, time);
-}
-
-static double media_current_playback_position(HTMLMediaElement const& element)
-{
-    return DOM::RustFFI::rust_html_media_current_playback_position(&element);
 }
 
 void play_media(HTMLMediaElement& element, GC::Ref<WebIDL::Promise> promise)

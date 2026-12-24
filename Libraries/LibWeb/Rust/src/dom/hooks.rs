@@ -746,8 +746,6 @@ pub struct ElementStepHooks {
     pub data_list_step: extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
     /// See [`media_step`].
     pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
-    /// See [`queue_media_element_task`].
-    pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask, argument: u64),
     /// See [`set_media_error`].
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     /// See [`image_step`].
@@ -2095,103 +2093,6 @@ pub enum MediaStep {
 #[inline]
 pub(crate) fn media_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, argument: f64) -> bool {
     (hooks(main_thread).element_steps.media_step)(element, step, argument)
-}
-
-/// The steps of a media element task, see [`queue_media_element_task`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MediaTask {
-    FireAbort,
-    FireCanplay,
-    FireCanplaythrough,
-    FireDurationchange,
-    FireEmptied,
-    FireEnded,
-    FireLoadeddata,
-    FireLoadedmetadata,
-    FireLoadstart,
-    FirePlay,
-    FireRatechange,
-    FireSeeked,
-    FireSeeking,
-    FireVolumechange,
-    FireWaiting,
-    FireError,
-    FireProgress,
-    FireSuspend,
-    /// Fires an event named timeupdate at the element.
-    TimeUpdate,
-    /// Resolves the pending play promises that the argument names, which rust_html_media_element_task_ran() runs.
-    /// https://html.spec.whatwg.org/multipage/media.html#resolve-pending-play-promises
-    ResolvePendingPlayPromises,
-    /// The steps that the internal pause steps queue, with the pending play promises that the argument names, which
-    /// rust_html_media_element_task_ran() runs.
-    /// https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps
-    InternalPauseSteps,
-    /// The steps that notifying about playing queues, with the pending play promises that the argument names, and the
-    /// current playback position read as the task is queued.
-    /// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
-    NotifyAboutPlaying,
-    /// The steps that finish a seek, which rust_html_media_element_task_ran() runs.
-    FinishSeeking,
-    /// The steps that pause the element once it reached the end of its media resource, which
-    /// rust_html_media_element_task_ran() runs.
-    PauseIfEndedPlayback,
-    /// The steps that the text track mode change notification queues, which rust_html_media_element_task_ran() runs.
-    NotifyAboutTextTrackChange,
-    /// The steps of the resource selection algorithm in its first synchronous section, which
-    /// rust_html_media_element_task_ran() runs.
-    SelectResourceInStableState,
-    /// The steps that the failed with elements step of the resource selection algorithm queues, for the run of the
-    /// algorithm that the argument names, which rust_html_media_element_task_ran() runs.
-    FailedWithElements,
-    /// The steps of the resource selection algorithm after its failed with elements step, for the run of the algorithm
-    /// that the argument names, which rust_html_media_element_task_ran() runs.
-    ContinueAfterFailure,
-    /// Stops delaying the load event where the resource selection algorithm still waits in the wait that the argument
-    /// names, which rust_html_media_element_task_ran() runs.
-    StopDelayingTheLoadEventForWait,
-    /// Resumes the resource selection algorithm, which the argument names, where it still waits, which
-    /// rust_html_media_element_task_ran() runs.
-    ResumeWaitingSourceSelection,
-    /// Sets the networkState of the element to NETWORK_LOADING as new media data arrived, unless an error was set or
-    /// the download was suspended since, which rust_html_media_element_task_ran() runs.
-    SetNetworkStateToLoadingForMediaData,
-    /// Fires an event named suspend at the element where its resource fetch algorithm still waits for an
-    /// implementation-defined event in the fetch that the argument names, which rust_html_media_element_task_ran()
-    /// runs.
-    FireSuspendWhileWaitingForAnImplementationDefinedEvent,
-    /// Stops delaying the load event where the resource fetch algorithm of the element still waits for an
-    /// implementation-defined event in the fetch that the argument names, which rust_html_media_element_task_ran()
-    /// runs.
-    StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent,
-    // Updates the ready state of the element where it is HAVE_METADATA or more, which
-    // rust_html_media_element_task_ran() runs.
-    UpdateReadyStateIfHaveMetadata,
-    // Updates the ready state of the element, which rust_html_media_element_task_ran() runs.
-    UpdateReadyState,
-    // Completes the remote fetch of the element if its media resource is now complete, and updates its ready state,
-    // which rust_html_media_element_task_ran() runs.
-    RemoteBufferedRangesChanged,
-    // Runs the media data processing steps list for new data of the element's attached MediaSource, and updates its
-    // ready state, which rust_html_media_element_task_ran() runs.
-    MediaSourceBufferedRangesChanged,
-}
-
-/// Queues a media element task given `element`, a media element, to run the steps of `task`, with `argument` for steps
-/// that rust_html_media_element_task_ran() runs.
-/// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn queue_media_element_task(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    task: MediaTask,
-    argument: u64,
-) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.queue_media_element_task)(element, task, argument) }
 }
 
 /// Sets the error attribute of `element`, a media element, to the result of creating a MediaError with `code` and

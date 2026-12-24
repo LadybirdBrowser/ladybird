@@ -39,7 +39,6 @@ use liburl_rust::Url;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
-use crate::dom::hooks::MediaTask;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
@@ -74,6 +73,7 @@ use crate::html::media::PlaybackManagerSource;
 use crate::html::media::detach_attached_media_source;
 use crate::html::media::end_source_selection;
 use crate::html::media::failed_with_attribute;
+use crate::html::media::failed_with_elements;
 use crate::html::media::failed_with_media_provider;
 use crate::html::media::forget_media_resource_specific_tracks;
 use crate::html::media::has_content_attribute;
@@ -88,7 +88,7 @@ use crate::html::media::play_element;
 use crate::html::media::playback_manager;
 use crate::html::media::playback_manager_state;
 use crate::html::media::process_next_candidate;
-use crate::html::media::queue_task;
+use crate::html::media::queue_firing_an_event;
 use crate::html::media::reject_pending_play_promises;
 use crate::html::media::seek_element_accurately;
 use crate::html::media::set_delaying_the_load_event;
@@ -139,7 +139,7 @@ pub(crate) enum FailureSteps {
     MediaProvider,
     Attribute,
     /// For the run of the algorithm in its children mode that the number names.
-    Elements(u64),
+    Elements(u32),
 }
 
 /// The fetch of the media resource of a media element, whatever ranges of it are requested.
@@ -445,20 +445,28 @@ fn wait_for_an_implementation_defined_event_before_fetching_the_resource(
     set_network_state(main_thread, element, NETWORK_IDLE);
 
     // 2. Queue a media element task given the media element to fire an event named suspend at the element.
-    hooks::queue_media_element_task(
+    queue_a_media_element_task(
         main_thread,
         element,
-        MediaTask::FireSuspendWhileWaitingForAnImplementationDefinedEvent,
-        u64::from(fetch_generation),
+        TaskRetention::DroppedWithDocument,
+        move |main_thread, element| {
+            if still_waits_for_an_implementation_defined_event(&element, fetch_generation) {
+                fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
+            }
+        },
     );
 
     // 3. Queue a media element task given the media element to set the element's delaying-the-load-event flag to
     //    false. This stops delaying the load event.
-    hooks::queue_media_element_task(
+    queue_a_media_element_task(
         main_thread,
         element,
-        MediaTask::StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent,
-        u64::from(fetch_generation),
+        TaskRetention::KeptUntilNodeDocumentIsFullyActive,
+        move |main_thread, element| {
+            if still_waits_for_an_implementation_defined_event(&element, fetch_generation) {
+                set_delaying_the_load_event(main_thread, element, false);
+            }
+        },
     );
 
     // 4. Wait for the task to be run.
@@ -471,8 +479,8 @@ fn wait_for_an_implementation_defined_event_before_fetching_the_resource(
 
 /// Whether the resource fetch algorithm of `element` still waits for an implementation-defined event in the fetch
 /// that `fetch_generation` names.
-fn still_waits_for_an_implementation_defined_event(element: &NodeRef, fetch_generation: u64) -> bool {
-    u64::from(media_core(element).state.ensure().current_fetch_generation.get()) == fetch_generation
+fn still_waits_for_an_implementation_defined_event(element: &NodeRef, fetch_generation: u32) -> bool {
+    is_current_fetch_generation(element, fetch_generation)
         && media_core(element).has(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)
 }
 
@@ -885,7 +893,7 @@ pub(crate) fn resource_fetch_failed(main_thread: &mut MainThread<'_>, element: N
         Some(FailureSteps::Attribute) => failed_with_attribute(main_thread, element, message),
         // NB: The failure of a run that a later one replaced queues a task that finds it so.
         Some(FailureSteps::Elements(selection)) => {
-            hooks::queue_media_element_task(main_thread, element, MediaTask::FailedWithElements, selection);
+            failed_with_elements(main_thread, element, selection);
         }
         None => {}
     }
@@ -1275,7 +1283,23 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
             // If the user agent ever discards any media data and then needs to resume the network activity to obtain
             // it again, then it must queue a media element task given the media element to set the networkState to
             // NETWORK_LOADING.
-            queue_task(main_thread, element, MediaTask::SetNetworkStateToLoadingForMediaData);
+            queue_a_media_element_task(
+                main_thread,
+                element,
+                TaskRetention::DroppedWithDocument,
+                |main_thread, element| {
+                    // NB: Once an error has been set in the meantime, the network state stays where that error left it.
+                    if media_core(&element).error_code.get() != MEDIA_ERROR_NONE {
+                        return;
+                    }
+                    // NB: Data that arrives after we suspended the download only satisfies reads that were already
+                    //     waiting for it, so the download stays suspended.
+                    if download_is_suspended(&element) {
+                        return;
+                    }
+                    set_network_state(main_thread, element, NETWORK_LOADING);
+                },
+            );
 
             // While the load is not suspended (see below), every 350ms (±200ms) or for every byte received, whichever
             // is least frequent, queue a media element task given the media element to:
@@ -1286,7 +1310,7 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
                     media_core(&element).last_progress_event_time_ns.set(now.nanoseconds());
                     // FIXME: 1. Set the element's is currently stalled to false.
                     // 2. Fire an event named progress at the element.
-                    queue_task(main_thread, element, MediaTask::FireProgress);
+                    queue_firing_an_event(main_thread, element, ak::fly_string_raw!("progress"));
                 }
 
                 update_ready_state(main_thread, element);
@@ -1673,48 +1697,14 @@ fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
         && media_core(&element).network_state.get() != NETWORK_EMPTY
 }
 
-/// Runs the steps of `task`, a media element task that this module queued for `element`, and answers whether it was
-/// one.
-pub(crate) fn media_data_task_ran(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    task: MediaTask,
-    argument: u64,
-) -> bool {
-    match task {
-        MediaTask::SetNetworkStateToLoadingForMediaData => {
-            // NB: Once an error has been set in the meantime, the network state stays where that error left it.
-            if media_core(&element).error_code.get() != MEDIA_ERROR_NONE {
-                return true;
-            }
-            // NB: Data that arrives after we suspended the download only satisfies reads that were already waiting for
-            //     it, so the download stays suspended.
-            if download_is_suspended(&element) {
-                return true;
-            }
-            set_network_state(main_thread, element, NETWORK_LOADING);
-        }
-        MediaTask::FireSuspendWhileWaitingForAnImplementationDefinedEvent => {
-            if still_waits_for_an_implementation_defined_event(&element, argument) {
-                fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
-            }
-        }
-        MediaTask::RemoteBufferedRangesChanged => {
-            maybe_complete_remote_fetch(main_thread, element);
-            update_ready_state(main_thread, element);
-        }
-        MediaTask::MediaSourceBufferedRangesChanged => {
-            process_media_data(main_thread, element, MediaFetchingStatus::Ongoing);
-            update_ready_state(main_thread, element);
-        }
-        MediaTask::StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent => {
-            if still_waits_for_an_implementation_defined_event(&element, argument) {
-                set_delaying_the_load_event(main_thread, element, false);
-            }
-        }
-        _ => return false,
-    }
-    true
+pub(super) fn remote_buffered_ranges_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    maybe_complete_remote_fetch(main_thread, element);
+    update_ready_state(main_thread, element);
+}
+
+pub(super) fn media_source_buffered_ranges_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    process_media_data(main_thread, element, MediaFetchingStatus::Ongoing);
+    update_ready_state(main_thread, element);
 }
 
 #[unsafe(no_mangle)]
@@ -1774,7 +1764,12 @@ pub extern "C" fn rust_html_media_document_became_active(element: EntryNode<'_>)
 
     // NB: Make up for fetch and readiness updates that the event loop dropped while the window's document was
     //     destroyed. Both derive their state afresh, so they do nothing when none was dropped.
-    queue_task(&mut main_thread, element, MediaTask::RemoteBufferedRangesChanged);
+    queue_a_media_element_task(
+        &mut main_thread,
+        element,
+        TaskRetention::DroppedWithDocument,
+        remote_buffered_ranges_changed,
+    );
 }
 
 pub(super) fn preload_or_autoplay_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
