@@ -167,7 +167,7 @@ pub struct NavigationSnapshots {
 
 /// navigate throws a "SecurityError" DOMException.
 #[derive(Debug)]
-pub(super) struct SecurityError;
+pub struct SecurityError;
 
 /// An HTML::Navigable, held on the stack, which keeps it alive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,7 +344,7 @@ impl NavigableRef {
         receive_from(|context| unsafe { web_html_navigable_active_document_url(self, context, receive_url) })
     }
 
-    fn active_document_origin(self) -> Option<Origin> {
+    pub fn active_document_origin(self) -> Option<Origin> {
         // SAFETY: The navigable is live.
         receive_from(|context| unsafe { web_html_navigable_active_document_origin(self, context, receive_origin) })
     }
@@ -523,7 +523,7 @@ pub fn allowed_by_sandboxing_to_navigate(
 
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-pub(super) fn navigate(
+pub(crate) fn navigate(
     _: &mut MainThread<'_>,
     navigable: NavigableRef,
     url: &Url,

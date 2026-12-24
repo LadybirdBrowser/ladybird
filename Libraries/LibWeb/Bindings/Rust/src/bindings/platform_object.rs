@@ -374,6 +374,14 @@ fn for_each_supported_property_name(
         }
         return;
     }
+    if let Some(window) = window_from_global_object(wrapper) {
+        for name in &window.state().supported_property_names(Vm::of_this_thread()) {
+            if !callback(name) {
+                return;
+            }
+        }
+        return;
+    }
     if let Some(wrappable) = wrappable_of(&wrapper) {
         let mut callback: &mut dyn FnMut(&Utf16FlyString) -> bool = &mut callback;
         // SAFETY: The wrapper keeps its wrappable alive, and the context is the callback that
@@ -399,6 +407,9 @@ fn is_supported_property_name(info: &LegacyPlatformObjectInfo, wrapper: Gc<Objec
         return with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
             dom_bindings::document_is_supported_property_name(cx, document.cell(), name)
         });
+    }
+    if let Some(window) = window_from_global_object(wrapper) {
+        return window.state().is_supported_property_name(Vm::of_this_thread(), name);
     }
     if let Some(wrappable) = wrappable_of(&wrapper) {
         // SAFETY: The wrapper keeps its wrappable alive, and the name is live.
@@ -581,8 +592,7 @@ fn window_properties_get_own_property_steps(
     if is_named_property_exposed_on_object(vm, info, window_wrapper, property_key, NameIsSupported::No)? {
         let window = window_from_global_object(window_wrapper)
             .expect("the global object of the realm of Window's named properties object is a Window");
-        let window = NonNull::new(window.as_ptr()).expect("a Window is a cell");
-        let value = window_named_item_value(realm, window, &property_key_to_utf16_fly_string(property_key));
+        let value = window_named_item_value(realm, &window, &property_key_to_utf16_fly_string(property_key));
         verify_value_is_of_world_of_realm(vm, realm, value, "the named property of", &|| "Window".into());
         // NB: Window is [LegacyUnenumerableNamedProperties].
         return Ok(Some(PropertyDescriptor {

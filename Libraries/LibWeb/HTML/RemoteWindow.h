@@ -6,13 +6,10 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
-#include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
-#include <LibGC/RootVector.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -46,7 +43,6 @@ public:
     void focus();
 
     Vector<GC::Root<Navigable>> document_tree_child_navigables();
-    GC::OrderedRootHashMap<Utf16FlyString, GC::Ref<Navigable>> document_tree_child_navigable_target_name_property_set();
 
 private:
     explicit RemoteWindow(RemoteNavigable&);

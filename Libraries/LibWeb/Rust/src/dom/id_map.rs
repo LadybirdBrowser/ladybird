@@ -438,11 +438,11 @@ pub(crate) fn element_with_id(root: NodeRef, id: &ak::Utf16FlyString) -> (Option
 
 /// Calls `callback` with the raw word of each ID of an element of the connected tree whose root is `root`, in no
 /// particular order. The callback must not change the tree or the IDs of its elements.
-pub(crate) fn for_each_id(root: NodeRef, mut callback: impl FnMut(usize)) {
+pub(crate) fn for_each_id(root: NodeRef, mut callback: impl FnMut(&ak::Utf16FlyString)) {
     let Some(map) = id_map_of(&root).map() else {
         return;
     };
     for entry in map.single.iter().chain(&map.others) {
-        callback(entry.id.raw_identity());
+        callback(&entry.id);
     }
 }

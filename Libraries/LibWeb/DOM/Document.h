@@ -787,7 +787,6 @@ public:
 
     void set_window(HTML::Window&);
 
-    WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> open(Utf16View url, Utf16View name, Utf16View features);
     // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
     void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
     void abort_pending_navigation_parser_for_open();

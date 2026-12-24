@@ -9,7 +9,6 @@
 
 #include <AK/Badge.h>
 #include <AK/Function.h>
-#include <AK/HashMap.h>
 #include <AK/IterationDecision.h>
 #include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
@@ -21,11 +20,9 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
-#include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/HTML/WindowEventHandlers.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/UserActivationConsumption.h>
-#include <LibWebCommon/HTML/WindowType.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
@@ -87,14 +84,8 @@ public:
 
     GC::Ptr<LocalNavigable> navigable() const;
 
-    WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> window_open_steps(Utf16View url, Utf16View target, Utf16View features);
-
-    struct OpenedWindow {
-        GC::Ptr<Navigable> navigable;
-        TokenizedFeature::NoOpener no_opener { TokenizedFeature::NoOpener::No };
-        WindowType window_type { WindowType::ExistingOrNone };
-    };
-    WebIDL::ExceptionOr<OpenedWindow> window_open_steps_internal(Utf16View url, Utf16View target, Utf16View features);
+    // The targetNavigable of the window open steps, or null if they choose none or throw.
+    static GC::Ptr<Navigable> open_window(Utf16String const& url, Utf16String const& target, Utf16String const& features);
 
     CSS::Parser::ValueParserFFI::MediaFeatureEnvironment media_feature_environment() const;
 
@@ -117,8 +108,6 @@ public:
     GC::Ref<WindowProxy> window() const;
     GC::Ref<Navigation> navigation() const;
     void focus();
-
-    WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> open(Optional<Utf16String> const& url, Optional<Utf16String> const& target, Optional<Utf16String> const& features);
 
     GC::Ptr<MediaCapture::MediaDevices> media_devices_if_created() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
@@ -152,11 +141,6 @@ public:
     static void set_enable_test_mode(bool);
     static void set_internals_object_exposed(bool);
     static bool is_internals_object_exposed();
-
-    [[nodiscard]] GC::OrderedRootHashMap<Utf16FlyString, GC::Ref<Navigable>> document_tree_child_navigable_target_name_property_set();
-
-    [[nodiscard]] Vector<Utf16FlyString> supported_property_names() const override;
-    [[nodiscard]] virtual bool is_supported_property_name(Utf16FlyString const&) const override;
 
     static void for_each_active(Function<IterationDecision(Window&)> callback);
 

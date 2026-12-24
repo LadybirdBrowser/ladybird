@@ -1164,17 +1164,6 @@ void Document::reset_load_completion_for_open()
     m_opened_contents_still_loading = true;
 }
 
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open-window
-WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> Document::open(Utf16View url, Utf16View name, Utf16View features)
-{
-    // 1. If this is not fully active, then throw an "InvalidAccessError" DOMException.
-    if (!is_fully_active())
-        return WebIDL::InvalidAccessError::create("Cannot perform open on a document that isn't fully active."_utf16);
-
-    // 2. Return the result of running the window open steps with url, name, and features.
-    return window()->window_open_steps(url, name, features);
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
 GC::Ptr<HTML::WindowProxy> Document::default_view()
 {

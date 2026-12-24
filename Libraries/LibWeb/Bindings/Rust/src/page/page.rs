@@ -8,13 +8,22 @@ use core::ffi::c_void;
 
 use libgfx_rust::{IntPoint, IntSize};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use liburl_rust::origin::Origin;
+use liburl_rust::{FfiOrigin, RustUrl, Url};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::on_origin;
 use crate::html::navigable::{CppNavigable, append_navigable};
 use crate::page::page_client::CppPageClient;
 
 unsafe extern "C" {
     fn web_page_client(page: *mut c_void) -> *mut c_void;
+    fn web_page_blob_url_entry_origin(
+        page: *mut c_void,
+        url: *const RustUrl,
+        origin: *mut c_void,
+        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+    );
     fn web_page_window_position(page: *mut c_void, position: &mut IntPoint);
     fn web_page_window_size(page: *mut c_void, size: &mut IntSize);
     fn web_page_prepare_canvas_contexts_for_compositing(page: *mut c_void);
@@ -48,6 +57,15 @@ impl CppPage {
     pub(crate) fn client(&self) -> CppPageClient {
         // SAFETY: The page is live, and LibWeb returns its live client.
         unsafe { CppPageClient::from_raw(web_page_client(self.as_ptr())) }
+    }
+
+    /// The origin of the environment of the blob URL entry of the URL.
+    pub(crate) fn blob_url_entry_origin(&self, url: &Url) -> Option<Origin> {
+        let url = RustUrl::from_url(url);
+        let mut origin: Option<Origin> = None;
+        // SAFETY: The page is live, the URL is lent for the call, and the origin outlives it.
+        unsafe { web_page_blob_url_entry_origin(self.as_ptr(), &raw const url, (&raw mut origin).cast(), on_origin) };
+        origin
     }
 
     /// The position of the client window, in device pixels.

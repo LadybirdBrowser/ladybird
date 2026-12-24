@@ -64,7 +64,7 @@ void web_html_navigation_reload(DOM::Document*, ReadonlyBytes navigation_api_sta
 void web_html_navigation_request_traversal(void* navigation, DOM::Document*, FlatPtr key, NavigationAPIMethodTracker*);
 void web_html_navigation_revoke_history_operation(Window*, u64 namespace_id, u64 local_id);
 void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id);
-void web_html_navigation_perform_url_and_history_update_steps(DOM::Document*, URL::FFI::RustUrl const*, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push);
+void web_html_navigation_perform_url_and_history_update_steps(DOM::Document*, URL::FFI::RustUrl const*, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push, SameDocumentNavigationKind kind);
 SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window*);
 bool web_html_navigation_navigable_is_top_level_traversable(Window*);
 bool web_html_navigation_is_same_origin_domain_with_element_document(DOM::Document*, DOM::Element*);
@@ -350,12 +350,12 @@ void web_html_navigation_resume_traverse(Window* window, u64 check_namespace_id,
     *local_id = operation_id.local_id;
 }
 
-void web_html_navigation_perform_url_and_history_update_steps(DOM::Document* document, URL::FFI::RustUrl const* url, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push)
+void web_html_navigation_perform_url_and_history_update_steps(DOM::Document* document, URL::FFI::RustUrl const* url, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push, SameDocumentNavigationKind kind)
 {
     Optional<StorageSerializationRecord> serialized;
     if (has_serialized_data)
         serialized = storage_serialization_record_from(serialized_data);
-    perform_url_and_history_update_steps(*document, url_from_rust(url), move(serialized), is_push ? HistoryHandlingBehavior::Push : HistoryHandlingBehavior::Replace);
+    perform_url_and_history_update_steps(*document, url_from_rust(url), move(serialized), is_push ? HistoryHandlingBehavior::Push : HistoryHandlingBehavior::Replace, kind);
 }
 
 SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window* window)

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
@@ -147,7 +148,8 @@ Bindings::Wrappable* web_html_window_proxy_same_origin_window(WindowProxy* windo
 bool web_html_window_proxy_is_same_origin(WindowProxy* window_proxy);
 u32 web_html_window_proxy_document_tree_child_navigable_count(WindowProxy* window_proxy);
 bool web_html_window_proxy_document_tree_child_navigable(WindowProxy* window_proxy, u32 index, WindowProxy** active_window_proxy);
-bool web_html_window_proxy_document_tree_child_navigable_target_named(WindowProxy* window_proxy, FlatPtr name, WindowProxy** active_window_proxy);
+void web_html_window_proxy_document_tree_child_navigables(WindowProxy* window_proxy, void* navigables, void (*on_navigable)(void*, Navigable*));
+void web_html_window_proxy_window_origin(WindowProxy* window_proxy, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 }
 
 // The exotic object of the WindowProxy, or null if no realm handed it to script yet.
@@ -220,18 +222,20 @@ bool web_html_window_proxy_document_tree_child_navigable(WindowProxy* window_pro
     return true;
 }
 
-// The active WindowProxy of the named object of W with the name, if the name is in W's document-tree child navigable
-// target name property set.
-bool web_html_window_proxy_document_tree_child_navigable_target_named(WindowProxy* window_proxy, FlatPtr name, WindowProxy** active_window_proxy)
+// Calls on_navigable with each document-tree child navigable of W's associated Document, in their order.
+void web_html_window_proxy_document_tree_child_navigables(WindowProxy* window_proxy, void* navigables, void (*on_navigable)(void*, Navigable*))
 {
-    auto navigable_property_set = window_proxy->remote_window()
-        ? window_proxy->remote_window()->document_tree_child_navigable_target_name_property_set()
-        : window_proxy->window()->document_tree_child_navigable_target_name_property_set();
-    auto navigable = navigable_property_set.get(Utf16FlyString::from_raw(name));
-    if (!navigable.has_value())
-        return false;
-    *active_window_proxy = navigable.value()->active_window_proxy().ptr();
-    return true;
+    for (auto const& navigable : document_tree_child_navigables(*window_proxy))
+        on_navigable(navigables, navigable.ptr());
+}
+
+// Calls on_origin with W's origin.
+void web_html_window_proxy_window_origin(WindowProxy* window_proxy, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
+{
+    auto const& window_origin = window_proxy->remote_window()
+        ? window_proxy->remote_window()->origin()
+        : window_proxy->window()->associated_document().origin();
+    URL::RustIntegration::lend_origin_to_ffi(window_origin, [&](auto const& ffi_origin) { on_origin(origin, &ffi_origin); });
 }
 
 }

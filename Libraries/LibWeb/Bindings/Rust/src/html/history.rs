@@ -27,8 +27,8 @@ use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::document::CppDocument;
 use crate::html::navigate_event::dom_exception;
 use crate::html::navigation::{
-    UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window, perform_url_and_history_update_steps,
-    structured_serialize_session_history_state,
+    SameDocumentNavigationKind, UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window,
+    perform_url_and_history_update_steps, structured_serialize_session_history_state,
 };
 use crate::html::navigation_type::NavigationType;
 use crate::html::structured_serialize::exports::structured_deserialize_storage_bytes;
@@ -51,7 +51,7 @@ pub(crate) enum ScrollRestoration {
 
 // https://html.spec.whatwg.org/multipage/history.html#history-handling-behavior
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum HistoryHandlingBehavior {
+pub(crate) enum HistoryHandlingBehavior {
     Push,
     Replace,
 }
@@ -292,7 +292,8 @@ impl History {
             document,
             &new_url,
             Some(&serialized_data),
-            history_handling == HistoryHandlingBehavior::Push,
+            history_handling,
+            SameDocumentNavigationKind::UrlAndHistoryUpdate,
         );
 
         Ok(())

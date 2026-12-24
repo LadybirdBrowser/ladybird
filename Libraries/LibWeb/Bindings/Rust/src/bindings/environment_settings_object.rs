@@ -72,7 +72,7 @@ pub(crate) unsafe extern "C" fn on_url(parsed_url: *mut c_void, url: *const Rust
     unsafe { *parsed_url.cast::<Option<Url>>() = Some((*url).to_url()) };
 }
 
-unsafe extern "C" fn on_origin(origin: *mut c_void, ffi_origin: *const FfiOrigin) {
+pub(crate) unsafe extern "C" fn on_origin(origin: *mut c_void, ffi_origin: *const FfiOrigin) {
     // SAFETY: origin is the origin of the caller, and LibWeb lends the origin for the call.
     unsafe { *origin.cast::<Option<Origin>>() = Some((*ffi_origin).to_origin()) };
 }

@@ -4,18 +4,28 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The features argument of window.open(): tokenizing it into the map C++ keeps, parsing a boolean feature, and
-//! checking if a popup window is requested by the features in that map.
+//! The features argument of window.open().
 
-use core::ffi::c_void;
-
-use ak::Utf16StringUnits;
+use ak::{Utf16String, Utf16StringUnits};
+use indexmap::IndexMap;
 use smallvec::SmallVec;
 
-use crate::dom::strings::BorrowedString;
-use crate::dom::strings::units_of_view;
 use crate::html::microsyntaxes::parse_integer_digits;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
+
+/// The ordered map that tokenizing the features argument returns.
+#[derive(Default)]
+pub struct TokenizedFeatures(IndexMap<Utf16String, Utf16String>);
+
+impl TokenizedFeatures {
+    pub fn get(&self, name: &str) -> Option<&Utf16String> {
+        self.0.get(&Utf16String::from_utf8(name))
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        self.0.shift_remove(&Utf16String::from_utf8(name));
+    }
+}
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#feature-separator
 fn is_feature_separator(unit: u16) -> bool {
@@ -84,11 +94,18 @@ fn collect_while<'a, T: Copy + Into<u16>>(
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-window-open-features-tokenize
-fn tokenize_open_features<T: Copy + Into<u16>>(features: &[T], mut set: impl FnMut(ak::Utf16String, ak::Utf16String)) {
+pub fn tokenize_open_features(features: &Utf16String) -> TokenizedFeatures {
+    match features.as_units() {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => tokenize_open_features_units(units),
+        Utf16StringUnits::Utf16(units) => tokenize_open_features_units(units),
+    }
+}
+
+fn tokenize_open_features_units<T: Copy + Into<u16>>(features: &[T]) -> TokenizedFeatures {
     let unit_at = |position: usize| features[position].into();
 
     // 1. Let tokenizedFeatures be a new ordered map.
-    // NB: C++ keeps the map, and `set` sets an entry of it.
+    let mut tokenized_features = TokenizedFeatures::default();
 
     // 2. Let position point at the first code point of features.
     let mut position = 0;
@@ -138,18 +155,26 @@ fn tokenize_open_features<T: Copy + Into<u16>>(features: &[T], mut set: impl FnM
 
         // 8. If name is not the empty string, then set tokenizedFeatures[name] to value.
         let name = match normalized_name {
-            Some(normalized_name) => ak::Utf16String::from_utf8(normalized_name),
+            Some(normalized_name) => Utf16String::from_utf8(normalized_name),
             None if name.is_empty() => continue,
-            None => ak::Utf16String::from_utf16(&name),
+            None => Utf16String::from_utf16(&name),
         };
-        set(name, ak::Utf16String::from_utf16(&value));
+        tokenized_features.0.insert(name, Utf16String::from_utf16(&value));
     }
 
     // 4. Return tokenizedFeatures.
+    tokenized_features
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-window-open-features-parse-boolean
-fn parse_boolean_feature<T: Copy + Into<u16>>(value: &[T]) -> bool {
+pub fn parse_boolean_feature(value: &Utf16String) -> bool {
+    match value.as_units() {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => parse_boolean_feature_units(units),
+        Utf16StringUnits::Utf16(units) => parse_boolean_feature_units(units),
+    }
+}
+
+fn parse_boolean_feature_units<T: Copy + Into<u16>>(value: &[T]) -> bool {
     // 1. If value is the empty string, then return true.
     if value.is_empty() {
         return true;
@@ -178,32 +203,25 @@ fn parse_boolean_feature<T: Copy + Into<u16>>(value: &[T]) -> bool {
     })
 }
 
-fn parse_boolean_feature_units(value: Utf16StringUnits<'_>) -> bool {
-    match value {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => parse_boolean_feature(units),
-        Utf16StringUnits::Utf16(units) => parse_boolean_feature(units),
-    }
-}
-
 /// https://html.spec.whatwg.org/multipage/window-object.html#popup-window-is-requested
-fn check_if_a_popup_window_is_requested(is_empty: bool, feature: impl Fn(&str) -> Option<BorrowedString>) -> bool {
+pub fn check_if_a_popup_window_is_requested(tokenized_features: &TokenizedFeatures) -> bool {
     // 1. If tokenizedFeatures is empty, then return false.
-    if is_empty {
+    if tokenized_features.0.is_empty() {
         return false;
     }
 
     // 2. If tokenizedFeatures["popup"] exists, then return the result of parsing tokenizedFeatures["popup"] as a
     //    boolean feature.
-    if let Some(popup) = feature("popup") {
-        return parse_boolean_feature_units(popup.units());
+    if let Some(popup) = tokenized_features.get("popup") {
+        return parse_boolean_feature(popup);
     }
 
     // https://html.spec.whatwg.org/multipage/window-object.html#window-feature-is-set
     let check_if_a_window_feature_is_set = |feature_name: &str, default_value: bool| {
         // 1. If tokenizedFeatures[featureName] exists, then return the result of parsing tokenizedFeatures[featureName]
         //    as a boolean feature.
-        if let Some(value) = feature(feature_name) {
-            return parse_boolean_feature_units(value.units());
+        if let Some(value) = tokenized_features.get(feature_name) {
+            return parse_boolean_feature(value);
         }
 
         // 2. Return defaultValue.
@@ -261,70 +279,4 @@ fn check_if_a_popup_window_is_requested(is_empty: bool, feature: impl Fn(&str) -
 
     // 14. Return false.
     false
-}
-
-/// Tokenizes the features C++ passes as `latin1` or `utf16`, and hands each entry of the map to `set`, which takes the
-/// name and the value it is handed.
-/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-window-open-features-tokenize
-///
-/// # Safety
-///
-/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call, and `set` must
-/// take the strings it is handed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_tokenize_open_features(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    tokenized_features: *mut c_void,
-    set: unsafe extern "C" fn(tokenized_features: *mut c_void, name: usize, value: usize),
-) {
-    let set = |name: ak::Utf16String, value: ak::Utf16String| {
-        // SAFETY: Guaranteed by the caller, which takes the strings.
-        unsafe { set(tokenized_features, name.into_raw(), value.into_raw()) };
-    };
-    // SAFETY: Guaranteed by the caller.
-    match unsafe { units_of_view(latin1, utf16, length) } {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => tokenize_open_features(units, set),
-        Utf16StringUnits::Utf16(units) => tokenize_open_features(units, set),
-    }
-}
-
-/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-window-open-features-parse-boolean
-///
-/// # Safety
-///
-/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_boolean_feature(latin1: *const u8, utf16: *const u16, length: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    parse_boolean_feature_units(unsafe { units_of_view(latin1, utf16, length) })
-}
-
-/// Checks if a popup window is requested by the features of the map C++ keeps, which is empty where `is_empty` says
-/// so, and from which `get` reads the raw word of the value of the feature named by `name_length` ASCII bytes at
-/// `name`, if it exists.
-/// https://html.spec.whatwg.org/multipage/window-object.html#popup-window-is-requested
-///
-/// # Safety
-///
-/// `get` must answer the raw words of strings the map keeps alive for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_check_if_a_popup_window_is_requested(
-    tokenized_features: *const c_void,
-    is_empty: bool,
-    get: unsafe extern "C" fn(
-        tokenized_features: *const c_void,
-        name: *const u8,
-        name_length: usize,
-        value: &mut usize,
-    ) -> bool,
-) -> bool {
-    check_if_a_popup_window_is_requested(is_empty, |name| {
-        let mut value = 0;
-        // SAFETY: Guaranteed by the caller.
-        let exists = unsafe { get(tokenized_features, name.as_ptr(), name.len(), &mut value) };
-        // SAFETY: The map keeps the value alive for the call, see above.
-        exists.then(|| unsafe { BorrowedString::from_raw(value) })
-    })
 }

@@ -9,6 +9,7 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibGC/RootHashMap.h>
 #include <LibURL/Origin.h>
+#include <LibURL/RustIntegration.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
@@ -221,6 +222,18 @@ Optional<Utf16String> add_url_for_blob_of_revoked_url(DOM::Document& document, U
     auto& settings = document.relevant_settings_object();
     entry->environment_policy_container = settings.policy_container()->serialize();
     return page.client().page_did_add_blob_url_entry(settings, *entry).map([](auto const& added_entry) { return added_entry.url; });
+}
+
+// Called by Bindings/Rust/src/page/page.rs.
+extern "C" void web_page_blob_url_entry_origin(Page&, URL::FFI::RustUrl const*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
+
+// Calls on_origin with the origin of the environment of the blob URL entry of the URL, if it has one.
+void web_page_blob_url_entry_origin(Page& page, URL::FFI::RustUrl const* rust_url, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
+{
+    URL::URL url;
+    url.set_from_rust(*rust_url);
+    if (auto entry = blob_url_entry_in_the_user_agent_store(page, url); entry.has_value())
+        URL::RustIntegration::lend_origin_to_ffi(entry->origin, [&](auto const& ffi_origin) { on_origin(origin, &ffi_origin); });
 }
 
 }
