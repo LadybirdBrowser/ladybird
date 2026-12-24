@@ -2567,7 +2567,26 @@ fn registered_style_query_values_are_equal(
     ) {
         return computed.kind == query.kind && computed.value == query.value;
     }
-    computed == query
+    if computed == query {
+        return true;
+    }
+    let Some(lengths) = resolution_context.style_query_length_resolution_context else {
+        return false;
+    };
+    let absolutize = |value| {
+        let tree_counting = resolution_context.style_query_tree_counting;
+        match crate::css::calc::absolutize_calculation_value(&value, lengths, tree_counting, &[]) {
+            Some(crate::css::calc::AbsolutizedCalculation::Value(absolutized)) => absolutized,
+            _ => value,
+        }
+    };
+    let computed = absolutize(computed);
+    let query = absolutize(query);
+    let terms = |value: &StyleValueData| match value {
+        StyleValueData::Calculated(calculated) => calculated.rust_calculation.node().px_and_percentage(),
+        _ => None,
+    };
+    computed == query || terms(&computed).is_some_and(|computed| Some(computed) == terms(&query))
 }
 
 /// A `<style-range-value>` as a range compares it: its type, and its value in that type's
@@ -2646,7 +2665,10 @@ impl StyleRangeValue {
                         crate::css::calc::absolutize_calculation_value(value, context, Some(tree_counting), &[])
                     }) {
                     Some(crate::css::calc::AbsolutizedCalculation::Value(resolved)) => {
-                        return Self::of(&resolved, context);
+                        if !matches!(resolved, StyleValueData::Calculated { .. }) {
+                            return Self::of(&resolved, context);
+                        }
+                        crate::css::calc::resolve_calculated_canonically(&resolved, length_resolution_context)?
                     }
                     Some(crate::css::calc::AbsolutizedCalculation::Percentage(value)) => {
                         (CanonicalNumericType::Percentage, value)
