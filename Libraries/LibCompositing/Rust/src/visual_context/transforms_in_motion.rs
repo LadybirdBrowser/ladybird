@@ -8,7 +8,8 @@
 //! A plan of layers made under the tree holds for every value of such a transform within its bounds, as it holds for
 //! every sample of a transform that the compositor animates.
 
-use super::{SpatialData, SpatialNodeIndex, TransformData, VisualContextTree};
+use super::{SpatialData, SpatialNodeIndex, TransformData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree};
+use crate::visual_animation::VisualAnimationSample;
 use libgfx_rust::{AffineTransform, FloatMatrix4x4};
 use std::sync::Arc;
 
@@ -143,6 +144,46 @@ impl VisualContextTree {
                 SpatialData::Transform(transform) if in_motion.holds(transform))
         }));
         self.transforms_in_motion = transforms_in_motion;
+    }
+
+    /// Whether plans of layers made under this tree hold for the tree `published`, which differs from it only in its
+    /// visual viewport and in transforms in motion that are within their bounds.
+    pub fn plans_hold_for_transforms_of(&self, published: &Self) -> bool {
+        debug_assert!(published.transforms_in_motion.is_empty());
+        self.has_same_content_but_for_spatial_nodes(published, |node| {
+            node == VISUAL_VIEWPORT_NODE_INDEX
+                || self.transform_in_motion_of(node).is_some_and(|in_motion| {
+                    match [self, published].map(|tree| &tree.spatial_nodes[node.0 as usize].data) {
+                        [SpatialData::Transform(planned), SpatialData::Transform(current)] => {
+                            let only_moved = TransformData {
+                                matrix: current.matrix,
+                                origin: current.origin,
+                                ..*planned
+                            } == *current;
+                            only_moved && in_motion.holds(current)
+                        }
+                        _ => false,
+                    }
+                })
+        })
+    }
+
+    /// A copy of the tree, which plans of layers were made under, for a frame: its transforms in motion are as in
+    /// `published`, and its nodes carry `samples` of its visual animations, if it has any.
+    pub fn with_transforms_in_motion_of_and_samples(
+        &self,
+        published: &Self,
+        samples: Option<&[Option<VisualAnimationSample>]>,
+    ) -> Self {
+        let mut of_frame = self.clone_to_write_samples_into();
+        for in_motion in &*self.transforms_in_motion {
+            let node = in_motion.node.0 as usize;
+            of_frame.spatial_nodes[node] = published.spatial_nodes[node].clone();
+        }
+        if let Some(samples) = samples {
+            of_frame.write_samples_of_visual_animations(samples);
+        }
+        of_frame
     }
 }
 

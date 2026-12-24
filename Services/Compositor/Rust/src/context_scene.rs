@@ -11,7 +11,7 @@ use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::{CanvasId, SpatialNodeIndex};
 use libcompositing_rust::scrolling::{DisplayList, ScrollStateSnapshot, TransformWithOrigin};
 use libcompositing_rust::visual_animation::VisualAnimationSample;
-use libcompositing_rust::visual_context::VisualContextTree;
+use libcompositing_rust::visual_context::{SpatialData, TransformInMotion, VisualContextTree};
 use libgfx_rust::{
     AffineTransform, FloatMatrix4x4, FloatPoint, FloatRect, IntRect, IntSize, enclosing_int_rect, multiply_affine,
     scale_matrix,
@@ -54,8 +54,10 @@ pub struct ContextScene {
     samples_of_visual_animations: Option<SamplesOfVisualAnimations>,
     has_active_visual_animations: bool,
     /// The published tree with its visual viewport at identity, which plans of layers are made under. It stays the
-    /// same copy while the trees WebContent publishes differ from it only in the visual viewport.
+    /// same copy while the trees WebContent publishes differ from it only in the visual viewport, and in where the
+    /// transforms in motion are within their bounds.
     tree_of_layer_plans: Option<Arc<VisualContextTree>>,
+    transforms_in_motion: Arc<[TransformInMotion]>,
     /// The tree of layer plans with its visual viewport at a raster scale other than 1, by that scale and the number of
     /// the copy of the tree of layer plans.
     tree_at_raster_scale: Option<(i32, u64, Arc<VisualContextTree>)>,
@@ -80,7 +82,9 @@ struct SamplesOfVisualAnimations {
 /// were written into and the values of the samples.
 struct SampledRasterTree {
     copy_without_samples: u64,
-    values_of_samples: Rc<[Option<VisualAnimationSample>]>,
+    /// Of the published tree the transforms in motion were taken from, if there are any.
+    copy_of_transforms_in_motion: Option<u64>,
+    values_of_samples: Option<Rc<[Option<VisualAnimationSample>]>>,
     tree: Arc<VisualContextTree>,
 }
 
@@ -242,11 +246,82 @@ impl ContextScene {
             return;
         }
         self.invalidate_visual_context_tree_for_compositing();
-        self.tree_of_layer_plans = Some(VisualContextTree::tree_of_layer_plans_for(
-            &tree.for_layer_plans,
-            self.tree_of_layer_plans.as_ref(),
-        ));
         self.visual_context_tree = Some(tree.published);
+        self.renew_tree_of_layer_plans(&tree.for_layer_plans);
+    }
+
+    fn renew_tree_of_layer_plans(&mut self, for_layer_plans: &Arc<VisualContextTree>) {
+        let mut bounds_changed = false;
+        let transforms_in_motion: Vec<TransformInMotion> = self
+            .transforms_in_motion
+            .iter()
+            .filter_map(|in_motion| {
+                let widened = match for_layer_plans
+                    .spatial_nodes
+                    .get(in_motion.node.0 as usize)
+                    .map(|node| &node.data)
+                {
+                    Some(SpatialData::Transform(transform)) if in_motion.holds(transform) => return Some(*in_motion),
+                    Some(SpatialData::Transform(transform)) => in_motion.widened_to_hold(transform),
+                    _ => None,
+                };
+                bounds_changed = true;
+                widened
+            })
+            .collect();
+        if bounds_changed {
+            self.transforms_in_motion = transforms_in_motion.into();
+        }
+        if self.transforms_in_motion.is_empty() {
+            self.tree_of_layer_plans = Some(VisualContextTree::tree_of_layer_plans_for(
+                for_layer_plans,
+                self.tree_of_layer_plans.as_ref(),
+            ));
+            return;
+        }
+        if self.tree_of_layer_plans.as_ref().is_some_and(|held| {
+            *held.transforms_in_motion() == *self.transforms_in_motion
+                && held.plans_hold_for_transforms_of(for_layer_plans)
+        }) {
+            return;
+        }
+        let mut tree = (**for_layer_plans).clone();
+        tree.set_transforms_in_motion(self.transforms_in_motion.clone());
+        self.tree_of_layer_plans = Some(Arc::new(tree));
+    }
+
+    /// Takes the nodes whose transforms the page keeps changing, in the order of their indices, which plans of layers
+    /// hold for within bounds from now on.
+    pub fn set_nodes_in_motion(&mut self, nodes: &[SpatialNodeIndex]) {
+        if self
+            .transforms_in_motion
+            .iter()
+            .map(|in_motion| in_motion.node)
+            .eq(nodes.iter().copied())
+        {
+            return;
+        }
+        let Some(tree) = &self.visual_context_tree else {
+            return;
+        };
+        let for_layer_plans = VisualContextTree::with_visual_viewport_at_identity(tree);
+        self.transforms_in_motion = nodes
+            .iter()
+            .filter_map(|&node| {
+                let held = self
+                    .transforms_in_motion
+                    .iter()
+                    .find(|in_motion| in_motion.node == node);
+                held.copied().or_else(|| {
+                    let SpatialData::Transform(transform) = &for_layer_plans.spatial_nodes.get(node.0 as usize)?.data
+                    else {
+                        return None;
+                    };
+                    TransformInMotion::starting_at(node, transform)
+                })
+            })
+            .collect();
+        self.renew_tree_of_layer_plans(&for_layer_plans);
     }
 
     /// Returns false, leaving everything as it was, for a tree that does not fit the installed display list.
@@ -458,20 +533,38 @@ impl ContextScene {
                 }
             }
         };
-        let Some(samples) = &self.samples_of_visual_animations else {
+        let values_of_samples = self
+            .samples_of_visual_animations
+            .as_ref()
+            .map(|samples| &samples.values);
+        let some_transform_is_in_motion = !tree.transforms_in_motion().is_empty();
+        let published = self
+            .visual_context_tree
+            .as_ref()
+            .filter(|_| some_transform_is_in_motion);
+        if values_of_samples.is_none() && published.is_none() {
             return tree;
-        };
+        }
         let copy_without_samples = tree.copy.number();
+        let copy_of_transforms_in_motion = published.map(|published| published.copy.number());
         if let Some(sampled) = &self.sampled_raster_tree
             && sampled.copy_without_samples == copy_without_samples
-            && Rc::ptr_eq(&sampled.values_of_samples, &samples.values)
+            && sampled.copy_of_transforms_in_motion == copy_of_transforms_in_motion
+            && sampled.values_of_samples.as_ref().map(Rc::as_ptr) == values_of_samples.map(Rc::as_ptr)
         {
             return sampled.tree.clone();
         }
-        let sampled = Arc::new(tree.with_samples_of_visual_animations(&samples.values));
+        let sampled = Arc::new(match (published, values_of_samples) {
+            (Some(published), samples) => {
+                tree.with_transforms_in_motion_of_and_samples(published, samples.map(|samples| &**samples))
+            }
+            (None, Some(samples)) => tree.with_samples_of_visual_animations(samples),
+            (None, None) => unreachable!("a frame of the tree as it is needs no copy"),
+        });
         self.sampled_raster_tree = Some(SampledRasterTree {
             copy_without_samples,
-            values_of_samples: samples.values.clone(),
+            copy_of_transforms_in_motion,
+            values_of_samples: values_of_samples.cloned(),
             tree: sampled.clone(),
         });
         sampled
@@ -623,9 +716,9 @@ mod tests {
     use libcompositing_rust::visual_context::scroll_state::NO_SCROLL_STATE_SLOT;
     use libcompositing_rust::visual_context::{
         ClipNodeIndex, CompositorScrollNodeRecord, CompositorScrollTable, EffectNodeData, EffectsData, ScrollData,
-        SpatialData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree,
+        SpatialData, TransformData, TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree,
     };
-    use libgfx_rust::{Color, CompositingAndBlendingOperator};
+    use libgfx_rust::{Color, CompositingAndBlendingOperator, translation_matrix};
     use std::sync::Arc;
 
     const VIEWPORT: IntRect = IntRect::new(0, 0, 800, 600);
@@ -859,6 +952,79 @@ mod tests {
         assert!(advance_to(&mut scene, past_end_ns).some_animation_is_active);
         // The animation below the viewport runs on, and needs no frame.
         assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, past_end_ns));
+    }
+
+    #[test]
+    fn a_plan_holds_and_frames_follow_while_a_transform_in_motion_stays_within_its_bounds() {
+        let mut tree = VisualContextTree::create_identity();
+        let moving = tree.append_spatial(
+            SpatialData::Transform(TransformData {
+                matrix: FloatMatrix4x4::identity(),
+                origin: FloatPoint::default(),
+                sorting_context_root_index: None,
+                flattens_inherited_transform: false,
+                role: TransformDataRole::CssTransform,
+                synthetic_plane: false,
+                establishes_sorting_context: false,
+                bounds: BOX_ON_SCREEN.to_float(),
+            }),
+            VISUAL_VIEWPORT_NODE_INDEX,
+        );
+        let mut builder = DisplayListBuilder::new();
+        builder.append(&fill_of(VIEWPORT), &[], ContextRef::default());
+        builder.append(
+            &fill_of(BOX_ON_SCREEN),
+            &[],
+            ContextRef {
+                spatial: moving,
+                ..ContextRef::default()
+            },
+        );
+        let tree_moved_by = |x: f32| {
+            let mut moved = tree.clone();
+            let SpatialData::Transform(transform) = &mut moved.spatial_nodes[moving.0 as usize].data else {
+                unreachable!();
+            };
+            transform.matrix = translation_matrix(x, 0.0, 0.0);
+            PreparedVisualContextTree::new(Arc::new(moved))
+        };
+        let x_in_frame = |scene: &mut ContextScene| {
+            let tree = scene.raster_of_frame(AffineTransform::identity()).visual_context_tree;
+            tree.local_transform(moving, &[]).matrix.elements[0][3]
+        };
+        let layers_planned_anew = |scene: &mut ContextScene| {
+            let (list, wanted) = scene.wanted_layer_plan(VIEWPORT, &[]).unwrap();
+            if scene.reuse_layer_plan(&list, &wanted).is_some() {
+                return None;
+            }
+            let plan = ContextScene::make_layer_plan(wanted);
+            let layer_count = plan.stack.layers().len();
+            scene.hold_layer_plan(list, plan);
+            Some(layer_count)
+        };
+        let now = MonotonicTime::default();
+        let tree_at_start = Arc::new(tree.clone());
+        let list = DisplayListStorage::recorded(&builder.finish(), tree_at_start.clone());
+        let mut scene = scene_installing(list, tree_at_start);
+        assert_eq!(layers_planned_anew(&mut scene), Some(1));
+        assert!(scene.replace_visual_context_tree(tree_moved_by(10.0), now));
+        assert_eq!(layers_planned_anew(&mut scene), Some(1));
+
+        scene.set_nodes_in_motion(&[moving]);
+        assert_eq!(layers_planned_anew(&mut scene), Some(2));
+        for x in [20.0, 30.0, 40.0] {
+            assert!(scene.replace_visual_context_tree(tree_moved_by(x), now));
+            assert_eq!(layers_planned_anew(&mut scene), None);
+            assert_eq!(x_in_frame(&mut scene), x);
+        }
+        let past_bounds = 500.0;
+        assert!(scene.replace_visual_context_tree(tree_moved_by(past_bounds), now));
+        assert_eq!(layers_planned_anew(&mut scene), Some(2));
+        assert_eq!(x_in_frame(&mut scene), past_bounds);
+
+        scene.set_nodes_in_motion(&[]);
+        assert_eq!(layers_planned_anew(&mut scene), Some(1));
+        assert_eq!(x_in_frame(&mut scene), past_bounds);
     }
 
     #[test]

@@ -1038,6 +1038,17 @@ impl VisualContextTree {
     }
 
     fn has_same_content_but_maybe_the_visual_viewport_as(&self, other: &Self, ignores_visual_viewport: bool) -> bool {
+        self.transforms_in_motion == other.transforms_in_motion
+            && self.has_same_content_but_for_spatial_nodes(other, |node| {
+                ignores_visual_viewport && node == VISUAL_VIEWPORT_NODE_INDEX
+            })
+    }
+
+    fn has_same_content_but_for_spatial_nodes(
+        &self,
+        other: &Self,
+        ignores_data_of_node: impl Fn(SpatialNodeIndex) -> bool,
+    ) -> bool {
         self.structural_epoch == other.structural_epoch
             && self.animation_samples_taken_from_copy == other.animation_samples_taken_from_copy
             && self.root_isolation_effect == other.root_isolation_effect
@@ -1049,14 +1060,13 @@ impl VisualContextTree {
                 .enumerate()
                 .all(|(index, (node, other_node))| {
                     node.parent == other_node.parent
-                        && ((ignores_visual_viewport && index == VISUAL_VIEWPORT_NODE_INDEX.0 as usize)
-                            || node.data.has_same_content_as(&other_node.data))
+                        && (node.data.has_same_content_as(&other_node.data)
+                            || ignores_data_of_node(SpatialNodeIndex(index as u32)))
                 })
             && self.clip_nodes == other.clip_nodes
             && self.effect_nodes == other.effect_nodes
             && self.sampled_background_color_by_effect_index == other.sampled_background_color_by_effect_index
             && self.visual_animations == other.visual_animations
-            && self.transforms_in_motion == other.transforms_in_motion
             && self.compositor_scroll_table == other.compositor_scroll_table
     }
 
