@@ -118,8 +118,8 @@ partial interface mixin DocumentOrShadowRoot {
 // https://drafts.csswg.org/cssom-view/#extension-to-the-element-interface
 enum ScrollLogicalPosition { "start", "center", "end", "nearest" };
 dictionary ScrollIntoViewOptions : ScrollOptions {
-    ScrollLogicalPosition block = "start";
-    ScrollLogicalPosition inline = "nearest";
+    ScrollLogicalPosition block;
+    ScrollLogicalPosition inline;
     ScrollIntoViewContainer container = "all";
 };
 
