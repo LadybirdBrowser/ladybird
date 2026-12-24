@@ -496,8 +496,10 @@ fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef) {
                 }
 
                 // 3. If document’s top layer contains node, remove from the top layer immediately given node.
+                // AD-HOC: The spec leaves the fullscreen flag of node set here, since exiting fullscreen only unsets it
+                //         for elements in the top layer. We unfullscreen node instead, which unsets its flag, too.
                 if top_layer::is_in_top_layer(node) {
-                    top_layer::remove_an_element_from_the_top_layer_immediately(main_thread, node);
+                    unfullscreen_an_element(main_thread, node);
                 }
             }
         });
