@@ -10,6 +10,28 @@ use crate::css::style_value::{FunctionPayload, StyleValueData};
 use libgfx_rust::font::{FfiShapeFeature, FfiVariationAxis};
 pub use libweb_css_parser::css::font_feature_values::{FontFeatureValuesData, FontFeatureValuesRuleKind};
 
+pub(crate) const LINEAR_FEATURES: usize = 64;
+
+#[derive(Default)]
+pub(crate) struct FeatureIndices(Option<std::collections::HashMap<[u8; 4], usize>>);
+
+impl FeatureIndices {
+    pub(crate) fn find_or_append(&mut self, features: &[FfiShapeFeature], tag: [u8; 4]) -> Option<usize> {
+        if features.len() < LINEAR_FEATURES {
+            return features.iter().position(|feature| feature.tag == tag);
+        }
+        let indices = self.0.get_or_insert_with(|| {
+            features
+                .iter()
+                .enumerate()
+                .map(|(index, feature)| (feature.tag, index))
+                .collect()
+        });
+        let index = *indices.entry(tag).or_insert(features.len());
+        (index < features.len()).then_some(index)
+    }
+}
+
 /// The OpenType features that a style asks of a font. A later setting of a tag wins.
 #[derive(Default)]
 pub(crate) struct ShapeFeatures {
@@ -30,8 +52,25 @@ impl ShapeFeatures {
     }
 
     fn store(&mut self, tag: &[u8; 4], value: u32, set_by_feature_settings: bool, set_by_default: bool) {
+        self.store_at(
+            self.features.iter().position(|feature| feature.tag == *tag),
+            tag,
+            value,
+            set_by_feature_settings,
+            set_by_default,
+        );
+    }
+
+    fn store_at(
+        &mut self,
+        index: Option<usize>,
+        tag: &[u8; 4],
+        value: u32,
+        set_by_feature_settings: bool,
+        set_by_default: bool,
+    ) {
         // NB: A later setting of the feature changes its value, but font-variant-caps still asks for it.
-        match self.features.iter().position(|feature| feature.tag == *tag) {
+        match index {
             Some(index) => {
                 let feature = &mut self.features[index];
                 (feature.value, feature.set_by_feature_settings) = (value, set_by_feature_settings);
@@ -257,14 +296,18 @@ pub(crate) fn font_shape_features<'values>(
     }
 
     // 13. Font features implied by the value of font-feature-settings property are applied.
+    let mut indices = FeatureIndices::default();
     for (tag, setting) in font_feature_settings(value(Input::FontFeatureSettings)) {
-        shape.store(&tag, setting, true, false);
+        let index = indices.find_or_append(&shape.features, tag);
+        shape.store_at(index, &tag, setting, true, false);
     }
     shape
 }
 
 /// The features that a font-feature-settings value sets.
-pub(crate) fn font_feature_settings(value: Option<&StyleValueData>) -> impl Iterator<Item = ([u8; 4], u32)> + '_ {
+pub(crate) fn font_feature_settings(
+    value: Option<&StyleValueData>,
+) -> impl DoubleEndedIterator<Item = ([u8; 4], u32)> + '_ {
     let settings = match value {
         Some(StyleValueData::ValueList { values, .. }) => values.as_slice(),
         _ => &[],

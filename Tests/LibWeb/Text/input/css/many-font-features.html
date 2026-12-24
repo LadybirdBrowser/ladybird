@@ -1,0 +1,24 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.createElement("span");
+        target.textContent = "abc";
+        document.body.append(target);
+        target.style.fontVariantCaps = "small-caps";
+        const features = Array.from({ length: 4096 }, (_, i) => '"' + i.toString(36).padStart(4, "0") + '" 1');
+        target.style.fontFeatureSettings = ['"smcp" 0', ...features, '"kern" 0', '"smcp" 1'].join(",");
+        println(target.offsetWidth > 0);
+        const settings = getComputedStyle(target).fontFeatureSettings.split(",");
+        println(settings.length);
+        println(settings.filter(setting => setting.includes("smcp")).join().trim());
+
+        for (const count of [63, 64, 65]) {
+            target.style.fontFeatureSettings = [...features.slice(0, count), '"0000" 2'].join(",");
+            const computed = getComputedStyle(target).fontFeatureSettings.split(",");
+            println([computed.length, computed.find(tag => tag.includes("0000")).trim()].join());
+        }
+        target.style.removeProperty("font-feature-settings");
+        println(getComputedStyle(target).fontFeatureSettings);
+    });
+</script>
