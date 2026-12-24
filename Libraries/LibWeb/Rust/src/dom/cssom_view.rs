@@ -2228,6 +2228,29 @@ impl<'a> ScrollBox<'a> {
         ))
     }
 
+    /// What names the scroll containers around the box, this one included, innermost first.
+    pub fn scroll_chain(self) -> Vec<libcompositing_rust::scrolling::AsyncScrollNodeStableID> {
+        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let boxes = core::iter::successors(Some(self), |scroll_box| scroll_box.containing_block());
+        boxes
+            .filter(|scroll_box| {
+                host.read_rows(forced_read(), false, |rows| {
+                    crate::painting::style_queries::is_scroll_container(rows, scroll_box.slot)
+                })
+            })
+            .filter_map(|scroll_box| {
+                crate::dom::box_description::async_scroll_node_stable_id(
+                    &mut main_thread,
+                    document,
+                    host,
+                    forced_read(),
+                    scroll_box.slot,
+                )
+            })
+            .map(Into::into)
+            .collect()
+    }
+
     pub fn is_viewport(self) -> bool {
         self.host()
             .read_rows(forced_read(), false, |rows| rows.node_kind_if_live(self.slot))

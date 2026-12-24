@@ -36,7 +36,6 @@ extern "C" {
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 bool web_drag_data_store_generate_drag_image(DOM::Element&, NativeDragImage*);
 bool web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, NativeDragImage*);
-bool web_drag_data_store_compositor_context(DOM::Document const&, u64* context_id, double* device_pixels_per_css_pixel);
 }
 
 void web_drag_data_store_delete_byte_buffer(ByteBuffer* owner)
@@ -117,17 +116,6 @@ bool web_drag_data_store_generate_default_feedback(DOM::Element& element, double
     if (!snapshot.has_value())
         return false;
     *image = hand_over(snapshot->snapshot, snapshot->size, snapshot->point_in_raster);
-    return true;
-}
-
-// The context that the compositor shows the document in, if any.
-bool web_drag_data_store_compositor_context(DOM::Document const& document, u64* context_id, double* device_pixels_per_css_pixel)
-{
-    auto navigable = document.navigable();
-    if (!navigable || !navigable->has_compositor_context())
-        return false;
-    *context_id = navigable->compositor_context().id().value();
-    *device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
     return true;
 }
 

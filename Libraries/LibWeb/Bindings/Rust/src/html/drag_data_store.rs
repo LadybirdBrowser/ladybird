@@ -13,7 +13,6 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
-use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{ReleaseSnapshot, ShowDragImage};
 use libgfx_rust::{FloatPoint, FloatSize, IntPoint};
 use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
@@ -21,7 +20,7 @@ use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Inherits, Ref, allocate};
-use crate::compositor_connection::CompositorConnection;
+use crate::compositor_connection::{CompositorConnection, CompositorContext};
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::entries_api::file_system_file_entry::FileSystemFileEntry;
 use crate::file_api::blob::{BlobPropertyBag, EndingType};
@@ -38,11 +37,6 @@ unsafe extern "C" {
         drag_origin_x: f64,
         drag_origin_y: f64,
         image: &mut NativeDragImage,
-    ) -> bool;
-    fn web_drag_data_store_compositor_context(
-        document: *mut c_void,
-        context_id: &mut u64,
-        device_pixels_per_css_pixel: &mut f64,
     ) -> bool;
 }
 
@@ -150,20 +144,16 @@ impl DragImage {
         let Some(snapshot) = &self.snapshot else {
             return;
         };
-        let (mut context_id, mut device_pixels_per_css_pixel) = (0, 0.0);
-        // SAFETY: The document is live.
-        if !unsafe {
-            web_drag_data_store_compositor_context(document.as_ptr(), &mut context_id, &mut device_pixels_per_css_pixel)
-        } {
+        let Some(context) = CompositorContext::of(document) else {
             return;
-        }
-        let in_device_pixels = |length: f64| (length * device_pixels_per_css_pixel) as f32;
+        };
+        let in_device_pixels = |length: f64| (length * context.device_pixels_per_css_pixel) as f32;
         let point = |(x, y)| FloatPoint {
             x: in_device_pixels(x),
             y: in_device_pixels(y),
         };
         snapshot.connection.post(ShowDragImage {
-            context_id: CompositorContextId(context_id),
+            context_id: context.id,
             snapshot_token: snapshot.token,
             size: FloatSize {
                 width: in_device_pixels(self.size.0),

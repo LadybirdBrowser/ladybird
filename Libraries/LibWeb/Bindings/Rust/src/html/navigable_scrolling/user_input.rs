@@ -307,8 +307,7 @@ impl NavigableScrolling {
         viewport: Option<ScrollBox<'_>>,
         delta_x: f64,
         delta_y: f64,
-        performed_default_action: &mut bool,
-    ) {
+    ) -> bool {
         let delta = point(
             CssPixels::nearest_value_for(delta_x),
             CssPixels::nearest_value_for(delta_y),
@@ -318,15 +317,14 @@ impl NavigableScrolling {
             .scroll_containing_block_chain_smoothly(start, end, delta, ScrollKind::Relative, ScrollAnimationKind::Wheel)
             .is_some()
         {
-            *performed_default_action = true;
-            return;
+            return true;
         }
         if end.is_some_and(|end| !end.is_viewport()) {
-            return;
+            return false;
         }
         // NB: The viewport scrolls only along the axes a wheel scrolls it along, as the compositor would.
         let Some(facts) = viewport.map(ScrollBox::facts) else {
-            return;
+            return false;
         };
         let zero = CssPixels::default();
         let viewport_delta = point(
@@ -341,13 +339,12 @@ impl NavigableScrolling {
                 zero
             },
         );
-        if !viewport_delta.is_zero() {
-            *performed_default_action = self.scroll_viewport_by_delta(
+        !viewport_delta.is_zero()
+            && self.scroll_viewport_by_delta(
                 viewport_delta,
                 ScrollBehavior::Smooth,
                 ScrollKind::Relative,
                 ScrollAnimationKind::Wheel,
-            );
-        }
+            )
     }
 }

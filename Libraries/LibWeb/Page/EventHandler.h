@@ -54,11 +54,6 @@ enum class KeyboardActivationStep : uint8_t;
 
 namespace Web {
 
-struct AsyncScrollOperation {
-    GC::Ptr<HTML::LocalNavigable> navigable;
-    Compositing::AsyncScrollOperationID operation_id { 0 };
-};
-
 // Content another process hosts under the pointer: the event goes to that process, at this position in the
 // viewport of the navigable it hosts.
 struct RemoteInputEventTarget {
@@ -81,7 +76,9 @@ public:
     void set_handling_outdated_input(bool handling_outdated_input) { m_handling_outdated_input = handling_outdated_input; }
     void set_handling_input_event_id(u64 input_event_id) { m_handling_input_event_id = input_event_id; }
     u64 handling_input_event_id() const { return m_handling_input_event_id; }
-    EventResult handle_mousewheel(CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, double wheel_delta_x, double wheel_delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, Web::WheelDeltaPrecision = Web::WheelDeltaPrecision::Discrete, Web::ScrollGesturePhase = Web::ScrollGesturePhase::None, bool async_scroll_performed_default_action = false, Optional<AsyncScrollOperation>* async_scroll_operation = nullptr, Optional<RemoteInputEventTarget>* remote_target = nullptr, Optional<Web::WheelGestureMark> = {});
+    // The operation follows the scroll that the compositor starts for the input, for tests.
+    EventResult handle_mousewheel(WheelInput const&, AsyncScrollOperation*, Optional<RemoteInputEventTarget>* remote_target);
+    static GC::Ptr<HTML::LocalNavigable> local_navigable_with_compositor_context(Page&, Web::CompositorContextId);
     EventResult handle_pointer_event(Web::MouseEvent const&, CSSPixelPoint, CSSPixelPoint screen_position, Optional<RemoteInputEventTarget>& remote_target);
 
     // The pointers of the navigable, a cell of Bindings/Rust/src/page/pointers, which the first of them to reach it makes.
@@ -180,36 +177,16 @@ public:
     void clear_hover_for_next_test();
 
 private:
-    void record_input_routing(InputRoutingDecision, Optional<AsyncScrollNodeStableID> scroller = {}, GC::Ptr<DOM::Node const> target = {}, InputTraceStage = InputTraceStage::WebContent);
     GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
 
     void fill_key_input_state(DOM::RustFFI::KeyInputState&) const;
 
     MouseContext mouse_context() const;
-    struct Target {
-        Compositing::RustFFI::NodeSlotId hit_node;
-        NonnullRefPtr<Layout::NodeArena> arena;
-        DOM::NodeIdentity node;
-
-        Layout::Node* layout_node(Layout::BegunRead const& read) const;
-        GC::Ptr<DOM::Node> dom_node() const;
-    };
-    // https://w3c.github.io/pointerlock/#dfn-pointer-lock-target, if it is in this handler's document. The events of the
-    // locked pointer go to it, as those of a captured pointer go to the pointer capture target override.
-    GC::Ptr<DOM::Element> pointer_lock_target() const;
-    Optional<Target> target_for_mouse_position(CSSPixelPoint position);
 
     void run_activation_behavior(DOM::Node const&, unsigned button, unsigned modifiers);
 
     EventResult finish_pointer_input(EventResult, PointerInputOutcome const&, u32 button, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target);
     void show_context_menu(ContextMenu const&, unsigned modifiers);
-
-    // Both drop the latch when what it refers to is gone from the document, so that the event is targeted afresh.
-    Layout::Node* validated_latched_wheel_event_target_layout_node(Layout::BegunRead const& read, DOM::Document&);
-    template<typename Callback>
-    EventResult dispatch_to_local_child(HTML::LocalNavigable&, Callback&&);
-    Optional<EventResult> dispatch_event_to_nested_navigable(Layout::Node const&, GC::Ptr<DOM::Node>, CSSPixelPoint, Optional<RemoteInputEventTarget>*, Function<EventResult(EventHandler&, CSSPixelPoint)>);
-    u64 hover_input_event_id() const;
 
     void note_hover_may_be_stale();
     bool has_committed_root_box() const;
@@ -224,19 +201,6 @@ private:
     u64 m_handling_input_event_id { 0 };
     GC::Ptr<GC::ForeignCell> m_pointers;
     GC::Weak<DOM::Element> m_keyboard_activation_target;
-
-    // The target of the wheel gesture in progress, which the gesture's later wheel events go to without hit testing.
-    // The compositor latches the scroller of the gesture.
-    struct WheelEventTargetLatch {
-        // The gesture the compositor named for the event that started the latch, which only events it names the same
-        // gesture for continue.
-        Optional<u64> wheel_gesture_id;
-        GC::Weak<DOM::Node> wheel_event_target;
-        // The events go to the box of this pseudo-element rather than the target's own.
-        Optional<CSS::PseudoElement> wheel_event_target_pseudo_element {};
-        bool gesture_handed_to_nested_navigable { false };
-    };
-    Optional<WheelEventTargetLatch> m_wheel_event_target_latch;
 };
 
 }
