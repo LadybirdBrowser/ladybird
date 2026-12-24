@@ -121,17 +121,7 @@ struct ChildLists {
 /// outside the lists the marks ask for has an answer here.
 pub(in crate::layout) fn pending_build_keeps_boxes_of(arena: &mut LayoutNodeArena, inherited_from: &[u32]) -> bool {
     let marks = arena.layout_tree_update_marks();
-    let mut chain = Vec::with_capacity(inherited_from.len());
-    for &raw in inherited_from {
-        let Some(node) = StyleNodeID::from_raw(raw) else {
-            return false;
-        };
-        chain.push(node);
-    }
-    let Some((&element, ancestors)) = chain.split_first() else {
-        return false;
-    };
-    if chain.iter().any(|&node| marks.may_build_box_again(node)) {
+    if !marks.chain_allows_box_reuse(inherited_from) {
         return false;
     }
     if !marks.need_build() {
@@ -148,6 +138,11 @@ pub(in crate::layout) fn pending_build_keeps_boxes_of(arena: &mut LayoutNodeAren
     if !arena.with_style_store(RetainedState::holds_no_records_opening_or_closing_quotes) {
         return false;
     }
+    let mut chain = inherited_from
+        .iter()
+        .map(|&raw| StyleNodeID::from_raw(raw).expect("validated style node ID"));
+    let mut ancestors = chain.clone();
+    let element = ancestors.next().expect("nonempty inheritance chain");
     // NB: The build plans the list of the element itself from a window where the list only gained or lost children
     //     (see `marked_children_of_window_candidates`). Any other change of the list may change its box too.
     let gains_or_loses_children_only = marks.reuse_reasons(element)
@@ -157,7 +152,7 @@ pub(in crate::layout) fn pending_build_keeps_boxes_of(arena: &mut LayoutNodeAren
     if marks.needs(element) && !gains_or_loses_children_only {
         return false;
     }
-    if ancestors.iter().any(|&ancestor| marks.needs(ancestor)) {
+    if ancestors.clone().any(|ancestor| marks.needs(ancestor)) {
         return false;
     }
     let marks_generation = marks.generation();
@@ -170,13 +165,13 @@ pub(in crate::layout) fn pending_build_keeps_boxes_of(arena: &mut LayoutNodeAren
     let Some(lists) = &arena.pending_build_child_lists.lists else {
         return false;
     };
-    if ancestors.iter().any(|ancestor| lists.elements.contains(ancestor)) {
+    if ancestors.any(|ancestor| lists.elements.contains(&ancestor)) {
         return false;
     }
     // NB: The build fixes up the nearest table above a list of a part of a table (see `finish_planned_list`), which
     //     may be a table that holds the element.
     !lists.fixes_table_up
-        || !chain.iter().any(|&node| {
+        || !chain.any(|node| {
             let row = arena.bound_row(node);
             !row.is_invalid() && display_of_box(arena, row).is_table_inside()
         })
