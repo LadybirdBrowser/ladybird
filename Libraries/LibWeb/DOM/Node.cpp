@@ -2736,11 +2736,6 @@ public:
         HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
     }
 
-    static HTML::Navigable* choose_a_navigable_for_form(Node* form, Node* form_document, size_t form_target, void const* rust_url)
-    {
-        return HTML::choose_a_navigable_for_form(as<HTML::HTMLFormElement>(*form), as<Document>(*form_document), form_target, rust_url).ptr();
-    }
-
     static u64 plan_form_navigation(Node* form, RustFFI::FormNavigation const* navigation, Node* submitter)
     {
         return HTML::plan_form_navigation(as<HTML::HTMLFormElement>(*form), *navigation, as<HTML::HTMLElement>(*submitter));
@@ -3545,7 +3540,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,
-        .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .fire_command_event = RustDOMHooks::fire_command_event,
         .popover_step = RustDOMHooks::popover_step,

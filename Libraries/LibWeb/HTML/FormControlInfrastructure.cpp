@@ -37,26 +37,6 @@ void fire_formdata_event(HTMLFormElement& form, XHR::FormData& form_data)
     form.dispatch_event(form_data_event);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
-GC::Ptr<Navigable> choose_a_navigable_for_form(HTMLFormElement& form, DOM::Document& form_document, size_t form_target, void const* rust_url)
-{
-    URL::URL parsed_action;
-    URL::URL::set_from_rust_callback(&parsed_action, static_cast<URL::FFI::RustUrl const*>(rust_url));
-    Optional<Utf16String> form_target_string;
-    if (form_target)
-        form_target_string = Utf16String::from_raw(form_target);
-
-    // 20. Let target be the result of getting an element's target given submitter's form owner and formTarget.
-    auto target = form.get_an_elements_target(move(form_target_string));
-
-    // 21. Let noopener be the result of getting an element's noopener with form, parsed action, and target.
-    auto no_opener = form.get_an_elements_noopener(parsed_action, target);
-
-    // 22. Let targetNavigable be the first return value of applying the rules for choosing a navigable given target,
-    //     form's node navigable, and noopener.
-    return form_document.navigable()->choose_a_navigable(target, no_opener).navigable;
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#plan-to-navigate
 // NB: libweb_rust takes the other steps, see Rust/src/html/form_submission.rs.
 u64 plan_form_navigation(HTMLFormElement& form, DOM::RustFFI::FormNavigation const& navigation, HTMLElement& submitter_element)

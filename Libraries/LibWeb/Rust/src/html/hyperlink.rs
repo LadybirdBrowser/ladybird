@@ -899,7 +899,7 @@ pub(super) fn link_types_include(main_thread: &MainThread<'_>, element: NodeRef,
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#get-an-element's-target
-fn get_an_elements_target(
+pub(super) fn get_an_elements_target(
     main_thread: &MainThread<'_>,
     element: NodeRef,
     mut target: Option<ak::Utf16String>,
@@ -934,7 +934,7 @@ fn get_an_elements_target(
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#get-an-element's-noopener
-fn get_an_elements_noopener(
+pub(super) fn get_an_elements_noopener(
     main_thread: &MainThread<'_>,
     element: NodeRef,
     url: &Url,
