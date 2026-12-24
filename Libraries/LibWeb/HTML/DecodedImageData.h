@@ -113,8 +113,8 @@ GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document&, Gfx::
 // at the size its draws need, or, at the smallest size that still covers ideal_size, once script asks for that. It is
 // decoded in this process once its pixels are read.
 GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document&, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size);
-// Makes the image data of a multi-frame image that the decoder streams, which the compositor of the document's page moves
-// through by itself under the id of the first frame.
-GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document&, Platform::DecodedImage&, Gfx::DecodedImageFrame first_frame);
+// Makes the image data of a multi-frame image, which the compositor moves through by itself, having its frames decoded from
+// the encoded data.
+GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document&, Platform::DecodedImage&, Gfx::DecodedImageFrame const& first_frame, Core::AnonymousBuffer const& encoded_data);
 
 }

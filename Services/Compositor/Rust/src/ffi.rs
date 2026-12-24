@@ -601,11 +601,10 @@ pub extern "C" fn compositor_core_still_image_was_decoded(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_image_decoder_was_connected(core: &CompositorCore, web_content_client_id: u64) {
-    core.image_decoder_was_connected(WebContentClientId(web_content_client_id));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_image_decoder_was_lost(core: &CompositorCore, web_content_client_id: u64) {
-    core.image_decoder_was_lost(WebContentClientId(web_content_client_id));
+pub extern "C" fn compositor_core_image_decoder_changed(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    last_one_had_answered: bool,
+) {
+    core.image_decoder_changed(WebContentClientId(web_content_client_id), last_one_had_answered);
 }

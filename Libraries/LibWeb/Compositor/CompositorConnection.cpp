@@ -159,8 +159,16 @@ EncodedImage::EncodedImage(Gfx::IntSize natural_size, bool can_decode_at_reduced
         .can_decode_at_reduced_sizes = can_decode_at_reduced_sizes,
         .encoded_data = move(encoded_data),
         .pixels = {},
+        .animation = {},
     }
 {
+}
+
+EncodedImage::EncodedImage(Gfx::DecodedImageFrame const& first_frame, Compositing::ImageAnimation animation, Core::AnonymousBuffer encoded_data)
+    : EncodedImage(first_frame.size(), false, move(encoded_data))
+{
+    m_resource.pixels = first_frame;
+    m_resource.animation = move(animation);
 }
 
 EncodedImage::~EncodedImage()
@@ -180,6 +188,20 @@ void EncodedImage::set_pixels(Optional<Gfx::DecodedImageFrame> pixels)
     MutexLocker locker(resources_registered_with_compositors().mutex);
     // NB: The old frame unregisters itself as it is destroyed, which takes the lock, so it outlasts the locker.
     swap(m_resource.pixels, pixels);
+}
+
+void EncodedImage::set_is_animating(bool is_animating)
+{
+    auto start_time = is_animating ? MonotonicTime::now() : Optional<MonotonicTime> {};
+    auto& registry = resources_registered_with_compositors();
+    MutexLocker locker(registry.mutex);
+    m_resource.animation->start_time = start_time;
+    for (auto& [poster, resources] : registry.resources_by_poster) {
+        if (!resources.encoded_image_ids.contains(id()))
+            continue;
+        auto encoded_message = MUST(Messages::CompositorWebContentServer::SetImageAnimationStartTime::static_encode(m_resource.id, start_time));
+        (void)poster->try_post(encoded_message);
+    }
 }
 
 static void start_registering_resources_with_compositor(IPC::ThreadSafeMessagePoster& poster)
@@ -334,8 +356,8 @@ void CompositorConnection::hand_poster_to_paint_thread()
     paint_stage_adopt_compositor_poster(m_poster->to_ffi_with_one_reference());
 }
 
-// Gives the compositor a connection of its own to this process's image decoder, so that an animated image keeps getting
-// frames while the main thread is busy.
+// Gives the compositor a connection of its own to this process's image decoder, so that it can have images decoded while
+// the main thread is busy.
 void CompositorConnection::ensure_image_decoder_channel()
 {
     auto& image_codec = Platform::ImageCodecPlugin::the();
@@ -353,39 +375,13 @@ void CompositorConnection::ensure_image_decoder_channel()
     m_image_decoder_channel_client_generation = image_codec.client_generation();
 }
 
-void CompositorConnection::add_animated_image(u64 frame_id, AnimatedImageRegistration const& image)
+AnimatedImageState CompositorConnection::animated_image_state_for_testing(EncodedImage const& image)
 {
-    if (!can_send_message_to_compositor())
-        return;
-    ensure_image_decoder_channel();
-    // NB: Session ids start over with each decoder, so a session of a replaced decoder could name one of another image.
-    auto session_id = image.image_decoder_client_generation == Platform::ImageCodecPlugin::the().client_generation() ? image.session_id : 0;
-    async_add_animated_image(frame_id, session_id, image.size, image.color_space, image.frame_durations_in_milliseconds, image.loop_count);
-}
-
-void CompositorConnection::remove_animated_image(u64 frame_id)
-{
-    if (can_send_message_to_compositor())
-        async_remove_animated_image(frame_id);
-}
-
-void CompositorConnection::start_animated_image(u64 frame_id)
-{
-    if (can_send_message_to_compositor())
-        async_start_animated_image(frame_id);
-}
-
-void CompositorConnection::stop_animated_image(u64 frame_id)
-{
-    if (can_send_message_to_compositor())
-        async_stop_animated_image(frame_id);
-}
-
-AnimatedImageState CompositorConnection::animated_image_state_for_testing(u64 frame_id)
-{
-    if (!can_send_message_to_compositor())
+    // NB: Only an image that a display list drew is registered already.
+    FfiDrawnImage const images[] { { .frame = nullptr, .encoded_image = &image } };
+    if (!can_send_message_to_compositor() || !register_images_with_compositor(*m_poster, images))
         return {};
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::AnimatedImageStateForTesting>(frame_id);
+    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::AnimatedImageStateForTesting>(Compositing::ImageFrameResourceId { image.id() });
     if (!response) {
         did_lose_compositor();
         return {};
@@ -1051,6 +1047,7 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
 extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id);
 extern "C" WEB_API void web_encoded_image_destroy(Web::Compositor::EncodedImage*);
 extern "C" WEB_API void web_encoded_image_set_pixels(Web::Compositor::EncodedImage*, Gfx::DecodedImageFrame const*);
+extern "C" WEB_API void web_encoded_image_set_is_animating(Web::Compositor::EncodedImage*, bool);
 
 extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id)
 {
@@ -1067,4 +1064,9 @@ extern "C" WEB_API void web_encoded_image_destroy(Web::Compositor::EncodedImage*
 extern "C" WEB_API void web_encoded_image_set_pixels(Web::Compositor::EncodedImage* image, Gfx::DecodedImageFrame const* frame)
 {
     image->set_pixels(frame ? Optional<Gfx::DecodedImageFrame> { *frame } : OptionalNone {});
+}
+
+extern "C" WEB_API void web_encoded_image_set_is_animating(Web::Compositor::EncodedImage* image, bool is_animating)
+{
+    image->set_is_animating(is_animating);
 }

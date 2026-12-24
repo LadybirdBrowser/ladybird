@@ -221,6 +221,15 @@ async function waitForImageAnimationState(url, predicate, targetWindow = window)
     });
 }
 
+// Waits until the animated image has shown so many different frames since the call, and answers its state then.
+async function waitForShownImageFrames(url, frameCount) {
+    const shownFrames = new Set();
+    return waitForImageAnimationState(url, state => {
+        shownFrames.add(state.shownFrameIndex);
+        return shownFrames.size === frameCount;
+    });
+}
+
 const __testErrorHandlerController = new AbortController();
 window.addEventListener(
     "error",

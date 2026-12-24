@@ -21,6 +21,8 @@ unsafe extern "C" {
     ) -> NonNull<c_void>;
     fn web_encoded_image_destroy(image: *mut c_void);
     fn web_encoded_image_set_pixels(image: *mut c_void, frame: *const c_void);
+    /// Has the animated image start over from now, or stop.
+    fn web_encoded_image_set_is_animating(image: *mut c_void, is_animating: bool);
 }
 
 struct EncodedImage {
@@ -42,8 +44,8 @@ impl Drop for EncodedImage {
     }
 }
 
-/// A `Web::Compositor::EncodedImage`: a still image with the data it is decoded from, which the compositor has decoded while
-/// its display lists draw it.
+/// A `Web::Compositor::EncodedImage`: an image with the data it is decoded from, which the compositor has decoded while its
+/// display lists draw it.
 #[derive(Clone)]
 pub(crate) struct EncodedImageHandle(Arc<EncodedImage>);
 
@@ -60,7 +62,7 @@ impl EncodedImageHandle {
         encoded_data_size: usize,
     ) -> Self {
         let mut id = 0;
-        // SAFETY: Guaranteed by the caller. C++ hands the image over.
+        // SAFETY: Guaranteed by the caller.
         let raw = unsafe {
             web_encoded_image_create(
                 natural_size.0,
@@ -70,6 +72,21 @@ impl EncodedImageHandle {
                 &mut id,
             )
         };
+        // SAFETY: C++ handed the image over.
+        unsafe { Self::adopt(raw, id, natural_size, encoded_data_size) }
+    }
+
+    /// Takes over an image that C++ made.
+    ///
+    /// # Safety
+    ///
+    /// `raw` must be a `Web::Compositor::EncodedImage` of the id, size and size of encoded data that nothing else destroys.
+    pub(crate) unsafe fn adopt(
+        raw: NonNull<c_void>,
+        id: u64,
+        natural_size: (i32, i32),
+        encoded_data_size: usize,
+    ) -> Self {
         Self(Arc::new(EncodedImage {
             raw,
             id,
@@ -89,6 +106,12 @@ impl EncodedImageHandle {
 
     pub(crate) fn encoded_data_size(&self) -> usize {
         self.0.encoded_data_size
+    }
+
+    /// Has the animated image start over from its first frame, or stay on the frame it shows.
+    pub(crate) fn set_is_animating(&self, is_animating: bool) {
+        // SAFETY: The handle keeps the image live.
+        unsafe { web_encoded_image_set_is_animating(self.0.raw.as_ptr(), is_animating) };
     }
 
     /// Has a compositor that is yet to hear of the image start out with `frame`, if any.
@@ -184,4 +207,7 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_encoded_image_set_pixels(_: *mut c_void, _: *const c_void) {}
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_encoded_image_set_is_animating(_: *mut c_void, _: bool) {}
 }

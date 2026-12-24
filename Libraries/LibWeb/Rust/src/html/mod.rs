@@ -12,6 +12,7 @@ pub(crate) mod accessibility_testing;
 pub(crate) mod accessibility_tree;
 pub(crate) mod accessible_name;
 pub(crate) mod all_collection;
+pub mod animated_image;
 pub(crate) mod aria_attributes;
 pub(crate) mod aria_role;
 pub(crate) mod attr_associated;

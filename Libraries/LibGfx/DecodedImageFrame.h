@@ -71,18 +71,11 @@ public:
     // For the same pixels decoded again, which caches keyed by the id of a frame may still hold.
     static ErrorOr<DecodedImageFrame> create_with_id(u64 id, Bitmap const&, ColorSpace = {}, Optional<GainMap> = {});
 
-    DecodedImageFrame with_new_id() const;
-
     // An id that no frame has, for an image that is drawn with other frames over time.
     // NB: Defined out of line, as each library that this was inlined into could count for itself.
     static u64 allocate_id();
 
-    DecodedImageFrame with_pixels_reinterpreted_in(ColorSpace color_space) const
-    {
-        auto frame = with_new_id();
-        frame.m_color_space = move(color_space);
-        return frame;
-    }
+    DecodedImageFrame with_pixels_reinterpreted_in(ColorSpace) const;
 
     DecodedGainMap const* gain_map() const { return m_identity->gain_map(); }
     ColorSpace const& color_space() const { return m_color_space; }

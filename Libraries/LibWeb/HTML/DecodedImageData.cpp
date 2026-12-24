@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/WeakPtr.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
@@ -30,32 +29,22 @@
 
 namespace Web::HTML {
 
-// The compositor host of an animated image, which the Rust cell of the image owns.
-struct AnimatedImageCompositorHost {
-    AK_ALLOC_WITH_KMALLOC;
-
-    WeakPtr<Compositor::CompositorHost> host;
-};
-
 extern "C" {
 void web_rust_decoded_image_data_set_is_cors_cross_origin(DecodedImageData*, bool);
 void web_rust_decoded_image_data_restart_animation(DecodedImageData*);
 void web_rust_decoded_image_data_document_state_changed(DecodedImageData*, DOM::RustFFI::DocumentStateChange);
-Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_default_frame(DecodedImageData const*);
+Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height);
 bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, float dest_width, float dest_height, float accumulated_scale_x, float accumulated_scale_y, u8 color_scheme, DOM::RustFFI::VectorImagePaint*);
 Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVG::SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
 DecodedImageData* web_rust_decoded_image_data_create_bitmap(DOM::Document&, Gfx::DecodedImageFrame const*, size_t frame_count, i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, u8 reduction_denominator, bool is_drawn_as_still_image, Core::AnonymousBuffer const& encoded_data, size_t encoded_data_size);
-DecodedImageData* web_rust_decoded_image_data_create_animated_bitmap(DOM::Document&, i64 session_id, u32 frame_count, u32 loop_count, Gfx::DecodedImageFrame* first_frame, Gfx::DecodedImageFrame* default_frame, u64 image_decoder_client_generation, AnimatedImageCompositorHost*);
+DecodedImageData* web_rust_decoded_image_data_create_animated_bitmap(DOM::Document&, Compositor::EncodedImage*, u64 image_id, size_t encoded_data_size, Gfx::DecodedImageFrame* first_frame);
 
 DOM::DocumentObserver* web_html_decoded_image_data_observe_document(DOM::Document&, DecodedImageData*);
 void web_rust_css_image_resources_image_data_did_update(void* client);
 bool web_html_decoded_image_data_document_is_fully_active_and_visible(DOM::DocumentObserver&);
-void web_html_animated_image_start(AnimatedImageCompositorHost const&, u64 frame_id);
-void web_html_animated_image_stop(AnimatedImageCompositorHost const&, u64 frame_id);
-void web_html_animated_image_destroy(AnimatedImageCompositorHost*, u64 frame_id, i64 session_id, u64 image_decoder_client_generation);
 }
 
 static CSS::SizeWithAspectRatio natural_size_from(Layout::RustFFI::FfiNaturalSize const& natural_size)
@@ -136,7 +125,7 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::current_frame(Gfx::IntSize si
     case Kind::Bitmap:
         return frame_at(static_cast<Gfx::DecodedImageFrame const*>(DOM::RustFFI::rust_bitmap_image_current_frame(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content))));
     case Kind::AnimatedBitmap:
-        return frame_at(static_cast<Gfx::DecodedImageFrame const*>(facts().content));
+        return frame_at(web_rust_decoded_image_data_animated_first_frame(this));
     case Kind::Vector:
         return frame_at(web_rust_decoded_image_data_vector_frame(this, size.width(), size.height()));
     }
@@ -151,7 +140,6 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize si
     case Kind::Bitmap:
         return frame_at(static_cast<Gfx::DecodedImageFrame const*>(DOM::RustFFI::rust_bitmap_image_default_frame(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content))));
     case Kind::AnimatedBitmap:
-        return frame_at(web_rust_decoded_image_data_animated_default_frame(this));
     case Kind::Vector:
         // FIXME: Implement this properly once we support animated SVGs, potentially by creating a temporary internal
         //        document which has animations disabled.
@@ -189,17 +177,14 @@ CSS::SizeWithAspectRatio DecodedImageData::natural_size() const
 Optional<Painting::ImagePaint> DecodedImageData::image_paint(Painting::ImagePaintRequest const& request) const
 {
     switch (kind()) {
-    case Kind::Bitmap: {
+    case Kind::Bitmap:
+    case Kind::AnimatedBitmap: {
         // NB: What asks for the image here, e.g. a cursor, rasterizes it into a bitmap of its own right away, which no
         //     recording reports the draw of, so it gets the image at its full size.
         auto frame = default_frame();
         if (!frame.has_value())
             return {};
         return Painting::ImagePaint { Painting::ImagePaint::DecodedFrame { .frame = frame.release_value(), .natural_size = { facts().natural_width, facts().natural_height } } };
-    }
-    case Kind::AnimatedBitmap: {
-        auto const& frame = *static_cast<Gfx::DecodedImageFrame const*>(facts().content);
-        return Painting::ImagePaint { Painting::ImagePaint::DecodedFrame { .frame = frame, .natural_size = frame.size() } };
     }
     case Kind::Vector: {
         DOM::RustFFI::VectorImagePaint paint {};
@@ -272,56 +257,6 @@ bool web_html_decoded_image_data_document_is_fully_active_and_visible(DOM::Docum
     return observer.document()->is_fully_active() && !observer.document()->hidden();
 }
 
-void web_html_animated_image_start(AnimatedImageCompositorHost const& compositor_host, u64 frame_id)
-{
-    if (compositor_host.host)
-        compositor_host.host->start_animated_image(frame_id);
-}
-
-void web_html_animated_image_stop(AnimatedImageCompositorHost const& compositor_host, u64 frame_id)
-{
-    if (compositor_host.host)
-        compositor_host.host->stop_animated_image(frame_id);
-}
-
-void web_html_animated_image_destroy(AnimatedImageCompositorHost* compositor_host, u64 frame_id, i64 session_id, u64 image_decoder_client_generation)
-{
-    if (compositor_host && compositor_host->host)
-        compositor_host->host->remove_animated_image(frame_id);
-    delete compositor_host;
-    // NB: Session ids start over with each decoder, so a replacement may have given this id to another image.
-    auto& image_codec = Platform::ImageCodecPlugin::the();
-    if (image_codec.client_generation() == image_decoder_client_generation)
-        image_codec.stop_animation_decode(session_id);
-}
-
-GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document& document, Platform::DecodedImage& result, Gfx::DecodedImageFrame first_frame)
-{
-    auto session_id = result.session_id;
-    u32 frame_count = result.all_durations.size();
-    auto generation = Platform::ImageCodecPlugin::the().client_generation();
-    AnimatedImageCompositorHost* weak_compositor_host = nullptr;
-    auto& page = document.page();
-    page.ensure_compositor_host();
-    if (page.has_compositor_host()) {
-        auto& compositor_host = page.compositor_host();
-        compositor_host.add_animated_image(first_frame.id(), {
-                                                                 .session_id = session_id,
-                                                                 .size = first_frame.size(),
-                                                                 .color_space = move(result.color_space),
-                                                                 .frame_durations_in_milliseconds = move(result.all_durations),
-                                                                 .loop_count = result.loop_count,
-                                                                 .image_decoder_client_generation = generation,
-                                                             });
-        weak_compositor_host = new AnimatedImageCompositorHost { compositor_host.make_weak_ptr<Compositor::CompositorHost>() };
-    }
-    // NB: The compositor replaces the pixels of the first frame under its id, so what wants the default image rather than
-    //     the animation, such as feImage, gets the same pixels under an id of their own.
-    auto* default_frame = new Gfx::DecodedImageFrame { first_frame.with_new_id() };
-    auto* animated_frame = new Gfx::DecodedImageFrame { move(first_frame) };
-    return *web_rust_decoded_image_data_create_animated_bitmap(document, session_id, frame_count, result.loop_count, animated_frame, default_frame, generation, weak_compositor_host);
-}
-
 GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document& document, Gfx::DecodedImageFrame const& frame, size_t frame_count, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes)
 {
     // NB: The document of an SVG image is rasterized right away, so its images are drawn with frames at full size.
@@ -342,12 +277,30 @@ static Compositor::CompositorConnection* ensure_compositor_connection(Page& page
     return page.has_compositor_host() ? page.compositor_host().compositor_connection() : nullptr;
 }
 
+// NB: The compositor would ask for the channel once it draws an image that it has to decode, when this thread may be busy.
+static void connect_compositor_to_image_decoder(Page& page)
+{
+    if (auto* compositor = ensure_compositor_connection(page))
+        compositor->ensure_image_decoder_channel();
+}
+
+GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document& document, Platform::DecodedImage& result, Gfx::DecodedImageFrame const& first_frame, Core::AnonymousBuffer const& encoded_data)
+{
+    VERIFY(!document.is_decoded_svg());
+    connect_compositor_to_image_decoder(document.page());
+    Compositing::ImageAnimation animation {
+        .frame_durations_in_milliseconds = move(result.all_durations),
+        .loop_count = result.loop_count,
+        .start_time = {},
+    };
+    auto* image = new Compositor::EncodedImage(first_frame, move(animation), encoded_data);
+    return *web_rust_decoded_image_data_create_animated_bitmap(document, image, image->id(), encoded_data.size(), new Gfx::DecodedImageFrame { first_frame });
+}
+
 GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document& document, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size)
 {
     VERIFY(!document.is_decoded_svg());
-    // NB: The compositor would ask for the channel once it draws the image, when this thread may be busy.
-    if (auto* compositor = ensure_compositor_connection(document.page()))
-        compositor->ensure_image_decoder_channel();
+    connect_compositor_to_image_decoder(document.page());
     u8 reduction_denominator = can_decode_at_reduced_sizes ? Gfx::reduction_denominator_covering(natural_size, ideal_size) : 1;
     return *web_rust_decoded_image_data_create_bitmap(document, nullptr, 1, natural_size.width(), natural_size.height(), can_decode_at_reduced_sizes, reduction_denominator, true, encoded_data, encoded_data.size());
 }

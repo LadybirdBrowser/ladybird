@@ -5,18 +5,15 @@
  */
 
 #include <Compositor/AnimatedImage.h>
+#include <LibGfx/Bitmap.h>
 #include <LibTest/TestCase.h>
 
 TEST_CASE(short_frame_delays_in_a_mixed_animation)
 {
-    Compositor::AnimatedImage image({
-        .session_id = 1,
-        .size = { 1, 1 },
-        .color_space = {},
-        .frame_durations_in_milliseconds = { 0, 1, 5, 10, 11, 20, 70 },
-    });
+    auto first_frame = MUST(Gfx::DecodedImageFrame::create(MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }))));
+    Compositor::AnimatedImage image(move(first_frame), { .frame_durations_in_milliseconds = { 0, 1, 5, 10, 11, 20, 70 }, .loop_count = 0, .start_time = {} });
     auto start = MonotonicTime::now();
-    image.start(start);
+    image.set_start_time(start);
 
     constexpr Array<u32, 7> frame_ends { 100, 200, 300, 400, 411, 431, 501 };
     for (u32 i = 0; i < frame_ends.size(); ++i) {

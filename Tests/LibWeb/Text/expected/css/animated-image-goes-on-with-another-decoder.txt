@@ -1,0 +1,1 @@
+PASS: the image shows frames that another decoder gave

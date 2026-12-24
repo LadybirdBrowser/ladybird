@@ -12,9 +12,8 @@
 //! call, see libweb_rust's html::decoded_image. The image is one of three kinds:
 //!
 //! - A raster image whose frame the main thread keeps, whose policy is libweb_rust's html::bitmap_image.
-//! - An animated raster image, which the compositor moves through by itself under the id of its first frame. The
-//!   display lists draw that frame, so they stay the same as the image advances, and the main thread only starts and
-//!   stops the animation.
+//! - An animated raster image, which the compositor moves through by itself, see libweb_rust's html::animated_image. The
+//!   display lists stay the same as the image advances, and the main thread only starts and stops the animation.
 //! - An SVG image, whose document C++ lays out and records at the sizes the image is drawn at. What it rendered is kept
 //!   here, by size, until the document asks for a new frame.
 
@@ -30,6 +29,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
 use libweb_rust::dom::bindings::{OnMainThreadByContract, svg_element_has_active_view_box, svg_element_view_box_size};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::animated_image::AnimatedImage;
 use libweb_rust::html::bitmap_image::{self, BitmapImage};
 use libweb_rust::html::decoded_image::{
     AnimatedImageFactsForTesting, DECODED_IMAGE_DATA_FACTS_OFFSET, DecodedImageDataFacts, DecodedImageKind,
@@ -48,20 +48,6 @@ unsafe extern "C" {
     ) -> NonNull<c_void>;
     /// Whether the document of the DOM::DocumentObserver is fully active and visible.
     fn web_html_decoded_image_data_document_is_fully_active_and_visible(observer: NonNull<c_void>) -> bool;
-    /// Starts the animation of the frame with the id on the compositor host the WeakPtr<CompositorHost> names, if that is
-    /// still alive.
-    fn web_html_animated_image_start(compositor_host: NonNull<c_void>, frame_id: u64);
-    /// Stops the animation of the frame with the id.
-    fn web_html_animated_image_stop(compositor_host: NonNull<c_void>, frame_id: u64);
-    /// Removes the animation of the frame with the id from the compositor host the WeakPtr<CompositorHost> names, which
-    /// may be null, destroys the WeakPtr, and stops the decode of the animation unless the decoder that gave it has been
-    /// replaced since.
-    fn web_html_animated_image_destroy(
-        compositor_host: *mut c_void,
-        frame_id: u64,
-        session_id: i64,
-        image_decoder_client_generation: u64,
-    );
 
     /// The sizing of the SVG image whose root element is `root`, from its style.
     fn web_svg_image_sizing(root: NonNull<c_void>, sizing: &mut VectorSizing);
@@ -114,18 +100,8 @@ unsafe extern "C" {
 
 /// What the cell holds for an animated raster image.
 struct AnimatedBitmap {
-    session_id: i64,
-    frame_count: u32,
-    loop_count: u32,
-    /// The frame that the display lists draw, whose pixels the compositor replaces as the image advances.
-    first_frame: ImageFrameHandle,
-    /// The first frame under an id of its own, for what wants the default image rather than the animation, such as
-    /// feImage.
-    default_frame: ImageFrameHandle,
-    image_decoder_client_generation: u64,
-    /// A WeakPtr<CompositorHost> that C++ allocated, which the image destroys, or none on a page with no compositor host,
-    /// such as that of an SVG image, which shows the first frame.
-    compositor_host: Option<NonNull<c_void>>,
+    /// What the facts name.
+    image: Rc<AnimatedImage>,
     document_observer: OnceCell<CppCell>,
     should_start_animation_on_client_registration: Cell<bool>,
 }
@@ -202,7 +178,7 @@ impl ExternalMemorySize for DecodedImageData {
     fn external_memory_size(&self) -> usize {
         match &self.content {
             Content::Bitmap(image) => image.external_memory_size(),
-            Content::AnimatedBitmap(animated) => animated.first_frame.size_in_bytes(),
+            Content::AnimatedBitmap(animated) => animated.image.external_memory_size(),
             Content::Vector(vector) => {
                 let frames = vector.rendered_frames.borrow();
                 frames.iter().fold(
@@ -222,17 +198,7 @@ unsafe extern "C" fn finalize(cell: *mut c_void) {
     data.clients.clear();
     match &data.content {
         Content::Bitmap(image) => image.finalize(),
-        Content::AnimatedBitmap(animated) => {
-            // SAFETY: The image owns the WeakPtr, which nothing uses after this.
-            unsafe {
-                web_html_animated_image_destroy(
-                    animated.compositor_host.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-                    animated.first_frame.id(),
-                    animated.session_id,
-                    animated.image_decoder_client_generation,
-                );
-            }
-        }
+        Content::AnimatedBitmap(_) => {}
         // SAFETY: The root element is intact while the cell is.
         Content::Vector(vector) => unsafe { web_svg_image_tear_down(vector.root.non_null()) },
     }
@@ -544,37 +510,14 @@ impl Vector {
 }
 
 impl AnimatedBitmap {
-    fn start_animation(&self) {
-        if let Some(compositor_host) = self.compositor_host {
-            // SAFETY: The image owns the WeakPtr.
-            unsafe { web_html_animated_image_start(compositor_host, self.first_frame.id()) };
-        }
-    }
-
-    fn stop_animation(&self) {
-        if let Some(compositor_host) = self.compositor_host {
-            // SAFETY: The image owns the WeakPtr.
-            unsafe { web_html_animated_image_stop(compositor_host, self.first_frame.id()) };
-        }
-    }
-
-    fn start_animation_if_needed(&self, clients: &ImageClients) {
-        // NB: Animations should start when the first client is registered while the document is active and visible.
-        let Some(observer) = self.document_observer.get() else {
-            return;
-        };
-        // SAFETY: The observer is live.
-        if !clients.has_clients()
-            || !unsafe { web_html_decoded_image_data_document_is_fully_active_and_visible(observer.non_null()) }
-        {
-            return;
-        }
-        self.start_animation();
-    }
-
+    /// Has the animation start over if the image has clients and its document is active and visible, or stop.
     fn restart_animation(&self, clients: &ImageClients) {
-        self.stop_animation();
-        self.start_animation_if_needed(clients);
+        let is_animating = clients.has_clients()
+            && self.document_observer.get().is_some_and(|observer| {
+                // SAFETY: The observer is live.
+                unsafe { web_html_decoded_image_data_document_is_fully_active_and_visible(observer.non_null()) }
+            });
+        self.image.set_is_animating(is_animating);
     }
 }
 
@@ -587,10 +530,10 @@ impl DecodedImageData {
         match &self.content {
             Content::Bitmap(_) => {}
             Content::AnimatedBitmap(animated) => {
-                if !animated.should_start_animation_on_client_registration.replace(false) {
-                    return;
+                // NB: Animations should start when the first client is registered while the document is active and visible.
+                if animated.should_start_animation_on_client_registration.replace(false) {
+                    animated.restart_animation(&self.clients);
                 }
-                animated.start_animation_if_needed(&self.clients);
             }
             Content::Vector(vector) => {
                 // NB: Animations pause while the image has no clients, so continue them.
@@ -645,7 +588,9 @@ impl DecodedImageData {
         //               one continues the animation from where it would be if it had been running the whole time, and
         //               another restarts the animation. For now we restart the animation since that's simpler.
         match change {
-            DocumentStateChange::BecameInactive | DocumentStateChange::BecameHidden => animated.stop_animation(),
+            DocumentStateChange::BecameInactive | DocumentStateChange::BecameHidden => {
+                animated.image.set_is_animating(false);
+            }
             DocumentStateChange::BecameActive | DocumentStateChange::BecameVisible => {
                 if !self.clients.has_clients() {
                     animated.should_start_animation_on_client_registration.set(true);
@@ -714,52 +659,36 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
     }))
 }
 
-/// New image data of an animated raster image in the heap of `document`, which the compositor host that
-/// `compositor_host`, a WeakPtr<CompositorHost> allocated with new for the image to take over, or null, names animates
-/// under the id of `first_frame`. `default_frame` is that frame under an id of its own. Both frames are allocated with new
-/// for the image to take over.
+/// New image data of an animated raster image in the heap of `document`, which `image`, a Web::Compositor::EncodedImage of
+/// the id and size of encoded data, has the compositor animate from `first_frame` on. Both are allocated with new for the
+/// image data to take over.
 ///
 /// # Safety
 ///
-/// `document` must be a live document, the frames must be ones C++ hands over, `compositor_host` one C++ hands over or
-/// null, and the call must be made on the main thread.
+/// `document` must be a live document, the image and the frame must be ones C++ hands over, and the call must be made on the
+/// main thread.
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn web_rust_decoded_image_data_create_animated_bitmap(
     document: NonNull<c_void>,
-    session_id: i64,
-    frame_count: u32,
-    loop_count: u32,
+    image: NonNull<c_void>,
+    image_id: u64,
+    encoded_data_size: usize,
     first_frame: NonNull<c_void>,
-    default_frame: NonNull<c_void>,
-    image_decoder_client_generation: u64,
-    compositor_host: *mut c_void,
 ) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(document.as_ptr()) };
     // SAFETY: Guaranteed by the caller.
-    let (first_frame, default_frame) = unsafe {
-        (
-            ImageFrameHandle::adopt(first_frame.as_ptr()),
-            ImageFrameHandle::adopt(default_frame.as_ptr()),
-        )
-    };
+    let image = Rc::new(unsafe { AnimatedImage::adopt(image, image_id, encoded_data_size, first_frame) });
     let facts = facts(
         DecodedImageKind::AnimatedBitmap,
-        (first_frame.width(), first_frame.height()),
-        first_frame.as_raw(),
+        (image.first_frame().width(), image.first_frame().height()),
+        Rc::as_ptr(&image).cast(),
     );
     let data = DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
         facts,
         clients: Rc::new(ImageClients::default()),
         content: Content::AnimatedBitmap(Box::new(AnimatedBitmap {
-            session_id,
-            frame_count,
-            loop_count,
-            first_frame,
-            default_frame,
-            image_decoder_client_generation,
-            compositor_host: NonNull::new(compositor_host),
+            image,
             document_observer: OnceCell::new(),
             should_start_animation_on_client_registration: Cell::new(true),
         })),
@@ -889,17 +818,14 @@ pub extern "C" fn web_rust_decoded_image_data_document_state_changed(
     data.document_state_changed(change);
 }
 
-/// The Gfx::DecodedImageFrame of the image's default image, which the image keeps alive, or null for an image that has
-/// to be rendered, see DecodedImageData::default_frame().
+/// The first Gfx::DecodedImageFrame of an animated raster image, which the image keeps alive, or null for another image.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_decoded_image_data_animated_default_frame(
+pub extern "C" fn web_rust_decoded_image_data_animated_first_frame(
     cell: &EmbedderCell<DecodedImageData>,
 ) -> *const c_void {
     let (_, data) = lent(cell);
     match &data.content {
-        // FIXME: This should account for if the file specifies a default frame other than the first frame e.g. the
-        //        "static image" in APNG or the "primary image item" in AVIF.
-        Content::AnimatedBitmap(animated) => animated.default_frame.as_raw(),
+        Content::AnimatedBitmap(animated) => animated.image.first_frame().as_raw(),
         _ => core::ptr::null(),
     }
 }
@@ -915,11 +841,7 @@ pub extern "C" fn web_rust_decoded_image_data_animated_facts_for_testing(
         return false;
     };
     *facts = AnimatedImageFactsForTesting {
-        compositor_host: animated.compositor_host.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-        frame_id: animated.first_frame.id(),
-        session_id: animated.session_id,
-        frame_count: animated.frame_count,
-        loop_count: animated.loop_count,
+        image: animated.image.image_as_raw(),
         client_count: data.clients.len(),
     };
     true

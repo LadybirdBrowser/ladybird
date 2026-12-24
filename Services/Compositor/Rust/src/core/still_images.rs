@@ -12,7 +12,6 @@ use super::CompositorCore;
 use crate::host::{Host, Timer, WebContentClientId};
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::image_draw_scales::largest_draw_scales_of_images;
-use libcompositing_rust::ipc_types::compositor_web_content_client::messages::RequestImageDecoderChannel;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::DecodeStillImageResponse;
 use libcompositing_rust::scrolling::CompositorContextId;
 use libcompositing_rust::visual_context::VisualContextTree;
@@ -212,24 +211,11 @@ impl ImagesDrawnByContext {
     }
 }
 
-/// The channel of the host to the image decoder of a client.
-#[derive(Default)]
-enum ImageDecoder {
-    #[default]
-    None,
-    /// The client is to make one.
-    Requested,
-    Connected {
-        has_answered: bool,
-    },
-}
-
 #[derive(Default)]
 struct StillImagesOfClient {
     /// In order of id, so that images that are to be decoded together are decoded in the order they loaded.
     images: BTreeMap<u64, StillImage>,
     drawn_by_contexts: HashMap<CompositorContextId, ImagesDrawnByContext>,
-    decoder: ImageDecoder,
     delay_before_decoding_smaller: Option<Duration>,
 }
 
@@ -266,13 +252,9 @@ impl StillImagesOfClient {
 
     /// The decodes that the host was asked for end without an answer, as their decoder is gone. Unless it answered any,
     /// one of them may be what it cannot do, so they count as failed.
-    fn decoder_is_gone(&mut self, now: MonotonicTime) {
-        let has_answered = match std::mem::take(&mut self.decoder) {
-            ImageDecoder::Connected { has_answered } => has_answered,
-            ImageDecoder::None | ImageDecoder::Requested => return,
-        };
+    fn decoder_is_gone(&mut self, had_answered: bool, now: MonotonicTime) {
         for image in self.images.values_mut().filter(|image| image.decoding_at.is_some()) {
-            if has_answered {
+            if had_answered {
                 image.decoding_at = None;
             } else {
                 image.decode_failed(now);
@@ -297,19 +279,11 @@ impl StillImagesOfClient {
             let Some(reduction_denominator) = image.reduction_denominator_to_decode_at() else {
                 continue;
             };
-            match self.decoder {
-                ImageDecoder::Connected { .. } => {
-                    host.decode_still_image(client, id, reduction_denominator);
-                    image.decoding_at = Some(reduction_denominator);
-                    decodes_in_flight += 1;
-                }
-                ImageDecoder::None => {
-                    host.post_to_web_content(client, RequestImageDecoderChannel {});
-                    self.decoder = ImageDecoder::Requested;
-                    return;
-                }
-                ImageDecoder::Requested => return,
+            if !host.decode_still_image(client, id, reduction_denominator) {
+                return;
             }
+            image.decoding_at = Some(reduction_denominator);
+            decodes_in_flight += 1;
         }
     }
 
@@ -582,7 +556,6 @@ impl CompositorCore {
         let _entered = self.enter();
 
         self.change_still_images_of(client, |images| {
-            images.decoder = ImageDecoder::Connected { has_answered: true };
             let now = MonotonicTime::now();
             let Some(image) = images.images.get_mut(&id) else {
                 return false;
@@ -605,23 +578,13 @@ impl CompositorCore {
         .unwrap_or(false)
     }
 
-    /// The host has a channel to an image decoder of the client, which takes the place of the one it had, if any.
-    pub fn image_decoder_was_connected(&self, client: WebContentClientId) {
+    /// The image decoder of the client is gone, and what it was asked for with it, or another one took its place.
+    pub fn image_decoder_changed(&self, client: WebContentClientId, last_one_had_answered: bool) {
         let _entered = self.enter();
 
-        {
-            let mut clients = self.still_images.clients.borrow_mut();
-            let images = clients.entry(client).or_default();
-            images.decoder_is_gone(MonotonicTime::now());
-            images.decoder = ImageDecoder::Connected { has_answered: false };
-        }
-        self.still_images_changed(client);
-    }
-
-    pub fn image_decoder_was_lost(&self, client: WebContentClientId) {
-        let _entered = self.enter();
-
-        self.change_still_images_of(client, |images| images.decoder_is_gone(MonotonicTime::now()));
+        self.change_still_images_of(client, |images| {
+            images.decoder_is_gone(last_one_had_answered, MonotonicTime::now());
+        });
     }
 
     /// Has the image decoded for script that asked for it, at the reduction given unless a display list draws it, and keeps
