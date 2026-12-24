@@ -792,6 +792,9 @@ pub struct DocumentCore {
     /// The cell of the MediaQueryLists of the document, or none where script made none, see
     /// Bindings/Rust/src/css/document_media_query_lists.rs.
     media_query_lists: WrappableMember,
+    /// The observable array of the adopted style sheets of the document, or none where script did not ask for it, see
+    /// Bindings/Rust/src/dom/adopted_style_sheets.rs.
+    adopted_style_sheets: WrappableMember,
     /// The visual viewport of the document, see visual_viewport.rs.
     visual_viewport: VisualViewportState,
 }
@@ -807,7 +810,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 400);
+const _: () = assert!(size_of::<DocumentCore>() == 408);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -881,6 +884,7 @@ impl DocumentCore {
             needs_media_query_list_evaluation: Cell::new(false),
             accessibility_interested: Cell::new(false),
             media_query_lists: WrappableMember::null(),
+            adopted_style_sheets: WrappableMember::null(),
             visual_viewport: VisualViewportState::new(),
         }
     }
@@ -943,6 +947,10 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn highlights(&self) -> &DocumentHighlightsField {
         &self.highlights
+    }
+
+    pub(crate) fn adopted_style_sheets(&self) -> &WrappableMember {
+        &self.adopted_style_sheets
     }
 
     /// The field of the cell of the document's MediaQueryLists.

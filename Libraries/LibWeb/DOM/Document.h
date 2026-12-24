@@ -114,7 +114,6 @@ enum class TemporaryDocumentForFragmentParsing : u8 {
     Yes,
 };
 
-struct AdoptedStyleSheetsAccess;
 struct CompositorAnimationUpdatePass;
 
 enum class QuirksMode {
@@ -1609,7 +1608,6 @@ private:
     [[nodiscard]] LayoutForGeometryRead prepare_geometry_read(Element const&, Layout::BegunRead const&);
     [[nodiscard]] Optional<Compositing::RustFFI::NodeSlotId> committed_box_of_element(Element const&, UpdateLayoutReason, Layout::BegunRead const&, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in);
 
-    friend struct AdoptedStyleSheetsAccess;
     friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
 
@@ -1622,8 +1620,6 @@ private:
     // Sets the effects whose animated style the next animated style update samples aside, and back again.
     void set_aside_effects_needing_animated_style_update();
     void restore_effects_needing_animated_style_update();
-
-    GC::Ref<GC::ForeignCell> adopted_style_sheets() const;
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
@@ -2041,8 +2037,6 @@ private:
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
 
     mutable StyleUpdateStatistics m_style_update_statistics;
-
-    mutable GC::Ptr<GC::ForeignCell> m_adopted_style_sheets;
 
     // Document should not visit ShadowRoot list to avoid leaks.
     // It's responsibility of object that allocated ShadowRoot to keep it alive.

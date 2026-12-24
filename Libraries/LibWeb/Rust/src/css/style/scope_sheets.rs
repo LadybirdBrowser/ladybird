@@ -25,6 +25,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
 use crate::dom::strings::{StringField, equals_ignoring_ascii_case};
+use crate::dom::trace::WrappableMember;
 use crate::html::base::is_in_a_document_tree;
 use crate::html::presentational_hints::attribute;
 use crate::render_state::{BegunRead, DocumentHost};
@@ -32,6 +33,7 @@ use crate::stage::MainThread;
 use libgc_api::Trace;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -1011,6 +1013,23 @@ pub fn adopted_sheets_changed(
     if scope.is_document() {
         sheet_input::sheet_fonts_of_document(scope, FfiSheetFontsChange::ConnectedFontOrder);
     }
+}
+
+fn adopted_style_sheets_field_of(scope: &NodeRef) -> &WrappableMember {
+    match scope.shadow_root_core() {
+        Some(core) => core.adopted_style_sheets(),
+        None => scope.document_core().adopted_style_sheets(),
+    }
+}
+
+pub fn adopted_style_sheets(cx: impl OnMainThread, scope: &NodeCell) -> Option<NonNull<c_void>> {
+    let scope = crate::dom::bindings::node(cx, scope);
+    adopted_style_sheets_field_of(&scope).get()
+}
+
+pub fn set_adopted_style_sheets(cx: impl OnMainThread, scope: &NodeCell, adopted_style_sheets: NonNull<c_void>) {
+    let scope = crate::dom::bindings::node(cx, scope);
+    adopted_style_sheets_field_of(&scope).set(adopted_style_sheets);
 }
 
 /// `sheet` was adopted into `scope`, where it cascades before `before`, or after every adopted sheet.

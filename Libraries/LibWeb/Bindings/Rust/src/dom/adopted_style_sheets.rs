@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2024, Aliaksandr Kalenik <kalenik.aliaksandr@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -25,12 +26,10 @@ use libjs_rust::api::{
 
 use crate::bindings::Exception;
 use crate::bindings::conversions::sequence_from_js;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, implementation_if_wrapper, to_interface, wrap};
+use crate::bindings::interface::{Ref, implementation_if_wrapper, realm_of_node_document, to_interface, wrap};
 use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::webidl::observable_array::{
     ObservableArrayType, append, clear, element_value, observable_array_hooks, set_the_length,
@@ -39,11 +38,6 @@ use libweb_rust::NativeStyleSheetFlag;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::scope_sheets;
-
-unsafe extern "C" {
-    /// The adopted style sheets of the DOM::Node, a document or a shadow root, which it creates the first time.
-    fn web_dom_node_adopted_style_sheets(node: *mut c_void) -> *mut c_void;
-}
 
 /// The type of the observable arrays of adoptedStyleSheets, ObservableArray<CSSStyleSheet>, whose host data is the
 /// document or the shadow root they belong to.
@@ -193,7 +187,7 @@ impl ObservableArrayType for AdoptedStyleSheets {
 
     fn backing_list_changed(array: Gc<HostArray>, appended: Option<Self::Element>) {
         let vm = Vm::of_this_thread();
-        let main_array = adopted_style_sheets_of(document_or_shadow_root(array));
+        let main_array = adopted_style_sheets_of(vm, document_or_shadow_root(array));
         update_other_arrays(vm, array, main_array);
         // SAFETY: The array keeps its document or shadow root alive, and the change runs on the main thread.
         let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
@@ -206,48 +200,41 @@ impl ObservableArrayType for AdoptedStyleSheets {
     }
 }
 
-/// A new observable array of adoptedStyleSheets for the document or the shadow root, in the realm of the settings
-/// object, for C++, which keeps it.
+/// Removes every sheet from the adopted style sheets, running the algorithms of the observable array, for libweb_rust.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_create_adopted_style_sheets(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    document_or_shadow_root: &LentCppCell<cpp_class::Node>,
-) -> *mut c_void {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
-    // SAFETY: The class is of kind JS_HOST_CLASS_ARRAY, and C++ lends a live node.
+pub extern "C" fn web_dom_clear_adopted_style_sheets(adopted_style_sheets: NonNull<c_void>) {
+    clear::<AdoptedStyleSheets>(Vm::of_this_thread(), array_from_cell(adopted_style_sheets));
+}
+
+fn array_from_cell(cell: NonNull<c_void>) -> Gc<HostArray> {
+    // SAFETY: A document or a shadow root holds the live array that adopted_style_sheets_of() made.
+    let object = unsafe { Gc::<Object>::from_non_null(cell.cast()) };
+    object
+        .downcast::<HostArray>()
+        .expect("the adopted style sheets are an observable array")
+}
+
+/// The adopted style sheets of the document or the shadow root, which it creates the first time.
+fn adopted_style_sheets_of(vm: &Vm, node: *mut c_void) -> Gc<HostArray> {
+    let cx = on_main_thread(vm);
+    // SAFETY: The caller passes a live document or shadow root.
+    let cell = unsafe { &*node.cast::<NodeCell>() };
+    if let Some(array) = scope_sheets::adopted_style_sheets(cx, cell) {
+        return array_from_cell(array);
+    }
+    // SAFETY: The class is of kind JS_HOST_CLASS_ARRAY, and the node is live, as it keeps its array.
     let array = unsafe {
         HostArray::create(
             vm,
-            realm,
+            realm_of_node_document(node),
             &ADOPTED_STYLE_SHEETS_CLASS,
             None,
-            Some(NonNull::from(document_or_shadow_root).cast()),
+            NonNull::new(node),
         )
     };
-    array.as_ptr().cast()
-}
-
-/// Removes every sheet from the adopted style sheets, running the algorithms of the observable array, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_clear_adopted_style_sheets(adopted_style_sheets: NonNull<c_void>) {
-    let array = adopted_style_sheets_from_abi(adopted_style_sheets);
-    // SAFETY: The array is live.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(adopted_style_sheets.as_ptr()) };
-    clear::<AdoptedStyleSheets>(vm, array);
-}
-
-fn adopted_style_sheets_from_abi(adopted_style_sheets: NonNull<c_void>) -> Gc<HostArray> {
-    // SAFETY: C++ passes a live array of adoptedStyleSheets.
-    let object = unsafe { Gc::<Object>::from_non_null(adopted_style_sheets.cast()) };
-    object.downcast::<HostArray>().expect("C++ passes an observable array")
-}
-
-/// The adopted style sheets of the document or the shadow root.
-fn adopted_style_sheets_of(node: *mut c_void) -> Gc<HostArray> {
-    // SAFETY: The caller passes a live document or shadow root, which returns its live adopted style sheets.
-    let array = unsafe { web_dom_node_adopted_style_sheets(node) };
-    adopted_style_sheets_from_abi(NonNull::new(array).expect("a document or a shadow root has adopted style sheets"))
+    let array_cell = NonNull::new(array.as_ptr().cast()).expect("the array has a cell");
+    scope_sheets::set_adopted_style_sheets(cx, cell, array_cell);
+    array
 }
 
 /// The arrays of other worlds that view the array of the main world, if script of another world read it.
@@ -305,8 +292,8 @@ fn update_other_arrays(vm: &Vm, changed_array: Gc<HostArray>, main_array: Gc<Hos
 /// The array of adoptedStyleSheets of the document or the shadow root that script of the realm of the call sees: the
 /// array of the main world, or the array of the realm of the call that views it.
 fn adopted_style_sheets_for_world_of_call(cx: &BrandedCallContext<'_>, node: *mut c_void) -> Gc<HostArray> {
-    let main_array = adopted_style_sheets_of(node);
     let vm = cx.vm();
+    let main_array = adopted_style_sheets_of(vm, node);
     let realm = cx.realm();
     if !is_of_another_world(vm, realm, main_array.realm()) {
         return main_array;
@@ -351,7 +338,7 @@ fn adopted_style_sheets_for_world_of_call(cx: &BrandedCallContext<'_>, node: *mu
     view
 }
 
-/// The getter steps of adoptedStyleSheets, given the document or the shadow root.
+/// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
 pub(crate) fn adopted_style_sheets(cx: &BrandedCallContext<'_>, node: *mut c_void) -> Value {
     Value::from_object(adopted_style_sheets_for_world_of_call(cx, node).upcast::<Object>())
 }

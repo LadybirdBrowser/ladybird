@@ -58,6 +58,7 @@ use super::strings::BorrowedString;
 use super::strings::OptionalFlyStringField;
 use super::strings::raw_strings_equal;
 use super::strings::units_equal;
+use super::trace::WrappableMember;
 use crate::css::style::slot_assignment;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::html::document_accessibility;
@@ -323,6 +324,9 @@ pub struct ShadowRootCore {
     custom_element_registry: CustomElementRegistryMember,
     /// https://dom.spec.whatwg.org/#shadowroot-slot-assignment, as SLOT_ASSIGNMENT_*.
     slot_assignment: Cell<u8>,
+    /// The observable array of the adopted style sheets of the shadow root, or none where script did not ask for it,
+    /// see Bindings/Rust/src/dom/adopted_style_sheets.rs.
+    adopted_style_sheets: WrappableMember,
     /// The elements of the shadow tree by their IDs, while it is connected, see id_map.rs.
     #[gc(untraced = "the map holds its elements weakly")]
     ids: IdMapField,
@@ -342,6 +346,7 @@ impl ShadowRootCore {
             style_scope_flags: Cell::new(STYLE_SCOPE_INITIAL_FLAGS),
             custom_element_registry: CustomElementRegistryMember::null(),
             slot_assignment: Cell::new(SLOT_ASSIGNMENT_NAMED),
+            adopted_style_sheets: WrappableMember::null(),
             ids: IdMapField::empty(),
             style_scope: StyleScopeField::new(),
         }
@@ -372,6 +377,10 @@ impl ShadowRootCore {
 
     pub(crate) fn style_scope_flags(&self) -> &Cell<u16> {
         &self.style_scope_flags
+    }
+
+    pub(crate) fn adopted_style_sheets(&self) -> &WrappableMember {
+        &self.adopted_style_sheets
     }
 
     /// The field of the custom element registry of the shadow root.

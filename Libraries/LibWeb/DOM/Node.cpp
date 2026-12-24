@@ -2139,6 +2139,8 @@ extern "C" {
 void web_mutation_observer_enqueue_records(Node* target, RustFFI::MutationRecordFacts const*, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
 void web_mutation_observer_transient_registered_observer_added(void const* observer, Node* node);
 void web_mutation_observer_signal_a_slot_change(Node* slot);
+// Defined in Bindings/Rust/src/dom/adopted_style_sheets.rs.
+void web_dom_clear_adopted_style_sheets(void* adopted_style_sheets);
 }
 
 // NB: Only the focused select takes typed keys, so one type-ahead search serves every select, rather than each select
@@ -3796,6 +3798,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
         .directionality_step = RustDOMHooks::directionality_step,
         .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
+        .clear_adopted_style_sheets = web_dom_clear_adopted_style_sheets,
         .scroll_into_view = web_dom_scroll_into_view,
         .perform_a_scroll = web_dom_element_perform_a_scroll,
         .scroll_window = web_html_window_scroll,
