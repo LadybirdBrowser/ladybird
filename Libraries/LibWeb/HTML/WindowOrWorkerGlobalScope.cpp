@@ -20,6 +20,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/ScalingMode.h>
+#include <LibImageDecoderClient/Client.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -172,7 +173,7 @@ void web_html_decode_image_for_image_bitmap(u8 const* data, size_t size, GC::Cel
         steps(cell.ptr());
         return {};
     };
-    (void)Web::Platform::ImageCodecPlugin::the().decode_image({ data, size }, {}, move(on_successful_decode), move(on_failed_decode));
+    (void)Web::Platform::ImageCodecPlugin::the().decode_image(ImageDecoderClient::share_encoded_data({ data, size }), {}, move(on_successful_decode), move(on_failed_decode));
 }
 
 void WindowOrWorkerGlobalScopeMixin::queue_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry)

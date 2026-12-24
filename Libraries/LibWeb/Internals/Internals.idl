@@ -46,7 +46,8 @@ interface Internals {
     // Discards the decoded image frames that can be decoded again and that nothing needs, as happens to idle ones, and
     // returns how many were discarded.
     unsigned long long discardUnneededImageFrames();
-    // The size of the frame an image element is shown with, as "<width>x<height>", or the empty string if it has none.
+    // The size of the largest frame that the page or the compositor has decoded of the image of an image element, as
+    // "<width>x<height>", or the empty string if neither has any.
     DOMString decodedImageFrameSize(Element image);
     // How long an image is drawn smaller than its frame before it is decoded smaller, where zero decodes it smaller
     // right away. The next test has the default again.

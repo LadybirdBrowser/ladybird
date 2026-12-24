@@ -230,7 +230,7 @@ void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data,
         });
 }
 
-Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
+Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data, Optional<ByteString> mime_type)
 {
     // NB: The client asks for this when it needs the pixels of an image it decoded before, either again after it
     //     discarded them or at a larger size than it has, so it is waiting on the reply and the decode runs right here
@@ -244,7 +244,7 @@ Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFr
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
     auto decoder = decoder_or_error.release_value();
 
-    auto frame_or_error = decoder->frame(0, ideal_size);
+    auto frame_or_error = decoder->frame(0);
     if (frame_or_error.is_error())
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
     auto bitmap = frame_or_error.release_value().image;

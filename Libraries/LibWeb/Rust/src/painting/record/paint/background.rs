@@ -684,13 +684,6 @@ pub(crate) fn paint_image_content<O: Observer>(
     use crate::painting::image_content::ImageContent;
     match content {
         ImageContent::Raster(image) => {
-            let natural_size = image.natural_size();
-            recorder.note_image_draw(
-                image,
-                (natural_size.0 as f32, natural_size.1 as f32),
-                (dest_rect.width, dest_rect.height),
-                image_rendering,
-            );
             paint_drawn_image(recorder, image, dest_rect, image_rendering, blend, force_dark_role);
         }
         ImageContent::Vector {
@@ -1146,14 +1139,6 @@ fn paint_image_layer<O: Observer>(
             let tile_device_rect = dest_rect;
             let clip_device_rect = clip_rect;
             let visible_rect = tile_device_rect.intersected(clip_device_rect);
-            if tile_count >= 1.0 {
-                recorder.note_image_draw(
-                    image,
-                    (natural_size.0 as f32, natural_size.1 as f32),
-                    (tile_device_rect.width as f32, tile_device_rect.height as f32),
-                    image_rendering,
-                );
-            }
             let frame_id = recorder.register_image(image);
             if tile_count == 1.0 {
                 let source_rect = source_rect_for_visible_image_part(visible_rect, tile_device_rect, natural_size);

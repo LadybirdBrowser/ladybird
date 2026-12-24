@@ -323,7 +323,6 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
         let chunk = self.recorder.take_chunk();
         let record_notes = self.recorder.take_record_notes();
         let draws_vector_image_placeholders = std::mem::take(&mut self.run_draws_vector_image_placeholders);
-        let image_draws = std::mem::take(&mut self.run_image_draws);
         if chunk.records.is_empty() {
             return None;
         }
@@ -334,12 +333,7 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
                 ),
             "a page reads the backdrop of another layer through an effect node"
         );
-        let chunk = RecordedChunk::new(
-            chunk,
-            draws_vector_image_placeholders,
-            crate::painting::record::image_draw_scales::largest_draw_of_each_image_in_each_space(image_draws)
-                .into_boxed_slice(),
-        );
+        let chunk = RecordedChunk::new(chunk, draws_vector_image_placeholders);
         if let Some(record_notes) = record_notes {
             self.record_notes_of_chunks.push((Arc::clone(&chunk), record_notes));
         }

@@ -6,47 +6,42 @@
 
 #pragma once
 
-#include <AK/AtomicRefCounted.h>
 #include <AK/Noncopyable.h>
 #include <AK/Optional.h>
 #include <AK/Types.h>
 #include <AK/kmalloc.h>
+#include <LibCompositing/DisplayList/DisplayListResources.h>
+#include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Size.h>
 
 namespace Web::Compositor {
 
-// A still image that display lists draw by its id with the pixels it has at the time, if any. A compositor that draws it
-// is told of its pixels apart from the display lists, so that they can come and go without another recording. Display
-// lists hold it on every thread that has one.
-class StillImage final : public AtomicRefCounted<StillImage> {
+// A still image that can be decoded again from its data. A compositor whose display lists draw it by its id has it decoded
+// itself, so its pixels come and go without this process. painting/drawn_image.rs owns it, on whichever threads hold a display
+// list that draws it.
+class StillImage {
     AK_MAKE_NONCOPYABLE(StillImage);
     AK_MAKE_NONMOVABLE(StillImage);
 
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit StillImage(Gfx::IntSize natural_size);
+    StillImage(Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer encoded_data);
     ~StillImage();
 
-    u64 id() const { return m_id; }
-    Gfx::IntSize natural_size() const { return m_natural_size; }
+    u64 id() const { return m_resource.id.value(); }
+    Gfx::IntSize natural_size() const { return m_resource.natural_size; }
+    // The compositor holds the same memory.
+    Core::AnonymousBuffer const& encoded_data() const { return m_resource.encoded_data; }
 
+    // The pixels the image has in this process, if any, which a compositor starts out with.
     void set_pixels(Optional<Gfx::DecodedImageFrame>);
     // Only while the registry of what the compositors have registered is locked, which guards the pixels.
-    Optional<Gfx::DecodedImageFrame> const& pixels_while_registry_is_locked() const { return m_pixels; }
+    Compositing::StillImageResource const& resource_while_registry_is_locked() const { return m_resource; }
 
 private:
-    u64 const m_id;
-    Gfx::IntSize const m_natural_size;
-    Optional<Gfx::DecodedImageFrame> m_pixels;
-};
-
-// What painting/drawn_image.rs reads of a still image.
-struct FfiStillImageFacts {
-    u64 id;
-    i32 natural_width;
-    i32 natural_height;
+    Compositing::StillImageResource m_resource;
 };
 
 }

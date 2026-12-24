@@ -11,6 +11,7 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibImageDecoderClient/Client.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -358,7 +359,7 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
                 return;
             // 6. If an image is thus obtained, the poster frame is that image. Otherwise, there is no poster frame.
             (void)Platform::ImageCodecPlugin::the().decode_image(
-                image_data,
+                ImageDecoderClient::share_encoded_data(image_data),
                 {},
                 [weak_self, poster_url](Web::Platform::DecodedImage& image) -> ErrorOr<void> {
                     // NB: Only the first frame is used, so an animation the decoder opened is stopped right away.

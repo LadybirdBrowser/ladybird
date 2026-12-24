@@ -12,6 +12,7 @@
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Export.h>
 #include <LibCompositing/Forward.h>
+#include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontVariationSettings.h>
@@ -49,11 +50,15 @@ struct DisplayListImageFrameResource {
     Gfx::DecodedImageFrame frame;
 };
 
-// A still image, whose pixels come and go while it is registered.
+// A still image, which the compositor has decoded while its display lists draw it.
 struct StillImageResource {
     ImageFrameResourceId id;
-    // The size of the image in its own pixels, of which the frame may hold a reduction.
+    // The size of the image in its own pixels, of which the pixels it has at the time may be a reduction.
     Gfx::IntSize natural_size;
+    bool can_decode_at_reduced_sizes { false };
+    // The bytes of the image file, which only the image decoder reads.
+    Core::AnonymousBuffer encoded_data;
+    // The image decoded already, if it is.
     Optional<Gfx::DecodedImageFrame> pixels;
 };
 

@@ -1,0 +1,3 @@
+drawn by the page alone: 256x192
+drawn larger by an iframe: 512x384
+once the iframe is gone: 256x192

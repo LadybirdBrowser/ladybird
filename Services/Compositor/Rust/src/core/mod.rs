@@ -14,6 +14,7 @@ pub mod messages;
 mod placeholder_canvases;
 pub mod presenting;
 mod remote_layers;
+pub mod still_images;
 mod testing;
 pub mod video_sinks;
 mod wheel;
@@ -51,6 +52,7 @@ pub struct CompositorCore {
     host: Rc<Host>,
     raster: RasterHost,
     video_sinks: Rc<VideoSinks>,
+    still_images: still_images::StillImages,
     has_gpu: bool,
     contexts: HashMap<CompositorContextId, RefCell<ContextState>>,
     presenting: HashMap<CompositorContextId, RefCell<ContextPresenting>>,
@@ -190,6 +192,7 @@ impl CompositorCore {
             host,
             raster,
             video_sinks,
+            still_images: still_images::StillImages::default(),
             has_gpu,
             contexts: HashMap::new(),
             presenting: HashMap::new(),
@@ -280,8 +283,14 @@ impl CompositorCore {
                 possible_child_context.borrow_mut().set_parent_context(None);
             }
         }
-        self.contexts.remove(&context_id);
+        let client = self
+            .contexts
+            .remove(&context_id)
+            .map(|context| context.borrow().web_content_client_id());
         self.presenting.remove(&context_id);
+        if let Some(client) = client {
+            self.context_no_longer_draws_still_images(client, context_id);
+        }
         self.remote_layers.borrow_mut().context_destroyed(context_id);
         self.forget_hidden_root_context(context_id);
         self.host
@@ -755,6 +764,7 @@ impl CompositorCore {
     }
 
     fn keep_only_drawn_resources_inner(&self, context_id: CompositorContextId, keep_described_fonts: bool) {
+        self.update_still_images_drawn_by(context_id);
         let Some(context) = self.context_if_present(context_id) else {
             return;
         };
@@ -856,6 +866,7 @@ impl CompositorCore {
             Some(Timer::CanvasesComeToRest) => self.canvases_coming_to_rest_timer_fired(now),
             Some(Timer::CanvasFrameIsDueForCapture) => self.capture_due_canvas_frames(now),
             Some(Timer::UnpaintedVideoSinksAreDueForUpdate) => self.unpainted_video_sinks_are_due_for_update(now),
+            Some(Timer::StillImagesAreDue) => self.still_images_are_due(),
             None => {}
         }
         self.finish_entry(now);

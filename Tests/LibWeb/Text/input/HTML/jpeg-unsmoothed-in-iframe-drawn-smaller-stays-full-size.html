@@ -33,14 +33,6 @@
         return canvas.toDataURL("image/jpeg", 1);
     }
 
-    async function afterDrawsAreDecoded() {
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        // NB: How large a recording draws an image is known once the recording lands.
-        internals.synchronizeCompositor();
-        while (internals.hasPendingImageLoads)
-            await new Promise(resolve => setTimeout(resolve, 10));
-    }
-
     function loadImage(className, color) {
         const image = iframe.contentDocument.createElement("img");
         image.className = className;

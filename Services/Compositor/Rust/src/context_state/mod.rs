@@ -46,11 +46,12 @@ use libcompositing_rust::ipc_types::{
 use libcompositing_rust::scrolling::smooth_scroll_animation::{Sample, SmoothScrollAnimation};
 use libcompositing_rust::scrolling::wheel_gesture_identity::TouchpadGestureEnd;
 use libcompositing_rust::scrolling::*;
-use libcompositing_rust::visual_context::{ClipNodeData, EffectNodeData};
-use libgfx_rust::{AffineTransform, FloatPoint, FloatSize, IntRect, IntSize, Orientation};
+use libcompositing_rust::visual_context::{ClipNodeData, EffectNodeData, VisualContextTree, WorldTransforms};
+use libgfx_rust::{AffineTransform, FloatPoint, IntRect, IntSize, Orientation};
 use scroller_moves::{ScrollerMoveCause, VisualViewportMoveCause};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub struct PreparedDisplayListInstallation {
     display_list: DisplayList,
@@ -451,7 +452,6 @@ pub struct ContextState {
     pointer_position: Option<FloatPoint>,
     pointer_drag: PointerDrag,
     animated_content_was_under_pointer: bool,
-    reported_raster_scale_of_embedding: Option<f64>,
     scroll_fling_controller: ScrollFlingController,
     last_reported_scroll_momentum_step: Option<MouseEvent>,
     reported_scroll_momentum_was_interrupted: bool,
@@ -574,7 +574,6 @@ impl ContextState {
             pointer_position: Default::default(),
             pointer_drag: Default::default(),
             animated_content_was_under_pointer: Default::default(),
-            reported_raster_scale_of_embedding: None,
             scroll_fling_controller: Default::default(),
             last_reported_scroll_momentum_step: Default::default(),
             reported_scroll_momentum_was_interrupted: Default::default(),
@@ -599,22 +598,6 @@ impl ContextState {
     pub fn web_content_client_id(&self) -> WebContentClientId {
         self.web_content_client_id
     }
-    /// Tells the main thread the scale the parent of a nested context draws it at, by which it decodes the images the
-    /// context shows, each time that changes.
-    pub fn report_raster_scale_of_embedding(&mut self, raster_scale: FloatSize) {
-        let raster_scale = f64::from(raster_scale.width.max(raster_scale.height));
-        if self.reported_raster_scale_of_embedding == Some(raster_scale) || !raster_scale.is_finite() {
-            return;
-        }
-        self.reported_raster_scale_of_embedding = Some(raster_scale);
-        self.host.post_to_web_content(
-            self.web_content_client_id,
-            compositor_web_content_client::messages::RasterScaleOfEmbeddingChanged {
-                context_id: self.context_id,
-                raster_scale,
-            },
-        );
-    }
     pub fn can_dispatch_input_to_web_content(&self) -> bool {
         self.page_id.is_some()
     }
@@ -632,6 +615,15 @@ impl ContextState {
     }
     pub fn display_list(&self) -> Option<Rc<DisplayList>> {
         self.scene.display_list().clone()
+    }
+    pub fn visual_context_tree(&self) -> Option<Arc<VisualContextTree>> {
+        self.scene.visual_context_tree().clone()
+    }
+    pub fn raster_scale_of_frames(&self) -> i32 {
+        self.scene.raster_scale_of_frames()
+    }
+    pub fn world_transforms(&self, tree: &Arc<VisualContextTree>) -> Arc<WorldTransforms> {
+        self.scroll_state_snapshot.world_transforms(tree)
     }
     /// The ids of the image frames that the display list and the filters of the visual context tree draw.
     pub fn image_frame_ids_drawn(&self) -> Vec<u64> {

@@ -189,25 +189,28 @@ impl DecodeWaiter {
         else {
             return self.queue_resolve_task(vm);
         };
-        if image.has_frame() {
-            return self.queue_resolve_task(vm);
+        let settle_once_decoded = |is_decoded: bool| {
+            pending_steps(vm, (self.clone(), is_decoded), |vm, (waiter, is_decoded)| {
+                if let Some(error) =
+                    waiter.error_once_fetched(&image_decode_facts(on_main_thread(vm), waiter.image().cell()))
+                {
+                    waiter.queue_reject_task(vm, error);
+                } else if is_decoded {
+                    waiter.queue_resolve_task(vm);
+                } else {
+                    waiter.queue_reject_task(vm, DecodeError::CurrentRequestBroken);
+                }
+            })
+        };
+        let decoded = settle_once_decoded(true);
+        let failed = settle_once_decoded(false);
+        // SAFETY: The img element and the cells are live, and the decode keeps the cells alive until it runs the steps.
+        if unsafe { image.decode_for_element(self.image().as_ptr(), decoded, failed, run_pending_steps) } {
+            return;
         }
-        let cell = pending_steps(vm, self.clone(), |vm, waiter| {
-            let facts = image_decode_facts(on_main_thread(vm), waiter.image().cell());
-            if let Some(error) = waiter.error_once_fetched(&facts) {
-                return waiter.queue_reject_task(vm, error);
-            }
-            // SAFETY: The img element keeps the image data of its current request alive.
-            let image = facts
-                .image_data
-                .and_then(|image_data| unsafe { bitmap_image_of(image_data) });
-            if image.is_some_and(|image| !image.has_frame()) {
-                return waiter.queue_reject_task(vm, DecodeError::CurrentRequestBroken);
-            }
-            waiter.queue_resolve_task(vm);
-        });
-        // SAFETY: The cell is live, and the decode keeps it alive until it runs the steps.
-        if !unsafe { image.decode_and_then(cell, run_pending_steps) } {
+        if image.is_available() {
+            self.queue_resolve_task(vm);
+        } else {
             self.queue_reject_task(vm, DecodeError::CurrentRequestBroken);
         }
     }

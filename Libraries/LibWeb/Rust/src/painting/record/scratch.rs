@@ -19,7 +19,6 @@ pub(super) struct PatternTileRecords {
     pub(super) records: Arc<Vec<u8>>,
     /// Whether the records draw a placeholder for an SVG image.
     pub(super) draws_vector_image_placeholders: bool,
-    pub(super) image_draws: Vec<crate::painting::record::image_draw_scales::ImageDraw>,
 }
 
 const ROWS_PER_PAGE: usize = 64;

@@ -3363,7 +3363,6 @@ void web_navigable_scrolling_request_frame(LocalNavigable&, DOM::Document* docum
 GC::ForeignCell* web_navigable_scrolling_of_document(DOM::Document&);
 bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable&, DOM::Document&, CSSPixelPoint);
 void web_navigable_scrolling_update_hover(LocalNavigable&);
-void web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(LocalNavigable&);
 bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document&, Web::AsyncScrollNodeStableID, CSSPixelPoint* offset, bool store);
 }
 
@@ -3421,11 +3420,6 @@ bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable& naviga
 void web_navigable_scrolling_update_hover(LocalNavigable& navigable)
 {
     navigable.event_handler().update_hover_at_last_known_mouse_position();
-}
-
-void web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(LocalNavigable& navigable)
-{
-    navigable.decode_images_of_shown_documents_at_sizes_drawn();
 }
 
 bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id, CSSPixelPoint* offset, bool store)
@@ -3486,27 +3480,6 @@ void LocalNavigable::re_snap_scroll_containers_after_layout_change(Layout::Begun
     // A deferred snap container re-snaps once the scroll that owns it completes and settlement runs this again.
     if (any_snap_container_deferred)
         document->schedule_scroll_container_resnap();
-}
-
-void LocalNavigable::adopt_compositor_raster_scale_of_embedding(double raster_scale)
-{
-    if (m_raster_scale_of_embedding == raster_scale)
-        return;
-    m_raster_scale_of_embedding = raster_scale;
-    decode_images_of_shown_documents_at_sizes_drawn();
-}
-
-// NB: Recordings leave out the pinch zoom and the scale another navigable draws this one at, so the documents shown in
-//     this one decode their images again when either changes.
-void LocalNavigable::decode_images_of_shown_documents_at_sizes_drawn()
-{
-    auto document = active_document();
-    if (!document)
-        return;
-    for (auto& navigable : document->inclusive_descendant_navigables()) {
-        if (auto* local_navigable = as_if<LocalNavigable>(*navigable); local_navigable && local_navigable->active_document())
-            local_navigable->active_document()->decode_images_at_sizes_drawn();
-    }
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#rendering-opportunity
@@ -4734,7 +4707,6 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
         auto const hit_test_items_stand = landing == Layout::RustFFI::FfiRecordingLanding::LandedBehindRows ? Painting::HitTestItemsStand::No : Painting::HitTestItemsStand::Yes;
         Layout::RustFFI::render_state_take_recording_trace(document.ptr(), document->layout_node_arena().host(), read);
         hit_test_items_adoption = document->adopt_published_recording(hit_test_items_stand, *in_flight.recording);
-        document->decode_images_at_sizes_drawn();
     }
     // A frame that kept its hit-test items, and sent no visual context tree, placed them as the frame before it did,
     // unless it sent other scroll offsets. The hover waits for a scroll of the user's to stop instead (see
@@ -4894,13 +4866,8 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
         fail_screenshot_frame(page(), frame.request_id, move(callback));
         return;
     }
-    // The screenshot is of what the compositor composes, so every frame committed before it is presented first, and has
-    // the pixels of the images it draws.
+    // The screenshot is of what the compositor composes, so every frame committed before it is presented first.
     main_thread_event_loop().take_committed_frames_in();
-    for (auto const& navigable : navigables) {
-        if (auto document = navigable->active_document())
-            document->decode_drawn_images_without_frames();
-    }
     if (!compositor_context().name_screenshot_frame(frame.request_id, frame.size, frame.origin)) {
         wait_for_lost_compositor();
         return;

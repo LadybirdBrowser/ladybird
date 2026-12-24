@@ -6,85 +6,99 @@
 
 use libgfx_rust::image_frame::ImageFrameHandle;
 use std::ffi::c_void;
-use std::num::NonZeroU64;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
 unsafe extern "C" {
-    fn web_still_image_create(natural_width: i32, natural_height: i32) -> NonNull<c_void>;
-    fn web_still_image_retain(image: *const c_void, out_facts: &mut FfiStillImageFacts);
-    fn web_still_image_release(image: *const c_void);
-    fn web_still_image_set_pixels(image: *const c_void, frame: *const c_void);
+    /// A new image for the caller to destroy, which shares the encoded data, a Core::AnonymousBuffer. Writes the id by which
+    /// display lists name it.
+    fn web_still_image_create(
+        natural_width: i32,
+        natural_height: i32,
+        can_decode_at_reduced_sizes: bool,
+        encoded_data: NonNull<c_void>,
+        id: &mut u64,
+    ) -> NonNull<c_void>;
+    fn web_still_image_destroy(image: *mut c_void);
+    fn web_still_image_set_pixels(image: *mut c_void, frame: *const c_void);
 }
 
-/// Mirrors `Web::Compositor::FfiStillImageFacts`.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct FfiStillImageFacts {
-    id: u64,
-    natural_width: i32,
-    natural_height: i32,
-}
-
-struct StillImageEntry {
+struct StillImage {
     raw: NonNull<c_void>,
-    facts: FfiStillImageFacts,
+    id: u64,
+    natural_size: (i32, i32),
+    encoded_data_size: usize,
 }
 
-// SAFETY: The entry owns a reference to a Web::Compositor::StillImage, which is atomically reference counted and guards
-// what changes of it with a lock.
-unsafe impl Send for StillImageEntry {}
+// SAFETY: This owns a Web::Compositor::StillImage, which guards what changes of it with a lock.
+unsafe impl Send for StillImage {}
 // SAFETY: See the Send implementation above.
-unsafe impl Sync for StillImageEntry {}
+unsafe impl Sync for StillImage {}
 
-impl Drop for StillImageEntry {
+impl Drop for StillImage {
     fn drop(&mut self) {
-        // SAFETY: The entry owns the reference that this releases.
-        unsafe { web_still_image_release(self.raw.as_ptr()) };
+        // SAFETY: This owns the image.
+        unsafe { web_still_image_destroy(self.raw.as_ptr()) };
     }
 }
 
-/// A `Web::Compositor::StillImage`: a still image that display lists draw with the pixels it has at the time, if any,
-/// which the compositor is told of apart from the lists.
+/// A `Web::Compositor::StillImage`: a still image with the data it is decoded from, which the compositor has decoded while
+/// its display lists draw it.
 #[derive(Clone)]
-pub(crate) struct StillImageHandle(Arc<StillImageEntry>);
+pub(crate) struct StillImageHandle(Arc<StillImage>);
 
 impl StillImageHandle {
     /// A new image without pixels.
-    pub(crate) fn new(natural_size: (i32, i32)) -> Self {
-        // SAFETY: C++ hands over a reference, which goes once the handle has taken its own.
-        unsafe {
-            let raw = web_still_image_create(natural_size.0, natural_size.1);
-            let handle = Self::retain(raw);
-            web_still_image_release(raw.as_ptr());
-            handle
-        }
-    }
-
+    ///
     /// # Safety
     ///
-    /// `image` must point to a live `Web::Compositor::StillImage`.
-    pub(crate) unsafe fn retain(image: NonNull<c_void>) -> Self {
-        let mut facts = FfiStillImageFacts::default();
-        // SAFETY: Guaranteed by the caller.
-        unsafe { web_still_image_retain(image.as_ptr(), &mut facts) };
-        Self(Arc::new(StillImageEntry { raw: image, facts }))
+    /// `encoded_data` must be a live `Core::AnonymousBuffer` of the size.
+    pub(crate) unsafe fn new(
+        natural_size: (i32, i32),
+        can_decode_at_reduced_sizes: bool,
+        encoded_data: NonNull<c_void>,
+        encoded_data_size: usize,
+    ) -> Self {
+        let mut id = 0;
+        // SAFETY: Guaranteed by the caller. C++ hands the image over.
+        let raw = unsafe {
+            web_still_image_create(
+                natural_size.0,
+                natural_size.1,
+                can_decode_at_reduced_sizes,
+                encoded_data,
+                &mut id,
+            )
+        };
+        Self(Arc::new(StillImage {
+            raw,
+            id,
+            natural_size,
+            encoded_data_size,
+        }))
     }
 
-    /// The id by which display lists name the image, and a recording reports how large it draws it.
-    pub(crate) fn id(&self) -> NonZeroU64 {
-        NonZeroU64::new(self.0.facts.id).expect("a still image has an id")
+    /// The id by which display lists name the image.
+    pub(crate) fn id(&self) -> u64 {
+        self.0.id
     }
 
     pub(crate) fn as_raw(&self) -> *const c_void {
         self.0.raw.as_ptr()
     }
 
-    /// Has the compositor draw the image with `frame`, or without pixels.
+    pub(crate) fn encoded_data_size(&self) -> usize {
+        self.0.encoded_data_size
+    }
+
+    /// Has a compositor that is yet to hear of the image start out with `frame`, if any.
     pub(crate) fn set_pixels(&self, frame: Option<&ImageFrameHandle>) {
         // SAFETY: The handle keeps the image live, and the frame, if any, is live for the call.
         unsafe {
-            web_still_image_set_pixels(self.as_raw(), frame.map_or(std::ptr::null(), ImageFrameHandle::as_raw));
+            web_still_image_set_pixels(
+                self.0.raw.as_ptr(),
+                frame.map_or(std::ptr::null(), ImageFrameHandle::as_raw),
+            );
         }
     }
 }
@@ -122,7 +136,7 @@ impl DrawnImage {
     pub(crate) fn id(&self) -> u64 {
         match self {
             Self::Frame(frame) => frame.id(),
-            Self::Still(image) => image.id().get(),
+            Self::Still(image) => image.id(),
         }
     }
 
@@ -130,7 +144,7 @@ impl DrawnImage {
     pub(crate) fn natural_size(&self) -> (i32, i32) {
         match self {
             Self::Frame(frame) => (frame.width(), frame.height()),
-            Self::Still(image) => (image.0.facts.natural_width, image.0.facts.natural_height),
+            Self::Still(image) => image.0.natural_size,
         }
     }
 
@@ -151,21 +165,17 @@ impl DrawnImage {
 
 #[cfg(test)]
 mod ffi_test_stubs {
-    use super::FfiStillImageFacts;
     use std::ffi::c_void;
     use std::ptr::NonNull;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_still_image_create(_: i32, _: i32) -> NonNull<c_void> {
+    extern "C" fn web_still_image_create(_: i32, _: i32, _: bool, _: NonNull<c_void>, _: &mut u64) -> NonNull<c_void> {
         NonNull::dangling()
     }
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_still_image_retain(_: *const c_void, _: &mut FfiStillImageFacts) {}
+    extern "C" fn web_still_image_destroy(_: *mut c_void) {}
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_still_image_release(_: *const c_void) {}
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_still_image_set_pixels(_: *const c_void, _: *const c_void) {}
+    extern "C" fn web_still_image_set_pixels(_: *mut c_void, _: *const c_void) {}
 }

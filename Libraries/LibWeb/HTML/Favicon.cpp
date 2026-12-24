@@ -15,6 +15,7 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibImageDecoderClient/Client.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -125,7 +126,7 @@ NonnullRefPtr<Core::Promise<GC::Root<Favicon>>> Favicon::decode(ReadonlyBytes fa
         return {};
     };
 
-    (void)Platform::ImageCodecPlugin::the().decode_image(favicon_data, {}, move(on_successful_decode), move(on_failed_decode));
+    (void)Platform::ImageCodecPlugin::the().decode_image(ImageDecoderClient::share_encoded_data(favicon_data), {}, move(on_successful_decode), move(on_failed_decode));
 
     return promise;
 }

@@ -597,8 +597,6 @@ pub extern "C" fn web_navigable_scrolling_zoom_visual_viewport(
     }
     let id = document.visual_viewport_id();
     scrolling.did_store_scroll_offset(id, CompositorScrollRequest::ProgrammaticJump);
-    // SAFETY: The navigable is live.
-    unsafe { super::web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(scrolling.navigable()) };
     if zoom == VisualViewportZoom::ByPinch && visual_viewport.offset() != offset_before_zoom {
         scrolling.note_user_scroll_gesture_of(id, None, true, SnapPositionSelection::AtGestureEnd);
     }

@@ -10,6 +10,7 @@
 #include <LibGC/Weak.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibImageDecoderClient/Client.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -263,10 +264,11 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
     if (auto sniffed_type = MimeSniff::Resource::sniff(data, { .sniffing_context = MimeSniff::SniffingContext::Image }); sniffed_type.is_image())
         facts().resource->image_mime_type = sniffed_type.essence();
 
-    decode_bitmap(move(data), image_data_is_cors_cross_origin);
+    decode_bitmap(ImageDecoderClient::share_encoded_data(data), image_data_is_cors_cross_origin);
 }
 
-void SharedResourceRequest::decode_bitmap(ByteBuffer data, bool image_data_is_cors_cross_origin)
+// The decoder reads the encoded data, and a still image keeps the same memory, so that it can be decoded again.
+void SharedResourceRequest::decode_bitmap(Core::AnonymousBuffer encoded_data, bool image_data_is_cors_cross_origin)
 {
     // NB: The images of the document of an SVG image are decoded at full size, see create_bitmap_decoded_image_data().
     auto ideal_size = document().is_decoded_svg() ? Optional<Gfx::IntSize> {} : ideal_size_for_first_decode_in(document());
@@ -276,11 +278,7 @@ void SharedResourceRequest::decode_bitmap(ByteBuffer data, bool image_data_is_co
     bool leaves_out_large_frame = !document().is_decoded_svg() && !web_rust_shared_resource_request_has_user_that_reads_pixels(this);
     auto still_frame_byte_limit = leaves_out_large_frame ? Optional<u64> { DOM::RustFFI::MINIMUM_DISCARDABLE_FRAME_SIZE } : Optional<u64> {};
 
-    // NB: Keeping the encoded data lets the decoded image data discard its frame while it is not in use. The decode
-    //     request copies the bytes before it returns, so the handler can own the buffer they are read from.
-    auto encoded_data = make<ByteBuffer>(move(data));
-    auto encoded_bytes = encoded_data->bytes();
-    auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, ideal_size, encoded_data = move(encoded_data)](Web::Platform::DecodedImage& result) mutable -> ErrorOr<void> {
+    auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, ideal_size, encoded_data](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
         GC::Ptr<DecodedImageData> image_data;
         if (result.session_id != 0) {
             // Streaming animated decode, which the compositor moves through.
@@ -293,14 +291,14 @@ void SharedResourceRequest::decode_bitmap(ByteBuffer data, bool image_data_is_co
         } else if (result.frames.is_empty()) {
             // NB: Script can have taken the image out of its document meanwhile, and may read its pixels once it loads.
             if (web_rust_shared_resource_request_has_user_that_reads_pixels(strong_this.ptr())) {
-                strong_this->decode_bitmap(move(*encoded_data), image_data_is_cors_cross_origin);
+                strong_this->decode_bitmap(encoded_data, image_data_is_cors_cross_origin);
                 return {};
             }
-            image_data = create_undecoded_bitmap_image_data(strong_this->document(), move(*encoded_data), result.natural_size, result.can_decode_at_reduced_sizes, ideal_size);
+            image_data = create_undecoded_bitmap_image_data(strong_this->document(), encoded_data, result.natural_size, result.can_decode_at_reduced_sizes, ideal_size);
         } else {
             // Single-shot decode, which keeps only the first frame.
             auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space, move(result.gain_map)));
-            image_data = create_bitmap_decoded_image_data(strong_this->document(), first_frame, result.frames.size(), move(*encoded_data), result.natural_size, result.can_decode_at_reduced_sizes);
+            image_data = create_bitmap_decoded_image_data(strong_this->document(), first_frame, result.frames.size(), encoded_data, result.natural_size, result.can_decode_at_reduced_sizes);
         }
         image_data->set_is_cors_cross_origin(image_data_is_cors_cross_origin);
         web_rust_shared_resource_request_did_load(strong_this.ptr(), image_data.ptr());
@@ -311,7 +309,7 @@ void SharedResourceRequest::decode_bitmap(ByteBuffer data, bool image_data_is_co
         strong_this->handle_failed_fetch();
     };
 
-    (void)Web::Platform::ImageCodecPlugin::the().decode_image(encoded_bytes, ideal_size, move(handle_successful_bitmap_decode), move(handle_failed_decode), still_frame_byte_limit);
+    (void)Web::Platform::ImageCodecPlugin::the().decode_image(move(encoded_data), ideal_size, move(handle_successful_bitmap_decode), move(handle_failed_decode), still_frame_byte_limit);
 }
 
 void SharedResourceRequest::handle_failed_fetch()

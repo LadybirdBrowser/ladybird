@@ -118,7 +118,7 @@ void ExtensionToolbarIcons::decode(u64 load_serial, ByteBuffer data, Optional<By
     if (auto icon = m_icons.find(load_serial); icon != m_icons.end())
         icon->value.is_decoding = true;
     // FIXME: Render SVG icons, which the image decoder cannot decode, so that such an extension gets the generic icon.
-    (void)m_decoder->decode_image(data, move(on_resolved), move(on_rejected), IDEAL_ICON_SIZE, move(mime_type));
+    (void)m_decoder->decode_image(ImageDecoderClient::share_encoded_data(data), move(on_resolved), move(on_rejected), IDEAL_ICON_SIZE, move(mime_type));
 }
 
 void ExtensionToolbarIcons::did_finish(u64 load_serial, Optional<Gfx::ShareableBitmap> bitmap)

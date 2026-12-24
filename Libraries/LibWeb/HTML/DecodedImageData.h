@@ -54,6 +54,8 @@ public:
     bool has_clients() const { return facts().has_clients; }
     // The memory that the image data owns outside the heap.
     size_t external_memory_size() const;
+    // The id by which display lists name the image where the compositor decodes it, or 0.
+    u64 still_image_id() const;
 
     // What only an SVG image has: its document, which renders it, the root element of that document, and what tells its
     // renderings apart.
@@ -106,15 +108,13 @@ extern "C" void web_rust_paint_timing_process_an_image_that_finished_loading(DOM
 // decoded from, the decoded frame may be discarded while it is not in use and decoded again when it is needed. The frame
 // of an image that can be decoded at reduced sizes may be smaller than the image's natural size, and is then decoded
 // again at its full size when that is needed.
-GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document&, Gfx::DecodedImageFrame const&, size_t frame_count, ByteBuffer encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes);
-// Makes the image data of a still image from what its header says. It is decoded once a recording draws it, at the size its
-// draws need, or its pixels are read, or, at the smallest size that still covers ideal_size, once script asks for that.
-GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document&, ByteBuffer encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size);
+GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document&, Gfx::DecodedImageFrame const&, size_t frame_count, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes);
+// Makes the image data of a still image from what its header says. The compositor decodes it once a display list draws it,
+// at the size its draws need, or, at the smallest size that still covers ideal_size, once script asks for that. It is
+// decoded in this process once its pixels are read.
+GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document&, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size);
 // Makes the image data of a multi-frame image that the decoder streams, which the compositor of the document's page moves
 // through by itself under the id of the first frame.
 GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document&, Platform::DecodedImage&, Gfx::DecodedImageFrame first_frame);
-
-// Has bitmap images wait as long before they decode themselves at a smaller size as they do outside of tests.
-WEB_API void reset_delay_before_decoding_images_smaller_for_testing();
 
 }

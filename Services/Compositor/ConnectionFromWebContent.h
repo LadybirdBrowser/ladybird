@@ -45,6 +45,9 @@ public:
     void resume_after_preparing_message() { resume_handling_messages(); }
     void post_message_to_render_clock(IPC::MessageBuffer&);
     void request_animated_image_frames(AnimatedImage::FrameRequest const&);
+    void decode_still_image(Compositing::ImageFrameResourceId, u8 reduction_denominator);
+    void cancel_decode_of_still_image(Compositing::ImageFrameResourceId);
+    void drop_pixels_of_still_image(Compositing::ImageFrameResourceId);
     CanvasHost& canvas_host() { return m_canvas_host; }
     Compositing::RegisteredImageFrames const& registered_image_frames() const { return m_registered_image_frames; }
 
@@ -65,7 +68,6 @@ private:
     virtual void unregister_typeface(u64 typeface_id) override;
     virtual void register_image_frames(Vector<Compositing::DisplayListImageFrameResource>) override;
     virtual void register_still_images(Vector<Compositing::StillImageResource>) override;
-    virtual void set_still_image_pixels(Compositing::ImageFrameResourceId, Optional<Gfx::DecodedImageFrame>) override;
     virtual void unregister_image_frame(Compositing::ImageFrameResourceId) override;
     virtual void describe_display_list_fonts(Web::CompositorContextId, Vector<Compositing::DisplayListFontDescription>) override;
     virtual void describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription>) override;
@@ -88,9 +90,12 @@ private:
     Function<void(ConnectionFromWebContent&)> m_on_death;
 
     void drop_image_decoder();
+    void still_image_was_decoded(Compositing::ImageFrameResourceId, Gfx::IntSize, IPC::ReplyOr<ImageDecoder::ImageResult>);
 
     RefPtr<ImageDecoderClient::Client> m_image_decoder;
     IPC::ReplyScope m_animation_frames;
+    // The decodes of still images the image decoder was asked for, by image id.
+    HashMap<Compositing::ImageFrameResourceId, NonnullOwnPtr<IPC::ReplyScope>> m_still_image_decodes;
     RefPtr<RenderClockConnection> m_render_clock_connection;
 };
 

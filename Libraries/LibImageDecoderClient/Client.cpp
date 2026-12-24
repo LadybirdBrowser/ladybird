@@ -24,7 +24,20 @@ void Client::die()
     m_decodes.cancel_all();
 }
 
-NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes encoded_data, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit)
+Core::AnonymousBuffer share_encoded_data(ReadonlyBytes encoded_data)
+{
+    if (encoded_data.is_empty())
+        return {};
+    auto buffer = Core::AnonymousBuffer::create_with_size(encoded_data.size());
+    if (buffer.is_error()) {
+        dbgln("Could not allocate encoded buffer: {}", buffer.error());
+        return {};
+    }
+    encoded_data.copy_to({ buffer.value().data<u8>(), encoded_data.size() });
+    return buffer.release_value();
+}
+
+NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(Core::AnonymousBuffer encoded_data, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit)
 {
     verify_event_loop();
     auto promise = Core::Promise<DecodedImage>::construct();
@@ -33,23 +46,13 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes en
     if (on_rejected)
         promise->on_rejection = move(on_rejected);
 
-    if (encoded_data.is_empty()) {
+    if (!encoded_data.is_valid()) {
         promise->reject(Error::from_string_literal("No encoded data"));
         return promise;
     }
 
-    auto encoded_buffer_or_error = Core::AnonymousBuffer::create_with_size(encoded_data.size());
-    if (encoded_buffer_or_error.is_error()) {
-        dbgln("Could not allocate encoded buffer: {}", encoded_buffer_or_error.error());
-        promise->reject(encoded_buffer_or_error.release_error());
-        return promise;
-    }
-    auto encoded_buffer = encoded_buffer_or_error.release_value();
-
-    memcpy(encoded_buffer.data<void>(), encoded_data.data(), encoded_data.size());
-
     auto may_leave_out_frame = still_frame_byte_limit.has_value() ? MayLeaveOutFrame::Yes : MayLeaveOutFrame::No;
-    async_decode_image(encoded_buffer, ideal_size, mime_type, still_frame_byte_limit, m_decodes.track([this, promise, may_leave_out_frame](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+    async_decode_image(move(encoded_data), ideal_size, mime_type, still_frame_byte_limit, m_decodes.track([this, promise, may_leave_out_frame](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
         if (response.is_error()) {
             promise->reject(Error::from_string_literal("ImageDecoder disconnected"));
             return;
@@ -66,16 +69,13 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes en
     return promise;
 }
 
-ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyBytes encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
+ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data, Optional<ByteString> mime_type)
 {
     verify_event_loop();
-    if (encoded_data.is_empty())
+    if (!encoded_data.is_valid())
         return Error::from_string_literal("No encoded data");
 
-    auto encoded_buffer = TRY(Core::AnonymousBuffer::create_with_size(encoded_data.size()));
-    memcpy(encoded_buffer.data<void>(), encoded_data.data(), encoded_data.size());
-
-    auto response_or_error = try_decode_first_frame_synchronously(move(encoded_buffer), ideal_size, move(mime_type));
+    auto response_or_error = try_decode_first_frame_synchronously(move(encoded_data), move(mime_type));
     if (response_or_error.is_error())
         return Error::from_string_literal("ImageDecoder disconnected");
     auto response = response_or_error.release_value();

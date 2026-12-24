@@ -51,8 +51,11 @@
         printFrames("near the viewport");
 
         scrollTo(0, 10000);
-        await afterDrawsAreDecoded();
-        internals.discardUnneededImageFrames();
+        // NB: The compositor keeps what its last frame shows until it has painted the next one.
+        while (images.some(([, image]) => internals.decodedImageFrameSize(image) !== "")) {
+            await afterDrawsAreDecoded();
+            internals.discardUnneededImageFrames();
+        }
         printFrames("far from the viewport");
 
         scrollTo(0, 0);

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -61,7 +62,8 @@ void TestConnection::reset_state_for_testing(Web::PageId page_id)
         // A test that sets a preferred color scheme may never put it back, and the override outlives the document.
         page->page().set_preferred_color_scheme_override_for_testing({});
         // So may a test that changes how long images wait before they are decoded smaller, which is process-wide.
-        Web::HTML::reset_delay_before_decoding_images_smaller_for_testing();
+        if (auto* compositor = page->page().has_compositor_host() ? page->page().compositor_host().compositor_connection() : nullptr)
+            compositor->set_delay_before_decoding_still_images_smaller_for_testing({});
         // A test that asks for accessibility updates never stops asking, and the page outlives the document, so every
         // later test in this view would build and serialize the accessibility tree on each change.
         page->page().set_accessibility_interested(false);

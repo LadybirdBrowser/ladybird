@@ -30,7 +30,7 @@ namespace {
 
 class CountingImageCodecPlugin final : public Web::Platform::ImageCodecPlugin {
 public:
-    virtual NonnullRefPtr<Core::Promise<Web::Platform::DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize>, Function<ErrorOr<void>(Web::Platform::DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<u64>) override
+    virtual NonnullRefPtr<Core::Promise<Web::Platform::DecodedImage>> decode_image(Core::AnonymousBuffer, Optional<Gfx::IntSize>, Function<ErrorOr<void>(Web::Platform::DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<u64>) override
     {
         ++decode_count;
         auto promise = Core::Promise<Web::Platform::DecodedImage>::construct();
@@ -43,7 +43,7 @@ public:
         return promise;
     }
 
-    virtual ErrorOr<Web::Platform::DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize>) override { VERIFY_NOT_REACHED(); }
+    virtual ErrorOr<Web::Platform::DecodedFirstFrame> decode_first_frame_synchronously(Core::AnonymousBuffer) override { VERIFY_NOT_REACHED(); }
     virtual void stop_animation_decode(i64) override { VERIFY_NOT_REACHED(); }
     virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override { VERIFY_NOT_REACHED(); }
     virtual u64 client_generation() const override { VERIFY_NOT_REACHED(); }

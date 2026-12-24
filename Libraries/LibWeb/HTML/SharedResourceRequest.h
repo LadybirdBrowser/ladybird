@@ -102,7 +102,7 @@ private:
     };
 
     void handle_successful_fetch(URL::URL const&, IsSVGImage, ByteBuffer data, bool image_data_is_cors_cross_origin);
-    void decode_bitmap(ByteBuffer, bool image_data_is_cors_cross_origin);
+    void decode_bitmap(Core::AnonymousBuffer encoded_data, bool image_data_is_cors_cross_origin);
     void handle_failed_fetch();
     void handle_stopped_fetch();
 

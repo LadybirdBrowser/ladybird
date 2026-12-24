@@ -70,7 +70,7 @@ void RemoteImageCodecPlugin::disconnect_client()
 
 RemoteImageCodecPlugin::~RemoteImageCodecPlugin() = default;
 
-NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(ReadonlyBytes bytes, Optional<Gfx::IntSize> ideal_size, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<u64> still_frame_byte_limit)
+NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(Core::AnonymousBuffer encoded_data, Optional<Gfx::IntSize> ideal_size, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<u64> still_frame_byte_limit)
 {
     auto promise = Core::Promise<DecodedImage>::construct();
     if (on_resolved)
@@ -85,7 +85,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
     }
 
     auto image_decoder_promise = client->decode_image(
-        bytes,
+        move(encoded_data),
         [this, promise](ImageDecoderClient::DecodedImage& result) -> ErrorOr<void> {
             // FIXME: Remove this codec plugin and just use the ImageDecoderClient directly to avoid these copies
             DecodedImage decoded_image;
@@ -114,12 +114,12 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
     return promise;
 }
 
-ErrorOr<DecodedFirstFrame> RemoteImageCodecPlugin::decode_first_frame_synchronously(ReadonlyBytes bytes, Optional<Gfx::IntSize> ideal_size)
+ErrorOr<DecodedFirstFrame> RemoteImageCodecPlugin::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data)
 {
     auto* client = ensure_client();
     if (!client)
         return Error::from_string_literal("ImageDecoderClient is disconnected");
-    auto result = client->decode_first_frame_synchronously(bytes, ideal_size);
+    auto result = client->decode_first_frame_synchronously(move(encoded_data));
     client_may_have_become_idle();
     auto frame = TRY(move(result));
     return DecodedFirstFrame { move(frame.bitmap), move(frame.color_space), move(frame.gain_map) };

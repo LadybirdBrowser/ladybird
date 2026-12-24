@@ -12,7 +12,6 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::fmt::Display;
 use core::ptr::NonNull;
-use core::time::Duration;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
@@ -89,7 +88,6 @@ use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::editing::spelling;
-use libweb_rust::html::bitmap_image::set_delay_before_decoding_smaller;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations};
 
 #[repr(u8)]
@@ -552,6 +550,8 @@ unsafe extern "C" {
     fn web_internals_send_mismatched_visual_context_tree_update_to_compositor(window: *mut c_void);
     fn web_internals_load_reference_test_metadata(exception: *mut HookException, window: *mut c_void) -> bool;
     fn web_internals_has_pending_image_loads(window: *mut c_void) -> bool;
+    fn web_internals_discard_pixels_of_still_images(window: *mut c_void, includes_needed_pixels: bool) -> u64;
+    fn web_internals_set_delay_before_decoding_still_images_smaller(window: *mut c_void, milliseconds: u32);
     fn web_internals_update_layout_for_testing(window: *mut c_void);
     fn web_internals_update_visual_contexts_for_testing(window: *mut c_void);
     fn web_internals_describe_owners_of_visual_context_nodes(window: *mut c_void) -> u64;
@@ -1846,11 +1846,17 @@ impl Internals {
     }
 
     pub(crate) fn discard_decoded_image_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64)
+        // SAFETY: The window is live.
+        let discarded_by_compositor =
+            unsafe { web_internals_discard_pixels_of_still_images(self.window.as_ptr(), true) };
+        Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64 + discarded_by_compositor)
     }
 
     pub(crate) fn discard_unneeded_image_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        Ok(libweb_rust::html::bitmap_image::discard_unneeded_frames(cx) as u64)
+        // SAFETY: The window is live.
+        let discarded_by_compositor =
+            unsafe { web_internals_discard_pixels_of_still_images(self.window.as_ptr(), false) };
+        Ok(libweb_rust::html::bitmap_image::discard_unneeded_frames(cx) as u64 + discarded_by_compositor)
     }
 
     pub(crate) fn inject_clock_tick(
@@ -4601,10 +4607,11 @@ impl Internals {
 
     pub(crate) fn set_delay_before_decoding_images_smaller(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         milliseconds: u32,
     ) -> WebIdlResult<()> {
-        set_delay_before_decoding_smaller(cx, Duration::from_millis(milliseconds.into()));
+        // SAFETY: The window is live.
+        unsafe { web_internals_set_delay_before_decoding_still_images_smaller(self.window.as_ptr(), milliseconds) };
         Ok(())
     }
 

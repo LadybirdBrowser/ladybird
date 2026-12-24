@@ -60,11 +60,11 @@ public:
     // An image that can be decoded at reduced sizes is decoded at the smallest one that still covers ideal_size, if
     // there is one; see Gfx::ImageDecoderPlugin::frame(). With a limit, a still image whose frame would take up that many
     // bytes or more is answered from its header, without its frame.
-    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size, ESCAPING Function<ErrorOr<void>(DecodedImage&)> on_resolved, ESCAPING Function<void(Error&)> on_rejected, Optional<u64> still_frame_byte_limit = {}) = 0;
+    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(Core::AnonymousBuffer encoded_data, Optional<Gfx::IntSize> ideal_size, ESCAPING Function<ErrorOr<void>(DecodedImage&)> on_resolved, ESCAPING Function<void(Error&)> on_rejected, Optional<u64> still_frame_byte_limit = {}) = 0;
 
-    // Decodes the first frame of an image while the caller waits, for a caller that needs the pixels of an image it
-    // decoded before, either again after discarding them or at a larger size than it has.
-    virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size) = 0;
+    // Decodes the first frame of an image at its full size while the caller waits, for a caller that needs the pixels of an
+    // image it does not have, or not at that size.
+    virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data) = 0;
 
     virtual void stop_animation_decode(i64 session_id) = 0;
 

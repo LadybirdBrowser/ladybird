@@ -25,7 +25,7 @@ endpoint ImageDecoderServer
     // With a limit, a still image whose frame would take up that many bytes or more is answered without its frame, for a
     // client that asks for the frame once it needs it.
     decode_image(IPC::BufferCopiedOnReceipt data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit) => async (ImageDecoder::ImageResult result)
-    decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type) => (Gfx::BitmapSequence bitmaps, Gfx::ColorSpace color_profile, Optional<Gfx::GainMap> gain_map)
+    decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt data, Optional<ByteString> mime_type) => (Gfx::BitmapSequence bitmaps, Gfx::ColorSpace color_profile, Optional<Gfx::GainMap> gain_map)
 
     request_animation_frames(i64 session_id, u32 start_frame_index, u32 count) => async (ImageDecoder::FrameResult result)
     stop_animation_decode(i64 session_id) =|

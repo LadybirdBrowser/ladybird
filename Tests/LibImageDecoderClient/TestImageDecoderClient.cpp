@@ -27,7 +27,7 @@ static bool reply_is_accepted(Gfx::BitmapSequence sequence, Vector<u32> duration
     auto paired = MUST(IPC::Transport::create_paired());
     auto client = adopt_ref(*new ImageDecoderClient::Client(move(paired.local)));
     auto server = MUST(paired.remote_handle.create_transport());
-    auto promise = client->decode_image("x"sv.bytes(), {}, {});
+    auto promise = client->decode_image(ImageDecoderClient::share_encoded_data("x"sv.bytes()), {}, {});
     ImageDecoder::ImageData image { session_id != 0, 0, move(sequence), move(durations), { 1, 1 }, {}, session_id, {}, { 1, 1 }, false };
     auto buffer = MUST(Messages::ImageDecoderServer::DecodeImageResponse::static_encode(image));
     buffer.set_request_id(1);
@@ -70,7 +70,7 @@ TEST_CASE(a_dying_client_is_let_go_of_before_its_decodes_are_rejected)
 
     Array<u8, 4> encoded_data {};
     (void)client->decode_image(
-        encoded_data.span(),
+        ImageDecoderClient::share_encoded_data(encoded_data.span()),
         [](ImageDecoderClient::DecodedImage&) -> ErrorOr<void> { return {}; },
         [&](Error&) {
             EXPECT(!client);

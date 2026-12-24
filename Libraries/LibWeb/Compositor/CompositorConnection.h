@@ -50,8 +50,6 @@ enum class RasterizationOutcome : u8;
 
 namespace Web::Compositor {
 
-class StillImage;
-
 // An image a display list draws, which Rust holds while C++ reads this. One of the pointers is null.
 struct FfiDrawnImage {
     Gfx::DecodedImageFrame const* frame;
@@ -130,6 +128,12 @@ public:
 
     void ensure_video_presentation_channel();
     void ensure_image_decoder_channel();
+    // Has the compositor decode the image, at the reduction unless a display list draws it, and tells whether it could.
+    void decode_still_image(StillImage const&, u8 reduction_denominator, Function<void(bool is_decoded)> on_done);
+    Gfx::IntSize still_image_pixels_for_testing(u64 image_id);
+    bool still_images_await_pixels_for_testing();
+    u64 discard_pixels_of_still_images_for_testing(bool includes_needed_pixels);
+    void set_delay_before_decoding_still_images_smaller_for_testing(Optional<u32> delay_in_milliseconds);
     // Takes up the render clock channel the Browser made between this process and the Compositor, which delivers
     // display ticks over it from then on.
     void attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const&);
@@ -150,7 +154,7 @@ private:
     virtual void rendering_opportunity(Web::CompositorContextId, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, Compositing::RenderingOpportunityFrameTime frame_time_kind) override;
     virtual void async_scroll_updates(Web::CompositorContextId, Compositing::PendingAsyncScrollUpdates) override;
     virtual void animated_content_moved_under_pointer(Web::CompositorContextId, i64 frame_time_nanoseconds) override;
-    virtual void raster_scale_of_embedding_changed(Web::CompositorContextId, double raster_scale) override;
+    virtual void request_image_decoder_channel() override;
     bool did_rasterize(Layout::RustFFI::RasterizationOutcome);
     virtual void paint_contexts_for_screenshot(Vector<Web::CompositorContextId>, IPC::Reply<>) override;
     virtual void did_lose_compositor() override;
@@ -163,6 +167,7 @@ private:
     NonnullRefPtr<IPC::ThreadSafeMessagePoster> m_poster;
 
     IPC::ReplyScope m_remote_descendant_preparations;
+    IPC::ReplyScope m_still_image_decodes;
     // What the compositor process scrolled since the last rendering update adopted it, per context.
     HashMap<Web::CompositorContextId, Compositing::PendingAsyncScrollUpdates> m_pending_async_scroll_updates;
     Atomic<u64> m_next_rasterization_token { 1 };
