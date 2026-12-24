@@ -148,7 +148,6 @@ void media_element_child_moved_in(HTMLMediaElement&);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
 bool run_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
-void queue_media_task(DOM::Node*, DOM::RustFFI::MediaTask, u64 argument);
 void set_media_error(DOM::Node*, u8 code, size_t message);
 
 }
