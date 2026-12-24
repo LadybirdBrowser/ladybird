@@ -1483,6 +1483,8 @@ public:
 
     void add_render_blocking_element(GC::Ref<Element>);
     void remove_render_blocking_element(GC::Ref<Element>);
+    void body_element_may_have_changed(bool has_body);
+    void repaint_container();
 
     // AD-HOC: Whether a rendering update has rendered this document.
     [[nodiscard]] bool has_been_rendered() const { return m_has_been_rendered; }
@@ -2054,6 +2056,9 @@ private:
     // https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
     // A Document object has an associated local storage holder, which is null or a Storage object. It is initially null.
     GC::Ptr<HTML::Storage> m_local_storage_holder;
+
+    // Whether the document had a body element as the children of its html element last changed.
+    bool m_had_body_element { false };
 
     // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-element-set
     HashTable<GC::Ref<Element>> m_render_blocking_elements;

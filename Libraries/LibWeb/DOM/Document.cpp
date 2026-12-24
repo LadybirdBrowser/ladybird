@@ -6975,6 +6975,30 @@ bool Document::allows_adding_render_blocking_elements() const
     return content_type() == u"text/html"sv && !body();
 }
 
+// The container of a render-blocked document paints nothing for it, and leaves the wheel events over it to the main
+// thread, so it paints again once the document is no longer render-blocked.
+void Document::repaint_container()
+{
+    if (auto navigable = this->navigable()) {
+        if (auto container = navigable->container())
+            container->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
+    }
+}
+
+void Document::body_element_may_have_changed(bool has_body)
+{
+    if (exchange(m_had_body_element, has_body) || !has_body)
+        return;
+    // NB: A document without a body allows adding render-blocking elements, which has it render-blocked while it is parsed.
+    if (m_render_blocking_elements.is_empty())
+        repaint_container();
+}
+
+void RustFFI::web_dom_document_body_element_may_have_changed(Node* document, bool has_body)
+{
+    as<Document>(*document).body_element_may_have_changed(has_body);
+}
+
 void Document::add_render_blocking_element(GC::Ref<Element> element)
 {
     m_render_blocking_elements.set(element);
@@ -6986,10 +7010,7 @@ void Document::remove_render_blocking_element(GC::Ref<Element> element)
     if (!m_render_blocking_elements.is_empty())
         return;
 
-    if (auto navigable = this->navigable()) {
-        if (auto container = navigable->container())
-            container->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
-    }
+    repaint_container();
 
     set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
     page().client().request_frame_for(*this);
