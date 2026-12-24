@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    #box { width: 50px; height: 20px; }
+</style>
+<div id="spacer">x</div>
+<div id="box">box</div>
+<div id="other">other</div>
+<script>
+    // A view transition that a task starts beside a rendering update captures the document in the next one, after its
+    // animation frame callbacks, with what the task wrote: only one element has the name by then.
+    async function run(beside) {
+        const log = [];
+        box.style.viewTransitionName = "foo";
+        other.style.viewTransitionName = "foo";
+        await twoFramesLanded();
+        await nextTask();
+        const settle = async () => {
+            do await nextTask();
+            while (internals.frameSchedulerState() !== "idle");
+            await nextTask();
+        };
+        let transition;
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                if (beside)
+                    internals.holdNextFrame();
+                internals.setManualRenderingOpportunities(true);
+                spacer.firstChild.data += "x";
+                setTimeout(async () => {
+                    if (!beside)
+                        await settle();
+                    other.style.viewTransitionName = "none";
+                    requestAnimationFrame(() => log.push("animation frame"));
+                    transition = document.startViewTransition(() => log.push("callback"));
+                    transition.ready.then(() => log.push("ready"), error => log.push(`rejected: ${error}`));
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.releaseHeldFrame();
+        await settle();
+        log.push("update is over");
+        internals.setManualRenderingOpportunities(false);
+        await transition.ready.catch(() => {});
+        await nextTask();
+        transition.skipTransition();
+        await transition.finished;
+        return log.join(", ");
+    }
+
+    promiseTest(async () => {
+        println(`after: ${await run(false)}`);
+        println(`beside: ${await run(true)}`);
+    });
+</script>

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<script src="../../Text/input/HTML/frame-in-flight/frame-in-flight.js"></script>
+<body>
+<script>
+    // An iframe whose document starts a view transition beside a rendering update leaves the page before it is captured.
+    onload = async () => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = "<!DOCTYPE html><style>.a { color: red; }</style><p>x</p>";
+        const loaded = new Promise(resolve => (iframe.onload = resolve));
+        document.body.append(iframe);
+        await loaded;
+        await twoFramesLanded();
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                iframe.contentDocument.body.className = "a";
+                internals.holdNextFrame("style");
+                internals.setManualRenderingOpportunities(true);
+                setTimeout(resolve, 0);
+            });
+        });
+        const transition = iframe.contentDocument.startViewTransition();
+        for (const promise of [transition.ready, transition.finished, transition.updateCallbackDone])
+            promise.catch(() => {});
+        iframe.remove();
+        // NB: The document leaves its navigable in a later task.
+        for (let i = 0; i < 30; ++i)
+            await nextTask();
+        internals.releaseHeldFrame();
+        internals.setManualRenderingOpportunities(false);
+        await twoFrames();
+        document.documentElement.className = "";
+    };
+</script>
+</body>
+</html>

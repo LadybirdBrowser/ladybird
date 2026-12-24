@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<iframe id="frame" srcdoc="<style>:root { view-transition-name: none; }</style><div id=box>x</div>"></iframe>
+<script>
+    // A view transition that the page starts in its iframe's document, beside the rendering update of that document,
+    // captures it in the next one, after its animation frame callbacks.
+    async function settled() {
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+    }
+
+    async function run(beside) {
+        const log = [];
+        const inner = frame.contentDocument;
+        await twoFramesLanded();
+        await twoFramesLanded();
+        // NB: An observer of resizes has the update hold the tasks of the iframe's document, but not those of the page.
+        const observer = new frame.contentWindow.ResizeObserver(() => {});
+        observer.observe(inner.body);
+        await twoFramesLanded();
+        let transition;
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                internals.setManualRenderingOpportunities(true);
+                if (beside)
+                    internals.holdNextFrame();
+                inner.getElementById("box").firstChild.data += "x";
+                setTimeout(async () => {
+                    if (!beside)
+                        await settled();
+                    println(`the page's tasks wait: ${internals.renderingUpdateHoldsTasksOf(document)}`);
+                    frame.contentWindow.requestAnimationFrame(() => log.push("animation frame"));
+                    transition = inner.startViewTransition(() => log.push("callback"));
+                    transition.ready.catch(() => {});
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.releaseHeldFrame();
+        await settled();
+        log.push("update is over");
+        internals.setManualRenderingOpportunities(false);
+        await transition.updateCallbackDone;
+        transition.skipTransition();
+        await transition.finished;
+        observer.disconnect();
+        return log.join(", ");
+    }
+
+    promiseTest(async () => {
+        await srcdocLoaded(frame);
+        println(`after: ${await run(false)}`);
+        println(`beside: ${await run(true)}`);
+    });
+</script>
