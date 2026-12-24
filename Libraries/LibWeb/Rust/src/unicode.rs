@@ -46,6 +46,10 @@ impl UnicodeIntlText {
 }
 
 unsafe extern "C" {
+    /// Whether the bidirectional character type of the code point is L.
+    pub(crate) safe fn unicode_code_point_is_strongly_left_to_right(code_point: u32) -> bool;
+    /// Whether the bidirectional character type of the code point is AL or R.
+    pub(crate) safe fn unicode_code_point_is_strongly_right_to_left(code_point: u32) -> bool;
     #[allow(
         clippy::too_many_arguments,
         reason = "the export takes the arguments of Unicode::Collator::create"

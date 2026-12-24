@@ -170,7 +170,7 @@ fn non_empty_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usi
 
 /// The value of `element`, a form control.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
-fn value_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Utf16String {
+pub(crate) fn value_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Utf16String {
     element_steps::form_value(element.class_id())
         .and_then(|form_value| form_value(main_thread, element))
         .unwrap_or_default()

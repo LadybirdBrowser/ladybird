@@ -19,26 +19,23 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks;
 use crate::dom::hooks::DIRECTIONALITY_LTR;
 use crate::dom::hooks::DIRECTIONALITY_NULL;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
-use crate::dom::hooks::DirectionalityStep;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
+use crate::html::form_submission::value_of;
 use crate::html::input_state::type_state;
 use crate::html::option::next_in_subtree_skipping_children;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
+use crate::unicode::{unicode_code_point_is_strongly_left_to_right, unicode_code_point_is_strongly_right_to_left};
+use ak::Utf16StringUnits;
 
 /// A directionality, as DIRECTIONALITY_LTR or DIRECTIONALITY_RTL.
 type Directionality = u8;
-
-fn from_raw(directionality: u8) -> Option<Directionality> {
-    (directionality != DIRECTIONALITY_NULL).then_some(directionality)
-}
 
 /// The dir attribute states of an element.
 /// https://html.spec.whatwg.org/multipage/dom.html#the-dir-attribute
@@ -157,25 +154,52 @@ pub(crate) fn is_auto_directionality_form_associated_element(element: NodeRef) -
             ))
 }
 
+/// The first code point of `units` whose bidirectional character type is L, AL, or R.
+fn first_strong_code_point(units: &Utf16StringUnits<'_>) -> Option<u32> {
+    char::decode_utf16((0..units.len()).map(|index| units.code_unit_at(index)))
+        .map(|code_point| code_point.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from))
+        .find(|&code_point| {
+            unicode_code_point_is_strongly_left_to_right(code_point)
+                || unicode_code_point_is_strongly_right_to_left(code_point)
+        })
+}
+
 /// https://html.spec.whatwg.org/multipage/dom.html#text-node-directionality
-pub(crate) fn text_node_directionality(main_thread: &mut MainThread<'_>, text: NodeRef) -> Option<Directionality> {
-    from_raw(hooks::directionality_step(
-        main_thread,
-        text,
-        DirectionalityStep::TextNodeDirectionality,
-    ))
+pub(crate) fn text_node_directionality(main_thread: &MainThread<'_>, text: NodeRef) -> Option<Directionality> {
+    // 1. If text's data does not contain a code point whose bidirectional character type is L, AL, or R, then return null.
+    // 2. Let codePoint be the first code point in text's data whose bidirectional character type is L, AL, or R.
+    let code_point = first_strong_code_point(&text.read(main_thread).data().units())?;
+
+    // 3. If codePoint is of bidirectional character type AL or R, then return 'rtl'.
+    if unicode_code_point_is_strongly_right_to_left(code_point) {
+        return Some(DIRECTIONALITY_RTL);
+    }
+
+    // 4. If codePoint is of bidirectional character type L, then return 'ltr'.
+    Some(DIRECTIONALITY_LTR)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
 fn auto_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Directionality> {
     // 1. If element is an auto-directionality form-associated element:
     if is_auto_directionality_form_associated_element(element) {
-        // NB: C++ reads the value, see DirectionalityStep::ValueDirectionality.
-        return from_raw(hooks::directionality_step(
-            main_thread,
-            element,
-            DirectionalityStep::ValueDirectionality,
-        ));
+        let value = value_of(main_thread, element);
+
+        // 1. If element's value contains a character of bidirectional character type AL or R, and there is no character
+        //    of bidirectional character type L anywhere before it in the element's value, then return 'rtl'.
+        if first_strong_code_point(&value.as_units())
+            .is_some_and(|code_point| unicode_code_point_is_strongly_right_to_left(code_point))
+        {
+            return Some(DIRECTIONALITY_RTL);
+        }
+
+        // 2. If element's value is not the empty string, then return 'ltr'.
+        if !value.is_empty() {
+            return Some(DIRECTIONALITY_LTR);
+        }
+
+        // 3. Return null.
+        return None;
     }
 
     // 2. If element is a slot element whose root is a shadow root and element's assigned nodes are not empty:

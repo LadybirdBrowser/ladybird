@@ -24,8 +24,6 @@ public:
 
     bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
 
-    Optional<Element::Directionality> directionality() const;
-
     // The text node's StyleEngine identity, or 0 while it is disconnected.
     void set_style_node_id(CSS::StyleNodeID);
 
