@@ -765,26 +765,36 @@ impl SnapshotBuilder<'_> {
     }
 
     /// How `instanceof` with `value` on its right-hand side runs, if `value` is a function that inherits the
-    /// `@@hasInstance` of `%Function.prototype%` of `realm`, which is neither writable nor configurable: its shape, which
-    /// tells that while the function keeps it, and where its `prototype` property is.
+    /// `@@hasInstance` of `%Function.prototype%` of `realm`, which is neither writable nor configurable: its shape, where
+    /// its `prototype` property is, and what tells that the objects it inherits through still have no `@@hasInstance`.
     fn ordinary_has_instance(&mut self, value: Value, realm: Gc<Realm>) -> Option<OrdinaryHasInstanceSnapshot> {
         if !value.is_function() || value.as_function().downcast::<BoundFunction>().is_some() {
             return None;
         }
         let function = value.as_object();
         let shape = function.shape();
-        // NB: The code only checks the shape of the function, so the function must inherit from %Function.prototype%
-        //     with no object in between.
         let function_prototype = realm.function_prototype();
-        if shape.prototype() != Some(function_prototype)
-            || !inherits_has_instance_from(self.vm, function, function_prototype)
-        {
+        if !inherits_has_instance_from(self.vm, function, function_prototype) {
             return None;
         }
+        // NB: The shape of the function tells its prototype. A function that does not inherit from %Function.prototype%
+        //     directly, like a derived class, finds the method past the objects in between only while they and their
+        //     prototypes stay as they are, which the prototype chain validity of the first of them tells.
+        let prototype_chain_validity = match shape.prototype() {
+            Some(prototype) if prototype == function_prototype => None,
+            Some(prototype) => Some(
+                prototype
+                    .shape()
+                    .prototype_chain_validity()
+                    .filter(|validity| validity.is_valid())?,
+            ),
+            None => return None,
+        };
         let (prototype_offset, _) = own_prototype_data_property(function)?;
         Some(OrdinaryHasInstanceSnapshot {
             shape: self.cell(shape),
             dictionary_generation: shape.is_dictionary().then(|| shape.dictionary_generation()),
+            prototype_chain_validity: self.optional_cell(prototype_chain_validity),
             prototype_offset,
         })
     }

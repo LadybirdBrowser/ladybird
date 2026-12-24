@@ -18,6 +18,18 @@ function isGlobalClass(value) {
     return value instanceof GlobalClass;
 }
 
+class OtherBase {
+    static [Symbol.hasInstance](value) {
+        return value === 43;
+    }
+}
+class ClassWithParents extends DerivedClass {}
+
+class ClassWithHostParent {}
+const hostParent = createObjectWithGetHook(value => value === 42);
+Object.setPrototypeOf(hostParent, Function.prototype);
+Object.setPrototypeOf(ClassWithHostParent, hostParent);
+
 function isArray(value) {
     return value instanceof Array;
 }
@@ -101,5 +113,89 @@ describe("instanceof in JIT code", () => {
         // %Function.prototype%[@@hasInstance] can never change.
         Function.prototype[Symbol.hasInstance] = () => true;
         expect(isGlobalClass({})).toBeFalse();
+    });
+
+    test("classes that inherit from classes that change", () => {
+        const instance = new ClassWithParents();
+        // NB: Each run of the test has a function of its own. It is the code of a script, unlike a function that the
+        //     Function constructor makes, so the compiled code knows the value of the global class.
+        const isInstance = evaluateSource("(value => value instanceof ClassWithParents)");
+        jit.prepare(isInstance);
+        const check = () => {
+            for (let i = 0; i < 10; ++i) {
+                expect(isInstance(instance)).toBeTrue();
+                expect(isInstance({})).toBeFalse();
+            }
+        };
+        const checkCompiled = () => {
+            check();
+            expect(jit.compile(isInstance)).toBe(jit.enabled);
+            check();
+            if (!jit.forcesExits) expect(jit.isCompiled(isInstance)).toBe(jit.enabled);
+        };
+        // The compiled code depends on the parents, so a change of one of them discards it.
+        const expectDiscarded = () => {
+            expect(jit.isCompiled(isInstance)).toBeFalse();
+            // NB: Discarded code would compile again on its own.
+            jit.prepare(isInstance);
+        };
+        checkCompiled();
+
+        // A parent gets the method, which the class then inherits.
+        Object.defineProperty(GlobalClass, Symbol.hasInstance, {
+            value: value => value === 42,
+            configurable: true,
+        });
+        expectDiscarded();
+        expect(isInstance(instance)).toBeFalse();
+        expect(isInstance(42)).toBeTrue();
+        delete GlobalClass[Symbol.hasInstance];
+        checkCompiled();
+
+        // A parent gets another parent, which has the method.
+        Object.setPrototypeOf(DerivedClass, OtherBase);
+        expectDiscarded();
+        expect(isInstance(instance)).toBeFalse();
+        expect(isInstance(43)).toBeTrue();
+        Object.setPrototypeOf(DerivedClass, GlobalClass);
+        checkCompiled();
+
+        // The class gets another parent, which has the method.
+        Object.setPrototypeOf(ClassWithParents, OtherBase);
+        expect(isInstance(instance)).toBeFalse();
+        expect(isInstance(43)).toBeTrue();
+        Object.setPrototypeOf(ClassWithParents, DerivedClass);
+        checkCompiled();
+
+        // A parent that looks the method up in a trap.
+        let lookups = 0;
+        Object.setPrototypeOf(
+            ClassWithParents,
+            new Proxy(DerivedClass, {
+                get(target, key, receiver) {
+                    if (key === Symbol.hasInstance) ++lookups;
+                    return Reflect.get(target, key, receiver);
+                },
+            })
+        );
+        expect(isInstance(instance)).toBeTrue();
+        expect(lookups).toBe(1);
+        Object.setPrototypeOf(ClassWithParents, DerivedClass);
+        check();
+    });
+
+    test("a class that inherits from a host object with a [[Get]] of its own", () => {
+        const isInstance = evaluateSource("(value => value instanceof ClassWithHostParent)");
+        const instance = new ClassWithHostParent();
+        jit.prepare(isInstance);
+        const check = () => {
+            for (let i = 0; i < 10; ++i) {
+                expect(isInstance(42)).toBeTrue();
+                expect(isInstance(instance)).toBeFalse();
+            }
+        };
+        check();
+        expect(jit.compile(isInstance)).toBe(jit.enabled);
+        check();
     });
 });

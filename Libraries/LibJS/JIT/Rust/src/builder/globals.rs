@@ -265,8 +265,9 @@ impl GraphBuilder<'_, '_> {
 
     /// Builds `dst = lhs instanceof rhs` for an `rhs` that is a function the
     /// code uses as a constant, whose `@@hasInstance` is the one of
-    /// `%Function.prototype%` while it keeps its shape. Returns false, having
-    /// built nothing, if it cannot speculate.
+    /// `%Function.prototype%` while it keeps its shape and the objects it
+    /// inherits through stay as they are. Returns false, having built
+    /// nothing, if it cannot speculate.
     pub(super) fn try_build_instance_of(
         &mut self,
         dst: Operand,
@@ -291,6 +292,9 @@ impl GraphBuilder<'_, '_> {
                 dictionary_generation: has_instance.dictionary_generation,
             }],
         );
+        if let Some(validity) = has_instance.prototype_chain_validity {
+            self.check_prototype_chain(validity, true);
+        }
         let prototype = self.load_named(function, has_instance.prototype_offset);
         let value = self.read(lhs)?;
         let result = self.emit_checked(Op::HasInPrototypeChain, &[value, prototype], Some(Repr::Bool));
