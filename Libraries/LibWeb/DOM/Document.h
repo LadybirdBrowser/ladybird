@@ -1309,7 +1309,6 @@ public:
     // goes back to false: a node that stopped carrying one still has descendants whose inherited
     // state has to be derived when they move.
     void set_may_have_blocking_wheel_event_listener() { m_document_core.flags |= RustFFI::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER; }
-    [[nodiscard]] bool may_have_blocking_wheel_event_listener() const { return m_document_core.flags & RustFFI::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER; }
     // The page's wheel event listener state generation at the newest change to this document's blocking listeners.
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
     void set_wheel_event_listener_state_generation(u64 generation) { m_wheel_event_listener_state_generation = generation; }

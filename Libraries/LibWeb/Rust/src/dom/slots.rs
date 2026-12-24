@@ -41,6 +41,7 @@ use libgc_api::Trace;
 
 use super::anchor_name_map::AnchorNameMapField;
 use super::attributes::fly_string_of;
+use super::blocking_wheel_handlers;
 use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootLinks;
 use super::document_shadow_roots::ShadowRootList;
@@ -466,7 +467,7 @@ fn assigned_slot_changed(
     hooks::keyboard_scroll_dom_tree_changed(main_thread, slottable);
     slottable.set_assigned_slot(main_thread, new_slot);
     if slottable.document_core().may_have_blocking_wheel_event_listener() {
-        hooks::update_inside_blocking_wheel_event_handler_state_for_subtree(main_thread, slottable);
+        blocking_wheel_handlers::update_state_for_subtree(main_thread, slottable);
     }
     if slottable.is_element() {
         hooks::note_element_assigned_slot_changed(main_thread, slottable);
@@ -510,7 +511,7 @@ fn is_slottable(node: NodeRef) -> bool {
     )
 }
 
-fn slot_core(slot: &NodeRef) -> &SlotCore {
+pub(super) fn slot_core(slot: &NodeRef) -> &SlotCore {
     slot.slot_core().expect("a slot has a slot core")
 }
 
@@ -1189,13 +1190,6 @@ pub(super) fn run_name_attribute_change_steps(
 
     // 7. Run assign a slot for element.
     assign_a_slot(main_thread, element);
-}
-
-/// Brings the assigned nodes of `slot` up to date.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_slot_assign_slottables_if_needed(slot: EntryNode<'_>) {
-    let (mut main_thread, slot) = slot.enter();
-    assign_slottables_of_slot_if_needed(&mut main_thread, slot);
 }
 
 /// Brings the assigned nodes of every slot of `document` up to date.

@@ -1082,20 +1082,6 @@ void Node::post_connection()
 {
 }
 
-// Whether a node sits inside a blocking wheel event handler is inherited from its parents, so a
-// node that arrives somewhere new has to derive it again. Both walks that bring a node somewhere
-// new visit shadow-including inclusive descendants in tree order, so each node's parent has
-// already settled by the time this runs for it, and one step per node is enough.
-static void derive_inside_blocking_wheel_event_handler_state_after_tree_change(Node& node)
-{
-    if (!node.document().may_have_blocking_wheel_event_listener())
-        return;
-    if (is<HTML::HTMLSlotElement>(node))
-        node.update_inside_blocking_wheel_event_handler_state_for_subtree();
-    else
-        (void)node.update_inside_blocking_wheel_event_handler_state();
-}
-
 void Node::inserted()
 {
     // NB: libweb_rust sets the connected flag of a whole subtree before its insertion steps run, see
@@ -1123,7 +1109,7 @@ void Node::inserted()
     if (in_editable_subtree() || (parent() && parent()->in_editable_subtree())
         || (is_html_element() && HTML::content_editable_state(static_cast<HTML::HTMLElement const&>(*this)) != HTML::ContentEditableState::Inherit))
         RustFFI::rust_dom_recompute_editable_subtree_flag(this);
-    derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
+    RustFFI::rust_dom_derive_blocking_wheel_event_handler_state_after_tree_change(this);
 
     // OPTIMIZATION: The root of a subtree whose insertion steps a SubtreeInsertionScope serves was recorded as waiting
     //               to arrive as it connected, see RustDOMHooks::inserted_into_connected_children(). Recording it again
@@ -1239,79 +1225,8 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
 void Node::moved_from(IsSubtreeRoot, GC::Ptr<Node>)
 {
     RustFFI::rust_dom_recompute_editable_subtree_flag(this);
-    derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
+    RustFFI::rust_dom_derive_blocking_wheel_event_handler_state_after_tree_change(this);
     publish_dom_paint_facts();
-}
-
-static bool is_root_wheel_event_target(Node const& node)
-{
-    if (node.is_document())
-        return true;
-    if (!node.is_element())
-        return false;
-    auto& document = node.document();
-    if (&node == document.document_element())
-        return true;
-    if (!node.is_html_body_element() && !node.is_html_frameset_element())
-        return false;
-    return &node == document.body();
-}
-
-bool Node::update_inside_blocking_wheel_event_handler_state()
-{
-    bool const was_inside_blocking_wheel_event_handler = m_core.cpp_flags.inside_blocking_wheel_event_handler;
-    m_core.cpp_flags.inside_blocking_wheel_event_handler = false;
-    auto assigned_slot = assigned_slot_for_node(*this);
-    auto* parent = assigned_slot ? static_cast<Node*>(assigned_slot.ptr()) : parent_or_shadow_host();
-    if (parent) {
-        // A shadow root or assigned slot may not have derived its inherited state yet.
-        if (assigned_slot || is<ShadowRoot>(*parent))
-            parent->update_inside_blocking_wheel_event_handler_state();
-        m_core.cpp_flags.inside_blocking_wheel_event_handler = parent->inside_blocking_wheel_event_handler();
-    }
-
-    if (!m_core.cpp_flags.inside_blocking_wheel_event_handler && !is_root_wheel_event_target(*this) && has_blocking_wheel_event_listener())
-        m_core.cpp_flags.inside_blocking_wheel_event_handler = true;
-
-    bool const flipped = was_inside_blocking_wheel_event_handler != m_core.cpp_flags.inside_blocking_wheel_event_handler;
-    if (flipped)
-        publish_dom_paint_facts();
-    return flipped;
-}
-
-void Node::update_inside_blocking_wheel_event_handler_state_for_subtree()
-{
-    if (is_root_wheel_event_target(*this)) {
-        (void)update_inside_blocking_wheel_event_handler_state();
-        return;
-    }
-
-    // A top layer element's boxes are outside the subtree's box.
-    auto marks_subtree = may_have_layout_box();
-    Layout::RustFFI::FfiBoxMarks subtree_marks {};
-    subtree_marks.repaint_subtree = true;
-    auto top_layer_marks = subtree_marks;
-    top_layer_marks.repaint_backdrop = true;
-    bool any_descendant_flipped_blocking_wheel_state = false;
-    for_each_shadow_including_inclusive_descendant([&](Node& node) {
-        auto flipped = node.update_inside_blocking_wheel_event_handler_state();
-        // Assigned nodes are outside the slot's DOM subtree, but their wheel events pass through it.
-        if (auto* slot = as_if<HTML::HTMLSlotElement>(node); slot && flipped) {
-            RustFFI::rust_html_slot_assign_slottables_if_needed(slot);
-            for (auto const& assigned : HTML::assigned_nodes_internal(*slot))
-                assigned->update_inside_blocking_wheel_event_handler_state_for_subtree();
-        }
-        if (!flipped)
-            return TraversalDecision::Continue;
-        any_descendant_flipped_blocking_wheel_state = true;
-        if (auto* element = as_if<Element>(node); element && element->rendered_in_top_layer())
-            element->mark_box(top_layer_marks);
-        else if (!marks_subtree)
-            node.set_needs_repaint();
-        return TraversalDecision::Continue;
-    });
-    if (any_descendant_flipped_blocking_wheel_state && marks_subtree)
-        mark_box(subtree_marks);
 }
 
 ParentNode* Node::parent_or_shadow_host()
@@ -1847,6 +1762,14 @@ void RustFFI::web_dom_set_needs_repaint(Node* node)
 void RustFFI::web_dom_set_needs_repaint_and_hit_test(Node* node)
 {
     node->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
+}
+
+void RustFFI::web_dom_set_subtree_needs_repaint(Node* node, RepaintBackdrop backdrop)
+{
+    Layout::RustFFI::FfiBoxMarks marks {};
+    marks.repaint_subtree = true;
+    marks.repaint_backdrop = backdrop == RepaintBackdrop::Yes;
+    node->mark_box(marks);
 }
 
 void RustFFI::web_svg_request_layout_tree_rebuild(Node* element, LayoutTreeRebuild reason)
@@ -3003,11 +2926,6 @@ public:
         node->document().page().keyboard_scroll_dom_tree_changed(*node);
     }
 
-    static void update_inside_blocking_wheel_event_handler_state_for_subtree(Node* node)
-    {
-        node->update_inside_blocking_wheel_event_handler_state_for_subtree();
-    }
-
     static void note_element_assigned_slot_changed(Node* element)
     {
         element->document().note_element_assigned_slot_changed(as<Element>(*element));
@@ -3275,7 +3193,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
         .detach_remaining_layout_nodes_for_removal = RustDOMHooks::detach_remaining_layout_nodes_for_removal,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
-        .update_inside_blocking_wheel_event_handler_state_for_subtree = RustDOMHooks::update_inside_blocking_wheel_event_handler_state_for_subtree,
         .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,

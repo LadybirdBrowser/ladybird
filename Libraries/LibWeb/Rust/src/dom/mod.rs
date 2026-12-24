@@ -12,6 +12,7 @@ pub mod anchor_name_map;
 pub mod attr;
 pub mod attributes;
 pub mod bindings;
+pub mod blocking_wheel_handlers;
 pub mod box_description;
 pub mod character_data;
 pub mod child_index;

@@ -760,7 +760,7 @@ pub(super) fn has_non_passive_listener(target: &EventTargetRef, type_raw: usize)
     })
 }
 
-/// What C++ asks of the event listener list of a target, see rust_dom_event_listener_list_has().
+/// What is asked of the event listener list of a target, see [`event_listener_list_has`].
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EventListenerQuery {
@@ -772,8 +772,6 @@ pub enum EventListenerQuery {
     BlockingWheel,
 }
 
-/// Whether the event listener list of `target` has a listener that `query` asks for, given the type that is the
-/// interned string whose raw word is `type_raw` where the query names one.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_event_listener_list_has(
     target: EntryEventTarget<'_>,
@@ -781,7 +779,12 @@ pub extern "C" fn rust_dom_event_listener_list_has(
     type_raw: usize,
 ) -> bool {
     let (_, target) = target.enter();
-    let Some(list) = listener_list(&target) else {
+    event_listener_list_has(&target, query, type_raw)
+}
+
+/// Whether the event listener list of `target` has a listener `query` asks for, of type `type_raw` if it names one.
+pub(super) fn event_listener_list_has(target: &EventTargetRef, query: EventListenerQuery, type_raw: usize) -> bool {
+    let Some(list) = listener_list(target) else {
         return false;
     };
     (0..list.len()).any(|index| {

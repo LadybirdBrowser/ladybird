@@ -240,7 +240,6 @@ public:
     bool is_html_style_element() const { return fast_is<HTML::HTMLStyleElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
     bool is_html_textarea_element() const { return fast_is<HTML::HTMLTextAreaElement>(); }
-    bool is_html_frameset_element() const { return fast_is<HTML::HTMLFrameSetElement>(); }
     bool is_html_li_element() const { return fast_is<HTML::HTMLLIElement>(); }
     bool is_html_menu_element() const { return fast_is<HTML::HTMLMenuElement>(); }
     bool is_html_olist_element() const { return fast_is<HTML::HTMLOListElement>(); }
@@ -355,8 +354,6 @@ public:
     bool has_assigned_slot() const { return m_core.cpp_flags.has_assigned_slot; }
 
     bool inside_blocking_wheel_event_handler() const { return m_core.cpp_flags.inside_blocking_wheel_event_handler; }
-    bool update_inside_blocking_wheel_event_handler_state();
-    void update_inside_blocking_wheel_event_handler_state_for_subtree();
 
     Node* parent_node() { return parent(); }
     Node const* parent_node() const { return parent(); }

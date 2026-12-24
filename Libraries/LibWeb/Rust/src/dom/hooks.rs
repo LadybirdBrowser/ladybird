@@ -579,8 +579,6 @@ pub struct ElementStepHooks {
     pub detach_remaining_layout_nodes_for_removal: extern "C" fn(node: RawNodeRef),
     /// See [`keyboard_scroll_dom_tree_changed`].
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
-    /// See [`update_inside_blocking_wheel_event_handler_state_for_subtree`].
-    pub update_inside_blocking_wheel_event_handler_state_for_subtree: extern "C" fn(node: RawNodeRef),
     /// See [`note_element_assigned_slot_changed`].
     pub note_element_assigned_slot_changed: extern "C" fn(element: RawNodeRef),
     /// See [`obtain_theme_color`].
@@ -2239,20 +2237,6 @@ pub(crate) fn detach_remaining_layout_nodes_for_removal(main_thread: &mut MainTh
 #[inline]
 pub(crate) fn keyboard_scroll_dom_tree_changed(main_thread: &mut MainThread<'_>, node: NodeRef) {
     (hooks(main_thread).element_steps.keyboard_scroll_dom_tree_changed)(node);
-}
-
-/// Derives again which nodes of the shadow-including inclusive subtree of `node` are inside a blocking wheel event
-/// handler.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn update_inside_blocking_wheel_event_handler_state_for_subtree(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-) {
-    (hooks(main_thread)
-        .element_steps
-        .update_inside_blocking_wheel_event_handler_state_for_subtree)(node);
 }
 
 /// Has the next style update settle the animations of `element`, whose place in the flat tree changed.
