@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const { name, prototype } of [Headers, URLSearchParams, StylePropertyMapReadOnly]) {
+            const methods = Object.keys(prototype).filter(key => ["entries", "keys", "values", "forEach"].includes(key));
+            println(`${name} methods: ${methods.map(key => prototype[key].name).join(", ")}`);
+            println(`${name} iterator is entries: ${prototype[Symbol.iterator] === prototype.entries}`);
+        }
+
+        const headers = new Headers([["x-name", "example"]]);
+        println([...headers.keys()].join());
+        println([...headers.values()].join());
+        headers.forEach((value, key) => println(`${key} = ${value}`));
+    });
+</script>
