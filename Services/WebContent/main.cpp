@@ -37,6 +37,7 @@
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleScope.h>
+#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -366,7 +367,13 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
     // Many processes never decode an image, so the Browser connects this one to a decoder when it first has one to decode.
     Web::Platform::ImageCodecPlugin::install(*new Web::Platform::RemoteImageCodecPlugin(
         [webcontent_client] { return webcontent_client->connect_to_image_decoder(); },
-        [webcontent_client] { webcontent_client->async_did_release_image_decoder(); }));
+        [webcontent_client] { webcontent_client->async_did_release_image_decoder(); },
+        [webcontent_client](auto on_answer) {
+            if (auto* compositor = webcontent_client->compositor_process_connection())
+                compositor->ask_whether_image_decoder_is_in_use(move(on_answer));
+            else
+                on_answer(false);
+        }));
 
     MediaClient::Client::set_server_connector([webcontent_client](auto client) {
         webcontent_client->async_request_media_server_connection(client);

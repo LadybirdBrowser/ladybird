@@ -82,6 +82,11 @@ void ConnectionFromWebContent::connect_to_image_decoder(IPC::ChannelEnd<ImageDec
     m_compositor_state->image_decoder_was_connected(*this);
 }
 
+void ConnectionFromWebContent::image_decoder_is_in_use(IPC::Reply<bool> reply)
+{
+    reply(!m_still_image_decodes.is_empty());
+}
+
 void ConnectionFromWebContent::decode_still_image(Compositing::ImageFrameResourceId id, u8 reduction_denominator)
 {
     auto image = m_registered_image_frames.image_frame(id);

@@ -17,10 +17,11 @@ namespace Web::Platform {
 //     along takes a few milliseconds. So a client that has had nothing to do for this long is let go of.
 static constexpr AK::Duration idle_time_before_releasing_image_decoder = AK::Duration::from_seconds(30);
 
-RemoteImageCodecPlugin::RemoteImageCodecPlugin(ConnectToImageDecoder connect_to_image_decoder, ReleaseImageDecoder release_image_decoder)
+RemoteImageCodecPlugin::RemoteImageCodecPlugin(ConnectToImageDecoder connect_to_image_decoder, ReleaseImageDecoder release_image_decoder, AskWhetherFrameClientIsInUse ask_whether_frame_client_is_in_use)
     : m_connect_to_image_decoder(move(connect_to_image_decoder))
     , m_release_image_decoder(move(release_image_decoder))
-    , m_idle_timer(Core::Timer::create_single_shot(idle_time_before_releasing_image_decoder, [this] { release_idle_client(); }))
+    , m_ask_whether_frame_client_is_in_use(move(ask_whether_frame_client_is_in_use))
+    , m_idle_timer(Core::Timer::create_single_shot(idle_time_before_releasing_image_decoder, [this] { client_has_been_idle(); }))
 {
 }
 
@@ -52,11 +53,22 @@ void RemoteImageCodecPlugin::client_may_have_become_idle()
         m_idle_timer->restart();
 }
 
+void RemoteImageCodecPlugin::client_has_been_idle()
+{
+    m_ask_whether_frame_client_is_in_use([this](bool is_in_use) {
+        if (is_in_use)
+            client_may_have_become_idle();
+        else
+            release_idle_client();
+    });
+}
+
 // NB: Only this process asks its client for anything, so a client that is idle here has nothing in flight, and letting
 //     go of it loses nothing. The next image to decode connects a new one.
 void RemoteImageCodecPlugin::release_idle_client()
 {
-    if (!m_client || !m_client->is_idle())
+    // NB: The client may have been used while the frame client was asked about, which starts the timer again.
+    if (!m_client || !m_client->is_idle() || m_idle_timer->is_active())
         return;
     disconnect_client();
     m_release_image_decoder();
