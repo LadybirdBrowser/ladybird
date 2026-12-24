@@ -5,9 +5,9 @@
  */
 
 use crate::bitmap::Bitmap;
-use crate::gain_map::GainMapMetadata;
-use crate::image_decoder::{ColorSpace, IntSize, OpenImage, catch_panic_or};
+use crate::image_decoder::{OpenImage, catch_panic_or};
 use ak::Span;
+use libimagedecoderclient_rust::image::{ColorSpace, GainMapMetadata, IntSize};
 use std::ffi::c_void;
 use std::sync::Arc;
 

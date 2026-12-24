@@ -5,7 +5,8 @@
  */
 
 use crate::exif::Orientation;
-use crate::image_decoder::{DecodeError, IntSize};
+use crate::image_decoder::DecodeError;
+use libimagedecoderclient_rust::image::IntSize;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 

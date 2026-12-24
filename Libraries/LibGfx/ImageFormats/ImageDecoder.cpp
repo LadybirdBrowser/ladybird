@@ -30,7 +30,7 @@ ErrorOr<NonnullRefPtr<ImageDecoder>> ImageDecoder::create(ReadonlyBytes data)
 
 ImageDecoder::ImageDecoder(ImageDecoders::FFI::OpenImage& image, ImageDecoders::FFI::ImageDescription const& description)
     : m_image(image)
-    , m_size(description.size.width, description.size.height)
+    , m_size(description.size)
     , m_frame_count(description.frame_count)
     , m_loop_count(description.loop_count)
     , m_color_space(color_space_of(description))
@@ -57,11 +57,11 @@ ErrorOr<ImageFrameDescriptor> ImageDecoder::frame(size_t index) const
 
 Optional<GainMap> ImageDecoder::gain_map() const
 {
-    ImageDecoders::FFI::GainMapMetadata metadata {};
+    GainMapMetadata metadata {};
     auto* bitmap = static_cast<Bitmap*>(ImageDecoders::FFI::image_rust_gain_map(&m_image, &metadata));
     if (!bitmap)
         return {};
-    return GainMap { adopt_ref(*bitmap), bit_cast<GainMapMetadata>(metadata) };
+    return GainMap { adopt_ref(*bitmap), metadata };
 }
 
 }

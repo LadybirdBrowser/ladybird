@@ -6,11 +6,12 @@
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
 use crate::exif::{Orientation, read_orientation};
-use crate::image_decoder::{AnimationFrame, ColorSpace, DecodeError, EncodedImage, ImageDecoder, IntSize, OpenImage};
+use crate::image_decoder::{AnimationFrame, DecodeError, EncodedImage, ImageDecoder, OpenImage};
 use ::png::{
     BlendOp, ColorType, Decoder, DecodingError, DisposeOp, Info, InterlaceInfo, Limits, Reader, Transformations,
 };
 use ak::math;
+use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use std::io::Cursor;
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];

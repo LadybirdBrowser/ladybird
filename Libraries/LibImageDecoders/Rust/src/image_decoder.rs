@@ -5,9 +5,8 @@
  */
 
 use crate::bitmap::Bitmap;
-use crate::gain_map::GainMapMetadata;
 use crate::{avif, bmp, gif, ico, jpeg, jpeg_xl, png, webp};
-use libipc_rust::wire::{Decode, Encode};
+use libimagedecoderclient_rust::image::{ColorSpace, GainMapMetadata, IntSize};
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -25,77 +24,6 @@ impl fmt::Display for DecodeError {
 }
 
 const DECODER_PANICKED: DecodeError = DecodeError("The image decoder panicked");
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
-pub struct IntSize {
-    pub width: i32,
-    pub height: i32,
-}
-
-impl IntSize {
-    /// The size of a frame decoded at 1/denominator of this size, rounded up as Gfx::reduced_size() does.
-    pub fn reduced(self, denominator: u8) -> Self {
-        let denominator = i32::from(denominator);
-        Self {
-            width: self.width.saturating_add(denominator - 1) / denominator,
-            height: self.height.saturating_add(denominator - 1) / denominator,
-        }
-    }
-
-    /// Of the reductions 1/8, 1/4 and 1/2 of this size, the denominator of the smallest that still covers the ideal
-    /// size, or 1 if none does.
-    pub fn reduction_denominator_covering(self, ideal_size: Option<Self>) -> u8 {
-        let Some(ideal_size) = ideal_size.filter(|size| size.width > 0 && size.height > 0) else {
-            return 1;
-        };
-        [8, 4, 2]
-            .into_iter()
-            .find(|&denominator| {
-                let reduced = self.reduced(denominator);
-                reduced.width >= ideal_size.width && reduced.height >= ideal_size.height
-            })
-            .unwrap_or(1)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
-pub enum ColorSpace {
-    Srgb,
-    /// The parts of a coding-independent code point that set the color space of RGB pixels.
-    Cicp {
-        color_primaries: u8,
-        transfer_characteristics: u8,
-        maximum_content_light_level: f32,
-    },
-    IccProfile(Vec<u8>),
-}
-
-impl ColorSpace {
-    /// The color space that a coding-independent code point names, or sRGB for one that images cannot be shown in.
-    pub fn from_cicp(color_primaries: u8, transfer_characteristics: u8, maximum_content_light_level: f32) -> Self {
-        let has_known_primaries = matches!(color_primaries, 1 | 2 | 4..=12 | 22);
-        // The logarithmic curves (9 and 10) and BT.1361 (12) are not supported.
-        let has_supported_transfer = matches!(transfer_characteristics, 1 | 2 | 4..=8 | 11 | 13..=18);
-        if !has_known_primaries || !has_supported_transfer {
-            return Self::Srgb;
-        }
-        Self::Cicp {
-            color_primaries,
-            transfer_characteristics,
-            maximum_content_light_level,
-        }
-    }
-
-    /// The color space that an ICC profile describes, or sRGB for one without any bytes.
-    pub fn from_icc_profile(profile: Vec<u8>) -> Self {
-        if profile.is_empty() {
-            Self::Srgb
-        } else {
-            Self::IccProfile(profile)
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GainMap {

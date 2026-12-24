@@ -38,7 +38,7 @@ struct Decoder {
 
 namespace ImageDecoders::FFI {
 
-extern "C" void* ladybird_gif_open(ReadonlyBytes data, IntSize* size)
+extern "C" void* ladybird_gif_open(ReadonlyBytes data, Gfx::IntSize* size)
 {
     auto decoder = make<Decoder>();
     auto status = wuffs_gif__decoder__initialize(&decoder->decoder, sizeof__wuffs_gif__decoder(), WUFFS_VERSION, WUFFS_INITIALIZE__ALREADY_ZEROED);

@@ -62,15 +62,15 @@ extern "C" size_t ladybird_webp_read_frame_durations(ReadonlyBytes data, Span<u3
     return frame_count;
 }
 
-extern "C" bool ladybird_webp_decode(ReadonlyBytes data, IntSize size, Bytes pixels, size_t pitch)
+extern "C" bool ladybird_webp_decode(ReadonlyBytes data, Gfx::IntSize size, Bytes pixels, size_t pitch)
 {
     WebPDecoderConfig config;
     if (!WebPInitDecoderConfig(&config) || WebPGetFeatures(data.data(), data.size(), &config.input) != VP8_STATUS_OK)
         return false;
-    if (size.width != config.input.width || size.height != config.input.height) {
+    if (size.width() != config.input.width || size.height() != config.input.height) {
         config.options.use_scaling = 1;
-        config.options.scaled_width = size.width;
-        config.options.scaled_height = size.height;
+        config.options.scaled_width = size.width();
+        config.options.scaled_height = size.height();
     }
     config.output.colorspace = MODE_BGRA;
     config.output.is_external_memory = 1;
@@ -82,7 +82,7 @@ extern "C" bool ladybird_webp_decode(ReadonlyBytes data, IntSize size, Bytes pix
     return status == VP8_STATUS_OK;
 }
 
-extern "C" void* ladybird_webp_open_animation(ReadonlyBytes data, IntSize size)
+extern "C" void* ladybird_webp_open_animation(ReadonlyBytes data, Gfx::IntSize size)
 {
     WebPAnimDecoderOptions options {};
     WebPAnimDecoderOptionsInit(&options);
@@ -93,7 +93,7 @@ extern "C" void* ladybird_webp_open_animation(ReadonlyBytes data, IntSize size)
     if (!decoder)
         return nullptr;
     WebPAnimInfo info {};
-    if (!WebPAnimDecoderGetInfo(decoder, &info) || info.canvas_width != static_cast<u32>(size.width) || info.canvas_height != static_cast<u32>(size.height)) {
+    if (!WebPAnimDecoderGetInfo(decoder, &info) || info.canvas_width != static_cast<u32>(size.width()) || info.canvas_height != static_cast<u32>(size.height())) {
         WebPAnimDecoderDelete(decoder);
         return nullptr;
     }

@@ -5,8 +5,9 @@
  */
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat, Pixel};
-use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, IntSize, OpenImage};
+use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
 use ak::{Span, SpanMut};
+use libimagedecoderclient_rust::image::IntSize;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 

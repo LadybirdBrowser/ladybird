@@ -5,8 +5,9 @@
  */
 
 use crate::bitmap::Bitmap;
-use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, IntSize, OpenImage};
+use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
 use crate::{bmp, png};
+use libimagedecoderclient_rust::image::IntSize;
 use std::ops::Range;
 use std::sync::Arc;
 
