@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { port1, port2 } = new MessageChannel();
+        const sentinel = new Error();
+        try {
+            port1.postMessage(null, {
+                get [Symbol.iterator]() {
+                    throw sentinel;
+                },
+                get transfer() {
+                    println("Unexpected dictionary conversion");
+                },
+            });
+        } catch (error) {
+            println(`Rethrew the original exception: ${error === sentinel}`);
+        }
+
+        const transfer = {
+            get [Symbol.iterator]() {
+                println("Getting the iterator method");
+                return function* () {
+                    println(`Called with the transfer list: ${this === transfer}`);
+                };
+            },
+        };
+        port1.postMessage(null, transfer);
+        port1.postMessage(null, {
+            get [Symbol.iterator]() {
+                println("Returning undefined");
+                return undefined;
+            },
+            get transfer() {
+                println("Reading the dictionary");
+                return [];
+            },
+        });
+        port1.close();
+        port2.close();
+    });
+</script>

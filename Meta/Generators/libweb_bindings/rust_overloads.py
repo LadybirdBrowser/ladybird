@@ -198,11 +198,16 @@ def overload_resolution_steps(context: GenerationContext) -> List[OverloadResolu
             "value.is_function()",
             with_members(is_object),
         ),
-        # NB: resolve_overload() takes an argument whose @@iterator getter throws for one without the method, where
-        #     the algorithm rethrows.
+        # 10. Otherwise: if V is an Object and there is an entry in S that has one of the following types at
+        #     position i of its type list, a sequence type a nullable version of any of the above types an
+        #     annotated type whose inner type is one of the above types a union type, nullable union type, or
+        #     annotated union type that has one of the above types in its flattened member types and after
+        #     performing the following steps,
+        #     1. Let method be ? GetMethod(V, %Symbol.iterator%).
+        #     method is not undefined, then remove from S all other entries.
         OverloadResolutionStep(
             "The argument is an object with an @@iterator method, and an overload takes a sequence there.",
-            "value.is_object() && iterator_method(vm, value).is_ok_and(|method| method.is_some())",
+            "value.is_object() && let Some(method) = iterator_method(vm, value)?",
             with_members(is_sequence),
         ),
         OverloadResolutionStep(
@@ -284,12 +289,17 @@ def write_resolution_at_distinguishing_index(
     interface: Interface,
     entries: List[EffectiveOverloadItem],
     argument_count: int,
-    call_for: Callable[[int], str],
+    call_for: Callable[[int, Optional[int]], str],
     what: str,
 ) -> None:
     index = resolve_distinguishing_argument_index(interface, entries, argument_count, context)
     for entry in entries:
-        check_type_at_distinguishing_index(entry.types[index], context, what)
+        idl_type = entry.types[index]
+        check_type_at_distinguishing_index(idl_type, context, what)
+        if type_or_flattened_member_matches(idl_type, is_sequence) and (
+            not is_sequence(idl_type) or idl_type.nullable or entry.optionality_values[index] != Optionality.Required
+        ):
+            raise UnsupportedByRustBindings(f"{what} require a non-nullable sequence at index {index}")
     out.write(f"                let value = vm.argument({index});\n")
     for step in overload_resolution_steps(context):
         # NB: The first entry that a step matches is the one that it keeps. An entry that only matches under a
@@ -299,7 +309,8 @@ def write_resolution_at_distinguishing_index(
             condition = step.entry_condition(entry.types[index], entry.optionality_values[index])
             if condition is NO_MATCH:
                 continue
-            selections.append((condition, call_for(entry.callable_id)))
+            iterator_index = index if is_sequence(entry.types[index]) else None
+            selections.append((condition, call_for(entry.callable_id, iterator_index)))
             if condition == ALWAYS:
                 break
         if not selections:
@@ -350,11 +361,20 @@ def write_overload_resolution(
     overloads: Sequence[Union[Constructor, Operation]],
     signature: str,
     documentation: str,
-    call_for: Callable[[int], str],
+    steps_functions: List[str],
     what: str,
-) -> None:
-    """Writes the function with the signature that chooses between the overloads for the arguments of a call.
-    `call_for` gives the call of the steps of the overload at a position among the overloads."""
+) -> dict[int, Optional[int]]:
+    """Return the sequence argument whose iterator method each overload receives from dispatch."""
+    iterator_indices: dict[int, Optional[int]] = {}
+
+    def call_for(callable_id: int, iterator_index: Optional[int]) -> str:
+        if iterator_indices.setdefault(callable_id, iterator_index) != iterator_index:
+            raise UnsupportedByRustBindings(f"{what} resolve different sequence arguments at different arities")
+        arguments = "vm, new_target" if isinstance(overloads[callable_id], Constructor) else "vm"
+        if iterator_index is not None:
+            arguments += ", method"
+        return f"{steps_functions[callable_id]}({arguments})"
+
     maximum_argument_count = 0
     entries_by_argument_count: dict[int, List[EffectiveOverloadItem]] = {}
     for entry in compute_the_effective_overload_set(overloads):
@@ -369,7 +389,7 @@ def write_overload_resolution(
     )
     for argument_count, entries in sorted(entries_by_argument_count.items()):
         if len(entries) == 1:
-            out.write(f"            {argument_count} => {call_for(entries[0].callable_id)},\n")
+            out.write(f"            {argument_count} => {call_for(entries[0].callable_id, None)},\n")
             continue
         out.write(f"            {argument_count} => {{\n")
         write_resolution_at_distinguishing_index(out, context, interface, entries, argument_count, call_for, what)
@@ -380,14 +400,15 @@ def write_overload_resolution(
     }
 """
     )
+    return iterator_indices
 
 
 def write_constructor_overload_resolution(
     out: TextIO, context: GenerationContext, interface: Interface, steps_functions: List[str]
-) -> None:
+) -> dict[int, Optional[int]]:
     """Writes the function that chooses the constructor for the arguments of a construction. The function of the
     steps of each constructor is named in the order of the constructors of the interface."""
-    write_overload_resolution(
+    return write_overload_resolution(
         out,
         context,
         interface,
@@ -397,7 +418,7 @@ def write_constructor_overload_resolution(
     /// algorithm that can select one of the constructors of the interface,
     /// https://webidl.spec.whatwg.org/#dfn-overload-resolution-algorithm
 """,
-        lambda callable_id: f"{steps_functions[callable_id]}(vm, new_target)",
+        steps_functions,
         f"The constructors of {interface.name}",
     )
 
@@ -410,11 +431,11 @@ def write_operation_overload_resolution(
     function: str,
     operations: List[Operation],
     steps_functions: List[str],
-) -> None:
+) -> dict[int, Optional[int]]:
     """Writes the native function of an overloaded operation, which chooses the overload for the arguments of a call.
     The function of the steps of each overload is named in the order of the overloads. Like the C++ bindings, it does
     not look at the this value, which the steps of the chosen overload check."""
-    write_overload_resolution(
+    return write_overload_resolution(
         out,
         context,
         interface,
@@ -423,6 +444,6 @@ def write_operation_overload_resolution(
         f"""    /// Chooses the overload of {name}() for the arguments of a call, with the steps of the overload resolution
     /// algorithm that can select one of them, https://webidl.spec.whatwg.org/#dfn-overload-resolution-algorithm
 """,
-        lambda callable_id: f"{steps_functions[callable_id]}(vm)",
+        steps_functions,
         f"The overloads of {interface.name}.{name}()",
     )
