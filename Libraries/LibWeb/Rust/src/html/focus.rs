@@ -2873,14 +2873,6 @@ pub unsafe extern "C" fn rust_html_run_focusing_steps(
     );
 }
 
-/// Runs the unfocusing steps for `old_focus_target`.
-/// https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_run_unfocusing_steps(old_focus_target: EntryNode<'_>) {
-    let (mut main_thread, old_focus_target) = old_focus_target.enter();
-    run_unfocusing_steps(&mut main_thread, old_focus_target);
-}
-
 /// Fires the focus events, or the blur events, at the focused element of `document` and at its relevant global object,
 /// as its page gains system focus where `has_focus` is true, and loses it otherwise.
 #[unsafe(no_mangle)]

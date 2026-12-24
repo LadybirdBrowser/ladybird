@@ -7,7 +7,6 @@
 //! The ARIA roles of elements, https://www.w3.org/TR/wai-aria-1.2/#introroles, and the default ones of HTML elements,
 //! https://www.w3.org/TR/html-aria/#docconformance.
 
-use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use crate::dom::element::as_element;
@@ -1002,17 +1001,4 @@ fn role_from_role_value(
     // If the role attribute contains no tokens matching the name of a non-abstract WAI-ARIA role, the user agent MUST treat the element as if no role had been provided.
     // https://www.w3.org/TR/wai-aria-1.2/#implicit_semantics
     None
-}
-
-/// The name of the role of `element`, where it has one, for the C++ of WebDriver, which gives `name` the ASCII code units
-/// of the name, a static string, and returns whether there is one.
-/// https://w3c.github.io/core-aam/#roleMappingComputedRole
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_aria_computed_role(element: EntryNode<'_>, name: &mut ak::Span<'static, u8>) -> bool {
-    let (mut main_thread, element) = element.enter();
-    let Some(role) = role_or_default(&mut main_thread, element) else {
-        return false;
-    };
-    *name = ak::Span::new(role_name(role).as_bytes());
-    true
 }

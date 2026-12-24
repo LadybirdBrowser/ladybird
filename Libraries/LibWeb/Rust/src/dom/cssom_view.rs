@@ -1122,25 +1122,6 @@ pub fn element_border_offset(cx: impl OnMainThread, element: &NodeCell) -> CssPi
     })
 }
 
-/// The rects that getClientRects() answers for `element`, handed to `push_rect` in order, for C++.
-///
-/// # Safety
-///
-/// The element must be live, the call must be made on the main thread, and the callback must be sound to call with
-/// `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_client_rects(
-    element: &NodeCell,
-    context: *mut core::ffi::c_void,
-    push_rect: unsafe extern "C" fn(*mut core::ffi::c_void, FfiCssPixelRect),
-) {
-    // SAFETY: Guaranteed by the caller.
-    for rect in unsafe { element_client_rects(crate::dom::bindings::OnMainThreadByContract::new(), element) } {
-        // SAFETY: Guaranteed by the caller; the consumer copies the plain-data rect synchronously.
-        unsafe { push_rect(context, rect.into()) };
-    }
-}
-
 /// The rect that getBoundingClientRect() answers for `element`, for C++.
 ///
 /// # Safety

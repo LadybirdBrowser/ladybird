@@ -137,15 +137,6 @@ bool is_visible(Layout::Node const& node)
     return layout_node_is_visible(as<Layout::NodeWithStyle>(node));
 }
 
-bool visible_for_hit_testing(Layout::Node const& node)
-{
-    if (!has_committed_box(node))
-        return false;
-    if (auto dom_node = node.dom_node(); dom_node && dom_node->is_inert())
-        return false;
-    return as<Layout::NodeWithStyle>(node).pointer_events() != CSS::PointerEvents::None;
-}
-
 bool has_stacking_context(Layout::Node const& node)
 {
     auto row = committed_row(node);

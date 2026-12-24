@@ -876,26 +876,3 @@ pub extern "C" fn rust_html_input_type_keyword(input: EntryNode<'_>) -> usize {
     let (_, input) = input.enter();
     type_keyword(input).into_raw()
 }
-
-/// The value of `input`, an input element, as the value IDL attribute returns it, which passes to the caller as a raw
-/// reference, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_value(input: EntryNode<'_>) -> usize {
-    let (mut main_thread, input) = input.enter();
-    value(&mut main_thread, input).into_raw()
-}
-
-/// Sets the value of `input`, an input element, to the string whose raw reference `value` passes in, as the setter of
-/// the value IDL attribute does but for forgetting the undo history, for C++. Answers false where that throws an
-/// "InvalidStateError" DOMException, as setting a non-empty value in the filename mode does.
-///
-/// # Safety
-///
-/// The element must be live, `value` must be a raw reference to a string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_set_value(input: EntryNode<'_>, value: usize) -> bool {
-    let (mut main_thread, input) = input.enter();
-    // SAFETY: The caller passes one reference to the string.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    set_value(&mut main_thread, input, value).is_ok()
-}

@@ -514,7 +514,6 @@ public:
     }
 
     // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-    Utf16String accessible_name() const;
 
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
     bool is_default_namespace(Optional<Utf16View> namespace_) const;

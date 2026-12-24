@@ -18,15 +18,4 @@ namespace Web::HTML {
 //     element, an OptionCore right after its HTMLElement base, see Rust/src/html/option.rs.
 static_assert(sizeof(HTMLOptionElement) == sizeof(DOM::RustFFI::HTMLElementPrefix));
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-selectedness
-inline bool option_selectedness(HTMLOptionElement const& option)
-{
-    return option.class_state() & DOM::RustFFI::OPTION_SELECTEDNESS;
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-// NB: This one is not inline, since code outside of LibWeb calls it, and LibWeb does not export the functions of
-//     libweb_rust.
-WEB_API void option_set_selected(HTMLOptionElement&, bool selected);
-
 }

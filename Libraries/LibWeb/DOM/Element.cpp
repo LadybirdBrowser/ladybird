@@ -1478,15 +1478,7 @@ GC::Ref<DOMTokenList> Element::class_list()
 
 extern "C" {
 // Defined in Bindings/Rust/src/dom/element.rs.
-bool web_rust_dom_element_set_inner_html(Node*, FlatPtr html);
 bool web_rust_dom_element_set_outer_html(Node*, FlatPtr html);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
-bool Element::set_inner_html(Utf16String const& html)
-{
-    // NB: Bindings/Rust/src/dom/element.rs runs the steps.
-    return web_rust_dom_element_set_inner_html(this, Utf16String { html }.into_raw());
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
@@ -1498,11 +1490,6 @@ Optional<Utf16String> Element::inner_html() const
 bool Element::is_focused() const
 {
     return document().focused_area().ptr() == this;
-}
-
-bool Element::is_the_active_element() const
-{
-    return document().active_element() == this;
 }
 
 void Element::set_being_activated(bool active)
@@ -2422,15 +2409,6 @@ bool Element::is_actually_disabled() const
     return RustFFI::rust_html_is_actually_disabled(this);
 }
 
-// A button, input, select, or textarea element, or a form-associated custom element, that's disabled. Unlike a disabled
-// fieldset, such a control stops the mouse presses aimed at it from being dispatched.
-bool Element::is_disabled_form_control() const
-{
-    if (is<HTML::HTMLOptGroupElement>(this) || is<HTML::HTMLOptionElement>(this) || is<HTML::HTMLFieldSetElement>(this))
-        return false;
-    return is_actually_disabled();
-}
-
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
 Optional<Utf16String> Element::outer_html() const
 {
@@ -2449,14 +2427,6 @@ bool Element::set_outer_html(Utf16String const& html)
 void Element::request_fullscreen(GC::Ptr<WebIDL::Promise> promise, FullscreenRequester fullscreen_requester)
 {
     web_page_request_fullscreen(*this, promise.ptr(), fullscreen_requester);
-}
-
-Optional<StringView> Element::computed_role() const
-{
-    ReadonlyBytes name;
-    if (!RustFFI::rust_aria_computed_role(this, &name))
-        return {};
-    return StringView { name };
 }
 
 // Whether the computed display is contents: the element then has no layout node of its own while its children are laid

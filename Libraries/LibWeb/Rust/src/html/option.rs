@@ -17,7 +17,6 @@
 //!     rather than the last selected one in tree order, and the steps of an option element update the selectedcontent
 //!     elements of its select element at once rather than in a microtask.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
@@ -753,12 +752,4 @@ fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
         previous = last_child;
     }
     Some(previous)
-}
-
-/// The setter steps of the selected IDL attribute of `option`, for C++, which runs them as the user picks an option.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_option_set_selected(option: EntryNode<'_>, selected: bool) {
-    let (mut main_thread, option) = option.enter();
-    set_selected(&mut main_thread, option, selected);
 }

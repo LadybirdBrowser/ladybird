@@ -1563,20 +1563,6 @@ pub(crate) fn is_html_element_of_html_document(element: &DomNode, cx: impl OnMai
         && namespace.is_some_and(|namespace| Utf16View::of_fly_string(&namespace) == HTML_NAMESPACE)
 }
 
-/// Sets the innerHTML of the element for C++, which has no Trusted Types step: false if the steps threw.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_dom_element_set_inner_html(element: &NodeCell, html: usize) -> bool {
-    // SAFETY: C++ gives its reference to the string.
-    let html = unsafe { Utf16String::from_raw_owned(html) };
-    // SAFETY: Guaranteed by the caller.
-    let cx = unsafe { OnMainThreadByContract::new() };
-    set_inner_html_to_compliant_input(&node_of(element), cx, &html, None).is_ok()
-}
-
 /// Sets the outerHTML of the element for C++, which has no Trusted Types step: false if the steps threw.
 ///
 /// # Safety

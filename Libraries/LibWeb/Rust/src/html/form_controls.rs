@@ -149,13 +149,6 @@ pub(crate) fn run_clear_algorithm(main_thread: &mut MainThread<'_>, element: Nod
     reset_algorithm(main_thread, element);
 }
 
-/// See [`run_clear_algorithm`].
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_run_clear_algorithm(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    run_clear_algorithm(&mut main_thread, element);
-}
-
 /// The attribute change steps of `element`, a form-associated element, for a change to its attribute without a namespace
 /// whose local name is `local_name`, which had a value before where `had_value` is set.
 pub(crate) fn attribute_change_steps(
@@ -356,14 +349,6 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
             hooks::disabled_state_may_have_changed(main_thread, node);
         }
     }
-}
-
-/// Whether `element`, a form-associated element, is disabled, for C++.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_is_disabled_form_control(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
-    is_disabled_form_control(&main_thread, element)
 }
 
 /// The checkbox or radio button `input`, with `input_style_node`, paints as it is enabled, checked and indeterminate
