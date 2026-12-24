@@ -86,17 +86,6 @@ enum class CustomElementState : u8 {
     Custom,
 };
 
-// https://drafts.csswg.org/css-contain/#proximity-to-the-viewport
-// An element that has content-visibility: auto is in one of three states when it comes to its proximity to the viewport:
-enum class ProximityToTheViewport : u8 {
-    // - The element is close to the viewport:
-    CloseToTheViewport,
-    // - The element is far away from the viewport:
-    FarAwayFromTheViewport,
-    // - The element’s proximity to the viewport is not determined:
-    NotDetermined,
-};
-
 enum class FullscreenRequester : u8 {
     Bindings,
     WebDriver,
@@ -534,17 +523,6 @@ public:
     // https://dom.spec.whatwg.org/#concept-element-is-value
     Optional<Utf16FlyString> is_value() const;
 
-    // https://drafts.csswg.org/cssom-view/#dictdef-checkvisibilityoptions
-    struct CheckVisibilityOptions {
-        bool check_opacity { false };
-        bool check_visibility_css { false };
-        bool content_visibility_auto { false };
-        bool opacity_property { false };
-        bool visibility_property { false };
-    };
-
-    bool check_visibility(CheckVisibilityOptions const&);
-
     // Whether an intersection observer of any document observes the element.
     bool is_intersection_observation_target() const;
     // Whether an intersection observer was made with this element as its root.
@@ -586,15 +564,6 @@ public:
     // NB: libweb_rust keeps this, see Rust/src/dom/top_layer.rs.
     bool rendered_in_top_layer() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER; }
 
-    ProximityToTheViewport proximity_to_the_viewport() const;
-    void determine_proximity_to_the_viewport(Layout::BegunRead const& read);
-
-    // https://w3c.github.io/paint-timing/#set-of-elements-with-rendered-text
-    bool is_relevant_to_the_user();
-
-    // https://drafts.csswg.org/css-contain-2/#skips-its-contents
-    bool skips_its_contents();
-
     Optional<Utf16String> link_href() const;
     bool matches_link_pseudo_class() const;
     bool matches_visited_pseudo_class() const;
@@ -603,9 +572,6 @@ public:
     void schedule_list_item_renumber_for_list_owner();
     bool list_item_renumber_affects_rendered_content() const;
     bool after_pseudo_element_style_depends_on_list_item_counter() const;
-
-    bool captured_in_a_view_transition() const;
-    void set_captured_in_a_view_transition(bool);
 
     // https://drafts.csswg.org/css-images-4/#element-not-rendered
     bool not_rendered(Layout::BegunRead const& read) const;

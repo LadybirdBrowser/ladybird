@@ -408,24 +408,6 @@ pub extern "C" fn render_state_visible_rect_in_containing_blocks(
     });
 }
 
-/// Hands `push_box` the boxes with 'content-visibility: auto' that the last layout tree change collected.
-///
-/// # Safety
-///
-/// `push_box` is called synchronously with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_boxes_with_auto_content_visibility(
-    host: &DocumentHost,
-    context: *mut c_void,
-    push_box: unsafe extern "C" fn(*mut c_void, NodeSlotId),
-) {
-    let boxes = host.host_tables().boxes_with_auto_content_visibility.borrow().clone();
-    for slot in boxes {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { push_box(context, slot) };
-    }
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_has_boxes_with_auto_content_visibility(host: &DocumentHost) -> bool {
     !host

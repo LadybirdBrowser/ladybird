@@ -36,9 +36,7 @@ bool web_view_transition_element_has_more_than_one_box_fragment(DOM::Element*);
 void web_view_transition_element_border_box_size(DOM::Element*, ViewTransitionSize*);
 bool web_view_transition_element_document_scoped_view_transition_name(DOM::Element*, FlatPtr* name);
 void web_view_transition_element_view_transition_classes(DOM::Element*, void* classes, void (*append)(void*, FlatPtr));
-bool web_view_transition_element_skips_its_contents(DOM::Element*);
 DOM::Element* web_view_transition_element_flat_tree_parent_element(DOM::Element*);
-void web_view_transition_element_set_captured_in_a_view_transition(DOM::Element*, bool);
 }
 
 GC::ForeignCell* web_dom_document_view_transitions(DOM::Document* document)
@@ -147,19 +145,9 @@ void web_view_transition_element_view_transition_classes(DOM::Element* element, 
         append_class(class_name);
 }
 
-bool web_view_transition_element_skips_its_contents(DOM::Element* element)
-{
-    return element->skips_its_contents();
-}
-
 DOM::Element* web_view_transition_element_flat_tree_parent_element(DOM::Element* element)
 {
     return element->flat_tree_parent_element();
-}
-
-void web_view_transition_element_set_captured_in_a_view_transition(DOM::Element* element, bool value)
-{
-    element->set_captured_in_a_view_transition(value);
 }
 
 }

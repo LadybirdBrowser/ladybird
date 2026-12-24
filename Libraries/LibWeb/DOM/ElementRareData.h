@@ -61,14 +61,7 @@ struct Element::RareData : Node::RareData {
         return *additional_data;
     }
 
-    // NB: Among the bools, where it takes no padding of its own.
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element;
-
-    // https://drafts.csswg.org/css-contain/#proximity-to-the-viewport
-    ProximityToTheViewport proximity_to_the_viewport { ProximityToTheViewport::NotDetermined };
-
-    // https://drafts.csswg.org/css-view-transitions-1/#captured-in-a-view-transition
-    bool captured_in_a_view_transition { false };
 };
 
 }

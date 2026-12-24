@@ -1411,6 +1411,13 @@ pub const ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN: u8 = 1 << 1;
 pub const ELEMENT_STATE_OPEN_IN_PARSER: u8 = 1 << 3;
 /// The Content Security Policy check of the style attribute is made once the element is connected or script reads it.
 pub const ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK: u8 = 1 << 4;
+/// Whether the proximity to the viewport of the element is determined.
+/// https://drafts.csswg.org/css-contain/#proximity-to-the-viewport
+pub(crate) const ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED: u8 = 1 << 5;
+/// Whether the element is close to the viewport, where its proximity to the viewport is determined.
+pub(crate) const ELEMENT_STATE_IS_CLOSE_TO_THE_VIEWPORT: u8 = 1 << 6;
+/// https://drafts.csswg.org/css-view-transitions-1/#captured-in-a-view-transition
+pub(crate) const ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION: u8 = 1 << 7;
 
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.

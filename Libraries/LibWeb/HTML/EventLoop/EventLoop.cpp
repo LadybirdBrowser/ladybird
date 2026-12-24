@@ -1423,39 +1423,9 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
         // AD-HOC: Set didRunSnapshotPostLayoutStateSteps to false.
         did_run_snapshot_post_layout_state_steps = false;
 
-        // 2. Let hadInitialVisibleContentVisibilityDetermination be false.
-        bool had_initial_visible_content_visibility_determination = false;
-
-        // 3. For each element element with 'auto' used value of 'content-visibility':
-        auto* document_element = document.document_element();
-        if (document_element) {
-            Vector<Compositing::RustFFI::NodeSlotId> boxes_with_auto_content_visibility;
-            Layout::RustFFI::render_state_boxes_with_auto_content_visibility(document.layout_node_arena().host(), &boxes_with_auto_content_visibility, [](void* boxes, Compositing::RustFFI::NodeSlotId slot) {
-                static_cast<Vector<Compositing::RustFFI::NodeSlotId>*>(boxes)->append(slot);
-            });
-            for (auto box_slot : boxes_with_auto_content_visibility) {
-                auto* layout_node = Painting::layout_node_for_committed_slot(read, document.layout_node_arena(), box_slot);
-                if (!layout_node)
-                    continue;
-                auto* element = as_if<DOM::Element>(layout_node->dom_node());
-                if (!element)
-                    continue;
-
-                // 1. Let checkForInitialDetermination be true if element's proximity to the viewport is not determined and it is not relevant to the user. Otherwise, let checkForInitialDetermination be false.
-                bool check_for_initial_determination = element->proximity_to_the_viewport() == Web::DOM::ProximityToTheViewport::NotDetermined && !element->is_relevant_to_the_user();
-
-                // 2. Determine proximity to the viewport for element.
-                element->determine_proximity_to_the_viewport(read);
-
-                // 3. If checkForInitialDetermination is true and element is now relevant to the user, then set hadInitialVisibleContentVisibilityDetermination to true.
-                if (check_for_initial_determination && element->is_relevant_to_the_user()) {
-                    had_initial_visible_content_visibility_determination = true;
-                }
-            }
-        }
-
+        // NB: Rust takes steps 2 and 3.
         // 4. If hadInitialVisibleContentVisibilityDetermination is true, then continue.
-        if (had_initial_visible_content_visibility_determination)
+        if (DOM::RustFFI::rust_dom_determine_content_visibility(&document, read))
             continue;
 
         // 5. Gather active resize observations at depth resizeObserverDepth for doc.
