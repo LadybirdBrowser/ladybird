@@ -3219,19 +3219,27 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     ) -> ContentInlineSizes {
         self.state.note_content_size_asked_for();
         let node = sized.node;
-        let mut measured_content = None;
-        let mut content_inline_size = |kind| {
-            let answer = self
-                .content_inline_size_answered_without_measuring_content(sized, constraints, block_size, kind)
-                .unwrap_or_else(|| {
-                    measured_content
-                        .get_or_insert_with(|| self.measure_intrinsic_inline_size(node, constraints, block_size, kind))
-                        .of_kind(kind)
-                });
-            self.with_transferred_limits(sized, answer, kind, constraints)
+        let ContentInlineSizeAnswers { min, max } = if self.facts(node).content_inline_sizes_follow_measurement() {
+            self.measure_intrinsic_inline_size(node, constraints, block_size, IntrinsicSizeCacheKind::MinContentInline)
+        } else {
+            let mut measured_content = None;
+            let mut content_inline_size = |kind| {
+                let answer = self
+                    .content_inline_size_answered_without_measuring_content(sized, constraints, block_size, kind)
+                    .unwrap_or_else(|| {
+                        measured_content
+                            .get_or_insert_with(|| {
+                                self.measure_intrinsic_inline_size(node, constraints, block_size, kind)
+                            })
+                            .of_kind(kind)
+                    });
+                self.with_transferred_limits(sized, answer, kind, constraints)
+            };
+            ContentInlineSizeAnswers {
+                min: content_inline_size(IntrinsicSizeCacheKind::MinContentInline),
+                max: content_inline_size(IntrinsicSizeCacheKind::MaxContentInline),
+            }
         };
-        let min = content_inline_size(IntrinsicSizeCacheKind::MinContentInline);
-        let max = content_inline_size(IntrinsicSizeCacheKind::MaxContentInline);
         let sizes = ContentInlineSizes {
             sizes: ContentSizes {
                 min: min.size,
@@ -3391,6 +3399,11 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         kind: IntrinsicSizeCacheKind,
     ) -> ContentInlineSizeAnswer {
         self.state.note_content_size_asked_for();
+        if self.facts(sized.node).content_inline_sizes_follow_measurement() {
+            return self
+                .measure_intrinsic_inline_size(sized.node, constraints, block_size, kind)
+                .of_kind(kind);
+        }
         let answer = self
             .content_inline_size_answered_without_measuring_content(sized, constraints, block_size, kind)
             .unwrap_or_else(|| {

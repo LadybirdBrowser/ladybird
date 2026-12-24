@@ -1162,6 +1162,16 @@ impl<'pass> NodeFacts<'pass> {
         node_may_have_replaced_content_facts(self.data()) || self.pass.has_replaced_content_facts(self.node)
     }
 
+    /// Replaced content facts cover natural sizes, size containment and compressible controls
+    /// other than selects. A select can also reserve room for its chevron. A preferred aspect
+    /// ratio can transfer a size or a limit from the block axis.
+    pub(crate) fn content_inline_sizes_follow_measurement(&self) -> bool {
+        !self.may_have_replaced_content_facts()
+            && !self.is_select_box()
+            && !self.is_drop_down_select_box()
+            && !self.style().box_values().aspect_ratio.has_preferred_ratio
+    }
+
     #[inline]
     /// The natural and default sizes of the box's replaced content, as width and height in the frame of the pass.
     fn replaced_content(&self) -> ReplacedContentFacts {

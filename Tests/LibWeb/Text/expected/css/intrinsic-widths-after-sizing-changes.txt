@@ -1,0 +1,4 @@
+content: 40 80
+aspect ratio: 60 60
+size containment: 55 55
+content again: 40 80
