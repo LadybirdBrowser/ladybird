@@ -33,7 +33,8 @@ public:
 
     virtual ~IndexedDBStore() override = default;
 
-    virtual bool load(StringView storage_key, OnDatabase const&, OnRecord const&) override;
+    virtual bool load(StringView storage_key, size_t largest_value, OnDatabase const&, OnRecord const&) override;
+    virtual Optional<ByteBuffer> read_value(StringView storage_key, ReadonlyBytes database, u64 store, ReadonlyBytes key) override;
 
     virtual void begin_write(StringView storage_key, ReadonlyBytes database) override;
     virtual void put_metadata(ReadonlyBytes metadata) override;
@@ -55,6 +56,7 @@ private:
     struct Statements {
         Database::StatementID select_databases { 0 };
         Database::StatementID select_records { 0 };
+        Database::StatementID select_value { 0 };
         Database::StatementID put_database { 0 };
         Database::StatementID put_record { 0 };
         Database::StatementID delete_record { 0 };

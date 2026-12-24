@@ -323,6 +323,7 @@ pub(crate) fn dom_exception_from(error: &BackendError) -> AnyDOMException {
         ErrorKind::Unknown => "UnknownError",
         ErrorKind::Version => "VersionError",
         ErrorKind::QuotaExceeded => "QuotaExceededError",
+        ErrorKind::NotReadable => "NotReadableError",
     };
     AnyDOMException::create(name, &error.message)
 }

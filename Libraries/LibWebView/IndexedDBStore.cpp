@@ -45,7 +45,8 @@ ErrorOr<NonnullOwnPtr<IndexedDBStore>> IndexedDBStore::create(Database::Database
     Statements statements {};
 
     statements.select_databases = TRY(database.prepare_statement("SELECT name, metadata FROM IndexedDBDatabases WHERE storage_key = ?;"sv));
-    statements.select_records = TRY(database.prepare_statement("SELECT database_name, store, key, value, index_keys FROM IndexedDBRecords WHERE storage_key = ?;"sv));
+    statements.select_records = TRY(database.prepare_statement("SELECT database_name, store, key, OCTET_LENGTH(value), CASE WHEN OCTET_LENGTH(value) <= ? THEN value END, index_keys FROM IndexedDBRecords WHERE storage_key = ?;"sv));
+    statements.select_value = TRY(database.prepare_statement("SELECT value FROM IndexedDBRecords WHERE storage_key = ? AND database_name = ? AND store = ? AND key = ?;"sv));
     statements.put_database = TRY(database.prepare_statement("INSERT OR REPLACE INTO IndexedDBDatabases (storage_key, name, metadata) VALUES (?, ?, ?);"sv));
     statements.put_record = TRY(database.prepare_statement("INSERT OR REPLACE INTO IndexedDBRecords (storage_key, database_name, store, key, value, index_keys) VALUES (?, ?, ?, ?, ?, ?);"sv));
     statements.delete_record = TRY(database.prepare_statement("DELETE FROM IndexedDBRecords WHERE storage_key = ? AND database_name = ? AND store = ? AND key = ?;"sv));
@@ -73,7 +74,7 @@ IndexedDBStore::IndexedDBStore(NonnullRefPtr<Database::Database> database, State
 {
 }
 
-bool IndexedDBStore::load(StringView storage_key_view, OnDatabase const& on_database, OnRecord const& on_record)
+bool IndexedDBStore::load(StringView storage_key_view, size_t largest_value, OnDatabase const& on_database, OnRecord const& on_record)
 {
     auto storage_key = MUST(String::from_utf8(storage_key_view));
 
@@ -87,7 +88,8 @@ bool IndexedDBStore::load(StringView storage_key_view, OnDatabase const& on_data
         ByteBuffer database;
         u64 store { 0 };
         ByteBuffer key;
-        ByteBuffer value;
+        size_t value_length { 0 };
+        Optional<ByteBuffer> value;
         ByteBuffer index_keys;
     };
     Vector<DatabaseRow> databases;
@@ -109,16 +111,21 @@ bool IndexedDBStore::load(StringView storage_key_view, OnDatabase const& on_data
                 auto store = m_database->result_column<i64>(statement_id, 1);
                 if (store < 0)
                     return Error::from_string_literal("An IndexedDB record has a negative object store id");
+                auto value_length = static_cast<size_t>(m_database->result_column<i64>(statement_id, 3));
+                Optional<ByteBuffer> value;
+                if (value_length <= largest_value)
+                    value = m_database->result_column<ByteBuffer>(statement_id, 4);
                 records.append({
                     m_database->result_column<ByteBuffer>(statement_id, 0),
                     static_cast<u64>(store),
                     m_database->result_column<ByteBuffer>(statement_id, 2),
-                    m_database->result_column<ByteBuffer>(statement_id, 3),
-                    m_database->result_column<ByteBuffer>(statement_id, 4),
+                    value_length,
+                    move(value),
+                    m_database->result_column<ByteBuffer>(statement_id, 5),
                 });
                 return {};
             },
-            storage_key));
+            static_cast<i64>(largest_value), storage_key));
         return {};
     });
     if (result.is_error()) {
@@ -129,7 +136,7 @@ bool IndexedDBStore::load(StringView storage_key_view, OnDatabase const& on_data
     for (auto const& database : databases)
         on_database(database.name, database.metadata);
     for (auto const& record : records)
-        on_record(record.database, record.store, record.key, record.value, record.index_keys);
+        on_record(record.database, record.store, record.key, record.value.map([](auto const& value) { return value.bytes(); }), record.value_length, record.index_keys);
     return true;
 }
 
@@ -149,6 +156,24 @@ void IndexedDBStore::put_metadata(ReadonlyBytes metadata)
 static i64 store_id(u64 store)
 {
     return static_cast<i64>(store);
+}
+
+Optional<ByteBuffer> IndexedDBStore::read_value(StringView storage_key_view, ReadonlyBytes database, u64 store, ReadonlyBytes key)
+{
+    auto storage_key = MUST(String::from_utf8(storage_key_view));
+    Optional<ByteBuffer> value;
+    auto result = m_database->try_execute_statement(
+        m_statements.select_value,
+        [&](auto statement_id) -> ErrorOr<void> {
+            value = m_database->result_column<ByteBuffer>(statement_id, 0);
+            return {};
+        },
+        storage_key, database, store_id(store), key);
+    if (result.is_error()) {
+        warnln("Unable to read an IndexedDB value: {}", result.error());
+        return {};
+    }
+    return value;
 }
 
 void IndexedDBStore::put_record(u64 store, ReadonlyBytes key, ReadonlyBytes value, ReadonlyBytes index_keys)

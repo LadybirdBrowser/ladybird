@@ -366,14 +366,6 @@ impl Cursor {
         }
         let (found_key, found_referenced) = found.expect("a record was found");
 
-        // 10. Set cursor's position to position.
-        self.position = position;
-
-        // 11. If source is an index, set cursor's object store position to object store position.
-        if source_is_index {
-            self.object_store_position = object_store_position;
-        }
-
         // 13. If cursor’s key only flag is false, then:
         // 13.1. Let serialized be found record’s value if source is an object store, or found record’s
         //       referenced value otherwise.
@@ -381,11 +373,17 @@ impl Cursor {
         let value = if self.key_only {
             None
         } else {
-            store
-                .records
-                .get(&OrderedKey(found_referenced.clone()))
-                .map(|value| value.as_ref().clone())
+            store.value_of(&OrderedKey(found_referenced.clone()))?
         };
+
+        // NB: These steps come after the value was read, so that the cursor stays where it is if that fails.
+        // 10. Set cursor's position to position.
+        self.position = position;
+
+        // 11. If source is an index, set cursor's object store position to object store position.
+        if source_is_index {
+            self.object_store_position = object_store_position;
+        }
 
         // NB: The agent returns the cursor in step 15.
         Ok(Some(FoundRecord {

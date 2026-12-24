@@ -1251,10 +1251,18 @@ impl persistence::Persistence for FlakyPersistence {
     fn load(
         &mut self,
         storage_key: &str,
+        largest_value: usize,
         on_database: &mut persistence::DatabaseRowSink<'_>,
         on_record: &mut persistence::RecordRowSink<'_>,
     ) -> bool {
-        self.0.get() && self.1.load(storage_key, on_database, on_record)
+        self.0.get() && self.1.load(storage_key, largest_value, on_database, on_record)
+    }
+
+    fn read_value(&mut self, storage_key: &str, database: &[u8], store: u64, key: &[u8]) -> Option<Vec<u8>> {
+        if !self.0.get() {
+            return None;
+        }
+        self.1.read_value(storage_key, database, store, key)
     }
 
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<persistence::Write>, durable: bool) -> bool {
@@ -1266,10 +1274,15 @@ impl persistence::Persistence for FailingPersistence {
     fn load(
         &mut self,
         _: &str,
+        _: usize,
         _: &mut persistence::DatabaseRowSink<'_>,
         _: &mut persistence::RecordRowSink<'_>,
     ) -> bool {
         true
+    }
+
+    fn read_value(&mut self, _: &str, _: &[u8], _: u64, _: &[u8]) -> Option<Vec<u8>> {
+        None
     }
 
     fn write(&mut self, _: &str, _: &[u8], _: Vec<persistence::Write>, _: bool) -> bool {
@@ -1281,6 +1294,7 @@ impl persistence::Persistence for FakePersistence {
     fn load(
         &mut self,
         storage_key: &str,
+        largest_value: usize,
         on_database: &mut persistence::DatabaseRowSink<'_>,
         on_record: &mut persistence::RecordRowSink<'_>,
     ) -> bool {
@@ -1292,10 +1306,20 @@ impl persistence::Persistence for FakePersistence {
         }
         for ((key, database, store, record_key), (value, index_keys)) in &rows.records {
             if key == storage_key {
+                let value = if value.len() <= largest_value {
+                    persistence::RowValue::Bytes(value)
+                } else {
+                    persistence::RowValue::Length(value.len())
+                };
                 on_record(database, *store, record_key, value, index_keys);
             }
         }
         true
+    }
+
+    fn read_value(&mut self, storage_key: &str, database: &[u8], store: u64, key: &[u8]) -> Option<Vec<u8>> {
+        let row = (storage_key.to_owned(), database.to_vec(), store, key.to_vec());
+        self.0.borrow().records.get(&row).map(|(value, _)| value.clone())
     }
 
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<persistence::Write>, _: bool) -> bool {
@@ -2588,4 +2612,178 @@ fn a_put_refused_for_quota_stays_absent_after_a_restart() {
     assert_eq!(harness.get(client, 1, "store", number(1.0)), Some(vec![0; 40]));
     assert_eq!(harness.get(client, 1, "store", number(2.0)), None);
     assert_eq!(harness.get(client, 1, "store", number(3.0)), Some(value(b"committed")));
+}
+
+/// How many values of the first object store of the first database are in memory, and in the profile.
+fn values_by_place(harness: &Harness) -> (usize, usize) {
+    let store = &harness.backend.databases[STORAGE_KEY][0].object_stores[0];
+    let in_memory = store
+        .records
+        .values()
+        .filter(|value| matches!(value, store::StoredValue::InMemory(_)))
+        .count();
+    (in_memory, store.records.len() - in_memory)
+}
+
+#[test]
+fn large_values_are_left_in_the_profile() {
+    let rows = Rc::new(core::cell::RefCell::new(Rows::default()));
+    let readable = Rc::new(core::cell::Cell::new(true));
+    let flaky = |rows: &Rc<core::cell::RefCell<Rows>>| {
+        Harness::with_backend(Backend::with_persistence(Box::new(FlakyPersistence(
+            Rc::clone(&readable),
+            FakePersistence(Rc::clone(rows)),
+        ))))
+    };
+    let large = |byte: u8| vec![byte; persistence::LARGEST_VALUE_IN_MEMORY + 1];
+
+    let usage = {
+        let mut harness = flaky(&rows);
+        let client = harness.client();
+        let (connection, upgrade) = harness.open(client, "db", Some(1));
+        let upgrade = upgrade.unwrap();
+        harness.create_store(client, upgrade, "s", false);
+        harness.put(client, upgrade, "s", Some(number(1.0)), &large(1)).unwrap();
+        harness.put(client, upgrade, "s", Some(number(2.0)), b"small").unwrap();
+        assert_eq!(values_by_place(&harness), (2, 0));
+        let usage = harness.backend.usage(STORAGE_KEY);
+        harness.commit(client, upgrade);
+        assert_eq!(values_by_place(&harness), (1, 1));
+        assert_eq!(harness.backend.usage(STORAGE_KEY), usage);
+
+        // An aborted transaction puts back a value that is only in the profile.
+        harness.transaction(client, connection, 1, &["s"], Mode::ReadWrite);
+        harness.put(client, 1, "s", Some(number(1.0)), &large(3)).unwrap();
+        assert_eq!(harness.get(client, 1, "s", number(1.0)), Some(value(&large(3))));
+        harness.backend.handle(client, Request::Abort { transaction: 1 });
+        harness.events();
+        assert_eq!(values_by_place(&harness), (1, 1));
+        harness.transaction(client, connection, 2, &["s"], Mode::ReadOnly);
+        assert_eq!(harness.get(client, 2, "s", number(1.0)), Some(value(&large(1))));
+        harness.commit(client, 2);
+        usage
+    };
+
+    let mut harness = flaky(&rows);
+    let client = harness.client();
+    let (connection, _) = harness.open(client, "db", None);
+    assert_eq!(values_by_place(&harness), (1, 1));
+    assert_eq!(harness.backend.usage(STORAGE_KEY), usage);
+    harness.transaction(client, connection, 1, &["s"], Mode::ReadOnly);
+    assert_eq!(harness.get(client, 1, "s", number(1.0)), Some(value(&large(1))));
+
+    // A value that cannot be read fails the request for it, but not one for its key.
+    readable.set(false);
+    let source = || Source::ObjectStore(name("s"));
+    let range = || KeyRange::only(number(1.0));
+    let get = Operation::Get {
+        source: source(),
+        range: range(),
+    };
+    let error = harness.operation(client, 1, get).err().unwrap();
+    assert_eq!(error.kind, ErrorKind::NotReadable);
+    let get_key = Operation::GetKey {
+        source: source(),
+        range: range(),
+    };
+    assert!(matches!(
+        harness.operation(client, 1, get_key),
+        Ok(OperationResult::OptionalKey(Some(_)))
+    ));
+
+    // A cursor stays where it is if it cannot read the value of the next record.
+    let open_cursor = Operation::OpenCursor {
+        cursor: 1,
+        source: source(),
+        range: KeyRange::unbounded(),
+        direction: Direction::Prev,
+        key_only: false,
+    };
+    assert!(matches!(
+        harness.operation(client, 1, open_cursor),
+        Ok(OperationResult::Cursor(Some(record))) if record.key.value_as_double() == 2.0
+    ));
+    let iterate = || Operation::IterateCursor {
+        cursor: 1,
+        key: None,
+        primary_key: None,
+        count: 1,
+    };
+    let error = harness.operation(client, 1, iterate()).err().unwrap();
+    assert_eq!(error.kind, ErrorKind::NotReadable);
+    readable.set(true);
+    assert!(matches!(
+        harness.operation(client, 1, iterate()),
+        Ok(OperationResult::Cursor(Some(record))) if record.value == Some(value(&large(1)))
+    ));
+    harness.commit(client, 1);
+    harness.backend.handle(client, Request::Close { connection });
+
+    // An upgrade that adds an index writes every record again, those that are only in the profile too.
+    let (connection, upgrade) = harness.open(client, "db", Some(2));
+    let upgrade = upgrade.unwrap();
+    let create_index = Operation::CreateIndex {
+        store: name("s"),
+        name: name("i"),
+        key_path: KeyPath::String(name("i")),
+        unique: false,
+        multi_entry: false,
+    };
+    harness.operation(client, upgrade, create_index).unwrap();
+    harness.commit(client, upgrade);
+    harness.transaction(client, connection, 2, &["s"], Mode::ReadOnly);
+    assert_eq!(harness.get(client, 2, "s", number(1.0)), Some(value(&large(1))));
+}
+
+#[test]
+fn prevunique_reads_no_value_of_a_record_that_it_walks_past() {
+    let rows = Rc::new(core::cell::RefCell::new(Rows::default()));
+    let mut harness = persistent_harness(&rows);
+    let client = harness.client();
+    let (connection, upgrade) = harness.open(client, "db", Some(1));
+    let upgrade = upgrade.unwrap();
+    harness.create_store(client, upgrade, "s", false);
+    let create_index = Operation::CreateIndex {
+        store: name("s"),
+        name: name("email"),
+        key_path: KeyPath::String(name("email")),
+        unique: false,
+        multi_entry: false,
+    };
+    harness.operation(client, upgrade, create_index).unwrap();
+    let large = |byte: u8| vec![byte; persistence::LARGEST_VALUE_IN_MEMORY + 1];
+    for key in 1..=3 {
+        let put = Operation::Put {
+            store: name("s"),
+            value: large(key),
+            key: Some(number(f64::from(key))),
+            index_keys: vec![NamedIndexKeys {
+                index: name("email"),
+                keys: IndexKeys::Keys(vec![string("a@x.co")]),
+            }],
+            no_overwrite: false,
+        };
+        harness.operation(client, upgrade, put).unwrap();
+    }
+    harness.commit(client, upgrade);
+
+    // The values of the records that are not in the result cannot be read, which does not matter.
+    rows.borrow_mut().records.retain(|_, (value, _)| value[0] == 1);
+    harness.transaction(client, connection, 1, &["s"], Mode::ReadOnly);
+    let get_all = Operation::GetAll {
+        source: Source::Index {
+            store: name("s"),
+            index: name("email"),
+        },
+        range: KeyRange::unbounded(),
+        count: None,
+        direction: Direction::PrevUnique,
+        retrieve: Retrieve::Values,
+    };
+    let Ok(OperationResult::Records(records)) = harness.operation(client, 1, get_all) else {
+        panic!("the records are read");
+    };
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].primary_key.value_as_double(), 1.0);
+    assert_eq!(records[0].value, Some(value(&large(1))));
 }

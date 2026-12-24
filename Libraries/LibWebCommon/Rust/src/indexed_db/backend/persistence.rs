@@ -6,17 +6,22 @@
 
 //! Persist index keys with records: Recomputing them requires the agent to run script.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use super::row_format::{
     FORMAT, PersistedDatabase, PersistedIndex, PersistedIndexKeys, PersistedObjectStore, decode, encode,
 };
-use super::store::{Index, ObjectStore, Undo, Value};
-use super::{Backend, Database, Transaction};
+use super::store::{Index, ObjectStore, StoredValue, Undo, Value};
+use super::{Backend, Database, Error, ErrorKind, Transaction};
 use crate::indexed_db::Name;
 use crate::indexed_db::key::Key;
 use crate::indexed_db::key_range::OrderedKey;
+
+/// The largest value of a record that is kept in memory if the profile has it too, in bytes. A larger one is read from
+/// the profile each time it is asked for, next to which the time that a query takes is small.
+pub const LARGEST_VALUE_IN_MEMORY: usize = 64 * 1024;
 
 pub enum Write {
     Metadata(Vec<u8>),
@@ -37,29 +42,66 @@ pub enum Write {
 /// What receives a database's row as it loads: its name, and its shape.
 pub type DatabaseRowSink<'a> = dyn FnMut(&[u8], &[u8]) + 'a;
 
+/// The value of a record's row as it loads: its bytes, or only how many there are.
+#[derive(Clone, Copy)]
+pub enum RowValue<'a> {
+    Bytes(&'a [u8]),
+    Length(usize),
+}
+
 /// What receives a record's row as it loads: its database's name, its object store's id, its key, its value, and its
 /// index keys.
-pub type RecordRowSink<'a> = dyn FnMut(&[u8], u64, &[u8], &[u8], &[u8]) + 'a;
+pub type RecordRowSink<'a> = dyn FnMut(&[u8], u64, &[u8], RowValue<'_>, &[u8]) + 'a;
 
 pub trait Persistence {
     /// Hands over the rows of every database of a storage key: each database's name and shape, and then each record
-    /// with the name of its database. Returns whether every row could be read; it hands over none if not.
+    /// with the name of its database. Of a value that is larger than `largest_value`, it only hands over the length.
+    /// Returns whether every row could be read; it hands over none if not.
     fn load(
         &mut self,
         storage_key: &str,
+        largest_value: usize,
         on_database: &mut DatabaseRowSink<'_>,
         on_record: &mut RecordRowSink<'_>,
     ) -> bool;
 
+    /// The value of a record's row, if there is one that could be read.
+    fn read_value(&mut self, storage_key: &str, database: &[u8], store: u64, key: &[u8]) -> Option<Vec<u8>>;
+
     /// Applies the changes to one database's rows, all or none, and returns whether it did.
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<Write>, durable: bool) -> bool;
+}
+
+/// A persistence that the values which are only in the profile are read from, too.
+pub type SharedPersistence = Rc<RefCell<Box<dyn Persistence>>>;
+
+/// Where the profile has the value of a record.
+// NB: The row changes only as a transaction that changed the record commits, which then has no use for what the record
+//     was before, so the row has the value for as long as a record or an undo entry refers to it.
+pub struct ProfileValue {
+    persistence: SharedPersistence,
+    storage_key: Rc<str>,
+    database: Rc<[u8]>,
+    store: u64,
+    key: Vec<u8>,
+    pub(super) length: usize,
+}
+
+impl ProfileValue {
+    pub(super) fn read(&self) -> Result<Vec<u8>, Error> {
+        self.persistence
+            .borrow_mut()
+            .read_value(&self.storage_key, &self.database, self.store, &self.key)
+            .filter(|value| value.len() == self.length)
+            .ok_or_else(|| Error::new(ErrorKind::NotReadable, "The value couldn't be read"))
+    }
 }
 
 struct LoadedRecord {
     database: Vec<u8>,
     store: u64,
     key: Key,
-    value: Value,
+    value: StoredValue,
     index_keys: Vec<(u64, Vec<Key>)>,
 }
 
@@ -135,7 +177,8 @@ fn record_write(store: &ObjectStore, key: &OrderedKey) -> Option<Write> {
         Some((stored_key, value)) => Write::Record {
             store: store.id,
             key: encode(stored_key.key().as_ref())?,
-            value: Rc::clone(value),
+            // NB: This reads a value that is only in the profile before any of the writes replaces its row.
+            value: value.read().ok()?,
             index_keys: encode(
                 &store
                     .index_keys_by_id(stored_key)
@@ -188,7 +231,7 @@ impl Backend {
         if self.loaded.contains(storage_key) {
             return;
         }
-        let Some(persistence) = self.persistence.as_mut() else {
+        let Some(persistence) = self.persistence.clone() else {
             self.loaded.insert(storage_key.to_owned());
             return;
         };
@@ -196,8 +239,11 @@ impl Backend {
         let mut unreadable: Vec<Name> = Vec::new();
         let mut records: Vec<LoadedRecord> = Vec::new();
         let mut broken: HashSet<Vec<u8>> = HashSet::new();
-        let loaded = persistence.load(
+        let shared_storage_key: Rc<str> = storage_key.into();
+        let mut shared_names: HashMap<Vec<u8>, Rc<[u8]>> = HashMap::new();
+        let loaded = persistence.borrow_mut().load(
             storage_key,
+            LARGEST_VALUE_IN_MEMORY,
             &mut |name, metadata| {
                 let Some(name_value) = decode::<Name>(name) else {
                     return;
@@ -210,6 +256,7 @@ impl Backend {
                 }
             },
             &mut |database, store, key, value, index_keys| {
+                let row_key = key;
                 let (Some(key), Some(index_keys)) = (decode::<Key>(key), decode::<Vec<PersistedIndexKeys>>(index_keys))
                 else {
                     // NB: A database missing a record it has in the profile would replace the record's row on its
@@ -218,11 +265,26 @@ impl Backend {
                     return;
                 };
                 let index_keys = index_keys.into_iter().map(|entry| (entry.index, entry.keys)).collect();
+                let value = match value {
+                    RowValue::Bytes(bytes) => StoredValue::InMemory(Rc::new(bytes.to_vec())),
+                    RowValue::Length(length) => StoredValue::InProfile(Rc::new(ProfileValue {
+                        persistence: Rc::clone(&persistence),
+                        storage_key: Rc::clone(&shared_storage_key),
+                        database: Rc::clone(
+                            shared_names
+                                .entry(database.to_vec())
+                                .or_insert_with(|| Rc::from(database)),
+                        ),
+                        store,
+                        key: row_key.to_vec(),
+                        length,
+                    })),
+                };
                 records.push(LoadedRecord {
                     database: database.to_vec(),
                     store,
                     key,
-                    value: Rc::new(value.to_vec()),
+                    value,
                     index_keys,
                 });
             },
@@ -272,8 +334,8 @@ impl Backend {
         let Some(database) = encode(database) else {
             return false;
         };
-        match self.persistence.as_mut() {
-            Some(persistence) => persistence.write(storage_key, &database, writes, durable),
+        match self.persistence.as_ref() {
+            Some(persistence) => persistence.borrow_mut().write(storage_key, &database, writes, durable),
             None => true,
         }
     }
@@ -302,7 +364,40 @@ impl Backend {
             return false;
         };
         let (storage_key, name) = (transaction.storage_key.clone(), transaction.database.clone());
-        self.persist(&storage_key, &name, writes, transaction.strict)
+        if !self.persist(&storage_key, &name, writes, transaction.strict) {
+            return false;
+        }
+        self.leave_large_values_in_profile(transaction);
+        true
+    }
+
+    /// Lets go of the large values that a transaction wrote, now that the profile has them.
+    fn leave_large_values_in_profile(&mut self, transaction: &Transaction) {
+        let (Some(persistence), Some(database_name)) = (self.persistence.clone(), encode(&transaction.database)) else {
+            return;
+        };
+        let storage_key: Rc<str> = transaction.storage_key.as_str().into();
+        let database_name: Rc<[u8]> = database_name.into();
+        let value_in_profile = |store: u64, key: &OrderedKey, length: usize| {
+            Some(ProfileValue {
+                persistence: Rc::clone(&persistence),
+                storage_key: Rc::clone(&storage_key),
+                database: Rc::clone(&database_name),
+                store,
+                key: encode(key.key().as_ref())?,
+                length,
+            })
+        };
+        let Some(database) = self.database_mut(&transaction.storage_key, &transaction.database) else {
+            return;
+        };
+        for undo in &transaction.undo {
+            if let Undo::Record { store_id, key, .. } = undo
+                && let Some(store) = database.object_stores.iter_mut().find(|store| store.id == *store_id)
+            {
+                store.leave_large_value_in_profile(key, value_in_profile);
+            }
+        }
     }
 
     fn commit_writes(

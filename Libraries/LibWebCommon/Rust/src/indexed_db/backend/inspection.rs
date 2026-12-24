@@ -82,7 +82,8 @@ impl Backend {
                             .iter()
                             .map(|(key, value)| InspectedRecord {
                                 key: key.key().as_ref().clone(),
-                                value: value.as_ref().clone(),
+                                // NB: The developer tools show a value that cannot be read as one that has no bytes.
+                                value: value.to_bytes().unwrap_or_default(),
                             })
                             .collect()
                     })
