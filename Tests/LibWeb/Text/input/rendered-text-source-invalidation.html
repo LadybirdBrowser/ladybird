@@ -26,5 +26,12 @@
         target.style.textTransform = "lowercase";
         host.append(target);
         dump("changed while detached");
+
+        source.data = "I C";
+        target.style.color = "green";
+        dump("source and color");
+        host.lang = "tr";
+        target.style.color = "black";
+        dump("language and color");
     });
 </script>
