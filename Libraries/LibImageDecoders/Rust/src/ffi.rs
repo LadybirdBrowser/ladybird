@@ -6,28 +6,10 @@
 
 use crate::bitmap::Bitmap;
 use crate::gain_map::GainMapMetadata;
-use crate::image_decoder::{ColorSpace, IntSize, OpenImage};
+use crate::image_decoder::{ColorSpace, IntSize, OpenImage, catch_panic_or};
 use ak::Span;
 use std::ffi::c_void;
-use std::panic::AssertUnwindSafe;
-use std::panic::catch_unwind;
 use std::sync::Arc;
-
-pub(crate) fn catch_panic_or<F: FnOnce() -> R, R>(fallback: R, f: F) -> R {
-    match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(result) => result,
-        Err(payload) => {
-            if let Some(message) = payload.downcast_ref::<&str>() {
-                ak::warnln!("Rust panic at image decoder FFI boundary: {message}");
-            } else if let Some(message) = payload.downcast_ref::<String>() {
-                ak::warnln!("Rust panic at image decoder FFI boundary: {message}");
-            } else {
-                ak::warnln!("Rust panic at image decoder FFI boundary");
-            }
-            fallback
-        }
-    }
-}
 
 #[repr(C)]
 #[derive(Default)]
@@ -45,22 +27,14 @@ pub struct ImageDescription<'a> {
     pub icc_profile: Span<'a, u8>,
 }
 
-/// Opens an image file and describes it, or returns null. Null for a file of a format that no decoder here takes leaves
-/// `is_known_format` false.
+/// Opens an image file and describes it, or returns null.
 ///
 /// # Safety
-/// - `is_known_format` and `description` must be valid for writes.
+/// - `description` must be valid for writes.
 /// - An image that is returned must be closed with `image_rust_close`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn image_rust_open(
-    data: Span<'_, u8>,
-    is_known_format: *mut bool,
-    description: *mut ImageDescription<'_>,
-) -> *mut OpenImage {
-    let image = OpenImage::open(&Arc::new(data.as_slice().to_vec()));
-    // SAFETY: The caller guarantees that the pointer is valid.
-    unsafe { is_known_format.write(image.is_some()) };
-    let Some(Ok(image)) = image else {
+pub unsafe extern "C" fn image_rust_open(data: Span<'_, u8>, description: *mut ImageDescription<'_>) -> *mut OpenImage {
+    let Ok(image) = OpenImage::open(&Arc::new(data.as_slice().to_vec())) else {
         return std::ptr::null_mut();
     };
     let opened = Box::into_raw(Box::new(image));
@@ -149,14 +123,4 @@ pub unsafe extern "C" fn image_rust_close(image: *mut OpenImage) {
     // SAFETY: The caller hands over an image that `image_rust_open` returned.
     let image = unsafe { Box::from_raw(image) };
     catch_panic_or((), || drop(image));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::catch_panic_or;
-
-    #[test]
-    fn panic_at_ffi_boundary_is_contained() {
-        assert!(!catch_panic_or(false, || panic!("expected test panic")));
-    }
 }

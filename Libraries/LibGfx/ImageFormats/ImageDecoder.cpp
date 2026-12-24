@@ -1,15 +1,16 @@
 /*
- * Copyright (c) 2018-2021, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2018-2020, Andreas Kling <andreas@ladybird.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #include <AK/Array.h>
 #include <AK/BuiltinWrappers.h>
+#include <AK/Math.h>
 #include <AK/Span.h>
 #include <AK/Vector.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
-#include <LibGfx/ImageFormats/RustImageDecoderPlugin.h>
+#include <LibImageDecoders/RustFFI.h>
 
 namespace Gfx {
 
@@ -84,38 +85,67 @@ ErrorOr<NonnullRefPtr<Bitmap>> reduced_bitmap(NonnullRefPtr<Bitmap> bitmap, u8 d
     return reduced;
 }
 
-ErrorOr<ColorSpace> ImageDecoder::color_space()
+static ColorSpace color_space_of(ImageDecoders::FFI::ImageDescription const& description)
 {
-    auto maybe_cicp = TRY(m_plugin->cicp());
-    if (maybe_cicp.has_value()) {
-        auto cicp = maybe_cicp.release_value();
-
-        if (cicp.matrix_coefficients() != Media::MatrixCoefficients::Identity)
-            return Error::from_string_literal("Unsupported matrix coefficients for CICP");
-
-        if (cicp.video_full_range_flag() != Media::VideoFullRangeFlag::Full)
-            return Error::from_string_literal("Studio range is not supported");
-
-        return ColorSpace::from_cicp(cicp, m_plugin->maximum_content_light_level());
+    if (description.has_cicp) {
+        // NB: The decoders only name color spaces that this takes.
+        return MUST(ColorSpace::from_cicp({ Media::color_primaries_from_code_point(description.color_primaries), Media::transfer_characteristics_from_code_point(description.transfer_characteristics), Media::MatrixCoefficients::Identity, Media::VideoFullRangeFlag::Full }, description.maximum_content_light_level));
     }
-
-    auto maybe_icc_data = TRY(icc_data());
-    if (!maybe_icc_data.has_value())
-        return ColorSpace {};
-    return ColorSpace::from_icc_bytes(maybe_icc_data.value());
+    return MUST(ColorSpace::from_icc_bytes(description.icc_profile));
 }
 
-ErrorOr<NonnullRefPtr<ImageDecoder>> ImageDecoder::create(ReadonlyBytes bytes)
+static Optional<ImageDecoders::FFI::IntSize> to_ffi(Optional<IntSize> size)
 {
-    auto plugin = TRY(RustImageDecoderPlugin::try_create(bytes));
-    if (!plugin)
-        return Error::from_string_literal("Could not find suitable image decoder plugin for data");
-    return adopt_ref(*new ImageDecoder(plugin.release_nonnull()));
+    return size.map([](auto size) { return ImageDecoders::FFI::IntSize { size.width(), size.height() }; });
 }
 
-ImageDecoder::ImageDecoder(NonnullOwnPtr<ImageDecoderPlugin> plugin)
-    : m_plugin(move(plugin))
+ErrorOr<NonnullRefPtr<ImageDecoder>> ImageDecoder::create(ReadonlyBytes data)
 {
+    ImageDecoders::FFI::ImageDescription description {};
+    auto* image = ImageDecoders::FFI::image_rust_open(data, &description);
+    if (!image)
+        return Error::from_string_literal("Could not open an image");
+    return adopt_ref(*new ImageDecoder(*image, description));
+}
+
+ImageDecoder::ImageDecoder(ImageDecoders::FFI::OpenImage& image, ImageDecoders::FFI::ImageDescription const& description)
+    : m_image(image)
+    , m_size(description.size.width, description.size.height)
+    , m_frame_count(description.frame_count)
+    , m_loop_count(description.loop_count)
+    , m_can_decode_at_reduced_sizes(description.can_decode_at_reduced_sizes)
+    , m_header_tells_still_image(description.header_tells_still_image)
+    , m_color_space(color_space_of(description))
+{
+}
+
+ImageDecoder::~ImageDecoder()
+{
+    ImageDecoders::FFI::image_rust_close(&m_image);
+}
+
+int ImageDecoder::frame_duration(size_t index) const
+{
+    return AK::clamp_to<int>(ImageDecoders::FFI::image_rust_frame_duration(&m_image, index));
+}
+
+ErrorOr<ImageFrameDescriptor> ImageDecoder::frame(size_t index, Optional<IntSize> ideal_size) const
+{
+    auto size = to_ffi(ideal_size);
+    auto* bitmap = static_cast<Bitmap*>(ImageDecoders::FFI::image_rust_frame(&m_image, index, size.has_value() ? &*size : nullptr));
+    if (!bitmap)
+        return Error::from_string_literal("Could not decode a frame of an image");
+    return ImageFrameDescriptor { adopt_ref(*bitmap), frame_duration(index) };
+}
+
+Optional<GainMap> ImageDecoder::gain_map(Optional<IntSize> ideal_size) const
+{
+    auto size = to_ffi(ideal_size);
+    ImageDecoders::FFI::GainMapMetadata metadata {};
+    auto* bitmap = static_cast<Bitmap*>(ImageDecoders::FFI::image_rust_gain_map(&m_image, size.has_value() ? &*size : nullptr, &metadata));
+    if (!bitmap)
+        return {};
+    return GainMap { adopt_ref(*bitmap), bit_cast<GainMapMetadata>(metadata) };
 }
 
 }

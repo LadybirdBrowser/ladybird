@@ -1,116 +1,80 @@
 /*
- * Copyright (c) 2018-2021, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2018-2020, Andreas Kling <andreas@ladybird.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #pragma once
 
-#include <AK/HashMap.h>
-#include <AK/OwnPtr.h>
+#include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <AK/RefCounted.h>
-#include <AK/RefPtr.h>
-#include <AK/String.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/GainMap.h>
 #include <LibGfx/ImageReduction.h>
 #include <LibGfx/Size.h>
-#include <LibMediaCodecs/Color/CodingIndependentCodePoints.h>
+
+namespace ImageDecoders::FFI {
+
+struct ImageDescription;
+struct OpenImage;
+
+}
 
 namespace Gfx {
-
-struct ImageFrameDescriptor {
-    NonnullRefPtr<Bitmap> image;
-    int duration { 0 };
-};
 
 // The frame at the reduced size, each of whose pixels is the average of those it stands for, or the frame itself if its
 // format has other than four bytes for each pixel. The frame is opaque or has premultiplied alpha.
 ErrorOr<NonnullRefPtr<Bitmap>> reduced_bitmap(NonnullRefPtr<Bitmap>, u8 denominator);
 
-class ImageDecoderPlugin {
-public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    virtual ~ImageDecoderPlugin() = default;
-
-    // Each plugin should implement these static functions and register them in ImageDecoder.cpp
-    // Implement sniff() if the file includes a magic number
-    // static bool sniff(ReadonlyBytes);
-    // Implement validate_before_create() otherwise
-    // static ErrorOr<bool> validate_before_create(ReadonlyBytes);
-
-    // This function should be used to both create the context and parse the image header.
-    // static ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> create(ReadonlyBytes);
-
-    // This should always be available as gathered in create()
-    virtual IntSize size() = 0;
-
-    // Override this if the format supports animated images
-    virtual bool is_animated() { return false; }
-    virtual size_t loop_count() { return 0; }
-    virtual size_t frame_count() { return 1; }
-    virtual size_t first_animated_frame_index() { return 0; }
-
-    // Frames are decoded in the ImageDecoder and handed to the processes that show them, so a plugin decodes each frame
-    // it returns straight into a shareable bitmap. The pixels then never sit in the decoder's own heap.
-    // ideal_size is how large the frame is needed, in the coordinates of size(). An image that can be decoded at reduced
-    // sizes is decoded at the smallest one that still covers it (see reduction_denominator_covering()); any other
-    // image is decoded at its full size.
-    virtual ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) = 0;
-
-    // Whether frame() decodes this image at a reduced size when the ideal size given lets it.
-    virtual bool can_decode_at_reduced_sizes() { return false; }
-
-    // Whether the header alone tells that this is a still image, whose frame has the size that size() gives unless it is
-    // decoded at a reduced size.
-    virtual bool header_tells_still_image() { return false; }
-
-    // Returns the duration of a frame in milliseconds without decoding pixel data.
-    // Not all formats support this; the default returns 0.
-    virtual int frame_duration(size_t index)
-    {
-        (void)index;
-        return 0;
-    }
-
-    virtual ErrorOr<Optional<GainMap>> gain_map() { return OptionalNone {}; }
-
-    virtual ErrorOr<Optional<Media::CodingIndependentCodePoints>> cicp() { return OptionalNone {}; }
-    virtual float maximum_content_light_level() const { return 0; }
-    virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() { return OptionalNone {}; }
-
-protected:
-    ImageDecoderPlugin() = default;
+struct ImageFrameDescriptor {
+    NonnullRefPtr<Bitmap> image;
+    // In milliseconds.
+    int duration { 0 };
 };
 
+// The frames of an image file, which Libraries/LibImageDecoders/Rust decodes.
 class ImageDecoder : public RefCounted<ImageDecoder> {
 public:
     static ErrorOr<NonnullRefPtr<ImageDecoder>> create(ReadonlyBytes);
-    ~ImageDecoder() = default;
+    ~ImageDecoder();
 
-    IntSize size() const { return m_plugin->size(); }
-    int width() const { return size().width(); }
-    int height() const { return size().height(); }
-    bool is_animated() const { return m_plugin->is_animated(); }
-    size_t loop_count() const { return m_plugin->loop_count(); }
-    size_t frame_count() const { return m_plugin->frame_count(); }
-    size_t first_animated_frame_index() const { return m_plugin->first_animated_frame_index(); }
+    // The size of the frames, unless they are decoded at a reduced size.
+    IntSize size() const { return m_size; }
 
-    ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) const { return m_plugin->frame(index, ideal_size); }
-    bool can_decode_at_reduced_sizes() const { return m_plugin->can_decode_at_reduced_sizes(); }
-    bool header_tells_still_image() const { return m_plugin->header_tells_still_image(); }
-    ErrorOr<Optional<GainMap>> gain_map() const { return m_plugin->gain_map(); }
-    int frame_duration(size_t index) const { return m_plugin->frame_duration(index); }
+    bool is_animated() const { return m_frame_count > 1; }
+    size_t frame_count() const { return m_frame_count; }
+    // How many times an animation plays, or 0 for one that repeats forever.
+    size_t loop_count() const { return m_loop_count; }
+    int frame_duration(size_t index) const;
 
-    ErrorOr<ColorSpace> color_space();
-    ErrorOr<Optional<ReadonlyBytes>> icc_data() const { return m_plugin->icc_data(); }
+    // Whether frame() decodes this image at a reduced size when the ideal size lets it.
+    bool can_decode_at_reduced_sizes() const { return m_can_decode_at_reduced_sizes; }
+    // Whether the header alone tells that this is a still image, whose frame has the size that size() gives unless it is
+    // decoded at a reduced size.
+    bool header_tells_still_image() const { return m_header_tells_still_image; }
+
+    ColorSpace const& color_space() const { return m_color_space; }
+
+    // The frame is decoded into a shareable bitmap. The ideal size is how large it is needed, in the coordinates of size().
+    // An image that can be decoded at reduced sizes is decoded at the smallest one that still covers it, see
+    // reduction_denominator_covering().
+    ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) const;
+
+    // The gain map for the frame that frame() gives for the ideal size.
+    Optional<GainMap> gain_map(Optional<IntSize> ideal_size = {}) const;
 
 private:
-    explicit ImageDecoder(NonnullOwnPtr<ImageDecoderPlugin>);
+    ImageDecoder(ImageDecoders::FFI::OpenImage&, ImageDecoders::FFI::ImageDescription const&);
 
-    NonnullOwnPtr<ImageDecoderPlugin> mutable m_plugin;
+    ImageDecoders::FFI::OpenImage& m_image;
+    IntSize m_size;
+    size_t m_frame_count { 1 };
+    size_t m_loop_count { 0 };
+    bool m_can_decode_at_reduced_sizes { false };
+    bool m_header_tells_still_image { false };
+    ColorSpace m_color_space;
 };
 
 }

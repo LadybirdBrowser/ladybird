@@ -1,9 +1,7 @@
-set(LIBGFX_IMAGE_FORMATS_DIR "${LADYBIRD_SOURCE_DIR}/Libraries/LibGfx/ImageFormats")
-
 set(SOURCES
-    ${LIBGFX_IMAGE_FORMATS_DIR}/ImageDecoder.cpp
-    ${LIBGFX_IMAGE_FORMATS_DIR}/RustImageDecoderPlugin.cpp
+    ${LADYBIRD_SOURCE_DIR}/Libraries/LibGfx/ImageFormats/ImageDecoder.cpp
     AVIFShim.cpp
+    BitmapShim.cpp
     GIFShim.cpp
     WebPShim.cpp
 )
