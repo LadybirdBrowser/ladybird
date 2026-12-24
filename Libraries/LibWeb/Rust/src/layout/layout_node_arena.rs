@@ -1276,6 +1276,12 @@ struct ScopedAnchorName {
     name: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StyleGroupChange {
+    Possible,
+    Unchanged,
+}
+
 /// Why the arena holds a pin on the style record a row names.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum ArenaStylePin {
@@ -3040,12 +3046,25 @@ impl LayoutNodeArena {
         style_record: u64,
         payloads: Option<LayoutStyleRef>,
     ) -> bool {
+        self.replace_node_style(id, style_record, payloads, StyleGroupChange::Possible)
+    }
+
+    fn replace_node_style(
+        &mut self,
+        id: NodeSlotId,
+        style_record: u64,
+        payloads: Option<LayoutStyleRef>,
+        groups: StyleGroupChange,
+    ) -> bool {
         let mut shape = self.write_shape(id);
         let previous_payloads = shape.style.get();
         shape.install_style_record(payloads);
         self.note_row_style(id);
         self.set_node_flag(id, NodeFlag::FollowsPrincipalStyle, false);
-        self.invalidate_overflow_after_style_change(id, previous_payloads);
+        if groups == StyleGroupChange::Possible {
+            self.invalidate_overflow_after_style_change(id, previous_payloads);
+            self.enroll_text_children_for_content_sync(id);
+        }
         let previous = self.replace_style_record(id.slot_index() as usize, style_record);
         if std::mem::replace(
             &mut self.style_record_pins[id.slot_index() as usize],
@@ -3054,7 +3073,6 @@ impl LayoutNodeArena {
         {
             self.with_style_engine(|engine| engine.unpin_layout_style_record(previous));
         }
-        self.enroll_text_children_for_content_sync(id);
         self.enroll_node_for_replaced_content_facts_sync_if_eligible(id);
         previous != style_record
     }
@@ -5039,10 +5057,17 @@ impl LayoutNodeArena {
             NodeFlag::HasPreserve3dTransformStyle,
             has_preserve_3d_transform_style,
         );
+        self.refresh_containing_block_and_ancestor_flags(
+            slot,
+            had_preserve_3d_transform_style || has_preserve_3d_transform_style,
+        );
+    }
+
+    fn refresh_containing_block_and_ancestor_flags(&mut self, slot: NodeSlotId, check_children: bool) {
         if !self.data(slot).parent.get().is_invalid() || self.data(slot).kind.get() == NodeKind::Viewport {
             self.derive_containing_block_establishment_flags(slot);
         }
-        if had_preserve_3d_transform_style || has_preserve_3d_transform_style {
+        if check_children {
             self.derive_containing_block_establishment_flags_of_children(slot);
         }
         self.refresh_ancestor_facts_of_anonymous_children(slot);

@@ -834,6 +834,12 @@ impl<'a> ComputedValuesView<'a> {
         self.0
     }
 
+    /// Whether both records hold the same computed groups and bits, even when the custom properties
+    /// stored alongside those groups differ.
+    pub(crate) fn shares_all_groups_with(self, other: Self) -> bool {
+        self.0.0.current_color() == other.0.0.current_color() && self.0.0.holds_the_same_groups_as(&other.0.0)
+    }
+
     #[inline]
     fn native_group<T>(self, group_index: usize) -> &'a T {
         let payload = self.0.0[group_index].as_ptr();

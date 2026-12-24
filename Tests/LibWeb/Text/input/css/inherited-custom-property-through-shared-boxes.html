@@ -1,0 +1,44 @@
+<!doctype html>
+<style>
+    body { margin: 0; --size: 40px; }
+    .clip { width: 100px; overflow: hidden; }
+    .label { text-transform: var(--case, uppercase); }
+    .item { width: var(--size); height: 20px; }
+</style>
+<div id="a">
+    <div class="clip"><div class="item"></div></div>
+    <div class="label">Text</div>
+</div>
+<div id="b">
+    <div class="clip"><div class="item"></div></div>
+    <div class="label">Text</div>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const a = document.getElementById("a");
+        const b = document.getElementById("b");
+
+        function check() {
+            for (const parent of [a, b]) {
+                const clip = parent.firstElementChild;
+                const size = getComputedStyle(clip).getPropertyValue("--size");
+                const hit = document.elementFromPoint(60, clip.getBoundingClientRect().top + 10);
+                const label = parent.querySelector(".label");
+                println(`${parent.id} ${size} ${clip.scrollWidth} ${hit.className} ${label.innerText}`);
+            }
+        }
+
+        // The clips initially share all computed values and never use --size themselves.
+        // Each must pass on its own store even while both keep the same box properties.
+        check();
+        a.style.setProperty("--size", "120px");
+        b.style.setProperty("--size", "30px");
+        b.querySelector(".label").firstChild.data = "Changed";
+        check();
+        b.style.setProperty("--size", "150px");
+        a.style.removeProperty("--size");
+        a.style.setProperty("--case", "lowercase");
+        check();
+    });
+</script>
