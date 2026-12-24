@@ -5,16 +5,20 @@
  */
 
 #include <AK/Checked.h>
+#include <AK/MemoryStream.h>
+#include <AK/Queue.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/File.h>
+#include <LibIPC/RawAttachment.h>
 #include <RustFFI.h>
 
 extern "C" {
 void* ladybird_gfx_decoded_image_frame_retain(void const*, Gfx::FFI::FfiImageFrameSnapshot*);
 void ladybird_gfx_decoded_image_frame_release(void*);
+void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>);
 }
 
 static_assert(to_underlying(Gfx::BitmapFormat::RGBA8888) == 4);
@@ -40,6 +44,21 @@ extern "C" void* ladybird_gfx_decoded_image_frame_retain(void const* frame, Gfx:
 extern "C" void ladybird_gfx_decoded_image_frame_release(void* frame)
 {
     delete static_cast<Gfx::DecodedImageFrame*>(frame);
+}
+
+extern "C" void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments)
+{
+    FixedMemoryStream stream { bytes };
+    Queue<IPC::Attachment> attachments;
+    for (auto& attachment : IPC::adopt_raw_attachments(raw_attachments))
+        attachments.enqueue(move(attachment));
+    IPC::Decoder decoder { stream, attachments };
+    auto frame = decoder.decode<Gfx::DecodedImageFrame>();
+    if (frame.is_error()) {
+        dbgln("Could not map a decoded image: {}", frame.error());
+        return nullptr;
+    }
+    return new Gfx::DecodedImageFrame(frame.release_value());
 }
 
 namespace Gfx {

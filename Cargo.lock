@@ -657,6 +657,7 @@ dependencies = [
  "libcompositing_rust",
  "libcore_rust",
  "libgfx_rust",
+ "libimagedecoderclient_rust",
  "libipc_rust",
  "libmedia_rust",
  "rustc-demangle",

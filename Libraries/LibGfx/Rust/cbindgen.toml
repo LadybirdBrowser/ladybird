@@ -12,8 +12,8 @@ no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
 usize_is_size_t = true
 includes = ["AK/Span.h", "AK/Utf16FlyString.h", "LibGfx/Forward.h"]
-# NB: See LibIPC/TransportHandleFFI.h, which only the callers of these functions need.
-after_includes = "\nstruct LadybirdIPCTransportHandle;"
+# NB: See LibIPC/TransportHandleFFI.h and LibIPC/RawAttachment.h, which only the users of these functions need.
+after_includes = "\nstruct LadybirdIPCTransportHandle;\nnamespace IPC { struct RawAttachment; }"
 namespaces = ["Gfx", "FFI"]
 
 # The byte layout the filter codec writes is defined by these enums, and the C++ reader that
@@ -46,6 +46,7 @@ include = [
 "Span" = "AK::ReadonlySpan"
 "Utf16FlyString" = "AK::Utf16FlyString"
 "FfiTransportHandle" = "LadybirdIPCTransportHandle"
+"RawAttachment" = "IPC::RawAttachment"
 
 [parse]
 parse_deps = false

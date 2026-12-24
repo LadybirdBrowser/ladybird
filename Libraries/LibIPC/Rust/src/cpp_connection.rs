@@ -17,8 +17,8 @@ use core::marker::PhantomData;
 use crate::attachment::Attachment;
 use crate::reply::ReplyTo;
 use crate::wire::{
-    Decode, DecodeError, Decoder, DispatchError, EncodeError, EncodedMessage, EndpointMessage, MessageHeader,
-    Misbehavior, SyncMessage, decode_message_header,
+    Decode, DecodeError, Decoder, DispatchError, Encode, EncodeError, EncodedMessage, Encoder, EndpointMessage,
+    MessageHeader, Misbehavior, SyncMessage, decode_message_header,
 };
 
 /// A Mach port name and its disposition on Apple, a handle or socket and its kind on Windows, and a descriptor elsewhere:
@@ -120,6 +120,15 @@ impl RawAttachment {
             disposition: 0,
         }
     }
+}
+
+/// The bytes and the attachments of a value for C++ to decode, which takes the attachments over.
+pub fn encode_for_cpp(value: impl Encode) -> Result<(Vec<u8>, Vec<RawAttachment>), EncodeError> {
+    let mut encoder = Encoder::new();
+    encoder.encode_owned(value)?;
+    let (bytes, attachments) = encoder.finish();
+    let attachments = attachments.into_iter().map(RawAttachment::from_attachment);
+    Ok((bytes, attachments.collect()))
 }
 
 /// A message that a C++ connection received and hands over undecoded, with where what Rust makes of it goes:

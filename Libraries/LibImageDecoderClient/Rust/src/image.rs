@@ -37,6 +37,13 @@ impl IntSize {
             .then_some(byte_count as u64)
     }
 
+    /// The denominator of the reduction that decodes an image of this size to a frame of the size, if one does.
+    pub fn reduction_denominator_giving(self, frame_size: Self) -> Option<u8> {
+        [1, 2, 4, 8]
+            .into_iter()
+            .find(|&denominator| self.reduced(denominator) == frame_size)
+    }
+
     /// Of the reductions 1/8, 1/4 and 1/2 of this size, the denominator of the smallest that still covers the ideal
     /// size, or 1 if none does.
     pub fn reduction_denominator_covering(self, ideal_size: Option<Self>) -> u8 {

@@ -5,10 +5,10 @@
  */
 
 //! The still images of WebContent processes: which of them the display lists draw and how large, and from that, when
-//! each is decoded, at which of its reduced sizes, and when its pixels are let go of again. The host keeps the encoded
-//! data and the pixels, and has the image decoder of the process decode them.
+//! each is decoded, at which of its reduced sizes, and when its pixels are let go of again. The host keeps the pixels.
 
 use super::CompositorCore;
+use super::image_decoders::{ImageDecoders, reduced_size, reduction_denominator_giving};
 use crate::host::{Host, Timer, WebContentClientId};
 use crate::presenting::PurgeableTiles;
 use ak::time::{Duration, MonotonicTime};
@@ -16,6 +16,7 @@ use libcompositing_rust::display_list::image_draw_scales::largest_draw_scales_of
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::DecodeStillImageResponse;
 use libcompositing_rust::scrolling::CompositorContextId;
 use libcompositing_rust::visual_context::VisualContextTree;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::IntSize;
 use libipc_rust::{Misbehavior, Reply};
 use std::cell::{Cell, RefCell};
@@ -50,15 +51,6 @@ pub(super) fn reduction_denominator_for_draws_at(device_pixels_per_image_pixel: 
         .unwrap_or(1)
 }
 
-/// The size of an image decoded at 1/`reduction_denominator` of `natural_size`, as `Gfx::reduced_size` has it.
-pub(super) fn reduced_size(natural_size: IntSize, reduction_denominator: u8) -> IntSize {
-    let reduced = |size: i32| (size as u32).div_ceil(u32::from(reduction_denominator)) as i32;
-    IntSize {
-        width: reduced(natural_size.width),
-        height: reduced(natural_size.height),
-    }
-}
-
 /// What holds a decode off.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hold {
@@ -67,6 +59,7 @@ enum Hold {
 }
 
 struct StillImage {
+    encoded_data: AnonymousBuffer,
     natural_size: IntSize,
     can_decode_at_reduced_sizes: bool,
     /// The reduction that the pixels the image has were decoded at, if it has any.
@@ -264,11 +257,11 @@ impl StillImagesOfClient {
     }
 
     /// Starts the decodes that are due, and gives up those of images that nothing needs anymore.
-    fn start_decodes(&mut self, client: WebContentClientId, host: &Host) {
+    fn start_decodes(&mut self, client: WebContentClientId, host: &Host, decoders: &ImageDecoders) {
         let mut decodes_in_flight = 0;
         for (&id, image) in &mut self.images {
             if image.decoding_at.is_some() && !image.is_needed() {
-                host.cancel_decode_of_still_image(client, id);
+                decoders.cancel_decode_of_still_image(client, id);
                 image.decoding_at = None;
             }
             decodes_in_flight += usize::from(image.decoding_at.is_some());
@@ -280,7 +273,8 @@ impl StillImagesOfClient {
             let Some(reduction_denominator) = image.reduction_denominator_to_decode_at() else {
                 continue;
             };
-            if !host.decode_still_image(client, id, reduction_denominator) {
+            let size = reduced_size(image.natural_size, reduction_denominator);
+            if !decoders.decode_still_image(client, host, id, &image.encoded_data, size) {
                 return;
             }
             image.decoding_at = Some(reduction_denominator);
@@ -322,7 +316,7 @@ impl StillImagesOfClient {
             }
             size -= image.size_of_pixels();
             image.pixels_at = None;
-            host.drop_pixels_of_still_image(client, id);
+            host.replace_pixels_of_image(client, id, None, true);
             discarded += 1;
         }
         discarded
@@ -379,7 +373,7 @@ impl CompositorCore {
 
     fn still_images_changed(&self, client: WebContentClientId) {
         if let Some(images) = self.still_images.clients.borrow_mut().get_mut(&client) {
-            images.start_decodes(client, &self.host);
+            images.start_decodes(client, &self.host, &self.image_decoders);
         }
         self.schedule_update_of_still_images();
         self.host.screenshots_may_be_ready();
@@ -415,7 +409,7 @@ impl CompositorCore {
                 }
             }
             images.discard_idle_pixels(client, &self.host, BUDGET_FOR_PIXELS, IDLE_TIME_BEFORE_DISCARD, now);
-            images.start_decodes(client, &self.host);
+            images.start_decodes(client, &self.host, &self.image_decoders);
         }
         self.schedule_update_of_still_images();
     }
@@ -560,17 +554,24 @@ impl CompositorCore {
         });
     }
 
+    /// Answers false for pixels that no reduction of the image has.
     pub fn register_still_image(
         &self,
         client: WebContentClientId,
         id: u64,
+        encoded_data: AnonymousBuffer,
         natural_size: IntSize,
         can_decode_at_reduced_sizes: bool,
-        pixels_at: Option<u8>,
-    ) {
+        size_of_pixels: Option<IntSize>,
+    ) -> bool {
         let _entered = self.enter();
 
+        let pixels_at = size_of_pixels.and_then(|size| reduction_denominator_giving(size, natural_size));
+        if pixels_at.is_some() != size_of_pixels.is_some() {
+            return false;
+        }
         let image = StillImage {
+            encoded_data,
             natural_size,
             can_decode_at_reduced_sizes,
             pixels_at,
@@ -584,12 +585,18 @@ impl CompositorCore {
         };
         let mut clients = self.still_images.clients.borrow_mut();
         clients.entry(client).or_default().images.insert(id, image);
+        true
     }
 
-    /// The host has let go of the encoded data of the image, and of a decode of it.
-    pub fn unregister_still_image(&self, client: WebContentClientId, id: u64) {
+    pub fn unregister_encoded_image(&self, client: WebContentClientId, id: u64) {
         let _entered = self.enter();
 
+        self.unregister_still_image(client, id);
+        self.unregister_animated_image(client, id);
+    }
+
+    fn unregister_still_image(&self, client: WebContentClientId, id: u64) {
+        self.image_decoders.cancel_decode_of_still_image(client, id);
         let image = {
             let mut clients = self.still_images.clients.borrow_mut();
             clients.get_mut(&client).and_then(|images| images.images.remove(&id))
@@ -603,15 +610,14 @@ impl CompositorCore {
     pub fn forget_images_of_client(&self, client: WebContentClientId) {
         let _entered = self.enter();
 
+        self.image_decoders.forget_client(client);
         self.still_images.clients.borrow_mut().remove(&client);
         self.schedule_update_of_still_images();
         self.forget_animated_images_of_client(client);
     }
 
-    /// Ends a decode that the core asked the host for. Answers whether the image takes the pixels it gave.
-    pub fn still_image_was_decoded(&self, client: WebContentClientId, id: u64, is_decoded: bool) -> bool {
-        let _entered = self.enter();
-
+    /// Answers whether the image takes the pixels that the decode gave.
+    pub(super) fn still_image_was_decoded(&self, client: WebContentClientId, id: u64, is_decoded: bool) -> bool {
         self.change_still_images_of(client, |images| {
             let now = MonotonicTime::now();
             let Some(image) = images.images.get_mut(&id) else {
@@ -636,10 +642,7 @@ impl CompositorCore {
     }
 
     /// The image decoder of the client is gone, and what it was asked for with it, or another one took its place.
-    pub fn image_decoder_changed(&self, client: WebContentClientId, last_one_had_answered: bool) {
-        let _entered = self.enter();
-
-        self.animated_images_lose_decoder(client);
+    pub(super) fn still_images_lose_decoder(&self, client: WebContentClientId, last_one_had_answered: bool) {
         self.change_still_images_of(client, |images| {
             images.decoder_is_gone(last_one_had_answered, MonotonicTime::now());
         });
@@ -733,7 +736,7 @@ impl CompositorCore {
             let mut discarded = 0;
             for (&id, image) in &mut images.images {
                 if image.pixels_at.take().is_some() {
-                    self.host.drop_pixels_of_still_image(client, id);
+                    self.host.replace_pixels_of_image(client, id, None, true);
                     discarded += 1;
                 }
             }

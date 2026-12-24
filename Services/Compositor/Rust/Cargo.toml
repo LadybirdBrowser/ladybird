@@ -20,6 +20,7 @@ ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = tru
 libcompositing_rust = { path = "../../../Libraries/LibCompositing/Rust" }
 libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
 libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false }
+libimagedecoderclient_rust = { path = "../../../Libraries/LibImageDecoderClient/Rust" }
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
 rustc-demangle = "0.1"
