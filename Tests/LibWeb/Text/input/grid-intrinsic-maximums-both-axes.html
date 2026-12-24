@@ -1,0 +1,15 @@
+<!doctype html>
+<script src="include.js"></script>
+<div id="grid" style="display: grid; max-width: max-content; max-height: min-content">
+    <canvas style="max-width: 50%"></canvas>
+</div>
+<script>
+    test(() => {
+        const grid = document.getElementById("grid");
+        const size = box => `${box.offsetWidth}x${box.offsetHeight}`;
+        for (const mode of ["vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr", "horizontal-tb"]) {
+            grid.style.writingMode = mode;
+            println(`${mode}: ${size(grid)}, canvas ${size(grid.firstElementChild)}`);
+        }
+    });
+</script>
