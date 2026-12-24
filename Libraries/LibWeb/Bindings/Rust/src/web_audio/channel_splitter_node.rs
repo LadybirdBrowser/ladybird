@@ -17,22 +17,19 @@ use super::audio_node::{
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#ChannelSplitterNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct ChannelSplitterNode {
     node: AudioNode,
     number_of_outputs: u32,
 }
 
-impl Inherits<AudioNode> for ChannelSplitterNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(ChannelSplitterNode, AudioNode, node);
 
 impl Wrappable for ChannelSplitterNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

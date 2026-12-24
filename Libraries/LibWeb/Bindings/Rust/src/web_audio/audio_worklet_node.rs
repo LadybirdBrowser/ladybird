@@ -35,7 +35,7 @@ use super::audio_worklet_global_scope::{AudioWorkletGlobalScope, PendingProcesso
 use super::audio_worklet_processor::AudioWorkletProcessor;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, inherits};
 use crate::bindings::interface::{
     cell_into_abi, implementation_if_wrapper, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks, wrap,
@@ -51,6 +51,7 @@ use crate::html::structured_serialize::{structured_deserialize_with_transfer, st
 
 // https://webaudio.github.io/web-audio-api/#AudioWorkletNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct AudioWorkletNode {
     node: AudioNode,
 
@@ -67,11 +68,7 @@ pub(crate) struct AudioWorkletNode {
     pipe: RefCell<Option<Arc<AudioWorkletPipe>>>,
 }
 
-impl Inherits<AudioNode> for AudioWorkletNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(AudioWorkletNode, AudioNode, node);
 
 impl Wrappable for AudioWorkletNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

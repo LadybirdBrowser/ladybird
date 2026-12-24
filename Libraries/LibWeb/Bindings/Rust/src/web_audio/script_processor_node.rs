@@ -27,13 +27,14 @@ use super::audio_processing_event::AudioProcessingEvent;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::{Event, EventInit};
 
 // https://webaudio.github.io/web-audio-api/#ScriptProcessorNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct ScriptProcessorNode {
     node: AudioNode,
     #[gc(untraced)]
@@ -43,11 +44,7 @@ pub(crate) struct ScriptProcessorNode {
     number_of_output_channels: u8,
 }
 
-impl Inherits<AudioNode> for ScriptProcessorNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(ScriptProcessorNode, AudioNode, node);
 
 impl Wrappable for ScriptProcessorNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

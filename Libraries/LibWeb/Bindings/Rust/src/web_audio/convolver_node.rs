@@ -25,12 +25,13 @@ use super::audio_node::{
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#ConvolverNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct ConvolverNode {
     node: AudioNode,
 
@@ -41,11 +42,7 @@ pub(crate) struct ConvolverNode {
     normalize: Cell<bool>,
 }
 
-impl Inherits<AudioNode> for ConvolverNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(ConvolverNode, AudioNode, node);
 
 impl Wrappable for ConvolverNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

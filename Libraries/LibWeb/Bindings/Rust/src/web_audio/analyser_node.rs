@@ -30,12 +30,13 @@ use super::audio_node::{
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#AnalyserNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct AnalyserNode {
     node: AudioNode,
     fft_size: Cell<u32>,
@@ -62,11 +63,7 @@ pub(crate) struct AnalyserNode {
     frequency_data_cache_time: Cell<Option<f64>>,
 }
 
-impl Inherits<AudioNode> for AnalyserNode {
-    fn parent(&self) -> &AudioNode {
-        &self.node
-    }
-}
+inherits!(AnalyserNode, AudioNode, node);
 
 impl Wrappable for AnalyserNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {

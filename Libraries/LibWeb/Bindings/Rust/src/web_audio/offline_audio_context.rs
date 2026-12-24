@@ -28,7 +28,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks,
+    Inherits, Ref, Wrappable, Wrapped, allocate, inherits, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -44,6 +44,7 @@ pub(crate) struct OfflineAudioContextOptions {
 
 // https://webaudio.github.io/web-audio-api/#OfflineAudioContext
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct OfflineAudioContext {
     context: BaseAudioContext,
     length: u32,
@@ -57,11 +58,7 @@ pub(crate) struct OfflineAudioContext {
     suspend_promises: GcRefCell<Vec<(u64, StoredPromise)>>,
 }
 
-impl Inherits<BaseAudioContext> for OfflineAudioContext {
-    fn parent(&self) -> &BaseAudioContext {
-        &self.context
-    }
-}
+inherits!(OfflineAudioContext, BaseAudioContext, context);
 
 impl Wrappable for OfflineAudioContext {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;

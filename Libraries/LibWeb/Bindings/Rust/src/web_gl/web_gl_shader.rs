@@ -13,9 +13,10 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::state::ContextState;
 use super::web_gl_object::WebGLObject;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct WebGLShader {
     object: WebGLObject,
     #[gc(untraced)]
@@ -33,11 +34,7 @@ impl Wrappable for WebGLShader {
     }
 }
 
-impl Inherits<WebGLObject> for WebGLShader {
-    fn parent(&self) -> &WebGLObject {
-        &self.object
-    }
-}
+inherits!(WebGLShader, WebGLObject, object);
 
 impl WebGLShader {
     pub(crate) fn create(vm: &Vm, context: &ContextState, handle: u32, r#type: u32) -> Ref<Self> {

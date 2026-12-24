@@ -25,7 +25,7 @@ use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use super::periodic_wave::PeriodicWave;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -33,6 +33,7 @@ pub(crate) use libweb_webaudio::rendering::node_message::OscillatorType;
 
 // https://webaudio.github.io/web-audio-api/#OscillatorNode
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct OscillatorNode {
     node: AudioScheduledSourceNode,
 
@@ -48,11 +49,7 @@ pub(crate) struct OscillatorNode {
     periodic_wave: Cell<Option<Ref<PeriodicWave>>>,
 }
 
-impl Inherits<AudioScheduledSourceNode> for OscillatorNode {
-    fn parent(&self) -> &AudioScheduledSourceNode {
-        &self.node
-    }
-}
+inherits!(OscillatorNode, AudioScheduledSourceNode, node);
 
 impl Wrappable for OscillatorNode {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
