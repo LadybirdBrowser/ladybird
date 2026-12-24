@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Signal returned by AbortSignal.timeout() is not aborted after frame detach

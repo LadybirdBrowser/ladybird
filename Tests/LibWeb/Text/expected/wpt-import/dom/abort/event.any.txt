@@ -1,0 +1,21 @@
+Harness status: OK
+
+Found 16 tests
+
+16 Pass
+Pass	AbortController abort() should fire event synchronously
+Pass	controller.signal should always return the same object
+Pass	controller.abort() should do nothing the second time it is called
+Pass	event handler should not be called if added after controller.abort()
+Pass	the abort event should have the right properties
+Pass	AbortController abort(reason) should set signal.reason
+Pass	aborting AbortController without reason creates an "AbortError" DOMException
+Pass	AbortController abort(undefined) creates an "AbortError" DOMException
+Pass	AbortController abort(null) should set signal.reason
+Pass	static aborting signal should have right properties
+Pass	static aborting signal with reason should set signal.reason
+Pass	throwIfAborted() should throw abort.reason if signal aborted
+Pass	throwIfAborted() should throw primitive abort.reason if signal aborted
+Pass	throwIfAborted() should not throw if signal not aborted
+Pass	AbortSignal.reason returns the same DOMException
+Pass	AbortController.signal.reason returns the same DOMException
