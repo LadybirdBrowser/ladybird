@@ -1,9 +1,9 @@
 set(LIBGFX_IMAGE_FORMATS_DIR "${LADYBIRD_SOURCE_DIR}/Libraries/LibGfx/ImageFormats")
 
 set(SOURCES
-    ${LIBGFX_IMAGE_FORMATS_DIR}/AVIFLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ImageDecoder.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/RustImageDecoderPlugin.cpp
+    AVIFShim.cpp
     GIFShim.cpp
     WebPShim.cpp
 )

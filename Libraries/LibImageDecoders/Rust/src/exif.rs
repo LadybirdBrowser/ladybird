@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::ffi::{bytes_from_raw, catch_panic_or};
 use crate::image_decoder::IntSize;
 use crate::tiff::Tiff;
 
@@ -94,19 +93,5 @@ pub fn read_orientation(exif: &[u8]) -> Option<Orientation> {
         7 => Orientation::FlipHorizontallyThenRotate90Clockwise,
         8 => Orientation::Rotate90CounterClockwise,
         _ => return None,
-    })
-}
-
-/// The orientation that EXIF metadata gives its image, which is the default one if it does not say.
-///
-/// # Safety
-/// `exif` must be valid for `exif_len` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn exif_rust_read_orientation(exif: *const u8, exif_len: usize) -> Orientation {
-    catch_panic_or(Orientation::Default, || {
-        // SAFETY: The caller guarantees that the pointer is valid.
-        unsafe { bytes_from_raw(exif, exif_len) }
-            .and_then(read_orientation)
-            .unwrap_or_default()
     })
 }
