@@ -1250,8 +1250,6 @@ public:
     void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
 
     void subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node& old_root);
-    void element_with_id_was_added(Badge<DOM::Element>, GC::Ref<DOM::Element> element);
-    void element_with_id_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Element> element);
 
     bool design_mode_enabled_state() const { return m_design_mode_enabled; }
     void set_design_mode_enabled_state(bool);

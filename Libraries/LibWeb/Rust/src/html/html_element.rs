@@ -1029,7 +1029,7 @@ fn content_editable_attribute_changed(
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
-fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
     // NB: Keep in sync with connecting_element_insertion_steps_do_nothing().
 
     // NB: html_or_svg_element::insertion_steps() performs steps 1 and 6.
@@ -1055,7 +1055,7 @@ fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
 
     // 4. If insertedNode is an Element with an ID, then reset the form owners with a form attribute given
     //    insertedNode's root and « insertedNode's ID ».
-    // NB: Document::element_with_id_was_added() does this.
+    // NB: document::element_with_id_was_added_or_removed() does this.
 
     // 5. If insertedNode is an Element that is not on the stack of open elements of an HTML parser, then process
     //    internal resource links given insertedNode's node document.
@@ -1063,7 +1063,7 @@ fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-removing-steps
-fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_ancestor: Option<NodeRef>) {
+pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_ancestor: Option<NodeRef>) {
     // NB: Node::removed_from() performs steps 1 and 2, which fix up focus for all namespaces.
 
     // 3. If removedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
@@ -1087,7 +1087,7 @@ fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_a
 
     // 5. If removedNode is an Element with an ID, then reset the form owners with a form attribute given oldAncestor's
     //    root and « removedNode's ID ».
-    // NB: Document::element_with_id_was_removed() does this.
+    // NB: document::element_with_id_was_added_or_removed() does this.
 
     // 6. If removedNode's popover attribute is not in the No Popover state, then run the hide popover algorithm given
     //    removedNode, false, false, false, and null.
@@ -1151,21 +1151,6 @@ fn invalidate_style_after_form_control_left(
     {
         hooks::invalidate_style_after_form_control_left(main_thread, old_ancestor);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_element_insertion_steps(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    insertion_steps(&mut main_thread, element);
-}
-
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_element_removing_steps(element: EntryNode<'_>, old_ancestor: RawNullableNodeRef) {
-    let (mut main_thread, element) = element.enter();
-    removing_steps(&mut main_thread, element, old_ancestor.into());
 }
 
 /// # Safety

@@ -27,11 +27,11 @@
 //!   handler state is only worked out in a document that may have such a handler.
 //! - Node::removed_from() clears the connected flag, which is clear, and the editable flag, and does the rest for a
 //!   connected parent, a shadow root, or the focused area of the document, which is connected.
-//! - Element::inserted() does its work for a connected element, besides settling the counter style scope of a shadow
-//!   host. Element::removed_from() does its work for an element whose old root is connected, besides taking an element
-//!   with an ID out of the shadow root it left, settling the counter style scope of a shadow host, and clearing the
-//!   styles of the element and its synthetic pseudo-elements. An element only takes a style while it has an identity in
-//!   the style engine, and drops it in the removing steps that run as it disconnects. Fullscreen elements and the
+//! - element::insertion_steps() does its work for a connected element, besides settling the counter style scope of a
+//!   shadow host. element::removing_steps() does its work for an element whose old root is connected, besides taking an
+//!   element with an ID out of the shadow root it left, settling the counter style scope of a shadow host, and clearing
+//!   the styles of the element and its synthetic pseudo-elements. An element only takes a style while it has an identity
+//!   in the style engine, and drops it in the removing steps that run as it disconnects. Fullscreen elements and the
 //!   animations it plays or cancels are connected.
 //! - The insertion steps of an HTML element also make it inert if the nearest HTML element of the parent is inert. Its
 //!   removing steps only recompute inertness for an inert element. A popover that shows is connected.
@@ -334,7 +334,7 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
 }
 
 unsafe extern "C" {
-    fn web_dom_element_run_pointer_lock_removing_steps(element: NonNull<NodeCell>);
+    pub(super) fn web_dom_element_run_pointer_lock_removing_steps(element: NonNull<NodeCell>);
 
     /// Whether the subtree joined a parent with no inclusive form or fieldset ancestor.
     fn web_dom_subtree_is_outside_forms_and_fieldsets(subtree_root: &NodeCell) -> bool;
@@ -509,7 +509,7 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
 
 /// Finish removing an HTML element where we can account for all its steps.
 /// The node has already been disconnected. A subtree root arrives here only from a connected tree.
-/// Keep in sync with Node::removed_from(), Element::removed_from() and removing_steps() in html_element.rs.
+/// Keep in sync with Node::removed_from(), element::removing_steps() and html_element::removing_steps().
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 #[inline]
 pub(super) fn try_finish_element_removing_steps(

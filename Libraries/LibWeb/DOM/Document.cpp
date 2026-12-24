@@ -6666,32 +6666,6 @@ void Document::subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node
     }
 }
 
-void Document::element_with_id_was_added(Badge<DOM::Element>, GC::Ref<DOM::Element> element)
-{
-    // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
-    RustFFI::rust_html_reset_form_owners_of_elements_with_form_attribute(this);
-
-    // NB: libweb_rust has put the element in the map of elements by ID, see Rust/src/dom/id_map.rs, and among the
-    //     potentially named elements, see Rust/src/html/named_properties.rs.
-    if (auto id = element->id(); id.has_value()) {
-        note_svg_paint_resources_changed();
-        svg_resource_id_changed(*id);
-    }
-}
-
-void Document::element_with_id_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Element> element)
-{
-    // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
-    RustFFI::rust_html_reset_form_owners_of_elements_with_form_attribute(this);
-
-    // NB: libweb_rust has taken the element out of the map of elements by ID, see Rust/src/dom/id_map.rs, and out of
-    //     the potentially named elements, see Rust/src/html/named_properties.rs.
-    if (auto id = element->id(); id.has_value()) {
-        note_svg_paint_resources_changed();
-        svg_resource_id_changed(*id);
-    }
-}
-
 void Document::set_design_mode_enabled_state(bool design_mode_enabled)
 {
     if (m_design_mode_enabled == design_mode_enabled)

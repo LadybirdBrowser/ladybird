@@ -18,6 +18,8 @@ use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK;
 use super::element_core::ElementCore;
+use super::fullscreen;
+use super::hooks::IsSubtreeRoot;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::set_needs_layout_tree_update;
 use super::node::Node;
@@ -25,6 +27,7 @@ use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
+use super::node_ref::RawNullableNodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_FAILED;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
@@ -33,18 +36,27 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
 use super::qualified_name::QualifiedNameImpl;
+use super::steps::web_dom_element_run_pointer_lock_removing_steps;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
+use super::strings::StringField;
 use crate::css::state_invalidation::invalidate_after_custom_element_state_change;
 use crate::css::style::arrivals::ElementInputChange;
 use crate::css::style::arrivals::record_element_input_changed;
 use crate::css::style::arrivals::record_waiting_element_classes_changed;
 use crate::css::style::arrivals::web_css_record_element_id_changed;
 use crate::css::style::pipeline::Record;
+use crate::css::style::scope_sheets::note_counter_style_scope_to_settle;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
+use crate::dom::entry_node::EntryNode;
+use crate::dom::entry_node::LentNode;
 use crate::editing::spelling;
+use crate::html::html_element;
 use crate::html::html_element::input_method_context_changed;
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
+use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::style_element::is_render_blocking;
+use crate::html::style_element::unblock_rendering;
 use crate::html::table;
 use crate::stage::MainThread;
 
@@ -72,6 +84,17 @@ unsafe extern "C" {
     fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
 
     fn web_layout_restamp_table_spans(element: RawNodeRef);
+
+    fn web_dom_element_mark_style_attribute_dirty(element: RawNodeRef);
+
+    fn web_dom_element_require_namespace_style_sheet(element: RawNodeRef);
+
+    fn web_dom_element_play_or_cancel_animations(element: RawNodeRef);
+
+    fn web_dom_element_unregister_anchor_names(element: RawNodeRef, tree_root: RawNodeRef);
+
+    /// Drops the styles of `element`, its synthetic pseudo-elements and its custom highlights.
+    fn web_dom_element_clear_styles(element: RawNodeRef);
 }
 
 /// An element of the DOM, borrowed on the main thread for `'a`, during which the DOM does not change. Made from a node
@@ -446,6 +469,176 @@ pub(super) fn run_attribute_change_steps(
         // SAFETY: The element is live.
         unsafe { web_dom_element_invalidate_content_blocker_style_if_needed(element) };
     }
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-insert-ext
+fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+    // NB: Keep in sync with connecting_element_insertion_steps_do_nothing().
+    let core = inserted_node.element_core().expect("the node is an element");
+
+    if inserted_node.is_connected() {
+        check_awaiting_style_attribute(main_thread, inserted_node);
+        if core.style_attribute_is_dirty() {
+            // SAFETY: The element is live.
+            unsafe { web_dom_element_mark_style_attribute_dirty(inserted_node) };
+        }
+        // NB: An HTMLElement is always in the HTML namespace.
+        if !inserted_node.class_id().is_a(NodeClassId::HTMLElement) {
+            // SAFETY: The element is live.
+            unsafe { web_dom_element_require_namespace_style_sheet(inserted_node) };
+        }
+        if core.id().is_some() {
+            document::element_with_id_was_added_or_removed(main_thread, inserted_node.document(), inserted_node);
+        }
+        if core.id().is_some() || !core.classes().is_empty() {
+            // SAFETY: The element is live.
+            unsafe { web_dom_element_invalidate_content_blocker_style_if_needed(inserted_node) };
+        }
+
+        // SAFETY: The element is live, and its prefix does not change during the call.
+        if unsafe { element_prefix(&inserted_node).has_animations() } {
+            // SAFETY: The element is live.
+            unsafe { web_dom_element_play_or_cancel_animations(inserted_node) };
+        }
+    }
+
+    // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
+    if let Some(shadow_root) = inserted_node.shadow_root() {
+        note_counter_style_scope_to_settle(shadow_root.document(), shadow_root);
+    }
+
+    if inserted_node.class_id().is_a(NodeClassId::HTMLElement) {
+        html_element::insertion_steps(main_thread, inserted_node);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
+fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let core = element.element_core().expect("only an element has a style attribute");
+    if !core.has_state_flag(ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK) {
+        return;
+    }
+    core.set_state_flag(
+        ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK,
+        false,
+    );
+
+    // SAFETY: The element is live, and its prefix does not change during the calls.
+    let (has_inline_style, has_inline_style_object) = unsafe {
+        let prefix = element_prefix(&element);
+        (prefix.has_inline_style(), prefix.has_inline_style_object())
+    };
+    let is_blocked = has_inline_style
+        && attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("style"))
+            .map(StringField::to_utf16_string)
+            .is_some_and(|value| {
+                style_attribute_is_blocked_by_content_security_policy(element, BorrowedString::of(&value))
+            });
+    if !is_blocked {
+        return;
+    }
+    if has_inline_style_object {
+        // SAFETY: The element is live.
+        unsafe { web_dom_element_set_inline_style_from_attribute(element, 0) };
+        return;
+    }
+    // SAFETY: Nothing borrows the declarations the element had.
+    unsafe { core.data().set_inline_declarations(core::ptr::null_mut(), false) };
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-remove-ext
+fn removing_steps(
+    main_thread: &mut MainThread<'_>,
+    removed_node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: Option<NodeRef>,
+    old_root: NodeRef,
+) {
+    let document = removed_node.document();
+    let was_connected = old_root.is_connected();
+    // SAFETY: The element is live, and C++ installs no style during the call.
+    let has_installed_style = unsafe { element_prefix(&removed_node).installed_style() }.is_some();
+
+    if was_connected {
+        // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-mechanism
+        // Whenever a render-blocking element element becomes browsing-context disconnected, unblock rendering on element.
+        if is_render_blocking(removed_node) {
+            unblock_rendering(removed_node);
+        }
+
+        let core = removed_node.element_core().expect("the node is an element");
+        if core.id().is_some() {
+            document::element_with_id_was_added_or_removed(main_thread, document, removed_node);
+        }
+        // Only an element with an installed style could have registered anchor names.
+        if has_installed_style {
+            // NB: An element that left with its shadow host still has its shadow root, which holds its anchor names.
+            let root = removed_node.root();
+            let anchor_name_root = if root.is_shadow_root() { root } else { old_root };
+            // SAFETY: The nodes are live.
+            unsafe { web_dom_element_unregister_anchor_names(removed_node, anchor_name_root) };
+        }
+    }
+
+    fullscreen::removing_steps(main_thread, removed_node);
+
+    // https://w3c.github.io/pointerlock/#requirements
+    // Pointer lock must be exited if the pointer-lock target becomes disconnected, or the user agent, window, or tab
+    // loses focus.
+    // NB: The target is this element or one in the subtree that left with it.
+    if is_subtree_root == IsSubtreeRoot::Yes && was_connected {
+        // SAFETY: The element is live.
+        unsafe { web_dom_element_run_pointer_lock_removing_steps(removed_node.cell().into()) };
+    }
+
+    // NB: The styles of synthetic pseudo-elements and custom highlights live in rare data.
+    // SAFETY: The element is live, and its prefix does not change during the call.
+    if has_installed_style || unsafe { element_prefix(&removed_node).has_rare_data() } {
+        // SAFETY: The element is live.
+        unsafe { web_dom_element_clear_styles(removed_node) };
+    }
+
+    // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
+    if let Some(shadow_root) = removed_node.shadow_root() {
+        note_counter_style_scope_to_settle(shadow_root.document(), shadow_root);
+    }
+
+    if removed_node.class_id().is_a(NodeClassId::HTMLElement) {
+        html_element::removing_steps(main_thread, removed_node, old_ancestor);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_insertion_steps(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    insertion_steps(&mut main_thread, element);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_check_awaiting_style_attribute(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    check_awaiting_style_attribute(&mut main_thread, element);
+}
+
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_removing_steps(
+    element: EntryNode<'_>,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: RawNullableNodeRef,
+    old_root: &LentNode,
+) {
+    let (mut main_thread, element) = element.enter();
+    let old_root = old_root.hold(&main_thread);
+    removing_steps(
+        &mut main_thread,
+        element,
+        is_subtree_root,
+        old_ancestor.into(),
+        old_root,
+    );
 }
 
 #[cfg(test)]

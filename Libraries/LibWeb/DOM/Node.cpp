@@ -823,7 +823,7 @@ bool Node::begin_move(Node& old_parent, Node& old_parent_root, Node& new_parent)
     // scope. The moving steps register the names in the new scope.
     if (is_connected() && &old_parent_root != &new_parent.root()) {
         for_each_in_inclusive_subtree_of_type<Element>([&](Element& element) {
-            element.unregister_anchor_names_before_leaving_tree_scope({}, old_parent_root);
+            element.unregister_anchor_names_before_leaving_tree_scope(old_parent_root);
             return TraversalDecision::Continue;
         });
     }

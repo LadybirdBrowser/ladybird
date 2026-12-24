@@ -190,12 +190,12 @@ impl StyleCore {
     }
 }
 
-pub(super) fn is_render_blocking(element: NodeRef) -> bool {
+pub(crate) fn is_render_blocking(element: NodeRef) -> bool {
     // SAFETY: The element is live.
     unsafe { script::web_dom_element_is_render_blocking(element.cell().into()) }
 }
 
-pub(super) fn unblock_rendering(element: NodeRef) {
+pub(crate) fn unblock_rendering(element: NodeRef) {
     // SAFETY: The element is live.
     unsafe { script::web_dom_element_unblock_rendering(element.cell().into()) };
 }

@@ -461,7 +461,7 @@ fn fully_exit_fullscreen(main_thread: &mut MainThread<'_>, document: NodeRef) {
 
 /// The fullscreen part of the removing steps of `removed_node`, an element.
 /// https://fullscreen.spec.whatwg.org/#removing-steps
-fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef) {
+pub(super) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef) {
     // 1. Let document be removedNode’s node document.
     let document = removed_node.document();
 
@@ -687,12 +687,4 @@ pub extern "C" fn rust_dom_run_the_fullscreen_steps(document: EntryNode<'_>) {
 pub extern "C" fn rust_dom_fully_exit_fullscreen(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
     fully_exit_fullscreen(&mut main_thread, document);
-}
-
-/// Runs the fullscreen part of the removing steps of `element`.
-/// https://fullscreen.spec.whatwg.org/#removing-steps
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_fullscreen_removing_steps(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    removing_steps(&mut main_thread, element);
 }
