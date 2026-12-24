@@ -158,7 +158,6 @@ bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSet
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject*, void* ctx, void (*on_id)(void*, ReadonlyBytes));
 bool web_bindings_worker_global_scope_is_closing(HTML::WorkerGlobalScope*);
 URL::FFI::RustUrl web_bindings_worker_global_scope_url(HTML::WorkerGlobalScope*);
-void web_bindings_set_has_pending_activity(HTML::EnvironmentSettingsObject*, DOM::EventTarget*, bool has_pending_activity);
 void web_bindings_environment_settings_object_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_bindings_environment_settings_object_creation_url(HTML::EnvironmentSettingsObject*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 bool web_bindings_environment_settings_object_top_level_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -548,11 +547,6 @@ void web_bindings_environment_settings_object_encoding_parse_url(HTML::Environme
         return;
     auto rust_url = result->to_rust();
     on_url(parsed_url, &rust_url);
-}
-
-void web_bindings_set_has_pending_activity(HTML::EnvironmentSettingsObject* settings_object, DOM::EventTarget* event_target, bool has_pending_activity)
-{
-    HTML::global_window_or_worker_global_scope(*settings_object).set_has_pending_activity(*event_target, has_pending_activity);
 }
 
 bool web_bindings_wrappable_implements_interface(Wrappable* wrappable, u16 interface_name)

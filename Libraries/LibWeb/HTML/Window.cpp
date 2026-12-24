@@ -204,7 +204,6 @@ EnvironmentSettingsObject& Window::relevant_settings_object() const
 void Window::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    WindowOrWorkerGlobalScopeMixin::visit_edges(visitor);
 
     visitor.visit(m_associated_document);
     visitor.visit(m_environment_settings_object);

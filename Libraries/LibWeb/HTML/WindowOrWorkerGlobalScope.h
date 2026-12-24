@@ -50,23 +50,16 @@ public:
     };
     AffectedAnyWebSockets make_disappear_all_web_sockets();
 
-    void set_has_pending_activity(DOM::EventTarget&, bool);
-    bool has_pending_activity(DOM::EventTarget const&) const;
-    void clear_objects_with_pending_activity() { m_objects_with_pending_activity.clear(); }
-
     static void set_experimental_interfaces_exposed(bool);
     static bool expose_experimental_interfaces();
     static bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);
 
 protected:
-    void visit_edges(GC::Cell::Visitor&);
-
     Optional<URL::Origin> window_or_worker_global_scope_extract_an_origin() const;
-
-private:
-    // Objects with pending activity, such as a WebSocket with a listener for events still to come, which this global
-    // keeps alive. They're held here rather than rooted, so they can't keep their global alive.
-    HashTable<GC::Ref<DOM::EventTarget>> m_objects_with_pending_activity;
 };
+
+void set_has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget&, bool has_pending_activity);
+bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const&);
+void clear_objects_with_pending_activity(EnvironmentSettingsObject& global_settings_object);
 
 }

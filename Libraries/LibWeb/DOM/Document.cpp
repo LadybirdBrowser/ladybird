@@ -4910,7 +4910,7 @@ void Document::run_unloading_cleanup_steps()
     web_rust_rtc_close_peer_connections(HTML::relevant_settings_object(window));
 
     // AD-HOC: An unloaded document's objects have no activity left to finish, so the window stops keeping them alive.
-    window.clear_objects_with_pending_activity();
+    HTML::clear_objects_with_pending_activity(relevant_settings_object());
 
     FileAPI::run_unloading_cleanup_steps(*this);
     fully_exit_fullscreen();

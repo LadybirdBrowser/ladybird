@@ -63,7 +63,6 @@ WorkerGlobalScope::~WorkerGlobalScope() = default;
 void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    WindowOrWorkerGlobalScopeMixin::visit_edges(visitor);
 
     visitor.visit(m_internal_port);
     visitor.visit(m_page);

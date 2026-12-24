@@ -56,11 +56,6 @@ namespace Web::HTML {
 
 WindowOrWorkerGlobalScopeMixin::~WindowOrWorkerGlobalScopeMixin() = default;
 
-void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
-{
-    visitor.visit(m_objects_with_pending_activity);
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
 void web_rust_event_source_forcibly_close_all(EnvironmentSettingsObject&);
@@ -180,17 +175,26 @@ void WindowOrWorkerGlobalScopeMixin::close_all_idb_connections()
     web_rust_indexed_db_close_all_connections(relevant_settings_object(*this));
 }
 
-void WindowOrWorkerGlobalScopeMixin::set_has_pending_activity(DOM::EventTarget& object, bool has_pending_activity)
-{
-    if (has_pending_activity)
-        m_objects_with_pending_activity.set(object);
-    else
-        m_objects_with_pending_activity.remove(object);
+extern "C" {
+// Defined in Bindings/Rust/src/html/window_or_worker_global_scope.rs.
+void web_html_set_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget&, bool has_pending_activity);
+bool web_html_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
+void web_html_clear_objects_with_pending_activity(EnvironmentSettingsObject&);
 }
 
-bool WindowOrWorkerGlobalScopeMixin::has_pending_activity(DOM::EventTarget const& object) const
+void set_has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget& event_target, bool has_pending_activity)
 {
-    return m_objects_with_pending_activity.contains(const_cast<DOM::EventTarget&>(object));
+    web_html_set_has_pending_activity(global_settings_object, event_target, has_pending_activity);
+}
+
+bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const& event_target)
+{
+    return web_html_has_pending_activity(global_settings_object, event_target);
+}
+
+void clear_objects_with_pending_activity(EnvironmentSettingsObject& global_settings_object)
+{
+    web_html_clear_objects_with_pending_activity(global_settings_object);
 }
 
 // Defined in Bindings/Rust/src/web_sockets/web_socket.rs.
