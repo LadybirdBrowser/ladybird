@@ -13,20 +13,20 @@ promiseTest(async () => {
     __outputElement.style.display = "none";
     internals.recordDisplayListForTesting();
     const output = [];
-    const caret = () => {
-        const position = document.caretPositionFromPoint(125, 15);
+    const caret = x => {
+        const position = document.caretPositionFromPoint(x, 15);
         return position ? `${position.offsetNode.id} @${position.offset}` : "null";
     };
-    const check = name => {
+    const check = (name, x) => {
         internals.recordDisplayListForTesting();
-        output.push(`${name}, cached: ${caret()}`);
+        output.push(`${name}, cached: ${caret(x)}`);
         // Repeat without a mutation so a whole capture can be replayed as well.
         internals.recordDisplayListForTesting();
-        output.push(`${name}, quiet: ${caret()}`);
+        output.push(`${name}, quiet: ${caret(x)}`);
         internals.recordDisplayListForTesting(false, true);
-        output.push(`${name}, fresh: ${caret()}`);
+        output.push(`${name}, fresh: ${caret(x)}`);
     };
-    check("empty editor");
+    check("empty editor", 125);
 
     // The child creates no inline fragments and changes neither the editor's
     // dimensions nor its overflow, but the editor is no longer an empty caret target.
@@ -35,10 +35,14 @@ promiseTest(async () => {
     child.contentEditable = "false";
     editor.appendChild(child);
     output.push(`child is non-editable: ${!child.isContentEditable}`);
-    check("after insertion");
+    check("after insertion", 125);
+
+    // The same child stays in the editor, but its placement changes.
+    child.style.left = "60px";
+    check("after moving the child", 65);
 
     child.remove();
-    check("after removal");
+    check("after removal", 65);
 
     __outputElement.style.display = "";
     for (const line of output) println(line);
