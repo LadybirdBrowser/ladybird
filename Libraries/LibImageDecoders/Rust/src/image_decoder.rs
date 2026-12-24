@@ -7,7 +7,7 @@
 use crate::bitmap::Bitmap;
 use crate::ffi::catch_panic_or;
 use crate::gain_map::GainMapMetadata;
-use crate::{bmp, ico, jpeg, png};
+use crate::{bmp, ico, jpeg, jpeg_xl, png};
 use std::sync::Arc;
 
 /// The bytes of an image file.
@@ -115,10 +115,11 @@ pub trait ImageDecoder: Send {
 type Sniff = fn(&[u8]) -> bool;
 type Open = fn(&EncodedImage) -> Result<OpenImage, DecodeError>;
 
-const FORMATS: [(Sniff, Open); 4] = [
+const FORMATS: [(Sniff, Open); 5] = [
     (bmp::sniff, bmp::open),
     (ico::sniff, ico::open),
     (jpeg::sniff, jpeg::open),
+    (jpeg_xl::sniff, jpeg_xl::open),
     (png::sniff, png::open),
 ];
 
