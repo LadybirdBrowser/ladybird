@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	hidePopover() does not hide a popover moved and re-shown by its own beforetoggle
+Pass	hidePopover() does not hide a popover moved and re-shown by its child's beforetoggle
+Pass	A popover moved and re-shown in another document closes on Escape there

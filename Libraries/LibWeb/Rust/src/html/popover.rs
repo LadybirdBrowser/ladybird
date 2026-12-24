@@ -350,9 +350,9 @@ pub(crate) enum ThrowExceptions {
     Yes,
 }
 
-/// Whether the validity of a popover ignores whether it is connected, its popover attribute and its node document.
+/// Whether the validity of a popover ignores that its popover attribute is in the No Popover state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum IgnoreDomState {
+pub(crate) enum IgnorePopoverAttribute {
     No,
     Yes,
 }
@@ -400,10 +400,13 @@ fn check_popover_validity(
     expected_to_be_showing: ExpectedToBeShowing,
     throw_exceptions: ThrowExceptions,
     expected_document: Option<NodeRef>,
-    ignore_dom_state: IgnoreDomState,
+    ignore_popover_attribute: IgnorePopoverAttribute,
 ) -> Result<bool, PopoverException> {
-    // 1. If ignoreDomState is false and element's popover attribute is in the No Popover state, then:
-    if ignore_dom_state == IgnoreDomState::No && popover_attribute_state(main_thread, element).is_none() {
+    // 1. If element's popover attribute is in the No Popover state, then:
+    // AD-HOC: The attribute change steps hide a popover whose attribute is already gone, so they ignore this.
+    //         Spec PR: https://github.com/whatwg/html/pull/9457
+    if ignore_popover_attribute == IgnorePopoverAttribute::No && popover_attribute_state(main_thread, element).is_none()
+    {
         // 1. If throwExceptions is true, then throw a "NotSupportedError" DOMException.
         if throw_exceptions == ThrowExceptions::Yes {
             return Err(PopoverException::NotSupported);
@@ -421,19 +424,18 @@ fn check_popover_validity(
     }
 
     // 3. If any of the following are true:
-    //    - ignoreDomState is false and element is not connected;
-    //    - element's node document is not fully active;
-    //    - ignoreDomState is false and expectedDocument is not null and element's node document is not
-    //      expectedDocument;
-    //    - element is a dialog element and its is modal flag is set to true; or
+    //    - expectedToBeShowing is false and element is not connected;
+    //    - expectedToBeShowing is false and element's node document is not fully active;
+    //    - expectedDocument is not null and element's node document is not expectedDocument;
+    //    - element is a dialog element and its is modal is set to true; or
     //    - element's fullscreen flag is set,
     //    then:
     //    1. If throwExceptions is true, then throw an "InvalidStateError" DOMException.
     //    2. Return false.
     let document = element.document();
-    if (ignore_dom_state == IgnoreDomState::No && !element.is_connected())
-        || !hooks::is_fully_active(main_thread, document)
-        || (ignore_dom_state == IgnoreDomState::No && expected_document.is_some_and(|expected| expected != document))
+    if (expected_to_be_showing == ExpectedToBeShowing::No
+        && (!element.is_connected() || !hooks::is_fully_active(main_thread, document)))
+        || expected_document.is_some_and(|expected| expected != document)
         || (element.class_id() == NodeClassId::HTMLDialogElement && dialog::is_modal(element))
         || crate::dom::fullscreen::fullscreen_flag(element)
     {
@@ -487,7 +489,7 @@ pub(crate) fn show_popover(
         ExpectedToBeShowing::No,
         throw_exceptions,
         None,
-        IgnoreDomState::No,
+        IgnorePopoverAttribute::No,
     )? {
         return Ok(());
     }
@@ -526,7 +528,7 @@ pub(crate) fn show_popover(
         ExpectedToBeShowing::No,
         throw_exceptions,
         Some(document),
-        IgnoreDomState::No,
+        IgnorePopoverAttribute::No,
     )
     .inspect_err(|_| cleanup_showing_flag())?
     {
@@ -628,7 +630,7 @@ pub(crate) fn show_popover(
             ExpectedToBeShowing::No,
             throw_exceptions,
             Some(document),
-            IgnoreDomState::No,
+            IgnorePopoverAttribute::No,
         )
         .inspect_err(|_| cleanup_showing_flag())?
         {
@@ -740,7 +742,7 @@ pub(crate) fn hide_popover(
     focus_previous_element: FocusPreviousElement,
     mut fire_events: FireEvents,
     throw_exceptions: ThrowExceptions,
-    ignore_dom_state: IgnoreDomState,
+    ignore_popover_attribute: IgnorePopoverAttribute,
     source: Option<NodeRef>,
 ) -> Result<(), PopoverException> {
     // 1. Let validityResult be the result of running check popover validity given element, true, and null.
@@ -751,7 +753,7 @@ pub(crate) fn hide_popover(
         ExpectedToBeShowing::Yes,
         throw_exceptions,
         None,
-        ignore_dom_state,
+        ignore_popover_attribute,
     )? {
         return Ok(());
     }
@@ -779,20 +781,13 @@ pub(crate) fn hide_popover(
         .set(lists.hiding_popover_nesting_count.get() + 1);
 
     // 8. Let cleanupSteps be the following steps:
-    let cleanup_steps = |main_thread: &mut MainThread<'_>| {
+    let cleanup_steps = || {
         // 1. If nestedHide is false, then set element's popover hiding to false.
         clear_popover_showing_or_hiding(element, nested_hide);
         // 2. Decrement document's hiding popover nesting count.
         lists
             .hiding_popover_nesting_count
             .set(lists.hiding_popover_nesting_count.get() - 1);
-        // 3. If element's popover close watcher is not null, then:
-        if extras.has_close_watcher.get() {
-            // 1. Destroy element's popover close watcher.
-            close_watcher::destroy_for_element(main_thread, ElementCloseWatcher::Popover, element);
-            // 2. Set element's popover close watcher to null.
-            extras.has_close_watcher.set(false);
-        }
     };
 
     // 9. Let autoPopoverListContainsElement be true if document's showing auto popover list contains element; otherwise
@@ -860,11 +855,11 @@ pub(crate) fn hide_popover(
             ExpectedToBeShowing::Yes,
             throw_exceptions,
             Some(document),
-            ignore_dom_state,
+            ignore_popover_attribute,
         )
-        .inspect_err(|_| cleanup_steps(main_thread))?
+        .inspect_err(|_| cleanup_steps())?
         {
-            cleanup_steps(main_thread);
+            cleanup_steps();
             return Ok(());
         }
     }
@@ -927,11 +922,11 @@ pub(crate) fn hide_popover(
             ExpectedToBeShowing::Yes,
             throw_exceptions,
             Some(document),
-            ignore_dom_state,
+            ignore_popover_attribute,
         )
-        .inspect_err(|_| cleanup_steps(main_thread))?
+        .inspect_err(|_| cleanup_steps())?
         {
-            cleanup_steps(main_thread);
+            cleanup_steps();
             return Ok(());
         }
 
@@ -951,8 +946,7 @@ pub(crate) fn hide_popover(
     //         Spec issue: https://github.com/whatwg/html/issues/11007
 
     // If element's opened in popover mode is "auto" or "hint", remove element from the list that contains it.
-    // NB: This is not always the last item, as a popover above it that could not be hidden stays in the list, such as
-    //     one that was removed from the document along with it, which its own removing steps hide.
+    // NB: This is not always the last item, as a popover above it that could not be hidden stays in the list.
     if extras.opened_in_popover_mode.get().is_some() {
         let lists = ensure_popover_lists(main_thread, document);
         for list in [PopoverList::Hint, PopoverList::Auto] {
@@ -1014,11 +1008,16 @@ pub(crate) fn hide_popover(
     }
 
     // 21. If element's popover close watcher is not null:
-    //     1. Destroy element's popover close watcher.
-    //     2. Set element's popover close watcher to null.
+    if extras.has_close_watcher.get() {
+        // 1. Destroy element's popover close watcher.
+        close_watcher::destroy_for_element(main_thread, ElementCloseWatcher::Popover, element);
+
+        // 2. Set element's popover close watcher to null.
+        extras.has_close_watcher.set(false);
+    }
+
     // 22. Run cleanupSteps.
-    // NB: cleanupSteps destroys the popover close watcher, as an earlier version of the spec had it.
-    cleanup_steps(main_thread);
+    cleanup_steps();
 
     Ok(())
 }
@@ -1046,7 +1045,7 @@ pub(crate) fn toggle_popover(
             FocusPreviousElement::Yes,
             FireEvents::Yes,
             ThrowExceptions::Yes,
-            IgnoreDomState::No,
+            IgnorePopoverAttribute::No,
             None,
         )?;
     }
@@ -1069,7 +1068,7 @@ pub(crate) fn toggle_popover(
             expected_to_be_showing,
             ThrowExceptions::Yes,
             None,
-            IgnoreDomState::No,
+            IgnorePopoverAttribute::No,
         )?;
     }
 
@@ -1167,7 +1166,7 @@ fn hide_popover_stack_until(
                     focus_previous_element,
                     fire_events,
                     ThrowExceptions::No,
-                    IgnoreDomState::No,
+                    IgnorePopoverAttribute::No,
                     None,
                 ));
             }
@@ -1202,7 +1201,7 @@ fn hide_popover_stack_until(
                     focus_previous_element,
                     FireEvents::No,
                     ThrowExceptions::No,
-                    IgnoreDomState::No,
+                    IgnorePopoverAttribute::No,
                     None,
                 ));
             }
@@ -1579,7 +1578,7 @@ pub(crate) fn attribute_change_steps(
             FocusPreviousElement::Yes,
             FireEvents::Yes,
             ThrowExceptions::No,
-            IgnoreDomState::Yes,
+            IgnorePopoverAttribute::Yes,
             None,
         ));
     }
@@ -1595,7 +1594,7 @@ pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, eleme
         FocusPreviousElement::Yes,
         FireEvents::Yes,
         ThrowExceptions::No,
-        IgnoreDomState::No,
+        IgnorePopoverAttribute::No,
         None,
     ));
 }
@@ -1639,7 +1638,7 @@ pub(crate) fn is_valid_popover(
         expected_to_be_showing,
         ThrowExceptions::No,
         None,
-        IgnoreDomState::No,
+        IgnorePopoverAttribute::No,
     ))
 }
 
@@ -1657,7 +1656,7 @@ pub(crate) fn hide_popover_from(main_thread: &mut MainThread<'_>, element: NodeR
         FocusPreviousElement::Yes,
         FireEvents::Yes,
         ThrowExceptions::No,
-        IgnoreDomState::No,
+        IgnorePopoverAttribute::No,
         Some(source),
     ));
 }
@@ -1703,7 +1702,7 @@ pub(crate) fn hide_popover_method(main_thread: &mut MainThread<'_>, this: NodeRe
         FocusPreviousElement::Yes,
         FireEvents::Yes,
         ThrowExceptions::Yes,
-        IgnoreDomState::No,
+        IgnorePopoverAttribute::No,
         None,
     )
 }

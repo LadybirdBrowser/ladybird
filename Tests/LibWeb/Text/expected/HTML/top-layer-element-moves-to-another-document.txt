@@ -1,10 +1,10 @@
 manual popover, shown, removed iframe to page, append
-    moved: open=true above=false
+    moved: open=false above=no box
     hidden: open=false above=no box
     shown: open=true above=true
     hidden: open=false above=no box
 manual popover, shown, removed iframe to page, adoptNode
-    moved: open=true above=false
+    moved: open=false above=no box
     hidden: open=false above=no box
     shown: open=true above=true
     hidden: open=false above=no box
@@ -59,12 +59,12 @@ manual popover, just hidden, page to iframe, adoptNode
     shown: open=true above=true
     hidden: open=false above=no box
 auto popover, shown, removed iframe to page, append
-    moved: open=true above=false
+    moved: open=false above=no box
     hidden: open=false above=no box
     shown: open=true above=true
     hidden: open=false above=no box
 auto popover, shown, removed iframe to page, adoptNode
-    moved: open=true above=false
+    moved: open=false above=no box
     hidden: open=false above=no box
     shown: open=true above=true
     hidden: open=false above=no box

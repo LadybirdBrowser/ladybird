@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Moving popovers between documents while showing should throw an exception.
+Pass	Moving popovers between documents while hiding should not throw an exception.
+Pass	Moving popovers between documents during light dismiss should throw an exception.

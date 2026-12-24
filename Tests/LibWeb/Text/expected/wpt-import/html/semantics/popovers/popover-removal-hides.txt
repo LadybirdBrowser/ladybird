@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Removing the ancestor of a showing popover=auto hides it
+Pass	Removing the ancestor of a showing popover=manual hides it
+Pass	Removing the ancestor of a showing popover=hint hides it
+Pass	Removing a showing popover=auto hides its popover=auto child
+Pass	Removing a showing popover=auto hides its popover=hint child
+Pass	Removing a showing popover=auto child leaves its parent showing

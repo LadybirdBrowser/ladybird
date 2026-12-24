@@ -1,0 +1,120 @@
+removed iframe, manual
+    hidePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(true): ok, open: true, beforetoggle: none, open in the page: false
+    remove(): ok, open: false, beforetoggle: none, open in the page: false
+    remove the ancestor: ok, open: false, beforetoggle: none, open in the page: false
+    move to the page: ok, open: false, beforetoggle: none, open in the page: false
+    remove the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    change the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    hidePopover(), then showPopover(): InvalidStateError, open: false, beforetoggle: none, open in the page: false
+removed iframe, auto
+    hidePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(true): ok, open: true, beforetoggle: none, open in the page: false
+    remove(): ok, open: false, beforetoggle: none, open in the page: false
+    remove the ancestor: ok, open: false, beforetoggle: none, open in the page: false
+    move to the page: ok, open: false, beforetoggle: none, open in the page: false
+    remove the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    change the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    hidePopover(), then showPopover(): InvalidStateError, open: false, beforetoggle: none, open in the page: false
+removed iframe, hint
+    hidePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(true): ok, open: true, beforetoggle: none, open in the page: false
+    remove(): ok, open: false, beforetoggle: none, open in the page: false
+    remove the ancestor: ok, open: false, beforetoggle: none, open in the page: false
+    move to the page: ok, open: false, beforetoggle: none, open in the page: false
+    remove the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    change the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    hidePopover(), then showPopover(): InvalidStateError, open: false, beforetoggle: none, open in the page: false
+removed iframe, auto with auto child
+    hidePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(true): ok, open: true,true, beforetoggle: none, open in the page: false,false
+    remove(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the ancestor: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    move to the page: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    change the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    hidePopover(), then showPopover(): InvalidStateError, open: false,false, beforetoggle: none, open in the page: false,false
+removed iframe, auto with hint child
+    hidePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(true): ok, open: true,true, beforetoggle: none, open in the page: false,false
+    remove(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the ancestor: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    move to the page: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    change the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    hidePopover(), then showPopover(): InvalidStateError, open: false,false, beforetoggle: none, open in the page: false,false
+removed iframe, auto with manual child
+    hidePopover(): ok, open: false,true, beforetoggle: none, open in the page: false,false
+    togglePopover(): ok, open: false,true, beforetoggle: none, open in the page: false,false
+    togglePopover(true): ok, open: true,true, beforetoggle: none, open in the page: false,false
+    remove(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the ancestor: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    move to the page: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the attribute: ok, open: false,true, beforetoggle: none, open in the page: false,false
+    change the attribute: ok, open: false,true, beforetoggle: none, open in the page: false,false
+    hidePopover(), then showPopover(): InvalidStateError, open: false,true, beforetoggle: none, open in the page: false,false
+navigated iframe, manual
+    hidePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(true): ok, open: true, beforetoggle: none, open in the page: false
+    remove(): ok, open: false, beforetoggle: none, open in the page: false
+    remove the ancestor: ok, open: false, beforetoggle: none, open in the page: false
+    move to the page: ok, open: false, beforetoggle: none, open in the page: false
+    remove the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    change the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    hidePopover(), then showPopover(): InvalidStateError, open: false, beforetoggle: none, open in the page: false
+navigated iframe, auto
+    hidePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(true): ok, open: true, beforetoggle: none, open in the page: false
+    remove(): ok, open: false, beforetoggle: none, open in the page: false
+    remove the ancestor: ok, open: false, beforetoggle: none, open in the page: false
+    move to the page: ok, open: false, beforetoggle: none, open in the page: false
+    remove the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    change the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    hidePopover(), then showPopover(): InvalidStateError, open: false, beforetoggle: none, open in the page: false
+navigated iframe, hint
+    hidePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(): ok, open: false, beforetoggle: none, open in the page: false
+    togglePopover(true): ok, open: true, beforetoggle: none, open in the page: false
+    remove(): ok, open: false, beforetoggle: none, open in the page: false
+    remove the ancestor: ok, open: false, beforetoggle: none, open in the page: false
+    move to the page: ok, open: false, beforetoggle: none, open in the page: false
+    remove the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    change the attribute: ok, open: false, beforetoggle: none, open in the page: false
+    hidePopover(), then showPopover(): InvalidStateError, open: false, beforetoggle: none, open in the page: false
+navigated iframe, auto with auto child
+    hidePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(true): ok, open: true,true, beforetoggle: none, open in the page: false,false
+    remove(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the ancestor: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    move to the page: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    change the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    hidePopover(), then showPopover(): InvalidStateError, open: false,false, beforetoggle: none, open in the page: false,false
+navigated iframe, auto with hint child
+    hidePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    togglePopover(true): ok, open: true,true, beforetoggle: none, open in the page: false,false
+    remove(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the ancestor: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    move to the page: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    change the attribute: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    hidePopover(), then showPopover(): InvalidStateError, open: false,false, beforetoggle: none, open in the page: false,false
+navigated iframe, auto with manual child
+    hidePopover(): ok, open: false,true, beforetoggle: none, open in the page: false,false
+    togglePopover(): ok, open: false,true, beforetoggle: none, open in the page: false,false
+    togglePopover(true): ok, open: true,true, beforetoggle: none, open in the page: false,false
+    remove(): ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the ancestor: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    move to the page: ok, open: false,false, beforetoggle: none, open in the page: false,false
+    remove the attribute: ok, open: false,true, beforetoggle: none, open in the page: false,false
+    change the attribute: ok, open: false,true, beforetoggle: none, open in the page: false,false
+    hidePopover(), then showPopover(): InvalidStateError, open: false,true, beforetoggle: none, open in the page: false,false
