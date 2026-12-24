@@ -18,6 +18,8 @@ unsafe extern "C" {
     fn web_html_navigable_is_top_level_traversable(navigable: *mut c_void) -> bool;
     fn web_html_navigable_reload(navigable: *mut c_void);
     fn web_html_navigable_id(navigable: *mut c_void, id: &mut CrossProcessId);
+    /// The active browsing context of the navigable, or null if the navigable has been destroyed.
+    fn web_html_navigable_active_browsing_context(navigable: *mut c_void) -> *mut c_void;
     /// The active document of the browsing context, or null if it has none.
     fn web_html_browsing_context_active_document(browsing_context: *mut c_void) -> *mut c_void;
 }
@@ -35,6 +37,10 @@ impl CppNavigable {
         Self(unsafe { CppCell::from_raw(navigable) })
     }
 
+    pub(crate) fn from_lent(navigable: &LentCppCell<cpp_class::LocalNavigable>) -> Self {
+        Self(CppCell::from_lent(navigable))
+    }
+
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
     }
@@ -49,6 +55,14 @@ impl CppNavigable {
         // SAFETY: The navigable is live.
         unsafe { web_html_navigable_id(self.0.as_ptr(), &mut id) };
         id
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc, unless the navigable has been destroyed.
+    pub(crate) fn active_browsing_context(&self) -> Option<CppBrowsingContext> {
+        // SAFETY: The navigable is live, and LibWeb returns null or a live browsing context.
+        let browsing_context = unsafe { web_html_navigable_active_browsing_context(self.0.as_ptr()) };
+        // SAFETY: The browsing context is live.
+        (!browsing_context.is_null()).then(|| unsafe { CppBrowsingContext::from_raw(browsing_context) })
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
@@ -104,5 +118,13 @@ impl CppBrowsingContext {
         let document = unsafe { web_html_browsing_context_active_document(self.0.as_ptr()) };
         // SAFETY: The document is live.
         (!document.is_null()).then(|| unsafe { CppDocument::from_raw(document) })
+    }
+
+    /// https://w3c.github.io/webdriver/#dfn-no-longer-open
+    pub(crate) fn is_no_longer_open(&self) -> bool {
+        // A browsing context is said to be no longer open if its navigable has been destroyed.
+        // NB: A navigable that has not been destroyed has an active browsing context.
+        let navigable = self.active_document().and_then(|document| document.navigable());
+        navigable.is_none_or(|navigable| navigable.active_browsing_context().is_none())
     }
 }

@@ -203,6 +203,9 @@ static constexpr Array rust_error_codes {
     ErrorCode::NoSuchShadowRoot,
     ErrorCode::StaleElementReference,
     ErrorCode::DetachedShadowRoot,
+    ErrorCode::NoSuchWindow,
+    ErrorCode::ElementNotInteractable,
+    ErrorCode::MoveTargetOutOfBounds,
 };
 
 extern "C" {

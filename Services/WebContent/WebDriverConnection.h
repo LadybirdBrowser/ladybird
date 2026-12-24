@@ -47,6 +47,8 @@ private:
     explicit WebDriverConnection(PageClient&);
 
     void driver_execution_complete(Web::WebDriver::Response);
+    // The steps that complete the command with the result they are given.
+    GC::Ref<GC::Function<void(Web::WebDriver::Response)>> complete_with_the_result();
 
     Web::WebDriver::Response get_current_url();
     Web::WebDriver::Response get_title();
@@ -166,8 +168,6 @@ private:
 
     friend class ElementLocator;
     GC::Ptr<ElementLocator> m_element_locator;
-
-    GC::Ptr<GC::Cell> m_action_executor;
 
     GC::Ptr<Web::DOM::DocumentObserver> m_document_observer;
     GC::Ptr<Web::HTML::NavigationObserver> m_navigation_observer;

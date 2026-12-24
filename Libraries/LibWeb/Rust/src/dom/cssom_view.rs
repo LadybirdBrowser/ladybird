@@ -1104,6 +1104,24 @@ pub fn element_bounding_client_rect(cx: impl OnMainThread, element: &NodeCell) -
     bounding_client_rect_of(&mut main_thread, element)
 }
 
+/// How far the padding box of `element` is from its border box at the left and the top, as of layout that is up to date,
+/// or nothing where its box was not laid out.
+pub fn element_border_offset(cx: impl OnMainThread, element: &NodeCell) -> CssPixelPoint {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    hooks::prepare_geometry_read(&mut main_thread, element.document(), GeometryRead::DocumentState);
+    let host = host_of(&main_thread, element);
+    let Some((host, slot)) = host.and_then(|host| Some((host, layout_node(&main_thread, host, element)?))) else {
+        return CssPixelPoint::default();
+    };
+    host.read_rows(forced_read(), false, |rows| {
+        if !rows.paintable_row_is_populated(slot) {
+            return CssPixelPoint::default();
+        }
+        let (_, _, border) = crate::painting::paintable_geometry::unbroken_box_model(rows, slot);
+        CssPixelPoint::new(border.left, border.top)
+    })
+}
+
 /// The rects that getClientRects() answers for `element`, handed to `push_rect` in order, for C++.
 ///
 /// # Safety

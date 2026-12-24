@@ -1501,7 +1501,7 @@ fn evaluation_result_success(
 }
 
 /// Runs the completion steps of a command with the result of the steps, which append it to a builder or fail.
-fn complete_command(on_complete: *mut c_void, mut steps: impl FnMut(&JsonBuilder, &ErrorSlot) -> bool) {
+pub(super) fn complete_command(on_complete: *mut c_void, mut steps: impl FnMut(&JsonBuilder, &ErrorSlot) -> bool) {
     let (context, steps) = json_clone_steps(&mut steps);
     // SAFETY: The caller keeps the completion steps alive, and the context outlives the call.
     unsafe { web_bidi_complete_command(on_complete, context, steps) };

@@ -34,6 +34,9 @@ pub(crate) mod cpp_class {
     pub(crate) enum AnimationFrameSteps {}
     /// An HTML::BrowsingContext.
     pub(crate) enum BrowsingContext {}
+
+    /// An HTML::LocalNavigable.
+    pub(crate) enum LocalNavigable {}
     /// A Fetch::Fetching::BodyStreamPullSource.
     pub(crate) enum BodyStreamPullSource {}
     /// A GC::Function<void(ByteBuffer)>, a Streams::ReadableStreamDefaultReader::SuccessSteps.

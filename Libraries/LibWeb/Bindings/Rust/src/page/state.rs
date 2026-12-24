@@ -26,6 +26,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
+use crate::webdriver::input_commands::WebDriverInput;
 
 unsafe extern "C" {
     fn web_page_state_of_document(document: *mut c_void) -> NonNull<c_void>;
@@ -47,6 +48,7 @@ pub(crate) struct PageState {
     pub(super) pickers: Pickers,
     pub(super) text_services: TextServices,
     pub(super) translation: Translation,
+    pub(crate) webdriver_input: WebDriverInput,
 }
 
 pub(crate) type PageStateRef = Gc<EmbedderCell<PageState>>;
@@ -86,7 +88,7 @@ impl PageState {
         self.page.as_ptr()
     }
 
-    pub(super) fn hosted_documents<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppDocument> {
+    pub(crate) fn hosted_documents<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppDocument> {
         unsafe extern "C" fn append(documents: *mut c_void, document: NonNull<c_void>) {
             // SAFETY: LibWeb passes the list below on, along with a live document.
             unsafe {
@@ -115,6 +117,7 @@ pub extern "C" fn web_page_state_create(
             pickers: Pickers::default(),
             text_services: TextServices::default(),
             translation: Translation::default(),
+            webdriver_input: WebDriverInput::default(),
         })
         .as_non_null()
         .cast()

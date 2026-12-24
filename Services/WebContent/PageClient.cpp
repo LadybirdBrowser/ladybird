@@ -65,8 +65,8 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
+#include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
-#include <LibWeb/WebDriver/InputState.h>
 #include <LibWeb/WebDriver/UserPrompt.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
@@ -2898,16 +2898,15 @@ GC::Ptr<GC::Function<void(Web::WebDriver::Response)>> PageClient::prepare_webdri
         return nullptr;
     }
     auto envelope = move(payload).as_object();
-    auto top = navigable->top_level_traversable();
-    auto result = Web::WebDriver::restore_input_state(*top, *envelope.get("__webdriver_input_state"sv));
+    auto result = Web::WebDriver::restore_input_state(page(), *envelope.get("__webdriver_input_state"sv));
     if (result.is_error()) {
         reply(result.release_error());
         return nullptr;
     }
     payload = *envelope.get("__webdriver_input_payload"sv);
-    return GC::create_function(heap(), GC::captures(move(reply), top), [](auto& reply, auto& top, Web::WebDriver::Response response) {
+    return GC::create_function(heap(), GC::captures(move(reply), GC::Ref { *this }), [](auto& reply, auto& page_client, Web::WebDriver::Response response) {
         JsonObject envelope;
-        envelope.set("__webdriver_input_state"sv, Web::WebDriver::serialize_input_state(Web::WebDriver::get_input_state(*top)));
+        envelope.set("__webdriver_input_state"sv, Web::WebDriver::serialize_input_state(page_client->page()));
         if (response.is_error()) {
             auto error = response.release_error();
             JsonObject serialized_error;
