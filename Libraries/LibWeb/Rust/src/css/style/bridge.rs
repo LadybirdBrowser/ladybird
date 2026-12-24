@@ -33,10 +33,12 @@ use std::ffi::c_void;
 use crate::abort_on_panic;
 use crate::css::animated_overlay::AnimatedOverlay;
 use crate::css::custom_properties::CustomPropertyRegistry;
+use crate::css::declaration_block::{DeclarationBlockBuilder, DeclaredProperty};
 use crate::css::host_shared::HostShared;
 use crate::css::selector::SelectorListRef;
 use crate::css::style_compute::FfiFontMetrics;
 use crate::css::style_value::RetainedStyleValueData;
+use crate::dom::entry_node::EntryNode;
 
 use super::compiler::ImplicitScopeRoot;
 use super::index::FeatureValue;
@@ -1477,18 +1479,48 @@ pub unsafe extern "C" fn style_engine_set_element_presentational_hint_properties
     };
     // A hint may name a shorthand. Expanded as any declaration block is, it declares every longhand it decides, and so
     // do all declarations the engine is given.
-    let hints = crate::css::declaration_block::DeclarationBlockBuilder::from_specified_properties(
+    let hints = DeclarationBlockBuilder::from_specified_properties(
         // SAFETY: Guaranteed by the caller.
         properties
             .iter()
             .map(|property| unsafe { declaration_from_view(property) }),
     );
-    let has_transitions = declares_transitions(
-        hints
-            .properties
-            .iter()
-            .map(crate::css::declaration_block::DeclaredProperty::borrowed),
-    );
+    queue_presentational_hints(host, node, kind, hints)
+}
+
+/// Publishes the presentation attributes of an SVG element whose hints all come from its own attributes.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_publish_svg_presentation_attributes(
+    host: &DocumentHost,
+    element: EntryNode<'_>,
+) -> bool {
+    let (main_thread, element) = element.enter();
+    let node = element
+        .style_node_id()
+        .expect("a published element has a style node identity");
+    let element = element
+        .read(&main_thread)
+        .as_element()
+        .expect("an SVG element is an element");
+    // NB: Each attribute maps to a distinct property on a given element. Only one of transform,
+    //     gradientTransform and patternTransform applies to any one class.
+    let hints = crate::svg::svg_element::with_presentation_attribute_style(element, |style| {
+        DeclarationBlockBuilder::from_specified_properties(style.iter().map(|(property_id, value)| DeclaredProperty {
+            property_id: *property_id,
+            important: false,
+            value: value.clone(),
+        }))
+    });
+    queue_presentational_hints(host, node, FfiElementDeclarationKind::SvgPresentationAttribute, hints)
+}
+
+fn queue_presentational_hints(
+    host: &DocumentHost,
+    node: StyleNodeID,
+    kind: FfiElementDeclarationKind,
+    hints: DeclarationBlockBuilder,
+) -> bool {
+    let has_transitions = declares_transitions(hints.properties.iter().map(DeclaredProperty::borrowed));
     super::engine_calls::queue(
         host,
         super::engine_calls::EngineWrite::PresentationalHints {

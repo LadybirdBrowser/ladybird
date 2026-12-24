@@ -240,8 +240,11 @@ pub(crate) fn is_presentational_hint(element: Element<'_>, name: usize) -> bool 
     presentation_attribute_property(element.node().class_id(), name).is_some()
 }
 
-/// Appends the properties that the presentation attributes of `element` set to `hints`.
-pub(crate) fn presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+/// Borrows the properties that the presentation attributes of the element set, in attribute order.
+pub(crate) fn with_presentation_attribute_style<R>(
+    element: Element<'_>,
+    read: impl FnOnce(&[(u16, StyleValueArc)]) -> R,
+) -> R {
     let node = NodeRef::from(element.node());
     let mut style = state(&node).presentation_attribute_style.borrow_mut();
     let style = style.get_or_insert_with(|| {
@@ -258,9 +261,16 @@ pub(crate) fn presentational_hints(element: Element<'_>, hints: &mut Presentatio
             })
             .collect()
     });
-    for (property, value) in style.iter() {
-        hints.set(*property, value.clone());
-    }
+    read(style)
+}
+
+/// Appends the properties that the presentation attributes of `element` set to `hints`.
+pub(crate) fn presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    with_presentation_attribute_style(element, |style| {
+        for (property, value) in style {
+            hints.set(*property, value.clone());
+        }
+    });
 }
 
 /// Sets the property that the attribute `name` of `element` sets to what its new value parses to, if the element's

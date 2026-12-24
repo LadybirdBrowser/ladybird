@@ -151,6 +151,22 @@ u8 StyleEngineFFI::web_css_associated_pseudo_kind_plus_one(DOM::Node const* elem
     return associated_pseudo_kind_plus_one(as<DOM::Element>(*element));
 }
 
+void publish_presentational_hints(DOM::Element& element)
+{
+    // OPTIMIZATION: Rust already has all the hints for SVG elements without link or dimension hints.
+    if (element.is_svg_element()
+        && !element.matches_link_pseudo_class()
+        && !element.matches_visited_pseudo_class()
+        && !element.supports_dimension_attributes()) {
+        if (auto* engine = style_engine_for_published(element)) {
+            if (StyleEngineFFI::style_engine_publish_svg_presentation_attributes(engine->host(), &element))
+                engine->note_css_transitions_may_observe_style_changes();
+            return;
+        }
+    }
+    StyleComputer::collect_presentational_hint_properties({ element });
+}
+
 // An element's hints move when something beside its own attributes that they are mapped from
 // moves: the table a cell is under, the <source> an image takes its dimensions from, the body's
 // link colours for a link, an input entering or leaving the Image Button state. Publish them again.
@@ -159,7 +175,7 @@ void republish_presentational_hints(DOM::Element& element)
     auto* style_engine = style_engine_for_identified(element);
     if (!style_engine)
         return;
-    StyleComputer::collect_presentational_hint_properties({ element });
+    publish_presentational_hints(element);
     // The hints moved, and so does the style they are cascaded into.
     record_element_declarations_changed(element, ElementDeclarationKind::SvgPresentationAttribute, true, true);
 }
@@ -432,7 +448,7 @@ void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element
     if ((publishes & BESIDE_ROW_PARTS_AND_INLINE_STYLE) && element.has_inline_style_declarations())
         record_element_inline_style_properties(element);
     if (publishes & BESIDE_ROW_HINTS)
-        StyleComputer::collect_presentational_hint_properties({ element });
+        publish_presentational_hints(element);
     if (publishes & BESIDE_ROW_REPLACED_CONTENT)
         publish_element_replaced_content_input(element, element.document().style_computer().style_engine());
 }
