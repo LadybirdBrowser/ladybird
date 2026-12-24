@@ -1774,6 +1774,9 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
 // Input waits for the compositor to finish scrolling for a key, so later input cannot overtake it.
 void ViewImplementation::send_queued_input_events()
 {
+    // A page whose process is gone still displays the tab until another page takes its place.
+    drop_input_events_if([](auto const& pending) { return !pending.endpoint->is_open(); }, FinishDroppedInput::Yes);
+
     bool awaiting_scroll_change = false;
     bool has_earlier_pinch_yet_to_zoom = false;
     for (size_t index = 0; index < m_pending_input_events.size(); ++index) {
@@ -2271,17 +2274,23 @@ bool ViewImplementation::take_input_to_open_link_in_new_tab(Badge<WebContentPage
 
 void ViewImplementation::did_lose_input_event_endpoint(Badge<WebContentPage>, WebContentPage& page, WebContentProcessLost process_lost)
 {
+    drop_input_events_if([&](auto const& pending) { return pending.endpoint.ptr() == &page; },
+        process_lost == WebContentProcessLost::Yes ? FinishDroppedInput::No : FinishDroppedInput::Yes);
+    send_queued_input_events();
+}
+
+void ViewImplementation::drop_input_events_if(Function<bool(PendingInputEvent const&)> const& should_drop, FinishDroppedInput finish_dropped_input)
+{
     Vector<PendingInputEvent> dropped;
     m_pending_input_events.remove_all_matching([&](PendingInputEvent& pending) {
-        if (pending.endpoint.ptr() != &page)
+        if (!should_drop(pending))
             return false;
         auto event_id = Web::input_event_id(pending.event);
         m_inputs_to_open_links_in_new_tabs.remove_all_matching([&](auto const& input) { return input.event_id == event_id; });
-        if (process_lost == WebContentProcessLost::No && (pending.event.has<Web::KeyEvent>() || pending.event.has<Web::MouseEvent>()))
+        if (finish_dropped_input == FinishDroppedInput::Yes && (pending.event.has<Web::KeyEvent>() || pending.event.has<Web::MouseEvent>()))
             dropped.append(move(pending));
         return true;
     });
-    send_queued_input_events();
     if (dropped.is_empty())
         return;
 
@@ -5433,7 +5442,7 @@ JsonValue ViewImplementation::webdriver_session_history() const
     serialized.set("currentURL"sv, url().serialize());
     serialized.set("displayedURL"sv, m_displayed_url.serialize());
     serialized.set("title"sv, m_title.to_utf8());
-    serialized.set("webContentProcessID"sv, page().client().pid());
+    serialized.set("webContentProcessID"sv, page().is_open() ? JsonValue { page().client().pid() } : JsonValue {});
     serialized.set("backButtonEnabled"sv, m_can_navigate_back);
     serialized.set("forwardButtonEnabled"sv, m_can_navigate_forward);
     serialized.set("crashOverlayActive"sv, crash_overlay_active());
@@ -6382,6 +6391,9 @@ NonnullRefPtr<Core::Promise<LexicalPath>> ViewImplementation::take_screenshot(Sc
         break;
     }
 
+    if (!page().is_open())
+        return Core::Promise<LexicalPath>::rejected(Error::from_string_literal("The page has no process to paint a screenshot"));
+
     auto promise = Core::Promise<LexicalPath>::construct();
     m_pending_screenshot = promise;
     page().async_take_document_screenshot(request_screenshot_of_page(), type == ScreenshotType::Visible);
@@ -6407,6 +6419,11 @@ NonnullRefPtr<Core::Promise<LexicalPath>> ViewImplementation::take_dom_node_scre
         // For simplicity, only allow taking one screenshot at a time for now. Revisit if we need
         // to allow spamming screenshot requests for some reason.
         promise->reject(Error::from_string_literal("A screenshot request is already in progress"));
+        return promise;
+    }
+
+    if (!page().is_open()) {
+        promise->reject(Error::from_string_literal("The page has no process to paint a screenshot"));
         return promise;
     }
 

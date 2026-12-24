@@ -156,7 +156,7 @@ void TabPerformanceMonitor::sample()
         if (view.owner_view_id().has_value())
             return IterationDecision::Continue;
         Optional<pid_t> top_level_process;
-        if (auto page = view.traversable().display_page())
+        if (auto page = view.traversable().display_page(); page && page->is_open())
             top_level_process = page->client().pid();
         auto stats = m_tabs.ensure(view.view_id()).sample(now, processes.ensure(view.view_id()), top_level_process);
         if (auto sharing = tabs_sharing_processes.get(view.view_id()); sharing.has_value())
