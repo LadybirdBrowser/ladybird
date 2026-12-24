@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @counter-style symbolic { system: symbolic; symbols: "*"; }
+    @counter-style additive { system: additive; additive-symbols: 5 "V", 1 "I"; }
+    @counter-style padded { system: extends decimal; pad: 2147483647 "0"; }
+    @counter-style first { system: symbolic; symbols: "*"; fallback: second; }
+    @counter-style second { system: symbolic; symbols: "+"; fallback: first; }
+    @counter-style padded-star { system: cyclic; symbols: "*"; pad: 152 "0"; }
+    li { list-style-position: inside; width: max-content; }
+    span { display: inline-block; }
+</style>
+<div id="host"></div>
+<script>
+    test(() => {
+        const width = (value, style) => {
+            host.innerHTML = `<ul><li value="${value}" style="list-style-type: ${style}">x</li></ul>
+                <style>
+                    #counter::before { counter-reset: c ${value}; content: counter(c, ${style}); }
+                    #counters::before { counter-reset: c ${value}; content: counters(c, ".", ${style}); }
+                </style>
+                <span id="counter"></span><span id="counters"></span>`;
+            return [...host.querySelectorAll("li, span")].map((element) => element.getBoundingClientRect().width);
+        };
+        // The marker of a symbols() style ends in a space alone.
+        const symbolsDecimal = "symbols(numeric '0' '1' '2' '3' '4' '5' '6' '7' '8' '9')";
+        const usesDecimal = (value, style) => {
+            const decimal = width(value, style.startsWith("symbols(") ? symbolsDecimal : "decimal");
+            return width(value, style).map((styled, index) => styled === decimal[index]);
+        };
+        for (const style of ["symbolic", "additive", "padded", "first", "symbols(symbolic '*')"]) {
+            for (const value of [2147483647, -2147483647])
+                println(`${style} ${value}: ${usesDecimal(value, style)}`);
+        }
+        println(`symbolic 150: ${usesDecimal(150, "symbolic")}`);
+        println(`symbolic 151: ${usesDecimal(151, "symbolic")}`);
+
+        const widthOfLastAfterInsertion = (style) => {
+            host.innerHTML = `<ol style="list-style-type: ${style}">${"<li>x</li>".repeat(9)}</ol>`;
+            const last = host.querySelector("li:last-child");
+            last.getBoundingClientRect();
+            host.firstChild.prepend(document.createElement("li"));
+            return last.getBoundingClientRect().width;
+        };
+        println(`renumbered: ${widthOfLastAfterInsertion("padded-star") === widthOfLastAfterInsertion("decimal")}`);
+    });
+</script>
