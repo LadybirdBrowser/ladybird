@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.createElement("div");
+        host.innerHTML = '<b id="0"></b><i id="99"></i><i id="01"></i><i id="4294967295"></i><i id="x"></i>';
+        const collection = host.children;
+        println(Object.getOwnPropertyNames(collection).join(","));
+        println(Object.hasOwn(collection, "99"));
+        println(collection.namedItem("99") === collection[1]);
+        println(collection["01"] === collection[2]);
+        println(collection["4294967295"] === collection[3]);
+        println(Reflect.ownKeys(new Proxy(collection, {})).join(","));
+
+        host.dataset["0"] = "numeric";
+        println(Object.keys(host.dataset).join(","));
+        println(host.dataset["0"]);
+    });
+</script>
