@@ -91,7 +91,10 @@ private:
     virtual void stop_animation_decode(i64 session_id) override;
     virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override;
 
-    // A frame client only plays the animations of the client that connected it, so it does not keep the decoder running.
+    void disconnect_frame_clients();
+
+    // A frame client only decodes for the client that connected it. It goes along with that client, and does not keep the
+    // decoder running.
     enum class IsFrameClient : u8 {
         No,
         Yes,

@@ -30,6 +30,7 @@ endpoint ImageDecoderServer
     request_animation_frames(i64 session_id, u32 start_frame_index, u32 count) => async (ImageDecoder::FrameResult result)
     stop_animation_decode(i64 session_id) =|
 
-    // Takes a further client, which can ask for frames of the animation sessions this one's decodes opened.
+    // Takes a further client, which can ask for frames of the animation sessions this one's decodes opened. It is
+    // disconnected along with this one.
     connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) =|
 }

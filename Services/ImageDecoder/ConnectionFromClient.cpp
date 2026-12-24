@@ -55,6 +55,8 @@ void ConnectionFromClient::die()
     m_pending_frame_jobs.clear();
 
     m_group->clients.remove(this);
+    if (m_is_frame_client == IsFrameClient::No)
+        disconnect_frame_clients();
     if (m_group->clients.is_empty())
         m_group->animation_sessions.clear();
 
@@ -65,6 +67,18 @@ void ConnectionFromClient::die()
     if (m_is_frame_client == IsFrameClient::No)
         --s_client_count;
     exit_if_no_longer_needed();
+}
+
+// The process that connected them may have to leave this decoder to others, e.g. as it comes to host another site.
+void ConnectionFromClient::disconnect_frame_clients()
+{
+    Vector<NonnullRefPtr<ConnectionFromClient>> frame_clients;
+    for (auto* client : m_group->clients) {
+        if (client->m_is_frame_client == IsFrameClient::Yes)
+            frame_clients.append(*client);
+    }
+    for (auto& frame_client : frame_clients)
+        frame_client->shutdown();
 }
 
 static void decode_image_to_bitmaps_and_durations_with_decoder(Gfx::ImageDecoder const& decoder, Optional<Gfx::IntSize> ideal_size, Vector<RefPtr<Gfx::Bitmap>>& bitmaps, Vector<u32>& durations)
