@@ -325,10 +325,10 @@ test("repeated literal replacements still perform every conversion and callback"
 
 test("literal replacement chains survive eviction and collection", () => {
     const source = "0123456789".repeat(4);
-    for (let i = 0; i < 600; ++i) {
+    for (let i = 0; i < 1200; ++i) {
         const replacement = String(i);
         const first = source.replace("012", replacement);
         expect(first.replace("3456", "!")).toBe(replacement + "!" + source.slice(7));
-        if (i === 300) gc();
+        if (i === 600) gc();
     }
 });
