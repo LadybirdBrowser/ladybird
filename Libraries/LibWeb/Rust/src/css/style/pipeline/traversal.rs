@@ -901,7 +901,15 @@ impl<'a> Scratch<'a> {
         if only_matches_moved && !self.reason_flipped && context.records.keep_previous(node) {
             return Self::children_are_styled(context, node);
         }
-        if let (true, Some(reasons)) = (rematched, reasons) {
+        // A change to inherited values can require a new style even when every selector
+        // still gives the same answer. Keep the rule IDs until we know whether we can share.
+        let deferred_matches = if rematched && !self.reason_flipped && !only_matches_moved {
+            context.records.matches_of(node)
+        } else {
+            None
+        };
+        let have_full_matches = rematched && deferred_matches.is_none();
+        if let (true, Some(reasons)) = (have_full_matches, reasons) {
             self.merge_reason_answers(context, node, reasons);
             // NB: Nor does its style move where the entries answering otherwise decide nothing.
             if only_matches_moved && self.flipped_reasons_lose(context, node, reasons) {
@@ -925,8 +933,8 @@ impl<'a> Scratch<'a> {
                     host_facts.adjustment_facts,
                 )
             });
-        // A rematched element already has all its matches, including the ones that
-        // revalidate for style sharing. Only a fresh match needs the ancestor filter.
+        // A rematched element knows its matches, including the ones that revalidate
+        // for style sharing. Only a fresh match needs the ancestor filter.
         if !rematched {
             // Match against the ancestors in the element's own tree, even when it inherits along the flat tree.
             self.ancestors.enter_parent(&state.projection, parent);
@@ -945,9 +953,17 @@ impl<'a> Scratch<'a> {
                 // Keep a full match we already have, including one we waited to share.
                 if !have_matches {
                     matches.clear();
-                    matcher
-                        .match_revalidation_entries(node, facts, filter, key.is_reached_from_other_trees(), matches)
-                        .ok()?;
+                    if let Some(entries) = deferred_matches {
+                        for &entry in entries.iter() {
+                            if context.index.entries.view(entry as usize).revalidates() {
+                                matches.push(matcher.element_match(node, entry));
+                            }
+                        }
+                    } else {
+                        matcher
+                            .match_revalidation_entries(node, facts, filter, key.is_reached_from_other_trees(), matches)
+                            .ok()?;
+                    }
                 }
                 Some(super::sharing::revalidation_of(context.index, matches))
             })?;
@@ -975,8 +991,13 @@ impl<'a> Scratch<'a> {
             });
             Some(Self::children_are_styled(context, node))
         };
-        if let Some(style_children) = share(self, rematched) {
+        if let Some(style_children) = share(self, have_full_matches) {
             return style_children;
+        }
+        if let Some(entries) = deferred_matches {
+            self.matches.clear();
+            self.matches
+                .extend(entries.iter().map(|&entry| self.matcher.element_match(node, entry)));
         }
         let matched = rematched || {
             self.matches.clear();
