@@ -151,6 +151,31 @@ impl Default for CacheableSetPropertyMetadata {
     }
 }
 
+/// What [[Set]] returns: true for `Succeeded`, and false for the others, which tell errors why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SetResult {
+    // NB: The hooks of host objects may return a bool instead, so these two have the values of one.
+    Refused = 0,
+    Succeeded = 1,
+    RefusedByProxyTrap,
+    RefusedForGetterOnlyProperty,
+    RefusedForNonExtensibleObject,
+    RefusedForReadOnlyProperty,
+}
+
+impl SetResult {
+    pub fn succeeded(self) -> bool {
+        self == Self::Succeeded
+    }
+}
+
+impl From<bool> for SetResult {
+    fn from(succeeded: bool) -> Self {
+        if succeeded { Self::Succeeded } else { Self::Refused }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PropertyKind {
@@ -250,7 +275,7 @@ pub type InternalSet = fn(
     Value,
     Option<&mut CacheableSetPropertyMetadata>,
     PropertyLookupPhase,
-) -> ThrowCompletionOr<bool>;
+) -> ThrowCompletionOr<SetResult>;
 
 /// [[SetPrototypeOf]].
 pub type InternalSetPrototypeOf = fn(&Object, &Vm, Option<Gc<Object>>) -> ThrowCompletionOr<bool>;
@@ -1091,7 +1116,7 @@ impl Object {
         )?;
 
         // 2. If success is false and Throw is true, throw a TypeError exception.
-        if !success && throw_exceptions == ShouldThrowExceptions::Yes {
+        if !success.succeeded() && throw_exceptions == ShouldThrowExceptions::Yes {
             // NB: Reporting the error must not invoke a proxy's getOwnPropertyDescriptor trap.
             if property_key.is_string()
                 && self.has_ordinary_named_property_lookup_and_set()
@@ -2671,7 +2696,7 @@ impl Object {
         receiver: Value,
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         (self.methods().internal_set.unwrap_or(Object::ordinary_set))(
             self,
             vm,
@@ -3284,7 +3309,7 @@ impl Object {
         receiver: Value,
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         assert!(!value.is_empty());
         assert!(!receiver.is_empty());
 
@@ -3316,7 +3341,7 @@ impl Object {
         property_key: &PropertyKey,
         value: Value,
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         let this_value = Value::from_object(self.as_gc());
         let mut prototype = self.internal_get_prototype_of(vm)?;
         while let Some(current) = prototype {
@@ -3361,7 +3386,7 @@ impl Object {
         own_descriptor: Option<PropertyDescriptor>,
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         assert!(!value.is_empty());
         assert!(!receiver.is_empty());
 
@@ -3461,12 +3486,12 @@ impl Object {
                 .writable
                 .expect("a data descriptor of an own property is complete")
             {
-                return Ok(false);
+                return Ok(SetResult::RefusedForReadOnlyProperty);
             }
 
             // b. If Receiver is not an Object, return false.
             if !receiver.is_object() {
-                return Ok(false);
+                return Ok(SetResult::Refused);
             }
 
             let receiver_object = receiver.as_object();
@@ -3483,7 +3508,7 @@ impl Object {
             if let Some(existing) = existing_descriptor {
                 // i. If IsAccessorDescriptor(existingDescriptor) is true, return false.
                 if existing.is_accessor_descriptor() {
-                    return Ok(false);
+                    return Ok(SetResult::Refused);
                 }
 
                 // ii. If existingDescriptor.[[Writable]] is false, return false.
@@ -3491,7 +3516,7 @@ impl Object {
                     .writable
                     .expect("a data descriptor of an own property is complete")
                 {
-                    return Ok(false);
+                    return Ok(SetResult::RefusedForReadOnlyProperty);
                 }
 
                 // NOTE: We don't cache non-setter properties in the prototype chain, as that's a weird
@@ -3510,7 +3535,7 @@ impl Object {
                     && !value.is_accessor()
                 {
                     receiver_object.replace_direct(vm, offset, value);
-                    return Ok(true);
+                    return Ok(SetResult::Succeeded);
                 }
 
                 // iii. Let valueDesc be the PropertyDescriptor { [[Value]]: V }.
@@ -3520,12 +3545,9 @@ impl Object {
                 };
 
                 // iv. Return ? Receiver.[[DefineOwnProperty]](P, valueDesc).
-                return receiver_object.internal_define_own_property(
-                    vm,
-                    property_key,
-                    &mut value_descriptor,
-                    Some(&existing_descriptor),
-                );
+                return receiver_object
+                    .internal_define_own_property(vm, property_key, &mut value_descriptor, Some(&existing_descriptor))
+                    .map(SetResult::from);
             }
             // e. Else,
             else {
@@ -3547,7 +3569,7 @@ impl Object {
 
         // 5. If setter is undefined, return false.
         let Some(setter) = setter else {
-            return Ok(false);
+            return Ok(SetResult::RefusedForGetterOnlyProperty);
         };
 
         update_inline_cache_for_property_change(cacheable_metadata, false);
@@ -3556,7 +3578,7 @@ impl Object {
         call_function_object(vm, setter, accessor_this_value(&setter, receiver), &[value])?;
 
         // 7. Return true.
-        Ok(true)
+        Ok(SetResult::Succeeded)
     }
 
     // 10.1.10 [[Delete]] ( P ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-delete-p
@@ -5721,10 +5743,10 @@ fn create_data_property_for_set(
     property_key: &PropertyKey,
     value: Value,
     cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
-) -> ThrowCompletionOr<bool> {
+) -> ThrowCompletionOr<SetResult> {
     let no_existing_descriptor = None;
     let mut new_property_offset = None;
-    let result = receiver.create_data_property(
+    let succeeded = receiver.create_data_property(
         vm,
         property_key,
         value,
@@ -5744,7 +5766,10 @@ fn create_data_property_for_set(
             ..Default::default()
         };
     }
-    Ok(result)
+    if !succeeded && receiver.ordinary_extensibility() == Some(false) {
+        return Ok(SetResult::RefusedForNonExtensibleObject);
+    }
+    Ok(succeeded.into())
 }
 
 impl Object {

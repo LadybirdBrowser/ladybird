@@ -25,7 +25,9 @@ use crate::layout::host_class::{
 };
 use crate::layout::object::Object;
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::object::{CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, PropertyLookupPhase};
+use crate::runtime::object::{
+    CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, PropertyLookupPhase, SetResult,
+};
 
 /// The engine flags that every kind of host object copies into the objects of its class.
 const FLAGS_COPIED_INTO_OBJECTS: u32 = JS_HOST_CLASS_IS_PLATFORM_OBJECT
@@ -254,6 +256,23 @@ pub fn completion_without_result_from_hook(completion: JSCompletion) -> ThrowCom
 /// The completion of a hook whose normal completion carries a bool, as 0 or 1.
 pub fn bool_completion_from_hook(completion: JSCompletion) -> ThrowCompletionOr<bool> {
     completion_from_abi(completion).map(|payload| payload.0 != 0)
+}
+
+/// The completion of a [[Set]] hook, whose normal completion carries a SetResult.
+pub fn set_result_completion_from_hook(completion: JSCompletion) -> ThrowCompletionOr<SetResult> {
+    completion_from_abi(completion).map(|payload| {
+        [
+            SetResult::Refused,
+            SetResult::Succeeded,
+            SetResult::RefusedByProxyTrap,
+            SetResult::RefusedForGetterOnlyProperty,
+            SetResult::RefusedForNonExtensibleObject,
+            SetResult::RefusedForReadOnlyProperty,
+        ]
+        .into_iter()
+        .find(|result| *result as u64 == payload.0)
+        .expect("a [[Set]] hook returns a SetResult")
+    })
 }
 
 /// The completion of a hook whose normal completion carries an object or null.

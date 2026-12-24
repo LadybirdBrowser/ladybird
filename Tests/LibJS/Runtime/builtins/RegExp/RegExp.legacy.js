@@ -58,7 +58,9 @@ test("They should be read only (strict mode)", () => {
         RegExp["$1"] = "fisk";
         expect(true).toBeFalse(); // SHOULD NOT REACH HERE
     } catch (e) {
-        expect(String(e)).toBe("TypeError: Cannot set property '$1' of [object RegExpConstructor]");
+        expect(String(e)).toBe(
+            "TypeError: Cannot set property '$1' of [object RegExpConstructor] which has only a getter"
+        );
         expect(RegExp.$1).toBe("123.456");
     }
 

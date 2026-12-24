@@ -32,7 +32,7 @@ use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
 use crate::runtime::function_prototype::STACK_ARGUMENT_CAPACITY;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, KnownOwnProperty,
-    MayInterfereWithIndexedPropertyAccess, ObjectMethods, PropertyLookupPhase, StackFrameInfo,
+    MayInterfereWithIndexedPropertyAccess, ObjectMethods, PropertyLookupPhase, SetResult, StackFrameInfo,
 };
 use crate::runtime::property_descriptor::{PropertyDescriptor, from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
@@ -881,7 +881,7 @@ impl ProxyObject {
         receiver: Value,
         _cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         _phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
         let proxy = as_proxy_object(object);
 
@@ -941,12 +941,12 @@ impl ProxyObject {
 
         // 8. If booleanTrapResult is false, return false.
         if !trap_result {
-            return Ok(false);
+            return Ok(SetResult::RefusedByProxyTrap);
         }
 
         // OPTIMIZATION: Steps 9 and 10 have no effect for a target whose property may have any value.
         if may_have_any_value(target, property_key) {
-            return Ok(true);
+            return Ok(SetResult::Succeeded);
         }
 
         // 9. Let targetDesc be ? target.[[GetOwnProperty]](P).
@@ -973,7 +973,7 @@ impl ProxyObject {
         }
 
         // 11. Return true.
-        Ok(true)
+        Ok(SetResult::Succeeded)
     }
 
     // 10.5.10 [[Delete]] ( P ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-delete-p

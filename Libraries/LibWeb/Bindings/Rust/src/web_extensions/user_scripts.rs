@@ -874,7 +874,7 @@ fn trap_set(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
         None,
         PropertyLookupPhase::OwnProperty,
     );
-    Ok(Value::from_bool(membrane.into_api_script(vm, result)?))
+    Ok(Value::from_bool(membrane.into_api_script(vm, result)?.succeeded()))
 }
 
 fn trap_delete_property(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    "use strict";
+    test(() => {
+        function printError(object, name) {
+            try {
+                object[name] = 1;
+                println(`${name}: did not throw`);
+            } catch (error) {
+                println(`${name}: ${error}`);
+            }
+        }
+
+        function createCollection() {
+            const host = document.createElement("div");
+            host.innerHTML = '<b id="foo"></b>';
+            return host.children;
+        }
+
+        printError(createCollection(), "foo");
+        printError(createCollection(), "0");
+        printError(createCollection(), "length");
+
+        const forwarding = createCollection();
+        Object.setPrototypeOf(forwarding, new Proxy({}, {}));
+        printError(forwarding, "foo");
+
+        const calls = [];
+        const refusing = createCollection();
+        Object.setPrototypeOf(refusing, new Proxy({}, {
+            set() {
+                calls.push("set");
+                return false;
+            },
+            getOwnPropertyDescriptor() {
+                calls.push("getOwnPropertyDescriptor");
+            },
+            getPrototypeOf() {
+                calls.push("getPrototypeOf");
+                return null;
+            },
+        }));
+        printError(refusing, "foo");
+        println(`Proxy traps called: ${calls.join(", ")}`);
+    });
+</script>
