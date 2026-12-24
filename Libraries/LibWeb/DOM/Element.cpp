@@ -1430,8 +1430,21 @@ void Element::apply_display_none_change(DisplayNoneState before)
 {
     auto after = display_none_state();
     VERIFY(after.has_value());
-    if (before.display_ignoring_animations_is_none != after->display_ignoring_animations_is_none)
-        play_or_cancel_animations_of_flat_tree_subtree();
+    if (before.display_ignoring_animations_is_none == after->display_ignoring_animations_is_none)
+        return;
+    // NB: A transition that displays the element until it ends keeps the animations below it running, but not its own.
+    if (after->display_ignoring_animations_is_none)
+        cancel_css_animations_and_transitions();
+    play_or_cancel_animations_of_flat_tree_subtree();
+}
+
+void Element::cancel_animations_of_hidden_flat_tree_descendants()
+{
+    for_each_inclusive_descendant_element_in_flat_tree(*this, [&](Element& element) {
+        if (&element != this)
+            element.play_or_cancel_animations_after_display_property_change();
+        return TraversalDecision::Continue;
+    });
 }
 
 void Element::play_or_cancel_animations_of_flat_tree_subtree()
@@ -3738,9 +3751,9 @@ void Element::play_or_cancel_animations_after_display_property_change()
     // AD-HOC: Other browsers also check for ancestors which meet the above criteria, so we do that as well.
     // FIXME: Do we need to open a spec issue for this?
 
-    auto has_inclusive_ancestor_with_display_none_ignoring_animations = CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(this);
+    auto has_inclusive_ancestor_hidden_by_display_none = CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this);
 
-    if (has_inclusive_ancestor_with_display_none_ignoring_animations) {
+    if (has_inclusive_ancestor_hidden_by_display_none) {
         cancel_css_animations_and_transitions();
         return;
     }

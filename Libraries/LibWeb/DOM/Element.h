@@ -283,6 +283,8 @@ public:
     // Terminates or resumes the animations of a subtree whose display, ignoring animations, left or entered none since
     // `before`, and clears the styles of a subtree that became display:none.
     void apply_display_none_change(DisplayNoneState before);
+    // Terminates the animations of what is below the element in the flat tree, which its animations display no more.
+    void cancel_animations_of_hidden_flat_tree_descendants();
     // Terminates or resumes the animations of the element and of what is below it in the flat tree.
     void play_or_cancel_animations_of_flat_tree_subtree();
     // As above, for a subtree that may have entered the flat tree, whose animations a record that did not move has yet

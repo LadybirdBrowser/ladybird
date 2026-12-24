@@ -225,7 +225,7 @@ impl Live {
             let mut parent_is_displayed = true;
             let Some(first) = chain.iter().position(|&element| {
                 let record = self.records.get(element).filter(|_| parent_is_displayed);
-                parent_is_displayed = record.is_some_and(|record| record.is_displayed());
+                parent_is_displayed = record.is_some_and(|record| state.displays_descendants(element, record));
                 record.is_none()
             }) else {
                 continue;
@@ -333,13 +333,13 @@ impl Live {
             match self.records.get(element) {
                 Some(record)
                     if parent_kept_current
-                        && (record.is_displayed()
+                        && (state.displays_descendants(element, record)
                             || state
                                 .element_custom_property_data
                                 .get(&element)
                                 .is_none_or(|held| held.sampled_over.is_none())) =>
                 {
-                    parent_kept_current = record.is_displayed();
+                    parent_kept_current = state.displays_descendants(element, record);
                 }
                 _ if self.computed_on_demand(element) => parent_kept_current = false,
                 _ => return (chain, Some(index)),

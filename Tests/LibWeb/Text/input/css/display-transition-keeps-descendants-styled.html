@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+.exiting { transition: display 100s allow-discrete; }
+.exiting.own::before { content: "b"; display: block; width: 33px; height: 7px; }
+.child { position: relative; }
+.leaf { display: inline-block; width: 20px; height: 10px; }
+.wide .leaf { width: 70px; }
+.animated { animation: move 100s; }
+@keyframes move { from { left: 0; } to { left: 9px; } }
+.starting .leaf { opacity: 1; transition: opacity 100s; }
+@starting-style { .starting .leaf { opacity: 0; } }
+</style>
+<div id="root"></div>
+<script>
+asyncTest(async done => {
+    const build = (classes = "exiting", leafClasses = "leaf") => {
+        root.innerHTML = `<div class="outer"><div class="${classes}"><div class="child"><b class="${leafClasses}">x</b></div></div></div>`;
+        const outer = root.firstChild;
+        const exiting = outer.firstChild;
+        const child = exiting.firstChild;
+        return { outer, exiting, child, leaf: child.firstChild };
+    };
+    // The box is read first, as reading the computed style can bring the style up to date.
+    const describe = leaf => {
+        const offsetParent = leaf.offsetParent?.className ?? null;
+        const visible = leaf.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const width = leaf.getBoundingClientRect().width;
+        return `offsetParent ${offsetParent}, visible ${visible}, width ${width}, computed width ${getComputedStyle(leaf).width}`;
+    };
+    const transitions = element => element.getAnimations().map(animation => animation.transitionProperty).join(",") || "none";
+    const finishExit = element => element.getAnimations().forEach(animation => animation.finish());
+    const run = async (name, callback, classes, leafClasses) => {
+        const elements = build(classes, leafClasses);
+        elements.leaf.offsetWidth;
+        await animationFrame();
+        println(`${name}: ${await callback(elements)}`);
+    };
+
+    await run("hidden", ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        return describe(leaf);
+    });
+    await run("hidden two frames ago", async ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        await animationFrame();
+        return describe(leaf);
+    });
+    await run("restyled while hiding", async ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        exiting.classList.add("wide");
+        const restyled = describe(leaf);
+        leaf.style.width = "90px";
+        return `${restyled}; ${describe(leaf)}`;
+    });
+    await run("restyled as it is hidden", ({ exiting, leaf }) => {
+        leaf.style.width = "var(--width)";
+        exiting.style.cssText = "display: none; --width: 5px";
+        return describe(leaf);
+    });
+    await run("added while hiding", async ({ exiting, child }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        const added = document.createElement("i");
+        added.className = "leaf";
+        child.append(added);
+        return describe(added);
+    });
+    await run("shown again while hiding", async ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        exiting.style.display = "";
+        return describe(leaf);
+    });
+    await run("removed while hiding", async ({ outer, exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        exiting.remove();
+        const removed = leaf.offsetParent;
+        outer.append(exiting);
+        return `offsetParent ${removed}; ${describe(leaf)}`;
+    });
+    await run("below another element hiding", async ({ outer, exiting, leaf }) => {
+        outer.classList.add("exiting");
+        await animationFrame();
+        exiting.style.display = "none";
+        outer.style.display = "none";
+        const both = describe(leaf);
+        finishExit(exiting);
+        return `${both}; inner done: ${describe(leaf)}`;
+    });
+    await run("hidden at once below an element hiding", async ({ outer, exiting, leaf }) => {
+        outer.classList.add("exiting");
+        exiting.classList.remove("exiting");
+        finishExit(leaf);
+        await animationFrame();
+        outer.style.display = "none";
+        exiting.style.display = "none";
+        const hidden = `${describe(leaf)}, transitions ${transitions(leaf)}`;
+        exiting.style.display = "";
+        return `${hidden}; shown again: ${describe(leaf)}, transitions ${transitions(leaf)}`;
+    }, "exiting starting");
+    await run("finished as an ancestor begins to hide", async ({ outer, exiting, leaf }) => {
+        outer.classList.add("exiting");
+        finishExit(leaf);
+        exiting.style.display = "none";
+        await animationFrame();
+        finishExit(exiting);
+        outer.style.display = "none";
+        const finished = `${describe(leaf)}, transitions ${transitions(leaf)}`;
+        exiting.style.display = "";
+        return `${finished}; shown again: ${describe(leaf)}, transitions ${transitions(leaf)}`;
+    }, "exiting starting");
+    await run("slotted", async ({ outer, child, leaf }) => {
+        const host = document.createElement("div");
+        host.attachShadow({ mode: "open" }).innerHTML = "<style>div { transition: display 100s allow-discrete; }</style><div><slot></slot></div>";
+        host.append(child);
+        outer.append(host);
+        await animationFrame();
+        host.shadowRoot.querySelector("div").style.display = "none";
+        return describe(leaf);
+    });
+    await run("own ::before", async ({ exiting, child }) => {
+        const height = () => exiting.offsetHeight - child.offsetHeight;
+        const shown = height();
+        exiting.style.display = "none";
+        return `height ${shown}, while hiding ${height()}`;
+    }, "exiting own");
+    await run("finished", async ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        finishExit(exiting);
+        const finished = describe(leaf);
+        exiting.style.display = "";
+        return `${finished}; shown again: ${describe(leaf)}`;
+    });
+    await run("canceled", async ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        exiting.getAnimations().forEach(animation => animation.cancel());
+        return describe(leaf);
+    });
+    await run("canceled by a style change", async ({ exiting, leaf }) => {
+        finishExit(leaf);
+        leaf.classList.add("animated");
+        exiting.style.display = "none";
+        await animationFrame();
+        const running = leaf.getAnimations().length;
+        exiting.style.transition = "none";
+        const canceled = `${describe(leaf)}, animations ${running}, then ${leaf.getAnimations().length}`;
+        exiting.style.cssText = "";
+        return `${canceled}; shown again: animations ${leaf.getAnimations().length}`;
+    }, "exiting starting");
+    await run("displayed by a script's animation", async ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        const animation = exiting.animate({ display: ["block", "block"] }, 100000);
+        const displayed = describe(leaf);
+        animation.cancel();
+        return `${displayed}; canceled: ${describe(leaf)}`;
+    }, "");
+    await run("descendant's transition", async ({ exiting, leaf }) => {
+        leaf.style.transition = "width 100s";
+        await animationFrame();
+        leaf.style.width = "60px";
+        leaf.offsetWidth;
+        const [running] = leaf.getAnimations();
+        exiting.style.display = "none";
+        leaf.offsetWidth;
+        await animationFrame();
+        return `${running?.transitionProperty}, kept ${leaf.getAnimations()[0] === running}`;
+    });
+    await run("descendant's CSS animation", async ({ exiting, leaf }) => {
+        const [running] = leaf.getAnimations();
+        exiting.style.display = "none";
+        leaf.offsetWidth;
+        await animationFrame();
+        const kept = leaf.getAnimations()[0] === running;
+        finishExit(exiting);
+        leaf.offsetWidth;
+        return `kept ${kept}, after the end ${leaf.getAnimations().length} ${running.playState}`;
+    }, "exiting", "leaf animated");
+    await run("descendant's CSS animation begun while hiding", async ({ exiting, leaf }) => {
+        exiting.style.display = "none";
+        await animationFrame();
+        leaf.classList.add("animated");
+        return `animations ${leaf.getAnimations().length}`;
+    });
+    await run("descendant hiding before an ancestor", async ({ outer, exiting, leaf }) => {
+        outer.classList.add("exiting");
+        exiting.style.display = "none";
+        await animationFrame();
+        const [running] = exiting.getAnimations();
+        outer.style.display = "none";
+        const both = describe(leaf);
+        return `${both}, ${running?.transitionProperty}, kept ${exiting.getAnimations()[0] === running}`;
+    });
+    await run("descendant's transition begun while hiding", async ({ exiting, leaf }) => {
+        leaf.style.transition = "width 100s";
+        exiting.style.display = "none";
+        await animationFrame();
+        leaf.style.width = "60px";
+        return transitions(leaf);
+    });
+    await run("descendant with a starting style", async ({ exiting, leaf }) => {
+        const started = transitions(leaf);
+        finishExit(leaf);
+        exiting.style.display = "none";
+        const hiding = transitions(leaf);
+        await animationFrame();
+        finishExit(exiting);
+        await animationFrame();
+        exiting.style.display = "";
+        return `shown ${started}, hiding ${hiding}, shown again ${transitions(leaf)}`;
+    }, "exiting starting");
+    await run("descendant changed after the end", async ({ exiting, leaf }) => {
+        leaf.style.transition = "width 100s";
+        exiting.style.display = "none";
+        await animationFrame();
+        finishExit(exiting);
+        await animationFrame();
+        leaf.style.width = "60px";
+        exiting.style.display = "";
+        return `width ${leaf.getBoundingClientRect().width}, transitions ${transitions(leaf)}`;
+    });
+    root.remove();
+    done();
+});
+</script>

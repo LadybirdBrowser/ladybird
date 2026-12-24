@@ -4818,7 +4818,7 @@ fn in_display_none_subtree_for_animations(
             .or_else(|| style_engine.parent_or_shadow_host(node)),
         false => Some(node),
     };
-    start.is_some_and(|start| style_engine.has_inclusive_ancestor_with_display_none_ignoring_animations(start))
+    start.is_some_and(|start| style_engine.has_inclusive_ancestor_hidden_by_display_none(start))
 }
 
 /// The animation plan the record an element or pseudo-element holds decides, where applying it

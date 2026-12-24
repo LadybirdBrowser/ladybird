@@ -946,7 +946,7 @@ impl<'a> Scratch<'a> {
                 }
                 Some(super::sharing::revalidation_of(context.index, matches))
             })?;
-            let (record, matches) = context.records.insert_shared(node, identity);
+            let (_, matches) = context.records.insert_shared(node, identity);
             if let Some((root, before)) = matched_before {
                 scratch.backing_elements_moved = Self::moves_backing_elements(
                     context,
@@ -968,7 +968,7 @@ impl<'a> Scratch<'a> {
                 matches: None,
                 outcome: Outcome::Shared,
             });
-            Some(record.is_displayed())
+            Some(Self::children_are_styled(context, node))
         };
         if let Some(style_children) = share(self, rematched) {
             return style_children;
@@ -1270,7 +1270,7 @@ impl<'a> Scratch<'a> {
         let mut pseudo_element_records = super::records::PseudoElementRecords::new();
         let mut element_dependent = false;
         let element = context.records.get_shared(node).cloned()?;
-        if element.facts().display().is_none() {
+        if !context.records.displays_descendants(node) {
             return Some((pseudo_element_records, element_dependent));
         }
         // NB: Only what a rule styles generates a box here, the marker of a list item and the
@@ -1861,8 +1861,7 @@ impl<'a> Scratch<'a> {
     fn children_are_styled(context: &PassContext<'_>, node: StyleNodeID) -> bool {
         // The descendants of an element that is not displayed have no style to compute.
         // A successful computation or reuse has put the base record in this pass.
-        // As when deciding which pseudo-elements to style, read display before animations.
-        context.records.get(node).is_some_and(Record::is_displayed)
+        context.records.displays_descendants(node)
     }
 
     /// Compute the style of `node` from its cascade into a record.
