@@ -1714,7 +1714,8 @@ static RejectedCertificateKind rejected_certificate_kind(LocalNavigable& navigab
 // and the error page's opaque origin disables the Navigation API.
 static void add_go_back_listener(DOM::Document& document)
 {
-    auto button = document.get_element_by_id("go-back"_utf16);
+    auto button_id = "go-back"_utf16;
+    auto* button = const_cast<DOM::Node*>(DOM::RustFFI::rust_dom_get_element_by_id(&document, button_id.raw_identity()));
     if (!button)
         return;
     auto callback = WebIDL::create_native_callback(document.relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(document), [](DOM::Document& document, DOM::Event*) {

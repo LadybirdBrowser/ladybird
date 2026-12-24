@@ -502,15 +502,6 @@ public:
     template<typename Callback>
     TraversalDecision for_each_shadow_including_descendant(Callback);
 
-    template<typename U>
-    U const* first_flat_tree_ancestor_of_type() const
-    {
-        return const_cast<Node*>(this)->template first_flat_tree_ancestor_of_type<U>();
-    }
-
-    template<typename U>
-    U* first_flat_tree_ancestor_of_type();
-
     template<typename Predicate>
     requires requires(Predicate& predicate, Node const& node) { { predicate(node) } -> ConvertibleTo<bool>; }
     Node const* find_in_shadow_including_ancestry(Predicate&& predicate) const

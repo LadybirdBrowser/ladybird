@@ -9,7 +9,7 @@
             }]
         }],
         "DOM::DocumentType": "shell",
-        "DOM::ParentNode": {
+        "DOM::ParentNode": ["non-IDL shell", {
             "DOM::Document": {
                 "HTML::HTMLDocument": {},
                 "DOM::XMLDocument": {}
@@ -181,6 +181,6 @@
                     "SVG::SVGTitleElement": "shell"
                 }]
             }
-        }
+        }]
     }
 }

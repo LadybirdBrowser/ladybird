@@ -1611,7 +1611,7 @@ private:
 
     void evaluate_media_rules();
 
-    Element* find_a_potential_indicated_element(Utf16View fragment) const;
+    Element* find_a_potential_indicated_element(Utf16String const& fragment) const;
 
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)

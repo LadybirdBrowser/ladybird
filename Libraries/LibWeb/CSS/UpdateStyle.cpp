@@ -426,7 +426,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
             bool const batch = document.is_in_style_stabilization_epoch() && has_flag(main_effects, CSS::MainEffects::DecidedTransitionStep)
                 && !sample_animations && !abstract_element.custom_property_data_is_animation_overlay()
                 && !changes_subtree
-                && element->is_html_element() && !element->shadow_root() && !element->first_element_child()
+                && element->is_html_element() && !element->shadow_root() && !element->first_child_of_type<DOM::Element>()
                 && !is<HTML::HTMLSlotElement>(*element);
             if (!batch) {
                 publish_transitions();

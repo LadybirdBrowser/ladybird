@@ -3520,20 +3520,20 @@ Document::IndicatedPart Document::determine_the_indicated_part()
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#find-a-potential-indicated-element
-Element* Document::find_a_potential_indicated_element(Utf16View fragment) const
+Element* Document::find_a_potential_indicated_element(Utf16String const& fragment) const
 {
     // To find a potential indicated element given a Document document and a string fragment, run these steps:
 
     // 1. If there is an element in the document tree whose root is document and that has an ID equal to
     //    fragment, then return the first such element in tree order.
-    if (auto element = get_element_by_id(fragment))
-        return const_cast<Element*>(element.ptr());
+    if (auto const* element = RustFFI::rust_dom_get_element_by_id(this, fragment.raw_identity()))
+        return static_cast<Element*>(const_cast<Node*>(element));
 
     // 2. If there is an a element in the document tree whose root is document that has a name attribute
     //    whose value is equal to fragment, then return the first such element in tree order.
     Element* element_with_name = nullptr;
     root().for_each_in_subtree_of_type<Element>([&](Element const& element) {
-        if (element.name().has_value() && element.name()->view() == fragment) {
+        if (element.name().has_value() && *element.name() == fragment) {
             element_with_name = const_cast<Element*>(&element);
             return TraversalDecision::Break;
         }
