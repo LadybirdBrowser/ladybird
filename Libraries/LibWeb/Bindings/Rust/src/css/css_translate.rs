@@ -15,13 +15,14 @@ use super::css_transform_component::{
     AnyCSSTransformComponent, CSSTransformComponent, Is2D, argument_style_value, create_dom_matrix,
 };
 use super::css_unit_value::CSSUnitValue;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::matrix::Matrix4;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSTranslate {
     transform_component: CSSTransformComponent,
     x: GcRefCell<AnyCSSNumericValue>,
@@ -31,11 +32,7 @@ pub(crate) struct CSSTranslate {
 
 impl Wrappable for CSSTranslate {}
 
-impl Inherits<CSSTransformComponent> for CSSTranslate {
-    fn parent(&self) -> &CSSTransformComponent {
-        &self.transform_component
-    }
-}
+inherits!(CSSTranslate, CSSTransformComponent, transform_component);
 
 fn matches_length_percentage(value: &AnyCSSNumericValue) -> bool {
     value

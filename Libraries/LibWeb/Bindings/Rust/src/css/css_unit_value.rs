@@ -20,11 +20,12 @@ use super::css_numeric_value::{AnyCSSNumericValue, CSSNumericValue};
 use super::css_style_value::PerformTypeCheck;
 use super::typed_om;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSUnitValue {
     numeric_value: CSSNumericValue,
     #[gc(untraced)]
@@ -35,11 +36,7 @@ pub(crate) struct CSSUnitValue {
 
 impl Wrappable for CSSUnitValue {}
 
-impl Inherits<CSSNumericValue> for CSSUnitValue {
-    fn parent(&self) -> &CSSNumericValue {
-        &self.numeric_value
-    }
-}
+inherits!(CSSUnitValue, CSSNumericValue, numeric_value);
 
 impl CSSUnitValue {
     /// A new CSSUnitValue with a unit that is known to be one.

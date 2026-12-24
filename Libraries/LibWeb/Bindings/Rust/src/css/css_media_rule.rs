@@ -12,7 +12,7 @@ use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
 use super::media_list::MediaList;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::GcRefCell;
@@ -21,6 +21,7 @@ use libweb_rust::NativeRule;
 use std::rc::Rc;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSMediaRule {
     condition_rule: CSSConditionRule,
     media: GcRefCell<Option<Ref<MediaList>>>,
@@ -28,11 +29,7 @@ pub(crate) struct CSSMediaRule {
 
 impl_rule_wrappable!(CSSMediaRule);
 
-impl Inherits<CSSConditionRule> for CSSMediaRule {
-    fn parent(&self) -> &CSSConditionRule {
-        &self.condition_rule
-    }
-}
+inherits!(CSSMediaRule, CSSConditionRule, condition_rule);
 
 impl CSSMediaRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

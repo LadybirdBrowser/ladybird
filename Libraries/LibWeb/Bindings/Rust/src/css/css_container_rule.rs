@@ -13,7 +13,7 @@ use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
 use crate::bindings::WebIdlResult;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FrozenArray;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -27,17 +27,14 @@ pub(crate) struct CSSContainerCondition {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSContainerRule {
     condition_rule: CSSConditionRule,
 }
 
 impl_rule_wrappable!(CSSContainerRule);
 
-impl Inherits<CSSConditionRule> for CSSContainerRule {
-    fn parent(&self) -> &CSSConditionRule {
-        &self.condition_rule
-    }
-}
+inherits!(CSSContainerRule, CSSConditionRule, condition_rule);
 
 impl CSSContainerRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

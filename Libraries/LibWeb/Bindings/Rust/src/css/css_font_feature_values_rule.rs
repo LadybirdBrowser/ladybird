@@ -11,7 +11,7 @@ use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{AnyCSSRule, CSSRule, RuleText};
 use super::font_computer::font_computer_of_sheet;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::GcRefCell;
@@ -28,6 +28,7 @@ fn is_ascii_whitespace(unit: u16) -> bool {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSFontFeatureValuesRule {
     rule: CSSRule,
     /// The CSSFontFeatureValuesMaps of the rule, by the kind of its feature values.
@@ -36,11 +37,7 @@ pub(crate) struct CSSFontFeatureValuesRule {
 
 impl_rule_wrappable!(CSSFontFeatureValuesRule);
 
-impl Inherits<CSSRule> for CSSFontFeatureValuesRule {
-    fn parent(&self) -> &CSSRule {
-        &self.rule
-    }
-}
+inherits!(CSSFontFeatureValuesRule, CSSRule, rule);
 
 impl CSSFontFeatureValuesRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

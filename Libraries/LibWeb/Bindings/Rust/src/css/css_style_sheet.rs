@@ -27,7 +27,7 @@ use super::style_sheet::StyleSheet;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, allocate, cell_from_abi, realm_of_node_document,
+    Ref, Wrappable, allocate, cell_from_abi, inherits, realm_of_node_document,
     with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::deferred_invoke;
@@ -64,6 +64,7 @@ pub(crate) struct CSSStyleSheetInit {
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSStyleSheet {
     style_sheet: StyleSheet,
     /// The object itself, which its rules refer to.
@@ -92,11 +93,7 @@ impl Wrappable for CSSStyleSheet {
     }
 }
 
-impl Inherits<StyleSheet> for CSSStyleSheet {
-    fn parent(&self) -> &StyleSheet {
-        &self.style_sheet
-    }
-}
+inherits!(CSSStyleSheet, StyleSheet, style_sheet);
 
 impl CSSStyleSheet {
     pub(crate) fn create(vm: &Vm, sheet: &NativeStyleSheet) -> Ref<Self> {

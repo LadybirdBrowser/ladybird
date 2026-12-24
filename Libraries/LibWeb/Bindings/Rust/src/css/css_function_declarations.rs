@@ -10,7 +10,7 @@ use super::css_function_descriptors::CSSFunctionDescriptors;
 use super::css_rule::CSSRule;
 use super::css_rule::impl_rule_wrappable;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -21,17 +21,14 @@ use std::rc::Rc;
 const FUNCTION_AT_RULE: u8 = 4;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSFunctionDeclarations {
     rule: CSSRule,
 }
 
 impl_rule_wrappable!(CSSFunctionDeclarations);
 
-impl Inherits<CSSRule> for CSSFunctionDeclarations {
-    fn parent(&self) -> &CSSRule {
-        &self.rule
-    }
-}
+inherits!(CSSFunctionDeclarations, CSSRule, rule);
 
 impl CSSFunctionDeclarations {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {

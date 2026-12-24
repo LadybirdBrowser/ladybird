@@ -17,10 +17,11 @@ use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
 use crate::animations::animation::Animation;
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 
 // https://drafts.csswg.org/css-transitions-2/#the-CSSTransition-interface
+#[repr(C)]
 pub(crate) struct CSSTransition {
     animation: Animation,
 }
@@ -32,11 +33,7 @@ unsafe impl Trace for CSSTransition {
     }
 }
 
-impl Inherits<Animation> for CSSTransition {
-    fn parent(&self) -> &Animation {
-        &self.animation
-    }
-}
+inherits!(CSSTransition, Animation, animation);
 
 impl Wrappable for CSSTransition {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;

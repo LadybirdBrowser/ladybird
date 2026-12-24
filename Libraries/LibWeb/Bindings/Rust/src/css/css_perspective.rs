@@ -17,7 +17,7 @@ use super::css_transform_component::{
     AnyCSSTransformComponent, CSSTransformComponent, Is2D, argument_style_value, create_dom_matrix,
 };
 use super::typed_om;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
@@ -72,6 +72,7 @@ fn to_internal(vm: &Vm, value: CSSPerspectiveValue) -> WebIdlResult<CSSPerspecti
 }
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSPerspective {
     transform_component: CSSTransformComponent,
     length: GcRefCell<CSSPerspectiveValueInternal>,
@@ -79,11 +80,7 @@ pub(crate) struct CSSPerspective {
 
 impl Wrappable for CSSPerspective {}
 
-impl Inherits<CSSTransformComponent> for CSSPerspective {
-    fn parent(&self) -> &CSSTransformComponent {
-        &self.transform_component
-    }
-}
+inherits!(CSSPerspective, CSSTransformComponent, transform_component);
 
 impl CSSPerspective {
     pub(crate) fn create(vm: &Vm, length: CSSPerspectiveValueInternal) -> Ref<Self> {

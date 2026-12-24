@@ -12,7 +12,7 @@ use super::css_rule::{AnyCSSRule, RuleText};
 use super::css_rule::{CSSRule, on_main_thread};
 use super::css_rule_list::CSSRuleList;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::GcRefCell;
@@ -24,6 +24,7 @@ use libweb_rust::cssom::{
 use std::rc::Rc;
 
 #[derive(Trace)]
+#[repr(C)]
 pub(crate) struct CSSKeyframesRule {
     rule: CSSRule,
     rules: GcRefCell<Option<Ref<CSSRuleList>>>,
@@ -31,11 +32,7 @@ pub(crate) struct CSSKeyframesRule {
 
 impl_rule_wrappable!(CSSKeyframesRule);
 
-impl Inherits<CSSRule> for CSSKeyframesRule {
-    fn parent(&self) -> &CSSRule {
-        &self.rule
-    }
-}
+inherits!(CSSKeyframesRule, CSSRule, rule);
 
 impl CSSKeyframesRule {
     pub(crate) fn create(vm: &Vm, native_rule: Rc<NativeRule>) -> Ref<Self> {
