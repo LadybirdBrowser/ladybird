@@ -51,7 +51,6 @@ struct MouseInput {
         Move,
         Leave,
         Cancel,
-        CancelDrag,
     };
 
     CSSPixelPoint visual_viewport_position {};
@@ -92,6 +91,19 @@ struct WheelInput {
     bool has_gesture_mark { false };
     // The gesture of the event, if the compositor has seen it.
     WheelGestureMark gesture_mark {};
+};
+
+// A key that the user pressed or released.
+struct KeyStroke {
+    u32 key;
+    u32 modifiers;
+    u32 code_point;
+    u32 physical_key;
+    u32 unmodified_key;
+    bool repeat;
+    bool should_insert_text;
+    bool async_scroll_performed_default_action;
+    bool native_editing_binding_resolved;
 };
 
 // A scroll that the compositor runs for a wheel event, which a test waits for.
@@ -236,7 +248,6 @@ void web_page_pointers_update_hover(GC::ForeignCell&, MouseContext const&, Hover
 DOM::RustFFI::EventResult web_page_pointers_handle_drag_and_drop(GC::ForeignCell&, MouseContext const&, DragEvent::Type, MouseInput const&, DraggedFile* files, size_t file_count);
 void web_page_pointers_record_mouse_position(GC::ForeignCell&, MouseInput const&, bool handles_outdated_input);
 void web_page_pointers_mouse_state(GC::ForeignCell const&, MouseState&);
-DOM::Node* web_page_pointers_last_press_target(GC::ForeignCell const&);
 DOM::Node* web_page_pointers_node_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
 DOM::Range* web_page_pointers_dictionary_lookup_range_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
 bool web_page_find_context_menu_target(ContextMenu const&, ContextMenuTarget&);
@@ -251,10 +262,22 @@ void web_page_pointers_did_change_browser_zoom(GC::ForeignCell&, double previous
 void web_page_pointers_did_remove_nodes_from(GC::ForeignCell&, DOM::Node& parent);
 DOM::RustFFI::EventResult web_page_pointers_handle_input(GC::ForeignCell&, PointerInput const&, PointerInputOutcome&);
 
+// Defined in Bindings/Rust/src/page/pointers/key_input.rs.
+DOM::RustFFI::EventResult web_page_pointers_handle_keydown(GC::ForeignCell&, MouseContext const&, KeyStroke const&, TextEditingCommand const*, size_t command_count);
+DOM::RustFFI::EventResult web_page_pointers_handle_keyup(GC::ForeignCell&, KeyStroke const&);
+DOM::Node* web_page_pointers_active_document(GC::ForeignCell*);
+bool web_page_pointers_of_content(DOM::Node* container, GC::ForeignCell**);
+DOM::Node* web_page_pointers_keyboard_activation_target(GC::ForeignCell*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
+void web_page_pointers_scroll_for_key(GC::ForeignCell*, DOM::Node* document, u32 key, DOM::RustFFI::KeyScroll);
+DOM::Node* web_page_pointers_scroll_target_of_keys(GC::ForeignCell&);
+
 // Defined in Page/EventHandler.cpp.
 void web_page_record_input_routing(DOM::Document*, u64 input_event_id, InputTraceStage, InputRoutingDecision, AsyncScrollNodeStableID const* scroller, DOM::Node const* target);
 
 // Defined in Page/PointersExports.cpp.
+GC::ForeignCell* web_page_event_handler_of_document(DOM::Node* document);
+GC::ForeignCell* web_page_key_input_facts(DOM::Node* document, DOM::RustFFI::KeyInputFacts*);
+void web_dom_element_set_being_activated(DOM::Element*, bool activated);
 bool web_compositor_context_of_document(DOM::Document*, CompositorContextOfDocument&);
 bool web_page_compositor_display_list_is_outdated(DOM::Document*);
 void web_page_adopt_async_scroll_offsets(DOM::Document*);

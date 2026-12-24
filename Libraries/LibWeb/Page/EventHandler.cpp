@@ -8,18 +8,14 @@
  */
 
 #include <AK/Math.h>
-#include <AK/TemporaryChange.h>
 #include <LibGC/Heap.h>
-#include <LibGfx/Bitmap.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Range.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -27,7 +23,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
@@ -36,13 +31,13 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -314,20 +309,6 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     return false;
 }
 
-GC::Ptr<DOM::Node> EventHandler::scroll_target_for_key_input() const
-{
-    auto document = m_navigable->active_document();
-    if (!document)
-        return nullptr;
-    if (auto focused_area = document->focused_area())
-        return focused_area;
-    // Clicking a non-focusable scroll container still makes it the target of subsequent scroll keys.
-    GC::Ptr<DOM::Node> last_mousedown_target = m_pointers ? web_page_pointers_last_press_target(*m_pointers) : nullptr;
-    if (last_mousedown_target && last_mousedown_target->is_connected() && &last_mousedown_target->document() == document.ptr())
-        return last_mousedown_target;
-    return nullptr;
-}
-
 // FIXME: Implement scroll by line and by page instead of approximating the behavior of other browsers.
 static constexpr int arrow_key_scroll_distance = 100;
 
@@ -347,7 +328,7 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
     Layout::ForcedReadScope read { *document };
 
     KeyboardScrollSnapshot snapshot;
-    snapshot.scroll_target = scroll_target_for_key_input();
+    snapshot.scroll_target = m_pointers ? web_page_pointers_scroll_target_of_keys(*m_pointers) : document->focused_area().ptr();
     auto focused_area = document->focused_area();
 
     // Remember the entire composed path even when scrolling is blocked: removing a listener on it can make the
@@ -404,99 +385,45 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
     return snapshot;
 }
 
-void EventHandler::fill_key_input_state(DOM::RustFFI::KeyInputState& state) const
-{
-    auto document = m_navigable->active_document();
-    state.active_document = document;
-    state.focused_area = document ? document->focused_area() : nullptr;
-    state.focused_navigable = bit_cast<size_t>(m_navigable->page().focused_navigable().ptr());
-    state.fully_active = document && document->is_fully_active();
-}
-
 static DOM::RustFFI::EventResult to_rust(EventResult result)
 {
     return static_cast<DOM::RustFFI::EventResult>(to_underlying(result));
 }
 
-static_assert(sizeof(TextEditingCommand) == sizeof(DOM::RustFFI::TextEditingCommand));
-
-// NB: libweb_rust runs the command, see Rust/src/html/key_input.rs.
-EventResult EventHandler::handle_text_editing_command(TextEditingCommand const& command)
+static KeyStroke key_stroke_of(Web::KeyEvent const& event)
 {
-    DOM::RustFFI::KeyInputState state;
-    fill_key_input_state(state);
-    DOM::RustFFI::TextEditingCommand rust_command {
-        .command_type = static_cast<DOM::RustFFI::TextEditingCommandType>(to_underlying(command.type)),
-        .extend_selection = command.extend_selection,
+    return {
+        .key = to_underlying(event.key),
+        .modifiers = static_cast<u32>(event.modifiers),
+        .code_point = event.code_point,
+        .physical_key = to_underlying(event.physical_key),
+        .unmodified_key = to_underlying(event.unmodified_key),
+        .repeat = event.repeat,
+        .should_insert_text = event.should_insert_text,
+        .async_scroll_performed_default_action = event.async_scroll_performed_default_action,
+        .native_editing_binding_resolved = event.native_editing_binding_resolved,
     };
-    return from_rust(DOM::RustFFI::rust_html_handle_text_editing_command(this, &state, &rust_command));
 }
 
-static bool s_is_handling_user_key_press_or_paste = false;
-
-bool EventHandler::is_handling_user_key_press_or_paste()
+EventResult EventHandler::handle_keydown(Web::KeyEvent const& event, bool was_left_behind_by_compositor)
 {
-    return s_is_handling_user_key_press_or_paste;
-}
-
-EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, bool should_insert_text, bool async_scroll_performed_default_action, ReadonlySpan<TextEditingCommand> editing_commands, bool native_editing_binding_resolved, UIEvents::KeyCode physical_key, UIEvents::KeyCode unmodified_key)
-{
-    TemporaryChange handling_user_key_press { s_is_handling_user_key_press_or_paste, true };
-    if (!m_navigable->active_document())
-        return EventResult::Dropped;
-    if (!m_navigable->active_document()->is_fully_active())
+    auto document = m_navigable->active_document();
+    if (!document || !document->is_fully_active())
         return EventResult::Dropped;
 
     // Using the keyboard means focus is indicated again, even if a click moved it last. A shortcut, with Ctrl, Alt, or
     // Super held, doesn't count.
-    if (!(modifiers & (UIEvents::KeyModifier::Mod_Alt | UIEvents::KeyModifier::Mod_Ctrl | UIEvents::KeyModifier::Mod_Super)))
-        m_navigable->active_document()->note_keyboard_interaction();
+    if (!(event.modifiers & (UIEvents::KeyModifier::Mod_Alt | UIEvents::KeyModifier::Mod_Ctrl | UIEvents::KeyModifier::Mod_Super)))
+        document->note_keyboard_interaction();
 
-    if (key == UIEvents::KeyCode::Key_Escape) {
-        if (auto mouse = mouse_state(); mouse.is_dragging_and_dropping && mouse.press_is_drag_candidate)
-            return handle_mouse_input({ .modifiers = modifiers, .type = MouseInput::Type::CancelDrag });
-    }
-
-    // NB: libweb_rust runs the default action of the key, see Rust/src/html/key_input.rs.
-    DOM::RustFFI::KeyInputState state;
-    fill_key_input_state(state);
-    DOM::RustFFI::KeyDown input {
-        .key = to_underlying(key),
-        .modifiers = modifiers,
-        .code_point = code_point,
-        .physical_key = to_underlying(physical_key),
-        .unmodified_key = to_underlying(unmodified_key),
-        .repeat = repeat,
-        .should_insert_text = should_insert_text,
-        .async_scroll_performed_default_action = async_scroll_performed_default_action,
-        .native_editing_binding_resolved = native_editing_binding_resolved,
-    };
-    // NB: Rust reads the commands as its TextEditingCommand, which is laid out as ours.
-    auto const* commands = reinterpret_cast<DOM::RustFFI::TextEditingCommand const*>(editing_commands.data());
-    return from_rust(DOM::RustFFI::rust_html_handle_keydown(this, &state, &input, commands, editing_commands.size()));
+    auto key = key_stroke_of(event);
+    key.async_scroll_performed_default_action |= was_left_behind_by_compositor;
+    return from_rust(web_page_pointers_handle_keydown(pointers(), mouse_context(), key, event.editing_commands.data(), event.editing_commands.size()));
 }
 
-// The default action of a key that scrolls, where nothing else takes the key.
-void EventHandler::scroll_for_key(EventHandler* handler, DOM::Node* document_node, u32 key_code, DOM::RustFFI::KeyScroll scroll)
+EventResult EventHandler::handle_keyup(Web::KeyEvent const& event)
 {
-    HTML::web_navigable_scrolling_scroll_for_key(handler->m_navigable->scrolling(), as<DOM::Document>(*document_node), handler->scroll_target_for_key_input().ptr(), key_code, to_underlying(scroll));
-}
-
-EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key, UIEvents::KeyCode unmodified_key)
-{
-    TemporaryChange handling_user_key_press { s_is_handling_user_key_press_or_paste, true };
-    // Keyup events as a result of auto-repeat are not fired.
-    // See: https://w3c.github.io/uievents/#events-keyboard-event-order
-    if (repeat)
-        return EventResult::Dropped;
-
-    if (m_navigable->holds_scroll_key(to_underlying(key)))
-        m_navigable->release_held_scroll_key();
-
-    // NB: libweb_rust fires the event, see Rust/src/html/key_input.rs.
-    DOM::RustFFI::KeyInputState state;
-    fill_key_input_state(state);
-    return from_rust(DOM::RustFFI::rust_html_handle_keyup(this, &state, to_underlying(key), modifiers, code_point, to_underlying(physical_key), to_underlying(unmodified_key)));
+    return from_rust(web_page_pointers_handle_keyup(pointers(), key_stroke_of(event)));
 }
 
 EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Vector<HTML::SelectedFile> files)
@@ -578,19 +505,9 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
     return EventResult::Handled;
 }
 
-bool EventHandler::perform_copy_action(ClipboardActionTrigger trigger)
-{
-    return DOM::RustFFI::rust_html_perform_clipboard_action(this, DOM::RustFFI::ClipboardAction::Copy, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
-}
-
-bool EventHandler::perform_cut_action(ClipboardActionTrigger trigger)
-{
-    return DOM::RustFFI::rust_html_perform_clipboard_action(this, DOM::RustFFI::ClipboardAction::Cut, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
-DOM::RustFFI::EventResult web_clipboard_perform_paste_action(EventHandler*, DOM::Document*, Vector<Clipboard::SystemClipboardItem>*, FlatPtr text);
+DOM::RustFFI::EventResult web_clipboard_perform_paste_action(GC::ForeignCell*, DOM::Document*, Vector<Clipboard::SystemClipboardItem>*, FlatPtr text);
 }
 
 // https://w3c.github.io/clipboard-apis/#paste-action
@@ -624,9 +541,7 @@ EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboard
     if (!document || !document->is_fully_active())
         return EventResult::Dropped;
 
-    // NB: Only the user pastes, with a key or the UI's Paste command, so an edit the page makes in response is theirs.
-    TemporaryChange handling_user_paste { s_is_handling_user_key_press_or_paste, true };
-    auto result = from_rust(web_clipboard_perform_paste_action(this, document.ptr(), system_clipboard_data, text.raw_identity()));
+    auto result = from_rust(web_clipboard_perform_paste_action(&pointers(), document.ptr(), system_clipboard_data, text.raw_identity()));
 
     // The trigger starting a paste can finish before the paste action does — so any input-method state pushed to the UI
     // when the trigger finishes carries the state from before the paste. Notify the client here — where every paste
@@ -642,7 +557,8 @@ EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboard
 // suggestions or similar
 EventResult EventHandler::insert_replacement_text(Utf16String const& text)
 {
-    return from_rust(DOM::RustFFI::rust_html_insert_replacement_text(this, text.raw_identity()));
+    auto document = m_navigable->active_document();
+    return document ? from_rust(web_page_insert_replacement_text(*document, text.raw_identity())) : EventResult::Dropped;
 }
 
 void EventHandler::handle_gamepad_connected(Gamepad::GamepadDescription const& description)
@@ -682,85 +598,37 @@ void EventHandler::process_auto_scroll(double frame_timestamp)
     web_page_pointers_run_auto_scrolls(pointers(), frame_timestamp);
 }
 
-void EventHandler::cancel_keyboard_activation()
-{
-    if (m_keyboard_activation_target)
-        m_keyboard_activation_target->set_being_activated(false);
-    m_keyboard_activation_target = nullptr;
-}
-
-void EventHandler::key_input_state(EventHandler* handler, DOM::RustFFI::KeyInputState* state)
-{
-    handler->fill_key_input_state(*state);
-}
-
-DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DOM::RustFFI::EventHandlerStep step, DOM::Node* document, u32 modifiers)
+DOM::RustFFI::EventResult EventHandler::key_input_step(DOM::Node* node, DOM::RustFFI::EventHandlerStep step, u32 modifiers)
 {
     using Step = DOM::RustFFI::EventHandlerStep;
+    auto& document = as<DOM::Document>(*node);
+    auto navigable = document.navigable();
+    if (!navigable)
+        return DOM::RustFFI::EventResult::Dropped;
+    auto& handler = navigable->event_handler();
     PointerInputOutcome outcome {};
     switch (step) {
     case Step::ShowKeyboardContextMenu:
-        web_page_pointers_open_keyboard_context_menu(handler->pointers(), modifiers, outcome);
-        return to_rust(handler->finish_pointer_input(EventResult::Handled, outcome, 0, modifiers, nullptr));
+        web_page_pointers_open_keyboard_context_menu(handler.pointers(), modifiers, outcome);
+        return to_rust(handler.finish_pointer_input(EventResult::Handled, outcome, 0, modifiers, nullptr));
     case Step::RequestFullyExitFullscreen:
-        handler->m_navigable->page().client().page_did_request_fully_exit_fullscreen();
+        navigable->page().client().page_did_request_fully_exit_fullscreen();
         return DOM::RustFFI::EventResult::Handled;
     case Step::IsMiddleButtonScrolling:
-        return handler->m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll) ? DOM::RustFFI::EventResult::Handled : DOM::RustFFI::EventResult::Accepted;
+        return navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll) ? DOM::RustFFI::EventResult::Handled : DOM::RustFFI::EventResult::Accepted;
     case Step::StopMiddleButtonScroll:
-        handler->stop_middle_button_scroll();
-        return DOM::RustFFI::EventResult::Handled;
-    case Step::SelectAll:
-        handler->m_navigable->select_all();
+        handler.stop_middle_button_scroll();
         return DOM::RustFFI::EventResult::Handled;
     case Step::Paste:
-        return to_rust(handler->perform_paste_action(Clipboard::PasteMode::AllMimeTypes));
+        return to_rust(handler.perform_paste_action(Clipboard::PasteMode::AllMimeTypes));
     case Step::PastePlainText:
-        return to_rust(handler->perform_paste_action(Clipboard::PasteMode::PlainTextOnly));
-    case Step::DismissTextFragmentIndication: {
-        auto& active_document = as<DOM::Document>(*document);
-        if (active_document.text_fragment_ranges().is_empty())
+        return to_rust(handler.perform_paste_action(Clipboard::PasteMode::PlainTextOnly));
+    case Step::DismissTextFragmentIndication:
+        if (document.text_fragment_ranges().is_empty())
             return DOM::RustFFI::EventResult::Accepted;
-        active_document.dismiss_text_fragment_indication();
-        active_document.set_needs_repaint(Badge<EventHandler> {});
+        document.dismiss_text_fragment_indication();
+        document.set_needs_repaint(Badge<EventHandler> {});
         return DOM::RustFFI::EventResult::Handled;
-    }
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool EventHandler::content_navigable_event_handler(DOM::Node* container, EventHandler** handler)
-{
-    auto content_navigable = as<HTML::NavigableContainer>(*container).content_navigable();
-    if (!content_navigable)
-        return false;
-    if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable))
-        *handler = &local_navigable->event_handler();
-    return true;
-}
-
-EventHandler* EventHandler::hosted_focused_navigable_event_handler(EventHandler* handler)
-{
-    auto navigable = handler->m_navigable->page().hosted_focused_navigable();
-    return navigable ? &navigable->event_handler() : nullptr;
-}
-
-DOM::Node* EventHandler::keyboard_activation_target(EventHandler* handler, DOM::RustFFI::KeyboardActivationStep step, DOM::Node* element)
-{
-    switch (step) {
-    case DOM::RustFFI::KeyboardActivationStep::Get:
-        return handler->m_keyboard_activation_target.ptr().ptr();
-    case DOM::RustFFI::KeyboardActivationStep::Set: {
-        auto& activation_target = as<DOM::Element>(*element);
-        handler->m_keyboard_activation_target = activation_target;
-        activation_target.set_being_activated(true);
-        return nullptr;
-    }
-    case DOM::RustFFI::KeyboardActivationStep::Take: {
-        GC::Ptr<DOM::Element> activation_target = handler->m_keyboard_activation_target.ptr();
-        handler->cancel_keyboard_activation();
-        return activation_target.ptr();
-    }
     }
     VERIFY_NOT_REACHED();
 }

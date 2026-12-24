@@ -17,6 +17,7 @@ mod context_menu;
 mod dragging;
 mod exports;
 mod hover;
+mod key_input;
 mod legacy_mouse;
 mod mouse;
 mod mouse_input;
@@ -274,6 +275,8 @@ pub(crate) struct Pointers {
     mouse_position: MousePosition,
     press: MousePress,
     wheel_latch: WheelLatch,
+    /// The element that was pressed with Space, which the release of the key activates.
+    keyboard_activation_target: WeakNodeSlot,
     /// The navigable container whose content navigable the mouse is over.
     container_under_mouse: WeakNodeSlot,
     /// The selection that follows the mouse.
@@ -310,6 +313,7 @@ impl Pointers {
             mouse_position: MousePosition::default(),
             press: MousePress::default(),
             wheel_latch: WheelLatch::default(),
+            keyboard_activation_target: WeakNodeSlot::default(),
             container_under_mouse: WeakNodeSlot::default(),
             selection: MouseSelection::idle(),
             has_started_auto_scroll: Cell::new(false),

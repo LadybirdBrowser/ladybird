@@ -46,6 +46,9 @@ use crate::editing::insertion::{InsertedHtml, insert_html};
 use crate::html::focus::focused_area;
 use crate::html::html_text_area_element;
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
+use crate::html::key_input::{
+    ClipboardAction, ClipboardActionTrigger, perform_clipboard_action, script_edits_for_the_user,
+};
 use crate::html::text_control::text_control_core;
 use crate::html::text_control_editing;
 use crate::selection::caret_navigation::{AdjacentContent, adjacent_content_for_editing};
@@ -266,7 +269,7 @@ pub fn exec_command<E>(
     //     clipboard action decides it in the call that performs the action, before anything runs.
     let is_clipboard_action = is_clipboard_command(command) && is_html_document(document);
     let _inside_script_edit_on_its_own = (!is_clipboard_action).then(|| {
-        let edits_for_the_user = hooks::script_edits_for_the_user(main_thread, document);
+        let edits_for_the_user = script_edits_for_the_user(main_thread, document);
         EditingFlagChange::new(
             document,
             DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN,
@@ -301,10 +304,22 @@ pub fn exec_command<E>(
             return Ok(false);
         }
         let _guard_recursion = EditingFlagChange::new(document, DOCUMENT_EDITING_INSIDE_CLIPBOARD_EXEC_COMMAND, true);
-        return Ok(hooks::perform_clipboard_action(
+        // NB: See the note about edits for the user above.
+        let _inside_script_edit_on_its_own = EditingFlagChange::new(
+            document,
+            DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN,
+            !script_edits_for_the_user(main_thread, document),
+        );
+        let action = if is_cut_command(command) {
+            ClipboardAction::Cut
+        } else {
+            ClipboardAction::Copy
+        };
+        return Ok(perform_clipboard_action(
             main_thread,
             document,
-            is_cut_command(command),
+            action,
+            ClipboardActionTrigger::Script,
         ));
     }
 

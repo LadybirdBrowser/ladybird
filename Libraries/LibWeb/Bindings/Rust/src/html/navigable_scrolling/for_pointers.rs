@@ -17,7 +17,7 @@ use libcompositing_rust::node_slot_id::NodeSlotId;
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategyType;
 use libcompositing_rust::scrolling::{AsyncScrollNodeStableID, CompositorContextId, USER_SCROLL_SETTLE_DELAY};
 use libjs_rust::api::Gc;
-use libweb_rust::dom::cssom_view::ScrollBox;
+use libweb_rust::dom::cssom_view::{KeyScroll, ScrollBox};
 use libweb_rust::dom::node::NodeCell;
 
 use super::gestures::ScrollGesturePhase;
@@ -202,4 +202,23 @@ impl WheelScrolls {
 pub(crate) fn adopt_offsets_of_compositor(document: &NodeCell) {
     // SAFETY: The document is live.
     unsafe { web_page_adopt_async_scroll_offsets(document) };
+}
+
+/// The default action of a key that scrolls `document`, the active document of a navigable, from `scroll_target`, which
+/// keeps the gesture of each box it scrolls in progress until it is released.
+pub(crate) fn scroll_for_key(document: &NodeCell, scroll_target: Option<&NodeCell>, key: u32, scroll: KeyScroll) {
+    if let Some(scrolling) = scrolling_of_document(document) {
+        let _call_in = scrolling.call_in(None);
+        scrolling.scroll_for_key(document, scroll_target, key, scroll);
+    }
+}
+
+/// Ends the scroll gesture that holding `key` in the navigable of `document` keeps in progress, if it does.
+pub(crate) fn release_scroll_key(document: &NodeCell, key: u32) {
+    if let Some(scrolling) = scrolling_of_document(document)
+        && scrolling.state.borrow().held_scroll_key == Some(key)
+    {
+        let _call_in = scrolling.call_in(None);
+        scrolling.release_held_scroll_key();
+    }
 }

@@ -114,40 +114,24 @@ public:
     void note_animated_content_moved_under_pointer(i64 frame_time_nanoseconds);
     GC::Ptr<DOM::Node> target_node_for_mouse_position(CSSPixelPoint);
 
-    EventResult handle_keydown(UIEvents::KeyCode, unsigned modifiers, u32 code_point, bool repeat, bool should_insert_text, bool async_scroll_performed_default_action = false, ReadonlySpan<TextEditingCommand> editing_commands = {}, bool native_editing_binding_resolved = false, UIEvents::KeyCode physical_key = UIEvents::KeyCode::Key_Invalid, UIEvents::KeyCode unmodified_key = UIEvents::KeyCode::Key_Invalid);
-    // Whether a key the user pressed or a paste is being handled, along with what the page does in response to it.
-    static bool is_handling_user_key_press_or_paste();
-    EventResult handle_text_editing_command(TextEditingCommand const&);
+    // The compositor left a key behind that it scrolled for later input since, which scrolls nothing anymore.
+    EventResult handle_keydown(Web::KeyEvent const&, bool was_left_behind_by_compositor);
+    EventResult handle_keyup(Web::KeyEvent const&);
     struct KeyboardScrollSnapshot {
         Compositing::KeyboardScrollState state;
         Vector<GC::Weak<DOM::EventTarget>> event_path;
         GC::Weak<DOM::Node> scroll_target;
     };
     KeyboardScrollSnapshot keyboard_scroll_snapshot() const;
-    EventResult handle_keyup(UIEvents::KeyCode, unsigned modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key = UIEvents::KeyCode::Key_Invalid, UIEvents::KeyCode unmodified_key = UIEvents::KeyCode::Key_Invalid);
-    void cancel_keyboard_activation();
 
-    // The handling of keys runs in Rust, see Rust/src/html/key_input.rs. These are the callbacks through which it
-    // reaches the event handler of a navigable, the events and the input events targets that C++ keeps.
-    static void key_input_state(EventHandler*, DOM::RustFFI::KeyInputState*);
-    static DOM::RustFFI::EventResult key_input_step(EventHandler*, DOM::RustFFI::EventHandlerStep, DOM::Node* document, u32 modifiers);
-    static bool content_navigable_event_handler(DOM::Node* container, EventHandler** handler);
-    static EventHandler* hosted_focused_navigable_event_handler(EventHandler*);
-    static DOM::Node* keyboard_activation_target(EventHandler*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
-    static void scroll_for_key(EventHandler*, DOM::Node* document, u32 key, DOM::RustFFI::KeyScroll);
+    // A step of the handling of a key in the document, see Rust/src/html/key_input.rs.
+    static DOM::RustFFI::EventResult key_input_step(DOM::Node* document, DOM::RustFFI::EventHandlerStep, u32 modifiers);
 
     EventResult handle_drag_and_drop_event(DragEvent::Type, CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Vector<HTML::SelectedFile> files);
     EventResult handle_pinch_event(CSSPixelPoint, PinchEvent const&, Optional<RemoteInputEventTarget>* remote_target);
     [[nodiscard]] EventResult perform_paste_action(Clipboard::PasteMode);
     // A null system_clipboard_data stands for text the UI process pastes in its place, like the primary selection.
     EventResult perform_paste_action(Vector<Clipboard::SystemClipboardItem>* system_clipboard_data, Utf16String const& text = {});
-
-    enum class ClipboardActionTrigger {
-        User,
-        Script,
-    };
-    bool perform_copy_action(ClipboardActionTrigger);
-    bool perform_cut_action(ClipboardActionTrigger);
 
     void handle_gamepad_connected(Gamepad::GamepadDescription const&);
     void handle_gamepad_updated(Gamepad::GamepadState const&);
@@ -170,16 +154,10 @@ public:
     void end_middle_button_scroll_for_press(Badge<Page>);
     void end_middle_button_scroll_after_release_elsewhere(Badge<Page>, u32 button);
 
-    // For a held key whose release will not reach the page, as when the window loses focus.
-
     void clear_per_test_input_state();
     void clear_hover_for_next_test();
 
 private:
-    GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
-
-    void fill_key_input_state(DOM::RustFFI::KeyInputState&) const;
-
     MouseContext mouse_context() const;
 
     void run_activation_behavior(DOM::Node const&, unsigned button, unsigned modifiers);
@@ -199,7 +177,6 @@ private:
     // The UI process's id of the input event being handled, or 0.
     u64 m_handling_input_event_id { 0 };
     GC::Ptr<GC::ForeignCell> m_pointers;
-    GC::Weak<DOM::Element> m_keyboard_activation_target;
 };
 
 }
