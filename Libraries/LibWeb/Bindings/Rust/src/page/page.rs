@@ -13,6 +13,7 @@ use crate::page::page_client::CppPageClient;
 
 unsafe extern "C" {
     fn web_page_client(page: *mut c_void) -> *mut c_void;
+    fn web_page_prepare_canvas_contexts_for_compositing(page: *mut c_void);
 }
 
 #[derive(Clone, Trace)]
@@ -30,5 +31,10 @@ impl CppPage {
     pub(crate) fn client(&self) -> CppPageClient {
         // SAFETY: The page is live, and LibWeb returns its live client.
         unsafe { CppPageClient::from_raw(web_page_client(self.as_ptr())) }
+    }
+
+    pub(crate) fn prepare_canvas_contexts_for_compositing(&self) {
+        // SAFETY: The page is live.
+        unsafe { web_page_prepare_canvas_contexts_for_compositing(self.as_ptr()) };
     }
 }

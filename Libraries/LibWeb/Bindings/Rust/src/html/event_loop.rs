@@ -15,6 +15,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 
 unsafe extern "C" {
     fn web_html_responsible_event_loop(settings_object: *mut c_void) -> *mut c_void;
+    fn web_html_event_loop_execution_paused(event_loop: *mut c_void) -> bool;
     fn web_html_event_loop_remove_all_tasks(event_loop: *mut c_void);
     fn web_html_event_loop_discard_further_tasks(event_loop: *mut c_void);
     fn web_html_event_loop_destroy_once_script_has_finished(event_loop: *mut c_void);
@@ -31,6 +32,11 @@ pub(crate) fn responsible_event_loop(settings_object: &CppEnvironmentSettingsObj
 }
 
 impl CppEventLoop {
+    pub(crate) fn execution_paused(&self) -> bool {
+        // SAFETY: The event loop is live.
+        unsafe { web_html_event_loop_execution_paused(self.0.as_ptr()) }
+    }
+
     pub(crate) fn remove_all_tasks(&self) {
         // SAFETY: The event loop is live.
         unsafe { web_html_event_loop_remove_all_tasks(self.0.as_ptr()) };

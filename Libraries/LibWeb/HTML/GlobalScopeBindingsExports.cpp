@@ -15,6 +15,7 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
+#include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -146,6 +147,7 @@ void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callb
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget*);
+GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget*);
 GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget*);
 }
 
@@ -398,6 +400,11 @@ void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, doubl
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget* target)
 {
     return as_worker_global_scope(target).state().ptr();
+}
+
+GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget* target)
+{
+    return static_cast<DedicatedWorkerGlobalScope&>(*target).dedicated_worker_state().ptr();
 }
 
 GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget* target)
