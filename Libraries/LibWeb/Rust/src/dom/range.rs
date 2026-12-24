@@ -874,13 +874,12 @@ pub(super) fn adjust_live_ranges_for_split_text(
     });
 }
 
-/// Steps 6.1 to 6.4 of normalizing, for `current_node`, an exclusive Text node that follows `node`, whose data the
-/// steps have made `length` code units long up to `current_node`'s.
+/// Steps 6 to 9 of normalizing.
 /// https://dom.spec.whatwg.org/#dom-node-normalize
 pub(super) fn adjust_live_ranges_for_normalize(
     main_thread: &MainThread<'_>,
+    previous_sibling: Node<'_>,
     node: Node<'_>,
-    current_node: Node<'_>,
     length: usize,
 ) {
     let node_ref = NodeRef::from(node);
@@ -888,31 +887,30 @@ pub(super) fn adjust_live_ranges_for_normalize(
     if live_ranges.is_empty() {
         return;
     }
-    let (node_pointer, current_node_pointer) = (node.pointer(), current_node.pointer());
-    let parent_pointer = current_node.parent().map(Node::pointer);
+    let (previous_sibling_pointer, node_pointer) = (previous_sibling.pointer(), node.pointer());
+    let parent_pointer = node.parent().map(Node::pointer);
     let length = offset(length);
-    let mut current_node_index = LazyIndex::new(current_node);
+    let mut node_index = LazyIndex::new(node);
 
-    // 1. For each live range whose start node is currentNode: add length to its start offset and set its start node to
-    //    node.
-    // 2. For each live range whose end node is currentNode: add length to its end offset and set its end node to node.
-    // 3. For each live range whose start node is currentNode’s parent and start offset is currentNode’s index: set its
-    //    start node to node and its start offset to length.
-    // 4. For each live range whose end node is currentNode’s parent and end offset is currentNode’s index: set its end
-    //    node to node and its end offset to length.
+    // 6. For each live range whose start node is node, set its start to (previousSibling, length + its start offset).
+    // 7. For each live range whose end node is node, set its end to (previousSibling, length + its end offset).
+    // 8. For each live range whose start node is node's parent and start offset is node's index, set its start to
+    //    (previousSibling, length).
+    // 9. For each live range whose end node is node's parent and end offset is node's index, set its end to
+    //    (previousSibling, length).
     // OPTIMIZATION: These steps are independent between ranges, so the live ranges are walked only once.
     for_each_live_range(main_thread, live_ranges, |range| {
-        if range.start_container() == current_node_pointer {
-            range.set_start(node_pointer, range.start_offset.get() + length);
+        if range.start_container() == node_pointer {
+            range.set_start(previous_sibling_pointer, length + range.start_offset.get());
         }
-        if range.end_container() == current_node_pointer {
-            range.set_end(node_pointer, range.end_offset.get() + length);
+        if range.end_container() == node_pointer {
+            range.set_end(previous_sibling_pointer, length + range.end_offset.get());
         }
-        if Some(range.start_container()) == parent_pointer && range.start_offset.get() == current_node_index.get() {
-            range.set_start(node_pointer, length);
+        if Some(range.start_container()) == parent_pointer && range.start_offset.get() == node_index.get() {
+            range.set_start(previous_sibling_pointer, length);
         }
-        if Some(range.end_container()) == parent_pointer && range.end_offset.get() == current_node_index.get() {
-            range.set_end(node_pointer, length);
+        if Some(range.end_container()) == parent_pointer && range.end_offset.get() == node_index.get() {
+            range.set_end(previous_sibling_pointer, length);
         }
     });
 }

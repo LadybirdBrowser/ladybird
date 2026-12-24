@@ -2,11 +2,10 @@ Harness status: OK
 
 Found 6 tests
 
-5 Pass
-1 Fail
+6 Pass
 Pass	Live range updates properly when its boundaries span multiple merged text nodes
 Pass	Live range updates properly when collapsed into single merged text node in range of multiple
 Pass	Live range updates properly when its boundaries are initially indices to merged nodes
 Pass	Live range updates properly when text nodes merged before and after them
-Fail	normalize() collapses a range at a trailing empty text node to a position in the parent
+Pass	normalize() collapses a range at a trailing empty text node to a position in the parent
 Pass	normalize() collapses a range at an intervening empty text node to the merge point
