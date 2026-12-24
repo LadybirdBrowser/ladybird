@@ -15,6 +15,7 @@
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::LentNode;
 use core::cell::Cell;
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
@@ -31,6 +32,7 @@ use libmediaclient_rust::ffi::release_playback_manager_of_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 
 use crate::dom::dispatch::fire_an_event;
+use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
@@ -75,6 +77,8 @@ pub struct MediaCore {
     pub last_known_current_playback_position: Cell<f64>,
     // Monotonic nanoseconds, or -1 before the first timeupdate.
     pub last_time_update_event_time_ns: Cell<i64>,
+    // Monotonic nanoseconds, or -1 before the first progress event.
+    pub last_progress_event_time_ns: Cell<i64>,
     /// https://html.spec.whatwg.org/multipage/media.html#default-playback-start-position
     pub default_playback_start_position: Cell<f64>,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
@@ -127,7 +131,35 @@ pub struct MediaCore {
     //     URL — so that the media element load algorithm can detach it.
     pub(crate) attached_media_source: MediaSourceMember,
     pub(crate) assigned_media_provider_object_kind: Cell<MediaProviderKind>,
+    pub(crate) state: MediaElementStateField,
 }
+
+/// The state of a media element that only Rust reads.
+#[derive(Default)]
+pub(crate) struct MediaElementState {
+    /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
+    delaying_the_load_event: RefCell<Option<DocumentLoadEventDelayer>>,
+}
+
+/// A MediaElementState, allocated when first needed.
+#[repr(transparent)]
+pub(crate) struct MediaElementStateField(Cell<*mut MediaElementState>);
+
+impl MediaElementStateField {
+    fn get(&self) -> Option<&MediaElementState> {
+        // SAFETY: Only this module allocates and frees the state, which lives as long as the element.
+        unsafe { self.0.get().as_ref() }
+    }
+
+    fn ensure(&self) -> &MediaElementState {
+        if self.0.get().is_null() {
+            self.0.set(Box::into_raw(Box::default()));
+        }
+        self.get().expect("the state was allocated")
+    }
+}
+
+fields_without_cells!(MediaElementStateField);
 
 /// The types of https://html.spec.whatwg.org/multipage/media.html#mediaprovider, and None for null.
 #[repr(u8)]
@@ -419,6 +451,16 @@ pub unsafe extern "C" fn rust_html_trace_media_element(core: &MediaCore, visitor
     core.trace(&mut unsafe { Visitor::from_raw(visitor) });
 }
 
+/// Frees the state of a media element whose destructor runs.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_destroy_state(core: &MediaCore) {
+    let state = core.state.0.replace(core::ptr::null_mut());
+    if !state.is_null() {
+        // SAFETY: The state was allocated as a Box, and nothing reads it anymore.
+        drop(unsafe { Box::from_raw(state) });
+    }
+}
+
 fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: usize) -> bool {
     let element = element
         .read(main_thread)
@@ -448,12 +490,47 @@ fn set_can_autoplay(main_thread: &mut MainThread<'_>, element: NodeRef, can_auto
 }
 
 pub(crate) fn set_delaying_the_load_event(main_thread: &mut MainThread<'_>, element: NodeRef, delaying: bool) {
-    hooks::media_step(
-        main_thread,
-        element,
-        MediaStep::SetDelayingTheLoadEvent,
-        f64::from(u8::from(delaying)),
+    let delayer = delaying.then(|| DocumentLoadEventDelayer::new(element.document()));
+    drop(
+        media_core(&element)
+            .state
+            .ensure()
+            .delaying_the_load_event
+            .replace(delayer),
     );
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
+}
+
+pub(crate) fn is_delaying_the_load_event(element: NodeRef) -> bool {
+    media_core(&element)
+        .state
+        .get()
+        .is_some_and(|state| state.delaying_the_load_event.borrow().is_some())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_set_delaying_the_load_event(element: EntryNode<'_>, delaying: bool) {
+    let (mut main_thread, element) = element.enter();
+    set_delaying_the_load_event(&mut main_thread, element, delaying);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_adopting_steps(element: EntryNode<'_>) {
+    let (_, element) = element.enter();
+    // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
+    // While the delaying-the-load-event flag is true, the element must delay the load event of its document.
+    // NB: The flag delays the load event of the element's current node document, so it follows the element when it is
+    //     adopted into another document.
+    if is_delaying_the_load_event(element) {
+        let delayer = DocumentLoadEventDelayer::new(element.document());
+        drop(
+            media_core(&element)
+                .state
+                .ensure()
+                .delaying_the_load_event
+                .replace(Some(delayer)),
+        );
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime

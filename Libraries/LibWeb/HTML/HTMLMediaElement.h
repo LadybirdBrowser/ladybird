@@ -22,7 +22,6 @@
 #include <LibGC/RootVector.h>
 #include <LibGfx/Rect.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
@@ -55,6 +54,7 @@ class HTMLMediaElement : public HTMLElement {
         .official_playback_position_task_generation = 0,
         .last_known_current_playback_position = NAN,
         .last_time_update_event_time_ns = -1,
+        .last_progress_event_time_ns = -1,
         .default_playback_start_position = 0,
         .duration = NAN,
         .default_playback_rate = 1.0,
@@ -77,6 +77,7 @@ class HTMLMediaElement : public HTMLElement {
         .assigned_media_provider_object = {},
         .attached_media_source = {},
         .assigned_media_provider_object_kind = DOM::RustFFI::MediaProviderKind::None,
+        .state = nullptr,
     };
 
 public:
@@ -377,7 +378,6 @@ private:
     bool is_allowed_to_play() const;
 
     void set_network_state(NetworkState);
-    void set_delaying_the_load_event(bool);
     void update_pending_activity();
 
     void upon_has_ended_playback_possibly_changed();
@@ -410,11 +410,6 @@ private:
     //     promise reaction that refers to the element can't keep it alive through a task that never runs.
     HashMap<u64, Vector<GC::Ref<WebIDL::Promise>>> m_play_promises_held_for_kept_tasks;
     u64 m_next_held_play_promises_id { 0 };
-
-    // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
-    Optional<DOM::DocumentLoadEventDelayer> m_delaying_the_load_event;
-
-    Optional<MonotonicTime> m_last_progress_event_time;
 
     GC::Ptr<DOM::DocumentObserver> m_document_observer;
 

@@ -21,6 +21,7 @@ use std::rc::Rc;
 
 use ak::Utf16StringUnits;
 use ak::time::Duration;
+use ak::time::MonotonicTime;
 use libgc_api::WeakImpl;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
@@ -46,6 +47,7 @@ use crate::html::media::NETWORK_EMPTY;
 use crate::html::media::NETWORK_IDLE;
 use crate::html::media::NETWORK_LOADING;
 use crate::html::media::NETWORK_NO_SOURCE;
+use crate::html::media::is_delaying_the_load_event;
 use crate::html::media::is_eligible_for_autoplay;
 use crate::html::media::media_core;
 use crate::html::media::media_duration_in_seconds;
@@ -306,9 +308,11 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
 
             // While the load is not suspended (see below), every 350ms (±200ms) or for every byte received, whichever
             // is least frequent, queue a media element task given the media element to:
-            if step(main_thread, element, MediaStep::ProgressEventIsDue) {
+            let now = MonotonicTime::now();
+            let last = media_core(&element).last_progress_event_time_ns.get();
+            if last < 0 || now - MonotonicTime::from_nanoseconds(last) > Duration::from_milliseconds(350) {
                 if !step(main_thread, element, MediaStep::DownloadIsSuspended) {
-                    step(main_thread, element, MediaStep::RecordProgressEventTime);
+                    media_core(&element).last_progress_event_time_ns.set(now.nanoseconds());
                     // FIXME: 1. Set the element's is currently stalled to false.
                     // 2. Fire an event named progress at the element.
                     queue_task(main_thread, element, MediaTask::FireProgress);
@@ -616,7 +620,7 @@ fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
     }
 
     // NB: The load may still fire events, and reach the readyState at which the element starts playing.
-    if step(main_thread, element, MediaStep::IsDelayingTheLoadEvent) {
+    if is_delaying_the_load_event(element) {
         return true;
     }
 

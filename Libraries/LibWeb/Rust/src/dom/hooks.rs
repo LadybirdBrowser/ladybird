@@ -2054,9 +2054,6 @@ pub enum MediaStep {
     UnsetActiveFlagOfCues,
     /// Updates the ended attribute of the element when the event loop next reaches step 1.
     UponHasEndedPlaybackPossiblyChanged,
-    /// Sets the delaying-the-load-event flag of the element to the argument.
-    /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
-    SetDelayingTheLoadEvent,
     /// Tells the page of the element that its duration changed.
     DurationChanged,
     /// Repaints the element.
@@ -2092,12 +2089,8 @@ pub enum MediaStep {
     FetchTheEntireRemoteResource,
     /// Whether the element fetches a remote media resource.
     HasRemoteFetch,
-    /// Whether 350ms passed since the element last queued a task to fire an event named progress, or it did not yet.
-    ProgressEventIsDue,
     /// Whether the download of the remote media resource of the element, where it has one, is suspended.
     DownloadIsSuspended,
-    /// Notes that the element now queues a task to fire an event named progress.
-    RecordProgressEventTime,
     /// Closes the stream of the remote media resource of the element.
     CloseRemoteStream,
     /// For a video element, sets its videoWidth and videoHeight attributes from its selected video track, where it has
@@ -2109,9 +2102,6 @@ pub enum MediaStep {
     SelectAVideoTrackIfNoneIsSelected,
     /// Whether the node document of the element is fully active, and its observers have not yet been told otherwise.
     NodeDocumentIsFullyActiveForItsObservers,
-    /// Whether the element delays the load event of its node document.
-    /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
-    IsDelayingTheLoadEvent,
     /// Whether the element's playback is still adding tracks of the MediaStream that the element plays.
     IsAddingMediaStreamTracks,
 }
