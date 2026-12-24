@@ -928,6 +928,24 @@ mod tests {
     }
 
     #[test]
+    fn folding_in_streamed_marks_invalidates_an_ancestor_check() {
+        let chain = [3, 2, 1];
+        let mut host = LayoutTreeUpdateMarks::default();
+        let mut streamed = LayoutTreeUpdateMarks::default();
+        host.merge(StyleNodeID::element(4), true, RESTYLE);
+        streamed.merge(StyleNodeID::element(2), true, RESTYLE);
+
+        assert!(host.chain_allows_box_reuse(&chain));
+        assert_ne!(host.generation(), streamed.generation());
+        assert!(!streamed.chain_allows_box_reuse(&chain));
+
+        let generation = host.generation();
+        host.fold(streamed);
+        assert_ne!(host.generation(), generation);
+        assert!(!host.chain_allows_box_reuse(&chain));
+    }
+
+    #[test]
     fn a_reason_that_forbids_reuse_cannot_be_narrowed_again() {
         let mut marks = LayoutTreeUpdateMarks::default();
         let element = StyleNodeID::element(5);
