@@ -198,10 +198,6 @@
 #    cmakedefine01 SYSTEM_FFMPEG_DEBUG
 #endif
 
-#ifndef TIFF_DEBUG
-#    cmakedefine01 TIFF_DEBUG
-#endif
-
 #ifndef TLS_DEBUG
 #    cmakedefine01 TLS_DEBUG
 #endif

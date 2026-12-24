@@ -12,7 +12,6 @@
 #include <AK/Math.h>
 #include <LibGfx/ImageFormats/AVIFLoader.h>
 #include <LibGfx/ImageFormats/ExifOrientedBitmap.h>
-#include <LibGfx/ImageFormats/TIFFMetadata.h>
 
 #include <avif/avif.h>
 
@@ -38,7 +37,7 @@ public:
     // image properties
     Optional<IntSize> size;
     IntSize decoded_size;
-    TIFF::Orientation orientation { TIFF::Orientation::Default };
+    Orientation orientation { Orientation::Default };
     bool has_alpha { false };
     size_t image_count { 0 };
     size_t repetition_count { 0 };
@@ -64,9 +63,9 @@ AVIFImageDecoderPlugin::~AVIFImageDecoderPlugin()
 
 // The orientation that shows an image the way its 'irot' rotation and then its 'imir' mirroring do.
 // https://www.iso.org/standard/83650.html (ISO/IEC 23008-12, 6.5.10 and 6.5.12)
-static TIFF::Orientation orientation_of(avifImage const& image)
+static Orientation orientation_of(avifImage const& image)
 {
-    using enum TIFF::Orientation;
+    using enum Orientation;
     auto angle = (image.transformFlags & AVIF_TRANSFORM_IROT) ? image.irot.angle % 4 : 0;
     if (!(image.transformFlags & AVIF_TRANSFORM_IMIR)) {
         static constexpr Array rotated { Default, Rotate90CounterClockwise, Rotate180, Rotate90Clockwise };
@@ -163,7 +162,7 @@ static ErrorOr<ImageFrameDescriptor> decode_avif_frame(AVIFLoadingContext& conte
     if (result != AVIF_RESULT_OK)
         return Error::from_string_literal("Conversion from YUV to RGB failed");
 
-    if (context.orientation != TIFF::Orientation::Default) {
+    if (context.orientation != Orientation::Default) {
         auto oriented = TRY(ExifOrientedBitmap::create(context.orientation, bitmap->size(), bitmap->format(), bitmap->alpha_type()));
         for (int y = 0; y < bitmap->height(); ++y) {
             auto const* row = bitmap->scanline(y);

@@ -6,10 +6,8 @@
 
 #include <LibGfx/CMYKBitmap.h>
 #include <LibGfx/ImageFormats/ExifOrientedBitmap.h>
-#include <LibGfx/ImageFormats/ExifReader.h>
 #include <LibGfx/ImageFormats/JPEGGainMap.h>
 #include <LibGfx/ImageFormats/JPEGLoader.h>
-#include <LibGfx/ImageFormats/TIFFMetadata.h>
 #include <jpeglib.h>
 #include <setjmp.h>
 
@@ -43,7 +41,7 @@ struct JPEGLoadingContext {
 
     ReadonlyBytes data;
     Vector<u8> icc_data;
-    OwnPtr<ExifMetadata> exif_metadata;
+    Orientation orientation { Orientation::Default };
     Optional<GainMap> gain_map;
     bool looked_for_gain_map { false };
 
@@ -56,9 +54,8 @@ struct JPEGLoadingContext {
     ErrorOr<void> read_header();
     ErrorOr<void> decode(u8 reduction_denominator, bool decoding_gain_map = false);
     ErrorOr<void> decode_gain_map();
-    void read_exif_metadata(jpeg_decompress_struct const&);
+    void read_orientation(jpeg_decompress_struct const&);
     void read_icc_profile(jpeg_decompress_struct&);
-    TIFF::Orientation orientation() const;
     ErrorOr<void> apply_exif_orientation();
 };
 
@@ -162,7 +159,7 @@ ErrorOr<void> JPEGLoadingContext::read_header()
 
     stored_size = { static_cast<int>(read.cinfo.image_width), static_cast<int>(read.cinfo.image_height) };
     can_decode_at_reduced_sizes = can_be_decoded_at_reduced_sizes(read.cinfo);
-    read_exif_metadata(read.cinfo);
+    read_orientation(read.cinfo);
     read_icc_profile(read.cinfo);
     return {};
 }
@@ -317,7 +314,7 @@ ErrorOr<void> JPEGLoadingContext::decode(u8 reduction_denominator, bool decoding
     return {};
 }
 
-void JPEGLoadingContext::read_exif_metadata(jpeg_decompress_struct const& cinfo)
+void JPEGLoadingContext::read_orientation(jpeg_decompress_struct const& cinfo)
 {
     // The EXIF data of a JPEG is the TIFF structure in an APP1 marker that starts with the "Exif\0\0" identifier.
     static constexpr auto exif_identifier = "Exif\0\0"sv;
@@ -327,9 +324,8 @@ void JPEGLoadingContext::read_exif_metadata(jpeg_decompress_struct const& cinfo)
         ReadonlyBytes bytes { marker->data, marker->data_length };
         if (!bytes.starts_with(exif_identifier.bytes()))
             continue;
-        // NB: EXIF data that can't be read leaves the image as it is, rather than failing it.
-        if (auto metadata = TIFF::read_exif_metadata(bytes.slice(exif_identifier.length())); !metadata.is_error())
-            exif_metadata = metadata.release_value();
+        auto exif = bytes.slice(exif_identifier.length());
+        orientation = ImageDecoders::FFI::exif_rust_read_orientation(exif.data(), exif.size());
         return;
     }
 }
@@ -345,16 +341,9 @@ void JPEGLoadingContext::read_icc_profile(jpeg_decompress_struct& cinfo)
     free(icc_data_ptr);
 }
 
-TIFF::Orientation JPEGLoadingContext::orientation() const
+static ErrorOr<NonnullRefPtr<Bitmap>> orient_bitmap(Bitmap& bitmap, Orientation orientation)
 {
-    if (!exif_metadata)
-        return TIFF::Orientation::Default;
-    return exif_metadata->orientation().value_or(TIFF::Orientation::Default);
-}
-
-static ErrorOr<NonnullRefPtr<Bitmap>> orient_bitmap(Bitmap& bitmap, TIFF::Orientation orientation)
-{
-    if (orientation == TIFF::Orientation::Default)
+    if (orientation == Orientation::Default)
         return bitmap;
 
     auto oriented = TRY(ExifOrientedBitmap::create(orientation, bitmap.size(), bitmap.format(), bitmap.alpha_type()));
@@ -380,7 +369,7 @@ ErrorOr<void> JPEGLoadingContext::decode_gain_map()
     if (decoded_reduction_denominator > 1 && !secondary_image.ensure_header().is_error() && secondary_image.can_decode_at_reduced_sizes)
         gain_map_reduction_denominator = reduction_denominator_covering(secondary_image.stored_size, reduced_size(stored_size, decoded_reduction_denominator));
     TRY(secondary_image.decode(gain_map_reduction_denominator, true));
-    auto image = TRY(orient_bitmap(*secondary_image.rgb_bitmap, orientation()));
+    auto image = TRY(orient_bitmap(*secondary_image.rgb_bitmap, orientation));
     gain_map = GainMap { move(image), secondary->metadata };
     return {};
 }
@@ -388,8 +377,7 @@ ErrorOr<void> JPEGLoadingContext::decode_gain_map()
 // https://drafts.csswg.org/css-images-3/#propdef-image-orientation
 ErrorOr<void> JPEGLoadingContext::apply_exif_orientation()
 {
-    auto orientation = this->orientation();
-    if (orientation == TIFF::Orientation::Default)
+    if (orientation == Orientation::Default)
         return {};
 
     rgb_bitmap = TRY(orient_bitmap(*rgb_bitmap, orientation));
@@ -407,7 +395,7 @@ IntSize JPEGImageDecoderPlugin::size()
 {
     if (m_context->ensure_header().is_error())
         return {};
-    return ExifOrientedBitmap::oriented_size(m_context->stored_size, m_context->orientation());
+    return ExifOrientedBitmap::oriented_size(m_context->stored_size, m_context->orientation);
 }
 
 bool JPEGImageDecoderPlugin::sniff(ReadonlyBytes data)
@@ -444,7 +432,7 @@ ErrorOr<ImageFrameDescriptor> JPEGImageDecoderPlugin::frame(size_t index, Option
     u8 reduction_denominator = 1;
     if (m_context->can_decode_at_reduced_sizes && ideal_size.has_value()) {
         // NB: The ideal size is in the coordinates of the oriented image, and turning a size back is turning it again.
-        auto stored_ideal_size = ExifOrientedBitmap::oriented_size(*ideal_size, m_context->orientation());
+        auto stored_ideal_size = ExifOrientedBitmap::oriented_size(*ideal_size, m_context->orientation);
         reduction_denominator = reduction_denominator_covering(m_context->stored_size, stored_ideal_size);
     }
 
@@ -486,13 +474,6 @@ ErrorOr<Optional<GainMap>> JPEGImageDecoderPlugin::gain_map()
         (void)m_context->decode_gain_map();
     }
     return m_context->gain_map;
-}
-
-Optional<Metadata const&> JPEGImageDecoderPlugin::metadata()
-{
-    if (m_context->ensure_header().is_error() || !m_context->exif_metadata)
-        return OptionalNone {};
-    return *m_context->exif_metadata;
 }
 
 ErrorOr<Optional<ReadonlyBytes>> JPEGImageDecoderPlugin::icc_data()

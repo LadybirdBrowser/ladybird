@@ -25,7 +25,6 @@ public:
     virtual bool can_decode_at_reduced_sizes() override;
 
     virtual ErrorOr<Optional<GainMap>> gain_map() override;
-    virtual Optional<Metadata const&> metadata() override;
 
     virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() override;
 

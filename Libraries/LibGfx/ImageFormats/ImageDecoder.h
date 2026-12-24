@@ -24,14 +24,6 @@ struct ImageFrameDescriptor {
     int duration { 0 };
 };
 
-class Metadata {
-public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    Metadata() = default;
-    virtual ~Metadata() = default;
-};
-
 // The size of a frame decoded at 1/denominator of an image's size, rounded up as libjpeg rounds it.
 inline IntSize reduced_size(IntSize size, u8 denominator)
 {
@@ -114,8 +106,6 @@ public:
 
     virtual ErrorOr<Optional<GainMap>> gain_map() { return OptionalNone {}; }
 
-    virtual Optional<Metadata const&> metadata() { return OptionalNone {}; }
-
     virtual ErrorOr<Optional<Media::CodingIndependentCodePoints>> cicp() { return OptionalNone {}; }
     virtual float maximum_content_light_level() const { return 0; }
     virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() { return OptionalNone {}; }
@@ -143,7 +133,6 @@ public:
     ErrorOr<Optional<GainMap>> gain_map() const { return m_plugin->gain_map(); }
     int frame_duration(size_t index) const { return m_plugin->frame_duration(index); }
 
-    Optional<Metadata const&> metadata() const { return m_plugin->metadata(); }
     ErrorOr<ColorSpace> color_space();
     ErrorOr<Optional<ReadonlyBytes>> icc_data() const { return m_plugin->icc_data(); }
 

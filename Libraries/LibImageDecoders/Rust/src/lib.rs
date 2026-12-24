@@ -18,6 +18,9 @@ mod ffi;
 pub mod bmp;
 pub use bmp::*;
 
+pub mod exif;
+pub use exif::*;
+
 pub mod ico;
 pub use ico::*;
 
@@ -26,3 +29,5 @@ pub use jpeg_xl::*;
 
 pub mod png;
 pub use self::png::*;
+
+mod tiff;
