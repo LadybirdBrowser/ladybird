@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	the AbortSignal.abort() static returns an already aborted signal
+Pass	signal returned by AbortSignal.abort() should not fire abort event

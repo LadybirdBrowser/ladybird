@@ -1,0 +1,8 @@
+source event
+source abort TimeoutError
+source cancel TimeoutError
+source rejected TimeoutError
+dependent event
+dependent abort TimeoutError
+dependent cancel TimeoutError
+dependent rejected TimeoutError

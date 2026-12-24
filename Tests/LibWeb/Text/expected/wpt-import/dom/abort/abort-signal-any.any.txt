@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	AbortSignal.any() works with an empty array of signals
+Pass	AbortSignal.any() follows a single signal (using AbortController)
+Pass	AbortSignal.any() follows multiple signals (using AbortController)
+Pass	AbortSignal.any() returns an aborted signal if passed an aborted signal (using AbortController)
+Pass	AbortSignal.any() can be passed the same signal more than once (using AbortController)
+Pass	AbortSignal.any() uses the first instance of a duplicate signal (using AbortController)
+Pass	AbortSignal.any() signals are composable (using AbortController)
+Pass	AbortSignal.any() works with signals returned by AbortSignal.timeout() (using AbortController)
+Pass	AbortSignal.any() works with intermediate signals (using AbortController)
+Pass	Abort events for AbortSignal.any() signals fire in the right order (using AbortController)
+Pass	Dependent signals for AbortSignal.any() are marked aborted before abort events fire (using AbortController)
+Pass	Dependent signals for AbortSignal.any() are aborted correctly for reentrant aborts (using AbortController)
+Pass	Dependent signals for AbortSignal.any() should use the same DOMException instance from the already aborted source signal (using AbortController)
+Pass	Dependent signals for AbortSignal.any() should use the same DOMException instance from the source signal being aborted later (using AbortController)

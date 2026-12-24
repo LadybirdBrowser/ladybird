@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    const workerSource = `
+        const source = AbortSignal.timeout(10);
+        const dependent = AbortSignal.any([source]);
+
+        async function pipe(name, signal) {
+            const destination = new WritableStream({ abort: error => postMessage(name + " abort " + error.name) });
+            const stream = new ReadableStream({ cancel: error => postMessage(name + " cancel " + error.name) });
+            await stream.pipeTo(destination, { signal }).catch(error => postMessage(name + " rejected " + error.name));
+        }
+
+        source.onabort = () => postMessage("source event");
+        dependent.onabort = () => postMessage("dependent event");
+        Promise.all([pipe("source", source), pipe("dependent", dependent)]).then(() => postMessage("done"));
+    `;
+
+    asyncTest(done => {
+        const worker = new Worker(URL.createObjectURL(new Blob([workerSource])));
+        worker.onmessage = event => {
+            if (event.data === "done") {
+                done();
+                return;
+            }
+            println(event.data);
+        };
+        worker.onerror = event => {
+            println(`FAIL: ${event.message}`);
+            done();
+        };
+    });
+</script>

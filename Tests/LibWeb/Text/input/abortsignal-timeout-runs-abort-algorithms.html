@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<body>
+<script>
+    const TIMEOUT = 10;
+
+    function pipe(log, name, signal, globalObject = window) {
+        const source = new globalObject.ReadableStream({
+            cancel(error) {
+                log(`${name} cancel ${error.name}`);
+                queueMicrotask(() => log(`${name} cancel microtask`));
+            },
+        });
+        const destination = new globalObject.WritableStream({
+            abort(error) {
+                log(`${name} abort ${error.name}`);
+                queueMicrotask(() => log(`${name} abort microtask`));
+            },
+        });
+        return source.pipeTo(destination, { signal }).catch(error => {
+            log(`${name} rejected, with the reason of the signal: ${error === signal.reason}`);
+        });
+    }
+
+    function listen(log, name, signal) {
+        return new Promise(resolve => {
+            signal.addEventListener("abort", () => {
+                log(`${name} event`);
+                queueMicrotask(() => log(`${name} event microtask`));
+                resolve();
+            });
+        });
+    }
+
+    function holdLock(name) {
+        return new Promise(resolve => {
+            navigator.locks.request(name, () => new Promise(release => resolve(release)));
+        });
+    }
+
+    function requestHeldLock(log, name, signal) {
+        return navigator.locks.request(name, { signal }, () => log("granted")).catch(error => {
+            log(`lock rejected, with the reason of the signal: ${error === signal.reason}`);
+        });
+    }
+
+    function addFrame() {
+        return document.body.appendChild(document.createElement("iframe"));
+    }
+
+    const cases = {
+        "pipeTo()": async log => {
+            const signal = AbortSignal.timeout(TIMEOUT);
+            await Promise.all([listen(log, "signal", signal), pipe(log, "pipe", signal)]);
+        },
+        "pipeThrough()": async log => {
+            const signal = AbortSignal.timeout(TIMEOUT);
+            const source = new ReadableStream({ cancel: () => log("cancel") });
+            const reader = source.pipeThrough(new TransformStream(), { signal }).getReader();
+            await reader.read().catch(error => log(`read rejected ${error.name}`));
+        },
+        "navigator.locks.request()": async log => {
+            const release = await holdLock("abortsignal-timeout");
+            const signal = AbortSignal.timeout(TIMEOUT);
+            await Promise.all([
+                listen(log, "signal", signal),
+                requestHeldLock(log, "abortsignal-timeout", signal),
+            ]);
+            release();
+        },
+        "CloseWatcher": async log => {
+            const signal = AbortSignal.timeout(TIMEOUT);
+            const watcher = new CloseWatcher({ signal });
+            watcher.onclose = () => log("close");
+            await listen(log, "signal", signal);
+            watcher.close();
+        },
+        "two pipes and two listeners": async log => {
+            const signal = AbortSignal.timeout(TIMEOUT);
+            await Promise.all([
+                pipe(log, "pipe 1", signal),
+                listen(log, "signal 1", signal),
+                pipe(log, "pipe 2", signal),
+                listen(log, "signal 2", signal),
+            ]);
+        },
+        "AbortSignal.any()": async log => {
+            const source = AbortSignal.timeout(TIMEOUT);
+            const signal = AbortSignal.any([source, new AbortController().signal]);
+            await Promise.all([
+                listen(log, "source", source),
+                listen(log, "dependent", signal),
+                pipe(log, "source pipe", source),
+                pipe(log, "dependent pipe", signal),
+            ]);
+        },
+        "signal of a request": async log => {
+            const signal = new Request("data:,", { signal: AbortSignal.timeout(TIMEOUT) }).signal;
+            await Promise.all([listen(log, "signal", signal), pipe(log, "pipe", signal)]);
+        },
+        "signal of a frame": async log => {
+            const frame = addFrame();
+            const signal = frame.contentWindow.AbortSignal.timeout(TIMEOUT);
+            await Promise.all([listen(log, "signal", signal), pipe(log, "pipe", signal)]);
+            log(`reason of the frame: ${signal.reason instanceof frame.contentWindow.DOMException}`);
+            frame.remove();
+        },
+        "signal of a removed frame": async log => {
+            const frame = addFrame();
+            const signal = frame.contentWindow.AbortSignal.timeout(TIMEOUT);
+            pipe(log, "pipe", signal);
+            frame.remove();
+            await new Promise(resolve => setTimeout(resolve, TIMEOUT * 5));
+            log(`aborted: ${signal.aborted}`);
+        },
+        "streams of a removed frame": async log => {
+            const frame = addFrame();
+            const signal = AbortSignal.timeout(TIMEOUT);
+            pipe(() => {}, "pipe", signal, frame.contentWindow);
+            frame.remove();
+            await listen(log, "signal", signal);
+        },
+    };
+
+    asyncTest(async done => {
+        for (const [name, run] of Object.entries(cases)) {
+            println(`${name}:`);
+            await run(line => println(`  ${line}`));
+            await new Promise(resolve => setTimeout(resolve));
+        }
+        done();
+    });
+</script>
