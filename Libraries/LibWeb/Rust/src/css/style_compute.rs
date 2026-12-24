@@ -1788,15 +1788,9 @@ impl<'a> ParentSnapshot<'a> {
         {
             return Some(entry.value_handle());
         }
-        // NB: A value reading currentcolor is inherited as specified, to resolve against the inheriting element's own
-        //     color, except in the color property, whose currentcolor is the inherited value and so resolved where
-        //     it computes.
         if property_id != crate::css::property_metadata::property_id::COLOR {
-            for (property, value) in self.longhands.inheritance_dependent_values() {
-                if property == property_id && crate::css::style_value::retained_value_depends_on_current_color(value) {
-                    return Some(value);
-                }
-            }
+            let value = self.longhands.effective_value(None, property_id);
+            return Some(value).filter(|value| !value.pointer().is_null());
         }
         self.longhands.handle(property_id)
     }
@@ -1991,27 +1985,11 @@ fn retained_new(value: StyleValueData) -> RetainedStyleValueData {
     RetainedStyleValueData::from_arc(StyleValueArc::new(value))
 }
 
-/// Store what a drive found for one longhand: its computed value, and the value its inheritance depends on, if it
-/// does. That's the specified value, except for a value that reads currentcolor: An inheriting element takes its
-/// computed value, which keeps currentcolor to resolve against that element's own color, and whose lengths are
-/// absolute (resolved against this element's font, as inheritance requires).
 fn store_driven_value(writer: &mut GroupValuesWriter<'_>, entry: ComputedStoreEntry) {
-    use crate::css::property_metadata::property_id as prop;
-    let inheritance_dependent_value = entry.inheritance_dependent.then(|| match &entry.computed {
-        NativeValue::StyleValue(computed)
-            if entry.property_id != prop::COLOR
-                && crate::css::style_value::retained_value_depends_on_current_color(entry.data)
-                && !value_depends_on_inherited_info_for_property(entry.data.data(), entry.property_id) =>
-        {
-            RetainedStyleValueData::from_arc(computed.clone())
-        }
-        _ => entry.data.clone(),
-    });
-    writer.set_inheritance_dependent_value(entry.property_id, inheritance_dependent_value);
-    store_computed_value(writer, entry);
-}
-
-fn store_computed_value(writer: &mut GroupValuesWriter<'_>, entry: ComputedStoreEntry) {
+    writer.set_inheritance_dependent_value(
+        entry.property_id,
+        entry.inheritance_dependent.then(|| entry.data.clone()),
+    );
     let computed = match entry.computed {
         NativeValue::Unchanged => {
             writer.set_or_keep_equal(entry.property_id, entry.data);

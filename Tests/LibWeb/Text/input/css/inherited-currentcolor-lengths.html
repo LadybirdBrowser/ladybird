@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<style>
+    html { font-size: 16px; }
+    body { container-type: inline-size; width: 400px; }
+    #source { color: red; line-height: 2; }
+    #child { font-size: 12px; color: green; }
+    #grandchild { font-size: 8px; color: blue; }
+</style>
+<div id="source"><div id="child"><div id="grandchild">x</div></div></div>
+<div id="reference"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const lengths = [
+            ["1em", size => size],
+            ["1rem", () => 16],
+            ["1lh", size => 2 * size],
+            ["calc(1em + 3px)", size => size + 3],
+            ["5cqw", () => 20],
+        ];
+        const shadow = (length, color) => `${length} 2px ${color}`;
+        const filter = (length, color) => `drop-shadow(${shadow(length, color)})`;
+        const gradient = (length, color) => `linear-gradient(${color || "currentcolor"} ${length}, red)`;
+        const properties = [
+            ["textShadow", shadow, ""],
+            ["textShadow", shadow, "inherit"],
+            ["boxShadow", shadow, "inherit"],
+            ["filter", filter, "inherit"],
+            ["backdropFilter", filter, "inherit"],
+            ["backgroundImage", gradient, "inherit"],
+            ["borderImageSource", gradient, "inherit"],
+            ["listStyleImage", gradient, ""],
+            ["listStyleImage", gradient, "inherit"],
+            ["maskImage", gradient, "inherit"],
+        ];
+        for (const [property, value, inherited] of properties) {
+            for (const [length, pixels] of lengths) {
+                for (const color of ["", "currentcolor", "color-mix(in srgb, currentcolor, white)"]) {
+                    source.style[property] = value(length, color);
+                    child.style[property] = grandchild.style[property] = inherited;
+                    for (const zoom of ["1", "", "2", "inherit"]) {
+                        child.style.zoom = zoom;
+                        for (const [size, parentColor] of [[20, "red"], [24, "red"], [24, "purple"]]) {
+                            source.style.fontSize = size + "px";
+                            source.style.color = parentColor;
+                            reference.style[property] = value(pixels(size) + "px", color);
+                            for (const element of [source, child, grandchild]) {
+                                reference.style.color = getComputedStyle(element).color;
+                                const actual = getComputedStyle(element)[property];
+                                const expected = getComputedStyle(reference)[property];
+                                if (actual !== expected || !actual || actual === "none")
+                                    println(`${property} ${length} ${color} ${zoom} ${size} ${element.id}: ${actual} expected ${expected}`);
+                            }
+                        }
+                    }
+                }
+            }
+            source.style[property] = child.style[property] = grandchild.style[property] = reference.style[property] = "";
+        }
+        println("Done");
+    });
+</script>
