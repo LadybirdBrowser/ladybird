@@ -1756,14 +1756,6 @@ pub(crate) fn note_counter_style_scope_to_settle(document: NodeRef, shadow_root:
     document_shadow_roots::append(document, ShadowRootList::WithCounterStylesToSettle, shadow_root);
 }
 
-/// Has `shadow_root` settle its counter style registry in the next style update, as its host moves: its counter style
-/// names pass on to the scope its host is in.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_scope_note_counter_style_scope_to_settle(shadow_root: EntryNode<'_>) {
-    let (_, shadow_root) = shadow_root.enter();
-    note_counter_style_scope_to_settle(shadow_root.document(), shadow_root);
-}
-
 /// Settles the counter style registry of the style scope of `document` and of each shadow root noted since the last
 /// style update, publishing the registry of each scope where it, or the scope its names pass on to, changed.
 #[unsafe(no_mangle)]

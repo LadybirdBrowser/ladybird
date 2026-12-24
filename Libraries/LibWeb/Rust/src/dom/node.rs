@@ -510,3 +510,10 @@ pub(super) fn removing_steps(
         set_focus_changed_during_ongoing_navigation(main_thread, document, false);
     }
 }
+
+/// https://dom.spec.whatwg.org/#concept-node-move-ext
+pub(super) fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef) {
+    recompute_editable_subtree_flag(main_thread, moved_node);
+    blocking_wheel_handlers::derive_state_after_tree_change(main_thread, moved_node);
+    publish_dom_paint_facts(main_thread, moved_node);
+}

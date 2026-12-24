@@ -11,6 +11,7 @@
 
 use core::ptr::NonNull;
 
+use super::anchor_name_map;
 use super::attributes::fly_string_of;
 use super::document;
 use super::element_core::Attribute;
@@ -49,6 +50,7 @@ use crate::css::style::scope_sheets::note_counter_style_scope_to_settle;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::entry_node::EntryNode;
 use crate::editing::spelling;
+use crate::html::form_owner::reposition_associated_elements_after_move;
 use crate::html::html_element;
 use crate::html::html_element::input_method_context_changed;
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
@@ -573,8 +575,7 @@ pub(super) fn removing_steps(
             // NB: An element that left with its shadow host still has its shadow root, which holds its anchor names.
             let root = removed_node.root();
             let anchor_name_root = if root.is_shadow_root() { root } else { old_root };
-            // SAFETY: The nodes are live.
-            unsafe { web_dom_element_unregister_anchor_names(removed_node, anchor_name_root) };
+            unregister_anchor_names_before_leaving_tree_scope(removed_node, anchor_name_root);
         }
     }
 
@@ -602,7 +603,38 @@ pub(super) fn removing_steps(
     }
 
     if removed_node.class_id().is_a(NodeClassId::HTMLElement) {
-        html_element::removing_steps(main_thread, removed_node, Some(old_ancestor));
+        html_element::removing_steps(main_thread, removed_node, old_ancestor);
+    }
+}
+
+/// Unregisters the anchor names `element` registered in the tree scope `tree_root` is the root of.
+pub(super) fn unregister_anchor_names_before_leaving_tree_scope(element: NodeRef, tree_root: NodeRef) {
+    // SAFETY: The nodes are live.
+    unsafe { web_dom_element_unregister_anchor_names(element, tree_root) };
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-move-ext
+pub(super) fn moving_steps(
+    main_thread: &mut MainThread<'_>,
+    moved_node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+) {
+    if moved_node.is_connected() {
+        anchor_name_map::register_again_after_move(main_thread, moved_node);
+    }
+
+    if is_subtree_root == IsSubtreeRoot::Yes {
+        reposition_associated_elements_after_move(main_thread, moved_node);
+    }
+
+    // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
+    if let Some(shadow_root) = moved_node.shadow_root() {
+        note_counter_style_scope_to_settle(shadow_root.document(), shadow_root);
+    }
+
+    if moved_node.class_id().is_a(NodeClassId::HTMLElement) {
+        html_element::moving_steps(main_thread, moved_node, old_ancestor);
     }
 }
 

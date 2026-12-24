@@ -7,15 +7,22 @@
 //! Moving a node into a new parent, which keeps the state that removing and inserting it would lose.
 //! https://dom.spec.whatwg.org/#move
 
+use super::document;
 use super::editability::is_in_editable_subtree;
 use super::element::is_custom;
+use super::element::unregister_anchor_names_before_leaving_tree_scope;
+use super::element_steps::run_moving_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::id_map;
+use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::contributes_to_layout_tree;
+use super::layout_invalidation::set_needs_layout_tree_update;
 use super::links;
 use super::mutation_observers::add_transient_registered_observers;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::Node;
+use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::pre_insert::is_character_data;
@@ -34,12 +41,16 @@ use super::tree_version::bump_dom_tree_version;
 use crate::css::element_states::element_matches_state;
 use crate::css::state_invalidation::{
     invalidate_after_focused_element_keyboard_input_change, invalidate_after_read_write_state_change,
+    invalidate_after_subtree_holding_a_state_source_left, subtree_holds_focus_within_source,
 };
 use crate::css::style::departure_walk::record_element_moved;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::language_inputs::invalidate_style_after_text_change_under;
+use crate::css::style::sheet_input::{flush_deferred_style_change_event, take_in_pending_style_arrivals};
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
+use crate::html::focus::focused_area;
+use crate::html::media;
 use crate::html::named_properties;
 use crate::stage::MainThread;
 
@@ -128,6 +139,50 @@ fn ensure_move_validity_of(
     }
 }
 
+/// What a move does before `node` leaves `old_parent`. Answers whether the subtree of `node` holds the focused area.
+fn begin_move(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    old_parent: NodeRef,
+    old_parent_root: NodeRef,
+    new_parent: NodeRef,
+) -> bool {
+    let document = node.document();
+    if node.is_connected() && old_parent != new_parent {
+        hooks::keyboard_scroll_dom_tree_changed(main_thread, node);
+    }
+    flush_deferred_style_change_event(document);
+
+    // A move keeps the identities in the style engine's tree, so every node on either side of it is named before the
+    // move is recorded against them.
+    if node.is_connected() {
+        take_in_pending_style_arrivals(document);
+    }
+
+    let holds_a_propagating_state_source =
+        focused_area(document).is_some_and(|source| subtree_holds_focus_within_source(node, source));
+
+    // NOTE: If we did not contribute to the layout tree before, rebuilding it will not create a box after we have been
+    //       removed from the DOM.
+    // NB: Called during DOM node move, layout is not up to date.
+    if old_parent.is_connected() && contributes_to_layout_tree(main_thread, node) {
+        set_needs_layout_tree_update(main_thread, old_parent, LayoutTreeUpdateReason::NodeRemove);
+    }
+
+    // A move into another tree scope keeps the style of the elements it takes along, so nothing unregisters the anchor
+    // names they registered in the old scope. The elements of shadow trees inside the moved subtree stay in their own
+    // scope. The moving steps register the names in the new scope.
+    if node.is_connected() && old_parent_root != new_parent.root() {
+        for element in node
+            .inclusive_descendants()
+            .filter(|descendant| descendant.is_element())
+        {
+            unregister_anchor_names_before_leaving_tree_scope(element, old_parent_root);
+        }
+    }
+    holds_a_propagating_state_source
+}
+
 /// https://dom.spec.whatwg.org/#move
 ///
 /// `elements` is an empty list, which roots the elements whose `:read-write` state the move can change. Answers which
@@ -159,10 +214,7 @@ pub(crate) fn move_node(
     hooks::prepare_to_change_children(main_thread, new_parent);
     hooks::prepare_to_disconnect(main_thread, node);
 
-    // NB: The callback does what the move does for the page, the style engine, layout, slots and the C++ state that
-    //     follows the children of oldParent while the subtree still stands where it did, see hooks::begin_move().
-    let holds_a_propagating_state_source =
-        hooks::begin_move(main_thread, node, old_parent, old_parent_root, new_parent);
+    let holds_a_propagating_state_source = begin_move(main_thread, node, old_parent, old_parent_root, new_parent);
     // NB: The moving steps can change the subtree, as those of an option element update a selectedcontent element.
     if is_in_editable_subtree(main_thread, old_parent) != is_in_editable_subtree(main_thread, new_parent) {
         for element in node
@@ -259,10 +311,15 @@ pub(crate) fn move_node(
             invalidate_style_after_text_change_under(main_thread, new_parent);
         }
     }
-    // NB: The callback does what the move does for layout, and for a subtree that holds the focused or hovered node, see
-    //     hooks::after_move_link().
-    let old_flat_tree_parent = holds_a_propagating_state_source.then(|| old_assigned_slot.unwrap_or(old_parent));
-    hooks::after_move_link(main_thread, node, old_parent_root, new_parent, old_flat_tree_parent);
+    if node.is_connected() {
+        set_needs_layout_tree_update(main_thread, node, LayoutTreeUpdateReason::NodeInsertBefore);
+        set_needs_layout_tree_update(main_thread, new_parent, LayoutTreeUpdateReason::NodeInsertBefore);
+    }
+    // NB: Refresh lookup caches before moving steps can query the completed tree change.
+    document::subtree_was_moved(main_thread, node.document(), node, old_parent_root);
+    if holds_a_propagating_state_source {
+        invalidate_after_subtree_holding_a_state_source_left(node, old_assigned_slot.unwrap_or(old_parent));
+    }
 
     // 22. If newParent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable, then
     //     assign a slot for node.
@@ -298,7 +355,7 @@ pub(crate) fn move_node(
         // 3. Run the moving steps with inclusiveDescendant, isSubtreeRoot, and oldParent.
         //    NOTE: Because the move algorithm is a separate primitive from insert and remove, it does not invoke the
         //          insertion steps or removing steps for inclusiveDescendant.
-        hooks::run_moving_steps(main_thread, inclusive_descendant, is_subtree_root, old_parent);
+        run_moving_steps(main_thread, inclusive_descendant, is_subtree_root, old_parent);
     });
 
     // 26. Queue a tree mutation record for oldParent with « », « node », oldPreviousSibling, and oldNextSibling.
@@ -321,8 +378,14 @@ pub(crate) fn move_node(
         invalidate_after_focused_element_keyboard_input_change(main_thread, node.document());
     }
 
-    // NB: The callback does what the move does for a media element parent, see hooks::end_move().
-    hooks::end_move(main_thread, node, old_parent, new_parent, old_previous_sibling);
+    // NB: A move runs no children changed steps, which is where a media element keeps its resource selection pointer in
+    //     place and resumes a selection that waits for a new source.
+    if old_parent.class_id().is_a(NodeClassId::HTMLMediaElement) {
+        media::child_moved_out(main_thread, old_parent, node, old_previous_sibling);
+    }
+    if new_parent.class_id().is_a(NodeClassId::HTMLMediaElement) {
+        media::child_moved_in(main_thread, new_parent);
+    }
 
     bump_dom_tree_version(main_thread, old_parent);
     bump_dom_tree_version(main_thread, new_parent);

@@ -1241,8 +1241,6 @@ public:
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_latest_entry; }
     void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
 
-    void subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node& old_root);
-
     bool design_mode_enabled_state() const { return in_editable_subtree(); }
     Utf16FlyString design_mode() const;
     WebIDL::ExceptionOr<void> set_design_mode(Utf16View);
@@ -1573,8 +1571,6 @@ private:
 
     friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
-
-    void svg_resource_id_changed(Utf16FlyString const&);
 
     void finish_animated_style_update();
     void service_compositor_animation_wakeup(double timestamp);

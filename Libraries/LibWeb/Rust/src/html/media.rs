@@ -11,7 +11,6 @@
 //! https://html.spec.whatwg.org/multipage/media.html#media-elements
 
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -2774,30 +2773,29 @@ fn source_element_child_left(element: NodeRef, child: NodeRef) {
     }
 }
 
-/// Reports to the resource selection algorithm of `element`, which runs in its children mode, that a child moved into it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_source_selection_child_moved_in(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    process_next_candidate(&mut main_thread, element);
+/// Tells the resource selection algorithm of `element` that a child moved into the element.
+pub(crate) fn child_moved_in(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if media_core(&element).has(MEDIA_HAS_SOURCE_SELECTION) {
+        process_next_candidate(main_thread, element);
+    }
 }
 
-/// Reports to the resource selection algorithm of `element`, which runs in its children mode, that `child`, whose
-/// previous sibling was `old_previous_sibling`, moved out of it, or within it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_source_selection_child_moved_out(
-    element: EntryNode<'_>,
-    child: &LentNode,
-    old_previous_sibling: Option<&LentNode>,
+/// Tells the resource selection algorithm of `element` that `child` moved out of the element, or within it.
+pub(crate) fn child_moved_out(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    child: NodeRef,
+    old_previous_sibling: Option<NodeRef>,
 ) {
-    let (mut main_thread, element) = element.enter();
-    let child = child.hold(&main_thread);
-    let old_previous_sibling = old_previous_sibling.map(|node| node.hold(&main_thread));
+    if !media_core(&element).has(MEDIA_HAS_SOURCE_SELECTION) {
+        return;
+    }
     source_element_child_removed(element, child, old_previous_sibling);
     // NB: A child moved within this element is still in it, so it stays the candidate.
     if child.parent() != Some(element) {
         source_element_child_left(element, child);
     }
-    process_next_candidate(&mut main_thread, element);
+    process_next_candidate(main_thread, element);
 }
 
 /// # Safety

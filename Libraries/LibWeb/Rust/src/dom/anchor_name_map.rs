@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use libgc_api::Trace;
 use libgc_api::member::remember;
 
+use super::element::as_element;
 use super::entry_node::EntryNode;
 use super::entry_node::LentNode;
 use super::node_core::NodeMember;
@@ -27,6 +28,7 @@ use super::queries::is_before;
 use super::strings::FlyStringField;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::layout::layout_changes::set_anchor_name_elements;
+use crate::stage::MainThread;
 
 /// The elements each anchor name is registered on, in tree order, where any was ever registered.
 #[derive(Default)]
@@ -140,6 +142,32 @@ fn publish(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
         .filter_map(|element| unsafe { NodeRef::from_member(element) })
         .filter_map(NodeRef::style_node_id);
     set_anchor_name_elements(host, scope_host, name.raw_identity(), style_nodes);
+}
+
+/// Registers the anchor names of `element` again after a move, as the elements with a name are kept in tree order.
+pub(super) fn register_again_after_move(main_thread: &MainThread<'_>, element: NodeRef) {
+    let Some(style) = as_element(main_thread, element).installed_style() else {
+        return;
+    };
+    let names: Vec<_> = style
+        .computed_values()
+        .anchor()
+        .anchor_names
+        .raws()
+        .iter()
+        // SAFETY: The style of the element keeps its names alive.
+        .map(|&name| unsafe { ak::Utf16FlyString::from_raw_borrowed(name) })
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    let tree_root = element.root();
+    for name in &names {
+        unregister(element, tree_root, name);
+    }
+    for name in names {
+        register(element, tree_root, name);
+    }
 }
 
 /// Registers each of `names` on `element`, an element of the tree whose root is `tree_root`.

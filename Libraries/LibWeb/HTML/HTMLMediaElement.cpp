@@ -749,19 +749,6 @@ static double effective_media_volume(HTMLMediaElement const& element)
     return DOM::RustFFI::rust_html_media_effective_media_volume(&element);
 }
 
-void media_element_child_moved_out(HTMLMediaElement& element, DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling)
-{
-    if (!has_media_flag(element, DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
-        return;
-    DOM::RustFFI::rust_html_media_source_selection_child_moved_out(&element, &child, old_previous_sibling.ptr());
-}
-
-void media_element_child_moved_in(HTMLMediaElement& element)
-{
-    if (has_media_flag(element, DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
-        DOM::RustFFI::rust_html_media_source_selection_child_moved_in(&element);
-}
-
 Optional<URL::URL> media_fetched_url(HTMLMediaElement const& element)
 {
     Optional<URL::URL> fetched_url;

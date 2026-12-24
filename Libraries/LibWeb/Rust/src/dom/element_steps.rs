@@ -1201,6 +1201,9 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.removing_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_REMOVING_STEPS;
         }
+        if steps.moving_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_MOVING_STEPS;
+        }
         if steps.attribute_change_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
             if !steps.attribute_change_steps_need_parent {
@@ -1213,6 +1216,7 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if NodeClassId::from_index(index).is_a(NodeClassId::SVGElement) {
             bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS
                 | NODE_CLASS_HAS_REMOVING_STEPS
+                | NODE_CLASS_HAS_MOVING_STEPS
                 | NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
                 | NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS
                 | NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
@@ -1223,21 +1227,17 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
 };
 
 /// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id.
-/// The C++ class of each class with such steps forwards to them from its overrides of moved_from(), post_connection(),
+/// The C++ class of each class with such steps forwards to them from its overrides of post_connection(),
 /// children_changed() and adopted_from(), after those of its base class, so they run where the steps of a C++ class run.
 /// That of each class with activation behavior in Rust says it has some from its override of has_activation_behavior(),
 /// which the dispatch then runs itself. The classes whose steps C++ has bits for are thus those that have them in either
 /// language.
-// OPTIMIZATION: The callbacks that run the tree steps of every node reach the steps of a class through its vtable,
-//               which they load anyway, so the nodes of the classes without tree steps in Rust run no code for them.
+// OPTIMIZATION: Only the classes with such steps override the virtual functions, so the nodes of others run no code.
 const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     let mut bits = [0; NODE_CLASS_ID_COUNT];
     let mut index = 0;
     while index < NODE_CLASS_ID_COUNT {
         let steps = &ELEMENT_STEPS_BY_CLASS[index];
-        if steps.moving_steps.is_some() {
-            bits[index] |= NODE_CLASS_HAS_MOVING_STEPS;
-        }
         if steps.post_connection_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
         }
@@ -1251,8 +1251,7 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
             bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
         }
         if NodeClassId::from_index(index).is_a(NodeClassId::SVGElement) {
-            bits[index] |=
-                NODE_CLASS_HAS_MOVING_STEPS | NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS | NODE_CLASS_HAS_ADOPTING_STEPS;
+            bits[index] |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS | NODE_CLASS_HAS_ADOPTING_STEPS;
         }
         index += 1;
     }
@@ -1468,21 +1467,25 @@ pub(super) fn run_removing_steps(
     }
 }
 
-/// Runs the moving steps that Rust has for the class of `node`, with `is_subtree_root` and `old_ancestor`, for the
-/// override of DOM::Node::moved_from() in its C++ class, after those of its base class.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_run_class_moving_steps(
-    node: EntryNode<'_>,
+/// Runs the moving steps with `node`: those of every node, those of every element, and those of its class.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(super) fn run_moving_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
-    old_ancestor: &NodeCell,
+    old_ancestor: NodeRef,
 ) {
-    let (mut main_thread, node) = node.enter();
-    let old_ancestor = NodeRef::from_cell(old_ancestor, &main_thread);
+    node::moving_steps(main_thread, node);
+    if !node.is_element() {
+        return;
+    }
+    element::moving_steps(main_thread, node, is_subtree_root, old_ancestor);
     if node.class_id().is_a(NodeClassId::SVGElement) {
-        svg::svg_element::moving_steps(&mut main_thread, node, is_subtree_root, old_ancestor);
+        svg::svg_element::moving_steps(main_thread, node, is_subtree_root, old_ancestor);
     }
     if let Some(moving_steps) = element_steps(node.class_id()).moving_steps {
-        moving_steps(&mut main_thread, node, is_subtree_root, old_ancestor);
+        moving_steps(main_thread, node, is_subtree_root, old_ancestor);
     }
 }
 

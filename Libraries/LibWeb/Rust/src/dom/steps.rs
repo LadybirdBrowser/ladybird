@@ -14,11 +14,10 @@
 //! When none of that changes either, the steps are skipped. The editable flag, which the cores keep, is written here
 //! instead.
 //!
-//! The steps are those of node.rs, element.rs, DOM::Node, DOM::Element and html/html_element.rs. The steps a class adds
-//! of its own, or that a form-associated, body or frameset element has, its NODE_CLASS_HAS_* bits say (see
-//! node_class.rs), of which character data and doctypes have none. A form-associated custom element has
-//! ELEMENT_IS_FORM_ASSOCIATED_CUSTOM. What the steps do for a node that is not connected, and why that is nothing under
-//! the conditions below:
+//! The steps are those of node.rs, element.rs and html/html_element.rs. The steps a class adds of its own, or that a
+//! form-associated, body or frameset element has, its NODE_CLASS_HAS_* bits say (see node_class.rs), of which character
+//! data and doctypes have none. A form-associated custom element has ELEMENT_IS_FORM_ASSOCIATED_CUSTOM. What the steps
+//! do for a node that is not connected, and why that is nothing under the conditions below:
 //!
 //! - What node::insertion_steps() records for the style engine and the page, and the paint facts it publishes, are for a
 //!   connected node or a node with an identity in the style engine, which is only ever given to a connected node. The
@@ -34,11 +33,12 @@
 //!   animations it plays or cancels are connected.
 //! - The insertion steps of an HTML element also make it inert if the nearest HTML element of the parent is inert. Its
 //!   removing steps only recompute inertness for an inert element. A popover that shows is connected.
-//! - Node::moved_from() recomputes the editable flag and the blocking wheel event handler state as
+//! - node::moving_steps() recomputes the editable flag and the blocking wheel event handler state as
 //!   node::insertion_steps() does, and publishes the paint facts of a node with an identity in the style engine.
-//!   Element::moved_from() does its work for a connected element, a shadow host, and the element a move starts from, whose subtree's
-//!   form-associated elements it repositions in their forms. The moving steps of an HTML element make it inert, or no
-//!   longer inert, where it is not inert and the nearest HTML element of its new parent is, or the other way around.
+//!   element::moving_steps() does its work for a connected element, a shadow host, and the element a move starts from,
+//!   whose subtree's form-associated elements it repositions in their forms. The moving steps of an HTML element make it
+//!   inert, or no longer inert, where it is not inert and the nearest HTML element of its new parent is, or the other way
+//!   around.
 //! - What runs the steps also enqueues custom element reactions for connected elements, see insert.rs and remove.rs, and
 //!   cancels the animations of elements the style engine tracked, which are connected.
 

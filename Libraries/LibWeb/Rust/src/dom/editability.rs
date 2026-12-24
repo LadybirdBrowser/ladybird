@@ -272,12 +272,6 @@ pub extern "C" fn rust_dom_set_design_mode_enabled(document: EntryNode<'_>, enab
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_recompute_editable_subtree_flag(node: EntryNode<'_>) {
-    let (main_thread, node) = node.enter();
-    recompute_editable_subtree_flag(&main_thread, node);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_is_editable_or_editing_host(node: EntryNode<'_>) -> bool {
     let (main_thread, node) = node.enter();
     may_be_editable_or_editing_host(&main_thread, node) && is_editable_or_editing_host(&main_thread, node)

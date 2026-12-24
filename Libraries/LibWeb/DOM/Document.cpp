@@ -6656,37 +6656,6 @@ void Document::remove_replaced_animations()
         m_animations, this, Animations::keep_animation_alive_in, &removed_animations, Animations::web_animation_perform_host_effect);
 }
 
-void Document::subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node& old_root)
-{
-    if (!subtree.is_connected())
-        return;
-
-    auto& new_root = subtree.root();
-    // NB: libweb_rust has moved the elements between the maps of elements by ID, see Rust/src/dom/id_map.rs, and among
-    //     the potentially named elements, see Rust/src/html/named_properties.rs.
-    bool moved_ids = false;
-    subtree.for_each_shadow_including_inclusive_descendant([&](Node& node) {
-        if (auto* element = as_if<Element>(node); element && element->id().has_value()) {
-            moved_ids = true;
-            return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
-    });
-
-    // NB: Form owners and SVG references must observe all of the subtree's IDs in their final scopes and order.
-    // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
-    RustFFI::rust_html_reset_form_owners_after_subtree_move(this, &subtree, &old_root != &new_root, moved_ids);
-    if (moved_ids) {
-        note_svg_paint_resources_changed();
-        subtree.for_each_shadow_including_inclusive_descendant([&](Node& node) {
-            if (auto* element = as_if<Element>(node); element && element->id().has_value()) {
-                svg_resource_id_changed(*element->id());
-            }
-            return TraversalDecision::Continue;
-        });
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
 Utf16FlyString Document::design_mode() const
 {
@@ -7308,13 +7277,6 @@ void Document::request_frame_for_pending_repaint()
 
     if (auto container = navigable->container())
         container->document().request_frame_for_pending_repaint();
-}
-
-// NB: libweb_rust republishes the patterns whose `href` chain passes through the ID, and keeps the elements whose style
-//     names the ID, see Rust/src/svg/referrers.rs.
-void Document::svg_resource_id_changed(Utf16FlyString const& id)
-{
-    RustFFI::rust_svg_resource_id_changed(this, id.raw_identity());
 }
 
 void Document::note_svg_paint_resources_changed()

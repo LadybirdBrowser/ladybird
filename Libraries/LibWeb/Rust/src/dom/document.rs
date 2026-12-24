@@ -44,6 +44,7 @@ use super::qualified_name::validate_and_extract;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
+use super::tree::shadow_including_inclusive_descendants;
 use crate::domurl;
 use crate::encoding_detection::standardized_encoding;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -103,6 +104,39 @@ pub(super) fn element_with_id_was_added_or_removed(
     if let Some(id) = id_of(element) {
         svg_element::note_paint_resources_changed(document);
         referrers::resource_id_changed(main_thread, document, &id);
+    }
+}
+
+pub(super) fn subtree_was_moved(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    subtree: NodeRef,
+    old_root: NodeRef,
+) {
+    if !subtree.is_connected() {
+        return;
+    }
+
+    // NB: move_node.rs has moved the elements between the maps of elements by ID, see id_map.rs, and among the
+    //     potentially named elements, see html/named_properties.rs.
+    let ids: Vec<_> = shadow_including_inclusive_descendants(subtree)
+        .filter_map(|node| node.element_core()?.id().map(FlyStringField::to_fly_string))
+        .collect();
+
+    // NB: Form owners and SVG references must observe all of the subtree's IDs in their final scopes and order.
+    let moved_ids = !ids.is_empty();
+    form_owner::reset_form_owners_after_subtree_move(
+        main_thread,
+        document,
+        subtree,
+        old_root != subtree.root(),
+        moved_ids,
+    );
+    if moved_ids {
+        svg_element::note_paint_resources_changed(document);
+        for id in &ids {
+            referrers::resource_id_changed(main_thread, document, id);
+        }
     }
 }
 
