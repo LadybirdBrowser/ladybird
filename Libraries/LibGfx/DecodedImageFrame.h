@@ -62,7 +62,9 @@ public:
     using IdentityDestructionObserver = void (*)(SharedIdentity const&);
     static void set_identity_destruction_observer(IdentityDestructionObserver);
 
-    static ErrorOr<DecodedImageFrame> create(Bitmap const&, ColorSpace = {}, Optional<GainMap> = {});
+    static ErrorOr<DecodedImageFrame> create(Bitmap const&, ColorSpace = {});
+    // Decodes a frame that Rust encoded for IPC, and takes over its attachments.
+    static ErrorOr<DecodedImageFrame> receive_from_rust(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>);
     static ErrorOr<DecodedImageFrame> create_over_shared_memory(Core::AnonymousBuffer shared_memory, size_t offset_of_pixels, IntSize, BitmapFormat, AlphaType, ColorSpace = {});
 #ifdef AK_OS_MACOS
     static ErrorOr<DecodedImageFrame> create_over_iosurface(Core::IOSurfaceHandle, IntSize, BitmapFormat, AlphaType, ColorSpace = {});
@@ -119,8 +121,6 @@ private:
     template<typename T>
     friend ErrorOr<T> IPC::decode(IPC::Decoder&);
 
-    static ErrorOr<DecodedImageFrame> create_base_frame(Bitmap const&, ColorSpace);
-    ErrorOr<void> set_gain_map(Optional<GainMap> const&);
     void set_gain_map(NonnullRefPtr<DecodedGainMap const>);
 
 #ifdef AK_OS_MACOS

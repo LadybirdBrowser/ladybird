@@ -11,7 +11,7 @@
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibTest/TestCase.h>
 
-static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> expect_single_frame(Gfx::ImageDecoder& decoder)
+static ErrorOr<NonnullRefPtr<Gfx::Bitmap const>> expect_single_frame(Gfx::ImageDecoder& decoder)
 {
     EXPECT_EQ(decoder.frame_count(), 1u);
     EXPECT(!decoder.is_animated());
@@ -22,7 +22,7 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> expect_single_frame(Gfx::ImageDecoder
     return *frame_descriptor.image;
 }
 
-static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> expect_single_frame_of_size(Gfx::ImageDecoder& decoder, Gfx::IntSize size)
+static ErrorOr<NonnullRefPtr<Gfx::Bitmap const>> expect_single_frame_of_size(Gfx::ImageDecoder& decoder, Gfx::IntSize size)
 {
     EXPECT_EQ(decoder.size(), size);
     auto frame = TRY(expect_single_frame(decoder));
@@ -43,7 +43,7 @@ static ErrorOr<ByteBuffer> encode_bitmap(Gfx::Bitmap const& bitmap, ExtraArgs...
 }
 
 template<class Writer>
-static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> get_roundtrip_bitmap(Gfx::Bitmap const& bitmap)
+static ErrorOr<NonnullRefPtr<Gfx::Bitmap const>> get_roundtrip_bitmap(Gfx::Bitmap const& bitmap)
 {
     auto encoded_data = TRY(encode_bitmap<Writer>(bitmap));
     return expect_single_frame_of_size(*TRY(Gfx::ImageDecoder::create(encoded_data)), bitmap.size());
@@ -109,7 +109,8 @@ TEST_CASE(test_jpeg_icc_profile)
 
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(encoded_data));
     (void)TRY_OR_FAIL(expect_single_frame_of_size(*decoder, bitmap->size()));
-    auto const& decoded_icc_profile = decoder->color_space().data().get<NonnullRefPtr<Gfx::ColorSpace::ICCProfile const>>();
+    auto frame = TRY_OR_FAIL(decoder->frame(0)).decoded_frame;
+    auto const& decoded_icc_profile = frame.color_space().data().get<NonnullRefPtr<Gfx::ColorSpace::ICCProfile const>>();
     EXPECT_EQ(decoded_icc_profile->bytes(), icc_data.bytes());
 }
 
