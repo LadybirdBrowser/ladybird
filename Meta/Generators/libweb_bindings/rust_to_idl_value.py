@@ -432,7 +432,7 @@ def rust_string_literal(default_value: Optional[str], idl_type_name: str, what: 
     if idl_type_name == "USVString":
         return f'UsvString::from_ascii(b"{string}")'
     if idl_type_name == "ByteString":
-        return f'ByteString::from_bytes(b"{string}".to_vec())'
+        return f'ByteString::from_bytes(b"{string}")'
     return f'Utf16String::from_ascii(b"{string}")'
 
 
