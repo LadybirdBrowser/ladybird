@@ -61,6 +61,7 @@ use crate::html::form_owner::form_owner;
 use crate::html::key_input::InputType;
 use crate::html::key_input::TargetRange;
 use crate::html::label;
+use crate::html::media_controls;
 use crate::html::press_targets::is_disabled_form_control;
 use crate::html::radio_button_group::forget_legacy_pre_activation_state;
 use crate::stage::MainThread;
@@ -882,7 +883,18 @@ fn get_the_parent(
         {
             return None;
         }
-        return node.host().map(|host| EventParent::Other(host.into()));
+        let host = node.host()?;
+        // INTEROP: Other browsers keep the clicks on the controls of a media element from the page, and some also the
+        //          presses, touches and keys, so that a page that acts on those of the element, or a link around it, does
+        //          not take the use of a control for one. The event's path ends here, before the capturing listeners of
+        //          the page.
+        if first_invocation_target
+            .as_node()
+            .is_some_and(|first| media_controls::keep_event(main_thread, host, first, event.type_raw()))
+        {
+            return None;
+        }
+        return Some(EventParent::Other(host.into()));
     }
 
     // A node's get the parent algorithm, given an event, returns the node's assigned slot, if node is assigned;

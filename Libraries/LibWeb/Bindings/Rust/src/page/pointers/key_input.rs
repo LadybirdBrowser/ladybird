@@ -23,7 +23,7 @@ use super::contact::ContentPointers;
 use super::exports::{LentPointers, as_ptr};
 use super::legacy_mouse::MouseContext;
 use super::mouse_input::MouseInput;
-use super::{PRIMARY_BUTTON, Pointers, dom_node, is_connected, node_document};
+use super::{PRIMARY_BUTTON, Pointers, dom_node, is_connected, node_document, pointers_of_page};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::html::navigable_scrolling::for_pointers as scrolls;
@@ -158,6 +158,27 @@ pub(crate) unsafe extern "C" fn web_page_pointers_keyboard_activation_target(
         pointers.set_keyboard_activation_target(Vm::of_this_thread(), element);
     }
     as_ptr(target)
+}
+
+/// Notes that media controls keep the press of the key from the page.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_add_key_kept_by_media_controls(pointers: &LentPointers, key: u32) {
+    pointers.keys_kept_by_media_controls.borrow_mut().insert(key);
+}
+
+/// Forgets that media controls keep the press of the key from the page, and answers whether they did.
+///
+/// The focus may have moved to another navigable of the page since the press.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_page_pointers_take_key_kept_by_media_controls(pointers: &LentPointers, key: u32) -> bool {
+    let Some(document) = pointers.active_document.get() else {
+        return false;
+    };
+    let mut was_kept = false;
+    for pointers in pointers_of_page(Vm::of_this_thread(), document).values().iter() {
+        was_kept |= pointers.keys_kept_by_media_controls.borrow_mut().remove(&key);
+    }
+    was_kept
 }
 
 /// Scrolls `document`, the active document, as the key does where nothing else takes it.

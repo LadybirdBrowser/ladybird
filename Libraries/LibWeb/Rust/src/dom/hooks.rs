@@ -498,6 +498,10 @@ pub struct KeyInputHooks {
         step: KeyboardActivationStep,
         element: RawNullableNodeRef,
     ) -> RawNullableNodeRef,
+    /// See [`add_key_kept_by_media_controls`].
+    pub add_key_kept_by_media_controls: unsafe extern "C" fn(handler: EventHandlerRef, key: u32),
+    /// See [`take_key_kept_by_media_controls`].
+    pub take_key_kept_by_media_controls: unsafe extern "C" fn(handler: EventHandlerRef, key: u32) -> bool,
     /// See [`scroll_for_key`].
     pub scroll_for_key:
         unsafe extern "C" fn(handler: EventHandlerRef, document: RawNodeRef, key: u32, scroll: KeyScroll),
@@ -4251,6 +4255,23 @@ pub(crate) fn keyboard_activation_target(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live event handler and element.
     unsafe { (hooks(main_thread).key_input.keyboard_activation_target)(handler, step, element.into()) }.into()
+}
+
+/// Notes for the event handler `handler` that media controls keep the press of the key from the page. Runs no script.
+pub(crate) fn add_key_kept_by_media_controls(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, key: u32) {
+    // SAFETY: The callback is called on the main thread with a live event handler.
+    unsafe { (hooks(main_thread).key_input.add_key_kept_by_media_controls)(handler, key) }
+}
+
+/// Forgets that media controls keep the press of the key from the page, and answers whether they did, in any navigable
+/// of the page of the event handler `handler` that this process hosts. Runs no script.
+pub(crate) fn take_key_kept_by_media_controls(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    key: u32,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live event handler.
+    unsafe { (hooks(main_thread).key_input.take_key_kept_by_media_controls)(handler, key) }
 }
 
 /// Scrolls `document`, the active document of the navigable of the event handler `handler`, as the key does, which

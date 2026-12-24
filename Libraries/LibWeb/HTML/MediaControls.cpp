@@ -32,7 +32,6 @@
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 
@@ -112,7 +111,7 @@ void MediaControls::create_shadow_tree()
 }
 
 template<typename T, CallableAs<bool, MediaControls&, T&> Handler>
-GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
+void MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler)
 {
     // NB: A handler captures nothing and is handed these controls, which it holds weakly so that it does nothing once the
     //     controls are gone.
@@ -126,34 +125,16 @@ GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSetti
         }
     }));
 
-    DOM::EventTarget::AddEventListenerOptions options;
-    options.once = listen_once == ListenOnce::Yes;
-    target.add_event_listener(event_name, listener, options);
+    target.add_event_listener(event_name, listener, {});
 
     m_registered_event_listeners.empend(target, event_name, listener);
-    return listener;
 }
 
 template<CallableAs<bool, MediaControls&> Handler>
-GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler)
+void MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler)
 {
-    return add_event_listener<DOM::Event>(settings_object, target, event_name, ListenOnce::No, [](MediaControls& controls, DOM::Event&) {
+    add_event_listener<DOM::Event>(settings_object, target, event_name, [](MediaControls& controls, DOM::Event&) {
         return Handler {}(controls);
-    });
-}
-
-template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler handler)
-{
-    return add_event_listener(settings_object, target, event_name, ListenOnce::No, handler);
-}
-
-template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-GC::Ref<WebIDL::CallbackType> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
-{
-    return add_event_listener<DOM::Event>(settings_object, target, event_name, listen_once, [](MediaControls& controls, DOM::Event& event) {
-        auto mouse_event = UIEvents::mouse_event_attributes(event);
-        return mouse_event.has_value() && Handler {}(controls, *mouse_event);
     });
 }
 
@@ -173,15 +154,6 @@ void MediaControls::remove_event_listeners()
     // would otherwise call back into us.
     if (m_request_animation_frame_id != 0 && m_animation_frame_window)
         web_html_window_cancel_animation_frame(*m_animation_frame_window, m_request_animation_frame_id);
-}
-
-// NB: Timeline and volume scrubbing share one mousemove listener slot, so a scrub that starts before the previous one
-//     has seen its mouseup drops the previous listener first, rather than leaving it on the window.
-void MediaControls::remove_scrubbing_mousemove_listener()
-{
-    if (auto mousemove_listener = m_scrubbing_mousemove_listener.ptr())
-        relevant_window(*m_host).remove_event_listener(UIEvents::EventNames::mousemove, mousemove_listener, {});
-    m_scrubbing_mousemove_listener = nullptr;
 }
 
 void MediaControls::set_up_event_listeners()
@@ -305,136 +277,10 @@ void MediaControls::set_up_event_listeners()
         });
     }
 
-    // Timeline scrubbing
-    static constexpr auto compute_timeline_progress = [](UIEvents::MouseEventData const& event, DOM::Element& timeline_element) -> double {
-        CSSPixelRect rect;
-        DOM::RustFFI::rust_dom_element_bounding_client_rect(&timeline_element, &rect);
-        return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
-    };
-
-    add_event_listener(settings_object, *m_dom->timeline_element, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
-        VERIFY(self.m_media_element);
-        VERIFY(self.m_dom->timeline_element);
-
-        auto range = self.timeline_range();
-        if (!range.has_value())
-            return false;
-
-        auto progress = compute_timeline_progress(event, *self.m_dom->timeline_element);
-
-        self.m_scrubbing_timeline = Scrubbing::WhilePaused;
-        if (!is_media_paused(*self.m_media_element)) {
-            pause_media(*self.m_media_element);
-            self.m_scrubbing_timeline = Scrubbing::WhilePlaying;
-        }
-
-        self.m_pending_scrub_seek_time = range->time_at(progress);
-        self.submit_pending_scrub_seek();
-        self.set_timeline_progress(progress);
-        self.set_timestamp(range->time_at(progress), media_duration(*self.m_media_element));
-
-        auto& settings_object = HTML::relevant_settings_object(*self.m_host);
-        auto& window = relevant_window(*self.m_host);
-
-        self.remove_scrubbing_mousemove_listener();
-        self.m_scrubbing_mousemove_listener = self.add_event_listener(settings_object, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
-            VERIFY(self.m_media_element);
-            VERIFY(self.m_dom->timeline_element);
-
-            auto range = self.timeline_range();
-            if (!range.has_value())
-                return false;
-
-            auto progress = compute_timeline_progress(event, *self.m_dom->timeline_element);
-
-            self.seek_while_scrubbing(range->time_at(progress));
-            self.set_timeline_progress(progress);
-            self.set_timestamp(range->time_at(progress), media_duration(*self.m_media_element));
-            return true;
-        });
-
-        self.add_event_listener(settings_object, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
-            VERIFY(self.m_media_element);
-            VERIFY(self.m_dom->timeline_element);
-
-            auto was_playing = self.m_scrubbing_timeline == Scrubbing::WhilePlaying;
-            self.m_scrubbing_timeline = Scrubbing::No;
-            self.m_pending_scrub_seek_time.clear();
-            self.m_scrub_seek_preemption_timer.clear();
-
-            if (auto range = self.timeline_range(); range.has_value())
-                self.set_current_time(range->time_at(compute_timeline_progress(event, *self.m_dom->timeline_element)));
-
-            if (was_playing && !has_media_ended(*self.m_media_element))
-                play_media_from_user_interaction(*self.m_media_element);
-
-            self.update_play_pause_icon();
-
-            self.remove_scrubbing_mousemove_listener();
-            return true;
-        });
-
-        return true;
-    });
-
     // Speaker button
     add_event_listener(settings_object, *m_dom->mute_button, UIEvents::EventNames::click, [](MediaControls& self) {
         VERIFY(self.m_media_element);
         set_media_muted(*self.m_media_element, !is_media_muted(*self.m_media_element));
-        return true;
-    });
-
-    // Volume scrubbing
-    static constexpr auto compute_volume = [](UIEvents::MouseEventData const& event, DOM::Element& volume_element) -> Optional<double> {
-        CSSPixelRect rect;
-        DOM::RustFFI::rust_dom_element_bounding_client_rect(&volume_element, &rect);
-        if (rect.width() <= 0)
-            return {};
-        return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
-    };
-
-    add_event_listener(settings_object, *m_dom->volume_area, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
-        VERIFY(self.m_media_element);
-        VERIFY(self.m_dom->volume_element);
-
-        auto volume = compute_volume(event, *self.m_dom->volume_element);
-        if (!volume.has_value())
-            return false;
-
-        self.m_scrubbing_volume = true;
-
-        self.set_volume(*volume);
-
-        auto& settings_object = HTML::relevant_settings_object(*self.m_host);
-        auto& window = relevant_window(*self.m_host);
-
-        self.remove_scrubbing_mousemove_listener();
-        self.m_scrubbing_mousemove_listener = self.add_event_listener(settings_object, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
-            VERIFY(self.m_media_element);
-            VERIFY(self.m_dom->volume_element);
-
-            auto volume = compute_volume(event, *self.m_dom->volume_element);
-            if (!volume.has_value())
-                return false;
-
-            self.set_volume(*volume);
-            return true;
-        });
-
-        self.add_event_listener(settings_object, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
-            VERIFY(self.m_media_element);
-            VERIFY(self.m_dom->volume_element);
-
-            self.m_scrubbing_volume = false;
-
-            auto volume = compute_volume(event, *self.m_dom->volume_element);
-            if (volume.has_value())
-                self.set_volume(*volume);
-
-            self.remove_scrubbing_mousemove_listener();
-            return true;
-        });
-
         return true;
     });
 
@@ -490,61 +336,166 @@ void MediaControls::set_up_event_listeners()
     }
 
     // Keyboard handling
-    add_event_listener<DOM::Event>(settings_object, host, UIEvents::EventNames::keydown, ListenOnce::No, [](MediaControls& self, DOM::Event& event) {
-        auto key_code = UIEvents::keyboard_event_key_code(event);
-        if (!key_code.has_value())
-            return false;
-
-        VERIFY(self.m_media_element);
-
-        if (!should_expose_media_user_interface(*self.m_host))
-            return false;
-        if (self.is_in_statistics(self.m_host->document().focused_area()))
-            return false;
-
-        constexpr double arrow_time_step = 5.0;
-        constexpr double arrow_volume_step = 0.1;
-
-        switch (*key_code) {
-        case UIEvents::KeyCode::Key_Space:
-            self.toggle_playback();
-            break;
-        case UIEvents::KeyCode::Key_Home:
-            self.set_current_time(0);
-            break;
-        case UIEvents::KeyCode::Key_End: {
-            auto range = self.timeline_range();
-            if (!range.has_value())
-                return false;
-            self.set_current_time(range->end);
-            break;
-        }
-        case UIEvents::KeyCode::Key_Right:
-            self.set_current_time(media_current_time(*self.m_media_element) + arrow_time_step);
-            break;
-        case UIEvents::KeyCode::Key_Left:
-            self.set_current_time(media_current_time(*self.m_media_element) - arrow_time_step);
-            break;
-        case UIEvents::KeyCode::Key_Up:
-            self.set_volume(media_volume(*self.m_media_element) + arrow_volume_step);
-            break;
-        case UIEvents::KeyCode::Key_Down:
-            self.set_volume(media_volume(*self.m_media_element) - arrow_volume_step);
-            break;
-        case UIEvents::KeyCode::Key_M:
-            self.toggle_mute();
-            break;
-        case UIEvents::KeyCode::Key_F:
-            self.toggle_fullscreen();
-            break;
-        default:
-            return false;
-        }
-
-        return true;
-    });
+    // NB: The controls keep the keys that are pressed on them from reaching the host, see keep_events().
+    for (auto& target : { GC::Ref<DOM::EventTarget> { host }, GC::Ref<DOM::EventTarget> { *m_dom->container } }) {
+        add_event_listener<DOM::Event>(settings_object, target, UIEvents::EventNames::keydown, [](MediaControls& self, DOM::Event& event) {
+            auto key_code = UIEvents::keyboard_event_key_code(event);
+            return key_code.has_value() && self.handle_keydown(*key_code);
+        });
+    }
 
     request_timeline_update();
+}
+
+bool MediaControls::handle_keydown(u32 key_code)
+{
+    VERIFY(m_media_element);
+
+    if (!should_expose_media_user_interface(*m_host))
+        return false;
+    if (is_in_statistics(m_host->document().focused_area()))
+        return false;
+
+    constexpr double arrow_time_step = 5.0;
+    constexpr double arrow_volume_step = 0.1;
+
+    switch (key_code) {
+    case UIEvents::KeyCode::Key_Space:
+        toggle_playback();
+        break;
+    case UIEvents::KeyCode::Key_Home:
+        set_current_time(0);
+        break;
+    case UIEvents::KeyCode::Key_End: {
+        auto range = timeline_range();
+        if (!range.has_value())
+            return false;
+        set_current_time(range->end);
+        break;
+    }
+    case UIEvents::KeyCode::Key_Right:
+        set_current_time(media_current_time(*m_media_element) + arrow_time_step);
+        break;
+    case UIEvents::KeyCode::Key_Left:
+        set_current_time(media_current_time(*m_media_element) - arrow_time_step);
+        break;
+    case UIEvents::KeyCode::Key_Up:
+        set_volume(media_volume(*m_media_element) + arrow_volume_step);
+        break;
+    case UIEvents::KeyCode::Key_Down:
+        set_volume(media_volume(*m_media_element) - arrow_volume_step);
+        break;
+    case UIEvents::KeyCode::Key_M:
+        toggle_mute();
+        break;
+    case UIEvents::KeyCode::Key_F:
+        toggle_fullscreen();
+        break;
+    default:
+        return false;
+    }
+
+    return true;
+}
+
+bool MediaControls::keep_events(DOM::Node const& target, KeptEvents events) const
+{
+    auto is_target_in = [&](GC::Ptr<DOM::Element const> control) {
+        return control && target.is_shadow_including_inclusive_descendant_of(*control);
+    };
+    switch (events) {
+    case KeptEvents::UserInteraction:
+        // NB: A click on the picture of a video is not kept, although it toggles the playback, as in other browsers.
+        return is_target_in(m_dom->control_bar.ptr())
+            || is_target_in(m_dom->statistics_panel.ptr())
+            || is_target_in(m_dom->exit_picture_in_picture_button.ptr());
+    case KeptEvents::PointerMove:
+        return m_dragged_slider.has_value() && is_target_in(slider_element(*m_dragged_slider));
+    }
+    VERIFY_NOT_REACHED();
+}
+
+GC::Ptr<DOM::Element> MediaControls::slider_element(Slider slider) const
+{
+    switch (slider) {
+    case Slider::Timeline:
+        return m_dom->timeline_element.ptr();
+    case Slider::Volume:
+        return m_dom->volume_area.ptr();
+    }
+    VERIFY_NOT_REACHED();
+}
+
+// Where viewport_x is along the element, from 0 to 1.
+static Optional<double> progress_along_element(DOM::Element& element, double viewport_x)
+{
+    CSSPixelRect rect;
+    DOM::RustFFI::rust_dom_element_bounding_client_rect(&element, &rect);
+    if (rect.width() <= 0)
+        return {};
+    return clamp((viewport_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
+}
+
+GC::Ptr<DOM::Element> MediaControls::start_slider_drag(DOM::Node const& pressed_node, double viewport_x)
+{
+    end_slider_drag();
+
+    for (auto slider : { Slider::Timeline, Slider::Volume }) {
+        auto element = slider_element(slider);
+        if (!element || !pressed_node.is_shadow_including_inclusive_descendant_of(*element))
+            continue;
+
+        // NB: A slider that has nothing to set, such as the timeline of media that is not seekable, is dragged as well, so
+        //     that it keeps the events of the pointer until the release.
+        m_dragged_slider = slider;
+        if (slider == Slider::Timeline && timeline_range().has_value()) {
+            m_scrubbing_timeline = Scrubbing::WhilePaused;
+            if (!is_media_paused(*m_media_element)) {
+                pause_media(*m_media_element);
+                m_scrubbing_timeline = Scrubbing::WhilePlaying;
+            }
+        }
+        continue_slider_drag(viewport_x);
+        submit_pending_scrub_seek();
+        return element;
+    }
+    return {};
+}
+
+void MediaControls::continue_slider_drag(double viewport_x)
+{
+    if (!m_dragged_slider.has_value())
+        return;
+
+    VERIFY(m_media_element);
+    switch (*m_dragged_slider) {
+    case Slider::Timeline:
+        if (m_scrubbing_timeline != Scrubbing::No)
+            scrub_timeline_to(viewport_x);
+        break;
+    case Slider::Volume:
+        if (auto volume = progress_along_element(*m_dom->volume_element, viewport_x); volume.has_value())
+            set_volume(*volume);
+        break;
+    }
+}
+
+void MediaControls::end_slider_drag()
+{
+    if (!m_dragged_slider.has_value())
+        return;
+    m_dragged_slider.clear();
+
+    if (auto scrubbing = exchange(m_scrubbing_timeline, Scrubbing::No); scrubbing != Scrubbing::No) {
+        m_scrub_seek_preemption_timer.clear();
+        if (auto time = exchange(m_pending_scrub_seek_time, {}); time.has_value())
+            set_current_time(*time);
+        if (scrubbing == Scrubbing::WhilePlaying && !has_media_ended(*m_media_element))
+            play_media_from_user_interaction(*m_media_element);
+        update_play_pause_icon();
+    }
+
+    show_controls();
 }
 
 void MediaControls::toggle_playback()
@@ -564,6 +515,21 @@ void MediaControls::set_current_time(double time)
     update_timeline();
     update_timestamp();
     show_controls();
+}
+
+void MediaControls::scrub_timeline_to(double viewport_x)
+{
+    auto range = timeline_range();
+    if (!range.has_value())
+        return;
+    auto progress = progress_along_element(*m_dom->timeline_element, viewport_x);
+    if (!progress.has_value())
+        return;
+
+    auto time = range->time_at(*progress);
+    seek_while_scrubbing(time);
+    set_timeline_progress(*progress);
+    set_timestamp(time, media_duration(*m_media_element));
 }
 
 void MediaControls::seek_while_scrubbing(double time)
@@ -923,7 +889,7 @@ void MediaControls::hide_controls()
     VERIFY(m_media_element);
     VERIFY(m_dom->control_bar);
 
-    if (m_scrubbing_timeline != Scrubbing::No || m_scrubbing_volume || m_hovering_controls || m_picture_in_picture_window_controls_in_use)
+    if (m_dragged_slider.has_value() || m_hovering_controls || m_picture_in_picture_window_controls_in_use)
         return;
     if (m_dom->placeholder_circle && should_show_placeholder())
         return;
@@ -1054,6 +1020,38 @@ void MediaControls::set_picture_in_picture_window_controls_in_use(bool in_use)
         return;
     m_picture_in_picture_window_controls_in_use = in_use;
     show_controls();
+}
+
+extern "C" {
+// Declared in Rust/src/html/media_controls.rs.
+bool web_html_media_controls_keep_events(HTMLMediaElement&, DOM::Node const& target, MediaControls::KeptEvents);
+DOM::Element* web_html_media_controls_start_slider_drag(HTMLMediaElement&, DOM::Node const& pressed_node, double viewport_x);
+void web_html_media_controls_continue_slider_drag(HTMLMediaElement&, double viewport_x);
+void web_html_media_controls_end_slider_drag(HTMLMediaElement&);
+}
+
+bool web_html_media_controls_keep_events(HTMLMediaElement& host, DOM::Node const& target, MediaControls::KeptEvents events)
+{
+    auto* controls = media_controls(host);
+    return controls && controls->keep_events(target, events);
+}
+
+DOM::Element* web_html_media_controls_start_slider_drag(HTMLMediaElement& host, DOM::Node const& pressed_node, double viewport_x)
+{
+    auto* controls = media_controls(host);
+    return controls ? controls->start_slider_drag(pressed_node, viewport_x).ptr() : nullptr;
+}
+
+void web_html_media_controls_continue_slider_drag(HTMLMediaElement& host, double viewport_x)
+{
+    if (auto* controls = media_controls(host))
+        controls->continue_slider_drag(viewport_x);
+}
+
+void web_html_media_controls_end_slider_drag(HTMLMediaElement& host)
+{
+    if (auto* controls = media_controls(host))
+        controls->end_slider_drag();
 }
 
 }

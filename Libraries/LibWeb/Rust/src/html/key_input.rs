@@ -61,6 +61,7 @@ use crate::html::focus::{
 use crate::html::input_activation;
 use crate::html::input_interaction::{self, step_for_range_key, step_for_user_interaction};
 use crate::html::input_state::{self, INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR, INPUT_FACT_HAS_DATE_PICKER};
+use crate::html::media_controls;
 use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
 use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource, is_text_control, text_control_core};
 use crate::html::text_control_editing;
@@ -1609,7 +1610,10 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             then_keypress: event.then_keypress && handler == self.handler,
             ..*event
         };
-        let outcome = self.fire_key_event(target, &event);
+        let outcome = match self.target_of_key_event(handler, &event, target) {
+            Some(event_target) => self.fire_key_event(event_target, &event),
+            None => KeyEventOutcome::NotCanceled,
+        };
         let result = self.handle_keyboard_activation(handler, &event, target, outcome == KeyEventOutcome::Canceled);
         let keypress_result = match outcome {
             KeyEventOutcome::NotCanceled | KeyEventOutcome::Canceled => None,
@@ -1623,6 +1627,39 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             }
         };
         (result, keypress_result)
+    }
+
+    /// The node to fire the key event at, where `target` has the focus, or none where the page is not to see the event.
+    ///
+    /// The focus may move into or out of media controls while a key is held. The page gets the release of the key if it
+    /// saw a press or a repeat of it, and does not get it if the media controls kept all of them.
+    fn target_of_key_event(
+        &mut self,
+        handler: EventHandlerRef,
+        event: &KeyEventDescription,
+        target: NodeRef,
+    ) -> Option<NodeRef> {
+        if event.name == KeyEventName::Keypress {
+            return Some(target);
+        }
+        // NB: What a key types may change while it is held, where the platform tells which one it is.
+        let key = if is_key(event.physical_key, KeyCode::Key_Invalid) {
+            event.key
+        } else {
+            event.physical_key
+        };
+        let was_kept = hooks::take_key_kept_by_media_controls(self.main_thread, handler, key);
+        let is_on_controls = media_controls::keep_press_on(self.main_thread, target);
+        if event.name == KeyEventName::Keydown {
+            if is_on_controls && (was_kept || !event.repeat) {
+                hooks::add_key_kept_by_media_controls(self.main_thread, handler, key);
+            }
+            return Some(target);
+        }
+        if was_kept && !is_on_controls {
+            return None;
+        }
+        Some(media_controls::target_of_release(self.main_thread, was_kept, target))
     }
 
     // https://w3c.github.io/uievents/#event-type-textInput

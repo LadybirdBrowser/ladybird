@@ -1093,6 +1093,11 @@ void update_media_controls(HTMLMediaElement& element)
         presentation(element).controls = make<MediaControls>(element, media_element_for_controls(element));
 }
 
+MediaControls* media_controls(HTMLMediaElement& element)
+{
+    return presentation(element).controls.ptr();
+}
+
 static void media_element_for_controls_changed(HTMLMediaElement& element)
 {
     if (!presentation(element).controls)
