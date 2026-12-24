@@ -8,5 +8,6 @@
 
 pub(crate) mod bidi;
 pub(crate) mod element_location_strategies;
+pub(crate) mod element_references;
 pub(crate) mod execute_script;
 pub(crate) mod json;

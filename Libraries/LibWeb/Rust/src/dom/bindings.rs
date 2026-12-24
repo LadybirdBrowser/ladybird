@@ -688,6 +688,12 @@ pub fn is_connected(cx: impl OnMainThread, this: &NodeCell) -> bool {
     this.is_connected()
 }
 
+/// Whether the node document of the node is the active document of its navigable.
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#active-document
+pub fn is_in_an_active_document(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    crate::animations::ffi::document_is_active(NonNull::from(node(cx, this).document().cell()).cast())
+}
+
 /// https://dom.spec.whatwg.org/#dom-node-ownerdocument
 #[inline(always)]
 pub fn owner_document(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {

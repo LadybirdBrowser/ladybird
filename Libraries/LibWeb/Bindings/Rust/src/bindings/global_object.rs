@@ -26,6 +26,7 @@ use crate::bindings::wrapper::web_bindings_wrappable_interface_name;
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
+use crate::html::navigable::CppBrowsingContext;
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::media_capture::media_devices::MediaDevices;
 use crate::page::page_client::CppPageClient;
@@ -214,11 +215,11 @@ impl CppWindow {
     }
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-bc
-    pub(crate) fn browsing_context(&self) -> Option<CppCell> {
+    pub(crate) fn browsing_context(&self) -> Option<CppBrowsingContext> {
         // SAFETY: The Window is live, and LibWeb returns a live browsing context or null.
         unsafe {
             let browsing_context = web_bindings_window_browsing_context(self.0.as_ptr());
-            (!browsing_context.is_null()).then(|| CppCell::from_raw(browsing_context))
+            (!browsing_context.is_null()).then(|| CppBrowsingContext::from_raw(browsing_context))
         }
     }
 

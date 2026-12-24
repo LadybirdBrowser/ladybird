@@ -1177,7 +1177,7 @@ Web::WebDriver::Response WebDriverConnection::get_active_element()
         // 4. If active element is a non-null element, return success with data set to web element reference object for active element.
         //    Otherwise, return error with error code no such element.
         if (active_element) {
-            auto serialized = Web::WebDriver::web_element_reference_object(connection->current_browsing_context(), *active_element);
+            auto serialized = Web::WebDriver::node_reference_object(connection->current_browsing_context(), *active_element);
             connection->driver_execution_complete({ move(serialized) });
             return;
         }
@@ -1211,7 +1211,7 @@ Web::WebDriver::Response WebDriverConnection::get_element_shadow_root(String ele
         }
 
         // 6. Let serialized be the shadow root reference object for session and shadow root.
-        auto serialized = Web::WebDriver::shadow_root_reference_object(connection->current_browsing_context(), *shadow_root);
+        auto serialized = Web::WebDriver::node_reference_object(connection->current_browsing_context(), *shadow_root);
 
         // 7. Return success with data serialized.
         connection->driver_execution_complete({ move(serialized) });
@@ -1657,7 +1657,7 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
         //    element, and the get element origin steps set to get a WebElement origin.
         Web::WebDriver::ActionsOptions actions_options {
             .is_element_origin = &Web::WebDriver::represents_a_web_element,
-            .get_element_origin = &Web::WebDriver::get_web_element_origin,
+            .get_element_origin = &Web::WebDriver::get_known_element,
         };
 
         // 3. Let input id be a the result of generating a UUID.
@@ -1683,7 +1683,7 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
         pointer_move_action.pointer_move_fields().position = { 0, 0 };
 
         // 10. Set a property origin to element on pointer move action.
-        pointer_move_action.pointer_move_fields().origin = Web::WebDriver::get_or_create_a_web_element_reference(current_browsing_context(), *element);
+        pointer_move_action.pointer_move_fields().origin = Web::WebDriver::extract_web_element_reference(Web::WebDriver::node_reference_object(current_browsing_context(), *element));
 
         // 11. Let pointer down action be an action object constructed with arguments input id, "pointer", and "pointerDown".
         Web::WebDriver::ActionObject pointer_down_action { input_id, Web::WebDriver::InputSourceType::Pointer, Web::WebDriver::ActionObject::Subtype::PointerDown };
@@ -2342,7 +2342,7 @@ Web::WebDriver::Response WebDriverConnection::perform_actions(JsonValue payload)
         //    and the get element origin steps set to get a WebElement origin.
         Web::WebDriver::ActionsOptions actions_options {
             .is_element_origin = &Web::WebDriver::represents_a_web_element,
-            .get_element_origin = &Web::WebDriver::get_web_element_origin,
+            .get_element_origin = &Web::WebDriver::get_known_element,
         };
 
         // 5. Let actions by tick be the result of trying to extract an action sequence with input state, parameters, and
@@ -2382,7 +2382,7 @@ Web::WebDriver::Response WebDriverConnection::release_actions()
         //    and the get element origin steps set to get a WebElement origin.
         Web::WebDriver::ActionsOptions actions_options {
             .is_element_origin = &Web::WebDriver::represents_a_web_element,
-            .get_element_origin = &Web::WebDriver::get_web_element_origin,
+            .get_element_origin = &Web::WebDriver::get_known_element,
         };
 
         // 5. Wait for an action queue token with input state.
@@ -2966,7 +2966,7 @@ private:
             // 9. For each element in elements returned, append the web element reference object for session and element,
             //    to result.
             for (size_t i = 0; i < elements->length(); ++i)
-                result.must_append(Web::WebDriver::web_element_reference_object(m_browsing_context, *elements->item(i)));
+                result.must_append(Web::WebDriver::node_reference_object(m_browsing_context, *elements->item(i)));
 
             // 10. Return success with data result.
             return JsonValue { move(result) };

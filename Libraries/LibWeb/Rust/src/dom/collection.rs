@@ -93,8 +93,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 pub const COLLECTION_OFFSET: usize = 24;
 
 /// Where Node::RareData caches the childNodes and children collections. Node.cpp verifies both offsets.
-pub const RARE_DATA_CHILD_NODES_OFFSET: usize = 40;
-pub const RARE_DATA_CHILDREN_OFFSET: usize = 44;
+pub const RARE_DATA_CHILD_NODES_OFFSET: usize = 32;
+pub const RARE_DATA_CHILDREN_OFFSET: usize = 36;
 
 /// The length of a collection that has not counted its nodes since they last changed.
 pub const COLLECTION_LENGTH_UNKNOWN: u32 = u32::MAX;
