@@ -9,7 +9,6 @@
 #include <AK/Span.h>
 #include <AK/Vector.h>
 #include <LibGfx/ImageFormats/AVIFLoader.h>
-#include <LibGfx/ImageFormats/GIFLoader.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibGfx/ImageFormats/RustImageDecoderPlugin.h>
 #include <LibGfx/ImageFormats/WebPLoader.h>
@@ -98,7 +97,6 @@ static ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriat
     };
 
     static constexpr ImagePluginInitializer s_initializers[] = {
-        { GIFImageDecoderPlugin::sniff, GIFImageDecoderPlugin::create },
         { WebPImageDecoderPlugin::sniff, WebPImageDecoderPlugin::create },
         { AVIFImageDecoderPlugin::sniff, AVIFImageDecoderPlugin::create }
     };
