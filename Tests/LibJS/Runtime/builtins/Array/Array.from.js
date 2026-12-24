@@ -205,3 +205,118 @@ describe("normal behavior", () => {
         expect(a[1]).toBe(110);
     });
 });
+
+describe("objects iterated by the array iterator", () => {
+    // NB: The object is not copied, so that its getters run only when Array.from reads them.
+    const iteratedLikeAnArray = object =>
+        Object.defineProperty(object, Symbol.iterator, { value: Array.prototype.values });
+
+    test("array-like objects", () => {
+        const a = Array.from(iteratedLikeAnArray({ length: 3, 0: "a", 2: "c" }));
+        expect(Array.isArray(a)).toBeTrue();
+        expect(a).toEqual(["a", undefined, "c"]);
+        expect(Object.keys(a)).toEqual(["0", "1", "2"]);
+        a.push("d");
+        expect(a).toHaveLength(4);
+    });
+
+    test("arguments objects and arrays with holes", () => {
+        expect(
+            (function () {
+                return Array.from(arguments);
+            })(1, 2, 3)
+        ).toEqual([1, 2, 3]);
+
+        const holey = Array.from([1, , 3]);
+        expect(holey).toEqual([1, undefined, 3]);
+        expect(1 in holey).toBeTrue();
+
+        Array.prototype[1] = "inherited";
+        try {
+            expect(Array.from([1, , 3])).toEqual([1, "inherited", 3]);
+        } finally {
+            delete Array.prototype[1];
+        }
+    });
+
+    test("the length is read before each element", () => {
+        const log = [];
+        const source = new Proxy([1, 2], {
+            get(target, key, receiver) {
+                log.push(key);
+                return Reflect.get(target, key, receiver);
+            },
+        });
+        expect(Array.from(source)).toEqual([1, 2]);
+        expect(log).toEqual([Symbol.iterator, "length", "0", "length", "1", "length"]);
+    });
+
+    test("a length that changes", () => {
+        let reads = 0;
+        const source = iteratedLikeAnArray({
+            get length() {
+                return ++reads <= 3 ? reads : 0;
+            },
+            0: "x",
+            1: "y",
+            2: "z",
+        });
+        expect(Array.from(source)).toEqual(["x", "y", "z"]);
+        expect(reads).toBe(4);
+    });
+
+    test("errors from the length and from elements", () => {
+        expect(() =>
+            Array.from(
+                iteratedLikeAnArray({
+                    get length() {
+                        throw new RangeError();
+                    },
+                })
+            )
+        ).toThrow(RangeError);
+        expect(() =>
+            Array.from(
+                iteratedLikeAnArray({
+                    length: 2,
+                    0: 1,
+                    get 1() {
+                        throw new EvalError();
+                    },
+                })
+            )
+        ).toThrow(EvalError);
+    });
+
+    test("typed arrays", () => {
+        const typedArray = new Uint8Array([4, 5]);
+        Object.defineProperty(typedArray, Symbol.iterator, { value: Array.prototype.values });
+        expect(Array.from(typedArray)).toEqual([4, 5]);
+    });
+
+    test("other constructors and mapping functions", () => {
+        class Subclass extends Array {}
+        const source = iteratedLikeAnArray({ length: 2, 0: 1, 1: 2 });
+        const instance = Subclass.from(source);
+        expect(instance instanceof Subclass).toBeTrue();
+        expect(Array.from(instance)).toEqual([1, 2]);
+        expect(Array.from(source, value => value * 2)).toEqual([2, 4]);
+    });
+
+    test("a next method that is replaced", () => {
+        const prototype = Object.getPrototypeOf([].values());
+        const next = prototype.next;
+        let calls = 0;
+        prototype.next = function () {
+            ++calls;
+            return next.call(this);
+        };
+        try {
+            expect(Array.from(iteratedLikeAnArray({ length: 2, 0: 1, 1: 2 }))).toEqual([1, 2]);
+        } finally {
+            prototype.next = next;
+        }
+        expect(calls).toBe(3);
+        expect(Array.from(iteratedLikeAnArray({ length: 2, 0: 1, 1: 2 }))).toEqual([1, 2]);
+    });
+});
