@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -91,6 +93,43 @@ void web_page_note_hover_may_be_stale(DOM::Document* document)
 {
     if (auto navigable = document->navigable())
         HTML::main_thread_event_loop().note_hover_may_be_stale(*navigable);
+}
+
+bool web_compositor_context_of_document(DOM::Document* document, CompositorContextOfDocument& context)
+{
+    auto navigable = document->navigable();
+    if (!navigable || !navigable->has_compositor_context())
+        return false;
+    auto& page = document->page();
+    context = { page.has_compositor_host() ? page.compositor_host().compositor_connection() : nullptr, navigable->compositor_context().id(), page.client().device_pixels_per_css_pixel() };
+    return true;
+}
+
+// NB: Layout reads can remove scrolling boxes before their updated tree reaches the compositor.
+//     Only treat the compositor's display list as outdated when it refers to an older tree structure.
+bool web_page_compositor_display_list_is_outdated(DOM::Document* document)
+{
+    auto local_root = document->navigable()->local_root();
+    if (!local_root->needs_to_record_display_list() && !local_root->has_recording_in_flight())
+        return false;
+    auto compositor_structural_epoch = local_root->presenter().compositor_display_list_structural_epoch();
+    auto root_document = local_root->active_document();
+    if (!compositor_structural_epoch.has_value() || !root_document || !root_document->has_paint_state())
+        return false;
+    Layout::ForcedReadScope read { *root_document };
+    return *compositor_structural_epoch != Layout::RustFFI::render_state_visual_context_tree_structural_epoch(root_document->layout_node_arena().host(), read);
+}
+
+void web_page_adopt_async_scroll_offsets(DOM::Document* document)
+{
+    if (auto navigable = document->navigable())
+        navigable->adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness::FromCompositor);
+}
+
+GC::ForeignCell* web_page_scrolling_of_compositor_context(DOM::Document* document, CompositorContextId id)
+{
+    auto navigable = EventHandler::local_navigable_with_compositor_context(document->page(), id);
+    return navigable ? &navigable->scrolling() : nullptr;
 }
 
 void web_page_set_caret_hit_test_debug_rect(DOM::Document* document, CSSPixelRect const* rect)

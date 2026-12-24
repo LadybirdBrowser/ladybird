@@ -10,7 +10,6 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libcompositing_rust::css_pixels::{CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
-use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::{EmbedderCell, Vm};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::drag_and_drop::draggable_inclusive_ancestor;
@@ -27,7 +26,7 @@ use super::{POINTERS_CLASS, Pointers};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::html::drag_and_drop::DraggedFile;
-use crate::html::navigable_scrolling::for_pointers as scrolls;
+use crate::html::navigable_scrolling::for_pointers::{self as scrolls, AsyncScrollOperation};
 
 type LentPointers = EmbedderCell<Pointers>;
 
@@ -75,19 +74,20 @@ pub(crate) unsafe extern "C" fn web_page_pointers_handle_mouse_input(
     pointers.handle_mouse_input(Vm::of_this_thread(), context, input, outcome)
 }
 
-/// See [`Pointers::dispatch_wheel_event`].
+/// See [`Pointers::handle_wheel`].
 ///
 /// # Safety
 ///
 /// Runs script.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_page_pointers_dispatch_wheel_event(
+pub(crate) unsafe extern "C" fn web_page_pointers_handle_wheel(
     pointers: &LentPointers,
-    page_id: u64,
-    hit: NodeSlotId,
+    context: &MouseContext<'_>,
     input: &WheelInput,
+    operation: Option<&mut AsyncScrollOperation>,
+    outcome: Option<&mut PointerInputOutcome>,
 ) -> EventResult {
-    pointers.dispatch_wheel_event(Vm::of_this_thread(), page_id, hit, input)
+    pointers.handle_wheel(Vm::of_this_thread(), context, input, operation, outcome)
 }
 
 /// See [`Pointers::handle_pinch`].
@@ -140,19 +140,14 @@ pub(crate) unsafe extern "C" fn web_page_pointers_handle_drag_and_drop(
     pointers.handle_drag_and_drop(Vm::of_this_thread(), context, input_type, input, files)
 }
 
-/// Records where the mouse is, which input that is not handled here tells of. Where `is_from_wheel`, the mouse is only
-/// over the navigable if it was before. Answers whether the input is ignored, as a drag-and-drop operation goes on.
+/// Records where the mouse is, which input that is not handled here tells of.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_page_pointers_record_mouse_position(
     pointers: &LentPointers,
     input: &MouseInput,
     handles_outdated_input: bool,
-    is_from_wheel: bool,
-) -> bool {
-    if !is_from_wheel || pointers.mouse_position.last.get().is_some() {
-        pointers.record_mouse_position(handles_outdated_input, input);
-    }
-    pointers.is_dragging_and_dropping()
+) {
+    pointers.record_mouse_position(handles_outdated_input, input);
 }
 
 /// What C++ asks of the mouse. Laid out as MouseState in Page/Pointers.h.
@@ -354,6 +349,7 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
             mouse.pending_capture_target.set(None);
         }
         MouseRelease::PressEndedElsewhere => {
+            pointers.wheel_latch.clear();
             pointers.end_press_elsewhere();
             mouse.slider_drag.replace(None);
             mouse.buttons.set(0);
@@ -378,6 +374,7 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
 /// See [`Pointers::forget_active_document`].
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_page_pointers_forget_active_document(pointers: &LentPointers) {
+    pointers.wheel_latch.clear();
     pointers.forget_active_document(Vm::of_this_thread());
 }
 

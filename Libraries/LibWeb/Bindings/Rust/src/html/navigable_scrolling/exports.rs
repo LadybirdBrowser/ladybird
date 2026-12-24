@@ -9,20 +9,17 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::time::MonotonicTime;
 use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libcompositing_rust::scrolling::ScrollRequest;
-use libcompositing_rust::scrolling::USER_SCROLL_SETTLE_DELAY;
 use libipc_rust::wire::{Decoder, Encoder};
 use libjs_rust::api::{EmbedderCell, Value, Vm};
 use libweb_rust::dom::cssom_view::{self, KeyScroll};
 
 use super::adopt::FfiAsyncScrollUpdates;
-use super::gestures::ScrollGesturePhase;
 use super::{
-    CompositorScrollRequest, Deadline, NavigableFacts, NavigableScrolling, NodeCell, NodeSlotId, ScrollBehavior,
-    ScrollBox, ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection, SnapSelectionStrategyType,
-    StableId, create, on_main_thread, queue_resolution_of, scrolling_of_document,
+    CompositorScrollRequest, NavigableFacts, NavigableScrolling, NodeCell, NodeSlotId, ScrollBehavior, ScrollBox,
+    ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection, StableId, create, on_main_thread,
+    queue_resolution_of, scrolling_of_document,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::promise::promise_from_abi;
@@ -129,116 +126,6 @@ pub extern "C" fn web_navigable_scrolling_re_snap(
 pub extern "C" fn web_navigable_scrolling_extend_user_scroll_gesture_of(scrolling: &Scrolling, id: StableId) {
     let _call_in = scrolling.call_in(None);
     scrolling.extend_user_scroll_gesture_of(id);
-}
-
-/// `updates` are the offsets the compositor holds now, which a wheel step it just took may have moved ahead of any
-/// rendering update.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_note_wheel_event(
-    scrolling: &Scrolling,
-    facts: &NavigableFacts,
-    updates: Option<&FfiAsyncScrollUpdates<'_>>,
-    notes_phase: bool,
-    phase: ScrollGesturePhase,
-    intent: SnapSelectionStrategyType,
-) {
-    let _call_in = scrolling.call_in(Some(facts));
-    if let Some(updates) = updates {
-        scrolling.adopt_async_scroll_updates(updates);
-    }
-    if notes_phase {
-        scrolling.note_user_scroll_gesture_phase(phase);
-    }
-    // Wheel activity marks the scroll gesture as still in progress even when it no longer moves any scrolling box. The
-    // end of the gesture is not such activity.
-    if phase != ScrollGesturePhase::Ended {
-        scrolling.extend_wheel_user_scroll_gesture();
-    }
-    scrolling.note_user_scroll_input_intent(intent);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_note_user_scroll_gesture_phase(
-    scrolling: &Scrolling,
-    phase: ScrollGesturePhase,
-) {
-    let _call_in = scrolling.call_in(None);
-    scrolling.note_user_scroll_gesture_phase(phase);
-}
-
-/// Only a navigable with a hold of the gesture of its wheel input needs this called, see ScrollingWork.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_did_handle_wheel_event(
-    scrolling: &Scrolling,
-    gesture_lasts_until_fingers_lift: bool,
-) {
-    let _call_in = scrolling.call_in(None);
-    let (has_hold, latched_scroller) = {
-        let state = scrolling.state.borrow();
-        (
-            state.wheel_user_scroll_gesture_hold.is_some(),
-            state.compositor_wheel_latched_scroller,
-        )
-    };
-    if !has_hold {
-        return;
-    }
-    // The compositor latched the gesture to the box it scrolls before it handed the event on.
-    if let Some(latched_scroller) = latched_scroller {
-        scrolling.hold_with(|state| &state.wheel_user_scroll_gesture_hold, latched_scroller);
-    }
-    let expiry = (!gesture_lasts_until_fingers_lift).then(|| MonotonicTime::now() + USER_SCROLL_SETTLE_DELAY);
-    scrolling.set_deadline(Deadline::WheelUserScrollGestureHoldExpiry, expiry);
-}
-
-/// Answers the last scroll request made for each box, which the wheel step the page lets through comes after.
-///
-/// # Safety
-///
-/// The arrays must hold `count` elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_navigable_scrolling_note_wheel_step_let_through(
-    scrolling: &Scrolling,
-    scroll_chain: *const StableId,
-    last_scroll_request_ids: *mut u64,
-    count: usize,
-) {
-    let _call_in = scrolling.call_in(None);
-    // SAFETY: Guaranteed by the caller.
-    let (scroll_chain, last_scroll_request_ids) = unsafe {
-        (
-            ak::slice_from_raw_parts(scroll_chain, count),
-            ak::slice_from_raw_parts_mut(last_scroll_request_ids, count),
-        )
-    };
-    let mut state = scrolling.state.borrow_mut();
-    state.last_scroll_request_id_before_wheel_step = state.last_scroll_request_id;
-    for (id, last_scroll_request_id) in scroll_chain.iter().zip(last_scroll_request_ids.iter_mut()) {
-        *last_scroll_request_id = state
-            .scroll_request_states
-            .get(id)
-            .map_or(0, |request_state| request_state.last_request_id);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_follow_async_scroll_operation(
-    scrolling: &Scrolling,
-    operation_id: u64,
-    followed_before: Option<&Scrolling>,
-    followed_operation_id: u64,
-) {
-    let _call_in = scrolling.call_in(None);
-    if let Some(followed_before) = followed_before {
-        let mut state = followed_before.state.borrow_mut();
-        state
-            .async_scroll_operations_with_expected_wait
-            .remove(&followed_operation_id);
-    }
-    let mut state = scrolling.state.borrow_mut();
-    state
-        .async_scroll_operations_with_expected_wait
-        .insert(operation_id, false);
 }
 
 /// # Safety
@@ -536,27 +423,6 @@ pub extern "C" fn web_navigable_scrolling_scroll_for_key(
 ) {
     let _call_in = scrolling.call_in(None);
     scrolling.scroll_for_key(document, scroll_target, key, scroll);
-}
-
-/// Scrolls by a wheel step from the box in the row `slot` that the compositor knows no scroller for.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_scroll_by_wheel_step(
-    scrolling: &Scrolling,
-    document: &NodeCell,
-    slot: u32,
-    delta_x: f64,
-    delta_y: f64,
-    performed_default_action: &mut bool,
-) {
-    let _call_in = scrolling.call_in(None);
-    let viewport = ScrollBox::of_node(super::on_main_thread(), document, document);
-    scrolling.scroll_by_wheel_step(
-        layout_box(document, slot),
-        viewport,
-        delta_x,
-        delta_y,
-        performed_default_action,
-    );
 }
 
 #[unsafe(no_mangle)]

@@ -15,6 +15,7 @@
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWebCommon/Page/DragEvent.h>
 #include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebCommon/Page/InputTrace.h>
 #include <LibWebCommon/PixelUnits.h>
 
 // The pointers of a navigable, which Bindings/Rust/src/page/pointers implements: the state of the mouse, the touches and
@@ -77,14 +78,34 @@ struct MouseInput {
 struct WheelInput {
     CSSPixelPoint visual_viewport_position;
     CSSPixelPoint screen_position;
-    u32 button;
-    u32 buttons;
-    u32 modifiers;
-    bool is_cancelable;
-    double delta_x;
-    double delta_y;
-    double tick_120ths_x;
-    double tick_120ths_y;
+    u32 button { 0 };
+    u32 buttons { 0 };
+    u32 modifiers { 0 };
+    double delta_x { 0 };
+    double delta_y { 0 };
+    double tick_120ths_x { 0 };
+    double tick_120ths_y { 0 };
+    WheelDeltaPrecision delta_precision { WheelDeltaPrecision::Discrete };
+    ScrollGesturePhase scroll_gesture_phase { ScrollGesturePhase::None };
+    // Whether the compositor scrolled or zoomed by the input already, so that the page cannot cancel that.
+    bool performed_default_action { false };
+    bool has_gesture_mark { false };
+    // The gesture of the event, if the compositor has seen it.
+    WheelGestureMark gesture_mark {};
+};
+
+// A scroll that the compositor runs for a wheel event, which a test waits for.
+struct AsyncScrollOperation {
+    // The scrolls of the navigable that scrolls, if any.
+    GC::Ptr<GC::ForeignCell> scrolling;
+    Compositing::AsyncScrollOperationID id { 0 };
+};
+
+struct CompositorContextOfDocument {
+    // Null while no compositor is connected.
+    Compositor::CompositorConnection* connection;
+    CompositorContextId id;
+    double device_pixels_per_css_pixel;
 };
 
 struct HoverUpdate {
@@ -209,11 +230,11 @@ extern "C" {
 GC::ForeignCell* web_page_pointers_create(DOM::Document* active_document);
 void web_page_pointers_set_active_document(GC::ForeignCell&, DOM::Document* active_document);
 DOM::RustFFI::EventResult web_page_pointers_handle_mouse_input(GC::ForeignCell&, MouseContext const&, MouseInput const&, PointerInputOutcome&);
-DOM::RustFFI::EventResult web_page_pointers_dispatch_wheel_event(GC::ForeignCell&, u64 page_id, Compositing::RustFFI::NodeSlotId, WheelInput const&);
+DOM::RustFFI::EventResult web_page_pointers_handle_wheel(GC::ForeignCell&, MouseContext const&, WheelInput const&, AsyncScrollOperation*, PointerInputOutcome*);
 DOM::RustFFI::EventResult web_page_pointers_handle_pinch(GC::ForeignCell&, MouseContext const&, WheelInput const&, PointerInputOutcome&);
 void web_page_pointers_update_hover(GC::ForeignCell&, MouseContext const&, HoverUpdate const&);
 DOM::RustFFI::EventResult web_page_pointers_handle_drag_and_drop(GC::ForeignCell&, MouseContext const&, DragEvent::Type, MouseInput const&, DraggedFile* files, size_t file_count);
-bool web_page_pointers_record_mouse_position(GC::ForeignCell&, MouseInput const&, bool handles_outdated_input, bool is_from_wheel);
+void web_page_pointers_record_mouse_position(GC::ForeignCell&, MouseInput const&, bool handles_outdated_input);
 void web_page_pointers_mouse_state(GC::ForeignCell const&, MouseState&);
 DOM::Node* web_page_pointers_last_press_target(GC::ForeignCell const&);
 DOM::Node* web_page_pointers_node_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
@@ -230,7 +251,14 @@ void web_page_pointers_did_change_browser_zoom(GC::ForeignCell&, double previous
 void web_page_pointers_did_remove_nodes_from(GC::ForeignCell&, DOM::Node& parent);
 DOM::RustFFI::EventResult web_page_pointers_handle_input(GC::ForeignCell&, PointerInput const&, PointerInputOutcome&);
 
+// Defined in Page/EventHandler.cpp.
+void web_page_record_input_routing(DOM::Document*, u64 input_event_id, InputTraceStage, InputRoutingDecision, AsyncScrollNodeStableID const* scroller, DOM::Node const* target);
+
 // Defined in Page/PointersExports.cpp.
+bool web_compositor_context_of_document(DOM::Document*, CompositorContextOfDocument&);
+bool web_page_compositor_display_list_is_outdated(DOM::Document*);
+void web_page_adopt_async_scroll_offsets(DOM::Document*);
+GC::ForeignCell* web_page_scrolling_of_compositor_context(DOM::Document*, CompositorContextId);
 void web_page_set_node_and_ancestors_being_activated(DOM::Node*, bool activated);
 void web_page_note_press_event(DOM::Document*, PressEvent);
 void web_page_note_hover_may_be_stale(DOM::Document*);

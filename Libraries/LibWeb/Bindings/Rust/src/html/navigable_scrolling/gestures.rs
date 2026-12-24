@@ -9,6 +9,7 @@
 
 use ak::time::MonotonicTime;
 use libcompositing_rust::css_pixels::CssPixelPoint;
+pub(crate) use libcompositing_rust::scrolling::ScrollGesturePhase;
 use libcompositing_rust::scrolling::USER_SCROLL_SETTLE_DELAY;
 
 use super::perform::ScrollOfScrollingBox;
@@ -17,17 +18,6 @@ use super::{
     SnapPositionSelection, SnapSelectionStrategy, SnapSelectionStrategyType, StableId, UserScrollGesture,
     UserScrollGestureHold, UserScrollInput, subtract,
 };
-
-/// Laid out as Web::ScrollGesturePhase.
-#[repr(u8)]
-#[allow(dead_code, reason = "C++ passes the variants")]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ScrollGesturePhase {
-    None,
-    Ongoing,
-    Momentum,
-    Ended,
-}
 
 impl NavigableScrolling {
     pub(super) fn scroll_sequence_index(&self, id: StableId) -> Option<usize> {

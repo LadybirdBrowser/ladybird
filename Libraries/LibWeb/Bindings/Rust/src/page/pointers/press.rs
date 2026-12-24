@@ -44,7 +44,7 @@ impl WeakNodeSlot {
         self.0.replace(node);
     }
 
-    fn clear(&self) {
+    pub(super) fn clear(&self) {
         self.0.replace(None);
     }
 }

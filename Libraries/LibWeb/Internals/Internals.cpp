@@ -980,15 +980,25 @@ static void wheel(HTML::Window& window, double x, double y, double delta_x, doub
     auto wheel_delta_precision = wheel_delta_precision_from(precise);
     auto scroll_gesture_phase = scroll_gesture_phase_from(phase);
     auto position = page.css_to_device_point({ x, y });
-    Optional<AsyncScrollOperation> async_scroll_operation;
-    auto wheel_tick_120ths_x = wheel_tick_120ths_from(ticks_x, delta_x, wheel_delta_precision);
-    auto wheel_tick_120ths_y = wheel_tick_120ths_from(ticks_y, delta_y, wheel_delta_precision);
-    page.handle_mousewheel(position, position, 0, 0, 0, delta_x, delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, false, &async_scroll_operation);
+    AsyncScrollOperation async_scroll_operation;
+    Web::MouseEvent event {
+        .type = Web::MouseEvent::Type::MouseWheel,
+        .position = position,
+        .screen_position = position,
+        .wheel_delta_x = delta_x,
+        .wheel_delta_y = delta_y,
+        .wheel_tick_120ths_x = wheel_tick_120ths_from(ticks_x, delta_x, wheel_delta_precision),
+        .wheel_tick_120ths_y = wheel_tick_120ths_from(ticks_y, delta_y, wheel_delta_precision),
+        .wheel_delta_precision = wheel_delta_precision,
+        .scroll_gesture_phase = scroll_gesture_phase,
+    };
+    page.handle_mousewheel(page.local_traversable(), event, &async_scroll_operation, nullptr);
 
-    if (async_scroll_operation.has_value() && async_scroll_operation->navigable) {
-        auto& navigable = *async_scroll_operation->navigable;
-        auto navigable_is_gone = navigable.has_been_destroyed() || !HTML::all_local_navigables().contains(navigable);
-        HTML::web_navigable_scrolling_wait_for_async_scroll_operation(navigable.scrolling(), async_scroll_operation->operation_id, promise.ptr(), navigable_is_gone);
+    if (auto scrolling = async_scroll_operation.scrolling) {
+        auto scrolls_a_navigable = any_of(HTML::all_local_navigables(), [&](auto& navigable) {
+            return !navigable.has_been_destroyed() && &navigable.scrolling() == scrolling.ptr();
+        });
+        HTML::web_navigable_scrolling_wait_for_async_scroll_operation(*scrolling, async_scroll_operation.id, promise.ptr(), !scrolls_a_navigable);
         return;
     }
 

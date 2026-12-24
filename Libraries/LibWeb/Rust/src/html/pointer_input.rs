@@ -262,6 +262,42 @@ pub fn box_of_element(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeS
     )
 }
 
+/// The pseudo-element that generated the box in `slot` of the layout of `document`, as [`box_of_wheel_target`] takes it.
+pub fn generated_for(cx: impl OnMainThread, document: &NodeCell, slot: NodeSlotId) -> u8 {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    document_and_host(&main_thread, document).map_or(0, |host| host.row_identities(forced_read()).generated_for(slot))
+}
+
+/// The box that the wheel events of a gesture go on to go to: that of `node`, or of its pseudo-element `generated_for`,
+/// unless that is 0. None if `document` has the node no more, or the node has no such box.
+pub fn box_of_wheel_target(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    node: &NodeCell,
+    generated_for: u8,
+) -> Option<NodeSlotId> {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    let (_, node) = main_thread_and_node(cx, node);
+    if node.document() != document || !node.is_connected() {
+        return None;
+    }
+    let rows = document_and_host(&main_thread, document)?.row_identities(forced_read());
+    let slot = if node == document {
+        rows.bound_viewport_row()?
+    } else {
+        let style_node = node.read(&main_thread).core().style_node_id()?;
+        match generated_for {
+            0 => rows.bound_row(style_node)?,
+            _ => rows.bound_pseudo_element_row(style_node, generated_for)?,
+        }
+    };
+    // A hit on text is a hit on the text's parent, which has the paintable row that events are dispatched from.
+    if rows.shell_facts(slot)?.kind == NodeKind::TextNode {
+        return rows.parent(slot);
+    }
+    Some(slot)
+}
+
 /// The box of the viewport of `document`, if it has one.
 pub fn box_of_viewport(cx: impl OnMainThread, document: &NodeCell) -> Option<NodeSlotId> {
     let (main_thread, document) = main_thread_and_node(cx, document);

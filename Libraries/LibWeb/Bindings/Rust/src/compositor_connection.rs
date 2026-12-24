@@ -9,12 +9,15 @@ use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace};
+use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::Core_AnonymousBuffer;
 use libcore_rust::anonymous_buffer::SharedMemoryHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
 use libipc_rust::wire::{EndpointMessage, SyncMessage};
 use libjs_rust::api::{NO_DESCRIPTOR, RawDescriptor};
+
+use crate::bindings::dom_node::DomNode;
 
 unsafe extern "C" {
     fn web_canvas_2d_connection_unref(connection: *mut c_void);
@@ -38,8 +41,33 @@ unsafe extern "C" {
         color_space: ColorSpace,
     ) -> *mut c_void;
     fn web_compositor_connection_serial(connection: *mut c_void) -> u64;
+    fn web_compositor_context_of_document(document: *mut c_void, context: &mut CompositorContext) -> bool;
 }
 
+/// The context that the compositor shows a document in. Laid out as CompositorContextOfDocument in Page/Pointers.h.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct CompositorContext {
+    /// None while no compositor is connected.
+    pub(crate) connection: Option<CompositorConnection>,
+    pub(crate) id: CompositorContextId,
+    pub(crate) device_pixels_per_css_pixel: f64,
+}
+
+impl CompositorContext {
+    /// The context of `document`, if it has one.
+    pub(crate) fn of(document: DomNode) -> Option<Self> {
+        let mut context = Self {
+            connection: None,
+            id: CompositorContextId(0),
+            device_pixels_per_css_pixel: 0.0,
+        };
+        // SAFETY: The document is live.
+        unsafe { web_compositor_context_of_document(document.as_ptr(), &mut context) }.then_some(context)
+    }
+}
+
+#[repr(transparent)]
 #[derive(Clone, Copy)]
 pub(crate) struct CompositorConnection(NonNull<c_void>);
 

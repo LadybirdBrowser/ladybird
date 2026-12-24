@@ -9,7 +9,7 @@
 //!
 //! A cell of this holds the state of an EventHandler, which C++ creates it for and traces once the first pointer reaches
 //! its navigable. The input of the pointers is handled here from start to end, but for what the wheel of the mouse
-//! scrolls, see Page/EventHandler.cpp.
+//! scrolls, which the compositor does.
 
 mod capture;
 mod contact;
@@ -40,6 +40,7 @@ use libweb_rust::html::mouse_selection::MouseSelection;
 
 use self::press::{MousePosition, MousePress, WeakNodeSlot};
 use self::slider_drag::SliderDrag;
+use self::wheel::WheelLatch;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::web_bindings_dispatch_event;
 use crate::bindings::interface::Ref;
@@ -272,6 +273,7 @@ pub(crate) struct Pointers {
     #[gc(untraced)]
     mouse_position: MousePosition,
     press: MousePress,
+    wheel_latch: WheelLatch,
     /// The navigable container whose content navigable the mouse is over.
     container_under_mouse: WeakNodeSlot,
     /// The selection that follows the mouse.
@@ -307,6 +309,7 @@ impl Pointers {
             resize_capture_document: NodeSlot::default(),
             mouse_position: MousePosition::default(),
             press: MousePress::default(),
+            wheel_latch: WheelLatch::default(),
             container_under_mouse: WeakNodeSlot::default(),
             selection: MouseSelection::idle(),
             has_started_auto_scroll: Cell::new(false),

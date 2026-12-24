@@ -3356,7 +3356,6 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/navigable_scrolling/exports.rs.
 void web_navigable_scrolling_adopt_async_scroll_updates(GC::ForeignCell&, FfiNavigableFacts const&, FfiAsyncScrollUpdates const&);
 void web_navigable_scrolling_run_scrolls_for_rendering_update(GC::ForeignCell&, FfiNavigableFacts const&, FfiAsyncScrollUpdates const*);
-void web_navigable_scrolling_note_wheel_event(GC::ForeignCell&, FfiNavigableFacts const&, FfiAsyncScrollUpdates const*, bool notes_phase, Web::ScrollGesturePhase, Compositing::SnapSelectionStrategy::Type intent);
 
 // Called by Bindings/Rust/src/html/navigable_scrolling.
 void web_navigable_scrolling_facts(LocalNavigable&, FfiNavigableFacts*);
@@ -3383,13 +3382,6 @@ void LocalNavigable::run_scrolls_for_rendering_update()
     take_async_scroll_updates(*this, Compositing::AsyncScrollUpdateFreshness::Pushed, [&](FfiAsyncScrollUpdates const* updates) {
         if (updates || has_scrolling_work(ScrollingWork::RunsScrollsForRenderingUpdate))
             web_navigable_scrolling_run_scrolls_for_rendering_update(scrolling(), scroll_facts(*this), updates);
-    });
-}
-
-void LocalNavigable::note_wheel_event(bool notes_phase, Web::ScrollGesturePhase phase, Compositing::SnapSelectionStrategy::Type intent)
-{
-    take_async_scroll_updates(*this, Compositing::AsyncScrollUpdateFreshness::FromCompositor, [&](FfiAsyncScrollUpdates const* updates) {
-        web_navigable_scrolling_note_wheel_event(scrolling(), scroll_facts(*this), updates, notes_phase, phase, intent);
     });
 }
 

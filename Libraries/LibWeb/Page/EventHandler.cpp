@@ -68,19 +68,6 @@ EventHandler::EventHandler(Badge<HTML::LocalNavigable>, HTML::LocalNavigable& na
 
 EventHandler::~EventHandler() = default;
 
-Layout::Node* EventHandler::Target::layout_node(Layout::BegunRead const& read) const
-{
-    return Painting::layout_node_for_committed_slot(read, *arena, hit_node);
-}
-
-GC::Ptr<DOM::Node> EventHandler::Target::dom_node() const
-{
-    auto* document = arena->document();
-    if (!document)
-        return nullptr;
-    return node.resolve(*document);
-}
-
 void EventHandler::visit_edges(GC::Cell::Visitor& visitor) const
 {
     visitor.visit(m_navigable);
@@ -118,42 +105,7 @@ MouseState EventHandler::mouse_state() const
     return state;
 }
 
-template<typename Callback>
-EventResult EventHandler::dispatch_to_local_child(HTML::LocalNavigable& child, Callback&& dispatch)
-{
-    auto& handler = child.event_handler();
-    TemporaryChange outdated_input { handler.m_handling_outdated_input, m_handling_outdated_input };
-    TemporaryChange input_event_id { handler.m_handling_input_event_id, hover_input_event_id() };
-    return dispatch(handler);
-}
-
-// An event over content another process hosts is that process's to handle, at the position in the content's viewport.
-// It is recorded for a caller that can forward it, and dropped for one that cannot.
-Optional<EventResult> EventHandler::dispatch_event_to_nested_navigable(Layout::Node const& layout_node, GC::Ptr<DOM::Node> node, CSSPixelPoint viewport_position, Optional<RemoteInputEventTarget>* remote_target, Function<EventResult(EventHandler&, CSSPixelPoint)> dispatch)
-{
-    if (!node)
-        return {};
-
-    if (Painting::is_navigable_container_viewport_paintable(layout_node)) {
-        auto position = Painting::point_to_local(layout_node, viewport_position, Layout::RustFFI::ViewportSpace::VisualViewport) - Painting::absolute_rect(layout_node).location();
-        if (auto content_navigable = as_if<HTML::NavigableContainer>(*node)->content_navigable()) {
-            if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable)) {
-                return dispatch_to_local_child(*local_navigable, [&](EventHandler& handler) {
-                    return dispatch(handler, position);
-                });
-            }
-            if (!remote_target)
-                return EventResult::Dropped;
-            *remote_target = RemoteInputEventTarget { content_navigable->id(), position };
-            return EventResult::Handled;
-        }
-        return EventResult::Dropped;
-    }
-
-    return {};
-}
-
-static GC::Ptr<HTML::LocalNavigable> local_navigable_with_compositor_context(Page& page, Web::CompositorContextId context_id)
+GC::Ptr<HTML::LocalNavigable> EventHandler::local_navigable_with_compositor_context(Page& page, Web::CompositorContextId context_id)
 {
     for (auto& navigable : HTML::all_local_navigables()) {
         if (&navigable.page() == &page && navigable.has_compositor_context() && navigable.compositor_context().id() == context_id)
@@ -180,7 +132,7 @@ EventResult EventHandler::handle_mouse_input(MouseInput input, Optional<RemoteIn
             input.scrollbar_document = document;
             input.scrollbar_scroller = navigable->element_whose_scrollbar_is_dragged_by_compositor(read, *scrollbar_dragged_by_compositor);
             if (input.scrollbar_scroller)
-                record_input_routing(InputRoutingDecision::ScrollbarDragDrivenByCompositor, scrollbar_dragged_by_compositor->scroller_stable_node_id);
+                web_page_record_input_routing(document.ptr(), m_handling_input_event_id, InputTraceStage::WebContent, InputRoutingDecision::ScrollbarDragDrivenByCompositor, &scrollbar_dragged_by_compositor->scroller_stable_node_id, nullptr);
         }
     }
 
@@ -216,310 +168,25 @@ EventResult EventHandler::finish_pointer_input(EventResult result, PointerInputO
     return result;
 }
 
-void EventHandler::record_input_routing(InputRoutingDecision decision, Optional<AsyncScrollNodeStableID> scroller, GC::Ptr<DOM::Node const> target, InputTraceStage stage)
+void web_page_record_input_routing(DOM::Document* document, u64 input_event_id, InputTraceStage stage, InputRoutingDecision decision, AsyncScrollNodeStableID const* scroller, DOM::Node const* target)
 {
-    auto& input_trace = m_navigable->page().input_trace();
+    auto& input_trace = document->page().input_trace();
     if (!input_trace.is_recording())
         return;
     input_trace.record({
-        .input_event_id = m_handling_input_event_id,
+        .input_event_id = input_event_id,
         .stage = stage,
         .decision = decision,
-        .scroller = scroller,
+        .scroller = scroller ? Optional<AsyncScrollNodeStableID> { *scroller } : OptionalNone {},
         .dom_target = target ? target->unique_id() : Optional<UniqueNodeID> {},
     });
 }
 
-// The scroll containers around the box, innermost first, ending at the viewport.
-static Vector<Web::AsyncScrollNodeStableID> wheel_scroll_chain_from(Layout::Node& node)
+EventResult EventHandler::handle_mousewheel(WheelInput const& input, AsyncScrollOperation* async_scroll_operation, Optional<RemoteInputEventTarget>* remote_target)
 {
-    Vector<Web::AsyncScrollNodeStableID> scroll_chain;
-    for (Layout::Node* box = &node; box; box = box->containing_block()) {
-        auto const* box_with_style = as_if<Layout::NodeWithStyle>(*box);
-        if (!box->is_viewport() && !(box_with_style && box_with_style->is_scroll_container()))
-            continue;
-        if (auto stable_node_id = Painting::async_scroll_node_stable_id(*box); stable_node_id.has_value())
-            scroll_chain.append(*stable_node_id);
-    }
-    return scroll_chain;
-}
-
-EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, double wheel_delta_x, double wheel_delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, Web::WheelDeltaPrecision wheel_delta_precision, Web::ScrollGesturePhase scroll_gesture_phase, bool async_scroll_performed_default_action, Optional<AsyncScrollOperation>* async_scroll_operation, Optional<RemoteInputEventTarget>* remote_target, Optional<Web::WheelGestureMark> wheel_gesture_mark)
-{
-    // Don't consider the mouse within the viewport if an enter event hasn't occurred. This prevents elements being
-    // hovered while the window is inactive on macOS.
-    MouseInput mouse { .visual_viewport_position = visual_viewport_position, .screen_position = screen_position, .buttons = buttons, .modifiers = modifiers };
-    if (m_pointers && web_page_pointers_record_mouse_position(*m_pointers, mouse, m_handling_outdated_input, true))
-        return EventResult::Dropped;
-
-    auto document = m_navigable->active_document();
-    if (!document)
-        return EventResult::Dropped;
-    if (!document->is_fully_active())
-        return EventResult::Dropped;
-
-    bool wheel_event_has_delta = wheel_delta_x != 0 || wheel_delta_y != 0;
-    auto has_compositor = m_navigable->has_compositor_context();
-    auto operation_tracking = async_scroll_operation
-        ? Compositing::AsyncScrollOperationTracking::Yes
-        : Compositing::AsyncScrollOperationTracking::No;
-    auto follow_operation_of = [&](Compositing::WheelEventAnswer const& answer) {
-        if (!async_scroll_operation || !answer.operation_id.has_value() || !answer.operation_context_id.has_value())
-            return;
-        auto navigable = local_navigable_with_compositor_context(m_navigable->page(), *answer.operation_context_id);
-        if (!navigable)
-            return;
-        // The operation may end, and the navigable adopt its end, before the event is handled.
-        auto const& followed_operation = *async_scroll_operation;
-        auto* followed_before = followed_operation.has_value() && followed_operation->navigable ? &followed_operation->navigable->scrolling() : nullptr;
-        HTML::web_navigable_scrolling_follow_async_scroll_operation(navigable->scrolling(), *answer.operation_id, followed_before, followed_before ? followed_operation->operation_id : 0);
-        *async_scroll_operation = AsyncScrollOperation { navigable, *answer.operation_id };
-    };
-
-    // NB: Layout reads can remove scrolling boxes before their updated tree reaches the compositor.
-    //     Only treat the compositor's display list as outdated when it refers to an older tree structure.
-    auto compositor_display_list_is_outdated = [&] {
-        auto local_root = m_navigable->local_root();
-        if (!local_root->needs_to_record_display_list() && !local_root->has_recording_in_flight())
-            return false;
-        auto compositor_structural_epoch = local_root->presenter().compositor_display_list_structural_epoch();
-        auto root_document = local_root->active_document();
-        if (!compositor_structural_epoch.has_value() || !root_document || !root_document->has_paint_state())
-            return false;
-        Layout::ForcedReadScope root_read { *root_document };
-        return *compositor_structural_epoch != Layout::RustFFI::render_state_visual_context_tree_structural_epoch(root_document->layout_node_arena().host(), root_read);
-    };
-
-    // An event that no compositor has seen, such as one a test makes, goes there first, as the UI's events do. The
-    // compositor names the gesture of the event, and scrolls by it before the page sees it. A compositor whose display
-    // list misses scrollers that this thread removed or added only scrolls once the page lets the event through.
-    if (!wheel_gesture_mark.has_value() && has_compositor) {
-        bool display_list_is_outdated = compositor_display_list_is_outdated();
-        Web::MouseEvent event {
-            .type = Web::MouseEvent::Type::MouseWheel,
-            .position = m_navigable->page().css_to_device_point(visual_viewport_position),
-            .screen_position = m_navigable->page().css_to_device_point(screen_position),
-            .button = static_cast<UIEvents::MouseButton>(button),
-            .buttons = static_cast<UIEvents::MouseButton>(buttons),
-            .modifiers = static_cast<UIEvents::KeyModifier>(modifiers),
-            .wheel_delta_x = wheel_delta_x,
-            .wheel_delta_y = wheel_delta_y,
-            .wheel_tick_120ths_x = wheel_tick_120ths_x,
-            .wheel_tick_120ths_y = wheel_tick_120ths_y,
-            .wheel_delta_precision = wheel_delta_precision,
-            .scroll_gesture_phase = scroll_gesture_phase,
-        };
-        // NB: The wheel event of a locked pointer goes to the pointer-lock target first, which may cancel its scroll.
-        auto routing = display_list_is_outdated || pointer_lock_target() ? Compositing::WheelEventRouting::AfterDispatch : Compositing::WheelEventRouting::BeforeDispatch;
-        auto answer = m_navigable->compositor_context().take_wheel_event_from_main_thread(event, operation_tracking, routing);
-        if (display_list_is_outdated)
-            record_input_routing(InputRoutingDecision::CompositorDisplayListOutdated);
-        else
-            record_input_routing(answer.routing_decision.value_or(InputRoutingDecision::NoAnswerFromCompositor), answer.routed_scroller, {}, InputTraceStage::CompositorForMainThread);
-        wheel_gesture_mark = answer.wheel_gesture_mark;
-        async_scroll_performed_default_action = answer.performed_default_action;
-        follow_operation_of(answer);
-    }
-
-    // The compositor names the gesture of each event, which this navigable follows so that the two route the event
-    // alike.
-    auto wheel_gesture_id = wheel_gesture_mark.map([](auto const& mark) { return mark.gesture_id; });
-    bool continues_latched_gesture = m_wheel_event_target_latch.has_value() && wheel_gesture_id.has_value() && m_wheel_event_target_latch->wheel_gesture_id == wheel_gesture_id;
-    if (!continues_latched_gesture)
-        m_wheel_event_target_latch.clear();
-
-    bool gesture_lasts_until_fingers_lift = wheel_gesture_mark.has_value() && wheel_gesture_mark->lasts_until_fingers_lift;
-    ScopeGuard measure_next_pause_from_end_of_handling = [this, gesture_lasts_until_fingers_lift] {
-        if (m_navigable->has_scrolling_work(HTML::ScrollingWork::HasWheelUserScrollGestureHold))
-            HTML::web_navigable_scrolling_did_handle_wheel_event(m_navigable->scrolling(), gesture_lasts_until_fingers_lift);
-    };
-
-    // The end of a gesture settles here once the compositor has had it, so that a snap scroll the compositor starts for
-    // it is the scroll the settlement finds in flight rather than one of its own.
-    bool gesture_end_awaits_compositor = scroll_gesture_phase == Web::ScrollGesturePhase::Ended && !async_scroll_performed_default_action;
-    auto settle_gesture_if_it_ended = [&] {
-        if (gesture_end_awaits_compositor)
-            HTML::web_navigable_scrolling_note_user_scroll_gesture_phase(m_navigable->scrolling(), Web::ScrollGesturePhase::Ended);
-    };
-
-    // A wheel step is routed against the offsets the compositor holds now, which a step it just took may
-    // have moved ahead of any rendering update. Wheel activity marks the scroll gesture as still in progress even when
-    // it no longer moves any scrolling box; the end of the gesture is not such activity.
-    m_navigable->note_wheel_event(!gesture_end_awaits_compositor, scroll_gesture_phase,
-        wheel_delta_precision == Web::WheelDeltaPrecision::Discrete
-            ? Compositing::SnapSelectionStrategy::Type::Direction
-            : Compositing::SnapSelectionStrategy::Type::EndPosition);
-
-    Layout::ForcedReadScope read { *document };
-    document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseWheel);
-
-    if (!has_committed_root_box()) {
-        settle_gesture_if_it_ended();
-        return EventResult::Dropped;
-    }
-
-    Optional<Target> hit_test_target;
-    GC::Ptr<DOM::Node> wheel_event_target_node;
-    Layout::Node* wheel_event_target_layout_node = nullptr;
-    auto latch_gesture_to_wheel_event_target = [&](Target const& target, Layout::Node* target_layout_node) {
-        if (!wheel_event_has_delta || !target.dom_node())
-            return;
-        m_wheel_event_target_latch = WheelEventTargetLatch {
-            .wheel_gesture_id = wheel_gesture_id,
-            .wheel_event_target = target.dom_node(),
-            .wheel_event_target_pseudo_element = target_layout_node ? target_layout_node->generated_for_pseudo_element() : Optional<CSS::PseudoElement> {},
-        };
-    };
-    if (continues_latched_gesture) {
-        wheel_event_target_layout_node = validated_latched_wheel_event_target_layout_node(read, *document);
-        if (wheel_event_target_layout_node)
-            wheel_event_target_node = m_wheel_event_target_latch->wheel_event_target.ptr();
-        else
-            continues_latched_gesture = false;
-    }
-    if (!wheel_event_target_layout_node) {
-        hit_test_target = target_for_mouse_position(visual_viewport_position);
-        if (hit_test_target.has_value()) {
-            wheel_event_target_layout_node = hit_test_target->layout_node(read);
-            wheel_event_target_node = hit_test_target->dom_node();
-            latch_gesture_to_wheel_event_target(*hit_test_target, wheel_event_target_layout_node);
-        }
-    }
-    // NB: The wheel events of a locked pointer go to the pointer-lock target, as its other events do. A target without
-    //     a box of its own gets them by way of the box under the pointer, see Bindings/Rust/src/page/pointers/wheel.rs.
-    auto pointer_lock_target = this->pointer_lock_target();
-    if (pointer_lock_target) {
-        wheel_event_target_node = pointer_lock_target;
-        if (auto* layout_node = pointer_lock_target->layout_node(read))
-            wheel_event_target_layout_node = layout_node;
-    }
-
-    if (async_scroll_performed_default_action)
-        record_input_routing(InputRoutingDecision::DefaultActionPerformedByCompositor);
-
-    if (!wheel_event_target_layout_node) {
-        record_input_routing(InputRoutingDecision::NoWheelTarget);
-        settle_gesture_if_it_ended();
-        return EventResult::Dropped;
-    }
-
-    // A gesture this navigable latched to a target of its own is not offered to a nested navigable again. A nested
-    // navigable that has a document takes the event; only the container of one without a document gets it here.
-    // NB: Nor is the event of a locked pointer, which goes to the pointer-lock target even if that target, or the box
-    //     under the pointer, hosts a navigable.
-    bool offer_to_nested_navigable = !pointer_lock_target && (!continues_latched_gesture || m_wheel_event_target_latch->gesture_handed_to_nested_navigable);
-    if (wheel_event_target_node && offer_to_nested_navigable) {
-        if (auto result = dispatch_event_to_nested_navigable(*wheel_event_target_layout_node, wheel_event_target_node, visual_viewport_position, remote_target, [screen_position, button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, async_scroll_performed_default_action, async_scroll_operation, remote_target, wheel_gesture_mark](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
-                return event_handler.handle_mousewheel(position, screen_position, button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, async_scroll_performed_default_action, async_scroll_operation, remote_target, wheel_gesture_mark);
-            });
-            result.has_value()) {
-            record_input_routing(InputRoutingDecision::HandedToNestedNavigable, {}, wheel_event_target_node);
-            if (result.value() != EventResult::Dropped) {
-                if (result.value() == EventResult::Cancelled)
-                    m_wheel_event_target_latch.clear();
-                else if (m_wheel_event_target_latch.has_value())
-                    m_wheel_event_target_latch->gesture_handed_to_nested_navigable = true;
-                return result.value();
-            }
-            // The listeners of the nested navigable may have changed this document.
-            if (continues_latched_gesture) {
-                document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseWheel);
-                wheel_event_target_layout_node = has_committed_root_box() ? validated_latched_wheel_event_target_layout_node(read, *document) : nullptr;
-            } else {
-                wheel_event_target_layout_node = hit_test_target->layout_node(read);
-            }
-            if (!wheel_event_target_layout_node) {
-                settle_gesture_if_it_ended();
-                return EventResult::Dropped;
-            }
-        }
-    }
-
-    auto dispatch_result = EventResult::Accepted;
-    // A step that moves along no axis, as a touchpad sends when fingers come to rest on it or lift off, is no wheel
-    // rotation, so no wheel event goes to the page for it. A page could otherwise take one for the start of a scroll,
-    // and handle the pinch that follows it as if it were part of that scroll.
-    bool moves_along_an_axis = wheel_delta_x != 0 || wheel_delta_y != 0;
-    if (wheel_event_target_node && moves_along_an_axis) {
-        WheelInput input { visual_viewport_position, screen_position, button, buttons, modifiers, !async_scroll_performed_default_action, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y };
-        dispatch_result = from_rust(web_page_pointers_dispatch_wheel_event(pointers(), m_navigable->page().client().id().value(), Painting::committed_row_slot(*wheel_event_target_layout_node), input));
-        if (dispatch_result == EventResult::Accepted)
-            record_input_routing(InputRoutingDecision::DispatchedWheelEvent, {}, wheel_event_target_node);
-        else if (dispatch_result == EventResult::Cancelled)
-            record_input_routing(InputRoutingDecision::PageCanceledWheelEvent, {}, wheel_event_target_node);
-    }
-    if (async_scroll_performed_default_action)
-        return EventResult::Handled;
-
-    if (dispatch_result == EventResult::Cancelled) {
-        // A listener that cancels the event scrolls by itself, so the next event is targeted afresh, by the compositor
-        // too.
-        m_wheel_event_target_latch.clear();
-        if (wheel_gesture_id.has_value() && has_compositor)
-            m_navigable->compositor_context().wheel_event_canceled(*wheel_gesture_id);
-        settle_gesture_if_it_ended();
-        return EventResult::Cancelled;
-    }
-
-    // The UI zooms for the step once it learns that the page has not canceled it, so nothing scrolls by it here.
-    if (wheel_step_zooms_the_browser(modifiers, wheel_delta_precision)) {
-        record_input_routing(InputRoutingDecision::WheelStepZoomsTheBrowser, {}, wheel_event_target_node);
-        settle_gesture_if_it_ended();
-        return dispatch_result;
-    }
-
-    // Without a compositor nothing scrolls by the event.
-    if (dispatch_result == EventResult::Dropped || !wheel_gesture_mark.has_value() || !has_compositor || m_navigable->active_document() != document || !document->is_fully_active()) {
-        settle_gesture_if_it_ended();
-        return dispatch_result;
-    }
-
-    // The listeners ran: layout may have changed, and the target may be gone. The compositor scrolls the innermost of
-    // the scrollers around the target that it knows.
-    document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseWheel);
-    Layout::Node* scroll_chain_start = nullptr;
-    if (has_committed_root_box()) {
-        if (auto pointer_lock_target = this->pointer_lock_target())
-            scroll_chain_start = pointer_lock_target->layout_node(read);
-        if (!scroll_chain_start)
-            scroll_chain_start = validated_latched_wheel_event_target_layout_node(read, *document);
-        if (!scroll_chain_start) {
-            if (auto fresh_hit_test_target = target_for_mouse_position(visual_viewport_position); fresh_hit_test_target.has_value()) {
-                scroll_chain_start = fresh_hit_test_target->layout_node(read);
-                latch_gesture_to_wheel_event_target(*fresh_hit_test_target, scroll_chain_start);
-            }
-        }
-        if (!scroll_chain_start)
-            scroll_chain_start = document->layout_node(read);
-    }
-
-    auto device_position = m_navigable->page().css_to_device_point(visual_viewport_position);
-    auto scroll_chain = scroll_chain_start ? wheel_scroll_chain_from(*scroll_chain_start) : Vector<Web::AsyncScrollNodeStableID> {};
-    Vector<u64> last_scroll_request_ids;
-    last_scroll_request_ids.resize(scroll_chain.size());
-    HTML::web_navigable_scrolling_note_wheel_step_let_through(m_navigable->scrolling(), scroll_chain.data(), last_scroll_request_ids.data(), scroll_chain.size());
-    Compositing::WheelStepLetThrough step {
-        .document_id = document->unique_id(),
-        .wheel_gesture_mark = *wheel_gesture_mark,
-        .position = { static_cast<float>(device_position.x().value()), static_cast<float>(device_position.y().value()) },
-        .delta_in_css_pixels = { static_cast<float>(wheel_delta_x), static_cast<float>(wheel_delta_y) },
-        .wheel_delta_precision = wheel_delta_precision,
-        .scroll_gesture_phase = scroll_gesture_phase,
-        .scroll_chain = move(scroll_chain),
-        .last_scroll_request_ids = move(last_scroll_request_ids),
-    };
-    auto answer = m_navigable->compositor_context().wheel_event_let_through(step, operation_tracking);
-    // The compositor learns of a document from its first frame, so it knows no scroller of a document that has not
-    // painted since it became active, such as one whose first wheel event arrives while it's still loading. The page
-    // scrolls by the step itself then, as it would for a scroll from script.
-    if (answer.routing_decision == InputRoutingDecision::ScrollerInOtherDocument && scroll_chain_start)
-        HTML::web_navigable_scrolling_scroll_by_wheel_step(m_navigable->scrolling(), *document, Painting::committed_row_slot(*scroll_chain_start).index, wheel_delta_x, wheel_delta_y, answer.performed_default_action);
-    record_input_routing(answer.routing_decision.value_or(InputRoutingDecision::NoAnswerFromCompositor), answer.routed_scroller, {}, InputTraceStage::CompositorForMainThread);
-    follow_operation_of(answer);
-    // The compositor scrolled by the step a moment ago.
-    m_navigable->adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness::FromCompositor);
-    settle_gesture_if_it_ended();
-    return answer.performed_default_action ? EventResult::Handled : EventResult::Accepted;
+    PointerInputOutcome outcome {};
+    auto result = from_rust(web_page_pointers_handle_wheel(pointers(), mouse_context(), input, async_scroll_operation, remote_target ? &outcome : nullptr));
+    return finish_pointer_input(result, outcome, input.button, input.modifiers, remote_target);
 }
 
 void EventHandler::update_hover_from_embedder(Optional<CSSPixelPoint> position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers)
@@ -529,7 +196,7 @@ void EventHandler::update_hover_from_embedder(Optional<CSSPixelPoint> position, 
         return;
     }
     MouseInput mouse { .visual_viewport_position = *position, .screen_position = screen_position, .buttons = buttons, .modifiers = modifiers };
-    web_page_pointers_record_mouse_position(pointers(), mouse, m_handling_outdated_input, false);
+    web_page_pointers_record_mouse_position(pointers(), mouse, m_handling_outdated_input);
     note_hover_may_be_stale();
 }
 
@@ -874,7 +541,15 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
 
     if (!event.wheel_event_was_dispatched) {
         auto wheel_delta_y = -100.0 * AK::log(scale);
-        WheelInput input { point, point, 0, 0, static_cast<u32>(event.modifiers), !event.async_zoom_performed_default_action, 0, wheel_delta_y, 0, Web::wheel_tick_120ths_from_pixel_delta(wheel_delta_y, Web::WheelDeltaPrecision::Precise) };
+        WheelInput input {
+            .visual_viewport_position = point,
+            .screen_position = point,
+            .modifiers = static_cast<u32>(event.modifiers),
+            .delta_y = wheel_delta_y,
+            .tick_120ths_y = Web::wheel_tick_120ths_from_pixel_delta(wheel_delta_y, Web::WheelDeltaPrecision::Precise),
+            .delta_precision = Web::WheelDeltaPrecision::Precise,
+            .performed_default_action = event.async_zoom_performed_default_action,
+        };
         PointerInputOutcome outcome {};
         auto result = from_rust(web_page_pointers_handle_pinch(pointers(), mouse_context(), input, outcome));
         if (finish_pointer_input(result, outcome, input.button, input.modifiers, remote_target) == EventResult::Cancelled)
@@ -1095,45 +770,6 @@ void EventHandler::show_the_picker_if_applicable(DOM::Node* input)
     DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(input);
 }
 
-Layout::Node* EventHandler::validated_latched_wheel_event_target_layout_node(Layout::BegunRead const& read, DOM::Document& document)
-{
-    if (!m_wheel_event_target_latch.has_value())
-        return nullptr;
-    auto target = m_wheel_event_target_latch->wheel_event_target.ptr();
-    bool target_is_in_document = target && &target->document() == &document && target->is_connected();
-    Layout::Node* layout_node = nullptr;
-    if (target_is_in_document) {
-        auto pseudo_element = m_wheel_event_target_latch->wheel_event_target_pseudo_element;
-        if (!pseudo_element.has_value())
-            layout_node = target->layout_node(read);
-        else if (auto* element = as_if<DOM::Element>(*target))
-            layout_node = element->pseudo_element_layout_node(read, *pseudo_element);
-    }
-    // A hit on text is a hit on the text's parent, which has the paintable row that events are dispatched from.
-    if (layout_node && layout_node->is_text_node())
-        layout_node = layout_node->parent();
-    if (!layout_node)
-        m_wheel_event_target_latch.clear();
-    return layout_node;
-}
-
-Optional<EventHandler::Target> EventHandler::target_for_mouse_position(CSSPixelPoint position)
-{
-    auto document = m_navigable->active_document();
-    if (!document)
-        return {};
-    Layout::ForcedReadScope read { *document };
-
-    if (auto result = document->hit_test(read, position); result.has_value()) {
-        return Target {
-            .hit_node = result->hit_node,
-            .arena = result->arena,
-            .node = result->node,
-        };
-    }
-    return {};
-}
-
 GC::Ptr<DOM::Node> EventHandler::target_node_for_mouse_position(CSSPixelPoint position)
 {
     return web_page_pointers_node_at(pointers(), position);
@@ -1350,7 +986,6 @@ void EventHandler::end_primary_press(Badge<Page>)
 
 void EventHandler::reset_mouse_input_tracking(Badge<Page>)
 {
-    m_wheel_event_target_latch.clear();
     release_mouse(MouseRelease::PressEndedElsewhere);
 }
 
@@ -1360,30 +995,10 @@ void EventHandler::release_mouse(MouseRelease release)
         web_page_pointers_release_mouse(*m_pointers, release);
 }
 
-GC::Ptr<DOM::Element> EventHandler::pointer_lock_target() const
-{
-    auto target = PointerLock::pointer_lock_target(m_navigable->page());
-    if (!target || &target->document() != m_navigable->active_document().ptr())
-        return nullptr;
-    return target;
-}
-
-u64 EventHandler::hover_input_event_id() const
-{
-    if (m_handling_input_event_id)
-        return m_handling_input_event_id;
-    if (auto document = m_navigable->active_document()) {
-        if (auto* arena = document->layout_node_arena_if_created())
-            return Layout::RustFFI::document_host_last_handled_pointer_input_event(arena->host());
-    }
-    return 0;
-}
-
 void EventHandler::reset_hover_for_document_replacement(Badge<HTML::LocalNavigable>)
 {
     if (m_pointers)
         web_page_pointers_forget_active_document(*m_pointers);
-    m_wheel_event_target_latch.clear();
     // If the link or tooltip the client shows is of the outgoing document, it stays up until the pointer's next move. So,
     // report it gone now.
     if (auto document = m_navigable->active_document())
@@ -1460,7 +1075,6 @@ void EventHandler::clear_per_test_input_state()
         if (auto* arena = document->layout_node_arena_if_created())
             Layout::RustFFI::document_host_forget_pointer_for_testing(arena->host());
     }
-    m_wheel_event_target_latch.clear();
     m_navigable->page().clear_context_menu_request();
 }
 
