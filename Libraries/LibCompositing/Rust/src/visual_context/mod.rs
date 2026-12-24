@@ -9,6 +9,7 @@ pub mod queries;
 pub mod scroll_state;
 mod scroll_table;
 pub mod serialize;
+mod transforms_in_motion;
 pub mod visual_animations;
 pub mod world_transforms;
 
@@ -31,6 +32,8 @@ pub use scroll_table::{
     CompositorScrollNodeKind, CompositorScrollNodeRecord, CompositorScrollTable, CompositorSnapAreaRecord,
     CompositorSnapContainerRecord,
 };
+pub use transforms_in_motion::TransformInMotion;
+pub(crate) use transforms_in_motion::largest_axis_scale;
 pub use world_transforms::{
     EntriesWorkedOutAsRead, RasterRoot, RectMapping, SpatialNodeTransforms, WorldTransforms,
     WorldTransformsWorkedOutAsRead,
@@ -811,6 +814,7 @@ pub struct VisualContextTree {
     sampled_background_color_by_effect_index: HashMap<u32, libgfx_rust::Color>,
     visual_animations: std::sync::Arc<[VisualAnimation]>,
     visual_animation_targets: std::sync::Arc<visual_animations::VisualAnimationTargets>,
+    transforms_in_motion: std::sync::Arc<[TransformInMotion]>,
     compositor_scroll_table: CompositorScrollTable,
 }
 
@@ -969,6 +973,7 @@ impl VisualContextTree {
             sampled_background_color_by_effect_index: HashMap::new(),
             visual_animations: std::sync::Arc::from(Vec::new()),
             visual_animation_targets: std::sync::Arc::default(),
+            transforms_in_motion: std::sync::Arc::default(),
             compositor_scroll_table: CompositorScrollTable::default(),
         }
     }
@@ -1014,6 +1019,7 @@ impl VisualContextTree {
             sampled_background_color_by_effect_index: HashMap::new(),
             visual_animations: std::sync::Arc::from(Vec::new()),
             visual_animation_targets: std::sync::Arc::default(),
+            transforms_in_motion: std::sync::Arc::default(),
             compositor_scroll_table: CompositorScrollTable::default(),
         }
     }
@@ -1050,6 +1056,7 @@ impl VisualContextTree {
             && self.effect_nodes == other.effect_nodes
             && self.sampled_background_color_by_effect_index == other.sampled_background_color_by_effect_index
             && self.visual_animations == other.visual_animations
+            && self.transforms_in_motion == other.transforms_in_motion
             && self.compositor_scroll_table == other.compositor_scroll_table
     }
 

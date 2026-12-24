@@ -9,6 +9,10 @@ use super::lines_of_plan::{
 };
 use super::placing::MAXIMUM_COMPOSITING_NODE_COUNT_OF_PLAN;
 use super::*;
+use crate::display_list::animated_transform_spaces::{
+    MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT, MAXIMUM_COUNT_OF_TRANSFORMS_IN_MOTION, animated_transform_anchors,
+    nodes_that_can_anchor_spaces_in_motion,
+};
 use crate::display_list::builder::DisplayListBuilder;
 use crate::display_list::commands::{
     CanvasId, ClipNodeIndex, CompositorContextId, ContextRef, EffectNodeIndex, FillRoundedRectRing, SpatialNodeIndex,
@@ -33,6 +37,7 @@ use crate::display_list::tiles::{CellRange, TILE_HEIGHT_IN_DEVICE_PIXELS};
 use crate::node_slot_id::NodeSlotId;
 use crate::visual_context::{
     CompositorScrollNodeRecord, CompositorScrollTable, SpatialData, SpatialNodeTransforms, TransformData,
+    TransformInMotion,
 };
 use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatRect};
 
@@ -121,6 +126,88 @@ fn a_large_run_stays_above_an_overlapping_animated_layer() {
         layer_kinds(&planned.stack),
         ["base viewport", "painted animated@s2 in document", "painted document"]
     );
+}
+
+fn put_in_motion(tree: &mut VisualContextTree, nodes: &[SpatialNodeIndex]) {
+    let in_motion = nodes
+        .iter()
+        .map(|&node| {
+            let SpatialData::Transform(transform) = &tree.spatial_nodes[node.0 as usize].data else {
+                panic!("only a transform is in motion");
+            };
+            TransformInMotion::starting_at(node, transform).unwrap()
+        })
+        .collect();
+    tree.set_transforms_in_motion(in_motion);
+}
+
+#[test]
+fn a_transform_in_motion_gets_a_layer_below_only_the_content_it_can_reach_within_its_bounds() {
+    let (mut tree, _, document) = tree_with_document_scroll();
+    let moving = transformed_context(&mut tree, document, FloatRect::new(0.0, 0.0, 50.0, 50.0));
+    let list = |rect_painted_above: IntRect| {
+        ListOfOneChunk::default()
+            .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
+            .with(fill(IntRect::new(100, 100, 50, 50), GREEN), moving)
+            .with(fill(rect_painted_above, GREEN), document)
+    };
+    let (within_bounds, past_bounds) = (IntRect::new(180, 100, 50, 50), IntRect::new(400, 100, 50, 50));
+    assert_eq!(layer_kinds(&list(within_bounds).stack(&tree, &[])), ["base document"]);
+    put_in_motion(&mut tree, &[moving.spatial]);
+    assert_eq!(
+        layer_kinds(&list(within_bounds).stack(&tree, &[])),
+        ["base document", "painted animated@s2 in document", "painted document"]
+    );
+    assert_eq!(
+        layer_kinds(&list(past_bounds).stack(&tree, &[])),
+        ["base document", "painted animated@s2 in document"]
+    );
+}
+
+#[test]
+fn only_the_outermost_transforms_in_motion_that_hold_no_animated_one_and_no_glass_can_anchor_spaces() {
+    let (mut tree, _, document) = tree_with_document_scroll();
+    let bounds = FloatRect::new(0.0, 0.0, 50.0, 50.0);
+    let outer = transformed_context(&mut tree, document, bounds);
+    let inner = transformed_context(&mut tree, outer, bounds);
+    let around_animated = transformed_context(&mut tree, document, bounds);
+    let animated = transformed_context(&mut tree, around_animated, bounds);
+    let inside_animated = transformed_context(&mut tree, animated, bounds);
+    tree.set_visual_animations(vec![sliding(animated.spatial)]);
+    let around_glass = transformed_context(&mut tree, document, bounds);
+    let group = element_with_filter(&mut tree, around_glass, None);
+    frosted_glass(&mut tree, group, IntRect::new(0, 0, 50, 50));
+    let nodes = [outer, inner, around_animated, inside_animated, around_glass].map(|context| context.spatial);
+    assert_eq!(nodes_that_can_anchor_spaces_in_motion(&tree, &nodes), [outer.spatial]);
+    assert_eq!(
+        nodes_that_can_anchor_spaces_in_motion(&tree, &nodes[1..]),
+        [inner.spatial]
+    );
+}
+
+#[test]
+fn transforms_in_motion_take_no_layers_from_animations() {
+    let (mut tree, _, document) = tree_with_document_scroll();
+    let bounds = FloatRect::new(0.0, 0.0, 50.0, 50.0);
+    let mut contexts_of_boxes = || transformed_context(&mut tree, document, bounds);
+    let in_motion: Vec<ContextRef> = (0..=MAXIMUM_COUNT_OF_TRANSFORMS_IN_MOTION)
+        .map(|_| contexts_of_boxes())
+        .collect();
+    let animated: Vec<ContextRef> = (0..MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT)
+        .map(|_| contexts_of_boxes())
+        .collect();
+    tree.set_visual_animations(animated.iter().map(|context| sliding(context.spatial)).collect());
+    let nodes_in_motion: Vec<SpatialNodeIndex> = in_motion.iter().map(|context| context.spatial).collect();
+    put_in_motion(&mut tree, &nodes_in_motion);
+    let anchors = animated_transform_anchors(&tree);
+    let anchor_count_among = |contexts: &[ContextRef]| {
+        contexts
+            .iter()
+            .filter(|context| anchors.contains(&context.spatial))
+            .count()
+    };
+    assert_eq!(anchor_count_among(&animated), MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT);
+    assert_eq!(anchor_count_among(&in_motion), MAXIMUM_COUNT_OF_TRANSFORMS_IN_MOTION);
 }
 
 fn sliding(node: SpatialNodeIndex) -> crate::visual_animation::VisualAnimation {
