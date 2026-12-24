@@ -8,10 +8,15 @@
 //! instead of the runtime tests.
 
 use core::ops::ControlFlow;
+use core::ptr::NonNull;
 use std::ffi::{CStr, CString};
 
 use ak::Utf16FlyString;
 
+use libjs_rust::api::{
+    HostObject, JS_HOST_CLASS_OBJECT, JSCompletion, JSGetCacheMetadata, JSHostClass, JSHostObjectHooks, JSObject,
+    JSPropertyKey, JSValue, completion_into_abi, host_data_of, object_from_abi,
+};
 use libjs_rust::bytecode::flushing::{ALL_FLUSH_LAYERS, FlushLayer};
 use libjs_rust::bytecode::property_access::Strict;
 use libjs_rust::gc::class::{Extends, ExternalMemorySize, GcCell};
@@ -82,6 +87,7 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("setTimeZone", raw_native!(set_time_zone)),
     ("toUTF8Bytes", raw_native!(to_utf8_bytes)),
     ("createDefaultTypedArray", raw_native!(create_default_typed_array)),
+    ("createObjectWithGetHook", raw_native!(create_object_with_get_hook)),
     ("runAfterMovingCollection", raw_native!(run_after_moving_collection)),
     ("addressOf", raw_native!(address_of)),
     ("identityHashOf", raw_native!(identity_hash_of)),
@@ -116,6 +122,67 @@ fn identity_hash_of(vm: &Vm) -> ThrowCompletionOr<Value> {
     // SAFETY: The value holds a live cell.
     let hash = unsafe { libjs_rust::layout_forward::cell_identity_hash(value.as_cell().as_ptr().cast()) };
     Ok(Value::from_f64(f64::from(hash)))
+}
+
+static GET_HOOK: JSHostObjectHooks = JSHostObjectHooks {
+    get_prototype_of: None,
+    set_prototype_of: None,
+    is_extensible: None,
+    prevent_extensions: None,
+    get_own_property: None,
+    define_own_property: None,
+    has_property: None,
+    get: Some(get_host_data),
+    set: None,
+    delete_property: None,
+    own_property_keys: None,
+    is_cacheable_for_inherited_property: None,
+    error_data: None,
+    get_indexed_value: None,
+    has_own_index: None,
+    preserve_identity: None,
+};
+
+static OBJECT_WITH_GET_HOOK_CLASS: JSHostClass = JSHostClass::new(
+    JS_HOST_CLASS_OBJECT,
+    "ObjectWithGetHook",
+    None,
+    (&raw const GET_HOOK).cast(),
+    0,
+);
+
+unsafe extern "C" fn get_host_data(
+    object: *mut JSObject,
+    _: JSPropertyKey,
+    _: JSValue,
+    _: *mut JSGetCacheMetadata,
+    _: u8,
+) -> JSCompletion {
+    // SAFETY: The runtime lends the hook a live object of its class, whose host data is an object.
+    let value = unsafe {
+        let host_data = host_data_of(&object_from_abi(object)).expect("the object has host data");
+        object_from_abi(host_data.as_ptr().cast())
+    };
+    completion_into_abi(Ok(Value::from_object(value)))
+}
+
+/// An object without a prototype that is ordinary except for its [[Get]], a hook that gives the object in the argument
+/// for every property.
+fn create_object_with_get_hook(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let realm = vm.current_realm().expect("createObjectWithGetHook runs in a realm");
+    let value = vm.argument(0).to_object(vm)?;
+    // SAFETY: The class is of kind JS_HOST_CLASS_OBJECT, and the host data is a live cell of the heap.
+    let object = unsafe {
+        HostObject::create(
+            vm,
+            realm,
+            &OBJECT_WITH_GET_HOOK_CLASS,
+            None,
+            None,
+            NonNull::new(value.as_ptr().cast()),
+        )
+    };
+    Ok(Value::from_object(object))
 }
 
 /// Value::as_if<T>(): the object `value` is, if it is a T.
