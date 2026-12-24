@@ -874,6 +874,8 @@ bool unicode_code_point_has_space_separator_general_category(u32);
 bool unicode_code_point_has_symbol_general_category(u32);
 bool unicode_code_point_extends_grapheme_cluster(u32);
 bool unicode_code_point_has_mark_general_category(u32);
+bool unicode_code_point_is_strongly_left_to_right(u32);
+bool unicode_code_point_is_strongly_right_to_left(u32);
 
 bool unicode_code_point_has_identifier_start_property(u32);
 bool unicode_code_point_has_identifier_continue_property(u32);
@@ -952,6 +954,17 @@ extern "C" bool unicode_code_point_extends_grapheme_cluster(u32 code_point)
 extern "C" bool unicode_code_point_has_mark_general_category(u32 code_point)
 {
     return Unicode::code_point_has_mark_general_category(code_point);
+}
+
+extern "C" bool unicode_code_point_is_strongly_left_to_right(u32 code_point)
+{
+    return Unicode::bidirectional_class(code_point) == Unicode::BidiClass::LeftToRight;
+}
+
+extern "C" bool unicode_code_point_is_strongly_right_to_left(u32 code_point)
+{
+    auto bidi_class = Unicode::bidirectional_class(code_point);
+    return bidi_class == Unicode::BidiClass::RightToLeft || bidi_class == Unicode::BidiClass::RightToLeftArabic;
 }
 
 extern "C" bool unicode_code_point_has_identifier_start_property(u32 code_point)

@@ -21,7 +21,6 @@
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibUnicode/CharacterTypes.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedValues.h>
@@ -2620,39 +2619,6 @@ public:
         return Range::create(*start_node, start_offset, *end_node, end_offset).ptr();
     }
 
-    static u8 directionality_step(Node* node, RustFFI::DirectionalityStep step)
-    {
-        auto raw = [](Optional<Element::Directionality> directionality) -> u8 {
-            return directionality.has_value() ? to_underlying(*directionality) : RustFFI::DIRECTIONALITY_NULL;
-        };
-        switch (step) {
-        case RustFFI::DirectionalityStep::ValueDirectionality: {
-            // https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
-            auto const& value = HTML::form_value(as<HTML::HTMLElement>(*node));
-
-            // 1. If element's value contains a character of bidirectional character type AL or R,
-            //    and there is no character of bidirectional character type L anywhere before it in the element's value, then return 'rtl'.
-            for (auto code_point : value) {
-                auto bidi_class = Unicode::bidirectional_class(code_point);
-                if (bidi_class == Unicode::BidiClass::LeftToRight)
-                    break;
-                if (bidi_class == Unicode::BidiClass::RightToLeftArabic || bidi_class == Unicode::BidiClass::RightToLeft)
-                    return raw(Element::Directionality::Rtl);
-            }
-
-            // 2. If element's value is not the empty string, then return 'ltr'.
-            if (value.is_empty())
-                return raw(Element::Directionality::Ltr);
-
-            // 3. Return null.
-            return raw({});
-        }
-        case RustFFI::DirectionalityStep::TextNodeDirectionality:
-            return raw(as<Text>(*node).directionality());
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static bool scripting_is_disabled(Node* node)
     {
         return node->is_scripting_disabled();
@@ -3708,7 +3674,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .does_not_snap = Element::rust_does_not_snap,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
-        .directionality_step = RustDOMHooks::directionality_step,
         .clear_adopted_style_sheets = web_dom_clear_adopted_style_sheets,
         .scroll_into_view = web_dom_scroll_into_view,
         .perform_a_scroll = web_dom_element_perform_a_scroll,

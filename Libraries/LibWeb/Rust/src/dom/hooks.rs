@@ -819,8 +819,6 @@ pub struct ElementStepHooks {
     pub does_not_snap: extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`scripting_is_disabled`].
     pub scripting_is_disabled: extern "C" fn(node: RawNodeRef) -> bool,
-    /// See [`directionality_step`].
-    pub directionality_step: extern "C" fn(node: RawNodeRef, step: DirectionalityStep) -> u8,
     // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
     /// See [`clear_adopted_style_sheets`].
     pub clear_adopted_style_sheets: extern "C" fn(adopted_style_sheets: NonNull<c_void>),
@@ -4184,25 +4182,6 @@ pub(crate) fn scripting_is_disabled(main_thread: &mut MainThread<'_>, node: Node
 pub const DIRECTIONALITY_LTR: u8 = 0;
 pub const DIRECTIONALITY_RTL: u8 = 1;
 pub const DIRECTIONALITY_NULL: u8 = 2;
-
-/// What finding the directionality of an element asks C++, see [`directionality_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DirectionalityStep {
-    /// The auto directionality of the element, an auto-directionality form-associated element, which its value gives,
-    /// a DIRECTIONALITY_*.
-    /// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
-    ValueDirectionality,
-    /// The text node directionality of the node, a Text node, a DIRECTIONALITY_*.
-    /// https://html.spec.whatwg.org/multipage/dom.html#text-node-directionality
-    TextNodeDirectionality,
-}
-
-/// Asks C++ `step` about `node`. Runs no script.
-#[inline]
-pub(crate) fn directionality_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: DirectionalityStep) -> u8 {
-    (hooks(main_thread).element_steps.directionality_step)(node, step)
-}
 
 /// Fires an input event with the inputType of `action` at `editing_host`, or a cancelable beforeinput event where
 /// `before_input` is set, and answers whether the event was not canceled.

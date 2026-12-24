@@ -403,7 +403,7 @@ pub fn modify_by_granularity(
 
     // Inline base direction of this selection's focus.
     let focus_directionality = if focus.class_id().is_a(NodeClassId::Text) {
-        text_node_directionality(&mut main_thread, focus).unwrap_or(DIRECTIONALITY_LTR)
+        text_node_directionality(&main_thread, focus).unwrap_or(DIRECTIONALITY_LTR)
     } else if focus.is_element() {
         directionality(&mut main_thread, focus)
     } else {
