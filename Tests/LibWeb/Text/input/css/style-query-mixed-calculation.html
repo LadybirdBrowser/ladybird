@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<style>
+    @property --x {
+        syntax: "<length-percentage>";
+        inherits: false;
+        initial-value: calc(1px + 1%);
+    }
+    @property --large {
+        syntax: "<length-percentage>";
+        inherits: false;
+        initial-value: calc(1e16px + 0.1%);
+    }
+    @property --min {
+        syntax: "<length-percentage>";
+        inherits: false;
+        initial-value: min(1% + 1px, 3px);
+    }
+</style>
+<div id="container"><div id="target"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const style = document.createElement("style");
+        document.head.append(style);
+        for (const query of [
+            "--x: initial",
+            "--x: calc(1px + 1%)",
+            "--x: calc(1% + 1px)",
+            "--x: calc(2px + 1%)",
+            "--x: calc(1px + 2%)",
+            "--x: min(1% + 1px, 3px)",
+            "--x: calc(sibling-index() * 1px + 1%)",
+            "--x: calc(sibling-index() * 2px + 1%)",
+            "--x: calc(2 * (0.5px + 0.5%))",
+            "--large: calc(0.1% + 1e16px)",
+            "--large: calc(1e16px + 0.2%)",
+            "--min: min(1% + sibling-index() * 1px, 3px)",
+            "--min: min(2% + sibling-index() * 1px, 3px)",
+            "--x > 1px",
+            "--x >= calc(1px + 1%)",
+            "0px < --x < 10px",
+        ]) {
+            style.textContent = `
+                #container { --result: if(style(${query}): yes; else: no); }
+                #target { --match: no; }
+                @container style(${query}) { #target { --match: yes; } }
+            `;
+            const result = getComputedStyle(container).getPropertyValue("--result").trim();
+            const match = getComputedStyle(target).getPropertyValue("--match").trim();
+            println(`${query}: ${result} ${match}`);
+        }
+    });
+</script>
