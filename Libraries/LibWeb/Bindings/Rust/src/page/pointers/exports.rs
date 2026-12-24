@@ -339,6 +339,7 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
     let mouse = &pointers.mouse;
     match release {
         MouseRelease::PointerLock => {
+            mouse.end_media_controls_slider_drag(Vm::of_this_thread());
             mouse.slider_drag.replace(None);
             mouse.pending_capture_target.set(None);
         }
@@ -354,6 +355,7 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
         MouseRelease::PrimaryButtonReleasedElsewhere => {
             pointers.press.is_drag_candidate.set(false);
             pointers.stop_selection();
+            mouse.end_media_controls_slider_drag(Vm::of_this_thread());
         }
         MouseRelease::MiddleButtonScrollEnds => pointers.clear_press(pointers.press.click_count.get()),
         MouseRelease::NavigableDestroyed => pointers.drop_drag_feedback(),

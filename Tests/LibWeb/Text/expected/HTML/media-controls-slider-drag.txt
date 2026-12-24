@@ -1,31 +1,31 @@
-timeline, released on it: pointerdown, mousedown, pointermove, mousemove, pointerup, mouseup, click
+timeline, released on it: no events
   after the release: at the middle: true
   after another move: at the middle: true
-timeline, released on the picture: pointerdown, mousedown, pointermove, mousemove, pointerup, mouseup, click
+timeline, released on the picture: no events
   after the release: at the middle: true
   after another move: at the middle: true
-timeline, released on the page: pointerdown, mousedown, pointermove, mousemove, pointerup, mouseup, click
+timeline, released on the page: no events
   after the release: at the middle: true
   after another move: at the middle: true
-timeline, released outside the window: pointerdown, mousedown, pointermove, mousemove, pointerup, mouseup
+timeline, released outside the window: no events
   after the release: at the middle: true
   after another move: at the middle: true
-timeline, with the middle button clicked meanwhile: pointerdown, mousedown, pointermove, mouseup, auxclick, mousemove, pointerup, click
-  after the release: at the middle: false
-  after another move: at the middle: false
+timeline, with the middle button clicked meanwhile: no events
+  after the release: at the middle: true
+  after another move: at the middle: true
 paused while dragging: true
-timeline of a playing video: pointerdown, mousedown, pointermove, mousemove, pointerup, mouseup, click
+timeline of a playing video: no events
   after the release: paused: false
   after another move: paused: false
-volume, released on the page: pointerdown, mousedown, pointermove, mousemove, pointerup, mouseup, click
+volume, released on the page: no events
   after the release: at the middle: true
   after another move: at the middle: true
-timeline without a seekable range, in a link: pointerdown, mousedown, dragstart
+timeline without a seekable range, in a link: no events
   after the release: current time: 0
   after another move: current time: 0
-timeline, dragged by a pen and released on the page: pointerdown, mousedown, pointermove, mousemove, pointerup, mouseup, click
+timeline, dragged by a pen and released on the page: no events
   after the release: at three quarters: true
 timeline, dragged by a pen while the mouse clicks the volume:
-  after the click: volume: 0.3333333333333333
-  after the release: at the middle: false
+  after the click: volume: 1
+  after the release: at the middle: true
   after another click: volume at the middle: true

@@ -24,6 +24,7 @@ use super::dragging::DragInputType;
 use super::legacy_mouse::MouseContext;
 use super::mouse::{DispatchedPointerEvent, MousePointerEvent, PointerEventDispatchResult, PointerEventType};
 use super::press::{PressEvent, notify};
+use super::slider_drag::PressIsConsumed;
 use super::{MIDDLE_BUTTON, MouseEventCoordinates, NO_BUTTON, PRIMARY_BUTTON, Pointers, SECONDARY_BUTTON};
 use super::{dispatch, dom_node, is_connected};
 use crate::bindings::dom_node::DomNode;
@@ -497,9 +498,20 @@ impl Pointers {
 
         let pressed_node = dispatched.pointer_capture_target.unwrap_or(node);
         // NB: A press of a locked pointer starts no slider drag either.
-        if !pressed_on_chrome && !press_is_locked {
-            self.mouse
-                .start_slider_drag_for_press(vm, pressed_node, coordinates.viewport.into(), button, modifiers);
+        if !pressed_on_chrome
+            && !press_is_locked
+            && self.start_slider_drag_for_press(
+                vm,
+                &self.mouse,
+                pressed_node,
+                coordinates.viewport.into(),
+                button,
+                modifiers,
+            ) == PressIsConsumed::Yes
+        {
+            // NB: Moving on drags the slider, rather than an element around it that is draggable.
+            press.is_drag_candidate.set(false);
+            return EventResult::Handled;
         }
 
         if !self.is_still_rendered(vm, document) {

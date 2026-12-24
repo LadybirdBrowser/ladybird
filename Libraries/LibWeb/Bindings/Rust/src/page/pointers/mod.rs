@@ -27,16 +27,17 @@ mod wheel;
 
 pub(crate) use capture::{has_pointer_capture, release_pointer_capture, set_pointer_capture};
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::media_controls;
 use libweb_rust::html::mouse_selection::MouseSelection;
 
 use self::press::{MousePosition, MousePress, WeakNodeSlot};
@@ -143,6 +144,59 @@ struct FiredPointerEvent {
     is_primary: bool,
 }
 
+/// The presses of a pointer that media controls kept from the page, which are to keep what ends the press as well.
+///
+/// This is decided as the press is dispatched, as the controls may be replaced before it ends.
+#[derive(Default)]
+struct KeptPresses {
+    /// Whether they kept the pointerdown event.
+    pointer: Cell<bool>,
+    /// The buttons whose mousedown event they kept.
+    buttons: Cell<u32>,
+}
+
+impl KeptPresses {
+    /// Forgets the presses, as the pointer holds no button any more.
+    fn reset(&self) {
+        self.pointer.set(false);
+        self.buttons.set(0);
+    }
+
+    /// Notes the pointerdown event that is about to be dispatched at `target`.
+    fn note_pointer_down(&self, vm: &Vm, target: DomNode) {
+        self.pointer
+            .set(media_controls::press_is_kept(on_main_thread(vm), target.cell()));
+    }
+
+    /// Notes the mousedown event of `button` that is about to be dispatched at `target`.
+    fn note_mouse_down(&self, vm: &Vm, button: u32, target: DomNode) {
+        let other_buttons = self.buttons.get() & !button;
+        let is_kept = media_controls::press_is_kept(on_main_thread(vm), target.cell());
+        self.buttons
+            .set(if is_kept { other_buttons | button } else { other_buttons });
+    }
+
+    /// The node to fire a pointerup event at over `target`, or a pointercancel event that is not kept.
+    fn target_of_pointer_up(&self, vm: &Vm, target: DomNode) -> DomNode {
+        target_of_release(vm, self.pointer.get(), target)
+    }
+
+    /// The node to fire the mouseup event of `button` at over `target`.
+    fn target_of_mouse_up(&self, vm: &Vm, button: u32, target: DomNode) -> DomNode {
+        target_of_release(vm, self.buttons.get() & button != 0, target)
+    }
+
+    /// Whether the controls keep a pointercancel event, wherever the pointer is by then.
+    fn keep_pointer_cancel(&self) -> bool {
+        self.pointer.get()
+    }
+
+    /// Whether the controls keep the mouseup event that follows a pointercancel event, which releases all `held_buttons`.
+    fn keep_mouse_up_of_cancel(&self, held_buttons: u32) -> bool {
+        self.pointer.get() && held_buttons & !self.buttons.get() == 0
+    }
+}
+
 #[derive(Trace)]
 pub(crate) struct Pointer {
     #[gc(untraced)]
@@ -185,6 +239,8 @@ pub(crate) struct Pointer {
     /// https://w3c.github.io/pointerevents/#dfn-pointer-capture-target-override
     capture_target: NodeSlot,
     slider_drag: GcRefCell<Option<SliderDrag>>,
+    #[gc(untraced)]
+    kept_presses: KeptPresses,
     /// The latest Touch of a touch, which the touch lists of later touch events include.
     touch: GcRefCell<Option<Ref<Touch>>>,
 }
@@ -217,6 +273,7 @@ impl Pointer {
             pending_capture_target: NodeSlot::default(),
             capture_target: NodeSlot::default(),
             slider_drag: GcRefCell::new(None),
+            kept_presses: KeptPresses::default(),
             touch: GcRefCell::new(None),
         }
     }
@@ -226,7 +283,9 @@ impl Pointer {
     }
 
     fn is_captured(&self) -> bool {
-        self.capture_target.get().is_some() || self.pending_capture_target.get().is_some()
+        self.capture_target.get().is_some()
+            || self.pending_capture_target.get().is_some()
+            || self.media_controls_slider_drag().is_some()
     }
 
     /// Whether the pointer is that of the mouse, or a touch or a pen that is an active pointer,
@@ -277,6 +336,9 @@ pub(crate) struct Pointers {
     wheel_latch: WheelLatch,
     /// The element that was pressed with Space, which the release of the key activates.
     keyboard_activation_target: WeakNodeSlot,
+    /// The keys whose press media controls kept from the page, which are to keep the release as well.
+    #[gc(untraced)]
+    keys_kept_by_media_controls: RefCell<HashSet<u32>>,
     /// The navigable container whose content navigable the mouse is over.
     container_under_mouse: WeakNodeSlot,
     /// The selection that follows the mouse.
@@ -314,6 +376,7 @@ impl Pointers {
             press: MousePress::default(),
             wheel_latch: WheelLatch::default(),
             keyboard_activation_target: WeakNodeSlot::default(),
+            keys_kept_by_media_controls: RefCell::default(),
             container_under_mouse: WeakNodeSlot::default(),
             selection: MouseSelection::idle(),
             has_started_auto_scroll: Cell::new(false),
@@ -408,6 +471,18 @@ fn dispatch(target: DomNode, event: &AnyEvent) -> bool {
         dom_bindings::event_target_of_node(target.cell()),
         *event,
     )
+}
+
+/// The node to fire an event at that releases a press on `target`, where media controls kept the press or not.
+fn target_of_release(vm: &Vm, press_was_kept: bool, target: DomNode) -> DomNode {
+    // SAFETY: The function answers the live target, or the live host of the shadow tree that it is in.
+    unsafe {
+        dom_node(media_controls::target_of_pointer_release(
+            on_main_thread(vm),
+            press_was_kept,
+            target.cell(),
+        ))
+    }
 }
 
 /// Dispatches `event` to the window of `document`, and answers whether it was not canceled. Runs script.

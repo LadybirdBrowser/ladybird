@@ -3643,6 +3643,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .event_handler_step = Web::EventHandler::key_input_step,
         .content_navigable_event_handler = web_page_pointers_of_content,
         .keyboard_activation_target = web_page_pointers_keyboard_activation_target,
+        .add_key_kept_by_media_controls = web_page_pointers_add_key_kept_by_media_controls,
+        .take_key_kept_by_media_controls = web_page_pointers_take_key_kept_by_media_controls,
         .scroll_for_key = web_page_pointers_scroll_for_key,
         .script_may_access_clipboard = web_clipboard_script_may_access_clipboard,
         .fire_clipboard_event = web_clipboard_fire_copy_or_cut_event,

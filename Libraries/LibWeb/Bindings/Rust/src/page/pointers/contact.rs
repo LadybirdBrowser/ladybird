@@ -20,7 +20,7 @@ use libweb_rust::html::pointer_input;
 
 use super::context_menu::ContextMenu;
 use super::legacy_mouse::{movement_to, shadow_including_inclusive_ancestors};
-use super::slider_drag::SliderMouseEvent;
+use super::slider_drag::{PressIsConsumed, SliderMouseEvent};
 use super::{
     FiredPointerEvent, MouseEventCoordinates, NO_BUTTON, POINTER_CLASS, PRIMARY_BUTTON, Pointer, PointerEventPosition,
     Pointers, PointersRef, add, dispatch, dispatch_to_window, dom_node, is_connected, pointers_of_page,
@@ -438,8 +438,17 @@ impl CompatibilityMouseEvents<'_> {
             detail,
             ..self.input(self.button, buttons)
         };
+        let kept_presses = &self.pointer.kept_presses;
+        let event_target = match slider_event {
+            SliderMouseEvent::Down => {
+                kept_presses.note_mouse_down(vm, self.button, target);
+                target
+            }
+            SliderMouseEvent::Move => target,
+            SliderMouseEvent::Up(button) => kept_presses.target_of_mouse_up(vm, button, target),
+        };
         let is_allowed = dispatch(
-            target,
+            event_target,
             &create_platform_mouse_event(vm, self.document, event_type, &input),
         );
         if self.pointers.is_active_document(self.document) {
@@ -454,14 +463,15 @@ impl CompatibilityMouseEvents<'_> {
         let Some(target) = self.target else {
             return;
         };
-        self.pointer.start_slider_drag_for_press(
+        let press_is_consumed = self.pointers.start_slider_drag_for_press(
             vm,
+            self.pointer,
             target,
             self.coordinates.viewport.into(),
             button,
             self.pointer.modifiers.get(),
         );
-        if self.pointers.is_active_document(self.document) {
+        if press_is_consumed == PressIsConsumed::No && self.pointers.is_active_document(self.document) {
             pointer_input::focus_for_press(on_main_thread(vm), self.document.cell(), self.position);
         }
     }
@@ -589,6 +599,7 @@ impl Pointers {
         let leave_to_another_document = || {
             pointer.is_active.set(false);
             if ends_contact {
+                pointer.end_media_controls_slider_drag(vm);
                 self.contacts.borrow_mut(vm).remove(&pointer_id);
             }
         };
@@ -645,7 +656,7 @@ impl Pointers {
             return EventResult::Handled;
         }
         let hit_content = |hit: HitTarget| {
-            if pointer.pending_capture_target.get().is_some() {
+            if pointer.pending_capture_target.get().is_some() || pointer.dragged_media_controls_slider(vm).is_some() {
                 return None;
             }
             hit.content(vm, document, position)
@@ -709,7 +720,10 @@ impl Pointers {
             return EventResult::Handled;
         }
         pointer_input::update_layout(cx, document.cell());
-        let capture_target = pointer.capture_target.get();
+        let capture_target = pointer
+            .capture_target
+            .get()
+            .or_else(|| pointer.dragged_media_controls_slider(vm));
         let mut target = capture_target.or(if is_canceled {
             // NB: Once the hovered node is removed, the pointer is over its nearest connected ancestor.
             pointer
@@ -760,7 +774,9 @@ impl Pointers {
                 Some(source),
             );
             event.core().set_cancelable(false);
-            dispatch(cancel_target, &event);
+            if !pointer.kept_presses.keep_pointer_cancel() {
+                dispatch(pointer.kept_presses.target_of_pointer_up(vm, cancel_target), &event);
+            }
             // SAFETY: The node is a live document.
             let is_fully_active = unsafe { CppDocument::from_raw(document.as_ptr()) }.is_fully_active();
             if !self.is_active_document(document) || !is_fully_active {
@@ -819,6 +835,7 @@ impl Pointers {
                 }
             }
             if ends_contact {
+                pointer.end_media_controls_slider_drag(vm);
                 self.release_pointer_capture_implicitly(vm, pointer);
                 pointer.is_active.set(false);
                 self.contacts.borrow_mut(vm).remove(&pointer_id);
@@ -904,7 +921,18 @@ impl Pointers {
         if is_canceled {
             event.core().set_cancelable(false);
         }
-        let is_event_canceled = !dispatch(target, &event);
+        let kept_presses = &pointer.kept_presses;
+        let event_target = if is_press {
+            kept_presses.note_pointer_down(vm, target);
+            Some(target)
+        } else if is_canceled && kept_presses.keep_pointer_cancel() {
+            None
+        } else if ends_contact {
+            Some(kept_presses.target_of_pointer_up(vm, target))
+        } else {
+            Some(target)
+        };
+        let is_event_canceled = event_target.is_some_and(|target| !dispatch(target, &event));
         if is_press && is_event_canceled {
             pointer.prevents_mouse_events.set(true);
         }
@@ -938,7 +966,9 @@ impl Pointers {
                 ..coordinates.input(screen_position, PRIMARY_BUTTON, 0, pointer.modifiers.get())
             };
             let mouse_event = create_platform_mouse_event(vm, document, fly_string_raw!("mouseup"), &input);
-            dispatch_to_window(document, &mouse_event);
+            if !kept_presses.keep_mouse_up_of_cancel(previous_buttons) {
+                dispatch_to_window(document, &mouse_event);
+            }
             if !self.is_active_document(document) {
                 return EventResult::Handled;
             }
@@ -1002,7 +1032,9 @@ impl Pointers {
             return EventResult::Handled;
         }
         if ends_contact {
+            pointer.end_media_controls_slider_drag(vm);
             pointer.down_target.set(None);
+            kept_presses.reset();
             pointer.prevents_mouse_events.set(false);
             if is_touch || is_canceled {
                 pointer.is_active.set(false);

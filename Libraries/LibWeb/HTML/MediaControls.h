@@ -41,29 +41,35 @@ public:
     // changes it says so.
     void muted_attribute_changed() { update_volume_and_mute_indicator(); }
 
+    // The events that a control may keep from leaving the shadow tree. Laid out as KeptEvents in
+    // Rust/src/html/media_controls.rs.
+    enum class KeptEvents : u8 {
+        UserInteraction,
+        PointerMove,
+    };
+    bool keep_events(DOM::Node const& target, KeptEvents) const;
+
+    // A pointer drags the slider that it presses, wherever it moves, until it is released.
+    GC::Ptr<DOM::Element> start_slider_drag(DOM::Node const& pressed_node, double viewport_x);
+    void continue_slider_drag(double viewport_x);
+    void end_slider_drag();
+
 private:
     void create_shadow_tree();
 
-    enum class ListenOnce : bool {
-        No,
-        Yes,
-    };
-
     template<typename T, CallableAs<bool, MediaControls&, T&> Handler>
-    GC::Ref<WebIDL::CallbackType> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
+    void add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
     template<CallableAs<bool, MediaControls&> Handler>
-    GC::Ref<WebIDL::CallbackType> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
-    template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-    GC::Ref<WebIDL::CallbackType> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
-    template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-    GC::Ref<WebIDL::CallbackType> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
+    void add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
 
     void remove_event_listeners();
-    void remove_scrubbing_mousemove_listener();
     void set_up_event_listeners();
+
+    bool handle_keydown(u32 key_code);
 
     void toggle_playback();
     void set_current_time(double);
+    void scrub_timeline_to(double viewport_x);
     void seek_while_scrubbing(double);
     void submit_pending_scrub_seek();
     void set_volume(double);
@@ -118,7 +124,6 @@ private:
         GC::Weak<WebIDL::CallbackType> listener;
     };
     Vector<RegisteredEventListener> m_registered_event_listeners;
-    GC::Weak<WebIDL::CallbackType> m_scrubbing_mousemove_listener;
     GC::Weak<Window> m_animation_frame_window;
     u32 m_request_animation_frame_id { 0 };
 
@@ -131,7 +136,12 @@ private:
     Optional<double> m_pending_scrub_seek_time;
     RefPtr<Core::Timer> m_scrub_seek_preemption_timer;
     RefPtr<Core::Timer> m_hover_timer;
-    bool m_scrubbing_volume { false };
+    enum class Slider : u8 {
+        Timeline,
+        Volume,
+    };
+    GC::Ptr<DOM::Element> slider_element(Slider) const;
+    Optional<Slider> m_dragged_slider;
     bool m_hovering_controls { false };
     bool m_picture_in_picture_window_controls_in_use { false };
     bool m_control_bar_is_shown { false };

@@ -89,6 +89,7 @@ pub mod link;
 pub(crate) mod map;
 pub(crate) mod marquee;
 pub(crate) mod media;
+pub mod media_controls;
 pub(crate) mod media_data;
 pub(crate) mod media_statistics;
 pub(crate) mod meta;

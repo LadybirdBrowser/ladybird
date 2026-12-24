@@ -31,6 +31,7 @@ public:
     }
 
     Vector<URL::URL> const& new_tab_loaded_urls() const { return m_new_tab_loaded_urls; }
+    size_t new_tab_count() const { return m_new_tab_count; }
     WebView::ViewImplementation* last_new_tab() const { return m_last_new_tab; }
 
 private:
@@ -43,11 +44,13 @@ private:
     {
         auto* view = HeadlessWebView::create_view_for_new_tab_or_window(is_private);
         view->on_load_finish = [this](auto const& url) { m_new_tab_loaded_urls.append(url); };
+        ++m_new_tab_count;
         m_last_new_tab = view;
         return view;
     }
 
     Vector<URL::URL> m_new_tab_loaded_urls;
+    size_t m_new_tab_count { 0 };
     WebView::ViewImplementation* m_last_new_tab { nullptr };
 };
 
@@ -229,6 +232,40 @@ document.getElementById("carriage-returns").setAttribute("title", "One\r\nTwo\rT
     VERIFY(tooltip == "One\nTwo\nThree"sv);
 
     outln("PASS: titles and links apply across shadow trees and slots, and an empty title is no advisory information");
+}
+
+TEST_CASE(middle_click_on_media_controls_opens_no_link_around_them)
+{
+    Test::HeadlessTestEnvironment environment { "TestMiddleClickOnMediaControlsInLink"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    auto view = TestWebView::create(move(theme), { 800, 600 });
+
+    size_t loads_finished = 0;
+    view->on_load_finish = [&](auto const&) { ++loads_finished; };
+    Core::EventLoop::current().spin_until([&] { return loads_finished >= 1; });
+
+    view->load_html(R"~~~(<!DOCTYPE html>
+<style>
+body { margin: 0 }
+a { display: block; height: 100px }
+audio { width: 800px }
+</style>
+<a href="data:text/html,around-audio"><audio controls></audio></a>
+<a href="data:text/html,plain">Plain</a>)~~~"sv);
+    Core::EventLoop::current().spin_until([&] { return loads_finished >= 2; });
+
+    // NB: The links open in the order of the clicks, so a tab of the first link would exist by the time the second loads.
+    middle_click_at(*view, { 400, 20 });
+    middle_click_at(*view, { 20, 150 });
+    Core::EventLoop::current().spin_until([&] {
+        return view->new_tab_loaded_urls().contains_slow(URL::Parser::basic_parse("data:text/html,plain"sv).release_value());
+    });
+    EXPECT_EQ(view->new_tab_count(), 1u);
 }
 
 TEST_CASE(a_stopped_link_in_a_new_tab_reloads_from_its_opener)

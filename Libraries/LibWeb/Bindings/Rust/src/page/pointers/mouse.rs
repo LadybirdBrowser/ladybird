@@ -103,6 +103,7 @@ impl Pointers {
                 .pending_capture_target
                 .get()
                 .is_some_and(|target| is_connected(vm, target))
+            || self.mouse.dragged_media_controls_slider(vm).is_some()
             || self.pointer_lock_target(vm, page_id).is_some()
     }
 
@@ -203,7 +204,8 @@ impl Pointers {
         // these events while in pointer lock state.
         let pointer_capture_target = self
             .pointer_lock_target(vm, context.page_id)
-            .or_else(|| mouse.capture_target.get());
+            .or_else(|| mouse.capture_target.get())
+            .or_else(|| mouse.dragged_media_controls_slider(vm));
         let node = pointer_capture_target.unwrap_or(hit_test_target);
         // NB: A chrome widget under the pointer, such as a resize handle, is a hit test result as well.
         let (coordinates, resize_handle) = match pointer_capture_target {
@@ -310,7 +312,17 @@ impl Pointers {
         } else {
             buttons
         });
-        let pointer_event_canceled = !dispatch(node, &pointer_event);
+        let kept_presses = &mouse.kept_presses;
+        let pointer_event_target = match pointer_event_type {
+            PointerEventType::Down => {
+                kept_presses.note_pointer_down(vm, node);
+                Some(node)
+            }
+            PointerEventType::Move => Some(node),
+            PointerEventType::Cancel if kept_presses.keep_pointer_cancel() => None,
+            PointerEventType::Up | PointerEventType::Cancel => Some(kept_presses.target_of_pointer_up(vm, node)),
+        };
+        let pointer_event_canceled = pointer_event_target.is_some_and(|target| !dispatch(target, &pointer_event));
 
         // 4. If the pointer event dispatched was pointerdown and event's canceled flag is set, then set the PREVENT MOUSE
         //    EVENT flag for this pointerType.
@@ -383,10 +395,20 @@ impl Pointers {
                     ..input_at(&mouse_coordinates, button)
                 },
             );
-            let runs_default_actions = if event_type == PointerEventType::Cancel {
-                dispatch_to_window(node_document, &mouse_event)
-            } else {
-                dispatch(removed_target_ancestor.unwrap_or(node), &mouse_event)
+            let mouse_event_target = removed_target_ancestor.unwrap_or(node);
+            let runs_default_actions = match event_type {
+                PointerEventType::Down => {
+                    kept_presses.note_mouse_down(vm, button, mouse_event_target);
+                    dispatch(mouse_event_target, &mouse_event)
+                }
+                PointerEventType::Move => dispatch(mouse_event_target, &mouse_event),
+                PointerEventType::Up => dispatch(
+                    kept_presses.target_of_mouse_up(vm, button, mouse_event_target),
+                    &mouse_event,
+                ),
+                PointerEventType::Cancel => {
+                    kept_presses.keep_mouse_up_of_cancel(buttons) || dispatch_to_window(node_document, &mouse_event)
+                }
             };
             mouse.continue_slider_drag(vm, slider_event, mouse_coordinates.viewport.into());
             result = if runs_default_actions {
@@ -400,6 +422,7 @@ impl Pointers {
         //    pointerType.
         if ends_press {
             mouse.prevents_mouse_events.set(false);
+            kept_presses.reset();
         }
 
         DispatchedPointerEvent {

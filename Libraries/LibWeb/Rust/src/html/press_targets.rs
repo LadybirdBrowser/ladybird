@@ -18,6 +18,7 @@ use crate::html::form_controls::is_actually_disabled;
 use crate::html::hyperlink::creates_a_hyperlink;
 use crate::html::input_state;
 use crate::html::input_state::{INPUT_FACT_HAS_SELECTABLE_TEXT, INPUT_FACT_USES_BUTTON_LAYOUT};
+use crate::html::media_controls;
 use crate::html::text_control::is_text_control;
 use crate::stage::MainThread;
 
@@ -118,6 +119,10 @@ pub(super) fn link_reached_by_click(main_thread: &MainThread<'_>, click_target: 
             return Some(ancestor);
         }
         if is_disabled_form_control(main_thread, ancestor) {
+            return None;
+        }
+        // NB: Nor does it go further than the media controls that keep it.
+        if media_controls::keep_event(main_thread, ancestor, click_target, ak::fly_string_raw!("click")) {
             return None;
         }
     }

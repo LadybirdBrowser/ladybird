@@ -104,6 +104,8 @@ bool video_sink_is_ticking_for_testing(HTMLMediaElement const&);
 
 bool should_expose_media_user_interface(HTMLMediaElement const&);
 void update_media_controls(HTMLMediaElement&);
+// The controls that the element shows, if it shows any.
+MediaControls* media_controls(HTMLMediaElement&);
 void update_screen_wake_lock(HTMLMediaElement&);
 void set_picture_in_picture_window_controls_in_use(HTMLMediaElement&, bool);
 
