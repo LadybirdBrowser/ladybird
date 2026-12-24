@@ -228,10 +228,10 @@ pub(crate) struct ElementSteps {
     /// one its computed display decides.
     pub(crate) box_kind: Option<BoxKindStep>,
     pub(crate) attribute_change_steps: Option<AttributeChangeStep>,
-    /// Whether the attribute change steps of the class run before the C++ attribute change steps of every element,
+    /// Whether the attribute change steps of the class run before the attribute change steps of every element,
     /// which tell the style engine of the change, as the steps decide state that the style engine reads then. Those of
     /// other classes run after them.
-    pub(crate) attribute_change_steps_precede_cxx: bool,
+    pub(crate) attribute_change_steps_precede_base: bool,
     /// Whether the steps only act on a parent or ancestor of the element.
     pub(crate) attribute_change_steps_need_parent: bool,
     /// Whether the class's own attribute change steps do nothing for id and class.
@@ -291,7 +291,7 @@ impl ElementSteps {
         presentational_hints: None,
         box_kind: None,
         attribute_change_steps: None,
-        attribute_change_steps_precede_cxx: false,
+        attribute_change_steps_precede_base: false,
         attribute_change_steps_need_parent: false,
         attribute_change_steps_ignore_id_and_class: false,
         insertion_steps: None,
@@ -329,12 +329,12 @@ impl ElementSteps {
         }
     }
 
-    /// These steps, with `attribute_change_steps` as the attribute change steps, which run before the C++ attribute
-    /// change steps of every element, see attribute_change_steps_precede_cxx.
-    const fn with_attribute_change_steps_before_cxx(self, attribute_change_steps: AttributeChangeStep) -> Self {
+    /// These steps, with `attribute_change_steps` as the attribute change steps, which run before the attribute
+    /// change steps of every element, see attribute_change_steps_precede_base.
+    const fn with_attribute_change_steps_before_base(self, attribute_change_steps: AttributeChangeStep) -> Self {
         Self {
             attribute_change_steps: Some(attribute_change_steps),
-            attribute_change_steps_precede_cxx: true,
+            attribute_change_steps_precede_base: true,
             ..self
         }
     }
@@ -913,7 +913,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
                 radio_button_group::legacy_pre_activation_behavior,
                 radio_button_group::legacy_canceled_activation_behavior,
             )
-            .with_attribute_change_steps_before_cxx(input_attributes::attribute_change_steps)
+            .with_attribute_change_steps_before_base(input_attributes::attribute_change_steps)
             .ignoring_id_and_class()
             .with_reset_algorithm(input_state::reset_algorithm)
             .with_clear_algorithm(input_state::clear_algorithm)
@@ -1049,7 +1049,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::SVGSVGElement,
         svg_element(BoxKindStep::Is(ElementBoxKind::SvgSvg))
-            .with_attribute_change_steps_before_cxx(svg::svg_svg_element::attribute_change_steps)
+            .with_attribute_change_steps_before_base(svg::svg_svg_element::attribute_change_steps)
             .with_insertion_steps(svg::animation::svg_insertion_steps)
             .with_moving_steps(svg::animation::svg_moving_steps)
             .with_adopting_steps(svg::animation::svg_adopting_steps)
@@ -1376,9 +1376,9 @@ pub extern "C" fn rust_dom_has_activation_behavior(element: EntryNode<'_>) -> bo
 /// value where `value_changed` says so. The caller has checked that the class has attribute change steps, or that the
 /// element is a form-associated custom element.
 #[inline(always)]
-/// Runs the attribute change steps that Rust has for the class of `element` where they run before the C++ attribute
-/// change steps of every element, see attribute_change_steps_precede_cxx.
-pub(super) fn run_attribute_change_steps_before_cxx(
+/// Runs the attribute change steps that Rust has for the class of `element` where they run before the attribute
+/// change steps of every element, see attribute_change_steps_precede_base.
+pub(super) fn run_attribute_change_steps_before_base(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
@@ -1387,12 +1387,12 @@ pub(super) fn run_attribute_change_steps_before_cxx(
 ) {
     let steps = element_steps(element.class_id());
     if let Some(attribute_change_steps) = steps.attribute_change_steps
-        && steps.attribute_change_steps_precede_cxx
+        && steps.attribute_change_steps_precede_base
     {
         attribute_change_steps(main_thread, element, name, old_value, value_changed);
     }
     if element.class_id().is_a(NodeClassId::SVGElement) {
-        svg::svg_element::attribute_change_steps_before_cxx(main_thread, element, name, value_changed);
+        svg::svg_element::attribute_change_steps_before_base(main_thread, element, name, value_changed);
     }
 }
 
@@ -1408,7 +1408,7 @@ pub(super) fn run_attribute_change_steps(
     }
     let steps = element_steps(element.class_id());
     if let Some(attribute_change_steps) = steps.attribute_change_steps
-        && !steps.attribute_change_steps_precede_cxx
+        && !steps.attribute_change_steps_precede_base
     {
         attribute_change_steps(main_thread, element, name, old_value, value_changed);
     }

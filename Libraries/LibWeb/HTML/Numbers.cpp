@@ -61,26 +61,4 @@ bool is_valid_floating_point_number(Utf16View string)
     return with_code_units(string, DOM::RustFFI::rust_html_is_valid_floating_point_number);
 }
 
-// This implements step 8 in the spec here:
-// https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
-WebIDL::UnsignedLong table_cell_column_span(Optional<Utf16String> const& col_span_attribute)
-{
-    if (!col_span_attribute.has_value())
-        return DOM::RustFFI::rust_html_table_cell_column_span(false, nullptr, nullptr, 0);
-    return with_code_units(*col_span_attribute, [](u8 const* latin1, u16 const* utf16, size_t length) {
-        return DOM::RustFFI::rust_html_table_cell_column_span(true, latin1, utf16, length);
-    });
-}
-
-// This implements step 9 in the spec here:
-// https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
-WebIDL::UnsignedLong table_cell_row_span(Optional<Utf16String> const& row_span_attribute)
-{
-    if (!row_span_attribute.has_value())
-        return DOM::RustFFI::rust_html_table_cell_row_span(false, nullptr, nullptr, 0);
-    return with_code_units(*row_span_attribute, [](u8 const* latin1, u16 const* utf16, size_t length) {
-        return DOM::RustFFI::rust_html_table_cell_row_span(true, latin1, utf16, length);
-    });
-}
-
 }

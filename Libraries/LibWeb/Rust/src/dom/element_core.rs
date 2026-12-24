@@ -581,7 +581,7 @@ struct ElementDataHeader {
     reference_count: Cell<u32>,
     /// Whether `inline_declarations` are the block that every element of the document whose style attribute has the
     /// value the list holds gets from it, which an element that adopts the list then takes as its own, see
-    /// DOM::Element::attribute_changed().
+    /// element::attribute_change_steps().
     inline_declarations_are_shareable: Cell<bool>,
     /// Whether another element adopted the list while it held `inline_declarations`. Each of them can have handed the
     /// block to the style engine, which can share the block's state with it, so the block is never changed in place,
@@ -842,6 +842,14 @@ impl ElementDataField {
         }
         // SAFETY: The list is live.
         NonNull::new(unsafe { (*list).inline_declarations.get() })
+    }
+
+    /// See ElementDataHeader::inline_declarations_are_shareable.
+    #[inline(always)]
+    pub(super) fn inline_declarations_are_shareable(&self) -> bool {
+        let list = self.header();
+        // SAFETY: The list is live.
+        !list.is_null() && unsafe { (*list).inline_declarations_are_shareable.get() }
     }
 
     /// Makes `declarations`, a block whose ownership passes to the list, or null, the declarations of the element's
@@ -1375,6 +1383,8 @@ pub const ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN: u8 = 1 << 1;
 /// Whether the element, which a URL's fragment may indicate, is on the stack of open elements of the HTML parser of its
 /// document, which the parser sets as it makes the element and clears as it pops it, see html/parser.rs.
 pub const ELEMENT_STATE_OPEN_IN_PARSER: u8 = 1 << 3;
+/// The Content Security Policy check of the style attribute is made once the element is connected or script reads it.
+pub const ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK: u8 = 1 << 4;
 
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.

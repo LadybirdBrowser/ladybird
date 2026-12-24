@@ -19,7 +19,6 @@
 //! into C++.
 
 use crate::dom::character_data::word_segmenter;
-use crate::dom::entry_node::EntryNode;
 use core::cell::RefCell;
 use std::collections::VecDeque;
 
@@ -1054,7 +1053,7 @@ fn for_each_marked_text(spelling: &Spelling, document: NodeRef, texts: &mut Root
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#spelling-and-grammar-checking
-fn did_change_checking_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn did_change_checking_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let document = element.document();
     let Some(spelling) = spelling_of(&document) else {
         return;
@@ -1150,13 +1149,6 @@ pub fn did_receive_spelling_errors(
     let tasks = did_check_spelling(&mut main_thread, document, request_id, errors);
     crate::editing::document_editing::update_follows_caret(document);
     tasks
-}
-
-/// Tells the spellchecker of the document of `element` that whether its text is checked may have changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_did_change_checking_state(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    did_change_checking_state(&mut main_thread, element);
 }
 
 /// Whether the spellchecker of `document` has nothing queued or in flight.

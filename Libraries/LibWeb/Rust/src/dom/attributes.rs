@@ -12,11 +12,8 @@
 //! qualified_name.rs, so getting, appending, changing and removing an attribute, and detaching its Attr node, see
 //! attr.rs, is done here, in place.
 //!
-//! Handling an attribute change runs steps that C++ owns: the editing history, mutation records and the attribute
-//! change steps. Rust calls into C++ for them only when they have something to do, as the core flags tell: an element
-//! in a document with no editing history and no one who hears of its attribute changes, and that has no attribute
-//! change steps for the attribute's name, has nothing to do in C++. What is left of the attribute change steps is done here: the collection and tree versions, and, for an element the style
-//! engine does not see, the steps for its id and its classes, which are core state.
+//! Handling an attribute change runs steps that C++ owns: the editing history, mutation records and parts of the
+//! attribute change steps. Rust calls into C++ for them only when they have something to do, as the core flags tell.
 
 use crate::dom::entry_node::EntryNode;
 use crate::stage::OnMainThread;
@@ -26,6 +23,7 @@ use smallvec::SmallVec;
 
 use super::attr;
 use super::collection::collection_attributes_changed;
+use super::element;
 use super::element_core::Attribute;
 use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS;
@@ -36,12 +34,6 @@ use super::element_core::ElementCore;
 use super::element_core::SharedElementData;
 use super::element_steps;
 use super::hooks;
-use super::hooks::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL;
-use super::hooks::ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL;
-use super::hooks::ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
-use super::hooks::ATTRIBUTE_CHANGE_STEPS;
-use super::hooks::ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
-use super::hooks::ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED;
 use super::id_map;
 use super::mutation_observers::MutationRecordFacts;
 use super::mutation_observers::MutationRecordType;
@@ -517,8 +509,8 @@ fn append_named_to_list(
 ///       Nor would the move change the document's version of its tree positions, which only ever equals a version of
 ///       the document's own tree.
 ///     The editing history, the mutation record, the custom element reaction and the attribute change steps of the
-///     element, in C++ and in Rust, still run as they do for every element, as do the steps of slots and slottables.
-///     Those of the element's id and classes then set its ID and its classes alone.
+///     element still run as they do for every element, as do the steps of slots and slottables. Those of the element's
+///     id and classes then set its ID and its classes alone.
 fn append_an_attribute_to_new_element(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
@@ -647,13 +639,6 @@ fn handle_attribute_changes_of(
     };
     let element_flags = element.element_core().expect("only an element has attributes").flags();
 
-    let mut steps = 0;
-    if old_value.is_none() {
-        steps |= ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL;
-    }
-    if new_value.is_none() {
-        steps |= ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL;
-    }
     // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
     if element.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0 {
         history::notify_dom_mutation(element.document());
@@ -685,10 +670,10 @@ fn handle_attribute_changes_of(
 
     // 3. Run the attribute change steps with element, attribute's local name, oldValue, newValue, and attribute's
     //    namespace.
-    // NB: The attribute change steps of every element keep the element's ID, see set_id(), which C++ reads. A
-    //     connected element whose ID changes also moves between the entries of its tree's map of elements by ID, see
-    //     id_map.rs, and the style engine hears of its new ID. All of these happen before C++ hears of the change,
-    //     whose steps for the id only tell the other systems keyed by the ID.
+    // NB: The attribute change steps of every element keep the element's ID, see set_id(). A connected element whose
+    //     ID changes also moves between the entries of its tree's map of elements by ID, see id_map.rs, and the style
+    //     engine hears of its new ID. All of these happen before element::attribute_change_steps(), which only tells
+    //     the other systems keyed by the ID.
     let keeps_id_and_classes = changed_element != ChangedElement::NewWithCompleteList;
     if keeps_id_and_classes && value_changed && name_facts & LOCAL_NAME_IS_ID != 0 {
         let old_id = set_id(element, new_value);
@@ -758,21 +743,12 @@ fn handle_attribute_changes_of(
         NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
     };
     let class_has_steps = element.class_id().steps() & class_step != 0;
-    if !style_engine_hears
-        && (run_core_attribute_change_steps(element, name_facts)
-            || (changed_element != ChangedElement::Any && base_steps_need_existing_element(parts)))
-    {
-        // NB: These were all the attribute change steps for the change.
-    } else if has_namespace || has_base_attribute_change_steps(name_facts, value_changed) {
-        // NB: Every namespaced attribute's change runs in C++, which xml:lang's needs.
-        steps |= ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
-    } else if value_changed && style_engine_hears {
-        steps |= ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
-    }
     // SAFETY: The caller holds a reference to the old value.
     let borrowed_old_value = old_value.map(|old_value| unsafe { BorrowedString::from_raw(old_value) });
+    // SAFETY: The caller holds a reference to the new value.
+    let borrowed_new_value = new_value.map(|new_value| unsafe { BorrowedString::from_raw(new_value) });
     if class_has_steps {
-        element_steps::run_attribute_change_steps_before_cxx(
+        element_steps::run_attribute_change_steps_before_base(
             main_thread,
             element,
             parts,
@@ -800,8 +776,6 @@ fn handle_attribute_changes_of(
         && name_facts & LOCAL_NAME_HAS_HTML_ELEMENT_STEPS != 0
         && element.class_id().is_a(NodeClassId::HTMLElement)
     {
-        // SAFETY: The caller holds a reference to the new value.
-        let borrowed_new_value = new_value.map(|new_value| unsafe { BorrowedString::from_raw(new_value) });
         html_element::attribute_change_steps(
             main_thread,
             element,
@@ -812,18 +786,23 @@ fn handle_attribute_changes_of(
         );
     }
 
-    if steps & ATTRIBUTE_CHANGE_STEPS != 0 {
-        if !value_changed {
-            steps |= ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED;
-        }
-        hooks::attribute_changed(
+    if !style_engine_hears
+        && (run_core_attribute_change_steps(element, name_facts)
+            || (changed_element != ChangedElement::Any && base_steps_need_existing_element(parts)))
+    {
+        // NB: These were all the attribute change steps for the change.
+    } else if has_namespace || has_base_attribute_change_steps(name_facts, value_changed) {
+        // NB: The attribute change steps of every element act on xml:lang.
+        element::run_attribute_change_steps(
             main_thread,
             element,
-            name,
-            old_value.unwrap_or(0),
-            new_value.unwrap_or(0),
-            steps,
+            parts,
+            borrowed_old_value,
+            borrowed_new_value,
+            value_changed,
         );
+    } else if value_changed && style_engine_hears {
+        element::tell_style_engine_of_attribute_change(element, parts, borrowed_old_value, borrowed_new_value);
     }
     // OPTIMIZATION: Only a class with attribute change steps of its own can have some in Rust, as every form-associated
     //               class does, and a form-associated custom element.
@@ -857,7 +836,7 @@ fn handle_attribute_changes_of(
         reflected_objects::attribute_changed(element, parts.local_name().units());
     }
 
-    // NB: The attribute change steps of every element that C++ does not run: those of slots and slottables, which
+    // NB: The other attribute change steps of every element: those of slots and slottables, which
     //     return early where the value stays the same, the collections whose filters read the attribute, and the DOM
     //     tree version.
     if value_changed {
@@ -883,7 +862,7 @@ fn note_attribute_change(main_thread: &mut MainThread<'_>, element: NodeRef, nam
     bump_dom_tree_version(main_thread, element);
 }
 
-/// Element::run_attribute_change_steps() updates spell checking for these names and the
+/// element::run_attribute_change_steps() updates spell checking for these names and the
 /// input method for a focused readonly control. An element the fragment parser just made
 /// has no text to check, no focus and no style node. Its class still runs its own steps.
 fn base_steps_need_existing_element(name: &QualifiedNameImpl) -> bool {
@@ -1074,7 +1053,7 @@ pub(super) fn add_to_subtree_name_filter(element: NodeRef, bits: u64) {
     }
 }
 
-/// Whether the attribute change steps of every element do something in C++ for a change to an attribute without a
+/// Whether the attribute change steps of every element do something for a change to an attribute without a
 /// namespace whose name has the LOCAL_NAME_* facts `name_facts`, which changes its value where `value_changed` says so.
 #[inline(always)]
 fn has_base_attribute_change_steps(name_facts: u16, value_changed: bool) -> bool {
@@ -1692,18 +1671,16 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 /// Whether adopting an attribute list is unobserved, for an attribute for which neither
 /// the element class nor the attribute name requires change steps.
 /// NB: These are all the things that handle_attribute_changes_of() does, and why each does nothing here:
-///     - The editing history hears of the change through the attribute_changed hook, only in a document that has one,
-///       which this checks for.
+///     - The editing history hears of the change only in a document that has one, which this checks for.
 ///     - A mutation listener hears of every change in the document. An observer must be registered on the
 ///       element or one of its ancestors, which this checks for.
 ///     - The custom element reaction is enqueued only for a custom element, which this checks for.
 ///     - The style engine hears of the change only for ChangedElement::Any.
 ///     - The complete list already supplies the element's ID and classes.
-///     - The id and class attributes run the core steps alone, which do
-///       nothing more where no DOMTokenList reflects the classes, which this checks for. Every other name has no
-///       namespace, so the steps of every element and every HTML element act on it only where its facts say so,
-///       which name_needs_no_attribute_changes_on_adoption() rules out.
-///     - The hook that runs those C++ steps is called only where one of the above has it run something.
+///     - The id and class attributes run the core steps alone, which do nothing more where no DOMTokenList reflects
+///       the classes, which this checks for. Every other name has no namespace, so the steps of every element and
+///       every HTML element act on it only where its facts say so, which
+///       name_needs_no_attribute_changes_on_adoption() rules out.
 ///     - The caller rules out the Rust steps of the class. This checks for form-associated custom elements.
 ///     - The DOMTokenLists of reflected IDL attributes follow the change only for an element that has some, which this
 ///       checks for.
@@ -1838,7 +1815,7 @@ impl SharedElementDataCache {
         let Some(shared) = core.data().share() else {
             return;
         };
-        // NB: Adopting the list also adopts its inline declarations. See DOM::Element::attribute_changed().
+        // NB: Adopting the list also adopts its inline declarations. See element::attribute_change_steps().
         if !shared.holds(attributes) || !shared.inline_declarations_can_be_adopted() {
             shared.release(main_thread);
             return;

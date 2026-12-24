@@ -295,24 +295,16 @@ pub(crate) fn set_referenced_resource_ids(
 
 /// Republishes the patterns whose `href` chain passes through `id`, and has the layout trees of the elements whose
 /// style names `id` rebuilt, for `id` now names another element in the document `document`, or none.
-///
-/// # Safety
-///
-/// The document must be live, `id` the raw word of a live Utf16FlyString, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_resource_id_changed(document: EntryNode<'_>, id: usize) {
-    let (mut main_thread, document) = document.enter();
+pub(crate) fn resource_id_changed(main_thread: &mut MainThread<'_>, document: NodeRef, id: &Utf16FlyString) {
     let Some(references) = document_references(document) else {
         return;
     };
-    // SAFETY: Guaranteed by the caller.
-    let id = unsafe { Utf16FlyString::from_raw_borrowed(id) };
-    republish_patterns_inheriting_from(&mut main_thread, references, id.as_units());
+    republish_patterns_inheriting_from(main_thread, references, id.as_units());
 
     let referrers: Vec<NodeRef> = references
         .resource_referrers
         .borrow()
-        .get(&id)
+        .get(id)
         .map(|referrers| {
             referrers
                 .values()
@@ -325,4 +317,15 @@ pub unsafe extern "C" fn rust_svg_resource_id_changed(document: EntryNode<'_>, i
         // SAFETY: The referrer is live.
         unsafe { web_svg_request_layout_tree_rebuild(referrer, LayoutTreeRebuild::ResourceContentChange) };
     }
+}
+
+/// # Safety
+///
+/// The document must be live, `id` the raw word of a live Utf16FlyString, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_svg_resource_id_changed(document: EntryNode<'_>, id: usize) {
+    let (mut main_thread, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    let id = unsafe { Utf16FlyString::from_raw_borrowed(id) };
+    resource_id_changed(&mut main_thread, document, &id);
 }

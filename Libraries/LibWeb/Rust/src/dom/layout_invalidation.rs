@@ -29,6 +29,7 @@ pub enum LayoutUpdateReason {
 pub enum LayoutTreeUpdateReason {
     CharacterDataReplaceData,
     StyleChange,
+    TableCellSpanAttribute,
     WhitespaceTextBoxChange,
 }
 

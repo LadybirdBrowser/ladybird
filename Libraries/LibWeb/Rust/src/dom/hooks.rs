@@ -362,16 +362,6 @@ pub struct DomHooks {
     ),
     /// See [`transient_registered_observer_added`].
     pub transient_registered_observer_added: unsafe extern "C" fn(observer: *const c_void, node: RawNodeRef),
-    /// Runs the steps of handling attribute changes that C++ owns, which `steps` names (see ATTRIBUTE_CHANGE_*),
-    /// for the attribute named `name` of the element, whose old and new values are the strings whose raw words are
-    /// `old_value` and `new_value`. Can run script.
-    pub attribute_changed: unsafe extern "C" fn(
-        element: RawNodeRef,
-        name: NonNull<QualifiedNameImpl>,
-        old_value: usize,
-        new_value: usize,
-        steps: u8,
-    ),
     /// Writes the declarations of the element's inline style to its style attribute. Runs no script.
     pub synchronize_style_attribute: extern "C" fn(element: RawNodeRef),
     /// Makes the element's NamedNodeMap, where it has none. Allocates, but runs no script.
@@ -868,23 +858,6 @@ pub struct ElementStepHooks {
     /// See [`finalize_canvas`].
     pub finalize_canvas: extern "C" fn(canvas: RawNodeRef),
 }
-
-// The steps of handling attribute changes that the attribute_changed hook runs, a bit each in its steps byte, and what
-// the values it is given are.
-
-/// The old value is null.
-pub const ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL: u8 = 1 << 0;
-/// The new value is null.
-pub const ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL: u8 = 1 << 1;
-/// Run the attribute change steps, but for what attributes.rs does after the hook returns.
-pub const ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS: u8 = 1 << 4;
-/// Tell the style engine of the change, as the attribute change steps do, where no attribute change steps act on it.
-pub const ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE: u8 = 1 << 5;
-/// The old and the new value are the same, or both null.
-pub const ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED: u8 = 1 << 6;
-/// The bits that name steps to run, rather than what the values are.
-pub(super) const ATTRIBUTE_CHANGE_STEPS: u8 =
-    ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS | ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
 
 /// The registered table, which C++ sets once, before any node exists, and never changes after that.
 #[repr(transparent)]
@@ -3669,21 +3642,6 @@ pub(crate) fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeR
 #[inline]
 pub(crate) fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     (hooks(main_thread).slots.slot_assignment_changed)(slot);
-}
-
-/// Runs the C++ steps of handling attribute changes, see DomHooks::attribute_changed. The callback can run script.
-#[inline]
-pub(crate) fn attribute_changed(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    name: NonNull<QualifiedNameImpl>,
-    old_value: usize,
-    new_value: usize,
-    steps: u8,
-) {
-    // SAFETY: The callback is called on the main thread with a live element, whose name and values the caller holds
-    //         references to.
-    unsafe { (hooks(main_thread).attribute_changed)(element, name, old_value, new_value, steps) }
 }
 
 #[inline]

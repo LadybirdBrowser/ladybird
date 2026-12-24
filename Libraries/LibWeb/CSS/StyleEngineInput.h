@@ -94,7 +94,6 @@ WEB_API void prepare_non_author_stylesheets(DOM::Document&);
 
 WEB_API TreeScopeID style_engine_tree_scope_for(DOM::Node&);
 
-WEB_API void record_element_id_changed(DOM::Element&, Optional<Utf16FlyString> const& new_value);
 WEB_API void record_element_attribute_changed(DOM::Element&, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value);
 
 // Called when a declaration block the element itself sources has changed: its inline style, its

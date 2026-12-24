@@ -53,6 +53,8 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::html_or_svg_element;
 use crate::html::inertness;
 use crate::html::inertness::InertnessUpdate;
+use crate::html::link::blocking_tokens_contain_render;
+use crate::html::link::is_potentially_render_blocking;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::popover;
 use crate::html::popover::FireEvents;
@@ -62,6 +64,8 @@ use crate::html::popover::ThrowExceptions;
 use crate::html::popover::hide_popover;
 use crate::html::popover::not_thrown;
 use crate::html::presentational_hints::attribute;
+use crate::html::style_element::is_render_blocking;
+use crate::html::style_element::unblock_rendering;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
@@ -938,11 +942,20 @@ pub(crate) fn attribute_change_steps(
 
     // 8. If localName is "blocking", oldValue is not value, and element is render-blocking but is no longer potentially
     //    render-blocking, then unblock rendering on element.
-    // FIXME: Only link elements with an expect internal resource link do this, in link::attribute_change_steps().
+    // AD-HOC: An element that was not potentially render-blocking before the change is in the set for another reason,
+    //         which the change does not take away. See stylesheet_linked_resource_fetch_setup_steps().
+    if name.local_name().raw_identity() == ak::fly_string_raw!("blocking")
+        && value_changed
+        && is_render_blocking(element)
+        && !is_potentially_render_blocking(main_thread, element)
+        && old_value.is_some_and(blocking_tokens_contain_render)
+    {
+        unblock_rendering(element);
+    }
 
     // 9. If localName is id, then reset the form owners with a form attribute given element's root and
     //    « oldValue, value ».
-    // NB: Document::element_id_changed() does this.
+    // NB: document::element_id_changed() does this.
 
     // 10. If element is not on a stack of open elements of an HTML parser, and either of the following is true:
     //     - localName is id; or
@@ -974,10 +987,14 @@ pub(crate) fn attribute_change_steps(
         // NB: The input mode of the focused area is part of the input method state, which asks the UI for a keyboard.
         let document = element.document();
         if document.document_core().focused_area() == Some(element) {
-            // SAFETY: The document is live.
-            unsafe { web_html_document_input_method_context_changed(document) };
+            input_method_context_changed(document);
         }
     }
+}
+
+pub(crate) fn input_method_context_changed(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_html_document_input_method_context_changed(document) };
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
