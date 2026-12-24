@@ -300,6 +300,20 @@ impl NodeRef {
         core::iter::successors(self.first_child(), |child| child.next_sibling())
     }
 
+    /// The first preceding sibling that is an element.
+    #[inline(always)]
+    pub(crate) fn previous_element_sibling(self) -> Option<NodeRef> {
+        core::iter::successors(self.previous_sibling(), |sibling| sibling.previous_sibling())
+            .find(|sibling| sibling.is_element())
+    }
+
+    /// The first following sibling that is an element.
+    #[inline(always)]
+    pub(crate) fn next_element_sibling(self) -> Option<NodeRef> {
+        core::iter::successors(self.next_sibling(), |sibling| sibling.next_sibling())
+            .find(|sibling| sibling.is_element())
+    }
+
     /// The ancestors of this node, from its parent up.
     /// https://dom.spec.whatwg.org/#concept-tree-ancestor
     pub(crate) fn ancestors(self) -> impl Iterator<Item = NodeRef> {

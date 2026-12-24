@@ -797,67 +797,13 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
     return GC::Ref { *copy };
 }
 
-// The C++ state of moving a node, which libweb_rust's move algorithm (see Rust/src/dom/move_node.rs) hands to each of
-// its callbacks. It lives in the frame of ParentNode::move_before(), below the Rust code, so the nodes it holds stay alive and
-// in place for as long as the move takes.
-struct MoveScope {
-    struct PreviousReadWriteState {
-        GC::Ptr<Element> element;
-        bool value;
-
-        void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(element); }
-    };
-
-    GC::RootVector<PreviousReadWriteState> previous_read_write_states;
-
-    // A move keeps the element's identity, so nothing disconnects and nothing connects to say its relations changed.
-    // Where it was is remembered before it leaves its old parent's children, after which there is nothing left to read
-    // the old place off. The parent a move starts from can be a shadow root, which the style engine holds a node for:
-    // taking only the element would tell it the element crossed out of the tree, and the child list it left would keep
-    // naming it as its first child.
-    GC::Ptr<Node> moved_from_parent;
-    GC::Ptr<Element> moved_from_previous;
-    GC::Ptr<Element> moved_from_next;
-    GC::Ptr<Element> moved_from_slot;
-
-    bool holds_a_propagating_state_source { false };
-};
-
-// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
-// NB: Defined here, next to the MoveScope it makes.
-WebIDL::ExceptionOr<void> ParentNode::move_before(GC::Ref<Node> node, GC::Ptr<Node> child)
-{
-    // NB: libweb_rust runs the method steps, see Rust/src/dom/move_node.rs, and says which exception to throw.
-    MoveScope scope;
-    switch (RustFFI::rust_dom_move_before(this, node.ptr(), child.ptr(), &scope)) {
-    case RustFFI::MoveValidity::Valid:
-        return {};
-    case RustFFI::MoveValidity::NotInTheSameShadowIncludingRoot:
-        return WebIDL::HierarchyRequestError::create("New parent is not in the same shadow tree"_utf16);
-    case RustFFI::MoveValidity::NodeIsAnAncestorOfNewParent:
-        return WebIDL::HierarchyRequestError::create("New parent is an ancestor of this node"_utf16);
-    case RustFFI::MoveValidity::ChildIsNotAChildOfNewParent:
-        return WebIDL::NotFoundError::create("Child does not belong to the new parent"_utf16);
-    case RustFFI::MoveValidity::InvalidNodeType:
-        return WebIDL::HierarchyRequestError::create("Invalid node type for insertion"_utf16);
-    }
-    VERIFY_NOT_REACHED();
-}
-
 // https://dom.spec.whatwg.org/#move
-void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root, Node& new_parent)
+bool Node::begin_move(Node& old_parent, Node& old_parent_root, Node& new_parent)
 {
     auto& document = this->document();
     if (is_connected() && &old_parent != &new_parent)
         document.page().keyboard_scroll_dom_tree_changed(*this);
     document.flush_deferred_style_change_event();
-
-    if (old_parent.in_editable_subtree() != new_parent.in_editable_subtree()) {
-        for_each_in_inclusive_subtree_of_type<Element>([&](Element& element) {
-            scope.previous_read_write_states.append({ element, CSS::StyleEngineFFI::style_engine_element_matches_state(&element, CSS::StyleEngineFFI::FfiStateFact::ReadWrite) });
-            return TraversalDecision::Continue;
-        });
-    }
 
     // NB: libweb_rust runs steps 9 and 10 after this, see Rust/src/dom/move_node.rs.
 
@@ -866,13 +812,7 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
     if (is_connected())
         CSS::StyleEngineFFI::style_engine_take_in_pending_style_arrivals(document.style_computer().style_engine().host(), &document, Layout::ForcedReadScope { document });
 
-    if (auto* moved_element = as_if<Element>(*this)) {
-        scope.moved_from_parent = moved_element->parent();
-        scope.moved_from_previous = moved_element->previous_element_sibling();
-        scope.moved_from_next = moved_element->next_element_sibling();
-        scope.moved_from_slot = moved_element->assigned_slot_internal();
-    }
-    scope.holds_a_propagating_state_source = CSS::Invalidation::holds_a_propagating_state_source(*this);
+    bool const holds_a_propagating_state_source = CSS::Invalidation::holds_a_propagating_state_source(*this);
 
     // NOTE: If we did not contribute to the layout tree before, rebuilding it will not create a box after we have been
     //       removed from the DOM.
@@ -889,21 +829,13 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
             return TraversalDecision::Continue;
         });
     }
+    return holds_a_propagating_state_source;
 }
 
 // https://dom.spec.whatwg.org/#move
-void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_root, Node& new_parent)
+void Node::after_move_link(Node& old_parent_root, Node& new_parent, GC::Ptr<Node> old_flat_tree_parent)
 {
-    // NB: libweb_rust has moved the node's place in the style engine's DOM order, and the emptiness of the parents a
-    //     character data node left and joined, before this, see Rust/src/dom/move_node.rs.
-    if (auto* moved_element = as_if<Element>(*this)) {
-        CSS::StyleEngineFFI::style_engine_record_element_moved(moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
-    } else if (is<Text>(*this) && document().has_element_with_auto_directionality()) {
-        if (auto* old_parent_element = as_if<Element>(old_parent); old_parent_element && old_parent_element->is_connected())
-            CSS::StyleEngineFFI::style_engine_record_element_input_changed(old_parent_element, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
-        if (auto* new_parent_element = as_if<Element>(new_parent); new_parent_element && new_parent_element != &old_parent)
-            CSS::StyleEngineFFI::style_engine_record_element_input_changed(new_parent_element, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
-    }
+    // NB: libweb_rust has recorded the move for the style engine before this, see Rust/src/dom/move_node.rs.
     if (is_connected()) {
         set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
         new_parent.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
@@ -914,18 +846,13 @@ void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_
     // NB: Refresh lookup caches before moving steps can query the completed tree change.
     document().subtree_was_moved({}, *this, old_parent_root);
 
-    if (scope.holds_a_propagating_state_source)
-        CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*this, scope.moved_from_slot ? GC::Ptr<Node> { scope.moved_from_slot } : scope.moved_from_parent);
+    if (old_flat_tree_parent)
+        CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*this, old_flat_tree_parent);
 }
 
 // https://dom.spec.whatwg.org/#move
-void Node::end_move(MoveScope& scope, Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling)
+void Node::end_move(Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling)
 {
-    for (auto const& state : scope.previous_read_write_states)
-        CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
-    if (!scope.previous_read_write_states.is_empty())
-        CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
-
     // NB: A move runs no children changed steps, which is where a media element keeps its resource selection pointer in
     //     place and resumes a selection that waits for a new source.
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_parent))
@@ -1086,7 +1013,7 @@ void Node::recompute_editable_subtree_flags_and_repaint()
         return TraversalDecision::Continue;
     });
     document().page().keyboard_scroll_editability_changed(document());
-    CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
+    CSS::StyleEngineFFI::style_engine_invalidate_after_focused_element_keyboard_input_change(&document());
 }
 
 bool Node::may_be_editable_or_editing_host() const
@@ -2415,16 +2342,15 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#move
-    static void begin_move(MoveScope* scope, Node* node, Node* old_parent, Node* old_parent_root, Node* new_parent)
+    static bool begin_move(Node* node, Node* old_parent, Node* old_parent_root, Node* new_parent)
     {
-        node->begin_move(*scope, *old_parent, *old_parent_root, *new_parent);
+        return node->begin_move(*old_parent, *old_parent_root, *new_parent);
     }
 
     // https://dom.spec.whatwg.org/#move
-    // https://dom.spec.whatwg.org/#move
-    static void after_move_link(MoveScope* scope, Node* node, Node* old_parent, Node* old_parent_root, Node* new_parent)
+    static void after_move_link(Node* node, Node* old_parent_root, Node* new_parent, Node* old_flat_tree_parent)
     {
-        node->after_move_link(*scope, *old_parent, *old_parent_root, *new_parent);
+        node->after_move_link(*old_parent_root, *new_parent, old_flat_tree_parent);
     }
 
     // https://dom.spec.whatwg.org/#move
@@ -2435,9 +2361,9 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#move
-    static void end_move(MoveScope* scope, Node* node, Node* old_parent, Node* new_parent, Node* old_previous_sibling)
+    static void end_move(Node* node, Node* old_parent, Node* new_parent, Node* old_previous_sibling)
     {
-        node->end_move(*scope, *old_parent, *new_parent, old_previous_sibling);
+        node->end_move(*old_parent, *new_parent, old_previous_sibling);
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node

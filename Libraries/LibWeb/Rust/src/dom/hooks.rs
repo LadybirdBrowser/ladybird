@@ -127,15 +127,6 @@ pub struct ChildrenRemoval {
     pub children_already_reported: usize,
 }
 
-/// What the C++ side of moving a node keeps across the move, opaque to Rust: DOM::MoveScope, which lives in the C++ frame
-/// below the Rust code that moves the node, and so roots the nodes it holds for as long as the move takes.
-#[repr(C)]
-pub struct MoveScope {
-    _private: [u8; 0],
-    // NB: The marker makes the scope neither Send, Sync nor Unpin, as C++ owns it.
-    _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
-}
-
 /// An exception that a step of a DOM algorithm that C++ runs threw, for the caller of the algorithm to rethrow: a
 /// WebIDL::Exception, which C++ makes in the storage and takes out again, see DOM::store_hook_exception() and
 /// DOM::take_hook_exception(). The caller of the algorithm owns the slot, in its frame, where the stack scan finds
@@ -217,25 +208,22 @@ pub struct CloneHooks {
 pub struct MoveHooks {
     /// See [`begin_move`].
     pub begin_move: extern "C" fn(
-        scope: &mut MoveScope,
         node: RawNodeRef,
         old_parent: RawNodeRef,
         old_parent_root: RawNodeRef,
         new_parent: RawNodeRef,
-    ),
+    ) -> bool,
     /// See [`after_move_link`].
     pub after_link: extern "C" fn(
-        scope: &mut MoveScope,
         node: RawNodeRef,
-        old_parent: RawNodeRef,
         old_parent_root: RawNodeRef,
         new_parent: RawNodeRef,
+        old_flat_tree_parent: RawNullableNodeRef,
     ),
     /// See [`run_moving_steps`].
     pub run_moving_steps: extern "C" fn(node: RawNodeRef, is_subtree_root: IsSubtreeRoot, old_parent: RawNodeRef),
     /// See [`end_move`].
     pub end_move: extern "C" fn(
-        scope: &mut MoveScope,
         node: RawNodeRef,
         old_parent: RawNodeRef,
         new_parent: RawNodeRef,
@@ -3455,42 +3443,38 @@ pub(crate) fn preserve_main_world_wrapper(main_thread: &mut MainThread<'_>, node
 
 /// What moving `node` from `old_parent`, whose root is `old_parent_root`, into `new_parent` does before it runs the
 /// live range pre-remove steps and the NodeIterator pre-remove steps given `node`, steps 9 and 10: tells the page of
-/// the move, consumes the deferred style change events of the document, and keeps in `scope` the `:read-write` state
-/// of the elements of a subtree that changes editability. Then has the style engine take in its pending arrivals, keeps
-/// in `scope` where an element was and whether the subtree holds the focused or hovered node, marks the layout tree of
-/// `old_parent`, and unregisters the anchor names a subtree that leaves its tree scope registered.
+/// the move, consumes the deferred style change events of the document, has the style engine take in its pending
+/// arrivals, marks the layout tree of `old_parent`, and unregisters the anchor names a subtree that leaves its tree
+/// scope registered. Answers whether the subtree holds the focused or hovered node.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn begin_move(
     main_thread: &mut MainThread<'_>,
-    scope: &mut MoveScope,
     node: NodeRef,
     old_parent: NodeRef,
     old_parent_root: NodeRef,
     new_parent: NodeRef,
-) {
-    (hooks(main_thread).moving.begin_move)(scope, node, old_parent, old_parent_root, new_parent);
+) -> bool {
+    (hooks(main_thread).moving.begin_move)(node, old_parent, old_parent_root, new_parent)
 }
 
-/// What moving `node`, which has joined the children of `new_parent`, from `old_parent`, whose root was
-/// `old_parent_root`, does before steps 22 to 24: records the move for the style engine, marks the layout tree,
-/// refreshes the lookup caches of the document, and takes the state of the focused or hovered node out of the old
-/// ancestors of a subtree that holds it.
+/// What moving `node`, which has joined the children of `new_parent`, from a tree whose root was `old_parent_root` does
+/// before steps 22 to 24: marks the layout tree, refreshes the lookup caches of the document, and takes the state of
+/// the focused or hovered node, where the subtree holds it, out of `old_flat_tree_parent` and its ancestors.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn after_move_link(
     main_thread: &mut MainThread<'_>,
-    scope: &mut MoveScope,
     node: NodeRef,
-    old_parent: NodeRef,
     old_parent_root: NodeRef,
     new_parent: NodeRef,
+    old_flat_tree_parent: Option<NodeRef>,
 ) {
-    (hooks(main_thread).moving.after_link)(scope, node, old_parent, old_parent_root, new_parent);
+    (hooks(main_thread).moving.after_link)(node, old_parent_root, new_parent, old_flat_tree_parent.into());
 }
 
 /// Step 25.3 of moving a node from `old_parent`, for `inclusive_descendant`, a shadow-including inclusive descendant of
@@ -3509,21 +3493,20 @@ pub(crate) fn run_moving_steps(
 }
 
 /// What moving `node` from `old_parent`, where its previous sibling was `old_previous_sibling`, into `new_parent` does
-/// after steps 26 and 27: invalidates the styles of the elements whose `:read-write` state the move changed, and does
-/// for a media element parent what the children changed steps, which a move does not run, would have done.
+/// after steps 26 and 27: does for a media element parent what the children changed steps, which a move does not run,
+/// would have done.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn end_move(
     main_thread: &mut MainThread<'_>,
-    scope: &mut MoveScope,
     node: NodeRef,
     old_parent: NodeRef,
     new_parent: NodeRef,
     old_previous_sibling: Option<NodeRef>,
 ) {
-    (hooks(main_thread).moving.end_move)(scope, node, old_parent, new_parent, old_previous_sibling.into());
+    (hooks(main_thread).moving.end_move)(node, old_parent, new_parent, old_previous_sibling.into());
 }
 
 /// Tells `document` that the boundary points of the range of its selection changed.

@@ -29,8 +29,6 @@ GC::Ptr<Element> ParentNode::first_element_child()
     return first_child_of_type<Element>();
 }
 
-// NB: ParentNode::move_before() is defined in Node.cpp.
-
 GC::Ptr<Element> ParentNode::get_element_by_id(Utf16View id) const
 {
     // NB: libweb_rust looks the ID up, see Rust/src/dom/id_map.rs.
