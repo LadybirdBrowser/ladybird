@@ -10,11 +10,11 @@
 
 use ak::time::Duration;
 use core::ffi::c_void;
-use libcore_rust::anonymous_buffer::{AnonymousBuffer, RawSharedMemoryHandle};
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libimagedecoderclient_rust::client::{Client, DecodeFailure, DecodedImage, ServerEnd};
+use libimagedecoderclient_rust::client::{Client, DecodeFailure, DecodedImage, ServerEnd, share_encoded_data};
 use libimagedecoderclient_rust::frame::DecodedImageFrame;
 use libimagedecoderclient_rust::image::IntSize;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_handle_from_ffi, with_transport_handle_for_cpp};
@@ -32,8 +32,8 @@ unsafe extern "C" {
     /// Asks whether the frame client uses the decoder, and calls web_rust_image_decoder_frame_client_answered() with the
     /// answer.
     fn web_image_decoder_ask_whether_frame_client_is_in_use();
-    /// Calls the callback with the image, or with null for one that could not be decoded.
-    fn web_image_decoder_call(on_decoded: *mut c_void, image: Option<&FfiDecodedImage<'_>>);
+    /// Calls the callback with the Gfx::DecodedImageFrame, or with null for an image that could not be decoded.
+    fn web_image_decoder_call(on_decoded: *mut c_void, frame: *const c_void);
     fn web_image_decoder_destroy_callback(on_decoded: *mut c_void);
 }
 
@@ -233,41 +233,15 @@ pub unsafe extern "C" fn web_rust_image_decoder_connect_frame_client(frame_clien
     }
 }
 
-/// Mirrors `Web::Platform::DecodedImage`.
-#[repr(C)]
-struct FfiDecodedImage<'a> {
-    first_frame: *const c_void,
-    frame_durations: ak::Span<'a, u32>,
-    loop_count: u32,
-    natural_size: libgfx_rust::IntSize,
-    can_decode_at_reduced_sizes: bool,
-}
-
-/// The function that C++ hands over to hear of an image.
+/// The function that C++ hands over to hear of a frame.
 struct CppCallback(NonNull<c_void>);
 
 impl CppCallback {
-    fn call(&self, image: Result<DecodedImage, DecodeFailure>) {
-        let Ok(image) = image else {
-            // SAFETY: This owns the callback.
-            unsafe { web_image_decoder_call(self.0.as_ptr(), None) };
-            return;
-        };
-        let has_frame = image.first_frame.is_some();
-        let first_frame = image.first_frame.and_then(ImageFrameHandle::receive);
-        let ffi_image = FfiDecodedImage {
-            first_frame: first_frame.as_ref().map_or(std::ptr::null(), ImageFrameHandle::as_raw),
-            frame_durations: ak::Span::new(&image.frame_durations),
-            loop_count: image.loop_count,
-            natural_size: libgfx_rust::IntSize {
-                width: image.natural_size.width,
-                height: image.natural_size.height,
-            },
-            can_decode_at_reduced_sizes: image.can_decode_at_reduced_sizes,
-        };
-        let is_usable = first_frame.is_some() == has_frame;
-        // SAFETY: This owns the callback, and the image is lent for the call.
-        unsafe { web_image_decoder_call(self.0.as_ptr(), is_usable.then_some(&ffi_image)) };
+    // NB: A closure that calls this holds the callback, rather than only the pointer in it.
+    fn call(&self, frame: Option<&ImageFrameHandle>) {
+        let frame = frame.map_or(std::ptr::null(), ImageFrameHandle::as_raw);
+        // SAFETY: This owns the callback, and the frame is lent for the call.
+        unsafe { web_image_decoder_call(self.0.as_ptr(), frame) };
     }
 }
 
@@ -278,30 +252,21 @@ impl Drop for CppCallback {
     }
 }
 
-/// decode_image() for C++. The ideal size and the limit are null for none.
+/// Has an image decoded at its full size, and calls back with its first frame on a later turn.
 ///
 /// # Safety
 ///
-/// The caller must lend the encoded data for the call and hand over the callback, and what the pointers point to must be valid.
+/// The caller must hand over the callback.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_image_decoder_decode_image(
-    encoded_data: RawSharedMemoryHandle,
-    encoded_data_size: u64,
-    ideal_size: Option<&libgfx_rust::IntSize>,
-    still_frame_byte_limit: Option<&u64>,
+pub unsafe extern "C" fn web_rust_image_decoder_decode_first_frame(
+    encoded_data: ak::Span<'_, u8>,
     on_decoded: NonNull<c_void>,
 ) {
     let on_decoded = CppCallback(on_decoded);
-    // SAFETY: Guaranteed by the caller.
-    let encoded_data = unsafe { AnonymousBuffer::share_lent(encoded_data, encoded_data_size) };
-    let ideal_size = ideal_size.map(|size| IntSize {
-        width: size.width,
-        height: size.height,
+    decode_image(share_encoded_data(encoded_data.as_slice()), None, None, move |image| {
+        let frame = image
+            .ok()
+            .and_then(|image| ImageFrameHandle::receive(image.first_frame?));
+        on_decoded.call(frame.as_ref());
     });
-    decode_image(
-        encoded_data,
-        ideal_size,
-        still_frame_byte_limit.copied(),
-        move |image| on_decoded.call(image),
-    );
 }

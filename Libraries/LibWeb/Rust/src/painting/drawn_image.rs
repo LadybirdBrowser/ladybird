@@ -4,20 +4,30 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libcore_rust::anonymous_buffer::{AnonymousBuffer, RawSharedMemoryHandle};
+use libcore_rust::anonymous_buffer::{AnonymousBuffer, RawSharedMemoryHandle, into_raw_shared_memory_handle};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
 unsafe extern "C" {
-    /// A new image for the caller to destroy, which shares the encoded data, a Core::AnonymousBuffer. Writes the id by which
+    /// A new still image for the caller to destroy, which takes over the memory of the encoded data. Writes the id by which
     /// display lists name it.
     fn web_encoded_image_create(
         natural_width: i32,
         natural_height: i32,
         can_decode_at_reduced_sizes: bool,
-        encoded_data: NonNull<c_void>,
+        encoded_data: RawSharedMemoryHandle,
+        encoded_data_size: u64,
+        id: &mut u64,
+    ) -> NonNull<c_void>;
+    /// As above, for an animated image. Its first frame, a Gfx::DecodedImageFrame, has the size of the image.
+    fn web_encoded_image_create_animated(
+        first_frame: *const c_void,
+        frame_durations_in_milliseconds: ak::Span<'_, u32>,
+        loop_count: u32,
+        encoded_data: RawSharedMemoryHandle,
+        encoded_data_size: u64,
         id: &mut u64,
     ) -> NonNull<c_void>;
     fn web_encoded_image_destroy(image: *mut c_void);
@@ -53,48 +63,63 @@ impl Drop for EncodedImage {
 pub(crate) struct EncodedImageHandle(Arc<EncodedImage>);
 
 impl EncodedImageHandle {
-    /// A new image without pixels.
-    ///
-    /// # Safety
-    ///
-    /// `encoded_data` must be a live `Core::AnonymousBuffer` of the size.
-    pub(crate) unsafe fn new(
+    /// A new still image without pixels. The encoded data must hold bytes.
+    pub(crate) fn new(
         natural_size: (i32, i32),
         can_decode_at_reduced_sizes: bool,
-        encoded_data: NonNull<c_void>,
-        encoded_data_size: usize,
+        encoded_data: AnonymousBuffer,
     ) -> Self {
-        let mut id = 0;
-        // SAFETY: Guaranteed by the caller.
-        let raw = unsafe {
-            web_encoded_image_create(
-                natural_size.0,
-                natural_size.1,
-                can_decode_at_reduced_sizes,
-                encoded_data,
-                &mut id,
-            )
-        };
-        // SAFETY: C++ handed the image over.
-        unsafe { Self::adopt(raw, id, natural_size, encoded_data_size) }
+        Self::create(natural_size, encoded_data, |encoded_data, encoded_data_size, id| {
+            // SAFETY: C++ takes the encoded data over.
+            unsafe {
+                web_encoded_image_create(
+                    natural_size.0,
+                    natural_size.1,
+                    can_decode_at_reduced_sizes,
+                    encoded_data,
+                    encoded_data_size,
+                    id,
+                )
+            }
+        })
     }
 
-    /// Takes over an image that C++ made.
-    ///
-    /// # Safety
-    ///
-    /// `raw` must be a `Web::Compositor::EncodedImage` of the id, size and size of encoded data that nothing else destroys.
-    pub(crate) unsafe fn adopt(
-        raw: NonNull<c_void>,
-        id: u64,
-        natural_size: (i32, i32),
-        encoded_data_size: usize,
+    /// A new animated image, which stays on its first frame until it is told to move. The encoded data must hold bytes.
+    pub(crate) fn new_animated(
+        first_frame: &ImageFrameHandle,
+        frame_durations_in_milliseconds: &[u32],
+        loop_count: u32,
+        encoded_data: AnonymousBuffer,
     ) -> Self {
+        let natural_size = (first_frame.width(), first_frame.height());
+        Self::create(natural_size, encoded_data, |encoded_data, encoded_data_size, id| {
+            // SAFETY: C++ copies the frame and the durations, and takes the encoded data over.
+            unsafe {
+                web_encoded_image_create_animated(
+                    first_frame.as_raw(),
+                    ak::Span::new(frame_durations_in_milliseconds),
+                    loop_count,
+                    encoded_data,
+                    encoded_data_size,
+                    id,
+                )
+            }
+        })
+    }
+
+    fn create(
+        natural_size: (i32, i32),
+        encoded_data: AnonymousBuffer,
+        create: impl FnOnce(RawSharedMemoryHandle, u64, &mut u64) -> NonNull<c_void>,
+    ) -> Self {
+        let (encoded_data_size, encoded_data) = encoded_data.shared_memory.expect("a decoded image has encoded data");
+        let mut id = 0;
+        let raw = create(into_raw_shared_memory_handle(encoded_data), encoded_data_size, &mut id);
         Self(Arc::new(EncodedImage {
             raw,
             id,
             natural_size,
-            encoded_data_size,
+            encoded_data_size: encoded_data_size as usize,
         }))
     }
 
@@ -207,7 +232,20 @@ mod ffi_test_stubs {
         _: i32,
         _: i32,
         _: bool,
-        _: NonNull<c_void>,
+        _: super::RawSharedMemoryHandle,
+        _: u64,
+        _: &mut u64,
+    ) -> NonNull<c_void> {
+        NonNull::dangling()
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_encoded_image_create_animated(
+        _: *const c_void,
+        _: ak::Span<'_, u32>,
+        _: u32,
+        _: super::RawSharedMemoryHandle,
+        _: u64,
         _: &mut u64,
     ) -> NonNull<c_void> {
         NonNull::dangling()
