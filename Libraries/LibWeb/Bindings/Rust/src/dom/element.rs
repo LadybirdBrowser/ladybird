@@ -55,10 +55,11 @@ use crate::geometry::dom_rect_list::DOMRectList;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::environments::realm_execution_context_of_raw_settings_object;
 use crate::html::html_insertion::{
-    FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, filter_and_pre_insert_html,
-    filter_and_set_html, filter_and_set_html_with_fast_path, fragment_parsing_algorithm_steps,
-    fragment_serializing_algorithm_steps, get_trusted_type_compliant_input_for_legacy_sink,
-    html_fragment_serialization, insert, is_in_xml_document, target_for_html_insertion,
+    FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, create_body_element_with_registry_of,
+    filter_and_pre_insert_html, filter_and_set_html, filter_and_set_html_with_fast_path,
+    fragment_parsing_algorithm_steps, fragment_serializing_algorithm_steps,
+    get_trusted_type_compliant_input_for_legacy_sink, html_fragment_serialization, insert, is_in_xml_document,
+    target_for_html_insertion,
 };
 use crate::html::navigable_scrolling::scroll_into_view::scroll_element_into_view;
 use crate::html::sanitizer::SetHTMLOptions;
@@ -1520,7 +1521,11 @@ pub(crate) fn insert_adjacent_html(
     //    then set context to the result of creating an element given this's node document, "body", and the HTML
     //    namespace.
     if !node_is_a(&context, cx, NodeClassId::Element) || is_html_element_of_html_document(&context, cx) {
-        context = create_body_element(this)?;
+        // AD-HOC: The new body element takes the custom element registry of a shadow root it stands in for, so that
+        //         the fragment's elements use the registry of the tree they are inserted into. This matches other
+        //         engines.
+        let registry_node = node_is_a(&context, cx, NodeClassId::ShadowRoot).then_some(context);
+        context = create_body_element_with_registry_of(this, registry_node.as_ref())?;
     }
 
     // 5. Let fragment be the result of invoking the fragment parsing algorithm steps given context, compliantString,

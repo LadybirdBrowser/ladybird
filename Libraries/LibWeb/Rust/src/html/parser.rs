@@ -2467,7 +2467,12 @@ pub(crate) fn parse_html_fragment(
 
     // 11. Let root be the result of creating an element given document, "html", the HTML namespace, null, null, false,
     //     and the result of looking up a custom element registry given target.
-    let registry = ElementRegistry::look_up(document, target);
+    // AD-HOC: A template element target takes a null registry, as its contents go into a template contents owner
+    //         document, which has none. This matches other engines.
+    let registry = match target.class_id().is_a(NodeClassId::HTMLTemplateElement) {
+        true => ElementRegistry::Other(None),
+        false => ElementRegistry::look_up(document, target),
+    };
     let root = with_qualified_name(
         main_thread,
         &ak::fly_string!("html"),

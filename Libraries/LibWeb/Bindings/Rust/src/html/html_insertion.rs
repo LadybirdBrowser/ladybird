@@ -42,6 +42,7 @@ unsafe extern "C" {
     fn web_html_insertion_create_body_element(
         exception: *mut HookException,
         node: &NodeCell,
+        registry_node: Option<&NodeCell>,
         result: *mut *const NodeCell,
     ) -> bool;
     fn web_html_insertion_insert(parent: &NodeCell, node: &NodeCell, child: Option<&NodeCell>);
@@ -410,10 +411,26 @@ fn realm_for_exceptions(node: &DomNode) -> Gc<Realm> {
 
 /// The result of creating an element given node's node document, "body", and the HTML namespace.
 pub(crate) fn create_body_element(node: &DomNode) -> WebIdlResult<DomNode> {
+    create_body_element_with_registry_of(node, None)
+}
+
+/// The result of creating an element given node's node document, "body", and the HTML namespace, with the custom
+/// element registry looked up given `registry_node`, if any, rather than the default one.
+pub(crate) fn create_body_element_with_registry_of(
+    node: &DomNode,
+    registry_node: Option<&DomNode>,
+) -> WebIdlResult<DomNode> {
     let mut exception = HookException::new();
     let mut element = core::ptr::null();
-    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { web_html_insertion_create_body_element(&raw mut exception, node.cell(), &raw mut element) } {
+    // SAFETY: The nodes are live, the slot holds no exception, and the bindings run on the main thread.
+    if !unsafe {
+        web_html_insertion_create_body_element(
+            &raw mut exception,
+            node.cell(),
+            registry_node.map(DomNode::cell),
+            &raw mut element,
+        )
+    } {
         return Err(hook_exception_in_realm(realm_for_exceptions(node), &mut exception));
     }
     // SAFETY: C++ gives a live element.
