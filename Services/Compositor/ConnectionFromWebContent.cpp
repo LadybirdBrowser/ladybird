@@ -195,6 +195,21 @@ void ConnectionFromWebContent::register_image_frames(Vector<Compositing::Display
         m_registered_image_frames.register_image_frame(move(image_frame));
 }
 
+void ConnectionFromWebContent::register_still_images(Vector<Compositing::StillImageResource> still_images)
+{
+    for (auto& still_image : still_images)
+        m_registered_image_frames.register_still_image(move(still_image));
+}
+
+void ConnectionFromWebContent::set_still_image_pixels(Compositing::ImageFrameResourceId image_id, Optional<Gfx::DecodedImageFrame> pixels)
+{
+    auto image = m_registered_image_frames.image_frame(image_id);
+    if (!image)
+        return;
+    image->replace_pixels(move(pixels));
+    m_compositor_state->still_image_pixels_changed(*this, image_id);
+}
+
 void ConnectionFromWebContent::unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id)
 {
     m_registered_image_frames.unregister_image_frame(image_frame_id);

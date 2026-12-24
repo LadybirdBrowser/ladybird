@@ -57,6 +57,12 @@ DecodedImageFrame::SharedIdentity::~SharedIdentity()
         observer(*this);
 }
 
+u64 DecodedImageFrame::allocate_id()
+{
+    static Atomic<u64> s_next_id { 1 };
+    return s_next_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
+}
+
 ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_shared_memory(Core::AnonymousBuffer shared_memory, size_t offset_of_pixels, IntSize size, BitmapFormat format, AlphaType alpha_type, ColorSpace color_space)
 {
     if (!is_valid_bitmap_format(to_underlying(format)))
@@ -114,7 +120,7 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_with_id(u64 id, Bitmap cons
 DecodedImageFrame DecodedImageFrame::with_new_id() const
 {
     auto frame = *this;
-    frame.m_identity = adopt_ref(*new SharedIdentity(next_id()));
+    frame.m_identity = adopt_ref(*new SharedIdentity(allocate_id()));
     frame.m_identity->m_gain_map = m_identity->m_gain_map;
     return frame;
 }

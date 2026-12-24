@@ -27,7 +27,7 @@ public:
     Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override { return registered_image_frame.ptr(); }
     sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const& image_frame, Compositing::ImageFrameResourceId) const override
     {
-        return Compositor::image_of_canvas_image_frame(image_frame.frame(), skia_backend_context_of_canvas);
+        return Compositor::image_of_canvas_image_frame(*image_frame.frame(), skia_backend_context_of_canvas);
     }
     sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const override { return nullptr; }
     sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override
@@ -80,7 +80,7 @@ TEST_CASE(drawing_strips_of_one_image_reuses_its_gpu_texture)
     auto frame = MUST(Gfx::DecodedImageFrame::create(*source));
     Resources resources;
     resources.skia_backend_context_of_canvas = context;
-    resources.registered_image_frame = make_ref_counted<Compositing::RegisteredImageFrame>(frame, frame.size());
+    resources.registered_image_frame = make_ref_counted<Compositing::RegisteredImageFrame>(frame);
     CanvasPainting painting(resources, { 2, 1 });
 
     Compositing::RustFFI::FfiImageSource image_frame {};

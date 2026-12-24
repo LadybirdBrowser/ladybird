@@ -94,7 +94,7 @@ impl VectorImageRecords {
             ForceDarkRole::None,
         );
         let mut resources = DisplayListResources::default();
-        resources.images.insert(frame.id(), DrawnImage::of_frame(frame));
+        resources.images.insert(frame.id(), DrawnImage::Frame(frame));
         Arc::new(Self {
             id: allocate_display_list_id(),
             records: recorder.into_builder().finish().bytes,

@@ -47,8 +47,14 @@ struct TypefaceRegistration {
 struct DisplayListImageFrameResource {
     ImageFrameResourceId id;
     Gfx::DecodedImageFrame frame;
+};
+
+// A still image, whose pixels come and go while it is registered.
+struct StillImageResource {
+    ImageFrameResourceId id;
     // The size of the image in its own pixels, of which the frame may hold a reduction.
     Gfx::IntSize natural_size;
+    Optional<Gfx::DecodedImageFrame> pixels;
 };
 
 // The -webkit-font-smoothing values the recorder writes as a byte, in the order the CSS enum declares them.
@@ -77,5 +83,10 @@ template<>
 COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::DisplayListImageFrameResource const&);
 template<>
 COMPOSITING_API ErrorOr<Compositing::DisplayListImageFrameResource> decode(Decoder&);
+
+template<>
+COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::StillImageResource const&);
+template<>
+COMPOSITING_API ErrorOr<Compositing::StillImageResource> decode(Decoder&);
 
 }

@@ -159,8 +159,6 @@ pub struct ImageClients {
     indices: RefCell<HashMap<NonNull<c_void>, usize>>,
     waiting_to_join: RefCell<Vec<NonNull<c_void>>>,
     notifications_in_progress: Cell<u32>,
-    /// Whether the clients are to be told of a change once the event loop gets to it.
-    notification_is_due: Cell<bool>,
 }
 
 impl ImageClients {
@@ -226,7 +224,6 @@ impl ImageClients {
 
     /// Tells the clients that the image data changed.
     pub fn notify(&self) {
-        self.notification_is_due.set(false);
         if !self.has_clients() {
             return;
         }
@@ -245,23 +242,12 @@ impl ImageClients {
         }
     }
 
-    /// Whether the clients are to be told of a change once the event loop gets to it.
-    pub fn notification_is_due(&self) -> bool {
-        self.notification_is_due.get()
-    }
-
-    /// Tells the clients that the image data changed once the event loop gets to it, unless they have all gone, or been
-    /// told, by then.
+    /// Tells the clients that the image data changed once the event loop gets to it, unless they have all gone by then.
     pub fn notify_later(self: &Rc<Self>) {
         unsafe extern "C" fn notify(context: *mut c_void) {
             // SAFETY: notify_later() handed over this reference.
             let clients = unsafe { Rc::from_raw(context.cast_const().cast::<ImageClients>()) };
-            if clients.notification_is_due() {
-                clients.notify();
-            }
-        }
-        if self.notification_is_due.replace(true) {
-            return;
+            clients.notify();
         }
         // SAFETY: The context is a reference that notify() takes over.
         unsafe { web_html_decoded_image_data_deferred_invoke(Rc::into_raw(Rc::clone(self)).cast_mut().cast(), notify) };

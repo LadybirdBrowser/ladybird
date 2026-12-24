@@ -56,7 +56,9 @@ Compositing::RegisteredImageFrame const* CanvasHost::Canvas2DPainterResources::i
 
 sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_image_frame(Compositing::RegisteredImageFrame const& image_frame, Compositing::ImageFrameResourceId) const
 {
-    return image_of_canvas_image_frame(image_frame.frame(), m_skia_backend_context);
+    if (!image_frame.frame().has_value())
+        return nullptr;
+    return image_of_canvas_image_frame(*image_frame.frame(), m_skia_backend_context);
 }
 
 sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_canvas(Gfx::PaintingSurface const& surface) const
@@ -125,9 +127,9 @@ NonnullOwnPtr<Canvas2DResources> CanvasHost::keep_canvas_2d_resources(ReadonlySp
     for (size_t i = 0; i < image_frame_ids.size(); ++i) {
         auto id = image_frame_ids[i];
         auto registered_image_frame = m_registered_image_frames.image_frame(Compositing::ImageFrameResourceId { id });
-        if (!registered_image_frame)
+        if (!registered_image_frame || !registered_image_frame->frame().has_value())
             continue;
-        image_frame_sizes[i] = registered_image_frame->frame().size_in_bytes();
+        image_frame_sizes[i] = registered_image_frame->frame()->size_in_bytes();
         resources->image_frames.set(id, registered_image_frame.release_nonnull());
     }
     return resources;
@@ -143,9 +145,9 @@ NonnullOwnPtr<SkiaPainter> CanvasHost::create_2d_painter(Gfx::PaintingSurface& s
 void CanvasHost::write_image_frame(Gfx::PaintingSurface& surface, Compositing::ImageFrameResourceId id, Gfx::IntPoint position) const
 {
     auto const* image_frame = m_painter_resources_in_memory.image_frame(id);
-    if (!image_frame)
+    if (!image_frame || !image_frame->frame().has_value())
         return;
-    auto const& frame = image_frame->frame();
+    auto const& frame = *image_frame->frame();
     surface.write_from_bitmap(*frame.bitmap_sharing_pixels(), position, frame.color_space());
 }
 
@@ -249,9 +251,9 @@ RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(Ru
         bitmap = BitmapInColorSpace { canvas_bitmap.release_value(), {} };
     } else if (!source.is_held_video_frame) {
         auto image_frame = m_registered_image_frames.image_frame(source.image_frame_id);
-        if (!image_frame)
+        if (!image_frame || !image_frame->frame().has_value())
             return RustFFI::FfiImageConversionOutcome::UnknownImageFrame;
-        bitmap = BitmapInColorSpace { image_frame->frame().bitmap_sharing_pixels(), image_frame->frame().color_space() };
+        bitmap = BitmapInColorSpace { image_frame->frame()->bitmap_sharing_pixels(), image_frame->frame()->color_space() };
     } else if (source.video_frame) {
         VideoFrameView video_frame;
         ladybird_media_rust_video_frame_view(source.video_frame, &video_frame);

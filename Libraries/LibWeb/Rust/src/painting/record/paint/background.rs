@@ -643,16 +643,16 @@ pub(crate) fn to_gfx_scaling_mode(image_rendering: u8, source: (i32, i32), targe
     }
 }
 
-pub(crate) fn paint_decoded_image_frame<O: Observer>(
+pub(crate) fn paint_drawn_image<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
-    frame: &libgfx_rust::image_frame::ImageFrameHandle,
-    natural_size: (i32, i32),
+    image: &crate::painting::drawn_image::DrawnImage,
     dest_rect: FloatRect,
     image_rendering: u8,
     blend: ImageBlend,
     force_dark_role: ForceDarkRole,
 ) {
-    let frame_id = recorder.register_image_frame(frame, natural_size);
+    let frame_id = recorder.register_image(image);
+    let natural_size = image.natural_size();
     let target = (
         dest_rect.width.round_ties_even() as i32,
         dest_rect.height.round_ties_even() as i32,
@@ -684,24 +684,14 @@ pub(crate) fn paint_image_content<O: Observer>(
     use crate::painting::image_content::ImageContent;
     match content {
         ImageContent::Raster(image) => {
-            let natural_size = image.natural_size;
+            let natural_size = image.natural_size();
             recorder.note_image_draw(
                 image,
                 (natural_size.0 as f32, natural_size.1 as f32),
                 (dest_rect.width, dest_rect.height),
                 image_rendering,
             );
-            if let Some(frame) = &image.frame {
-                paint_decoded_image_frame(
-                    recorder,
-                    frame,
-                    natural_size,
-                    dest_rect,
-                    image_rendering,
-                    blend,
-                    force_dark_role,
-                );
-            }
+            paint_drawn_image(recorder, image, dest_rect, image_rendering, blend, force_dark_role);
         }
         ImageContent::Vector {
             content_identity,
@@ -1152,7 +1142,7 @@ fn paint_image_layer<O: Observer>(
             let crate::painting::image_content::ImageContent::Raster(image) = &facts.content else {
                 return;
             };
-            let natural_size = image.natural_size;
+            let natural_size = image.natural_size();
             let tile_device_rect = dest_rect;
             let clip_device_rect = clip_rect;
             let visible_rect = tile_device_rect.intersected(clip_device_rect);
@@ -1164,10 +1154,7 @@ fn paint_image_layer<O: Observer>(
                     image_rendering,
                 );
             }
-            let Some(frame) = &image.frame else {
-                return;
-            };
-            let frame_id = recorder.register_image_frame(frame, natural_size);
+            let frame_id = recorder.register_image(image);
             if tile_count == 1.0 {
                 let source_rect = source_rect_for_visible_image_part(visible_rect, tile_device_rect, natural_size);
                 let scaling_mode = to_gfx_scaling_mode(
@@ -1316,7 +1303,7 @@ fn paint_image_layer<O: Observer>(
                     if repeat_x { clip_rect.width } else { tile.width } as f32,
                     if repeat_y { clip_rect.height } else { tile.height } as f32,
                     recorder.inputs.device_pixels_per_css_pixel,
-                    image.natural_size,
+                    image.natural_size(),
                 )
             }
             _ => ForceDarkRole::Background,

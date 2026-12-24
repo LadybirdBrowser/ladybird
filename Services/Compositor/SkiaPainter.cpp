@@ -94,7 +94,9 @@ RegisteredImageFrame const* DisplayListPainterResources::image_frame(ImageFrameR
 
 sk_sp<SkImage> DisplayListPainterResources::image_of_image_frame(RegisteredImageFrame const& image_frame, ImageFrameResourceId id) const
 {
-    return m_raster_cache.image_for_image_frame(image_frame.frame(), id, m_skia_backend_context);
+    if (!image_frame.frame().has_value())
+        return nullptr;
+    return m_raster_cache.image_for_image_frame(*image_frame.frame(), id, m_skia_backend_context);
 }
 
 sk_sp<SkImage> DisplayListPainterResources::image_of_canvas(Gfx::PaintingSurface const& surface) const
@@ -352,7 +354,7 @@ void SkiaPainter::with_image(RustFFI::FfiImageSource const& source, ImageUse ima
 // Display lists name parts of an image in its own pixels, of which the frame may hold a reduction.
 static Gfx::FloatRect in_pixels_of_frame(RegisteredImageFrame const& image, Gfx::FloatRect rect)
 {
-    auto frame_size = image.frame().size();
+    auto frame_size = image.frame()->size();
     auto natural_size = image.natural_size();
     if (frame_size == natural_size)
         return rect;
@@ -363,7 +365,7 @@ static Gfx::FloatRect in_pixels_of_frame(RegisteredImageFrame const& image, Gfx:
 // drawn does without them.
 static Gfx::ScalingMode scaling_mode_for_frame(RegisteredImageFrame const& image, Gfx::ScalingMode scaling_mode, Gfx::FloatSize source_size_in_frame, Gfx::FloatSize destination_size)
 {
-    if (scaling_mode != Gfx::ScalingMode::BilinearMipmap || image.frame().size() == image.natural_size())
+    if (scaling_mode != Gfx::ScalingMode::BilinearMipmap || image.frame()->size() == image.natural_size())
         return scaling_mode;
     auto is_drawn_smaller = [](float destination, float source) {
         return max(rintf(destination), 1.f) < rintf(source);
@@ -422,7 +424,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
     auto gain_map_shader = [&]() -> sk_sp<SkShader> {
         if (!registered_frame || !m_resources.raster_cache() || m_options.gain_map_headroom <= 1.f || should_force_dark || surface().pixel_range() != Gfx::PixelRange::Extended)
             return nullptr;
-        auto const& frame = registered_frame->frame();
+        auto const& frame = *registered_frame->frame();
         auto const* gain_map = frame.gain_map();
         if (!gain_map || gain_map->metadata.base_hdr_headroom >= gain_map->metadata.alternate_hdr_headroom
             || m_options.gain_map_headroom <= AK::exp2(gain_map->metadata.base_hdr_headroom))
@@ -1136,8 +1138,8 @@ sk_sp<SkImageFilter> SkiaPainter::layer_image_filter(ReplayLayer const& layer)
 sk_sp<SkImageFilter> SkiaPainter::image_filter_from_bytes(ReadonlyBytes filter_bytes, Optional<Gfx::FloatRect> blur_edge)
 {
     return Gfx::to_skia_image_filter(filter_bytes, [&](u64 image_id) -> Gfx::DecodedImageFrame const& {
-        if (auto const* image_frame = m_resources.image_frame(ImageFrameResourceId { image_id }))
-            return image_frame->frame();
+        if (auto const* image_frame = m_resources.image_frame(ImageFrameResourceId { image_id }); image_frame && image_frame->frame().has_value())
+            return *image_frame->frame();
         // NB: A frame is missing only when WebContent misbehaves, which must not take the compositor down.
         static auto const transparent_frame = MUST(Gfx::DecodedImageFrame::create(*MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 1, 1 }))));
         return transparent_frame; }, blur_edge);

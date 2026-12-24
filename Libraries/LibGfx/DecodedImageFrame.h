@@ -73,6 +73,10 @@ public:
 
     DecodedImageFrame with_new_id() const;
 
+    // An id that no frame has, for an image that is drawn with other frames over time.
+    // NB: Defined out of line, as each library that this was inlined into could count for itself.
+    static u64 allocate_id();
+
     DecodedImageFrame with_pixels_reinterpreted_in(ColorSpace color_space) const
     {
         auto frame = with_new_id();
@@ -138,7 +142,7 @@ private:
 #endif
 
     DecodedImageFrame(Core::AnonymousBuffer shared_memory, size_t offset_of_pixels, IntSize size, BitmapFormat format, AlphaType alpha_type, ColorSpace color_space)
-        : m_identity(adopt_ref(*new SharedIdentity(next_id())))
+        : m_identity(adopt_ref(*new SharedIdentity(allocate_id())))
         , m_shared_memory(move(shared_memory))
         , m_offset_of_pixels(offset_of_pixels)
         , m_pixels(m_shared_memory.data<u8>() + offset_of_pixels)
@@ -152,7 +156,7 @@ private:
 
 #ifdef AK_OS_MACOS
     DecodedImageFrame(NonnullRefPtr<SharedIOSurface> iosurface, IntSize size, BitmapFormat format, AlphaType alpha_type, ColorSpace color_space)
-        : m_identity(adopt_ref(*new SharedIdentity(next_id())))
+        : m_identity(adopt_ref(*new SharedIdentity(allocate_id())))
         , m_iosurface(move(iosurface))
         , m_pixels(static_cast<u8 const*>(m_iosurface->handle.data()))
         , m_pitch(m_iosurface->handle.bytes_per_row())
@@ -163,12 +167,6 @@ private:
     {
     }
 #endif
-
-    static u64 next_id()
-    {
-        static Atomic<u64> s_next_id { 1 };
-        return s_next_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
-    }
 
     NonnullRefPtr<SharedIdentity> m_identity;
     Core::AnonymousBuffer m_shared_memory;

@@ -1450,9 +1450,8 @@ public:
     // Decodes the images that the recording that landed last draws larger than their frames hold pixels for again, at
     // the size its draws need at the current pinch zoom.
     void decode_images_at_sizes_drawn();
-    // Decodes the images that the last recording drew nothing for, as they have no frame, and answers whether there were
-    // any, for a painting that cannot wait for them.
-    bool decode_drawn_images_without_frames();
+    // Decodes the images that the last recording draws and that have no frame while the caller waits.
+    void decode_drawn_images_without_frames();
     // Takes note of the hit-test items of the frame `recording` made, where they still stand for the document's boxes.
     Painting::HitTestItemsAdoption adopt_published_recording(Painting::HitTestItemsStand, Painting::DisplayListRecording const&);
     // Whether the frame the document adopted last still places what can be hit as the document's rows do.

@@ -25,9 +25,9 @@ impl RecordingResourceManifest {
         font.id().0
     }
 
-    pub(crate) fn note_image(&mut self, image: DrawnImage) -> ImageFrameResourceId {
+    pub(crate) fn note_image(&mut self, image: &DrawnImage) -> ImageFrameResourceId {
         let id = image.id();
-        self.images.entry(id).or_insert(image);
+        self.images.entry(id).or_insert_with(|| image.clone());
         ImageFrameResourceId(id)
     }
 

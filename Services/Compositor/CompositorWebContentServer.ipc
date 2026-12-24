@@ -47,6 +47,9 @@ endpoint CompositorWebContentServer
     // takes its place.
     register_image_frames(Vector<Compositing::DisplayListImageFrameResource> image_frames) =|
     unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id) =|
+    // A still image is registered like an image frame. What draws it shows the pixels it has at the time, if any.
+    register_still_images(Vector<Compositing::StillImageResource> still_images) =|
+    set_still_image_pixels(Compositing::ImageFrameResourceId image_id, Optional<Gfx::DecodedImageFrame> pixels) =|
 
     // The fonts that a display list draws go ahead of it, in describe_display_list_fonts. The context keeps the fonts
     // and the image frames that its display list and its visual context tree draw. Only Rust sends and receives the

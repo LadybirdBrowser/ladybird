@@ -9,7 +9,6 @@ use crate::css::style_value::BorderImageSlicePayload;
 use crate::painting::display_list::recorder::ImageBlend;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::record::trace::Observer;
-use std::sync::Arc;
 
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums::border_image_repeat;
@@ -18,9 +17,10 @@ use crate::css::css_pixels::{CssPixelRect, CssPixelSize};
 use crate::css::style_value::StyleValueData;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::Repeat;
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::FfiLayerImageList;
-use crate::painting::image_content::{ImageContent, RasterImage};
+use crate::painting::image_content::ImageContent;
 use crate::painting::paintable_data::{PIECE_EDGE_BOTTOM, PIECE_EDGE_LEFT, PIECE_EDGE_RIGHT, PIECE_EDGE_TOP};
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background::to_gfx_scaling_mode;
@@ -210,7 +210,7 @@ fn tile_size_for_scaling(tiling: &SliceTiling) -> (i32, i32) {
 #[allow(clippy::too_many_arguments)]
 fn paint_border_image_slice<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
-    image: &RasterImage,
+    image: &DrawnImage,
     source_rect: FloatRect,
     dest_rect: IntRect,
     device_tile_size: FloatSize,
@@ -230,10 +230,7 @@ fn paint_border_image_slice<O: Observer>(
         (tiling.first_tile.width, tiling.first_tile.height),
         image_rendering,
     );
-    let Some(frame) = &image.frame else {
-        return;
-    };
-    let frame_id = recorder.register_image_frame(frame, image.natural_size);
+    let frame_id = recorder.register_image(image);
     let source_size = (
         source_rect.width.round_ties_even() as i32,
         source_rect.height.round_ties_even() as i32,
@@ -357,7 +354,7 @@ fn paint_vector_border_image_slice<O: Observer>(
 }
 
 enum BorderImageContent {
-    Raster(Arc<RasterImage>),
+    Raster(DrawnImage),
     Vector(VectorBorderImage),
     Gradient(ResolvedGradientPaint),
 }
@@ -816,7 +813,7 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
             // https://drafts.csswg.org/css-backgrounds-3/#border-image-slice
             // Numbers represent pixels in the image, which the frame may hold fewer of.
             ImageContent::Raster(image) => {
-                let natural_size = image.natural_size;
+                let natural_size = image.natural_size();
                 (
                     BorderImageContent::Raster(image),
                     CssPixelSize::new(

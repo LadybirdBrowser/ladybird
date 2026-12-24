@@ -27,7 +27,9 @@ use crate::html::decoded_image::{
 };
 use crate::html::{embed, image_button, object};
 use crate::layout::used_values::OptionalCssPixels;
-use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize};
+use crate::painting::drawn_image::DrawnImage;
+use crate::painting::host::FfiNaturalSize;
+use crate::painting::image_content::ImageContent;
 use crate::svg::svg_image_element;
 use crate::svg::svg_svg_element::active_view_box;
 
@@ -278,55 +280,41 @@ pub(crate) unsafe fn single_pixel_color_of_image_data(image_data: NonNull<c_void
         .map(libgfx_rust::Color)
 }
 
-/// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none: the frame a raster
-/// image shows, which the image keeps alive, or what tells the renderings of an SVG image apart.
+/// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none.
 ///
 /// # Safety
 ///
 /// `image_data` must be null or live decoded image data, and the call must be made on the main thread.
-pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) -> FfiImageContent {
-    let mut content = FfiImageContent {
-        kind: FfiImageContentKind::None,
-        vector_content_identity: 0,
-        vector_has_active_view_box: false,
-        raster_natural_width: 0,
-        raster_natural_height: 0,
-        raster_image_id: 0,
-        frame: core::ptr::null(),
-    };
+pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) -> ImageContent {
     let Some(image_data) = image_data else {
-        return content;
+        return ImageContent::None;
     };
     // SAFETY: Guaranteed by the caller.
     let facts = unsafe { facts_of(image_data) };
-    match facts.kind {
+    let frame = match facts.kind {
         DecodedImageKind::Vector => {
-            content.kind = FfiImageContentKind::Vector;
-            content.vector_content_identity = facts.vector_content_identity.get();
             // SAFETY: Guaranteed by the caller.
             let main_thread = unsafe { main_thread() };
             // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
             let root = unsafe { NodeRef::from_cell(&*facts.content.cast::<NodeCell>(), &main_thread) };
-            content.vector_has_active_view_box = active_view_box(&main_thread, root).is_some();
+            return ImageContent::Vector {
+                content_identity: facts.vector_content_identity.get(),
+                has_active_view_box: active_view_box(&main_thread, root).is_some(),
+            };
         }
         DecodedImageKind::Bitmap => {
-            content.kind = FfiImageContentKind::Raster;
-            content.raster_natural_width = facts.natural_width;
-            content.raster_natural_height = facts.natural_height;
             // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
             let image = unsafe { &*facts.content.cast::<BitmapImage>() };
-            content.raster_image_id = image.image_id();
-            content.frame = image.frame_to_paint();
+            if let Some(still_image) = image.still_image() {
+                return ImageContent::Raster(DrawnImage::Still(still_image.clone()));
+            }
+            image.ensure_frame()
         }
-        DecodedImageKind::AnimatedBitmap => {
-            content.kind = FfiImageContentKind::Raster;
-            content.raster_natural_width = facts.natural_width;
-            content.raster_natural_height = facts.natural_height;
-            // NB: The content of an animated image is the frame the compositor animates.
-            content.frame = facts.content;
-        }
-    }
-    content
+        // NB: The content of an animated image is the frame the compositor animates.
+        DecodedImageKind::AnimatedBitmap => facts.content,
+    };
+    // SAFETY: The image data keeps the frame alive for the call.
+    unsafe { ImageContent::of_frame(frame) }
 }
 
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or none, and the natural size it

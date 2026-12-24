@@ -64,6 +64,8 @@ private:
     virtual void register_typeface(Compositing::TypefaceRegistration) override;
     virtual void unregister_typeface(u64 typeface_id) override;
     virtual void register_image_frames(Vector<Compositing::DisplayListImageFrameResource>) override;
+    virtual void register_still_images(Vector<Compositing::StillImageResource>) override;
+    virtual void set_still_image_pixels(Compositing::ImageFrameResourceId, Optional<Gfx::DecodedImageFrame>) override;
     virtual void unregister_image_frame(Compositing::ImageFrameResourceId) override;
     virtual void describe_display_list_fonts(Web::CompositorContextId, Vector<Compositing::DisplayListFontDescription>) override;
     virtual void describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription>) override;

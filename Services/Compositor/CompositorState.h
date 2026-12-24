@@ -80,6 +80,8 @@ public:
     void animated_image_decode_failed(ConnectionFromWebContent&, i64 session_id);
     // The client's images lost the decoder their sessions were on. Each keeps the frame it shows.
     void animated_image_decoder_lost(ConnectionFromWebContent&);
+    // Shows the still image that is registered with the client with the pixels it now has.
+    void still_image_pixels_changed(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     AnimatedImage const* animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId) const;
     // The messages of WebContent and of a presentation that the scroll and input logic takes undecoded.
     IPC::RawMessage::OutcomeInRust handle_message_from_web_content(WebContentClientId, IPC::RawMessage&);
@@ -234,6 +236,8 @@ private:
 
     AnimatedImage* animated_image_mutable(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     AnimatedImage* animated_image_with_session(ConnectionFromWebContent&, i64 session_id);
+    template<typename Callback>
+    void for_each_context_drawing_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Callback);
     bool animated_image_is_drawn(ConnectionFromWebContent*, Compositing::ImageFrameResourceId);
     void show_animated_image_frame(ConnectionFromWebContent*, Compositing::ImageFrameResourceId, Gfx::DecodedImageFrame const&);
     // A frame that names an animated image brings frame 0 with it, whichever frame the image is at.

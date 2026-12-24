@@ -76,11 +76,11 @@ impl Default for ImagePaintFacts {
 impl ImagePaintFacts {
     /// # Safety
     ///
-    /// `facts.content.frame` must be null or point to a live `Gfx::DecodedImageFrame`.
+    /// `facts.frame` must be null or point to a live `Gfx::DecodedImageFrame`.
     pub(crate) unsafe fn from_ffi(facts: &FfiReplacedImagePaintFacts) -> Self {
         Self {
             natural: SizeWithAspectRatio::from_ffi(&facts.natural),
-            content: unsafe { ImageContent::from_ffi(&facts.content) },
+            content: unsafe { ImageContent::of_frame(facts.frame) },
             preserve_aspect_ratio_align: facts.preserve_aspect_ratio_align,
             preserve_aspect_ratio_meet_or_slice: facts.preserve_aspect_ratio_meet_or_slice,
         }

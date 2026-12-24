@@ -12,7 +12,6 @@ use super::host::{
     FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNaturalSize, FfiNavigableContainerPaintFacts,
     FfiReplacedImagePaintFacts, FfiVideoPaintFacts,
 };
-use super::image_content::ImageContent;
 use super::image_map_areas::PublishedImageMapArea;
 use super::layer_image_paint_facts::LayerImagePaintFactsEntry;
 use super::paint_read::GeometryRead;
@@ -526,8 +525,7 @@ unsafe fn shown_image_paint_facts(element: &NodeCell) -> Option<ImagePaintFacts>
         unsafe { image_provider::shown_image_preserve_aspect_ratio(element) };
     Some(ImagePaintFacts {
         natural: SizeWithAspectRatio::from_ffi(&natural_size),
-        // SAFETY: The frame of the content, if any, is live for the call.
-        content: unsafe { ImageContent::from_ffi(&content) },
+        content,
         preserve_aspect_ratio_align,
         preserve_aspect_ratio_meet_or_slice,
     })
@@ -557,8 +555,7 @@ fn generated_image_paint_facts(image: &GeneratedImage) -> ImagePaintFacts {
     let content = unsafe { image_provider::content_of_image_data(image.image_data()) };
     ImagePaintFacts {
         natural: SizeWithAspectRatio::from_ffi(&image.shown_natural_size()),
-        // SAFETY: The frame of the content, if any, is live for the call.
-        content: unsafe { ImageContent::from_ffi(&content) },
+        content,
         ..ImagePaintFacts::default()
     }
 }

@@ -288,15 +288,15 @@ RefPtr<Compositing::RegisteredImageFrame> CompositorState::registered_image_fram
 
 Optional<Gfx::IntSize> CompositorState::image_frame_size_for_capture(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id) const
 {
-    if (auto image_frame = registered_image_frame_of(client_id, image_frame_id))
-        return image_frame->frame().size();
+    if (auto image_frame = registered_image_frame_of(client_id, image_frame_id); image_frame && image_frame->frame().has_value())
+        return image_frame->frame()->size();
     return {};
 }
 
 Optional<Gfx::IntSize> CompositorState::read_image_frame_for_capture(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id, Bytes pixels) const
 {
-    if (auto image_frame = registered_image_frame_of(client_id, image_frame_id))
-        return CanvasHost::read_image_frame_into(image_frame->frame(), pixels);
+    if (auto image_frame = registered_image_frame_of(client_id, image_frame_id); image_frame && image_frame->frame().has_value())
+        return CanvasHost::read_image_frame_into(*image_frame->frame(), pixels);
     return {};
 }
 
@@ -401,6 +401,25 @@ void CompositorState::animated_image_decoder_lost(ConnectionFromWebContent& clie
     }
 }
 
+void CompositorState::still_image_pixels_changed(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
+{
+    for_each_context_drawing_image(client, id, [&](auto context_id, auto& raster_targets) {
+        // NB: The image made from the old pixels keeps them, and nothing draws it anymore.
+        u64 const ids[] { id.value() };
+        raster_targets.raster_cache().forget_image_frames(ids);
+        RustFFI::compositor_core_context_content_changed(m_core, context_id.value(), now_nanoseconds());
+    });
+}
+
+template<typename Callback>
+void CompositorState::for_each_context_drawing_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, Callback callback)
+{
+    for (auto& [context_id, context] : m_presented_contexts) {
+        if (context->web_content_client.web_content_client_id() == client.web_content_client_id() && context->raster_targets.image_frames().contains(id))
+            callback(context_id, context->raster_targets);
+    }
+}
+
 bool CompositorState::animated_image_is_drawn(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id)
 {
     for (auto& [context_id, context] : m_presented_contexts) {
@@ -412,16 +431,11 @@ bool CompositorState::animated_image_is_drawn(ConnectionFromWebContent* client, 
 
 void CompositorState::show_animated_image_frame(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id, Gfx::DecodedImageFrame const& frame)
 {
-    for (auto& [context_id, context] : m_presented_contexts) {
-        auto& image_frames = context->raster_targets.image_frames();
-        if (context->web_content_client.web_content_client_id() != client->web_content_client_id() || !image_frames.contains(id))
-            continue;
+    for_each_context_drawing_image(*client, id, [&](auto context_id, auto& raster_targets) {
         // NB: Contexts that draw the image frame hold the same one, unless it was registered anew since one took it.
-        auto& image_frame = image_frames.image_frame(id);
-        if (!image_frame.frame().has_same_pixels_as(frame))
-            image_frame.replace_pixels(frame);
+        raster_targets.image_frames().image_frame(id).show(frame);
         RustFFI::compositor_core_context_content_changed(m_core, context_id.value(), now_nanoseconds());
-    }
+    });
 }
 
 void CompositorState::show_animated_image_frames_in(PresentedContext& context)
@@ -433,8 +447,8 @@ void CompositorState::show_animated_image_frames_in(PresentedContext& context)
         Compositing::ImageFrameResourceId id { image_entry.key };
         auto const& frame = image_entry.value->shown_frame();
         auto& image_frames = context.raster_targets.image_frames();
-        if (frame.has_value() && image_frames.contains(id) && !image_frames.image_frame(id).frame().has_same_pixels_as(*frame))
-            image_frames.image_frame(id).replace_pixels(*frame);
+        if (frame.has_value() && image_frames.contains(id))
+            image_frames.image_frame(id).show(*frame);
     }
     // An image that nothing drew has been waiting for a context to draw it.
     if (!images->value.is_empty())
@@ -975,7 +989,7 @@ void CompositorState::report_image_frame_contents(Web::CompositorContextId conte
     Vector<RustFFI::FfiImageFrameContent> image_frames;
     presented_context(context_id).raster_targets.image_frames().for_each([&](auto id, auto const& image_frame) {
         auto pixel_generation = image_frame.generation_of_replaced_pixels();
-        auto const* gain_map = image_frame.frame().gain_map();
+        auto const* gain_map = image_frame.frame().has_value() ? image_frame.frame()->gain_map() : nullptr;
         bool has_gain_map = gain_map && gain_map->metadata.base_hdr_headroom < gain_map->metadata.alternate_hdr_headroom;
         if (pixel_generation.has_value() || has_gain_map) {
             image_frames.append({

@@ -6,6 +6,7 @@
 
 #include <AK/QuickSort.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
+#include <LibWeb/Compositor/StillImage.h>
 
 #include <AK/Debug.h>
 #include <AK/Mutex.h>
@@ -107,6 +108,7 @@ static_assert(max_image_frames_per_message <= IPC::MAX_MESSAGE_FD_COUNT);
 struct ResourcesRegisteredWithCompositor {
     HashTable<u64> typeface_ids;
     HashMap<u64, Gfx::DecodedImageFrame::SharedIdentity const*> image_frame_identities_by_id;
+    HashTable<u64> still_image_ids;
 };
 
 struct ResourcesRegisteredWithCompositors {
@@ -144,6 +146,40 @@ static void unregister_destroyed_image_frame(Gfx::DecodedImageFrame::SharedIdent
             continue;
         resources.image_frame_identities_by_id.remove(registered_identity);
         auto encoded_message = MUST(Messages::CompositorWebContentServer::UnregisterImageFrame::static_encode(Compositing::ImageFrameResourceId { identity.id() }));
+        (void)poster->try_post(encoded_message);
+    }
+}
+
+StillImage::StillImage(Gfx::IntSize natural_size)
+    : m_id(Gfx::DecodedImageFrame::allocate_id())
+    , m_natural_size(natural_size)
+{
+}
+
+StillImage::~StillImage()
+{
+    auto& registry = resources_registered_with_compositors();
+    MutexLocker locker(registry.mutex);
+    for (auto& [poster, resources] : registry.resources_by_poster) {
+        if (!resources.still_image_ids.remove(m_id))
+            continue;
+        auto encoded_message = MUST(Messages::CompositorWebContentServer::UnregisterImageFrame::static_encode(Compositing::ImageFrameResourceId { m_id }));
+        (void)poster->try_post(encoded_message);
+    }
+}
+
+// The pixels are posted while the registry is locked, so that a compositor the image is registered with on another thread
+// meanwhile ends up with the ones set last.
+void StillImage::set_pixels(Optional<Gfx::DecodedImageFrame> pixels)
+{
+    auto& registry = resources_registered_with_compositors();
+    MutexLocker locker(registry.mutex);
+    // NB: The old frame unregisters itself as it is destroyed, which takes the lock, so it outlasts the locker.
+    swap(m_pixels, pixels);
+    for (auto& [poster, resources] : registry.resources_by_poster) {
+        if (!resources.still_image_ids.contains(m_id))
+            continue;
+        auto encoded_message = MUST(Messages::CompositorWebContentServer::SetStillImagePixels::static_encode(Compositing::ImageFrameResourceId { m_id }, m_pixels));
         (void)poster->try_post(encoded_message);
     }
 }
@@ -195,31 +231,46 @@ static bool register_images_with_compositor(IPC::ThreadSafeMessagePoster& poster
     if (resources == registry.resources_by_poster.end())
         return false;
     auto& registered_identities = resources->value.image_frame_identities_by_id;
-    Vector<Compositing::DisplayListImageFrameResource> batch;
-    auto post_batch = [&] {
-        auto encoded_message = MUST(Messages::CompositorWebContentServer::RegisterImageFrames::static_encode(batch));
-        batch.clear();
+    Vector<Compositing::DisplayListImageFrameResource> frames;
+    Vector<Compositing::StillImageResource> still_images;
+    auto post_frames = [&] {
+        auto encoded_message = MUST(Messages::CompositorWebContentServer::RegisterImageFrames::static_encode(frames));
+        frames.clear();
+        return poster.try_post(encoded_message);
+    };
+    auto post_still_images = [&] {
+        auto encoded_message = MUST(Messages::CompositorWebContentServer::RegisterStillImages::static_encode(still_images));
+        still_images.clear();
         return poster.try_post(encoded_message);
     };
     for (auto const& image : images) {
+        if (auto const* still_image = image.still_image) {
+            if (resources->value.still_image_ids.set(still_image->id()) != AK::HashSetResult::InsertedNewEntry)
+                continue;
+            still_images.append({ Compositing::ImageFrameResourceId { still_image->id() }, still_image->natural_size(), still_image->pixels_while_registry_is_locked() });
+            if (still_images.size() == max_image_frames_per_message && !post_still_images())
+                return false;
+            continue;
+        }
         auto const& frame = *image.frame;
         if (registered_identities.get(frame.id()).value_or(nullptr) == &frame.identity())
             continue;
         registered_identities.set(frame.id(), &frame.identity());
-        batch.append({ Compositing::ImageFrameResourceId { frame.id() }, frame, { image.natural_width, image.natural_height } });
-        if (batch.size() == max_image_frames_per_message && !post_batch())
+        frames.append({ Compositing::ImageFrameResourceId { frame.id() }, frame });
+        if (frames.size() == max_image_frames_per_message && !post_frames())
             return false;
     }
-    return batch.is_empty() || post_batch();
+    if (!still_images.is_empty() && !post_still_images())
+        return false;
+    return frames.is_empty() || post_frames();
 }
 
-// Registers frames whose own pixels are the image's.
 static bool register_image_frames_with_compositor(IPC::ThreadSafeMessagePoster& poster, ReadonlySpan<Gfx::DecodedImageFrame const*> image_frames)
 {
     Vector<FfiDrawnImage> images;
     images.ensure_capacity(image_frames.size());
     for (auto const* frame : image_frames)
-        images.unchecked_append({ frame, frame->width(), frame->height() });
+        images.unchecked_append({ frame, nullptr });
     return register_images_with_compositor(poster, images);
 }
 
@@ -835,22 +886,15 @@ void CompositorConnection::paint_contexts_for_screenshot(Vector<Web::CompositorC
     }
     // A document that has just loaded may not have painted since, and the screenshot would show the frame it painted
     // before, so paint each one.
-    auto paint_navigables = [&] {
-        for (auto& navigable : navigables)
-            navigable->paint_next_frame_if_needed(Web::DOM::UpdateLayoutReason::ProcessScreenshot);
-        // The frames reach the compositor on this connection once the Paint thread has handed them over, ahead of the
-        // answer.
-        Web::HTML::main_thread_event_loop().take_committed_frames_in();
-    };
-    paint_navigables();
-    // The screenshot can't wait for the images that these frames would draw to be decoded beside the event loop.
-    bool decoded_images = false;
+    for (auto& navigable : navigables)
+        navigable->paint_next_frame_if_needed(Web::DOM::UpdateLayoutReason::ProcessScreenshot);
+    // The frames reach the compositor on this connection once the Paint thread has handed them over, ahead of the
+    // answer, as the pixels of the images they draw do.
+    Web::HTML::main_thread_event_loop().take_committed_frames_in();
     for (auto& navigable : navigables) {
         if (auto document = navigable->active_document())
-            decoded_images |= document->decode_drawn_images_without_frames();
+            document->decode_drawn_images_without_frames();
     }
-    if (decoded_images)
-        paint_navigables();
     reply();
 }
 
@@ -984,10 +1028,36 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
     Vector<Compositing::ImageFrameResourceId> staged_image_frame_ids;
     staged_image_frame_ids.ensure_capacity(staged_images.size());
     for (auto const& image : staged_images)
-        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image.frame->id() });
+        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image.still_image ? image.still_image->id() : image.frame->id() });
     Optional<Gfx::ShareableBitmap> target;
     if (target_bitmap)
         target = Gfx::ShareableBitmap { const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap)), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
     auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, Web::Compositor::descriptions_of_fonts(staged_fonts), staged_image_frame_ids, move(target)));
     return message_poster.try_post(encoded_message);
+}
+
+extern "C" WEB_API Web::Compositor::StillImage* web_still_image_create(i32 natural_width, i32 natural_height);
+extern "C" WEB_API void web_still_image_retain(Web::Compositor::StillImage const*, Web::Compositor::FfiStillImageFacts*);
+extern "C" WEB_API void web_still_image_release(Web::Compositor::StillImage const*);
+extern "C" WEB_API void web_still_image_set_pixels(Web::Compositor::StillImage*, Gfx::DecodedImageFrame const*);
+
+extern "C" WEB_API Web::Compositor::StillImage* web_still_image_create(i32 natural_width, i32 natural_height)
+{
+    return &adopt_ref(*new Web::Compositor::StillImage({ natural_width, natural_height })).leak_ref();
+}
+
+extern "C" WEB_API void web_still_image_retain(Web::Compositor::StillImage const* image, Web::Compositor::FfiStillImageFacts* out_facts)
+{
+    image->ref();
+    *out_facts = { .id = image->id(), .natural_width = image->natural_size().width(), .natural_height = image->natural_size().height() };
+}
+
+extern "C" WEB_API void web_still_image_release(Web::Compositor::StillImage const* image)
+{
+    image->unref();
+}
+
+extern "C" WEB_API void web_still_image_set_pixels(Web::Compositor::StillImage* image, Gfx::DecodedImageFrame const* frame)
+{
+    image->set_pixels(frame ? Optional<Gfx::DecodedImageFrame> { *frame } : OptionalNone {});
 }
