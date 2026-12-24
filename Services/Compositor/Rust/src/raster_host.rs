@@ -32,6 +32,7 @@ use libcompositing_rust::display_list::storage::{
 use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
 use libcompositing_rust::webgl::ImageSource;
+use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::{Color, IntPoint, IntRect, IntSize};
 use libmedia_rust::video_frame::VideoFrame;
 use std::cell::{RefCell, RefMut};
@@ -479,10 +480,7 @@ impl FfiSharedMemoryMapper {
         let Some((size, file)) = buffer.shared_memory else {
             return Ok(None);
         };
-        #[cfg(unix)]
-        let descriptor = std::os::fd::IntoRawFd::into_raw_fd(file);
-        #[cfg(windows)]
-        let descriptor = std::os::windows::io::IntoRawHandle::into_raw_handle(file);
+        let descriptor = into_raw_shared_memory_handle(file);
         let mut data = std::ptr::null_mut();
         let mut mapped_size = 0;
         // SAFETY: The mapper takes the descriptor over and uses these out parameters only during the call.

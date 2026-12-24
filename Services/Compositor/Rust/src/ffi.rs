@@ -7,6 +7,7 @@
 //! The entry points of the compositor's logic for the C++ of the Compositor around it, which calls them from its event
 //! loop only.
 
+use crate::core::animated_image::AnimatedImage;
 use crate::core::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFromWebContent};
 use crate::core::presenting::PresentationCapabilities;
 use crate::core::video_sinks::VideoSinks;
@@ -15,7 +16,7 @@ use crate::host::{
     ClientWorkQueueHost, FfiClientWorkQueueHost, FfiCompositorCoreHost, Host, PresentationId, WebContentClientId,
 };
 use crate::prepared_web_content::PreparedWebContentMessage;
-use crate::raster_host::{FfiRasterHost, RasterHost};
+use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CompositorContextId;
@@ -23,6 +24,7 @@ use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
     compositor_web_content_server, render_clock_server,
 };
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatRect, IntPoint, IntSize};
 use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
@@ -192,15 +194,6 @@ pub extern "C" fn compositor_core_gpu_work_finished(core: &CompositorCore, token
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_frame_ready_for_hand_off(core: &CompositorCore, token: u64, now_nanoseconds: i64) {
     core.frame_ready_for_hand_off(token, time(now_nanoseconds));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_context_content_changed(
-    core: &CompositorCore,
-    context_id: u64,
-    now_nanoseconds: i64,
-) {
-    core.context_content_changed(CompositorContextId(context_id), time(now_nanoseconds));
 }
 
 /// Paints a screenshot of the context into the surface, answering false for a context with nothing to paint yet.
@@ -485,6 +478,30 @@ pub unsafe extern "C" fn compositor_core_connect_video_presentation(
     unsafe { &*core }.connect_video_presentation(client, transport, effect_receiver);
 }
 
+/// Takes over the end of a channel to the image decoder of the client.
+///
+/// # Safety
+///
+/// `core` must be the core from `compositor_core_create`, and the caller hands over the transport handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn compositor_core_connect_image_decoder(
+    core: *const CompositorCore,
+    web_content_client_id: u64,
+    transport: FfiTransportHandle,
+) {
+    // SAFETY: The caller hands over the transport handle.
+    let transport = unsafe { transport_from_ffi(transport) };
+    let client = WebContentClientId(web_content_client_id);
+    let event_receiver = Rc::new(move |event| {
+        // SAFETY: The core owns the client of the decoder, which tells of its events on turns of the event loop of their own,
+        // and of none once the core is gone.
+        let core = unsafe { &*core };
+        core.apply_image_decoder_event(client, event, MonotonicTime::now());
+    });
+    // SAFETY: The caller passes the core, which is alive.
+    unsafe { &*core }.connect_image_decoder(client, transport, event_receiver);
+}
+
 /// How many nanoseconds longer a screenshot of the context, which has waited for the ones given, waits for what it draws to be
 /// ready, or 0 if it does not. The caller numbers its screenshots, and tells of the end of each.
 #[unsafe(no_mangle)]
@@ -554,113 +571,91 @@ pub extern "C" fn compositor_core_check_context_owner(
     )
 }
 
-/// Has the core decide when the still image that the client registered is decoded. It has pixels decoded at the reduction,
-/// or none where that is 0.
+/// Shared memory that the caller lends.
+#[repr(C)]
+pub struct FfiSharedMemory {
+    descriptor: NativeHandle,
+    size: u64,
+}
+
+impl FfiSharedMemory {
+    /// # Safety
+    ///
+    /// The descriptor must be open.
+    unsafe fn share(&self) -> AnonymousBuffer {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { AnonymousBuffer::share_lent(self.descriptor, self.size) }
+    }
+}
+
+/// Has the core decide when the still image that the client registered is decoded. The size of the pixels that it has is empty
+/// for one without any. Answers false for pixels that no reduction of the image has.
+///
+/// # Safety
+///
+/// The caller must lend the encoded data for the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_register_still_image(
+pub unsafe extern "C" fn compositor_core_register_still_image(
     core: &CompositorCore,
     web_content_client_id: u64,
     image_id: u64,
+    encoded_data: FfiSharedMemory,
     natural_size: IntSize,
     can_decode_at_reduced_sizes: bool,
-    reduction_denominator_of_pixels: u8,
-) {
+    size_of_pixels: IntSize,
+) -> bool {
     core.register_still_image(
         WebContentClientId(web_content_client_id),
         image_id,
+        // SAFETY: Guaranteed by the caller.
+        unsafe { encoded_data.share() },
         natural_size,
         can_decode_at_reduced_sizes,
-        (reduction_denominator_of_pixels != 0).then_some(reduction_denominator_of_pixels),
-    );
+        (size_of_pixels != IntSize::default()).then_some(size_of_pixels),
+    )
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_unregister_still_image(
+pub extern "C" fn compositor_core_unregister_encoded_image(
     core: &CompositorCore,
     web_content_client_id: u64,
     image_id: u64,
 ) {
-    core.unregister_still_image(WebContentClientId(web_content_client_id), image_id);
-}
-
-/// Ends a decode that the core asked for. Answers whether the host is to show the pixels it gave.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_still_image_was_decoded(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    image_id: u64,
-    is_decoded: bool,
-) -> bool {
-    core.still_image_was_decoded(WebContentClientId(web_content_client_id), image_id, is_decoded)
+    core.unregister_encoded_image(WebContentClientId(web_content_client_id), image_id);
 }
 
 /// Has the core move an animated image through its frames.
 ///
 /// # Safety
 ///
-/// `first_frame` must point to a live `Gfx::DecodedImageFrame` of the size of the image, and `start_time_nanoseconds` must be
-/// null or valid.
+/// The caller must lend the encoded data for the call. `first_frame` must point to a live `Gfx::DecodedImageFrame` of the size
+/// of the image, and `start_time_nanoseconds` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn compositor_core_register_animated_image(
     core: &CompositorCore,
     web_content_client_id: u64,
     image_id: u64,
+    encoded_data: FfiSharedMemory,
     first_frame: *const c_void,
     frame_durations_in_milliseconds: ak::Span<'_, u32>,
     loop_count: u32,
     start_time_nanoseconds: *const i64,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let (first_frame, start_time) = unsafe {
+    let (encoded_data, first_frame, start_time) = unsafe {
         (
+            encoded_data.share(),
             ImageFrameHandle::retain(first_frame),
             start_time_nanoseconds.as_ref().copied(),
         )
     };
+    let durations = frame_durations_in_milliseconds.as_slice().to_vec();
+    let start_time = start_time.map(MonotonicTime::from_nanoseconds);
     core.register_animated_image(
         WebContentClientId(web_content_client_id),
         image_id,
-        first_frame,
-        frame_durations_in_milliseconds.as_slice().to_vec(),
-        loop_count,
-        start_time.map(MonotonicTime::from_nanoseconds),
+        encoded_data,
+        first_frame.size(),
+        AnimatedImage::new(first_frame, durations, loop_count, start_time),
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_unregister_animated_image(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    image_id: u64,
-) {
-    core.unregister_animated_image(WebContentClientId(web_content_client_id), image_id);
-}
-
-/// Hands the core the frames that an animated image was to have decoded.
-///
-/// # Safety
-///
-/// Each frame must point to a live `Gfx::DecodedImageFrame`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_animated_image_frames_decoded(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    image_id: u64,
-    frames: ak::Span<'_, *const c_void>,
-) {
-    let frames = frames.as_slice().iter();
-    // SAFETY: Guaranteed by the caller.
-    let frames = frames
-        .map(|&frame| unsafe { ImageFrameHandle::retain(frame) })
-        .collect();
-    core.animated_image_frames_decoded(WebContentClientId(web_content_client_id), image_id, frames);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_image_decoder_changed(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    last_one_had_answered: bool,
-) {
-    core.image_decoder_changed(WebContentClientId(web_content_client_id), last_one_had_answered);
 }

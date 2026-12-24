@@ -207,25 +207,15 @@ pub struct FfiCompositorCoreHost {
     ),
     /// Has the host look, on a later turn, for screenshots that no longer wait for what they draw.
     pub screenshots_may_be_ready: unsafe extern "C" fn(*mut c_void),
-    /// Arguments: the client, the id of a still image it registered, and the reduction to decode the image at. The host tells
-    /// the core on a later turn how that went. It answers false if it has yet to get a channel to the client's image decoder,
-    /// and tells the core once it has one.
-    pub decode_still_image: unsafe extern "C" fn(*mut c_void, u64, u64, u8) -> bool,
-    /// Arguments: the client, and the id of a still image. The core hears nothing more of the decode it asked for.
-    pub cancel_decode_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
-    pub drop_pixels_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
-    /// Arguments: the client, the id of an animated image it registered, the first frame to decode, how many to decode, and the
-    /// reduction to decode them at. The host opens the animation if it is not open, and hands the core the frames on a later
-    /// turn. It answers false as `decode_still_image` does.
-    pub decode_frames_of_animated_image: unsafe extern "C" fn(*mut c_void, u64, u64, u32, u32, u8) -> bool,
-    pub close_animation: unsafe extern "C" fn(*mut c_void, u64, u64),
-    /// Arguments: the client, the id of an image it registered, the `Gfx::DecodedImageFrame` that the image now shows, and what
-    /// receives the ids of the contexts that draw the image.
+    /// Arguments: the client, the id of an image it registered, the `Gfx::DecodedImageFrame` that the image now shows, or null
+    /// for none, whether to forget what was made from the pixels that it had, and what receives the ids of the contexts that
+    /// draw the image.
     pub replace_pixels_of_image: unsafe extern "C" fn(
         *mut c_void,
         u64,
         u64,
         *const c_void,
+        bool,
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, ak::Span<'_, u64>),
     ),
@@ -368,55 +358,13 @@ impl Host {
         unsafe { (self.ffi.screenshots_may_be_ready)(self.ffi.host) };
     }
 
-    #[must_use]
-    pub fn decode_still_image(&self, client_id: WebContentClientId, id: u64, reduction_denominator: u8) -> bool {
-        // SAFETY: The host outlives this.
-        unsafe { (self.ffi.decode_still_image)(self.ffi.host, client_id.0, id, reduction_denominator) }
-    }
-
-    pub fn cancel_decode_of_still_image(&self, client_id: WebContentClientId, id: u64) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.ffi.cancel_decode_of_still_image)(self.ffi.host, client_id.0, id) };
-    }
-
-    pub fn drop_pixels_of_still_image(&self, client_id: WebContentClientId, id: u64) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.ffi.drop_pixels_of_still_image)(self.ffi.host, client_id.0, id) };
-    }
-
-    #[must_use]
-    pub fn decode_frames_of_animated_image(
-        &self,
-        client_id: WebContentClientId,
-        id: u64,
-        start_frame_index: u32,
-        count: u32,
-        reduction_denominator: u8,
-    ) -> bool {
-        // SAFETY: The host outlives this.
-        unsafe {
-            (self.ffi.decode_frames_of_animated_image)(
-                self.ffi.host,
-                client_id.0,
-                id,
-                start_frame_index,
-                count,
-                reduction_denominator,
-            )
-        }
-    }
-
-    pub fn close_animation(&self, client_id: WebContentClientId, id: u64) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.ffi.close_animation)(self.ffi.host, client_id.0, id) };
-    }
-
     /// Answers which contexts draw the image.
     pub fn replace_pixels_of_image(
         &self,
         client_id: WebContentClientId,
         id: u64,
-        frame: &ImageFrameHandle,
+        frame: Option<&ImageFrameHandle>,
+        forgets_images_of_old_pixels: bool,
     ) -> Vec<CompositorContextId> {
         unsafe extern "C" fn receive(receiver: *mut c_void, context_ids: ak::Span<'_, u64>) {
             // SAFETY: The receiver is the list below.
@@ -430,7 +378,8 @@ impl Host {
                 self.ffi.host,
                 client_id.0,
                 id,
-                frame.as_raw(),
+                frame.map_or(std::ptr::null(), ImageFrameHandle::as_raw),
+                forgets_images_of_old_pixels,
                 (&raw mut context_ids).cast(),
                 receive,
             );

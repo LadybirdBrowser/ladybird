@@ -8,8 +8,9 @@
 //! their frames, which are decoded in the detail that they need.
 
 use super::CompositorCore;
-use super::animated_image::{AnimatedImage, FRAMES_PER_REQUEST};
-use super::still_images::{reduced_size, reduction_denominator_for_draws_at};
+use super::animated_image::AnimatedImage;
+use super::image_decoders::reduced_size;
+use super::still_images::reduction_denominator_for_draws_at;
 use crate::host::{Timer, WebContentClientId};
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::image_draw_scales::largest_draw_scales_of_images;
@@ -18,6 +19,7 @@ use libcompositing_rust::display_list::summary::LiveContent;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::AnimatedImageStateForTestingResponse;
 use libcompositing_rust::scrolling::CompositorContextId;
 use libcompositing_rust::visual_context::{VisualContextTree, WorldTransforms};
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
 use std::cell::RefCell;
@@ -53,9 +55,9 @@ impl ContentInView {
 }
 
 struct RegisteredAnimatedImage {
+    encoded_data: AnonymousBuffer,
     natural_size: IntSize,
     image: AnimatedImage<ImageFrameHandle>,
-    is_open_in_decoder: bool,
 }
 
 #[derive(Default)]
@@ -64,47 +66,35 @@ pub(super) struct AnimatedImages {
     content_in_view: RefCell<HashMap<CompositorContextId, ContentInView>>,
 }
 
-fn size_of(frame: &ImageFrameHandle) -> IntSize {
-    IntSize {
-        width: frame.width(),
-        height: frame.height(),
-    }
-}
-
 impl CompositorCore {
-    /// The first frame is that of the image at its full size.
     pub fn register_animated_image(
         &self,
         client: WebContentClientId,
         id: u64,
-        first_frame: ImageFrameHandle,
-        frame_durations_in_milliseconds: Vec<u32>,
-        loop_count: u32,
-        start_time: Option<MonotonicTime>,
+        encoded_data: AnonymousBuffer,
+        natural_size: IntSize,
+        image: AnimatedImage<ImageFrameHandle>,
     ) {
         let _entered = self.enter();
 
         let image = RegisteredAnimatedImage {
-            natural_size: size_of(&first_frame),
-            image: AnimatedImage::new(first_frame, frame_durations_in_milliseconds, loop_count, start_time),
-            is_open_in_decoder: false,
+            encoded_data,
+            natural_size,
+            image,
         };
         let mut images_by_client = self.animated_images.images_by_client.borrow_mut();
         images_by_client.entry(client).or_default().insert(id, image);
     }
 
-    pub fn unregister_animated_image(&self, client: WebContentClientId, id: u64) {
-        let _entered = self.enter();
-
+    pub(super) fn unregister_animated_image(&self, client: WebContentClientId, id: u64) {
         let mut images_by_client = self.animated_images.images_by_client.borrow_mut();
         if let Some(images) = images_by_client.get_mut(&client) {
-            if images.remove(&id).is_some_and(|image| image.is_open_in_decoder) {
-                self.host.close_animation(client, id);
-            }
+            images.remove(&id);
             if images.is_empty() {
                 images_by_client.remove(&client);
             }
         }
+        self.image_decoders.close_animation(client, id);
     }
 
     pub(super) fn forget_animated_images_of_client(&self, client: WebContentClientId) {
@@ -138,7 +128,7 @@ impl CompositorCore {
                 frame_index: registered.image.frame_index_at(now),
                 shown_frame_index: registered.image.shown_frame_index(),
                 loops_completed: registered.image.loops_completed_at(now),
-                is_open_in_decoder: registered.is_open_in_decoder,
+                is_open_in_decoder: self.image_decoders.has_animation_open(client, id),
                 shown_frame_size: reduced_size(registered.natural_size, registered.image.shown_reduction_denominator()),
             },
             None => AnimatedImageStateForTestingResponse {
@@ -153,9 +143,13 @@ impl CompositorCore {
     }
 
     /// Takes the frames that an image was to have decoded, of which there are none if the decoder failed.
-    pub fn animated_image_frames_decoded(&self, client: WebContentClientId, id: u64, frames: Vec<ImageFrameHandle>) {
-        let _entered = self.enter();
-
+    pub(super) fn animated_image_frames_decoded(
+        &self,
+        client: WebContentClientId,
+        id: u64,
+        frames: Vec<ImageFrameHandle>,
+        now: MonotonicTime,
+    ) {
         let received_new_frame = {
             let mut images_by_client = self.animated_images.images_by_client.borrow_mut();
             let registered = images_by_client.get_mut(&client).and_then(|images| images.get_mut(&id));
@@ -163,15 +157,13 @@ impl CompositorCore {
                 let natural_size = registered.natural_size;
                 // The decoder parses untrusted data, so what it sends is checked rather than trusted.
                 registered.image.receive_frames(frames, |frame, reduction_denominator| {
-                    size_of(frame) == reduced_size(natural_size, reduction_denominator)
+                    frame.size() == reduced_size(natural_size, reduction_denominator)
                 })
             })
         };
         // Frames that brought nothing new must wait for the next tick, or the same request would go out again at once.
         if received_new_frame {
-            let now = MonotonicTime::now();
             self.update_animated_images(now);
-            self.finish_entry(now);
         }
     }
 
@@ -180,7 +172,6 @@ impl CompositorCore {
         let mut images_by_client = self.animated_images.images_by_client.borrow_mut();
         if let Some(images) = images_by_client.get_mut(&client) {
             for registered in images.values_mut() {
-                registered.is_open_in_decoder = false;
                 registered.image.lose_decoder(now);
             }
             self.update_animated_images_later();
@@ -198,14 +189,11 @@ impl CompositorCore {
         for (&client, images) in self.animated_images.images_by_client.borrow_mut().iter_mut() {
             for (&id, registered) in images {
                 let RegisteredAnimatedImage {
-                    image,
-                    is_open_in_decoder,
-                    ..
+                    encoded_data, image, ..
                 } = registered;
-                let close = |is_open_in_decoder: &mut bool| {
-                    if std::mem::take(is_open_in_decoder) {
-                        self.host.close_animation(client, id);
-                    }
+                let let_go = |image: &mut AnimatedImage<ImageFrameHandle>| {
+                    self.image_decoders.close_animation(client, id);
+                    image.let_go_of_frames();
                 };
 
                 // An image out of view comes to cost nothing. It goes on from the frame it is at once it comes into view again.
@@ -214,8 +202,7 @@ impl CompositorCore {
                     if time_to_let_go > now {
                         update_at(time_to_let_go);
                     } else {
-                        close(is_open_in_decoder);
-                        image.let_go_of_frames();
+                        let_go(image);
                     }
                     continue;
                 };
@@ -227,24 +214,23 @@ impl CompositorCore {
                 }
 
                 if image.has_nothing_more_to_show(now) {
-                    close(is_open_in_decoder);
-                    image.let_go_of_frames();
+                    let_go(image);
                     continue;
                 }
                 if let Some(start_frame_index) = image.next_frames_to_request(now)
-                    && self.host.decode_frames_of_animated_image(
+                    && self.image_decoders.decode_frames_of_animated_image(
                         client,
+                        &self.host,
                         id,
+                        encoded_data,
                         start_frame_index,
-                        FRAMES_PER_REQUEST,
                         reduction_denominator,
                     )
                 {
-                    *is_open_in_decoder = true;
                     image.did_request_frames(start_frame_index);
                 }
                 if image.has_all_frames() {
-                    close(is_open_in_decoder);
+                    self.image_decoders.close_animation(client, id);
                 }
                 if let Some(next_update_time) = image.next_update_time(now) {
                     update_at(next_update_time);
@@ -255,9 +241,7 @@ impl CompositorCore {
             self.host.schedule(Timer::AnimatedImagesAreDue, next_update - now);
         }
         for (client, id, frame) in frames_to_show {
-            for context_id in self.host.replace_pixels_of_image(client, id, &frame) {
-                self.present_changed_live_content(context_id, now);
-            }
+            self.show_pixels_of_image(client, id, &frame, false, now);
         }
     }
 

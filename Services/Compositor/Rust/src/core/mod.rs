@@ -6,11 +6,12 @@
 
 //! Context lifecycle, frame scheduling, and input routing for the compositor.
 
-mod animated_image;
+pub mod animated_image;
 mod animated_images;
 mod canvas_captures;
 mod canvas_stillness;
 mod drag_images;
+pub mod image_decoders;
 mod input;
 pub mod messages;
 mod placeholder_canvases;
@@ -56,6 +57,7 @@ pub struct CompositorCore {
     video_sinks: Rc<VideoSinks>,
     still_images: still_images::StillImages,
     animated_images: animated_images::AnimatedImages,
+    image_decoders: image_decoders::ImageDecoders,
     has_gpu: bool,
     contexts: HashMap<CompositorContextId, RefCell<ContextState>>,
     presenting: HashMap<CompositorContextId, RefCell<ContextPresenting>>,
@@ -197,6 +199,7 @@ impl CompositorCore {
             video_sinks,
             still_images: still_images::StillImages::default(),
             animated_images: animated_images::AnimatedImages::default(),
+            image_decoders: image_decoders::ImageDecoders::default(),
             has_gpu,
             contexts: HashMap::new(),
             presenting: HashMap::new(),
@@ -699,14 +702,6 @@ impl CompositorCore {
             return;
         }
         self.schedule_pending_present_frame_if_unblocked(context_id, now);
-        self.finish_entry(now);
-    }
-
-    // A video sink or an image frame that the context draws has new pixels.
-    pub fn context_content_changed(&self, context_id: CompositorContextId, now: MonotonicTime) {
-        let _entered = self.enter();
-
-        self.present_changed_live_content(context_id, now);
         self.finish_entry(now);
     }
 

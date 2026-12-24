@@ -328,62 +328,36 @@ void CompositorState::connect_video_presentation(WebContentClientId client_id, I
         dbgln("Compositor: Could not take up a video presentation channel: {}", handed_over.error());
 }
 
+void CompositorState::connect_image_decoder(WebContentClientId client_id, IPC::ChannelEnd<ImageDecoderClientEndpoint> const& end)
+{
+    auto handed_over = end.handle().hand_over_to_rust([&](LadybirdIPCTransportHandle ffi_handle) {
+        RustFFI::compositor_core_connect_image_decoder(m_core, client_id.value(), ffi_handle);
+    });
+    if (handed_over.is_error())
+        dbgln("Compositor: Could not take up an image decoder channel: {}", handed_over.error());
+}
+
+static RustFFI::FfiSharedMemory lend_to_core(Core::AnonymousBuffer const& buffer)
+{
+    return { .descriptor = buffer.handle().native(), .size = buffer.size() };
+}
+
 void CompositorState::register_animated_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image)
 {
     auto const& animation = *image.animation;
     auto start_time = animation.start_time.map([](auto time) { return time.nanoseconds(); });
-    RustFFI::compositor_core_register_animated_image(m_core, client.web_content_client_id().value(), image.id.value(), &*image.pixels, animation.frame_durations_in_milliseconds, animation.loop_count, start_time.has_value() ? &*start_time : nullptr);
+    RustFFI::compositor_core_register_animated_image(m_core, client.web_content_client_id().value(), image.id.value(), lend_to_core(image.encoded_data), &*image.pixels, animation.frame_durations_in_milliseconds, animation.loop_count, start_time.has_value() ? &*start_time : nullptr);
 }
 
-void CompositorState::unregister_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
+bool CompositorState::register_still_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image)
 {
-    RustFFI::compositor_core_unregister_animated_image(m_core, client.web_content_client_id().value(), id.value());
+    auto size_of_pixels = image.pixels.has_value() ? image.pixels->size() : Gfx::IntSize {};
+    return RustFFI::compositor_core_register_still_image(m_core, client.web_content_client_id().value(), image.id.value(), lend_to_core(image.encoded_data), image.natural_size, image.can_decode_at_reduced_sizes, size_of_pixels);
 }
 
-void CompositorState::animated_image_frames_decoded(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, ReadonlySpan<Gfx::DecodedImageFrame> frames)
+void CompositorState::unregister_encoded_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
 {
-    Vector<void const*> frame_pointers;
-    for (auto const& frame : frames)
-        frame_pointers.append(&frame);
-    RustFFI::compositor_core_animated_image_frames_decoded(m_core, client.web_content_client_id().value(), id.value(), frame_pointers.span());
-}
-
-void CompositorState::image_decoder_changed(ConnectionFromWebContent& client, bool last_one_had_answered)
-{
-    RustFFI::compositor_core_image_decoder_changed(m_core, client.web_content_client_id().value(), last_one_had_answered);
-}
-
-void CompositorState::register_still_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image, Optional<u8> reduction_denominator_of_pixels)
-{
-    RustFFI::compositor_core_register_still_image(m_core, client.web_content_client_id().value(), image.id.value(), image.natural_size, image.can_decode_at_reduced_sizes, reduction_denominator_of_pixels.value_or(0));
-}
-
-void CompositorState::unregister_still_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
-{
-    RustFFI::compositor_core_unregister_still_image(m_core, client.web_content_client_id().value(), id.value());
-}
-
-void CompositorState::still_image_was_decoded(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, Compositing::RegisteredImageFrame& image, Optional<Gfx::DecodedImageFrame> frame)
-{
-    if (!RustFFI::compositor_core_still_image_was_decoded(m_core, client.web_content_client_id().value(), id.value(), frame.has_value()))
-        return;
-
-    image.replace_pixels(move(frame));
-    for_each_context_drawing_image(client, id, [&](auto context_id, auto& raster_targets) {
-        // NB: The image made from the old pixels keeps them, and nothing draws it anymore.
-        u64 const ids[] { id.value() };
-        raster_targets.raster_cache().forget_image_frames(ids);
-        RustFFI::compositor_core_context_content_changed(m_core, context_id.value(), now_nanoseconds());
-    });
-}
-
-template<typename Callback>
-void CompositorState::for_each_context_drawing_image(ConnectionFromWebContent const& client, Compositing::ImageFrameResourceId id, Callback callback)
-{
-    for (auto& [context_id, context] : m_presented_contexts) {
-        if (context->web_content_client.web_content_client_id() == client.web_content_client_id() && context->raster_targets.image_frames().contains(id))
-            callback(context_id, context->raster_targets);
-    }
+    RustFFI::compositor_core_unregister_encoded_image(m_core, client.web_content_client_id().value(), id.value());
 }
 
 void CompositorState::set_context_visibility(Web::CompositorContextId context_id, Compositing::ContextVisibility visibility)
@@ -1156,17 +1130,19 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
                 font_family_view = StringView { font_family };
             context->raster_targets.shape_overlay_label(font_family_view, font_size_in_points, device_pixel_ratio, StringView { text }, receiver, receive); },
         .screenshots_may_be_ready = [](void* host) { state_of(host).paint_screenshots_whose_content_is_ready(); },
-        .decode_still_image = [](void* host, u64 client, u64 image_id, u8 reduction_denominator) { return state_of(host).web_content_client_if_present(WebContentClientId { client })->decode_still_image(Compositing::ImageFrameResourceId { image_id }, reduction_denominator); },
-        .cancel_decode_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->cancel_decode_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
-        .drop_pixels_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->drop_pixels_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
-        .decode_frames_of_animated_image = [](void* host, u64 client, u64 image_id, u32 start_frame_index, u32 count, u8 reduction_denominator) { return state_of(host).web_content_client_if_present(WebContentClientId { client })->decode_frames_of_animated_image(Compositing::ImageFrameResourceId { image_id }, start_frame_index, count, reduction_denominator); },
-        .close_animation = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->close_animation(Compositing::ImageFrameResourceId { image_id }); },
-        .replace_pixels_of_image = [](void* host, u64 client_id, u64 image_id, void const* frame, void* receiver, void (*receive)(void*, ReadonlySpan<u64>)) {
+        .replace_pixels_of_image = [](void* host, u64 client_id, u64 image_id, void const* new_frame, bool forgets_images_of_old_pixels, void* receiver, void (*receive)(void*, ReadonlySpan<u64>)) {
             auto const& client = *state_of(host).web_content_client_if_present(WebContentClientId { client_id });
             Compositing::ImageFrameResourceId id { image_id };
-            client.registered_image_frames().image_frame(id)->replace_pixels(*static_cast<Gfx::DecodedImageFrame const*>(frame));
+            auto const* frame = static_cast<Gfx::DecodedImageFrame const*>(new_frame);
+            client.registered_image_frames().image_frame(id)->replace_pixels(frame ? *frame : Optional<Gfx::DecodedImageFrame> {});
             Vector<u64> context_ids;
-            state_of(host).for_each_context_drawing_image(client, id, [&](auto context_id, auto&) { context_ids.append(context_id.value()); });
+            for (auto& [context_id, context] : state_of(host).m_presented_contexts) {
+                if (&context->web_content_client != &client || !context->raster_targets.image_frames().contains(id))
+                    continue;
+                context_ids.append(context_id.value());
+                if (forgets_images_of_old_pixels)
+                    context->raster_targets.raster_cache().forget_image_frames({ &image_id, 1 });
+            }
             receive(receiver, context_ids.span()); },
     };
 }
