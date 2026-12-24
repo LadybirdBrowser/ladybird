@@ -72,7 +72,6 @@ unsafe extern "C" {
         target: &NodeCell,
         r#type: UserInputEventType,
         input_type: InputType,
-        is_activation_triggering_input_event: bool,
         data: *mut UserInputEventData,
     );
 }
@@ -144,19 +143,12 @@ impl UIEvent {
         target: &NodeCell,
         r#type: UserInputEventType,
         input_type: InputType,
-        is_activation_triggering_input_event: bool,
     ) -> (Self, UserInputEventData) {
         let mut data = core::mem::MaybeUninit::uninit();
         // SAFETY: The target is live, and C++ writes the data, whose type is an interned string that lives as long as
         //         the process and whose view is null or live.
         unsafe {
-            web_ui_events_prepare_user_input_event(
-                target,
-                r#type,
-                input_type,
-                is_activation_triggering_input_event,
-                data.as_mut_ptr(),
-            );
+            web_ui_events_prepare_user_input_event(target, r#type, input_type, data.as_mut_ptr());
             let data = data.assume_init();
             (Self::from_data::<T>(EventKind::Other, &data.ui_event), data)
         }

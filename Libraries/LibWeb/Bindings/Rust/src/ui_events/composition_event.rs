@@ -103,7 +103,7 @@ pub(crate) fn create_composition_event(
     data: &Utf16String,
 ) -> EventRef {
     let (ui_event, _) =
-        UIEvent::new_for_user_input::<CompositionEvent>(target, event_type, InputType::InsertCompositionText, false);
+        UIEvent::new_for_user_input::<CompositionEvent>(target, event_type, InputType::InsertCompositionText);
     let event = CompositionEvent::create(Vm::of_this_thread(), ui_event, data.clone());
     AnyEvent::from(event).event_ref()
 }

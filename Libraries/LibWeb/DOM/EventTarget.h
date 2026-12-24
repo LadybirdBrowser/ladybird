@@ -51,7 +51,7 @@ public:
     void add_event_listener(Utf16FlyString const& type, GC::Ref<WebIDL::CallbackType> callback, AddEventListenerOptions const& options);
     void remove_event_listener(Utf16FlyString const& type, GC::Ptr<WebIDL::CallbackType> callback, EventListenerOptions const& options);
 
-    virtual bool dispatch_event(Event&);
+    bool dispatch_event(Event&);
 
     virtual EventTarget* get_parent(Event const&) { return nullptr; }
 

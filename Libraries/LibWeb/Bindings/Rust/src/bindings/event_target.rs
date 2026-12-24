@@ -25,7 +25,7 @@ use crate::bindings::services::web_bindings_relevant_settings_object_of_node_doc
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::event::AnyEvent;
 use crate::dom::event_handlers::{event_handler_idl_attribute_value, other_world_of_running_script};
-use crate::dom::event_target::{FlattenedOptions, add_an_event_listener};
+use crate::dom::event_target::{FlattenedOptions, add_an_event_listener, dispatch};
 use crate::html::window_or_worker_global_scope::{global_scope_objects, global_scope_objects_if_any};
 use libweb_rust::dom::node::NodeCell;
 
@@ -41,11 +41,6 @@ unsafe extern "C" {
         steps: &'static EventTargetOwnerSteps,
     );
     fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
-    pub(crate) fn web_bindings_dispatch_event(target: *mut c_void, event: *mut c_void) -> bool;
-    fn web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(
-        target: *mut c_void,
-        event: *mut c_void,
-    ) -> bool;
 }
 
 /// The current high resolution time of the global object of the realm, which is the time stamp of an event that is
@@ -223,8 +218,7 @@ impl CppEventTarget {
 
     /// https://dom.spec.whatwg.org/#concept-event-dispatch
     pub(crate) fn dispatch_event(&self, event: impl Into<AnyEvent>) -> bool {
-        // SAFETY: The EventTarget and the event are live.
-        unsafe { web_bindings_dispatch_event(self.as_ptr(), event.into().as_ptr()) }
+        dispatch(Vm::of_this_thread(), self.cell(), event.into())
     }
 
     pub(crate) fn set_has_pending_activity(&self, realm: Gc<Realm>, has_pending_activity: bool) {
@@ -246,13 +240,11 @@ impl CppEventTarget {
         &self,
         event: impl Into<AnyEvent>,
     ) -> bool {
-        // SAFETY: The EventTarget and the event are live.
-        unsafe {
-            web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(
-                self.as_ptr(),
-                event.into().as_ptr(),
-            )
-        }
+        dom_bindings::dispatch_event_with_legacy_output_did_listeners_throw_flag(
+            on_main_thread(Vm::of_this_thread()),
+            event.into().cell(),
+            self.cell(),
+        )
     }
 }
 

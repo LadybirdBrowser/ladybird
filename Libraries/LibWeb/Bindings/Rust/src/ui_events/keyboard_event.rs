@@ -14,7 +14,9 @@ use core::mem::offset_of;
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::dom::bindings::{EventCell, InputType, PlatformKeyboardEvent, UserInputEventType, produces_keypress};
+use libweb_rust::dom::bindings::{
+    EventCell, InputType, PlatformKeyboardEvent, UserInputEventType, event_target_of_node, produces_keypress,
+};
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
@@ -27,6 +29,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, EventInit, EventInterface};
+use crate::dom::event_target::run_activation_notification_steps_before_dispatching;
 use libweb_rust::dom::bindings::EventRef;
 
 /// The KeyModifier flags of a key event from the platform, see LibWebCommon/UIEvents/KeyCode.h.
@@ -888,27 +891,11 @@ pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &Platform
         )
     };
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event
-    // An activation triggering input event is any event whose isTrusted attribute is true and whose type is one of:
-    // - keydown, provided the key is neither the Esc key nor a shortcut key reserved by the user agent.
-    // NB: As the keyCode of the event says it, which is that of an input method's keydown where it has one.
-    let is_activation_triggering_input_event = platform_event.event_type == UserInputEventType::Keydown && {
-        let key_code = if platform_event.has_input_method_key_code {
-            platform_event.input_method_key_code
-        } else {
-            determine_key_code(platform_key, physical_key, unmodified_key, platform_event.code_point)
-        };
-        key_code != KeyCode::Key_Escape as u32
-    };
-
-    let (ui_event, _) = UIEvent::new_for_user_input::<KeyboardEvent>(
-        target,
-        platform_event.event_type,
-        InputType::InsertText,
-        is_activation_triggering_input_event,
-    );
+    let vm = Vm::of_this_thread();
+    let (ui_event, _) =
+        UIEvent::new_for_user_input::<KeyboardEvent>(target, platform_event.event_type, InputType::InsertText);
     let object = create_keyboard_event_from_platform_event(
-        Vm::of_this_thread(),
+        vm,
         ui_event,
         platform_event.event_type == UserInputEventType::Keypress,
         platform_key,
@@ -928,7 +915,10 @@ pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &Platform
             object.is_composing.set(true);
         }
     }
-    AnyEvent::from(object).event_ref()
+
+    let event = AnyEvent::from(object);
+    run_activation_notification_steps_before_dispatching(vm, event_target_of_node(target), event);
+    event.event_ref()
 }
 
 #[allow(clippy::too_many_arguments, reason = "the members of a key event from the platform")]
