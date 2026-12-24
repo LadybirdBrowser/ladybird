@@ -1,0 +1,113 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    const nextFrame = window => new Promise(resolve => window.requestAnimationFrame(() => setTimeout(resolve)));
+
+    // A font fails while a style sheet request is pending. The FontFaceSet then has to wait for the request, and switch
+    // to loaded once it's done. That goes for a hidden document too, which has no rendering updates.
+    async function createBlockedURL(server, name, options) {
+        const token = crypto.randomUUID();
+        const url = await server.createEcho("GET", `/${name}-${token}`, {
+            headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "text/css" },
+            wait_for_unblock: token,
+            ...options,
+        });
+        return { url, unblock: () => fetch(`${server.baseURL}/unblock/${token}`) };
+    }
+
+    function addLink(document, url) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = url;
+        document.body.append(link);
+    }
+
+    function addImport(document, url) {
+        const style = document.createElement("style");
+        style.textContent = `@import url("${url}");`;
+        document.body.append(style);
+    }
+
+    const cases = {
+        "no sheet": {},
+        "sheet loads": { start: addLink },
+        "sheet fails": { start: addLink, status: 404 },
+        "import loads": { start: addImport },
+        "import fails": { start: addImport, status: 404 },
+        "sheet is removed": {
+            start: addLink,
+            finish: (document, sheet) => {
+                document.querySelector("link").remove();
+                return sheet.unblock();
+            },
+        },
+    };
+
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // Timers of a hidden document otherwise wait for up to a second.
+        internals.setHiddenDocumentTimerWakeUpInterval(1);
+
+        for (const state of ["visible", "hidden", "hidden while loading"]) {
+            for (const [name, { start, status = 200, finish = (_, sheet) => sheet.unblock() }] of Object.entries(
+                cases
+            )) {
+                const font = await createBlockedURL(server, "font", { status: 404 });
+                const sheet = await createBlockedURL(server, "sheet", { status, body: "p { color: green; }" });
+                const iframe = document.createElement("iframe");
+                iframe.srcdoc = `<!DOCTYPE html><style>@font-face { font-family: Test; src: url("${font.url}"); }</style>`;
+                const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+                document.body.append(iframe);
+                await loaded;
+                const inner = iframe.contentDocument;
+                await inner.fonts.ready;
+                if (state === "hidden") await setSystemVisibilityState("hidden");
+
+                const log = [];
+                const events = ["loadingdone", "loadingerror"].map(
+                    type =>
+                        new Promise(resolve =>
+                            inner.fonts.addEventListener(type, () => {
+                                log.push(type);
+                                resolve();
+                            })
+                        )
+                );
+                start?.(inner, sheet.url);
+                const [face] = inner.fonts;
+                face.load().catch(() => {});
+                const ready = inner.fonts.ready.then(() => log.push("ready"));
+                if (state === "hidden while loading") {
+                    await nextFrame(iframe.contentWindow);
+                    await setSystemVisibilityState("hidden");
+                }
+                await font.unblock();
+                await face.loaded.catch(() => {});
+                if (start) {
+                    for (let i = 0; i < 10; ++i) await new Promise(resolve => setTimeout(resolve));
+                    log.push(inner.fonts.status);
+                    await finish(inner, sheet);
+                }
+                await Promise.all([ready, ...events]);
+                println(`${state}, ${name}: ${log.join(", ")}, ${inner.fonts.status}`);
+
+                iframe.remove();
+                await setSystemVisibilityState("visible");
+            }
+        }
+
+        await setSystemVisibilityState("hidden");
+        const font = await createBlockedURL(server, "font", { status: 404 });
+        const sheet = await createBlockedURL(server, "sheet", { status: 200, body: "p { font-family: Test; }" });
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `<!DOCTYPE html><link rel="stylesheet" href="${sheet.url}">
+            <style>@font-face { font-family: Test; src: url("${font.url}"); }</style><p>Text</p>`;
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.append(iframe);
+        await sheet.unblock();
+        await font.unblock();
+        await loaded;
+        const fonts = await iframe.contentDocument.fonts.ready;
+        println(`loaded while hidden: ${fonts.status}, ${[...fonts][0].status}`);
+    });
+</script>

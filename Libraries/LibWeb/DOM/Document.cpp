@@ -2411,6 +2411,8 @@ void RustFFI::web_dom_document_did_change_number_of_pending_style_sheet_requests
     auto& document = as<Document>(*node);
     set_rendering_pending(document, RenderingPendingReason::StyleSheetLoads, document.number_of_pending_style_sheets());
     web_dom_document_request_rendering_update(node);
+    if (!document.has_pending_style_sheet_requests())
+        CSS::web_css_font_computer_did_change_environment(document.font_computer());
 }
 
 void RustFFI::web_dom_document_request_rendering_update(Node* node)
@@ -2680,6 +2682,8 @@ void Document::update_rendering_for_readiness()
     if (readiness() != HTML::DocumentReadyState::Loading) {
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
+        if (hidden())
+            CSS::web_css_font_computer_did_change_environment(font_computer());
     }
 }
 
@@ -3345,6 +3349,9 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         flush_throttled_animation_style_update();
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
+        return;
+    case TellFontsDocumentBecameHidden:
+        CSS::web_css_font_computer_did_change_environment(font_computer());
         return;
 
     case TellBrowserDocumentIsGoingAway:
@@ -5464,6 +5471,8 @@ void Document::remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, Nonn
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
     }
+    if (!has_pending_style_sheet_requests())
+        CSS::web_css_font_computer_did_change_environment(font_computer());
 }
 
 }

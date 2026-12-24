@@ -106,6 +106,7 @@ pub enum DocumentLifecycleOperation {
     RunViewTransitionPageVisibilityChangeSteps,
     RunPageVisibilityChangeSteps,
     ResumeRendering,
+    TellFontsDocumentBecameHidden,
 
     // Destroying.
     TellBrowserDocumentIsGoingAway,
@@ -283,6 +284,8 @@ fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeR
 
     if core.visibility_state() == DOCUMENT_VISIBILITY_STATE_VISIBLE {
         run(main_thread, document, Operation::ResumeRendering);
+    } else {
+        run(main_thread, document, Operation::TellFontsDocumentBecameHidden);
     }
 }
 

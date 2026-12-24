@@ -1,0 +1,2 @@
+sheet of the font removed: loading, ready, loadingdone, loading, loadingdone
+pending sheet done after the font: loading, ready, loadingdone, loading, loadingdone

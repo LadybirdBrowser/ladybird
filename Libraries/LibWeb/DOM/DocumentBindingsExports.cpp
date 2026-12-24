@@ -38,6 +38,7 @@ void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 
 // Called by Bindings/Rust/src/css/font_face_set.rs.
 void web_css_record_loading_fonts(Document const&, size_t count);
+bool web_css_fonts_are_pending_on_the_environment(Document const&, bool was_pending);
 
 FlatPtr web_dom_document_cookie_string(Document* document)
 {
@@ -73,6 +74,16 @@ void* web_dom_document_object(Document* document, DocumentObject which)
 void web_css_record_loading_fonts(Document const& document, size_t count)
 {
     set_rendering_pending(document, RenderingPendingReason::FontLoads, count);
+}
+
+bool web_css_fonts_are_pending_on_the_environment(Document const& document, bool was_pending)
+{
+    // NB: A request can have started since the last rendering update, and a hidden document has no rendering updates.
+    if (document.has_pending_style_sheet_requests())
+        return true;
+    if (document.hidden())
+        return document.readiness() == HTML::DocumentReadyState::Loading;
+    return was_pending;
 }
 
 // NB: The bindings convert the WindowProxy to the object that scripts of the realm of the call see for it.

@@ -23,6 +23,7 @@ void web_css_font_computer_did_end_flown_style_drain(GC::ForeignCell const&);
 bool web_css_font_computer_should_defer_initial_paint(GC::ForeignCell const&);
 size_t web_css_font_computer_font_face_count(GC::ForeignCell const&);
 void web_css_font_computer_set_fonts_are_pending_on_the_environment(GC::ForeignCell const&, bool);
+void web_css_font_computer_did_change_environment(GC::ForeignCell const&);
 
 // Requests the loads that render passes wanted, and answers whether any face was requested; see
 // Bindings/Rust/src/css/font_face.rs.

@@ -53,23 +53,47 @@
         },
     };
 
-    promiseTest(async () => {
-        const server = httpTestServer();
+    // What starts to load before the sheet goes away. document.fonts.ready then has to wait for it too.
+    const laterLoads = {
+        "another sheet": (document, url) => {
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = url;
+            document.body.append(link);
+        },
+        "another font": (document, url) => {
+            const style = document.createElement("style");
+            style.textContent = `@font-face { font-family: Later; src: url("${url}"); } p { font-family: Later; }`;
+            document.body.append(style);
+        },
+    };
+
+    async function createDocument(markup) {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `<!DOCTYPE html>${markup}<p>Text</p>`;
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.append(iframe);
+        await loaded;
+        return iframe;
+    }
+
+    async function createBlockedURL(server, name) {
         const token = crypto.randomUUID();
-        const fontURL = await server.createEcho("GET", `/font-face-ready-while-removing-sheet-${token}.woff`, {
+        const url = await server.createEcho("GET", `/${name}-${token}`, {
             status: 404,
-            headers: { "Content-Type": "font/woff" },
+            headers: { "Access-Control-Allow-Origin": "*" },
             wait_for_unblock: token,
         });
-        const rules = `@font-face { font-family: Pending; src: url("${fontURL}"); } p { color: green; }`;
+        return { url, unblock: () => fetch(`${server.baseURL}/unblock/${token}`) };
+    }
+
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const font = await createBlockedURL(server, "font");
+        const rules = `@font-face { font-family: Pending; src: url("${font.url}"); } p { color: green; }`;
 
         for (const [name, { markup, prepare, takeAway, react = removeOwner }] of Object.entries(cases)) {
-            const iframe = document.createElement("iframe");
-            iframe.srcdoc = `<!DOCTYPE html>${markup?.(rules) ?? ""}<p>Text</p>`;
-            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
-            document.body.append(iframe);
-            await loaded;
-
+            const iframe = await createDocument(markup?.(rules) ?? "");
             const inner = iframe.contentDocument;
             prepare?.(inner, rules);
             await nextFrame(iframe.contentWindow);
@@ -88,6 +112,37 @@
             println(`${name}: sheets: ${sheets}, fonts: ${inner.fonts.size}, ${inner.fonts.status}, ${color}`);
             iframe.remove();
         }
-        await fetch(`${server.baseURL}/unblock/${token}`);
+
+        for (const [name, startLoad] of Object.entries(laterLoads)) {
+            const later = await createBlockedURL(server, "later");
+            const iframe = await createDocument(style(rules));
+            const inner = iframe.contentDocument;
+            await inner.fonts.ready;
+            await nextFrame(iframe.contentWindow);
+
+            // No rendering update runs between the start of the load and the removal of the sheet.
+            internals.setManualRenderingOpportunities(true);
+            [...inner.fonts][0].load().catch(() => {});
+            let isReady = false;
+            const ready = inner.fonts.ready.then(() => (isReady = true));
+            let isDone = false;
+            const loadingDone = new Promise(resolve => {
+                inner.fonts.addEventListener("loadingdone", resolve, { once: true });
+            }).then(() => (isDone = true));
+            startLoad(inner, later.url);
+            removeOwner(inner);
+            for (let i = 0; i < 10; ++i)
+                await new Promise(resolve => setTimeout(resolve));
+            internals.setManualRenderingOpportunities(false);
+            for (let i = 0; i < 3; ++i)
+                await nextFrame(iframe.contentWindow);
+            println(`${name}: while it loads: ready: ${isReady}, loadingdone: ${isDone}, ${inner.fonts.status}`);
+
+            await later.unblock();
+            await Promise.all([ready, loadingDone]);
+            println(`${name}: afterwards: ready: ${isReady}, loadingdone: ${isDone}, ${inner.fonts.status}`);
+            iframe.remove();
+        }
+        await font.unblock();
     });
 </script>

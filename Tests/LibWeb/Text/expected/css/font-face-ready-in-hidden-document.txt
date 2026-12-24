@@ -1,0 +1,19 @@
+visible, no sheet: ready, loadingdone, loadingerror, loaded
+visible, sheet loads: loading, ready, loadingdone, loadingerror, loaded
+visible, sheet fails: loading, ready, loadingdone, loadingerror, loaded
+visible, import loads: loading, ready, loadingdone, loadingerror, loaded
+visible, import fails: loading, ready, loadingdone, loadingerror, loaded
+visible, sheet is removed: loading, ready, loadingdone, loadingerror, loaded
+hidden, no sheet: ready, loadingdone, loadingerror, loaded
+hidden, sheet loads: loading, ready, loadingdone, loadingerror, loaded
+hidden, sheet fails: loading, ready, loadingdone, loadingerror, loaded
+hidden, import loads: loading, ready, loadingdone, loadingerror, loaded
+hidden, import fails: loading, ready, loadingdone, loadingerror, loaded
+hidden, sheet is removed: loading, ready, loadingdone, loadingerror, loaded
+hidden while loading, no sheet: ready, loadingdone, loadingerror, loaded
+hidden while loading, sheet loads: loading, ready, loadingdone, loadingerror, loaded
+hidden while loading, sheet fails: loading, ready, loadingdone, loadingerror, loaded
+hidden while loading, import loads: loading, ready, loadingdone, loadingerror, loaded
+hidden while loading, import fails: loading, ready, loadingdone, loadingerror, loaded
+hidden while loading, sheet is removed: loading, ready, loadingdone, loadingerror, loaded
+loaded while hidden: loaded, error
