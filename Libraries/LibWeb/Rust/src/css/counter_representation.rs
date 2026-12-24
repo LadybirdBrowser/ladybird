@@ -268,6 +268,29 @@ pub(crate) fn resolve_counter_style_value(
     registry.lookup(tree_scope, name.units()).cloned()
 }
 
+/// The most UTF-16 units that the repeated symbols of a representation, or the copies of its pad symbol, may take.
+const MAX_REPEATED_LENGTH: u64 = 150;
+
+/// Whether `count` copies of `symbol` after `length` units would be too long.
+// https://drafts.csswg.org/css-counter-styles-3/#counter-styles
+// User agents must support representations at least 60 Unicode codepoints long, but they may choose to instead use the
+// fallback style for representations that would be longer than 60 codepoints.
+fn repeats_too_much(length: usize, symbol: &[u16], count: u64) -> bool {
+    let repeated_length = (symbol.len() as u64).saturating_mul(count);
+    count > 1 && repeated_length.saturating_add(length as u64) > MAX_REPEATED_LENGTH
+}
+
+/// Appends `count` copies of `symbol`, or appends nothing and returns false where the repetition would be too long.
+fn append_repeated(representation: &mut Vec<u16>, symbol: &[u16], count: u64) -> bool {
+    if repeats_too_much(representation.len(), symbol, count) {
+        return false;
+    }
+    if !symbol.is_empty() {
+        representation.extend_from_slice(&symbol.repeat(count as usize));
+    }
+    true
+}
+
 // C++ computes `value % symbol_list.size()` and `value - 1 % ...` in the unsigned type the size
 // brings to the expression, so a negative value wraps rather than indexing backwards. Only the
 // cyclic system reaches these with a negative value - every other one takes the absolute value
@@ -287,7 +310,18 @@ impl CounterStyle {
         else {
             return false;
         };
-        symbols.len() == 1 && self.range.len() == 1 && self.range[0].start == i32::MIN && self.range[0].end == i32::MAX
+        symbols.len() == 1
+            && self.range.len() == 1
+            && self.range[0].start == i32::MIN
+            && self.range[0].end == i32::MAX
+            && !self.pads_too_much(symbols[0].len())
+    }
+
+    /// Whether a representation of `length` units, with no negative sign, needs so much padding that the fallback style
+    /// represents the value instead.
+    fn pads_too_much(&self, length: usize) -> bool {
+        let difference = i64::from(self.pad_minimum_length) - length as i64;
+        difference > 0 && repeats_too_much(0, &self.pad_symbol, difference as u64)
     }
 
     /// https://drafts.csswg.org/css-counter-styles-3/#counter-style-negative
@@ -325,7 +359,7 @@ impl CounterStyle {
             .range
             .iter()
             .any(|entry| entry.start == i32::MIN && entry.end == i32::MAX);
-        !represents_every_value || rest.iter().any(|symbol| symbol != first)
+        !represents_every_value || rest.iter().any(|symbol| symbol != first) || self.pads_too_much(first.len())
     }
 
     /// The representation before the pad and the negative sign are applied, or nothing when this
@@ -366,8 +400,8 @@ impl CounterStyle {
                     let reps = value / weight;
 
                     // 4. Append symbol to S reps times.
-                    for _ in 0..reps {
-                        representation.extend_from_slice(symbol);
+                    if !append_repeated(&mut representation, symbol, reps as u64) {
+                        return None;
                     }
 
                     // 5. Decrement value by weight * reps.
@@ -461,11 +495,8 @@ impl CounterStyle {
 
                         // 3. Append the chosen symbol to S a number of times equal to the
                         //    representation length. Finally, return S.
-                        let mut representation = Vec::with_capacity(chosen.len() * representation_length as usize);
-                        for _ in 0..representation_length {
-                            representation.extend_from_slice(chosen);
-                        }
-                        Some(representation)
+                        let mut representation = Vec::new();
+                        append_repeated(&mut representation, chosen, representation_length).then_some(representation)
                     }
                 }
             }
@@ -928,23 +959,23 @@ pub(crate) fn generate_a_counter_representation<'a>(
         // Let difference be the provided <integer> minus the number of grapheme clusters in the
         // initial representation for the counter value.
         // FIXME: We should be counting grapheme clusters here.
-        let mut difference = counter_style.pad_minimum_length - representation.len() as i32;
+        let mut difference = i64::from(counter_style.pad_minimum_length) - representation.len() as i64;
 
         // If the counter value is negative and the counter style uses a negative sign, further
         // reduce difference by the number of grapheme clusters in the counter style's negative
         // descriptor's <symbol>(s).
         // FIXME: We should be counting grapheme clusters here.
         if value_is_negative_and_uses_negative_sign {
-            difference -= counter_style.negative_prefix.len() as i32 + counter_style.negative_suffix.len() as i32;
+            difference -= (counter_style.negative_prefix.len() + counter_style.negative_suffix.len()) as i64;
         }
 
         // If difference is greater than zero, prepend difference copies of the specified <symbol>
         // to the representation.
         if difference > 0 {
-            let mut padded =
-                Vec::with_capacity(counter_style.pad_symbol.len() * difference as usize + representation.len());
-            for _ in 0..difference {
-                padded.extend_from_slice(&counter_style.pad_symbol);
+            let mut padded = Vec::new();
+            if !append_repeated(&mut padded, &counter_style.pad_symbol, difference as u64) {
+                counter_style = fall_back_to(counter_style);
+                continue;
             }
             padded.append(&mut representation);
             representation = padded;
