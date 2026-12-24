@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="../work-test.js"></script>
+<style>
+    body { margin: 0; }
+    #container { width: 200px; }
+    #target { height: 50px; background: green; }
+</style>
+<div id="container"><div><div id="target"></div></div></div>
+<script>
+    const container = document.getElementById("container");
+    const target = document.getElementById("target");
+    const hit = x => document.elementFromPoint(x, 25);
+    visualContextTest({
+        setup: () => internals.forceIncompatibleVisualContextTreeRebuild(),
+        steps: [
+            {
+                name: "unclipped",
+                check: equal => equal(hit(120).id, "target", "hit"),
+                expect: ``,
+            },
+            {
+                name: "resized with an inherited clip",
+                mutate: () => {
+                    container.style.width = "160px";
+                    container.style.clipPath = "inset(0 60px 0 0)";
+                },
+                check: equal => {
+                    equal(target.offsetWidth, 160, "width");
+                    equal(hit(80).id, "target", "inside the clip");
+                    equal(hit(120).tagName, "BODY", "clipped area");
+                },
+                expect: `
+                    update DIRTY-PATH
+                      div#container clip-path ALLOCATED
+                      div#container clip-path ALLOCATED
+                      recording NEEDED
+                `,
+            },
+            {
+                name: "resized and unclipped",
+                mutate: () => {
+                    container.style.width = "180px";
+                    container.style.clipPath = "none";
+                },
+                check: equal => {
+                    equal(target.offsetWidth, 180, "width");
+                    equal(hit(120).id, "target", "previously clipped area");
+                },
+                expect: `
+                    update DIRTY-PATH
+                      div#container clip-path RELEASED
+                      div#container clip-path RELEASED
+                      epoch NEW
+                      recording NEEDED
+                `,
+            },
+        ],
+    });
+</script>
