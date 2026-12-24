@@ -1466,12 +1466,15 @@ void Document::respond_to_base_url_changes(URL::URL const& old_document_url, URL
 
     for_each_shadow_including_descendant([&](Node& node) {
         auto* element = as_if<Element>(node);
-        if (!element || !element->matches_link_pseudo_class())
+        if (!element)
             return TraversalDecision::Continue;
 
-        auto href = element->get_attribute_value(HTML::AttributeNames::href);
-        auto old_target_url = DOMURL::parse(href, old_base_url, encoding.utf16_view());
-        auto new_target_url = base_url_unchanged ? old_target_url : DOMURL::parse(href, new_base_url, encoding.utf16_view());
+        auto href = element->link_href();
+        if (!href.has_value())
+            return TraversalDecision::Continue;
+
+        auto old_target_url = DOMURL::parse(*href, old_base_url, encoding.utf16_view());
+        auto new_target_url = base_url_unchanged ? old_target_url : DOMURL::parse(*href, new_base_url, encoding.utf16_view());
 
         auto was_local_link = local_link_match(old_target_url, old_document_url);
         auto is_local_link = local_link_match(new_target_url, new_document_url);

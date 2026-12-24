@@ -1,0 +1,8 @@
+a, some-namespace: :any-link false, followed false
+a, null: :any-link true, followed true
+area, some-namespace: :any-link false, followed false
+area, null: :any-link true, followed true
+svg a, some-namespace: :any-link false, followed false
+svg a, null: :any-link true, followed true
+a.href: ""
+a.tabIndex: 0

@@ -611,6 +611,7 @@ public:
     // https://drafts.csswg.org/css-contain-2/#skips-its-contents
     bool skips_its_contents();
 
+    Optional<Utf16String> link_href() const;
     bool matches_link_pseudo_class() const;
     bool matches_visited_pseudo_class() const;
     bool matches_local_link_pseudo_class() const;

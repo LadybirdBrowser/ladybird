@@ -12,17 +12,18 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::focus::{is_focusable_by_tabindex, meets_focusable_area_rendering_requirements};
 use crate::html::hyperlink::xlink_href_value;
-use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
 
 fn forms_link(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     let class_id = element.class_id();
     let element = as_element(main_thread, element);
     if class_id == NodeClassId::SVGAElement {
-        return attribute(element, ak::fly_string_raw!("href")).is_some() || xlink_href_value(element).is_some();
+        return attribute_in_no_namespace(element, ak::fly_string_raw!("href")).is_some()
+            || xlink_href_value(element).is_some();
     }
     (class_id == NodeClassId::HTMLAnchorElement || class_id == NodeClassId::HTMLAreaElement)
-        && attribute(element, ak::fly_string_raw!("href")).is_some()
+        && attribute_in_no_namespace(element, ak::fly_string_raw!("href")).is_some()
 }
 
 /// https://svgwg.org/svg2-draft/interact.html#Focus

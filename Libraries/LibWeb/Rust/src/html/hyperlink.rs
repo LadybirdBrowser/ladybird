@@ -285,10 +285,10 @@ pub(crate) fn svg_href_after_change(
 
 /// The value of the attribute of `element` that its url comes from: its href attribute, or for an SVG a element without
 /// one, its xlink:href attribute.
-fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
+pub(crate) fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
     let element_view = as_element(main_thread, element);
     if element.class_id() != NodeClassId::SVGAElement {
-        return attribute(element_view, ak::fly_string_raw!("href"));
+        return attribute_in_no_namespace(element_view, ak::fly_string_raw!("href"));
     }
     // AD-HOC: The URL of an SVG a element comes from its href attribute, or from the deprecated xlink:href attribute if
     //         href is absent, so that the HyperlinkElementUtils members agree with the link the element follows.
@@ -297,7 +297,7 @@ fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&
 
 /// Whether `element` has an href attribute, which an a or area element needs to create a hyperlink.
 fn has_href_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    attribute(as_element(main_thread, element), ak::fly_string_raw!("href")).is_some()
+    attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("href")).is_some()
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#concept-hyperlink-url-set
@@ -358,7 +358,9 @@ fn update_href(main_thread: &mut MainThread<'_>, element: NodeRef) {
     //         attribute is present, in which case that attribute is written instead.
     if element.class_id() == NodeClassId::SVGAElement {
         let element_view = as_element(main_thread, element);
-        if attribute(element_view, ak::fly_string_raw!("href")).is_none() && xlink_href_value(element_view).is_some() {
+        if attribute_in_no_namespace(element_view, ak::fly_string_raw!("href")).is_none()
+            && xlink_href_value(element_view).is_some()
+        {
             set_an_attribute_value(
                 main_thread,
                 element,
@@ -417,7 +419,7 @@ pub(crate) fn href(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Ut
 
     // 3. If url is null and this element has no href content attribute, return the empty string.
     // 4. Otherwise, if url is null, return this element's href content attribute's value.
-    attribute(as_element(main_thread, element), ak::fly_string_raw!("href"))
+    attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("href"))
         .map(StringField::to_utf16_string)
         .unwrap_or_default()
 }
@@ -828,7 +830,7 @@ pub(crate) fn attribute_change_steps(
     _value_changed: bool,
 ) {
     let local_name = name.local_name().raw_identity();
-    if local_name == ak::fly_string_raw!("href") {
+    if name.namespace().is_none() && local_name == ak::fly_string_raw!("href") {
         href_attribute_changed(main_thread, element);
     } else if name.namespace().is_none()
         && local_name == ak::fly_string_raw!("rel")

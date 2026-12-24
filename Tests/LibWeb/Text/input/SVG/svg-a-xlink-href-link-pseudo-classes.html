@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    a:any-link { fill: rgb(1, 2, 3); }
+    a:local-link { stroke: rgb(4, 5, 6); }
+</style>
+<svg><a id="markup" xlink:href=""></a><a id="unprefixed"></a></svg>
+<script>
+    test(() => {
+        const xlink = "http://www.w3.org/1999/xlink";
+        unprefixed.setAttributeNS(xlink, "href", "");
+
+        function report(element, description) {
+            const { fill, stroke } = getComputedStyle(element);
+            println(`${element.id}, ${description}: :link ${element.matches(":link")}, fill ${fill}, stroke ${stroke}`);
+        }
+
+        for (const element of [markup, unprefixed]) {
+            report(element, "to this page");
+            element.setAttributeNS(xlink, "xlink:href", "other");
+            report(element, "to another page");
+            element.setAttribute("href", "");
+            report(element, "with an href to this page");
+            element.removeAttribute("href");
+            element.removeAttributeNS(xlink, "href");
+            report(element, "removed");
+        }
+    });
+</script>
