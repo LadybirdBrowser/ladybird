@@ -176,16 +176,15 @@ pub fn is_visible_for_hit_testing(cx: impl OnMainThread, element: &NodeCell) -> 
 
 /// https://w3c.github.io/webdriver/#dfn-container
 pub fn container_for_element(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeRef> {
-    let (main_thread, element) = main_thread_and_node(cx, element);
-    let first_element_reached_by_traversing_the_tree_in_reverse_order = |class| {
-        let mut preceding = element.read(&main_thread).preceding();
-        preceding.find(|node| node.class_id() == class).map(NodeRef::from)
-    };
+    let (_, element) = main_thread_and_node(cx, element);
+    // NB: The context of an option or an optgroup is valid as a descendant of its select or datalist element only, so
+    //     the elements that come before it without holding it are no containers of it.
+    let first_element_reached_by_traversing_the_tree_in_reverse_order =
+        |class| element.ancestors().find(|node| node.class_id() == class);
 
     // An element’s container is:
     // -> option element in a valid element context
     // -> optgroup element in a valid element context
-    // FIXME: Determine if the element is in a valid element context. (https://html.spec.whatwg.org/multipage/dom.html#concept-element-contexts)
     if matches!(
         element.class_id(),
         NodeClassId::HTMLOptionElement | NodeClassId::HTMLOptGroupElement
@@ -203,7 +202,7 @@ pub fn container_for_element(cx: impl OnMainThread, element: &NodeCell) -> Optio
         return datalist_parent
             .or_else(|| first_element_reached_by_traversing_the_tree_in_reverse_order(NodeClassId::HTMLSelectElement));
     }
-    // FIXME: -> option element in an invalid element context
+    // -> option element in an invalid element context
     //    The element does not have a container.
     // -> Otherwise
     //    The container is the element itself.
