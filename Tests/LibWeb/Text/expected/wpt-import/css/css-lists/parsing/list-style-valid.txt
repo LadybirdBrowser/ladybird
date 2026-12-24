@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 17 tests
 
-16 Pass
-1 Fail
+17 Pass
 Pass	e.style['list-style'] = "none" should set the property value
 Pass	e.style['list-style'] = "disc outside none" should set the property value
 Pass	e.style['list-style'] = "inside" should set the property value
@@ -20,4 +19,4 @@ Pass	e.style['list-style'] = "url(\"https://example.com/\") disc outside" should
 Pass	e.style['list-style'] = "square" should set the property value
 Pass	e.style['list-style'] = "square url(\"https://example.com/\") inside" should set the property value
 Pass	e.style['list-style'] = "square linear-gradient(red,blue) inside" should set the property value
-Fail	e.style['list-style'] = "disc radial-gradient(circle, #006, #00a 90%, #0000af 100%,white 100%) inside" should set the property value
+Pass	e.style['list-style'] = "disc radial-gradient(circle, #006, #00a 90%, #0000af 100%,white 100%) inside" should set the property value
