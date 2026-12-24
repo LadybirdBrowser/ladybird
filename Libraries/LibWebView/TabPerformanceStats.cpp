@@ -65,7 +65,8 @@ TabPerformanceStats TabPerformanceAccumulator::sample(MonotonicTime now, HashMap
         if (m_replaced_top_level_processes.is_empty())
             m_peak_memory_bytes.clear();
     }
-    if (!processes.is_empty() && !memory.has_overflow()) {
+    // NB: The memory of a process is zero until it is known, so a sum of zero is no number to show.
+    if (!memory.has_overflow() && memory.value() > 0) {
         stats.memory_bytes = memory.value();
         m_peak_memory_bytes = max(m_peak_memory_bytes.value_or(0), memory.value());
     }

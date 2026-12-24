@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/AtomicRefCounted.h>
 #include <AK/ByteString.h>
 #include <AK/Function.h>
 #include <AK/Optional.h>
@@ -407,6 +408,14 @@ private:
     WebView::BrowserOptions m_browser_options;
     Optional<int> m_exit_status_if_done;
     Core::Platform::ProcessStatistics m_ui_process_statistics;
+    // What this process used when it was last measured off the main thread. Only the main thread reads or writes
+    // its members.
+    struct MemoryInUse : public AtomicRefCounted<MemoryInUse> {
+        Optional<u64> bytes;
+        Optional<MonotonicTime> measured_at;
+        bool is_pending { false };
+    };
+    NonnullRefPtr<MemoryInUse> m_ui_memory_in_use { make_ref_counted<MemoryInUse>() };
 #if defined(AK_OS_MACOS)
     OwnPtr<Core::TimeZoneWatcher> m_time_zone_watcher;
 #endif
