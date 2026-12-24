@@ -2265,7 +2265,6 @@ struct TranslationRunABI {
 extern "C" {
 
 bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect);
-void web_page_keyboard_scroll_dom_tree_changed(DOM::Node* node);
 // For the Rust bindings of Internals, see Bindings/Rust/src/internals/internals.rs.
 size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
 void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
@@ -2296,11 +2295,6 @@ bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect*
         return false;
     *rect = navigable->viewport_rect();
     return true;
-}
-
-void web_page_keyboard_scroll_dom_tree_changed(DOM::Node* node)
-{
-    node->document().page().keyboard_scroll_dom_tree_changed(*node);
 }
 
 // Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the caller

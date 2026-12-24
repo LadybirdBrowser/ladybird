@@ -54,7 +54,6 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/XMLDocument.h>
@@ -2487,18 +2486,6 @@ public:
         return true;
     }
 
-    // https://dom.spec.whatwg.org/#slotable-assigned-slot
-    static void assigned_slot_changed(Node* slottable, Node* old_slot, Node* new_slot)
-    {
-        auto* new_slot_element = static_cast<HTML::HTMLSlotElement*>(new_slot);
-        if (auto* element = as_if<Element>(*slottable)) {
-            SlottableMixin::set_assigned_slot(*element, new_slot_element);
-            CSS::record_element_assigned_slot_changed(*element, static_cast<Element*>(old_slot));
-        } else {
-            SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
-        }
-    }
-
     static void slot_assignment_changed(Node* slot)
     {
         auto& slot_element = static_cast<HTML::HTMLSlotElement&>(*slot);
@@ -3358,6 +3345,16 @@ public:
         node->detach_remaining_layout_nodes_for_removal();
     }
 
+    static void keyboard_scroll_dom_tree_changed(Node* node)
+    {
+        node->document().page().keyboard_scroll_dom_tree_changed(*node);
+    }
+
+    static void update_inside_blocking_wheel_event_handler_state_for_subtree(Node* node)
+    {
+        node->update_inside_blocking_wheel_event_handler_state_for_subtree();
+    }
+
     static void note_element_assigned_slot_changed(Node* element)
     {
         element->document().note_element_assigned_slot_changed(as<Element>(*element));
@@ -3399,16 +3396,6 @@ public:
     static Node* appropriate_template_contents_owner_document(Node* document)
     {
         return as<Document>(*document).appropriate_template_contents_owner_document().ptr();
-    }
-
-    static Node* manual_slot_assignment(Node* slottable)
-    {
-        return SlottableMixin::manual_slot_assignment(*slottable).ptr();
-    }
-
-    static void set_manual_slot_assignment(Node* slottable, Node* slot)
-    {
-        SlottableMixin::set_manual_slot_assignment(*slottable, slot ? &as<HTML::HTMLSlotElement>(*slot) : nullptr);
     }
 
     static bool click_labeled_control(Node* label, Event* event, Node* control)
@@ -3596,7 +3583,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     },
     .slots = {
-        .assigned_slot_changed = RustDOMHooks::assigned_slot_changed,
         .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
         .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,
     },
@@ -3629,6 +3615,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
         .detach_remaining_layout_nodes_for_removal = RustDOMHooks::detach_remaining_layout_nodes_for_removal,
+        .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
+        .update_inside_blocking_wheel_event_handler_state_for_subtree = RustDOMHooks::update_inside_blocking_wheel_event_handler_state_for_subtree,
         .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
@@ -3638,8 +3626,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
-        .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,
-        .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
         .update_known_stale_layout = RustDOMHooks::update_known_stale_layout,
         .set_link_color = RustDOMHooks::set_link_color,

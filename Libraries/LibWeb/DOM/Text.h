@@ -10,7 +10,6 @@
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -25,12 +24,6 @@ public:
 
     bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
 
-    // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the Text node keeps in the core in its rare data.
-    // NB: It is defined in HTML/HTMLSlotElementInlines.h.
-    inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
-    Element* assigned_slot_in_core() const;
-    void set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot);
-
     Optional<Element::Directionality> directionality() const;
 
     // The text node's StyleEngine identity, or 0 while it is disconnected.
@@ -41,15 +34,6 @@ protected:
 
     explicit Text(VtableProbe);
     virtual ~Text() override = default;
-
-private:
-    struct RareData;
-    virtual OwnPtr<Node::RareData> create_rare_data() const override;
-    friend class SlottableMixin;
-    SlottableMixin::RareData* slottable_rare_data();
-    SlottableMixin::RareData& ensure_slottable_rare_data();
-    RustFFI::TextCore const* text_core() const;
-    RustFFI::TextCore& ensure_text_core();
 };
 
 }

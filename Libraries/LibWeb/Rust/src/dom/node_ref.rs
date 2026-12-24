@@ -70,6 +70,8 @@ use super::prefix::HTMLElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::prefix_of;
+use super::rare_extras::ensure_text_extras;
+use super::rare_extras::text_extras;
 use super::slots::SHADOW_ROOT_IS_USER_AGENT_INTERNAL;
 use super::slots::ShadowRootCore;
 use super::slots::SlotCore;
@@ -511,33 +513,34 @@ impl NodeRef {
         Self::follow(self.element_core()?.shadow_root())
     }
 
-    /// The assigned slot of a slottable, an element or a Text node, which DOM::Element keeps in its core and DOM::Text in
-    /// the core in its rare data, or none for any other node.
+    /// The assigned slot of a slottable, an element or a Text node, or none for any other node.
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
     #[inline(always)]
     pub fn assigned_slot(self) -> Option<NodeRef> {
         if !self.cpp_flags().has(CPP_NODE_HAS_ASSIGNED_SLOT) {
             return None;
         }
-        match self.node_type() {
-            NodeType::ELEMENT_NODE => Self::follow(self.element_core()?.assigned_slot()),
-            NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE => {
-                // SAFETY: The node is a Text node.
-                Self::follow(unsafe { self.rare_data().text_core() }?.assigned_slot())
-            }
-            _ => None,
+        Self::follow(match self.element_core() {
+            Some(core) => core.assigned_slot(),
+            None => text_extras(self)?.core.assigned_slot(),
+        })
+    }
+
+    /// Sets the assigned slot of this node, an element or a Text node.
+    /// https://dom.spec.whatwg.org/#slotable-assigned-slot
+    pub(super) fn set_assigned_slot(self, main_thread: &mut MainThread<'_>, slot: Option<NodeRef>) {
+        self.cpp_flags().set(CPP_NODE_HAS_ASSIGNED_SLOT, slot.is_some());
+        let slot = slot.map(NodeRef::pointer);
+        match self.element_core() {
+            Some(core) => core.set_assigned_slot(slot),
+            None => ensure_text_extras(main_thread, self).core.set_assigned_slot(slot),
         }
     }
 
-    /// The maximum length of the text of the form control whose value this node holds, which DOM::Text keeps in the
-    /// core in its rare data, if it is a Text node and has one.
+    /// The maximum length of the text of the form control whose value this node holds, if it is a Text node and has one.
     #[inline(always)]
     pub(crate) fn text_max_length(self) -> Option<u32> {
-        if !matches!(self.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE) {
-            return None;
-        }
-        // SAFETY: The node is a Text node.
-        unsafe { self.rare_data().text_core() }?.max_length()
+        text_extras(self)?.core.max_length()
     }
 
     /// Marks this node, a Text node, as one that holds the value of a password input, or not.
@@ -551,16 +554,11 @@ impl NodeRef {
             self.node_type(),
             NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE
         ));
-        // NB: A Text node without rare data has no maximum length.
-        // SAFETY: The node is a Text node.
-        if max_length.is_none() && unsafe { self.rare_data().text_core() }.is_none() {
+        // NB: A Text node without extras has no maximum length.
+        if max_length.is_none() && text_extras(self).is_none() {
             return;
         }
-        super::hooks::ensure_rare_data(main_thread, self);
-        // SAFETY: The node is a Text node, which now has its rare data.
-        unsafe { self.rare_data().text_core() }
-            .expect("a Text node with rare data has a core")
-            .set_max_length(max_length);
+        ensure_text_extras(main_thread, self).core.set_max_length(max_length);
     }
 
     /// The node after this one in tree order that is a descendant of `root`, an inclusive ancestor of it, or none.

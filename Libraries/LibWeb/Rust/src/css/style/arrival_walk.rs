@@ -8,7 +8,6 @@
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
@@ -1218,17 +1217,6 @@ fn record_node_moved_in_dom_order(main_thread: &MainThread<'_>, node: NodeRef, o
     }));
     ensure_dom_order_parent_identity(host, node.parent());
     dom_inputs::link_nodes_in_dom_order(host, main_thread, &[node]);
-}
-
-/// See [`record_element_assigned_slot_changed`].
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_assigned_slot_changed(
-    element: EntryNode<'_>,
-    old_slot: Option<&LentNode>,
-) {
-    let (main_thread, element) = element.enter();
-    let old_slot = old_slot.map(|slot| slot.hold(&main_thread));
-    record_element_assigned_slot_changed(&main_thread, element, old_slot);
 }
 
 #[cfg(test)]

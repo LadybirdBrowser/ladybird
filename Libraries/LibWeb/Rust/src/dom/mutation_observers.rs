@@ -42,8 +42,6 @@ use super::node_core::DOCUMENT_OBSERVES_ATTRIBUTES;
 use super::node_core::DOCUMENT_OBSERVES_CHARACTER_DATA;
 use super::node_core::DOCUMENT_OBSERVES_CHILD_LIST;
 use super::node_core::NodeMember;
-use super::node_core::TEXT_RARE_DATA_CORE_OFFSET;
-use super::node_core::TextCore;
 use super::node_ref::NodeRef;
 use super::rare_extras::RARE_DATA_EXTRAS_OFFSET;
 use super::rare_extras::RareExtrasField;
@@ -410,22 +408,6 @@ impl RareDataField {
         }
         // SAFETY: Node::RareData keeps the member at the offset, which Node.cpp asserts, and lives as long as its node.
         Some(unsafe { &*rare_data.add(offset).cast() })
-    }
-
-    /// The core of a Text node in its rare data, or none where the node has no rare data.
-    ///
-    /// # Safety
-    ///
-    /// The field must be that of a Text node, whose rare data is a DOM::Text::RareData.
-    #[inline(always)]
-    pub(super) unsafe fn text_core<'a>(&self) -> Option<&'a TextCore> {
-        let rare_data = self.0.get();
-        if rare_data.is_null() {
-            return None;
-        }
-        // SAFETY: Guaranteed by the caller: Text::RareData keeps the core at the offset, which Text.cpp asserts, and
-        //         lives as long as its node.
-        Some(unsafe { &*rare_data.add(TEXT_RARE_DATA_CORE_OFFSET).cast() })
     }
 
     /// Points the field at `rare_data`, for a test tree, which owns it.

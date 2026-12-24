@@ -27,8 +27,6 @@ use super::node_core::DocumentFragmentCore;
 use super::node_core::NodeCore;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
-use super::node_core::TEXT_RARE_DATA_CORE_OFFSET;
-use super::node_core::TextCore;
 use super::node_core::TreeVersions;
 use super::node_ref::NodeRef;
 use super::prefix::CharacterDataPrefix;
@@ -185,27 +183,21 @@ pub(crate) fn set_assigned_slot(slottable: Node<'_>, slot: Node<'_>) {
     let cell = unsafe { &*(slottable.cell() as *const NodeCell as *const TestCell) };
     let rare_data = &unsafe { &cell.text }.character_data.node.rare_data;
     if rare_data.is_null() {
-        // NB: Zeros, as an empty DOM::Text::RareData holds them in the fields Rust reads, and the core of a Text node
-        //     without an assigned slot or a maximum length. The test tree keeps it for the rest of the process.
-        let words = Box::leak(Box::new([0u64; TEXT_RARE_DATA_WORDS]));
-        let bytes = words.as_mut_ptr().cast::<u8>();
-        // SAFETY: The words hold the core at its offset, which is aligned for it.
-        unsafe {
-            bytes
-                .add(TEXT_RARE_DATA_CORE_OFFSET)
-                .cast::<TextCore>()
-                .write(TextCore::null_for_test());
-        }
-        rare_data.set_for_test(bytes);
+        // NB: Zeros, as an empty Node::RareData holds them in the fields Rust reads. The test tree keeps it for the rest
+        //     of the process.
+        let words = Box::leak(Box::new([0u64; RARE_DATA_WORDS]));
+        rare_data.set_for_test(words.as_mut_ptr().cast());
     }
-    // SAFETY: The node is a Text node, whose rare data is laid out as a DOM::Text::RareData.
-    unsafe { rare_data.text_core() }
+    rare_data
+        .extras_field()
         .expect("the Text node has rare data")
+        .ensure_text_extras_for_test()
+        .core
         .set_assigned_slot_for_test(Some(pointer_of(slot)));
 }
 
-/// The size of the rare data of a Text node of a test tree, in words: enough to hold its TextCore.
-const TEXT_RARE_DATA_WORDS: usize = (TEXT_RARE_DATA_CORE_OFFSET + size_of::<TextCore>()).div_ceil(8);
+/// The size of the rare data of a node of a test tree, in words: enough to hold the fields Rust reads.
+const RARE_DATA_WORDS: usize = 16;
 
 /// Sets the host of a DocumentFragment node.
 pub(crate) fn set_host(fragment: Node<'_>, host: Node<'_>) {

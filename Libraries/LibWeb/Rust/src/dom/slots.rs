@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2023, Tim Flynn <trflynn89@serenityos.org>
+ * Copyright (c) 2025, Shannon Booth <shannon@serenityos.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -27,6 +29,7 @@
 //! signal slots of the similar-origin window agent, is done through SlotHooks, whose callbacks fire only where an
 //! assignment changes.
 
+use crate::css::style::arrival_walk::record_element_assigned_slot_changed;
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
@@ -54,6 +57,8 @@ use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::rare_extras::ensure_rare_extras;
+use super::rare_extras::rare_extras;
 use super::raw_buffer::RawBuffer;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
@@ -458,9 +463,36 @@ fn assigned_slot_changed(
     old_slot: Option<NodeRef>,
     new_slot: Option<NodeRef>,
 ) {
-    hooks::assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
+    hooks::keyboard_scroll_dom_tree_changed(main_thread, slottable);
+    slottable.set_assigned_slot(main_thread, new_slot);
+    if slottable.document_core().may_have_blocking_wheel_event_listener() {
+        hooks::update_inside_blocking_wheel_event_handler_state_for_subtree(main_thread, slottable);
+    }
+    if slottable.is_element() {
+        hooks::note_element_assigned_slot_changed(main_thread, slottable);
+        record_element_assigned_slot_changed(main_thread, slottable, old_slot);
+    }
     document_accessibility::assigned_slot_changed(main_thread, slottable, old_slot);
     inertness::update_inertness_after_assigned_slot_change(main_thread, slottable, old_slot, new_slot);
+}
+
+/// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
+fn manual_slot_assignment(slottable: NodeRef) -> Option<NodeRef> {
+    let slot = rare_extras(slottable)?.rarer()?.manual_slot_assignment.get()?;
+    // SAFETY: The extras of the slottable keep the slot alive.
+    Some(unsafe { NodeRef::from_pointer(slot) })
+}
+
+/// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
+fn set_manual_slot_assignment(main_thread: &mut MainThread<'_>, slottable: NodeRef, slot: Option<NodeRef>) {
+    // NB: A slottable without extras has no manual slot assignment.
+    if slot.is_none() && manual_slot_assignment(slottable).is_none() {
+        return;
+    }
+    ensure_rare_extras(main_thread, slottable)
+        .ensure_rarer()
+        .manual_slot_assignment
+        .set(slot.map(NodeRef::pointer));
 }
 
 /// Whether `node` is a slot: an HTML slot element.
@@ -1175,11 +1207,12 @@ pub extern "C" fn rust_dom_document_assign_slottables_if_needed(document: EntryN
     }
 }
 
-/// Finds a slot given `slottable` and `open`, for DOM::SlottableMixin::assigned_slot().
+/// The assigned slot of `text`, a Text node, for DOM::assigned_slot_for_node().
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_find_a_slot(slottable: EntryNode<'_>, open: bool) -> *const NodeCell {
-    let (_, slottable) = slottable.enter();
-    find_a_slot(slottable, open).map_or(core::ptr::null(), |slot| slot.cell() as *const NodeCell)
+pub extern "C" fn rust_dom_text_assigned_slot(text: EntryNode<'_>) -> *const NodeCell {
+    let (_, text) = text.enter();
+    text.assigned_slot()
+        .map_or(core::ptr::null(), |slot| slot.cell() as *const NodeCell)
 }
 
 /// Whether finding slottables for `slot` finds any.
@@ -1212,7 +1245,7 @@ pub(crate) fn assign(main_thread: &mut MainThread<'_>, slot: NodeRef, nodes: &[N
     let mut index = 0;
     while index < slot_core(&slot).manually_assigned_nodes().len() {
         let node = slot_core(&slot).manually_assigned_nodes().get(index);
-        hooks::set_manual_slot_assignment(main_thread, node, None);
+        set_manual_slot_assignment(main_thread, node, None);
         index += 1;
     }
 
@@ -1245,7 +1278,7 @@ fn assign_nodes(
     for &node in nodes {
         // 1. If node's manual slot assignment refers to a slot, then remove node from that slot's manually assigned
         //    nodes.
-        if let Some(previous_slot) = hooks::manual_slot_assignment(main_thread, node) {
+        if let Some(previous_slot) = manual_slot_assignment(node) {
             let list = slot_core(&previous_slot).manually_assigned_nodes();
             if let Some(index) = list.position(node) {
                 list.remove(index);
@@ -1258,7 +1291,7 @@ fn assign_nodes(
         }
 
         // 2. Set node's manual slot assignment to this.
-        hooks::set_manual_slot_assignment(main_thread, node, Some(slot));
+        set_manual_slot_assignment(main_thread, node, Some(slot));
 
         // 3. Append node to nodesSet.
         // NB: nodesSet is an ordered set, so a node that is already in it is not appended again.
