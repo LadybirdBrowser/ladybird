@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<div><span></span><span id="target"></span><span></span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of [
+            "sibling-index() 0 0 1deg",
+            "0 sibling-count() 0 1deg",
+            "calc(sibling-index()) 95.961 90 0.5turn",
+            "calc(1 + sibling-count()) 0 1 30deg",
+        ]) {
+            target.style.rotate = value;
+            println(target.style.rotate);
+            println(getComputedStyle(target).rotate);
+        }
+        target.style.scale = "1 2 sibling-count()";
+        target.style.translate = "calc(1px * sibling-index())";
+        target.style.transform = "rotate3d(sibling-index(), 0, 0, 90deg)";
+        for (const property of ["scale", "translate", "transform"]) {
+            println(target.style[property]);
+            println(getComputedStyle(target)[property]);
+        }
+    });
+</script>
