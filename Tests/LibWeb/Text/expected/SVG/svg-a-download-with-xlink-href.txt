@@ -1,0 +1,1 @@
+destination: /linked, downloadRequest: file.html

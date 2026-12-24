@@ -619,9 +619,6 @@ pub struct ElementStepHooks {
     pub hyperlink_state_changed: extern "C" fn(element: RawNodeRef),
     /// See [`hyperlink_activation_facts`].
     pub hyperlink_activation_facts: extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
-    /// See [`download_the_hyperlink`].
-    pub download_the_hyperlink:
-        unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: UserNavigationInvolvement),
     /// See [`repaint_images_associated_with_area`].
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
     /// See [`invalidate_style_after_validity_change`].
@@ -2832,26 +2829,6 @@ pub(crate) fn hyperlink_activation_facts(
     event: EventRef,
 ) -> HyperlinkActivationFacts {
     (hooks(main_thread).element_steps.hyperlink_activation_facts)(element, event)
-}
-
-/// Downloads the hyperlink that `element` creates, with `hyperlink_suffix` and `user_involvement`.
-/// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
-///
-/// Can run script, allocate and change the tree.
-pub(crate) fn download_the_hyperlink(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    hyperlink_suffix: Option<&ak::Utf16String>,
-    user_involvement: UserNavigationInvolvement,
-) {
-    // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
-    unsafe {
-        (hooks(main_thread).element_steps.download_the_hyperlink)(
-            element,
-            hyperlink_suffix.map_or(0, ak::Utf16String::raw_identity),
-            user_involvement,
-        );
-    }
 }
 
 /// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.

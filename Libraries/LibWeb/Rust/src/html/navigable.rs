@@ -48,6 +48,7 @@ unsafe extern "C" {
     fn web_html_inform_the_navigation_api_about_child_navigable_destruction(navigable: RawLocalNavigableRef);
     /// The active document of `navigable`, or null.
     fn web_html_local_navigable_active_document(navigable: RawLocalNavigableRef) -> RawNullableNodeRef;
+    fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: RawLocalNavigableRef);
     /// The first return value of applying the rules for choosing a navigable, or null. `name` is the raw word of a string.
     fn web_html_local_navigable_choose_a_navigable(
         navigable: RawLocalNavigableRef,
@@ -409,6 +410,13 @@ impl LocalNavigableRef {
     pub(super) fn stop_delaying_load_events(self) {
         // SAFETY: The navigable is live.
         unsafe { web_html_local_navigable_stop_delaying_load_events(self) };
+    }
+
+    /// Can run script.
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
+    pub(super) fn inform_the_navigation_api_about_aborting_navigation(self, _: &mut MainThread<'_>) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_inform_the_navigation_api_about_aborting_navigation(self) };
     }
 
     /// Can run script.

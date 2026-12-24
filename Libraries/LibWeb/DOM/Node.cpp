@@ -2668,14 +2668,6 @@ public:
         return facts;
     }
 
-    static void download_the_hyperlink(Node* element, size_t hyperlink_suffix, RustFFI::UserNavigationInvolvement user_involvement)
-    {
-        Optional<Utf16String> suffix;
-        if (hyperlink_suffix)
-            suffix = Utf16String::from_raw(hyperlink_suffix);
-        as<Element>(*element).download_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement));
-    }
-
     static void repaint_images_associated_with_area(Node* area)
     {
         HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
@@ -3527,7 +3519,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_link_color = RustDOMHooks::set_link_color,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
-        .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .invalidate_style_after_form_control_left = [](Node* old_parent) { CSS::Invalidation::invalidate_style_after_form_control_left(*old_parent); },

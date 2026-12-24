@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    asyncTest(async done => {
+        window.onmessage = event => {
+            println(event.data);
+            done();
+        };
+        // The navigation API fires no events in a file: document, whose origin is opaque.
+        const frame = document.createElement("iframe");
+        frame.src = await httpTestServer().createEcho("GET", "/svg-a-download-with-xlink-href", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `
+                <svg><a xlink:href="/linked" download="file.html"></a></svg>
+                <script>
+                    navigation.onnavigate = event => {
+                        event.preventDefault();
+                        const { pathname } = new URL(event.destination.url);
+                        parent.postMessage("destination: " + pathname + ", downloadRequest: " + event.downloadRequest, "*");
+                    };
+                    document.querySelector("svg a").dispatchEvent(new MouseEvent("click"));
+                <\/script>`,
+        });
+        document.body.append(frame);
+    });
+</script>
