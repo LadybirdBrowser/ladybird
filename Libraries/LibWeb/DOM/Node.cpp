@@ -2750,9 +2750,9 @@ public:
         HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
     }
 
-    static RustFFI::ChosenNavigable choose_a_navigable_for_form(Node* form, Node* form_document, size_t form_target, void const* rust_url)
+    static HTML::Navigable* choose_a_navigable_for_form(Node* form, Node* form_document, size_t form_target, void const* rust_url)
     {
-        return HTML::choose_a_navigable_for_form(as<HTML::HTMLFormElement>(*form), as<Document>(*form_document), form_target, rust_url);
+        return HTML::choose_a_navigable_for_form(as<HTML::HTMLFormElement>(*form), as<Document>(*form_document), form_target, rust_url).ptr();
     }
 
     static u64 plan_form_navigation(Node* form, RustFFI::FormNavigation const* navigation, Node* submitter)

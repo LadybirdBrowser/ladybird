@@ -60,7 +60,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
-use crate::html::navigable::UserNavigationInvolvement;
+use crate::html::navigable::{LocalNavigableRef, NavigableRef, UserNavigationInvolvement};
 use crate::html::option;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute;
@@ -476,7 +476,7 @@ struct Submission<'a> {
     submitter: NodeRef,
     entry_list: Box<dyn EntryList>,
     encoding: &'a Utf16String,
-    target_navigable: NonNull<c_void>,
+    target_navigable: NavigableRef,
     replace: bool,
     user_involvement: UserNavigationInvolvement,
 }
@@ -527,7 +527,7 @@ pub(crate) fn submit_entry_list(
     //     form's node navigable, and noopener.
     // 23. If targetNavigable is null, then return.
     // NB: C++ takes steps 20 to 22.
-    let Some((target_navigable, active_document_is_form_document)) =
+    let Some(target_navigable) =
         hooks::choose_a_navigable_for_form(main_thread, form, form_document, form_target.as_ref(), &parsed_action)
     else {
         return;
@@ -536,7 +536,8 @@ pub(crate) fn submit_entry_list(
     // 24. Let historyHandling be "auto".
     // 25. If form document equals targetNavigable's active document, and form document has not yet completely loaded,
     //     then set historyHandling to "replace".
-    let replace = active_document_is_form_document
+    let active_document = target_navigable.as_local().and_then(LocalNavigableRef::active_document);
+    let replace = active_document == Some(form_document)
         && !hooks::form_step(main_thread, form_document, FormStep::IsCompletelyLoaded, None);
 
     let submission = Submission {

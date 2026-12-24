@@ -272,9 +272,29 @@ Vector<GC::Root<Navigable>> top_level_navigables_in_browsing_context_group(Optio
 // NB: What Rust/src/html/navigable.rs asks of C++.
 namespace Web::DOM::RustFFI {
 
-NavigableCore* web_html_navigable_core(void* navigable)
+NavigableCore* web_html_navigable_core(HTML::Navigable* navigable)
 {
-    return &static_cast<HTML::Navigable*>(navigable)->core();
+    return &navigable->core();
+}
+
+bool web_html_navigable_is_local(HTML::Navigable* navigable)
+{
+    return is<HTML::LocalNavigable>(*navigable);
+}
+
+Node* web_html_local_navigable_active_document(HTML::LocalNavigable* navigable)
+{
+    return navigable->active_document().ptr();
+}
+
+void* web_html_navigable_active_window_proxy(HTML::Navigable* navigable)
+{
+    return navigable->active_window_proxy().ptr();
+}
+
+bool web_html_navigable_delays_the_load_event_of_its_container(HTML::Navigable* navigable)
+{
+    return navigable->delays_the_load_event_of_its_container();
 }
 
 static_assert(to_underlying(NavigationHistoryBehavior::Auto) == to_underlying(Bindings::NavigationHistoryBehavior::Auto));
@@ -286,23 +306,23 @@ static_assert(to_underlying(UserNavigationInvolvement::BrowserUI) == to_underlyi
 static_assert(to_underlying(UserNavigationInvolvement::Activation) == to_underlying(HTML::UserNavigationInvolvement::Activation));
 static_assert(to_underlying(UserNavigationInvolvement::None) == to_underlying(HTML::UserNavigationInvolvement::None));
 
-void web_html_navigable_active_document_url(void* navigable, void* context, ReceiveLentValue receive)
+void web_html_navigable_active_document_url(HTML::Navigable* navigable, void* context, ReceiveLentValue receive)
 {
-    if (auto url = static_cast<HTML::Navigable*>(navigable)->active_document_url(); url.has_value()) {
+    if (auto url = navigable->active_document_url(); url.has_value()) {
         auto rust_url = url->to_rust();
         receive(context, &rust_url);
     }
 }
 
-void web_html_navigable_active_document_origin(void* navigable, void* context, ReceiveLentValue receive)
+void web_html_navigable_active_document_origin(HTML::Navigable* navigable, void* context, ReceiveLentValue receive)
 {
-    if (auto origin = static_cast<HTML::Navigable*>(navigable)->active_document_origin(); origin.has_value())
+    if (auto origin = navigable->active_document_origin(); origin.has_value())
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
-void* web_html_navigable_one_permitted_sandboxed_navigator(void* navigable)
+HTML::Navigable* web_html_navigable_one_permitted_sandboxed_navigator(HTML::Navigable* navigable)
 {
-    return static_cast<HTML::Navigable*>(navigable)->active_browsing_context_one_permitted_sandboxed_navigator().ptr();
+    return navigable->active_browsing_context_one_permitted_sandboxed_navigator().ptr();
 }
 
 SourceSnapshotParams web_html_snapshot_source_snapshot_params(Node* source_document)
@@ -310,15 +330,15 @@ SourceSnapshotParams web_html_snapshot_source_snapshot_params(Node* source_docum
     return HTML::source_snapshot_params_to_rust(HTML::snapshot_source_snapshot_params(static_cast<Document*>(source_document)));
 }
 
-void web_html_retain_blob_url_entry(Node* source_document, void* navigable, void const* raw_url)
+void web_html_retain_blob_url_entry(Node* source_document, HTML::Navigable* navigable, void const* raw_url)
 {
     URL::URL url;
     url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
     if (auto const* blob = url.blob_url_entry()->object.get_pointer<URL::BlobURLEntry::Blob>())
-        as<Document>(*source_document).page().client().page_did_retain_blob_url_token(static_cast<HTML::Navigable*>(navigable)->id(), blob->token);
+        as<Document>(*source_document).page().client().page_did_retain_blob_url_token(navigable->id(), blob->token);
 }
 
-void web_html_continue_navigation(void* navigable, void const* raw_url, NavigateParams const* params, NavigationSnapshots const* snapshots)
+void web_html_continue_navigation(HTML::Navigable* navigable, void const* raw_url, NavigateParams const* params, NavigationSnapshots const* snapshots)
 {
     URL::URL url;
     url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
@@ -330,7 +350,7 @@ void web_html_continue_navigation(void* navigable, void const* raw_url, Navigate
         params_of_rust_caller.document_resource = Utf16String::from_raw(params->srcdoc);
     auto& cxx_params = params->cxx_params ? *static_cast<HTML::NavigateParams*>(params->cxx_params) : params_of_rust_caller;
 
-    static_cast<HTML::Navigable*>(navigable)->continue_navigation_in_active_document_agent({
+    navigable->continue_navigation_in_active_document_agent({
         .url = move(url),
         .document_resource = move(cxx_params.document_resource),
         .response = cxx_params.response,

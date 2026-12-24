@@ -7,7 +7,7 @@
 use core::ffi::c_void;
 
 use libjs_rust::api::Trace;
-use libweb_rust::html::navigable::is_in_a_destroyed_subtree;
+use libweb_rust::html::navigable::NavigableRef;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
@@ -80,7 +80,8 @@ impl CppNavigable {
     }
 
     pub(crate) fn is_in_a_destroyed_subtree(&self) -> bool {
-        is_in_a_destroyed_subtree(self.0.non_null())
+        // SAFETY: The cell keeps the navigable alive.
+        unsafe { NavigableRef::from_cell(self.0.non_null()) }.is_in_a_destroyed_subtree()
     }
 
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
