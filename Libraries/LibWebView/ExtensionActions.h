@@ -15,7 +15,7 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
-// The Hub's side of the action API of extensions, which Manifest V2 calls browserAction, or pageAction.
+// The Hub's side of the action, browserAction and pageAction APIs.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
 //
 // The Hub keeps what the toolbar button of each extension shows, globally and for each tab, see
