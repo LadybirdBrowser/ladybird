@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("page-action-v3"));
+        try {
+            const { nextMessage } = messageQueue();
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(frame);
+            const { lines, key } = await nextMessage(message => message.lines);
+            for (const line of lines) println(line);
+            if (!key) return;
+            const state = JSON.parse(await internals.extensionActionState(id));
+            println(`button: ${state.title}, enabled: ${state.enabled}`);
+            const items = JSON.parse(await internals.extensionMenuItemsForTesting(JSON.stringify({ buttonOf: id })));
+            println(`menu: ${items.map(item => item.title).join(", ")}`);
+            internals.sendKeyThroughUIProcess(key, internals.MOD_ALT);
+            println(`clicked: ${(await nextMessage(message => message.clicked !== undefined)).clicked}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

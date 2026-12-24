@@ -1,0 +1,7 @@
+action: undefined, pageAction: object
+initially: false, false
+second tab shown: false, true
+after navigation: false
+button: Page, enabled: true
+menu: page_action
+clicked: true
