@@ -26,14 +26,14 @@ checked: a table between the boxes: reused [#b3.b], matches a full rebuild
 checked: a table with collapsed borders between the boxes: reused [#b3.b], matches a full rebuild
 checked: a list item whose empty first box grows: reused [#t #b3.b], matches a full rebuild
 checked: a multi-column container: reused [#a.b #b3.b], matches a full rebuild
-checked: a box with a formatting context of its own and a float in it: reused [#b3.b], matches a full rebuild
+checked: a box with a formatting context of its own and a float in it: reused [#f #b3.b], matches a full rebuild
 checked: margins that stop collapsing through a box: reused [#b2 #b3.b #b4.b], matches a full rebuild
 checked: a container that gets narrower: reused [], matches a full rebuild
 checked: a container whose text-align changes: reused [], matches a full rebuild
 checked: a sticky box: reused [#s.b #b3.b], matches a full rebuild
 checked: a change deep inside a sibling: reused [#a.b #y.b #z.b #b3.b], matches a full rebuild
 checked: two changes in one layout: reused [#b2.b #b4.b], matches a full rebuild
-checked: a scrolled scroll container: reused [#b3.b], scrollTop 30, matches a full rebuild
+checked: a scrolled scroll container: reused [#sc #b3.b], scrollTop 30, matches a full rebuild
 checked: an anchor: reused [#b4.b], matches a full rebuild
 checked: a table cell with a percentage height inside: reused [#pc #b3.b], matches a full rebuild
 checked: a line-clamp container: reused [], matches a full rebuild

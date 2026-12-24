@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #container { display: flow-root; width: 240px; height: 120px; }
+    #before { width: 50px; height: 20px; margin-bottom: 8px; }
+    #block { overflow: hidden; height: 50%; margin: 10px 0 20px; }
+    #block > div { height: 50%; margin-top: 5px; }
+    #after { height: 5px; margin-top: 12px; }
+</style>
+<div id="container">
+    <div id="before"></div>
+    <div id="block"><div></div></div>
+    <div id="after"></div>
+</div>
+<div id="wrapper">
+    <div id="first" style="height: 10px"></div>
+    <div id="second" style="overflow: auto; height: 10px"></div>
+</div>
+<script>
+    test(() => {
+        internals.verifyReusedLayouts();
+        const container = document.getElementById("container");
+        const before = document.getElementById("before");
+        const block = document.getElementById("block");
+        const after = document.getElementById("after");
+        function report() {
+            const rect = block.getBoundingClientRect();
+            println(`block ${rect.x},${rect.y} ${rect.width}x${rect.height} child ${block.firstElementChild.offsetHeight} after ${after.offsetTop}`);
+        }
+
+        report();
+        // Moving an independent block preserves its contents and collapses its outer margins.
+        before.style.height = "40px";
+        report();
+        // A newly floating sibling changes the space available to that same block.
+        before.style.float = "left";
+        report();
+        before.style.float = "none";
+        report();
+        // Its contents still resolve against the new percentage height.
+        container.style.height = "160px";
+        report();
+
+        // Removing the first child puts the second in the open top margin group.
+        const wrapper = document.getElementById("wrapper");
+        const second = document.getElementById("second");
+        println(second.offsetTop - wrapper.offsetTop);
+        document.getElementById("first").remove();
+        println(second.offsetTop - wrapper.offsetTop);
+    });
+</script>

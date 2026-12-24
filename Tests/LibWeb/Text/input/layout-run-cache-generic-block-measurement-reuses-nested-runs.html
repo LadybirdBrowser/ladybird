@@ -23,7 +23,7 @@
                           BlockContainer<DIV>#measured MEASURE max-content block (cache=miss)
                             BlockContainer<DIV>#measured/block RUN (cache=miss)
                               BlockContainer<DIV>#flowRoot/block REUSE SUBTREE
-                          BlockContainer<DIV>#flowRoot/block REUSE SUBTREE
+                          BlockContainer<DIV>#flowRoot REUSE IN-FLOW SUBTREE
                 `,
                 check: equal => {
                     equal(measured.getBoundingClientRect().height, flowRoot.getBoundingClientRect().height + 20, "measured height");

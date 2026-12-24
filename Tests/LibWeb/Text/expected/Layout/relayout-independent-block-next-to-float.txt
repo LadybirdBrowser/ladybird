@@ -1,0 +1,7 @@
+block 0,30 240x60 child 30 after 110
+block 0,50 240x60 child 30 after 130
+block 50,10 190x60 child 30 after 90
+block 0,50 240x60 child 30 after 130
+block 0,50 240x80 child 40 after 150
+10
+0
