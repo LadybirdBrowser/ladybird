@@ -1094,7 +1094,6 @@ pub(crate) struct LinkChange {
     pub(crate) inline_content_changed: bool,
     pub(crate) inline_item_order_changed: bool,
     pub(crate) child_sequence_changed: bool,
-    pub(crate) child_placements_changed: bool,
     pub(crate) offset_changed: bool,
     pub(crate) placement_changed: bool,
     pub(crate) shown_as_changed: bool,
@@ -1192,7 +1191,6 @@ impl FragmentLink {
             inline_item_order_changed: inline_content_changed
                 && new_fragment_differs_in(Fragment::has_same_inline_item_order),
             child_sequence_changed: new_fragment_differs_in(Fragment::has_same_child_sequence),
-            child_placements_changed: new_fragment_differs_in(Fragment::has_same_child_placements),
             offset_changed: previous.is_none_or(|previous| previous.offset != self.offset),
             placement_changed: previous.is_none_or(|previous| !self.has_same_placement(previous)),
             shown_as_changed: previous
