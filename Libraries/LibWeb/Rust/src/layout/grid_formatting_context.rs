@@ -3053,18 +3053,21 @@ impl<'pass> GridFormattingContext<'pass> {
             .collect()
     }
 
-    /// Whether the automatic sizes of a non-replaced item with a preferred aspect ratio are stretched in the row axis
-    /// when the columns are sized again, so that its inline size contributions follow its row through the ratio.
+    /// Whether the automatic sizes of an item with a preferred aspect ratio are stretched in the row axis when the
+    /// columns are sized again, so that its inline size contributions follow its row through the ratio.
     fn item_inline_size_follows_row_size(&self, item: GridItem) -> bool {
         let facts = self.item_facts(item);
+        // NB: Normal alignment stretches a non-replaced item, but not a replaced one, which only an explicit stretch
+        //     stretches.
+        let stretches = match self.item_alignment(item, Axis::Row).position {
+            SelfPosition::Stretch => true,
+            SelfPosition::Normal => !facts.is_replaced_box(),
+            _ => false,
+        };
         facts.has_preferred_aspect_ratio()
-            && !facts.is_replaced_box()
+            && stretches
             && self.item_preferred_size(item, Axis::Column).is_auto()
             && self.item_preferred_size(item, Axis::Row).is_auto()
-            && matches!(
-                self.item_alignment(item, Axis::Row).position,
-                SelfPosition::Normal | SelfPosition::Stretch
-            )
             && (self.grid_item_is_subgridded(item, Axis::Row) || !self.item_has_auto_margin_in_rows(item))
     }
 
@@ -3088,8 +3091,16 @@ impl<'pass> GridFormattingContext<'pass> {
         //
         // NB: So the block-axis constraints of a subgrid with subgridded rows don't limit its inline size through its
         //     preferred aspect ratio either.
+        // NB: A stretched replaced item keeps to its block axis limits too, which replaced element sizing applies to
+        //     its used size.
         let limits = if self.grid_item_is_subgridded(item, Axis::Row) {
             None
+        } else if self.item_facts(item).is_replaced_box() {
+            self.sizing().transferred_inline_size_limits_of_any_box(
+                sizing_context::SizedBox::new(item.box_, &cells),
+                self.item_available_space(item),
+                self.intrinsic_contribution_constraints(item, axis),
+            )
         } else {
             self.sizing().transferred_inline_size_limits(
                 sizing_context::SizedBox::new(item.box_, &cells),
