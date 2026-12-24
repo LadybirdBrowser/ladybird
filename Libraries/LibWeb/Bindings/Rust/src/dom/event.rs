@@ -63,8 +63,6 @@ pub(crate) trait EventInterface: Interface + InlineParent<Self::BaseEvent> {
 }
 
 impl Inherits<Event> for Event {
-    const PARENT_IS_AT_START: bool = true;
-
     fn parent(&self) -> &Event {
         self
     }
