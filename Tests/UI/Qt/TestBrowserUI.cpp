@@ -1115,6 +1115,27 @@ static QPointer<ExtensionPopover> open_popup_from_button(BrowserWindow& window, 
     return extension_popover(window);
 }
 
+TEST_CASE(extension_popup_is_at_its_button_as_it_is_shown)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    // NB: The activation of a window closes the popovers of the others.
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+    auto* button = button_of_slow_popup(window);
+    VERIFY(button);
+
+    auto popover = open_popup_from_button(window, *button);
+    Optional<QPoint> position_as_shown;
+    popover->on_visibility_change = [&](bool visible) {
+        if (visible)
+            position_as_shown = popover->pos();
+    };
+    VERIFY(QTest::qWaitFor([&] { return popover && popover->isVisible(); }));
+    EXPECT(position_as_shown == popover->pos());
+
+    popover->dismiss();
+    EXPECT(QTest::qWaitFor([&] { return !popover; }));
+}
+
 TEST_CASE(extension_popup_is_shown_once_its_page_has_content_at_its_final_size)
 {
     auto& window = Application::the().new_window({ URL::about_blank() });

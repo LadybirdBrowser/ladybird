@@ -2581,6 +2581,8 @@ void WindowToolbar::open_extension_popup(RemoteView const& owner_view, u64 view_
             popover->dismiss();
             return;
         }
+        // NB: A Wayland compositor may not move a popup that is open, so the popover has to be in place as it is shown.
+        move_popover_to_button(*popover, extension_popup_anchor());
         popover->show();
         move_popover_to_button(*popover, extension_popup_anchor());
         popover->raise();
