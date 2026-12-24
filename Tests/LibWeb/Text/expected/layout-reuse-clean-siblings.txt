@@ -63,4 +63,12 @@ moved: a float added above a clearing grandchild pulled up by a negative margin:
 moved: a float added above a box with a negative margin whose first child clears: reused [#a.b #sp #b3.b], c top 90, matches a full rebuild
 moved: a float added above a clearing first child whose negative margin joins its container's: reused [#a.b #sp #b3.b], c top 35, matches a full rebuild
 moved: a float added above a first child clearing both sides whose negative margin joins its container's: reused [#a.b #sp #b3.b], c top 35, matches a full rebuild
-moved: reads after each write: 31 33 35 37 39
+moved: write 1: reused [#b2.b #b3.b #b4.b], b4 top 31
+moved: write 2: reused [#a.b #b2.b #b4.b], b4 top 33
+moved: write 3: reused [#b2.b #b3.b #b4.b], b4 top 35
+moved: write 4: reused [#a.b #b2.b #b4.b], b4 top 37
+moved: write 5: reused [#b2.b #b3.b #b4.b], b4 top 39
+moved: height 25: reused [#empty], line left 0
+moved: height 10: reused [#empty], line left 40
+moved: height 23: reused [#empty], line left 0
+moved: height 22: reused [#empty], line left 40
