@@ -1,0 +1,35 @@
+mouse, pressed on the page and released on a control: pointerdown, mousedown, pointerup, mouseup, click
+mouse, pressed on the picture and released on a control: pointerdown, mousedown, pointerup, mouseup, click
+pen, pressed on the page and released on a control: pointerdown, mousedown, pointerup, mouseup, click
+mouse, pressed on the page and released on the timeline: pointerdown, mousedown, pointerup, mouseup, click
+mouse, pressed on the picture and released on the timeline: pointerdown, mousedown, pointerup, mouseup, click
+pen, pressed on the page and released on the timeline: pointerdown, mousedown, pointerup, mouseup, click
+touch, pressed on the page and released on a control: pointerdown, touchstart, pointerup, touchend, mousedown, mouseup, click
+mouse, pressed on a control and released on it: pointerdown, mousedown, pointerup, mouseup, click
+mouse, pressed on the page and canceled on a control: pointerdown, mousedown, pointercancel, mouseup
+mouse, pressed on a control and canceled on it: pointerdown, mousedown, pointercancel, mouseup
+mouse, pressed on a control and canceled on the page: pointerdown, mousedown, pointercancel, mouseup
+mouse, pressed on the timeline and canceled on the page: pointerdown, mousedown, pointercancel, mouseup
+pen, pressed on the page and canceled on a control: pointerdown, mousedown, pointercancel, mouseup
+pen, pressed on a control and canceled on it: pointerdown, mousedown, pointercancel, mouseup
+pen, pressed on a control and canceled on the page: pointerdown, mousedown, pointercancel, mouseup
+touch, pressed on the page and canceled on a control: pointerdown, touchstart, pointercancel, touchcancel
+touch, pressed on a control and canceled on it: pointerdown, touchstart, pointercancel, touchcancel
+touch, pressed on a control and canceled on the page: pointerdown, touchstart, pointercancel, touchcancel
+mouse, primary button pressed on a control and secondary one on the page, both released on it: pointerdown, mousedown, mousedown, mouseup, pointerup, mouseup, click
+mouse, primary button pressed on the page and secondary one on a control, both released on it: pointerdown, mousedown, mousedown, mouseup, pointerup, mouseup, click
+mouse, primary button pressed on a control and secondary one on the page, canceled on it: pointerdown, mousedown, mousedown, pointercancel, mouseup
+pen, primary button pressed on a control and secondary one on the page, both released on it: pointerdown, mousedown, mousedown, mouseup, pointerup, mouseup, click
+keys, the first pressed on the page and the second on a control, both released on it: keydown a, keydown b, keyup a, keyup b
+key, pressed on a control and then on the page, and released on a control: keydown a, keyup a, keydown a, keyup a
+key, pressed on a control and released on the page, and then pressed and released there: keydown a, keyup a, keydown a, keyup a
+space, pressed on a control and released on a button, and then pressed and released there: keydown  , keyup  , keydown  , keyup  , click
+key, pressed on a control, repeated on the page and released there: keydown a, keydown a, keyup a
+key, pressed on the page, repeated on a control and released there: keydown a, keydown a, keyup a
+key, pressed on a control and released in a frame, and then pressed and released there: keydown a, keyup a in the frame, keydown a in the frame, keyup a in the frame
+mouse, pressed on a control and released on its replacement: pointerdown, mousedown, pointerup, mouseup
+mouse, pressed on a control and canceled on its replacement: pointerdown, mousedown, mouseup
+pen, pressed on a control and released on its replacement: pointerdown, mousedown, pointerup, mouseup
+pen, pressed on a control and canceled on its replacement: pointerdown, mousedown, mouseup
+touch, pressed on a control and released on its replacement: pointerdown, touchstart, pointerup, mousedown, mouseup
+touch, pressed on a control and canceled on its replacement: pointerdown, touchstart

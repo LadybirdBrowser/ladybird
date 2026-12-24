@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+
+    video {
+        display: block;
+        width: 300px;
+        height: 150px;
+    }
+
+    #below {
+        width: 300px;
+        height: 50px;
+    }
+</style>
+<script src="../include.js"></script>
+<div id="parent">
+    <video id="video" controls muted></video>
+    <div id="below"></div>
+    <a href="#link"><video id="videoWithoutSource" controls></video></a>
+</div>
+<script>
+    promiseTest(async () => {
+        const video = document.getElementById("video");
+        video.src = "../../../Assets/test-webm.webm";
+        await new Promise(resolve => video.addEventListener("loadeddata", resolve, { once: true }));
+
+        const seen = new Set();
+        const types = [
+            "pointerdown", "mousedown", "pointermove", "mousemove", "pointerup", "mouseup", "click", "auxclick",
+            "gotpointercapture", "lostpointercapture", "dragstart",
+        ];
+        for (const type of types)
+            window.addEventListener(type, () => seen.add(type), true);
+
+        const pageY = document.getElementById("below").getBoundingClientRect().top + 25;
+        const isAt = progress => Math.abs(video.currentTime / video.duration - progress) < 0.02;
+
+        // Presses the slider at a quarter, moves to its middle at releaseY, releases there and moves back.
+        function drag(name, slider, releaseY, { whileDragging = () => {}, report }) {
+            const rect = slider.getBoundingClientRect();
+            const y = rect.top + rect.height / 2;
+            const x = progress => rect.left + rect.width * progress;
+            internals.mouseMove(x(0.25), y);
+            seen.clear();
+            internals.mouseDown(x(0.25), y);
+            whileDragging(x(0.25), y);
+            internals.mouseMove(x(0.5), releaseY ?? y, 0, 1);
+            internals.mouseUp(x(0.5), releaseY ?? y);
+            println(`${name}: ${[...seen].join(", ") || "no events"}`);
+            println(`  after the release: ${report()}`);
+            internals.mouseMove(x(0.25), releaseY ?? y);
+            println(`  after another move: ${report()}`);
+        }
+
+        const timeline = internals.getShadowRoot(video).querySelector(".timeline");
+        const timelineReport = { report: () => `at the middle: ${isAt(0.5)}` };
+        drag("timeline, released on it", timeline, null, timelineReport);
+        drag("timeline, released on the picture", timeline, 40, timelineReport);
+        drag("timeline, released on the page", timeline, pageY, timelineReport);
+        drag("timeline, released outside the window", timeline, -100, timelineReport);
+        drag("timeline, with the middle button clicked meanwhile", timeline, pageY, {
+            whileDragging: (x, y) => {
+                internals.mouseDown(x, y, 1, internals.BUTTON_MIDDLE, 0, 5);
+                internals.mouseUp(x, y, internals.BUTTON_MIDDLE, 0, 1);
+            },
+            ...timelineReport,
+        });
+
+        await video.play();
+        drag("timeline of a playing video", timeline, pageY, {
+            whileDragging: () => println(`paused while dragging: ${video.paused}`),
+            report: () => `paused: ${video.paused}`,
+        });
+        video.pause();
+
+        const volume = internals.getShadowRoot(video).querySelector(".volume");
+        drag("volume, released on the page", volume, pageY, {
+            report: () => `at the middle: ${Math.abs(video.volume - 0.5) < 0.02}`,
+        });
+
+        const timelineWithoutRange = internals.getShadowRoot(videoWithoutSource).querySelector(".timeline");
+        drag("timeline without a seekable range, in a link", timelineWithoutRange, pageY, {
+            report: () => `current time: ${videoWithoutSource.currentTime}`,
+        });
+
+        const pen = { pointer: { pointerType: "pen", pointerId: 2 } };
+        const rect = timeline.getBoundingClientRect();
+        const y = rect.top + rect.height / 2;
+        await internals.mouseEventThroughUIProcess("mousemove", rect.left + rect.width / 4, y, pen);
+        seen.clear();
+        await internals.mouseEventThroughUIProcess("mousedown", rect.left + rect.width / 4, y, pen);
+        await internals.mouseEventThroughUIProcess("mousemove", rect.left + rect.width * 0.75, pageY, pen);
+        await internals.mouseEventThroughUIProcess("mouseup", rect.left + rect.width * 0.75, pageY, pen);
+        println(`timeline, dragged by a pen and released on the page: ${[...seen].join(", ") || "no events"}`);
+        println(`  after the release: at three quarters: ${isAt(0.75)}`);
+
+        // The mouse can not take over from the pen that drags a slider of the same controls.
+        video.volume = 1;
+        const volumeRect = volume.getBoundingClientRect();
+        const volumeX = volumeRect.left + volumeRect.width / 4;
+        const volumeY = volumeRect.top + volumeRect.height / 2;
+        await internals.mouseEventThroughUIProcess("mousemove", rect.left + rect.width / 4, y, pen);
+        await internals.mouseEventThroughUIProcess("mousedown", rect.left + rect.width / 4, y, pen);
+        internals.mouseDown(volumeX, volumeY);
+        internals.mouseMove(volumeX + 5, volumeY, 0, 1);
+        internals.mouseUp(volumeX + 5, volumeY);
+        println("timeline, dragged by a pen while the mouse clicks the volume:");
+        println(`  after the click: volume: ${video.volume}`);
+        await internals.mouseEventThroughUIProcess("mousemove", rect.left + rect.width / 2, y, pen);
+        await internals.mouseEventThroughUIProcess("mouseup", rect.left + rect.width / 2, y, pen);
+        println(`  after the release: at the middle: ${isAt(0.5)}`);
+        internals.mouseDown(volumeRect.left + volumeRect.width / 2, volumeY);
+        internals.mouseUp(volumeRect.left + volumeRect.width / 2, volumeY);
+        println(`  after another click: volume at the middle: ${Math.abs(video.volume - 0.5) < 0.02}`);
+    });
+</script>
