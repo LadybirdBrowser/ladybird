@@ -19,7 +19,7 @@
 #ifdef AK_OS_MACOS
 #    include <LibCore/MappedFile.h>
 #    include <LibGfx/DecodedImageFrame.h>
-#    include <LibGfx/ImageFormats/PNGLoader.h>
+#    include <LibGfx/ImageFormats/ImageDecoder.h>
 
 #    include <IOSurface/IOSurface.h>
 #endif
@@ -144,7 +144,7 @@ static u32 surface_seed(Core::IOSurfaceHandle const& surface)
 TEST_CASE(decoded_pixels_are_unlocked_before_sharing_the_iosurface)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map("test-inputs/png/apng-1-frame.png"sv));
-    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     auto frame = TRY_OR_FAIL(decoder->frame(0));
     frame.image->set_alpha_type_destructive(Gfx::AlphaType::Premultiplied);
 

@@ -6,27 +6,26 @@
 
 #include <AK/MemoryStream.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/ImageFormats/JPEGLoader.h>
+#include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibGfx/ImageFormats/JPEGWriter.h>
-#include <LibGfx/ImageFormats/PNGLoader.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibTest/TestCase.h>
 
-static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> expect_single_frame(Gfx::ImageDecoderPlugin& plugin_decoder)
+static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> expect_single_frame(Gfx::ImageDecoder& decoder)
 {
-    EXPECT_EQ(plugin_decoder.frame_count(), 1u);
-    EXPECT(!plugin_decoder.is_animated());
-    EXPECT(!plugin_decoder.loop_count());
+    EXPECT_EQ(decoder.frame_count(), 1u);
+    EXPECT(!decoder.is_animated());
+    EXPECT(!decoder.loop_count());
 
-    auto frame_descriptor = TRY(plugin_decoder.frame(0));
+    auto frame_descriptor = TRY(decoder.frame(0));
     EXPECT_EQ(frame_descriptor.duration, 0);
     return *frame_descriptor.image;
 }
 
-static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> expect_single_frame_of_size(Gfx::ImageDecoderPlugin& plugin_decoder, Gfx::IntSize size)
+static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> expect_single_frame_of_size(Gfx::ImageDecoder& decoder, Gfx::IntSize size)
 {
-    EXPECT_EQ(plugin_decoder.size(), size);
-    auto frame = TRY(expect_single_frame(plugin_decoder));
+    EXPECT_EQ(decoder.size(), size);
+    auto frame = TRY(expect_single_frame(decoder));
     EXPECT_EQ(frame->size(), size);
     return frame;
 }
@@ -43,11 +42,11 @@ static ErrorOr<ByteBuffer> encode_bitmap(Gfx::Bitmap const& bitmap, ExtraArgs...
     }
 }
 
-template<class Writer, class Loader>
+template<class Writer>
 static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> get_roundtrip_bitmap(Gfx::Bitmap const& bitmap)
 {
     auto encoded_data = TRY(encode_bitmap<Writer>(bitmap));
-    return expect_single_frame_of_size(*TRY(Loader::create(encoded_data)), bitmap.size());
+    return expect_single_frame_of_size(*TRY(Gfx::ImageDecoder::create(encoded_data)), bitmap.size());
 }
 
 static void expect_bitmaps_equal(Gfx::Bitmap const& a, Gfx::Bitmap const& b)
@@ -58,10 +57,10 @@ static void expect_bitmaps_equal(Gfx::Bitmap const& a, Gfx::Bitmap const& b)
             EXPECT_EQ(a.get_pixel(x, y), b.get_pixel(x, y));
 }
 
-template<class Writer, class Loader>
+template<class Writer>
 static ErrorOr<void> test_roundtrip(Gfx::Bitmap const& bitmap)
 {
-    auto decoded = TRY((get_roundtrip_bitmap<Writer, Loader>(bitmap)));
+    auto decoded = TRY(get_roundtrip_bitmap<Writer>(bitmap));
     expect_bitmaps_equal(*decoded, bitmap);
     return {};
 }
@@ -95,7 +94,7 @@ static ErrorOr<AK::NonnullRefPtr<Gfx::Bitmap>> create_test_rgba_bitmap()
 TEST_CASE(test_jpeg)
 {
     // JPEG is lossy, so the roundtripped bitmap won't match the original bitmap. But it should still have the same size.
-    (void)TRY_OR_FAIL((get_roundtrip_bitmap<Gfx::JPEGWriter, Gfx::JPEGImageDecoderPlugin>(TRY_OR_FAIL(create_test_rgb_bitmap()))));
+    (void)TRY_OR_FAIL(get_roundtrip_bitmap<Gfx::JPEGWriter>(TRY_OR_FAIL(create_test_rgb_bitmap())));
 }
 
 TEST_CASE(test_jpeg_icc_profile)
@@ -108,7 +107,7 @@ TEST_CASE(test_jpeg_icc_profile)
     auto bitmap = TRY_OR_FAIL(create_test_rgb_bitmap());
     auto encoded_data = TRY_OR_FAIL(encode_bitmap<Gfx::JPEGWriter>(*bitmap, Gfx::JPEGWriter::Options { .icc_data = icc_data.bytes() }));
 
-    auto decoder = TRY_OR_FAIL(Gfx::JPEGImageDecoderPlugin::create(encoded_data));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(encoded_data));
     (void)TRY_OR_FAIL(expect_single_frame_of_size(*decoder, bitmap->size()));
     auto decoded_icc_data = TRY_OR_FAIL(decoder->icc_data());
     EXPECT(decoded_icc_data.has_value());
@@ -124,6 +123,6 @@ TEST_CASE(test_jpeg_too_wide)
 
 TEST_CASE(test_png)
 {
-    TRY_OR_FAIL((test_roundtrip<Gfx::PNGWriter, Gfx::PNGImageDecoderPlugin>(TRY_OR_FAIL(create_test_rgb_bitmap()))));
-    TRY_OR_FAIL((test_roundtrip<Gfx::PNGWriter, Gfx::PNGImageDecoderPlugin>(TRY_OR_FAIL(create_test_rgba_bitmap()))));
+    TRY_OR_FAIL(test_roundtrip<Gfx::PNGWriter>(TRY_OR_FAIL(create_test_rgb_bitmap())));
+    TRY_OR_FAIL(test_roundtrip<Gfx::PNGWriter>(TRY_OR_FAIL(create_test_rgba_bitmap())));
 }

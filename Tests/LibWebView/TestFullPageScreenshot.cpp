@@ -42,8 +42,7 @@ static NonnullRefPtr<Gfx::Bitmap> decode_screenshot(NonnullRefPtr<Core::Promise<
     auto path = MUST(result.release_value());
     auto file = MUST(Core::File::open(path.string(), Core::File::OpenMode::Read));
     auto bytes = MUST(file->read_until_eof());
-    auto decoder = MUST(Gfx::ImageDecoder::try_create_for_raw_bytes(bytes, "image/png"sv));
-    VERIFY(decoder);
+    auto decoder = MUST(Gfx::ImageDecoder::create(bytes));
     return MUST(decoder->frame(0)).image;
 }
 
@@ -148,8 +147,7 @@ TEST_CASE(full_page_screenshot_of_a_scrolled_page_starts_at_the_top)
 
     auto file = TRY_OR_FAIL(Core::File::open(path.string(), Core::File::OpenMode::Read));
     auto bytes = TRY_OR_FAIL(file->read_until_eof());
-    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::try_create_for_raw_bytes(bytes, "image/png"sv));
-    VERIFY(decoder);
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bytes));
     auto bitmap = TRY_OR_FAIL(decoder->frame(0)).image;
 
     EXPECT_EQ(bitmap->size(), Gfx::IntSize(800, 2000));
