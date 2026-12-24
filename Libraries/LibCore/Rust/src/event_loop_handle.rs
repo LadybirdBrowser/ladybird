@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::time::Duration;
+use ak::time::{Duration, MonotonicTime};
 use std::cell::Cell;
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
@@ -195,7 +195,12 @@ impl<T: 'static> LoopBoundWeak<T> {
 struct TimerState {
     active: bool,
     interval: Duration,
-    start_generation: u64,
+    // When the timer times out, if it is active.
+    deadline: MonotonicTime,
+    // The number of the last event that was posted, and when it comes if it is still to come. One that comes before the
+    // deadline of a timer that was restarted posts the next, so that restarting a timer over and over posts no events.
+    last_event: u64,
+    pending_event_time: Option<MonotonicTime>,
 }
 
 struct TimerShared {
@@ -242,7 +247,9 @@ impl Timer {
                 state: Mutex::new(TimerState {
                     active: false,
                     interval,
-                    start_generation: 0,
+                    deadline: MonotonicTime::now(),
+                    last_event: 0,
+                    pending_event_time: None,
                 }),
             }),
         }
@@ -271,8 +278,7 @@ impl Timer {
     }
 
     pub fn stop(&self) {
-        let mut state = self.shared.state.lock().unwrap();
-        TimerShared::stop_while_locked(&mut state);
+        self.shared.state.lock().unwrap().active = false;
     }
 }
 
@@ -284,52 +290,54 @@ impl Drop for Timer {
 
 impl TimerShared {
     fn start_while_locked(shared: &Arc<Self>, state: &mut TimerState, interval: Duration) {
-        if state.active {
-            return;
+        if !state.active {
+            Self::restart_while_locked(shared, state, interval);
         }
-        state.interval = interval;
-        Self::post_timeout_while_locked(shared, state, interval);
-        state.active = true;
     }
 
     fn restart_while_locked(shared: &Arc<Self>, state: &mut TimerState, interval: Duration) {
-        if state.active {
-            Self::stop_while_locked(state);
-        }
-        Self::start_while_locked(shared, state, interval);
+        state.active = true;
+        state.interval = interval;
+        state.deadline = MonotonicTime::now() + interval;
+        Self::post_event_while_locked(shared, state, interval);
     }
 
-    fn stop_while_locked(state: &mut TimerState) {
-        if !state.active {
+    fn post_event_while_locked(shared: &Arc<Self>, state: &mut TimerState, delay: Duration) {
+        if state.pending_event_time.is_some_and(|time| time <= state.deadline) {
             return;
         }
-        state.start_generation = state.start_generation.wrapping_add(1);
-        state.active = false;
-    }
-
-    fn post_timeout_while_locked(shared: &Arc<Self>, state: &TimerState, interval: Duration) {
+        state.pending_event_time = Some(state.deadline);
+        state.last_event = state.last_event.wrapping_add(1);
+        let event = state.last_event;
         let weak_shared = Arc::downgrade(shared);
-        let start_generation = state.start_generation;
-        shared.event_loop.post_after(
-            interval,
-            Box::new(move || Self::timer_event(&weak_shared, start_generation)),
-        );
+        shared
+            .event_loop
+            .post_after(delay, Box::new(move || Self::timer_event(&weak_shared, event)));
     }
 
-    fn timer_event(weak_shared: &Weak<Self>, start_generation: u64) {
+    fn timer_event(weak_shared: &Weak<Self>, event: u64) {
         let Some(shared) = weak_shared.upgrade() else {
             return;
         };
         {
             let mut state = shared.state.lock().unwrap();
-            if !state.active || state.start_generation != start_generation {
+            if state.last_event != event {
                 return;
             }
-            if shared.single_shot {
-                Self::stop_while_locked(&mut state);
-            } else {
+            state.pending_event_time = None;
+            if !state.active {
+                return;
+            }
+            let now = MonotonicTime::now();
+            if now < state.deadline {
+                let delay = state.deadline - now;
+                Self::post_event_while_locked(&shared, &mut state, delay);
+                return;
+            }
+            state.active = false;
+            if !shared.single_shot {
                 let interval = state.interval;
-                Self::post_timeout_while_locked(&shared, &state, interval);
+                Self::restart_while_locked(&shared, &mut state, interval);
             }
         }
 
@@ -703,6 +711,27 @@ mod tests {
         timer.restart_with_interval(Duration::zero());
         event_loop.pump();
         assert_eq!(timeouts.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_timer_that_is_restarted_waits_with_one_event() {
+        let event_loop = ManuallyPumpedEventLoop::create();
+        let interval = Duration::from_milliseconds(30);
+        let (timer, timeouts) = counting_timer(&event_loop, true, interval);
+
+        let mut last_restart = MonotonicTime::now();
+        let mut event_count = 0;
+        for _ in 0..100 {
+            last_restart = MonotonicTime::now();
+            timer.restart();
+            event_count += event_loop.pump();
+        }
+        while timeouts.load(Ordering::SeqCst) == 0 {
+            event_count += event_loop.pump_waiting_for_tasks(TEST_TIME_LIMIT);
+        }
+        assert!(MonotonicTime::now() - last_restart >= interval);
+        assert!(event_count < 50, "{event_count} events");
+        assert!(!timer.is_active());
     }
 
     #[test]
