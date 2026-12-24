@@ -22,6 +22,7 @@ extern crate ladybird_allocator;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
 use libgc_api::cell::{self, Allocator, RustCell};
@@ -151,6 +152,20 @@ static WORD_TYPE_INFO: CellTypeInfo = cell::type_info_of::<WordCell>(None);
 
 /// The type info of the test cells of an allocator whose cells may move, which has blocks of its own.
 static MOVABLE_TYPE_INFO: CellTypeInfo = cell::type_info_of::<TestCell>(None);
+
+/// How often the external memory of a cell was measured.
+static MEASUREMENTS: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "C" fn measure_external_memory(_: *const c_void) -> usize {
+    MEASUREMENTS.fetch_add(1, Ordering::Relaxed);
+    10
+}
+
+/// The type info of test cells that may move and that claim to hold memory outside the heap.
+static MEASURED_TYPE_INFO: CellTypeInfo = CellTypeInfo {
+    external_memory_size: Some(measure_external_memory),
+    ..cell::type_info_of::<TestCell>(None)
+};
 
 unsafe extern "C" fn gather_no_roots(_context: *mut c_void, _visitor: *mut GCVisitor) {}
 
@@ -334,5 +349,66 @@ pub extern "C" fn libgc_api_test_forwarding_across_blocks_and_allocators() {
         for allocator in allocators {
             allocator.destroy();
         }
+    }
+}
+
+/// The collector keeps the total of the external memory of the old cells that start on each card, which moves with none
+/// of them, so the minor collection after a move has to measure them again, and only that one.
+#[unsafe(no_mangle)]
+pub extern "C" fn libgc_api_test_moved_cells_have_their_external_memory_measured_again() {
+    check_layout();
+    let destroyed = Box::new(Cell::new(0));
+    // SAFETY: Only this thread uses the heap. The root keeps the chain live, and the heap is destroyed before the
+    //         allocator.
+    unsafe {
+        let heap = capi::gc_heap_create(gather_no_roots, core::ptr::null_mut(), false);
+        capi::gc_heap_set_incremental_sweep_enabled(&*heap, false);
+        capi::gc_heap_set_moves_everything_for_testing(&*heap, false);
+        let type_info = core::ptr::from_ref(&MEASURED_TYPE_INFO).cast();
+        let allocator = Allocator::new(&MEASURED_TYPE_INFO, TestCell::NAME, type_info);
+        capi::gc_allocator_set_movable(allocator.as_raw());
+        capi::gc_allocator_set_has_write_barriers(allocator.as_raw(), 0);
+
+        // Long enough to span several blocks, all of whose cards have to be invalidated.
+        const COUNT: usize = 2048;
+        capi::gc_heap_defer_gc(&*heap);
+        let mut head: Option<NonNull<TestCell>> = None;
+        for _ in 0..COUNT {
+            let cell = cell::allocate_with(heap, &allocator, |_| TestCell {
+                header: CellHeader::new(),
+                next: TestMember(Cell::new(0)),
+                destroyed: &raw const *destroyed,
+            });
+            if let Some(previous) = head {
+                cell.as_ref().next.set(previous);
+            }
+            head = Some(cell);
+        }
+        let head = head.unwrap();
+        let root = capi::gc_root_create(head.as_ptr().cast());
+        let second = WeakImpl::for_cell(head.as_ref().next.cell_address().unwrap());
+        capi::gc_heap_undefer_gc(&*heap);
+
+        let collect_young_and_count_measurements = || {
+            MEASUREMENTS.store(0, Ordering::Relaxed);
+            capi::gc_heap_collect_garbage(&*heap, capi::GC_COLLECTION_TYPE_COLLECT_YOUNG_GARBAGE, false);
+            MEASUREMENTS.load(Ordering::Relaxed)
+        };
+        capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+        assert_eq!(collect_young_and_count_measurements(), 0);
+
+        let old_address = second.cell().unwrap();
+        capi::gc_heap_set_moves_everything_for_testing(&*heap, true);
+        capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+        capi::gc_heap_set_moves_everything_for_testing(&*heap, false);
+        assert!(second.cell().unwrap() != old_address);
+        assert_eq!(collect_young_and_count_measurements(), COUNT);
+        assert_eq!(collect_young_and_count_measurements(), 0);
+
+        capi::gc_root_destroy(root);
+        drop(second);
+        capi::gc_heap_destroy(heap);
+        assert_eq!(destroyed.get() as usize, COUNT);
+        allocator.destroy();
     }
 }

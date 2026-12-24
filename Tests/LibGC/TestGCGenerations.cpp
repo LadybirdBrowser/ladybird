@@ -112,7 +112,7 @@ TEST_CASE(minor_collections_reuse_external_memory_totals_until_a_store_invalidat
         collect(CollectYoungGarbage, 320, 1);
         collect(CollectYoungGarbage, 320, 0);
 
-        // A store to the first cell must invalidate the total for their whole block.
+        // A store to the first cell must invalidate the total of the cells that start on its card.
         first->replace_storage(30, *heap.allocate<GenerationCell>());
         collect(CollectYoungGarbage, 230, 2);
         collect(CollectYoungGarbage, 230, 0);
@@ -120,6 +120,37 @@ TEST_CASE(minor_collections_reuse_external_memory_totals_until_a_store_invalidat
     }
     collect(CollectGarbage, 30, 1);
     collect(CollectYoungGarbage, 30, 0);
+}
+
+TEST_CASE(minor_collections_only_measure_external_memory_near_a_store)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.set_incremental_sweep_enabled(false);
+    heap.enable_stats();
+    auto live_external_bytes = [&] {
+        AK::JsonObject stats;
+        heap.add_stats(stats);
+        return stats.get_u64("gc.live_external_bytes"sv).value();
+    };
+
+    constexpr size_t cell_count = 1000;
+    Vector<GC::Root<CellWithExternalMemory>> cells;
+    for (size_t i = 0; i < cell_count; ++i)
+        cells.append(GC::make_root(heap.allocate<CellWithExternalMemory>(10)));
+    heap.collect_garbage_without_scanning_the_stack();
+    EXPECT_EQ(live_external_bytes(), cell_count * 10);
+
+    size_t expected_bytes = cell_count * 10;
+    for (size_t i = 0; i < cell_count; i += 7) {
+        cells[i]->replace_storage(25, *heap.allocate<GenerationCell>());
+        expected_bytes += 15;
+        CellWithExternalMemory::s_measurements = 0;
+        heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+        EXPECT_EQ(live_external_bytes(), expected_bytes);
+        // The cell can span two cards, and share the first of them with cells that start on the one before.
+        EXPECT(CellWithExternalMemory::s_measurements <= 3 * (1 << GC::CARD_SHIFT) / sizeof(CellWithExternalMemory) + 3);
+    }
 }
 
 TEST_CASE(a_minor_collection_only_frees_young_cells_and_promotes_survivors)
