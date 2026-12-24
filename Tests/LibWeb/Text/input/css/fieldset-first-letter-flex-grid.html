@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    fieldset { margin: 0; border: 0; padding: 0; font: 10px/1 monospace }
+    fieldset::first-letter { font-size: 40px }
+</style>
+<fieldset style="display: flex">a</fieldset>
+<script>
+    test(() => {
+        const fieldset = document.querySelector("fieldset");
+        for (const display of ["flex", "grid", "inline-flex", "inline-grid", "block", "inline-block", "flex"]) {
+            fieldset.style.display = display;
+            println(`${display}: ${fieldset.offsetHeight}`);
+        }
+    });
+</script>

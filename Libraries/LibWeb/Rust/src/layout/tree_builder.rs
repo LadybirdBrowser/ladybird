@@ -1888,6 +1888,11 @@ enum FirstLetterSearch {
 
 // https://drafts.csswg.org/css-pseudo-4/#first-letter-application
 fn find_first_letter_in_block(host: &mut TreeBuilderHost<'_>, block: LayoutNode) -> FirstLetterSearch {
+    if !node_facts::has_flag(host.data(block), NodeFlag::Anonymous)
+        && node_facts::node_is_flex_or_grid_container(host.style(block))
+    {
+        return FirstLetterSearch::Blocked;
+    }
     // NB: This walks a block container's inline descendants looking for the first-letter text. If the block has block
     //     children instead of inline, recurses into each in-flow block child in turn.
     if node_facts::has_flag(host.data(block), NodeFlag::ChildrenAreInline) {
