@@ -17,14 +17,14 @@ use libweb_rust::dom::fullscreen::{self, FullscreenRequestType};
 use libweb_rust::dom::node::NodeCell;
 
 use super::page_client::FullscreenClientRequest;
-use super::state::{PageState, PageStateRef, document_from, document_of};
+use super::state::{PageState, PageStateRef};
 use crate::bindings::Exception;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{deferred_invoke, promise_from_abi};
 use crate::bindings::world::{StoredPromise, on_main_thread};
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_from, document_of};
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 
 /// Laid out as HTML::CrossProcessId.

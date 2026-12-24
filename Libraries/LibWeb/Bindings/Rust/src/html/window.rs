@@ -58,7 +58,7 @@ use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
 use crate::css::screen::Screen;
 use crate::css::visual_viewport::VisualViewport;
-use crate::dom::document::{self, CppDocument};
+use crate::dom::document::{self, CppDocument, document_of};
 use crate::dom::event::AnyEvent;
 use crate::html::bar_prop::BarProp;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -88,7 +88,6 @@ use crate::html::window_or_worker_global_scope::{
 use crate::html::window_proxy::web_html_global_this_window_proxy_of_window;
 use crate::media_capture::media_devices::MediaDevices;
 use crate::page::page::CppPage;
-use crate::page::state::document_of;
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;

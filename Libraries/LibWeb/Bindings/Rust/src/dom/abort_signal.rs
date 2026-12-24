@@ -15,46 +15,24 @@ use libjs_rust::api::{
     Gc, GcRefCell, MarkedVec, NativeFunction, OwnedExecutionContext, Realm, Throw, Trace, Value, Vm, call,
 };
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{OnceSteps, TaskSource, exception_value, queue_a_global_task};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
 
-unsafe extern "C" {
-    fn web_dom_run_abort_algorithm(algorithm: *mut c_void);
-}
-
-/// An abort algorithm of LibWeb's C++ code, a GC::Function<void()>.
-#[derive(Clone, Trace)]
-pub(crate) struct CppAbortAlgorithm(CppCell);
-
-impl CppAbortAlgorithm {
-    fn from_lent(algorithm: &LentCppCell<cpp_class::AbortAlgorithm>) -> Self {
-        Self(CppCell::from_lent(algorithm))
-    }
-
-    fn run(&self) {
-        // SAFETY: The algorithm is a live GC::Function<void()>.
-        unsafe { web_dom_run_abort_algorithm(self.0.as_ptr()) };
-    }
-}
-
 #[derive(Clone, Trace)]
 pub(crate) enum AbortAlgorithm {
-    Cpp(CppAbortAlgorithm),
     Rust(Gc<NativeFunction>),
-    /// Steps that run without an execution context of their own, as the abort algorithms of C++ code do.
+    /// Steps that run without an execution context of their own.
     Steps(OnceSteps),
 }
 
 impl AbortAlgorithm {
     fn run(&self, vm: &Vm) {
         match self {
-            Self::Cpp(algorithm) => algorithm.run(),
             Self::Rust(algorithm) => {
                 // NB: The algorithm cannot fail, but it can run into the abort of the script that it calls.
                 let result = call(vm, Value::from_object(*algorithm), Value::UNDEFINED, &[]);
@@ -362,27 +340,4 @@ impl AbortSignal {
         // 5. Return resultSignal.
         result_signal
     }
-}
-
-/// Returns whether the signal is aborted.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_aborted(signal: &InterfaceCell) -> bool {
-    signal.object::<AbortSignal>().aborted()
-}
-
-/// Adds a C++ abort algorithm and returns its identifier if the signal accepts it.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_add_abort_algorithm(
-    signal: &InterfaceCell,
-    algorithm: &LentCppCell<cpp_class::AbortAlgorithm>,
-    id: &mut u64,
-) -> bool {
-    let vm = signal.vm();
-    let signal = signal.object::<AbortSignal>();
-    let algorithm = AbortAlgorithm::Cpp(CppAbortAlgorithm::from_lent(algorithm));
-    let Some(algorithm_id) = signal.add_abort_algorithm(vm, algorithm) else {
-        return false;
-    };
-    *id = algorithm_id;
-    true
 }

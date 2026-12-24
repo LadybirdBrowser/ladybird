@@ -16,12 +16,12 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, GcRefCell, Tra
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::translation::{self, Run};
 
-use super::state::{PageState, PageStateRef, document_of, run_all};
+use super::state::{PageState, PageStateRef, run_all};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::{CppDocument, WeakCppDocument};
+use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
 
 /// The translator takes one unit at a time, so only a few are sent ahead: The next one to send is picked when one comes
 /// back, which is when the page may have scrolled, or changed.

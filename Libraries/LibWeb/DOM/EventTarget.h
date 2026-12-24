@@ -11,7 +11,6 @@
 #include <AK/Vector.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -46,21 +45,16 @@ public:
 
     struct AddEventListenerOptions {
         bool capture { false };
-        Optional<bool> passive;
         bool once { false };
-        GC::Ptr<AbortSignal> signal;
     };
 
-    void add_event_listener(Utf16FlyString const& type, GC::Ptr<WebIDL::CallbackType> callback, AddEventListenerOptions const& options);
+    void add_event_listener(Utf16FlyString const& type, GC::Ref<WebIDL::CallbackType> callback, AddEventListenerOptions const& options);
     void remove_event_listener(Utf16FlyString const& type, GC::Ptr<WebIDL::CallbackType> callback, EventListenerOptions const& options);
 
     virtual bool dispatch_event(Event&);
 
     virtual EventTarget* get_parent(Event const&) { return nullptr; }
 
-    void add_an_event_listener(DOMEventListener&);
-    void append_event_listener(DOMEventListener&);
-    void remove_an_event_listener(DOMEventListener&);
     void erase_all_event_listeners_and_handlers();
 
     // The steps that follow from adding listener to the event listener list, if added, or from removing it, which
@@ -75,10 +69,9 @@ public:
     Vector<Utf16FlyString> event_types_of_event_listeners() const;
     // https://dom.spec.whatwg.org/#eventtarget-event-listener-list
     size_t event_listener_count() const;
-    DOMEventListener& event_listener_at(size_t index) const;
+    Utf16FlyString event_listener_type_at(size_t index) const;
     bool has_blocking_wheel_event_listener() const;
     bool has_blocking_keyboard_event_listener() const;
-    bool has_event_listeners() const { return (m_event_target_core.capture_listener_types | m_event_target_core.bubble_listener_types) != 0; }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
     // NB: For an attribute without a namespace. libweb_rust runs the steps for the event handler content attributes of
@@ -103,8 +96,6 @@ protected:
     virtual size_t external_memory_size() const override;
 
 private:
-    void add_abort_steps(DOMEventListener&);
-
     template<typename>
     friend struct GC::CellConstructionHook;
 

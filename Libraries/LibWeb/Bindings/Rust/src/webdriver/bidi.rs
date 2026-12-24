@@ -37,6 +37,7 @@ use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, react_to_promise};
 use crate::dom::collection::{is_html_collection, is_node_list};
+use crate::dom::document::document_of;
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::node::node_of;
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
@@ -46,7 +47,6 @@ use crate::html::running_scripts::run_a_classic_script;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::create_a_classic_script;
 use crate::infra::json::utf16_string_of_utf8;
-use crate::page::state::document_of;
 use crate::webdriver::element_references::{get_a_node, get_or_create_a_node_reference};
 use crate::webdriver::json::{
     ErrorCode, ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, JsonObject, WebDriverError,

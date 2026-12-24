@@ -47,7 +47,7 @@ unsafe extern "C" {
 }
 
 /// The offset of the callback context in a WebIDL::CallbackType, at which CallbackType.cpp reads it.
-const CALLBACK_CONTEXT_OFFSET: usize = libweb_rust::dom::event_listeners::CALLBACK_TYPE_CONTEXT_OFFSET;
+const CALLBACK_CONTEXT_OFFSET: usize = 12;
 
 const _: () = assert!(
     EmbedderCell::<CallbackTypeData>::VALUE_OFFSET + core::mem::offset_of!(CallbackTypeData, callback_context)
@@ -58,7 +58,7 @@ const _: () = assert!(
         == libweb_rust::dom::event_listeners::CALLBACK_TYPE_CALLBACK_OFFSET
 );
 const _: () = assert!(size_of::<EmbedderCell<CallbackTypeData>>() == 24);
-// A DOMEventListener also holds CallbackTypeData inline. See InlineCallback in event_listeners.rs.
+// An event listener also holds CallbackTypeData inline. See InlineCallback in event_listeners.rs.
 const _: () = assert!(size_of::<CallbackTypeData>() == 8 && align_of::<CallbackTypeData>() == 4);
 const _: () = assert!(core::mem::offset_of!(CallbackTypeData, callback_context) == 0);
 const _: () = assert!(core::mem::offset_of!(CallbackTypeData, callback) == 4);
@@ -73,6 +73,15 @@ pub(crate) struct CallbackTypeData {
 }
 
 impl CallbackTypeData {
+    pub(crate) fn new(callback: Gc<Object>, callback_context: &CppEnvironmentSettingsObject) -> Self {
+        let callback_context_cell = NonNull::new(callback_context.as_ptr()).expect("a settings object is a cell");
+        Self {
+            // SAFETY: The settings object is a live cell of the heap.
+            callback_context: unsafe { ForeignCellMember::new(callback_context_cell) },
+            callback: Member::new(callback),
+        }
+    }
+
     /// The callback of a listener.
     pub(crate) fn of_listener<'a>(callback: &'a ListenerCallback<'_>) -> &'a Self {
         // SAFETY: The listener keeps its live CallbackTypeData alive, whose layout is asserted above.
@@ -135,12 +144,7 @@ struct CallbackType(Gc<EmbedderCell<CallbackTypeData>>);
 impl CallbackType {
     /// A new WebIDL::CallbackType of the object, with the callback context.
     fn create(vm: &Vm, callback: Gc<Object>, callback_context: &CppEnvironmentSettingsObject) -> Self {
-        let callback_context = NonNull::new(callback_context.as_ptr()).expect("a settings object is a cell");
-        Self(CALLBACK_TYPE_CLASS.allocate(vm, |_| CallbackTypeData {
-            // SAFETY: The settings object is a live cell of the heap.
-            callback_context: unsafe { ForeignCellMember::new(callback_context) },
-            callback: Member::new(callback),
-        }))
+        Self(CALLBACK_TYPE_CLASS.allocate(vm, |_| CallbackTypeData::new(callback, callback_context)))
     }
 
     /// # Safety
@@ -185,7 +189,7 @@ impl core::ops::Deref for CallbackType {
 impl CallbackTypeData {
     /// The object of the callback function value or the callback interface value.
     #[inline(always)]
-    fn callback_object(&self) -> Gc<Object> {
+    pub(crate) fn callback_object(&self) -> Gc<Object> {
         self.callback.get()
     }
 
@@ -218,7 +222,7 @@ impl CallbackTypeData {
 
     /// https://webidl.spec.whatwg.org/#dfn-callback-context
     #[inline(always)]
-    fn callback_context(&self) -> CppEnvironmentSettingsObject {
+    pub(crate) fn callback_context(&self) -> CppEnvironmentSettingsObject {
         // SAFETY: The callback keeps its callback context, a live settings object, alive.
         unsafe { CppEnvironmentSettingsObject::from_raw(self.callback_context.get().as_ptr()) }
     }
@@ -710,9 +714,18 @@ impl CallbackInterface {
         )))
     }
 
+    pub(crate) fn from_lent(callback: &LentCppCell<cpp_class::CallbackType>) -> Self {
+        // SAFETY: A lent callback is a live WebIDL::CallbackType.
+        Self(unsafe { CallbackType::from_raw(NonNull::from(callback).as_ptr().cast()) })
+    }
+
     /// The WebIDL::CallbackType, which this keeps alive.
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
+    }
+
+    pub(crate) fn cell(&self) -> Gc<EmbedderCell<CallbackTypeData>> {
+        self.0.0
     }
 
     /// Calls the user object's operation `operation_name` with the arguments, converted for the world of the user

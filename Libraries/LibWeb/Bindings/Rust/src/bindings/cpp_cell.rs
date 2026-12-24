@@ -28,8 +28,6 @@ pub(crate) mod cpp_class {
     /// A GC::Cell of any class, which the code that the export hands it to does not rely on.
     pub(crate) enum Cell {}
 
-    /// A GC::Function<void()> that runs an abort algorithm.
-    pub(crate) enum AbortAlgorithm {}
     /// A GC::Function<void(double)> that runs with the animation frame callbacks of a Window.
     pub(crate) enum AnimationFrameSteps {}
     /// An HTML::BrowsingContext.

@@ -80,10 +80,15 @@ pub use super::event::EventCell;
 use super::event::EventCore;
 pub use super::event::EventRef;
 use super::event_handlers::erase_all_event_listeners_and_handlers;
+pub use super::event_listeners::EventListenerRef;
 pub use super::event_listeners::ListenerCallback;
+use super::event_listeners::append_event_listener as append_event_listener_to_list;
 use super::event_listeners::callback_object_identity;
 use super::event_listeners::contains_matching_event_listener;
 use super::event_listeners::default_passive_value_of_type;
+use super::event_listeners::event_listener_at as event_listener_in_list;
+use super::event_listeners::has_event_listener_of_type_in;
+use super::event_listeners::remove_an_event_listener as remove_an_event_listener_from_list;
 use super::event_listeners::remove_matching_event_listener;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 pub use super::event_target::EventTargetCell;
@@ -479,6 +484,11 @@ pub unsafe fn wrappable_is_event_target(wrappable: NonNull<c_void>) -> bool {
     prefix.class_id().is_a(NodeClassId::Node) || unsafe { prefix.is_event_target_that_is_no_node() }
 }
 
+#[inline(always)]
+pub fn event_target_as_node(cx: impl OnMainThread, this: &EventTargetCell) -> Option<NodeRef> {
+    event_target(cx, this).as_node()
+}
+
 /// Whether the event target is a node.
 #[inline(always)]
 pub fn event_target_is_node(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
@@ -555,20 +565,48 @@ pub unsafe fn event_listener_to_append(
     Some(passive.unwrap_or_else(|| default_passive_value_of_type(type_raw, target)))
 }
 
+/// Appends the listener, which the event target's event listener list has no match for.
+/// https://dom.spec.whatwg.org/#add-an-event-listener
+#[inline(always)]
+pub fn append_event_listener(cx: impl OnMainThread, this: &EventTargetCell, listener: EventListenerRef) {
+    append_event_listener_to_list(&mut main_thread(cx), event_target(cx, this), listener);
+}
+
+/// Whether the event target's event listener list has a listener of the type.
+pub fn has_event_listener(cx: impl OnMainThread, this: &EventTargetCell, event_type: &ak::Utf16FlyString) -> bool {
+    has_event_listener_of_type_in(event_target(cx, this), &[event_type.raw_identity()])
+}
+
+/// Whether the event target's event listener list is not empty.
+pub fn has_event_listeners(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
+    let target = event_target(cx, this);
+    target.core().capture_listener_types() | target.core().bubble_listener_types() != 0
+}
+
+/// https://dom.spec.whatwg.org/#remove-an-event-listener
+pub fn remove_an_event_listener(cx: impl OnMainThread, this: &EventTargetCell, listener: EventListenerRef) {
+    remove_an_event_listener_from_list(&mut main_thread(cx), event_target(cx, this), listener);
+}
+
+/// The listener at `index` in the event listener list of the event target, which has more than `index` listeners.
+pub fn event_listener_at(cx: impl OnMainThread, this: &EventTargetCell, index: usize) -> EventListenerRef {
+    event_listener_in_list(event_target(cx, this), index)
+}
+
 /// Step 2 of the removeEventListener() steps: if the event target's event listener list contains an event listener
-/// whose type is `event_type`, whose callback is the JS object `callback`, or null, and whose capture is `capture`,
-/// then removes an event listener with the target and that event listener.
+/// whose type is `event_type`, whose callback is the JS object `callback`, and whose capture is `capture`, then removes
+/// an event listener with the target and that event listener.
 /// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
 ///
 /// # Safety
 ///
-/// `callback`, where it is not none, must be a live callback object.
+/// `callback` must be a live callback object.
 #[inline(always)]
 pub unsafe fn remove_event_listener(
     cx: impl OnMainThread,
     this: &EventTargetCell,
     event_type: &ak::Utf16FlyString,
-    callback: Option<NonNull<c_void>>,
+    callback: NonNull<c_void>,
     capture: bool,
 ) {
     let mut main_thread = main_thread(cx);
@@ -577,7 +615,7 @@ pub unsafe fn remove_event_listener(
         &mut main_thread,
         target,
         event_type.raw_identity(),
-        callback.map(callback_object_identity),
+        callback_object_identity(callback),
         capture,
     );
 }

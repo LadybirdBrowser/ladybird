@@ -8,23 +8,13 @@
 
 #pragma once
 
-#include <LibGC/Function.h>
-#include <LibGC/RootVector.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::DOM {
 
 class WEB_API AbortSignal final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(AbortSignal, abort_signal)
-
-public:
-    using AbortAlgorithmID = u64;
-    Optional<AbortAlgorithmID> add_abort_algorithm(GC::Ref<GC::Function<void()>>);
-
-    bool aborted() const;
 };
 
 }

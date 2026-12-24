@@ -16,14 +16,17 @@ use libjs_rust::api::{
     Array, DEFAULT_ATTRIBUTES, ExecutionContext, Gc, MarkedVec, Must, Object, PropertyKey, Realm, Script,
     ThrowCompletionOr, Value, Vm, host_data_of, is_host_instance_of, length_of_array_like, wrappable_of,
 };
+use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::CallContext;
 use crate::bindings::WebIdlResult;
+use crate::bindings::callback::CallbackTypeData;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::wrap;
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::pending_exception::completed_normally;
+use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::wrapper::{
     has_wrapper_in_realm, web_bindings_rust_interface_wrapper_host_class, wrap_wrappable_in_realm,
@@ -516,6 +519,19 @@ pub unsafe extern "C" fn web_bindings_define_rust_interface_global_for_testing(
         Gc::<Object>::from_non_null(NonNull::new(wrapper.cast::<Object>()).expect("a wrapper of the object is created"))
     };
     define_global(vm, realm, &name, wrapper);
+}
+
+/// The callback context, an HTML::EnvironmentSettingsObject, of the callback of the listener at `index` in the event
+/// listener list of the event target.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_callback_context_of_event_listener_for_testing(
+    event_target: &EventTargetCell,
+    index: usize,
+) -> *mut c_void {
+    let listener = dom_bindings::event_listener_at(on_main_thread(Vm::of_this_thread()), event_target, index);
+    CallbackTypeData::of_listener(&listener.callback())
+        .callback_context()
+        .as_ptr()
 }
 
 /// Whether the wrappable has a wrapper in the realm of the settings object, without creating one.

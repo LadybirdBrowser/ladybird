@@ -13,10 +13,7 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/BindingsGlue.h>
-#include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
@@ -57,6 +54,9 @@ HTML::Window* window_from_callback(WebIDL::CallbackType& callback)
 namespace Web::DOM {
 
 extern "C" {
+
+// Defined in Bindings/Rust/src/dom/event_target.rs.
+void web_dom_event_target_add_event_listener(EventTarget*, FlatPtr type, WebIDL::CallbackType*, bool capture, bool once);
 
 // Called by Bindings/Rust/src/dom/event_handler_processing.rs and Bindings/Rust/src/dom/event_handlers.rs.
 WebIDL::CallbackType* web_dom_event_handler_callback_for_event(Event&, WebIDL::CallbackType&, bool* is_special_error_event, bool* is_beforeunload);
@@ -205,64 +205,9 @@ static void notify_page_that_window_listens_for_gamepad_events(HTML::Window& win
 }
 
 // https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
-void EventTarget::add_event_listener(Utf16FlyString const& type, GC::Ptr<WebIDL::CallbackType> callback, AddEventListenerOptions const& options)
+void EventTarget::add_event_listener(Utf16FlyString const& type, GC::Ref<WebIDL::CallbackType> callback, AddEventListenerOptions const& options)
 {
-    // 1. Let capture, passive, once, and signal be the result of flattening more options.
-
-    // 2. Add an event listener with this and an event listener whose type is type, callback is callback, capture is capture, passive is passive,
-    //    once is once, and signal is signal.
-
-    auto event_listener = GC::Heap::the().allocate<DOMEventListener>();
-    event_listener->type = type;
-    event_listener->callback = callback;
-    event_listener->signal = options.signal;
-    event_listener->set_capture(options.capture);
-    event_listener->set_passive(options.passive);
-    event_listener->set_once(options.once);
-    add_an_event_listener(*event_listener);
-}
-
-// https://dom.spec.whatwg.org/#add-an-event-listener
-void EventTarget::add_an_event_listener(DOMEventListener& listener)
-{
-    // FIXME: 1. If eventTarget is a ServiceWorkerGlobalScope object, its service worker’s script resource’s has ever been evaluated flag is set,
-    //           and listener’s type matches the type attribute value of any of the service worker events, then report a warning to the console
-    //           that this might not give the expected results. [SERVICE-WORKERS]
-
-    // 2. If listener’s signal is not null and is aborted, then return.
-    if (listener.signal && listener.signal->aborted())
-        return;
-
-    // NB: libweb_rust runs steps 3 to 5, see Rust/src/dom/event_listeners.rs, and the steps that follow from appending
-    //     the listener, see run_event_listener_list_changed_steps().
-    if (!RustFFI::rust_dom_add_an_event_listener(this, &listener))
-        return;
-
-    add_abort_steps(listener);
-}
-
-// Steps 5 and 6 of https://dom.spec.whatwg.org/#add-an-event-listener, for the bindings, which ran steps 2 to 4 and
-// found that step 5 appends the listener.
-void EventTarget::append_event_listener(DOMEventListener& listener)
-{
-    // NB: libweb_rust appends the listener, and runs the steps that follow from that, see
-    //     run_event_listener_list_changed_steps().
-    RustFFI::rust_dom_append_event_listener(this, &listener);
-
-    add_abort_steps(listener);
-}
-
-// Step 6 of https://dom.spec.whatwg.org/#add-an-event-listener
-void EventTarget::add_abort_steps(DOMEventListener& listener)
-{
-    // 6. If listener’s signal is not null, then add the following abort steps to it:
-    if (listener.signal) {
-        // NOTE: `this` and `listener` are protected by AbortSignal using GC::HeapFunction.
-        (void)listener.signal->add_abort_algorithm(GC::create_function(GC::Heap::the(), GC::captures(*this, listener), [](EventTarget& self, DOMEventListener& listener) {
-            // 1. Remove an event listener with eventTarget and listener.
-            self.remove_an_event_listener(listener);
-        }));
-    }
+    web_dom_event_target_add_event_listener(this, type.raw_identity(), callback.ptr(), options.capture, options.once);
 }
 
 // https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
@@ -275,13 +220,6 @@ void EventTarget::remove_event_listener(Utf16FlyString const& type, GC::Ptr<WebI
     //    then remove an event listener with this and that event listener.
     // NB: libweb_rust looks for the listener and removes it, see Rust/src/dom/event_listeners.rs.
     RustFFI::rust_dom_remove_matching_event_listener(this, type.raw_identity(), callback.ptr(), capture);
-}
-
-// https://dom.spec.whatwg.org/#remove-an-event-listener
-void EventTarget::remove_an_event_listener(DOMEventListener& listener)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/event_listeners.rs.
-    RustFFI::rust_dom_remove_an_event_listener(this, &listener);
 }
 
 // NB: libweb_rust tells which of the steps that follow from adding a listener to the event listener list, or from
@@ -444,9 +382,9 @@ Vector<Utf16FlyString> EventTarget::event_types_of_event_listeners() const
     Vector<Utf16FlyString> types;
     auto count = event_listener_count();
     for (size_t index = 0; index < count; ++index) {
-        auto const& type = event_listener_at(index).type;
+        auto type = event_listener_type_at(index);
         if (!types.contains_slow(type))
-            types.append(type);
+            types.append(move(type));
     }
     return types;
 }
@@ -456,9 +394,9 @@ size_t EventTarget::event_listener_count() const
     return RustFFI::rust_dom_event_listener_count(this);
 }
 
-DOMEventListener& EventTarget::event_listener_at(size_t index) const
+Utf16FlyString EventTarget::event_listener_type_at(size_t index) const
 {
-    return *RustFFI::rust_dom_event_listener_at(this, index);
+    return Utf16FlyString::from_raw(RustFFI::rust_dom_event_listener_type_at(this, index));
 }
 
 bool EventTarget::has_blocking_wheel_event_listener() const
@@ -484,16 +422,12 @@ void EventTarget::activation_behavior(Event const&)
 
 namespace Web::DOM {
 
-// Defined in Bindings/Rust/src/dom/event_handlers.rs.
-extern "C" WebIDL::CallbackType* web_dom_create_event_handler_listener_callback(WebIDL::CallbackType* event_handler_value, HTML::EnvironmentSettingsObject*, Bindings::WrapperWorld* other_world);
-
 // Called by the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
 extern "C" {
 void web_dom_event_listener_list_changed(EventTarget*, u8 steps);
 EventTarget* web_dom_get_the_parent(EventTarget*, Event*);
 bool web_dom_has_activation_behavior(EventTarget*);
 void web_dom_run_activation_behavior(Event*, EventTarget* activation_target);
-DOMEventListener* web_dom_create_event_handler_listener(EventTarget*, size_t name, void* value, void* other_world);
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument);
 EventTarget* web_dom_relevant_window_of_event_target(EventTarget*);
 }
@@ -516,33 +450,6 @@ bool web_dom_has_activation_behavior(EventTarget* target)
 void web_dom_run_activation_behavior(Event* event, EventTarget* activation_target)
 {
     activation_target->activation_behavior(*event);
-}
-
-// Steps 4 and 5 of https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
-DOMEventListener* web_dom_create_event_handler_listener(EventTarget* target, size_t name, void* raw_value, void* other_world)
-{
-    // 4. Let callback be the result of creating a Web IDL EventListener instance representing a reference to a
-    //    function of one argument that executes the steps of the event handler processing algorithm, given
-    //    eventTarget, name, and its argument.
-    // NB: The Rust bindings create the callback, in Libraries/LibWeb/Bindings/Rust/src/dom/event_handlers.rs, in the
-    //     realm of the event handler's value if that is a callback, and otherwise in the realm of the relevant settings
-    //     object of the document of eventTarget, an element or a Window, whose handler is uncompiled.
-    auto* value = static_cast<WebIDL::CallbackType*>(raw_value);
-    HTML::EnvironmentSettingsObject* settings_object = nullptr;
-    if (!value) {
-        if (auto* node = as_if<Node>(*target))
-            settings_object = &node->document().relevant_settings_object();
-        else
-            settings_object = &as<HTML::Window>(*target).associated_document().relevant_settings_object();
-    }
-    auto& callback = *web_dom_create_event_handler_listener_callback(value, settings_object, static_cast<Bindings::WrapperWorld*>(other_world));
-
-    // 5. Let listener be a new event listener whose type is the event handler event type corresponding to
-    //    eventHandler and callback is callback.
-    auto listener = GC::Heap::the().allocate<DOMEventListener>();
-    listener->type = Utf16FlyString::from_raw(name);
-    listener->callback = callback;
-    return listener.ptr();
 }
 
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument which)
