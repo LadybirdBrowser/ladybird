@@ -59,7 +59,7 @@ describe("errors", () => {
         expect(() => {
             "use strict";
             o.foo = "foo";
-        }).toThrowWithMessage(TypeError, "Cannot set property 'foo' of [object Object]");
+        }).toThrowWithMessage(TypeError, "Cannot add property 'foo' to [object Object] which is not extensible");
 
         expect((o.foo = "foo")).toBe("foo");
         expect(o.foo).toBeUndefined();

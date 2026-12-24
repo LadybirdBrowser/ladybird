@@ -39,7 +39,7 @@ use crate::runtime::iterator::{get_iterator_from_method_impl, iterator_to_list};
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
-    ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase, define_object_class,
+    ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase, SetResult, define_object_class,
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
@@ -604,7 +604,7 @@ impl TypedArrayBase {
         receiver: Value,
         _cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         _phase: PropertyLookupPhase,
-    ) -> ThrowCompletionOr<bool> {
+    ) -> ThrowCompletionOr<SetResult> {
         assert!(!value.is_empty());
         assert!(!receiver.is_empty());
 
@@ -628,12 +628,12 @@ impl TypedArrayBase {
                     typed_array_set_element(vm, typed_array, numeric_index, value)?;
 
                     // 2. Return true.
-                    return Ok(true);
+                    return Ok(SetResult::Succeeded);
                 }
 
                 // ii. If IsValidIntegerIndex(O, numericIndex) is false, return true.
                 if !is_valid_integer_index(typed_array, numeric_index) {
-                    return Ok(true);
+                    return Ok(SetResult::Succeeded);
                 }
             }
         }

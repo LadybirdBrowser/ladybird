@@ -132,7 +132,7 @@ pub use crate::runtime::native_function::{DirectGetterFunction, NativeFunction, 
 pub use crate::runtime::number_object::NumberObject;
 pub use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, IntegrityLevel, NativeIntrinsicAccessor, Object,
-    PropertyKind, PropertyLookupPhase, ShouldThrowExceptions,
+    PropertyKind, PropertyLookupPhase, SetResult, ShouldThrowExceptions,
 };
 pub use crate::runtime::object_environment::ObjectEnvironment;
 pub use crate::runtime::primitive_string::PrimitiveString;
