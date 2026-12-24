@@ -881,9 +881,9 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document) c
         auto document_copy = [&] -> GC::Ref<Document> {
             switch (document_.document_type()) {
             case Document::Type::XML:
-                return XMLDocument::create(document.page(), document.relevant_global_event_target(), document_.url());
+                return Document::create<XMLDocument>(document.page(), document.relevant_global_event_target(), document_.url());
             case Document::Type::HTML:
-                return HTML::HTMLDocument::create(document.page(), document.relevant_global_event_target(), document_.url());
+                return Document::create<HTML::HTMLDocument>(document.page(), document.relevant_global_event_target(), document_.url());
             default:
                 return Document::create(document.page(), document.relevant_global_event_target(), document_.url());
             }

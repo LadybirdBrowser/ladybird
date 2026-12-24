@@ -20,13 +20,13 @@ bool web_html_dom_parser_parse_xml(DOM::Document*, FlatPtr string);
 DOM::Document* web_html_dom_parser_new_document(DOM::Document* associated_document, bool is_html)
 {
     if (is_html) {
-        auto document = HTMLDocument::create(associated_document->page(), associated_document->relevant_global_event_target(), associated_document->url());
+        auto document = DOM::Document::create<HTMLDocument>(associated_document->page(), associated_document->relevant_global_event_target(), associated_document->url());
         document->set_document_type(DOM::Document::Type::HTML);
         return document.ptr();
     }
     // AD-HOC: Creating an XMLDocument for the XML types matches the behavior of existing browsers.
     // Spec issue: https://github.com/whatwg/html/issues/11372
-    auto document = DOM::XMLDocument::create(associated_document->page(), associated_document->relevant_global_event_target(), associated_document->url());
+    auto document = DOM::Document::create<DOM::XMLDocument>(associated_document->page(), associated_document->relevant_global_event_target(), associated_document->url());
     document->set_document_type(DOM::Document::Type::XML);
     return document.ptr();
 }

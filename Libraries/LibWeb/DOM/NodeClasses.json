@@ -11,8 +11,8 @@
         "DOM::DocumentType": "shell",
         "DOM::ParentNode": ["non-IDL shell", {
             "DOM::Document": {
-                "HTML::HTMLDocument": {},
-                "DOM::XMLDocument": {}
+                "HTML::HTMLDocument": "shell",
+                "DOM::XMLDocument": "shell"
             },
             "DOM::DocumentFragment": ["shell", "inlines", {
                 "DOM::ShadowRoot": ["shell", "inlines"]

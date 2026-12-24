@@ -192,7 +192,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
         as<WindowEnvironmentSettingsObject>(relevant_settings_object(*window)).cross_origin_isolated_capability());
 
     // 15. Let document be a new Document, with:
-    auto document = HTML::HTMLDocument::create(page, *window);
+    auto document = DOM::Document::create<HTMLDocument>(page, *window);
 
     // Non-standard
     window->set_associated_document(*document);

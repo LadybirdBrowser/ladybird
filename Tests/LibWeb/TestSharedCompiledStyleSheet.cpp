@@ -9,10 +9,10 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Namespace.h>
@@ -26,7 +26,7 @@ static GC::Ref<Web::DOM::Document> create_document()
         font_plugin_installed = true;
     }
     auto* window = &Web::Bindings::create_a_window_for_testing();
-    auto document = Web::HTML::HTMLDocument::create(window->relevant_settings_object().page(), *window);
+    auto document = Web::DOM::Document::create(window->relevant_settings_object().page(), *window);
     document->set_document_type(Web::DOM::Document::Type::HTML);
     document->set_window(*window);
     window->set_associated_document(document);
