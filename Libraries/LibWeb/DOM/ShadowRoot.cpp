@@ -89,10 +89,6 @@ void ShadowRoot::visit_edges(Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_adopted_style_sheets);
     m_anchor_name_map.visit_edges(visitor);
-    for (auto const& [key, elements] : m_part_element_map) {
-        for (auto const& element : elements)
-            element.visit(visitor);
-    }
 }
 
 GC::Ref<GC::ForeignCell> ShadowRoot::adopted_style_sheets() const
@@ -112,65 +108,6 @@ void ShadowRoot::assign_slottables_if_needed()
     // AD-HOC: Assigned nodes are recomputed lazily, see Rust/src/dom/slots.rs.
     document().remove_shadow_root_needing_slot_assignment({}, *this);
     RustFFI::rust_dom_assign_slottables_if_needed(this);
-}
-
-// https://drafts.csswg.org/css-shadow-1/#shadow-root-part-element-map
-ShadowRoot::PartElementMap const& ShadowRoot::part_element_map() const
-{
-    // FIXME: dom_tree_version() is crude and invalidates more than necessary.
-    //        Come up with a smarter way of invalidating this if it turns out to be slow.
-    if (m_dom_tree_version_when_calculated_part_element_map != dom_tree_version()) {
-        const_cast<ShadowRoot*>(this)->calculate_part_element_map();
-        m_dom_tree_version_when_calculated_part_element_map = dom_tree_version();
-    }
-    return m_part_element_map;
-}
-
-// https://drafts.csswg.org/css-shadow-1/#calculate-the-part-element-map
-void ShadowRoot::calculate_part_element_map()
-{
-    // To calculate the part element map of a shadow root, outerRoot:
-
-    m_part_element_map.clear();
-
-    // 1. For each descendant el within outerRoot:
-    for_each_in_subtree_of_type<Element>([this](Element const& element) {
-        // 1. For each name in el’s part name list, append el to outerRoot’s part element map[name].
-        size_t part_count = 0;
-        auto const* parts = CSS::StyleEngineFFI::style_engine_element_part_names(&element, &part_count);
-        static_assert(sizeof(Utf16FlyString) == sizeof(size_t));
-        for (auto const& name : ReadonlySpan<Utf16FlyString> { reinterpret_cast<Utf16FlyString const*>(parts), part_count })
-            m_part_element_map.ensure(name).set({ const_cast<Element&>(element), {} });
-
-        // 2. If el is a shadow host itself then let innerRoot be its shadow root.
-        if (element.is_shadow_host()) {
-            auto inner_root = element.shadow_root();
-
-            // 3. Calculate innerRoot’s part element map.
-            auto const& inner_map = inner_root->part_element_map();
-
-            // 4. For each innerName/outerName in el’s forwarded part name list:
-            element.for_each_exported_part([&](Utf16View inner_name_view, Utf16View outer_name_view) {
-                // 1. If innerName is an ident:
-                if (auto it = inner_map.find(inner_name_view); it != inner_map.end()) {
-                    // 1. Let innerParts be innerRoot’s part element map[innerName]
-                    // 2. Append the elements in innerParts to outerRoot’s part element map[outerName]
-                    if (inner_name_view == outer_name_view) {
-                        for (auto const& abstract_el : it->value)
-                            m_part_element_map.ensure(it->key).set(abstract_el);
-                    } else {
-                        auto outer_name = Utf16FlyString::from_utf16(outer_name_view);
-                        for (auto const& abstract_el : it->value)
-                            m_part_element_map.ensure(outer_name).set(abstract_el);
-                    }
-                }
-                // FIXME: 2. If innerName is a pseudo-element name, append innerRoot’s
-                //        pseudo-element(s) with that name to outerRoot’s part element map[outerName].
-            });
-        }
-
-        return TraversalDecision::Continue;
-    });
 }
 
 // https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry

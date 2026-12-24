@@ -201,35 +201,6 @@ public:
         Optional<GC::Ptr<HTML::CustomElementRegistry>> custom_element_registry {};
     };
 
-    // https://drafts.csswg.org/css-shadow-1/#exportparts
-    // The `exportparts` attribute as a list of (inner name, outer name) pairs.
-    template<typename Callback>
-    void for_each_exported_part(Callback callback) const
-    {
-        auto exportparts = get_attribute(HTML::AttributeNames::exportparts);
-        if (!exportparts.has_value())
-            return;
-
-        exportparts->for_each_split_view(u',', SplitBehavior::Nothing, [&](Utf16View mapping) {
-            auto trimmed = mapping.trim_ascii_whitespace();
-            if (trimmed.is_empty())
-                return IterationDecision::Continue;
-
-            Vector<Utf16View, 2> parts;
-            trimmed.for_each_split_view(u':', SplitBehavior::KeepEmpty, [&](Utf16View part) {
-                parts.append(part);
-                return IterationDecision::Continue;
-            });
-            if (parts.size() == 1) {
-                auto name = parts[0].trim_ascii_whitespace();
-                callback(name, name);
-            } else if (parts.size() == 2) {
-                callback(parts[0].trim_ascii_whitespace(), parts[1].trim_ascii_whitespace());
-            }
-            return IterationDecision::Continue;
-        });
-    }
-
     WebIDL::ExceptionOr<GC::Ref<ShadowRoot>> attach_shadow(ShadowRootOptions const&);
     WebIDL::ExceptionOr<void> attach_a_shadow_root(ShadowRootMode mode, bool clonable, bool serializable, bool delegates_focus, SlotAssignmentMode slot_assignment, GC::Ptr<HTML::CustomElementRegistry> registry);
 

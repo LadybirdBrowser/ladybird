@@ -59,9 +59,6 @@ public:
 
     CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<ShadowRoot&>(*this) }; }
 
-    using PartElementMap = HashMap<Utf16FlyString, OrderedHashTable<AbstractElement>>;
-    PartElementMap const& part_element_map() const;
-
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> registry) { m_shadow_root_core.custom_element_registry = registry; }
 
@@ -101,8 +98,6 @@ private:
     // ^Node
     virtual void adopted_from(Document&) override;
 
-    void calculate_part_element_map();
-
     // NB: The slot assignment and the slots of the shadow tree, see Rust/src/dom/slots.rs. In a union, so that
     //     ShadowRoot(RustMadePrefix, ...) can leave it as libweb_rust made it, and libweb_rust releases what it holds.
     union {
@@ -130,9 +125,6 @@ private:
     IntrusiveListNode<ShadowRoot> m_list_node;
     IntrusiveListNode<ShadowRoot> m_slot_assignment_list_node;
     IntrusiveListNode<ShadowRoot> m_counter_style_settle_list_node;
-
-    mutable PartElementMap m_part_element_map;
-    mutable Optional<u64> m_dom_tree_version_when_calculated_part_element_map;
 
 public:
     using DocumentShadowRootList = IntrusiveList<&ShadowRoot::m_list_node>;
