@@ -1,0 +1,14 @@
+sibling-index() 0 0 1deg
+x 1deg
+0 sibling-count() 0 1deg
+y 1deg
+sibling-index() 95.961 90 0.5turn
+2 95.961 90 180deg
+calc(1 + sibling-count()) 0 1 30deg
+4 0 1 30deg
+1 2 sibling-count()
+1 2 3
+calc(1px * sibling-index())
+2px
+rotate3d(sibling-index(), 0, 0, 90deg)
+matrix3d(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1)
