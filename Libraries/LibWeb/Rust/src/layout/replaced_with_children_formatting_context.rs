@@ -58,7 +58,6 @@ fn layout_replaced_with_children(
 
     let plan = formatting_context::ChildRunPlan {
         fc_type: formatting_context::FormattingContextType::Block,
-        root_containing_block: run.pass.in_flow_containing_block(wrapper),
         input: geometry::LayoutInput {
             available_space: child_available_space,
             containing_block_constraints: wrapper_constraints,

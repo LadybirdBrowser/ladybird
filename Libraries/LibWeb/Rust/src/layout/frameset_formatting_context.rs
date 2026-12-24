@@ -203,7 +203,6 @@ fn layout_frameset_child(
     };
     let plan = formatting_context::ChildRunPlan {
         fc_type: formatting_context::independent_formatting_context_type(child, &run.pass),
-        root_containing_block: run.pass.in_flow_containing_block(child),
         input: geometry::LayoutInput {
             available_space: geometry::AvailableSpace {
                 inline_size: geometry::AvailableSize::definite(inline_size),

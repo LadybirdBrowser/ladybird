@@ -7516,11 +7516,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             false,
             block_container.percentage_block_insets_have_definite_basis,
         );
-        Some(formatting_context::ChildRunShape {
-            node: child,
-            key: fc_run_cache::LayoutRequest::new(&self.run.pass, plan.fc_type, plan.input, cells.get()),
-            root_containing_block: plan.root_containing_block,
-        })
+        Some(plan.into_shape(&self.run.pass, child, cells.get()))
     }
 
     /// Whether the layout `child` keeps, as one laid out ahead, is a memo under the stamp of the walk over its

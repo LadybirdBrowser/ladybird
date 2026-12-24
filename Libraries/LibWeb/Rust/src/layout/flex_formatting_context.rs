@@ -4104,11 +4104,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 .percentage_block_insets_of_root_children_have_definite_basis(&self.container_cells),
         );
         debug_assert_eq!(plan.fc_type, formatting_context::FormattingContextType::Block);
-        Some(formatting_context::ChildRunShape {
-            node,
-            key: fc_run_cache::LayoutRequest::new(&self.run.pass, plan.fc_type, plan.input, cells),
-            root_containing_block: plan.root_containing_block,
-        })
+        Some(plan.into_shape(&self.run.pass, node, cells))
     }
 
     /// Whether the table box in the wrapper of item `index` has a block size of its own that gives its rows a minimum,
