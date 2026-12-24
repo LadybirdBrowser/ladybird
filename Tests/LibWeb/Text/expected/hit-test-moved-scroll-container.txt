@@ -1,0 +1,6 @@
+scrollTop: 30, target top: 20
+hits: target after
+scrollTop: 30, target top: 80
+hits: spacer target
+scrollTop: 30, target top: 20
+hits: target after

@@ -362,7 +362,7 @@ impl<'tree> Commit<'_, 'tree> {
             self.meet_broken_box(link, containing_block_fragment, line_index_offset, holder);
             return;
         }
-        if self.is_unchanged(node, link, containing_block_fragment, holder) {
+        if self.reuse_committed_fragment(node, link, containing_block_fragment, holder) {
             return;
         }
         let fragments = [fragment_tree::SlotFragment {
@@ -388,10 +388,10 @@ impl<'tree> Commit<'_, 'tree> {
         }
     }
 
-    /// Whether `link` is the committed link of its box already, placed the same way, in geometry still current, so
-    /// that its subtree committed the links its fragment holds.
-    fn is_unchanged(
-        &self,
+    /// A change in one block's height can move all its following siblings. Keep their committed
+    /// subtrees when layout reuses the same fragments and only the offsets change.
+    fn reuse_committed_fragment(
+        &mut self,
         node: Node,
         link: &FragmentLink,
         containing_block_fragment: Option<u32>,
@@ -403,17 +403,56 @@ impl<'tree> Commit<'_, 'tree> {
         // NB: A link without a containing block leaves the commit to find it among ancestors that may have changed,
         //     a navigable's viewport notes itself on every commit, and the paint of an inline box shows the lines of
         //     its line root.
-        node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink)
-            && node_facts::kind_is_box(kind)
-            && kind != NodeKind::NavigableContainerViewport
-            && !link.placement.containing_block.is_invalid()
-            && !(holder.line_root_changes.any()
+        if !node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink)
+            || !node_facts::kind_is_box(kind)
+            || kind == NodeKind::NavigableContainerViewport
+            || link.placement.containing_block.is_invalid()
+            || !arena.paintable_row_is_populated(node)
+        {
+            return false;
+        }
+        let Some(moved) = arena
+            .with_current_committed_fragment_link(node, |committed| {
+                (std::sync::Arc::ptr_eq(&link.fragment, &committed.fragment) && link.placement == committed.placement)
+                    .then_some(link.offset != committed.offset)
+            })
+            .flatten()
+        else {
+            return false;
+        };
+        let side = arena.committed_side_data(node);
+        if !side.box_fragments().is_empty()
+            || containing_block_fragment.is_some_and(|fragment| side.containing_block_fragment != fragment)
+            || ((moved || holder.line_root_changes.any())
                 && node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data)))
-            && arena.paintable_row_is_populated(node)
-            && arena.holds_current_committed_fragment_link(node, link)
-            && arena.committed_side_data(node).box_fragments().is_empty()
-            && containing_block_fragment
-                .is_none_or(|fragment| arena.committed_side_data(node).containing_block_fragment == fragment)
+        {
+            return false;
+        }
+        if !moved {
+            return true;
+        }
+
+        // Leave line index adjustments, scroll shifts and containing block changes to commit_box().
+        if holder.line_index_offset != 0
+            || link.placement.default_scroll_shift().is_some()
+            || self.stamped_containing_block(node) != link.placement.containing_block
+        {
+            return false;
+        }
+
+        // An offset change affects painting and hit testing, but leaves the paint order inputs unchanged.
+        let arena = self.arena_mut();
+        arena.note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::MovedWithDescendants);
+        arena.note_paint_change(node, RowPaintChange::EVERYTHING_IT_PAINTS | RowPaintChange::PLACE);
+        arena.note_scroll_offset_may_leave_range(node);
+        arena
+            .paintable_rows
+            .replace_committed_fragment_link_keeping_its_geometry_epoch(
+                node.slot_index(),
+                node.generation(),
+                link.clone(),
+            );
+        true
     }
 
     fn meet_broken_box(
@@ -590,9 +629,7 @@ impl<'tree> Commit<'_, 'tree> {
         //     row stamped with none, because its containing block had no row yet, is stamped again.
         if (row_existed_before_this_commit && link_change.paint_order_link_inputs_changed)
             || link.placement.containing_block.is_invalid()
-            || crate::painting::paint_read::GeometryRead::paintable_data(&self.arena().paintable_rows(), node)
-                .containing_block
-                != link.placement.containing_block
+            || self.stamped_containing_block(node) != link.placement.containing_block
         {
             self.committed_anew.push(node);
         }
@@ -1183,6 +1220,10 @@ impl<'tree> Commit<'_, 'tree> {
             Some(containing_block) if !containing_block.is_invalid() => containing_block,
             _ => self.arena().containing_block_by_walking_ancestors(node),
         }
+    }
+
+    fn stamped_containing_block(&self, node: Node) -> NodeSlotId {
+        crate::painting::paint_read::GeometryRead::paintable_data(&self.arena().paintable_rows(), node).containing_block
     }
 
     fn stamp_containing_block(&mut self, node: formatting_context::Node) {
