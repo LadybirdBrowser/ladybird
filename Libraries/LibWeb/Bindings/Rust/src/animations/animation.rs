@@ -517,6 +517,7 @@ impl Animation {
         Ok(self
             .record
             .timeline()
+            .filter(libweb_rust::web_animations::TimelineRecordRef::is_exposed_to_script)
             .map(|timeline| timeline_object_of_record(cx.vm(), &timeline)))
     }
 
