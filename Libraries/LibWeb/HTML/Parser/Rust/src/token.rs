@@ -502,7 +502,7 @@ pub enum TokenPayload {
         tag_name: HtmlName,
         tag_id: TagId,
         self_closing: bool,
-        // AD-HOC: See AD-HOC comment on Element.m_had_duplicate_attribute_during_tokenization about why this is tracked.
+        // AD-HOC: The script element made from the token keeps this, see ScriptCore in Rust/src/html/script.rs.
         had_duplicate_attribute: bool,
         attributes: AttributeList,
     },

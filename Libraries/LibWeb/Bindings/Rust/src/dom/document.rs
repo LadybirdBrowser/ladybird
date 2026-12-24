@@ -483,6 +483,11 @@ impl CppDocument {
         dom_bindings::encoding_parse_url(unsafe { OnMainThreadByContract::new() }, self.cell(), url.as_units())
     }
 
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
+    pub(crate) fn referrer(&self) -> Utf16String {
+        document_string(&self.node(), DocumentString::Referrer).unwrap_or_default()
+    }
+
     /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
     pub(crate) fn relevant_settings_object(&self) -> CppEnvironmentSettingsObject {
         // SAFETY: The Document is live, and LibWeb returns its live relevant settings object.

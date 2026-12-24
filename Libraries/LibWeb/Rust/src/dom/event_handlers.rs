@@ -19,6 +19,8 @@
 //! main world's, which content attributes set.
 
 use crate::dom::entry_node::EntryEventTarget;
+use crate::dom::hooks;
+use crate::dom::hooks::InlineType;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -871,7 +873,8 @@ pub(crate) fn element_event_handler_attribute_changed(
     // 5. Otherwise:
     //  1. If the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked"
     //     when executed upon element, "script attribute", and value, then return. [CSP]
-    if dispatch::inline_event_handler_is_blocked(main_thread, element, value) {
+    if hooks::inline_behavior_is_blocked(main_thread, element, InlineType::ScriptAttribute, value) {
+        ak::dbgln!("EventTarget: Refusing to add inline event handler as it violates the Content Security Policy.");
         return;
     }
 

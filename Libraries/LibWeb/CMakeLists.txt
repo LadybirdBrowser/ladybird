@@ -20,10 +20,6 @@ set(SOURCES
     Compositor/NavigablePresenter.cpp
     Compositor/RenderClock.cpp
     ContentSecurityPolicy/BlockingAlgorithms.cpp
-    ContentSecurityPolicy/Directives/HTMLIntegration.cpp
-    ContentSecurityPolicy/Directives/KeywordTrustedTypes.cpp
-    ContentSecurityPolicy/SecurityPolicyViolationEvent.cpp
-    ContentSecurityPolicy/Violation.cpp
     CookieStore/CookieStore.cpp
     Crypto/Crypto.cpp
     Crypto/CryptoKey.cpp
@@ -283,7 +279,6 @@ set(SOURCES
     IndexedDB/IndexedDBClient.cpp
     IndexedDB/Inspection.cpp
     IndexedDB/RustIntegration.cpp
-    Infra/JSON.cpp
     Internals/Internals.cpp
     Internals/WebUI.cpp
     IntersectionObserver/IntersectionObserver.cpp
@@ -364,12 +359,6 @@ set(SOURCES
     SVG/SVGGeometryElement.cpp
     SVG/SVGLength.cpp
     SVG/SVGResourceDocument.cpp
-    TrustedTypes/InjectionSink.cpp
-    TrustedTypes/RequireTrustedTypesForDirective.cpp
-    TrustedTypes/TrustedHTML.cpp
-    TrustedTypes/TrustedScript.cpp
-    TrustedTypes/TrustedScriptURL.cpp
-    TrustedTypes/TrustedTypePolicy.cpp
     UIEvents/InputEvent.cpp
     UIEvents/InputTypes.cpp
     UIEvents/KeyboardEvent.cpp

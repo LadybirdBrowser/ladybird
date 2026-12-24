@@ -14,7 +14,6 @@
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/DOMEventListener.h>
@@ -495,7 +494,6 @@ EventTarget* web_dom_get_the_parent(EventTarget*, Event*);
 bool web_dom_has_activation_behavior(EventTarget*);
 void web_dom_run_activation_behavior(Event*, EventTarget* activation_target);
 DOMEventListener* web_dom_create_event_handler_listener(EventTarget*, size_t name, void* value, void* other_world);
-bool web_dom_inline_event_handler_is_blocked(Node* element, size_t value);
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument);
 EventTarget* web_dom_relevant_window_of_event_target(EventTarget*);
 }
@@ -545,18 +543,6 @@ DOMEventListener* web_dom_create_event_handler_listener(EventTarget* target, siz
     listener->type = Utf16FlyString::from_raw(name);
     listener->callback = callback;
     return listener.ptr();
-}
-
-bool web_dom_inline_event_handler_is_blocked(Node* element, size_t value)
-{
-    auto blocked = ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(
-                       as<Element>(*element),
-                       ContentSecurityPolicy::Directives::Directive::InlineType::ScriptAttribute,
-                       Utf16String::from_raw(value))
-        == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
-    if (blocked)
-        dbgln("EventTarget: Refusing to add inline event handler as it violates the Content Security Policy.");
-    return blocked;
 }
 
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument which)

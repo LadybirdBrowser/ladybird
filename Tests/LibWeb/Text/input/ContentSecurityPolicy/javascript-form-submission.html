@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Set by the script of each javascript: URL that the policy lets run.
+    var ran = "nothing";
+
+    promiseTest(async () => {
+        const submit = doc => {
+            const form = doc.createElement("form");
+            form.method = "post";
+            form.action = "javascript:parent.ran='the original source';void 0";
+            doc.body.append(form);
+            form.submit();
+        };
+        const cases = [
+            "form-action 'none'",
+            "form-action javascript:",
+            "form-action javascript:; script-src 'none'",
+            "require-trusted-types-for 'script'",
+            "require-trusted-types-for 'script'; script-src 'none'",
+        ];
+        for (const policy of cases) {
+            for (const hasDefaultPolicy of [false, true]) {
+                const frame = document.createElement("iframe");
+                document.body.append(frame);
+                const doc = frame.contentDocument;
+                const meta = doc.createElement("meta");
+                meta.httpEquiv = "Content-Security-Policy";
+                meta.content = policy;
+                doc.head.append(meta);
+
+                let sink = "none";
+                if (hasDefaultPolicy) {
+                    frame.contentWindow.trustedTypes.createPolicy("default", {
+                        createScript: (source, type, sinkName) => {
+                            sink = `${sinkName} with ${source}`;
+                            return "parent.ran='the converted source';void 0";
+                        },
+                    });
+                }
+
+                ran = "nothing";
+                const violations = [];
+                doc.addEventListener("securitypolicyviolation", event => {
+                    violations.push(`${event.effectiveDirective} of ${event.blockedURI}`);
+                });
+                submit(doc);
+                while (ran === "nothing" && violations.length === 0)
+                    await new Promise(resolve => setTimeout(resolve, 0));
+
+                println(`${policy}${hasDefaultPolicy ? ", with a default policy" : ""}`);
+                println(`    sink: ${sink}, ran: ${ran}, violations: ${violations.join(", ") || "none"}`);
+                frame.remove();
+            }
+        }
+    });
+</script>

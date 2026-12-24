@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Runs in or applies to each frame unless the policy blocks it.
+    var applied = false;
+
+    promiseTest(async () => {
+        const actions = {
+            "script": doc => {
+                const script = doc.createElement("script");
+                script.textContent = "parent.applied = true;";
+                doc.body.append(script);
+            },
+            "script attribute": doc => {
+                doc.body.setAttribute("onclick", "parent.applied = true;");
+                doc.body.click();
+            },
+            "style": doc => {
+                const style = doc.createElement("style");
+                style.textContent = "p { color: rgb(1, 2, 3); }";
+                doc.body.append(style);
+            },
+            "style attribute": doc => doc.querySelector("p").setAttribute("style", "color: rgb(1, 2, 3);"),
+            "navigation": doc => {
+                const anchor = doc.createElement("a");
+                anchor.href = "javascript:parent.applied%20=%20true;void%200;";
+                doc.body.append(anchor);
+                anchor.click();
+            },
+        };
+
+        const cases = [
+            ["default-src 'none'", "script"],
+            ["default-src 'unsafe-inline'", "script"],
+            ["script-src 'none'; default-src 'unsafe-inline'", "script"],
+            ["script-src-elem 'UNSAFE-inline'; script-src-attr 'none'", "script"],
+            ["script-src-elem 'none'; script-src-attr 'unsafe-inline'; script-src 'none'", "script"],
+            ["script-src 'unsafe-inline' 'nonce-secret' 'report-sample'", "script"],
+            ["script-src 'sha256-LnW9Yb/CtCP7h/+/IzdaRtXIR3/Cms9SOPT3jkE45LU='", "script"],
+            ["script-src 'unsafe-hashes' 'sha384-CMzX2WdJcQ+N+BRF7o2iObDWik83grV6JR81TU0084txhFGE2LMP0UlOZQtVnqrv'", "script"],
+            ["script-src 'unsafe-hashes' 'SHA512-6YA22dbS7vpZgv6MZEMjP1AKi8A6tLrjhAQ2k-Ynmm59k2gfzQk3iWjAeNCF8kscG_AIu1Oj14XuogoDjvSt3Q=='", "script"],
+            ["script-src 'unsafe-inline' 'strict-dynamic'", "script"],
+            ["default-src 'none'", "script attribute"],
+            ["default-src 'unsafe-inline'", "script attribute"],
+            ["script-src 'none'; default-src 'unsafe-inline'", "script attribute"],
+            ["script-src-elem 'UNSAFE-inline'; script-src-attr 'none'", "script attribute"],
+            ["script-src-elem 'none'; script-src-attr 'unsafe-inline'; script-src 'none'", "script attribute"],
+            ["script-src 'unsafe-inline' 'nonce-secret' 'report-sample'", "script attribute"],
+            ["script-src 'sha256-LnW9Yb/CtCP7h/+/IzdaRtXIR3/Cms9SOPT3jkE45LU='", "script attribute"],
+            ["script-src 'unsafe-hashes' 'sha384-CMzX2WdJcQ+N+BRF7o2iObDWik83grV6JR81TU0084txhFGE2LMP0UlOZQtVnqrv'", "script attribute"],
+            ["script-src 'unsafe-hashes' 'SHA512-6YA22dbS7vpZgv6MZEMjP1AKi8A6tLrjhAQ2k-Ynmm59k2gfzQk3iWjAeNCF8kscG_AIu1Oj14XuogoDjvSt3Q=='", "script attribute"],
+            ["script-src 'unsafe-inline' 'strict-dynamic'", "script attribute"],
+            ["default-src 'none'", "style"],
+            ["default-src 'unsafe-inline'", "style"],
+            ["style-src 'none'; default-src 'unsafe-inline'", "style"],
+            ["style-src-elem 'UNSAFE-inline'; style-src-attr 'none'", "style"],
+            ["style-src-elem 'none'; style-src-attr 'unsafe-inline'; style-src 'none'", "style"],
+            ["style-src 'unsafe-inline' 'nonce-secret' 'report-sample'", "style"],
+            ["style-src 'sha256-o+ZIzVXzLVSxNBlV1wMi2LQKWaqryjRP9W8rQV8AkJk='", "style"],
+            ["style-src 'unsafe-hashes' 'sha384-8Ut2aoGV2ULIseQoJKdY+YZXIH5kmJmVRwKw8yFdpiXKoNog81UU2u97+Uoao1Hp'", "style"],
+            ["style-src 'unsafe-hashes' 'SHA512-vonelp6h2Ga5fndD5Fwm6NADp3G_mSPiBp5Uje4ve_y2NhlUioahVvrou0szCk8H1zvvXuNPDLPZvOyC7bkbsw=='", "style"],
+            ["style-src 'unsafe-inline' 'strict-dynamic'", "style"],
+            ["default-src 'none'", "style attribute"],
+            ["default-src 'unsafe-inline'", "style attribute"],
+            ["style-src 'none'; default-src 'unsafe-inline'", "style attribute"],
+            ["style-src-elem 'UNSAFE-inline'; style-src-attr 'none'", "style attribute"],
+            ["style-src-elem 'none'; style-src-attr 'unsafe-inline'; style-src 'none'", "style attribute"],
+            ["style-src 'unsafe-inline' 'nonce-secret' 'report-sample'", "style attribute"],
+            ["style-src 'sha256-C9dVM/Dv45NxCejjqzyAhMhMNrWb3cQJ/8EaBtyTO1M='", "style attribute"],
+            ["style-src 'unsafe-hashes' 'sha384-0gQyFXTgyae35OG+8HgRbZRCC5og15/UqlpnmVtk73keBBpSpREpnw37E7krSj+c'", "style attribute"],
+            ["style-src 'unsafe-hashes' 'SHA512-Pj-FEVvw6su8rdxWboN7KYrHQxgxXyCGdv3mVnzZOYaX6ypwUp0cfhhOyW-mAkOeHD0Dlt30EhfcPkbOfzFc9g=='", "style attribute"],
+            ["style-src 'unsafe-inline' 'strict-dynamic'", "style attribute"],
+            ["default-src 'none'", "navigation"],
+            ["default-src 'unsafe-inline'", "navigation"],
+            ["script-src 'none'; default-src 'unsafe-inline'", "navigation"],
+            ["script-src-elem 'UNSAFE-inline'; script-src-attr 'none'", "navigation"],
+            ["script-src-elem 'none'; script-src-attr 'unsafe-inline'; script-src 'none'", "navigation"],
+            ["script-src 'unsafe-inline' 'nonce-secret' 'report-sample'", "navigation"],
+            ["script-src 'sha256-b+Rr6ia4l50xNnUR8SHetyuW/xzH4UHiwRPwfWJtkcQ='", "navigation"],
+            ["script-src 'unsafe-hashes' 'sha384-4YJ9bLFY0+mcdKsZTolA0V+uBuSbAcPCWFV6ZJS/hkbwJ43m4Oes8srEfrSGJWm3'", "navigation"],
+            ["script-src 'unsafe-hashes' 'SHA512-c9n-QxVInLViPs-VOBSL9bcA2zb7VLMYkzgYUFYvX5cvivX1ESv8AbEdq7wN64Gc3WyRVDQUZvTbJEJLP3wW1A=='", "navigation"],
+            ["script-src 'unsafe-inline' 'strict-dynamic'", "navigation"],
+        ];
+        for (const [policy, type] of cases) {
+            const frame = document.createElement("iframe");
+            document.body.append(frame);
+            const doc = frame.contentDocument;
+            doc.body.innerHTML = "<p>text</p>";
+            const meta = doc.createElement("meta");
+            meta.httpEquiv = "Content-Security-Policy";
+            meta.content = policy;
+            doc.head.append(meta);
+
+            applied = false;
+            const violations = [];
+            doc.addEventListener("securitypolicyviolation", event => {
+                violations.push(
+                    `${event.effectiveDirective} of ${event.blockedURI} at ${event.target.nodeName}, sample "${event.sample}"`
+                );
+            });
+            actions[type](doc);
+            const isApplied = () =>
+                applied || frame.contentWindow.getComputedStyle(doc.querySelector("p")).color === "rgb(1, 2, 3)";
+            while (!isApplied() && violations.length === 0)
+                await new Promise(resolve => setTimeout(resolve, 0));
+
+            println(`${type} under ${policy}`);
+            println(`    ${isApplied() ? "allowed" : "blocked"}${violations.map(violation => `, violates ${violation}`).join("")}`);
+            frame.remove();
+        }
+    });
+</script>

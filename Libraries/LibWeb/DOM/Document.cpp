@@ -63,7 +63,6 @@
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/BindingsGlue.h>
@@ -1421,7 +1420,7 @@ void Document::set_the_frozen_base_url(HTML::HTMLBaseElement const& element, URL
     if (!url_record.has_value()
         || url_record->scheme() == "data"
         || url_record->scheme() == "javascript"
-        || ContentSecurityPolicy::is_base_allowed_for_document(url_record.value(), *this) == ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
+        || ContentSecurityPolicy::base_is_blocked_for_document(url_record.value(), *this)) {
         // then set element's frozen base URL to document's fallback base URL and return.
         m_frozen_base_url = fallback_base_url();
         m_serialized_base_url.clear();

@@ -1,0 +1,20 @@
+form-action 'none'
+    sink: none, ran: nothing, violations: form-action of javascript
+form-action 'none', with a default policy
+    sink: none, ran: nothing, violations: form-action of javascript
+form-action javascript:
+    sink: none, ran: the original source, violations: none
+form-action javascript:, with a default policy
+    sink: none, ran: the original source, violations: none
+form-action javascript:; script-src 'none'
+    sink: none, ran: nothing, violations: script-src-elem of inline
+form-action javascript:; script-src 'none', with a default policy
+    sink: none, ran: nothing, violations: script-src-elem of inline
+require-trusted-types-for 'script'
+    sink: none, ran: nothing, violations: require-trusted-types-for of javascript
+require-trusted-types-for 'script', with a default policy
+    sink: Location href with parent.ran='the original source';void 0, ran: the converted source, violations: none
+require-trusted-types-for 'script'; script-src 'none'
+    sink: none, ran: nothing, violations: require-trusted-types-for of javascript
+require-trusted-types-for 'script'; script-src 'none', with a default policy
+    sink: Location href with parent.ran='the original source';void 0, ran: nothing, violations: script-src-elem of inline

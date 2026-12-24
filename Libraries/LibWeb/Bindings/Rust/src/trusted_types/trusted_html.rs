@@ -7,13 +7,11 @@
 
 //! TrustedHTML, https://w3c.github.io/trusted-types/dist/spec/#trusted-html
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::trusted_types::trusted_type_policy::{TrustedType, TrustedTypeOrString};
 
@@ -61,17 +59,4 @@ impl TrustedHTML {
         // 1. return the associated data value.
         self.to_string(cx)
     }
-}
-
-/// A new TrustedHTML with the data, a raw AK::Utf16String that C++ hands over.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_create_trusted_html(data: Utf16String) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(TrustedHTML::create(vm, data))
-}
-
-/// The associated data of the TrustedHTML, a raw AK::Utf16String that the call lends for as long as the object lives.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_trusted_html_data(cell: &InterfaceCell) -> usize {
-    cell.object::<TrustedHTML>().data().raw_identity()
 }

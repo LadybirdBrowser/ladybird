@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/Utf16View.h>
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibURL/Forward.h>
@@ -23,22 +22,12 @@ void report_a_violation_found_in_another_process(HTML::EnvironmentSettingsObject
 WEB_API void report_a_violation_found_in_another_process(HTML::EnvironmentSettingsObject&, u64 policy_index, RemoteViolationDirective, URL::URL resource);
 WEB_API void report_a_navigation_response_violation(HTML::EnvironmentSettingsObject&, SerializedPolicy const&, Utf16FlyString const& directive, URL::URL resource);
 
-Directives::Directive::Result should_navigation_request_of_type_be_blocked_by_content_security_policy(NonnullRefPtr<Fetch::Infrastructure::Request> navigation_request, Directives::Directive::NavigationType navigation_type, Page&);
+// Whether should navigation request of type be blocked by Content Security Policy? returns "Blocked".
+// https://w3c.github.io/webappsec-csp/#should-block-navigation-request
+[[nodiscard]] bool navigation_request_is_blocked(NonnullRefPtr<Fetch::Infrastructure::Request> navigation_request, Directives::NavigationType, Page&);
 
-Directives::Directive::Result should_elements_inline_type_behavior_be_blocked_by_content_security_policy(GC::Ref<DOM::Element> element, Directives::Directive::InlineType type, Utf16View source);
-enum class StringCompilationResult : u8 {
-    Allowed,
-    Blocked,
-    TrustedTypesRequired,
-};
-
-// NB: Libraries/LibWeb/Bindings/Rust/src/content_security_policy/blocking_algorithms.rs calls these, and runs the
-//     steps that check Trusted Types and throw. The source string is lent for the call.
-extern "C" {
-StringCompilationResult web_content_security_policy_ensure_does_not_block_string_compilation(HTML::EnvironmentSettingsObject&, FlatPtr source_string, bool check_trusted_types);
-bool web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(HTML::EnvironmentSettingsObject&);
-}
-
-[[nodiscard]] Directives::Directive::Result is_base_allowed_for_document(URL::URL const& base, GC::Ref<DOM::Document const> document);
+// Whether is base allowed for document? returns "Blocked".
+// https://w3c.github.io/webappsec-csp/#allow-base-for-document
+[[nodiscard]] bool base_is_blocked_for_document(URL::URL const& base, DOM::Document const&);
 
 }

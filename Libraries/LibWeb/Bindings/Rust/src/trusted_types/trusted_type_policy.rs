@@ -7,28 +7,25 @@
 
 //! TrustedTypePolicy, https://w3c.github.io/trusted-types/dist/spec/#trusted-type-policy
 
-use core::ffi::c_void;
-
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     Gc, MarkedVec, Object, PrimitiveString, PropertyKey, Realm, Trace, Utf16View, Value, Vm, utf16_formatted,
 };
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::{CallbackFunction, TypedCallbackFunction};
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, cell_into_abi, create_dictionary_object, wrap};
+use crate::bindings::interface::{Ref, Wrappable, create_dictionary_object, wrap};
 use crate::bindings::pending_exception::set_pending_exception;
 use crate::bindings::realm_data::running_script_is_of_other_world;
 use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{BrandedCallContext, StoredValue, Variadic};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::dom::element::relevant_global_object_of_node_document;
+use crate::dom::element::{CppElement, relevant_global_object_of_node_document};
 use crate::html::sanitizer::SetHTMLUnsafeOptions;
 use crate::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerInput, get_a_sanitizer_from_sanitizer_input,
@@ -63,15 +60,6 @@ pub(crate) enum TrustedTypeName {
 }
 
 impl TrustedTypeName {
-    pub(crate) fn from_abi(value: u8) -> Self {
-        match value {
-            0 => Self::TrustedHTML,
-            1 => Self::TrustedScript,
-            2 => Self::TrustedScriptURL,
-            _ => unreachable!("{value} is not a TrustedTypeName"),
-        }
-    }
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::TrustedHTML => "TrustedHTML",
@@ -935,134 +923,96 @@ pub(crate) fn element_interface(local_name: &Utf16String, element_ns: Option<&Ut
     }
 }
 
-/// What a Rust export of the algorithms tells C++: a string, that a thrown value is pending, or the message of a
-/// TypeError.
-#[repr(u8)]
-enum AlgorithmResultAbi {
-    Normal = 0,
-    Thrown = 1,
-    TypeError = 2,
+/// The steps of get Trusted Type compliant string for the text of a script element as it is prepared, which the policies
+/// govern whatever world runs, as the element remembers instead whether another world set its text. The hook
+/// trusted_type_compliant_script_text of libweb_rust points here.
+/// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text
+///
+/// # Safety
+///
+/// `element` must be a live element, and `script_text` the raw word of a live string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_script_text(
+    element: &NodeCell,
+    script_text: usize,
+    sink_is_html: bool,
+    compliant_string: &mut usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let script_text = unsafe { Utf16String::from_raw_borrowed(script_text) };
+
+    // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, every string is compliant.
+    // SAFETY: The service only reads a flag.
+    if !unsafe { web_bindings_a_require_trusted_types_for_directive_was_made() } {
+        *compliant_string = script_text.into_raw();
+        return true;
+    }
+
+    let sink = if sink_is_html {
+        "HTMLScriptElement text"
+    } else {
+        "SVGScriptElement text"
+    };
+    let Ok(string) = get_trusted_type_compliant_string_whatever_world_runs(
+        Vm::of_this_thread(),
+        TrustedTypeName::TrustedScript,
+        relevant_global_object_of_node_document(&element.into()),
+        &TrustedTypeOrString::String(script_text),
+        &Utf16String::from_utf8(sink),
+        &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
+    ) else {
+        return false;
+    };
+    *compliant_string = string.into_raw();
+    true
 }
 
-/// The result, written to `string` (a raw AK::Utf16String handed over), or made the pending exception.
-fn result_into_abi(result: WebIdlResult<Utf16String>, string: &mut usize) -> u8 {
-    match result {
+/// Gets the Trusted Types-compliant value of the attribute with the local name and the namespace, 0 for none, of the
+/// element into `string`, given the value. Returns 0, or 1 where a thrown value is pending, or 2 where `string` got the
+/// message of a TypeError. The strings, raw words, are lent for the call, and `string` gets a reference.
+/// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
+///
+/// # Safety
+///
+/// `element` must be a live element, and the strings must be raw words of live strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_types_compliant_attribute_value(
+    element: &NodeCell,
+    attribute_name: usize,
+    attribute_ns: usize,
+    value: usize,
+    string: &mut usize,
+) -> u8 {
+    // SAFETY: Guaranteed by the caller.
+    let (element, attribute_name, attribute_ns, value) = unsafe {
+        (
+            CppElement::from_raw(core::ptr::from_ref(element).cast_mut().cast()),
+            Utf16String::from(Utf16FlyString::from_raw_borrowed(attribute_name)),
+            (attribute_ns != 0).then(|| Utf16String::from(Utf16FlyString::from_raw_borrowed(attribute_ns))),
+            Utf16String::from_raw_borrowed(value),
+        )
+    };
+    match get_trusted_types_compliant_attribute_value(
+        Vm::of_this_thread(),
+        &attribute_name,
+        attribute_ns.as_ref(),
+        &element.local_name().into(),
+        element.namespace_uri().map(Utf16String::from).as_ref(),
+        relevant_global_object_of_node_document(&element.cell().into()),
+        &TrustedTypeOrString::String(value),
+    ) {
         Ok(value) => {
             *string = value.into_raw();
-            AlgorithmResultAbi::Normal as u8
+            0
         }
         Err(Exception::Thrown(throw)) => {
             set_pending_exception(throw.value());
-            AlgorithmResultAbi::Thrown as u8
+            1
         }
         Err(Exception::TypeError(message)) => {
             *string = message.into_raw();
-            AlgorithmResultAbi::TypeError as u8
+            2
         }
         Err(_) => unreachable!("the Trusted Types algorithms throw only TypeErrors"),
-    }
-}
-
-/// The TrustedType or string that C++ passes: a cell of the interface of `kind` (TrustedTypeName + 1), or a string it
-/// hands over if `kind` is 0.
-fn trusted_type_or_string_from_abi(
-    kind: u8,
-    cell: Option<&InterfaceCell>,
-    string: Option<Utf16String>,
-) -> TrustedTypeOrString {
-    if kind == 0 {
-        return TrustedTypeOrString::String(string.expect("C++ passes a string"));
-    }
-    let cell = cell.expect("C++ passes the cell of a TrustedType");
-    match kind {
-        1 => TrustedTypeOrString::TrustedType(TrustedType::TrustedHTML(cell.object())),
-        2 => TrustedTypeOrString::TrustedType(TrustedType::TrustedScript(cell.object())),
-        3 => TrustedTypeOrString::TrustedType(TrustedType::TrustedScriptURL(cell.object())),
-        _ => unreachable!("{kind} is not a kind of TrustedType or string"),
-    }
-}
-
-/// The steps of get Trusted Type compliant string for the text of a script element as it is prepared, which the policies
-/// govern whatever world runs, as the element remembers instead whether another world set its text.
-/// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_script_text(
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    script_text: Utf16String,
-    sink: Utf16String,
-    string: &mut usize,
-) -> u8 {
-    let vm = global_settings_object.vm();
-    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
-    let result = get_trusted_type_compliant_string_whatever_world_runs(
-        vm,
-        TrustedTypeName::TrustedScript,
-        global,
-        &TrustedTypeOrString::String(script_text),
-        &sink,
-        &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
-    );
-    result_into_abi(result, string)
-}
-
-/// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_get_trusted_types_compliant_attribute_value(
-    attribute_name: Utf16String,
-    attribute_ns: Option<Utf16String>,
-    element_local_name: Utf16String,
-    element_namespace: Option<Utf16String>,
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    input_kind: u8,
-    input_cell: Option<&InterfaceCell>,
-    input_string: Option<Utf16String>,
-    string: &mut usize,
-) -> u8 {
-    let vm = global_settings_object.vm();
-    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
-    let input = trusted_type_or_string_from_abi(input_kind, input_cell, input_string);
-    let result = get_trusted_types_compliant_attribute_value(
-        vm,
-        &attribute_name,
-        attribute_ns.as_ref(),
-        &element_local_name,
-        element_namespace.as_ref(),
-        global,
-        &input,
-    );
-    result_into_abi(result, string)
-}
-
-/// https://w3c.github.io/trusted-types/dist/spec/#process-value-with-a-default-policy-algorithm
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_process_value_with_a_default_policy(
-    trusted_type_name: u8,
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    input_kind: u8,
-    input_cell: Option<&InterfaceCell>,
-    input_string: Option<Utf16String>,
-    sink: Utf16String,
-    result: &mut *mut c_void,
-) -> bool {
-    let vm = global_settings_object.vm();
-    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
-    let input = trusted_type_or_string_from_abi(input_kind, input_cell, input_string);
-    let converted =
-        process_value_with_a_default_policy(vm, TrustedTypeName::from_abi(trusted_type_name), global, &input, &sink);
-    match converted {
-        Ok(converted) => {
-            *result = match converted {
-                None => core::ptr::null_mut(),
-                Some(TrustedType::TrustedHTML(value)) => cell_into_abi(value),
-                Some(TrustedType::TrustedScript(value)) => cell_into_abi(value),
-                Some(TrustedType::TrustedScriptURL(value)) => cell_into_abi(value),
-            };
-            false
-        }
-        Err(Exception::Thrown(throw)) => {
-            set_pending_exception(throw.value());
-            true
-        }
-        Err(_) => unreachable!("process value with a default policy throws only what the policy throws"),
     }
 }

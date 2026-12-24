@@ -13,7 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
 use ak::time::{Duration, MonotonicTime};
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Object, Realm, Trace, Utf16View, Value, Vm,
+};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
@@ -25,7 +27,7 @@ use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::promise::{OnceSteps, pending_steps, run_pending_steps};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::StoredValue;
-use crate::content_security_policy::blocking_algorithms::blocks_timer_string_compilation;
+use crate::content_security_policy::blocking_algorithms::policies_block_string_compilation;
 use crate::fetch::infrastructure::http::requests::ParserMetadata;
 use crate::fetch::request::RequestPriority;
 use crate::html::environments::with_settings_prepared_to_run_a_callback;
@@ -349,7 +351,10 @@ pub(crate) fn run_timer_initialization_steps(
             //    « », handler). If this throws an exception, catch it and return 0.
             // NB: For a timer, EnsureCSPDoesNotBlockStringCompilation skips the steps that check Trusted Types, and
             //     throws if it returns "Blocked".
-            if blocks_timer_string_compilation(&relevant_settings_object(timers.realm.global_object()), &source) {
+            if policies_block_string_compilation(
+                &relevant_settings_object(timers.realm.global_object()),
+                Utf16View::of_string(&source),
+            ) {
                 return Ok(0);
             }
             TaskHandler::String(source)

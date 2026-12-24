@@ -1,0 +1,5 @@
+no style: runs
+markup in the style attribute: blocked
+markup removed through CSSOM: runs
+markup added through CSSOM: blocked
+markup added to a style attribute through CSSOM: blocked

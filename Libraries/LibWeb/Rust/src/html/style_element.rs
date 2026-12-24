@@ -11,6 +11,8 @@
 //! instances, see svg/use_element.rs.
 
 use crate::dom::entry_node::EntryNode;
+use crate::dom::hooks;
+use crate::dom::hooks::InlineType;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -54,10 +56,6 @@ use crate::svg::use_element::ensure_svg_style_state;
 use crate::svg::use_element::svg_style_state;
 
 unsafe extern "C" {
-    /// Whether the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked"
-    /// for `element`, "style" and `source_text`.
-    fn web_html_style_element_inline_behavior_is_blocked_by_csp(element: NonNull<NodeCell>, source_text: usize)
-    -> bool;
     /// The NativeStyleSheet of a new CSS style sheet parsed from `text` in the node document of `element`, whose
     /// reference to the state of the sheet passes to the caller.
     fn web_html_style_element_parse_a_style_sheet(element: NonNull<NodeCell>, text: usize) -> NonNull<c_void>;
@@ -313,11 +311,9 @@ fn create_the_associated_css_style_sheet(
     //          one updates, as they do not in other browsers: such script has its own policy. Once script of the main
     //          world changes the element, the block is checked again.
     let child_text = child_text_content(main_thread, element);
-    // SAFETY: The element is live, and the string lives for the calls.
+    // SAFETY: The call has no preconditions.
     if !unsafe { script::web_html_script_element_running_script_is_of_other_world() }
-        && unsafe {
-            web_html_style_element_inline_behavior_is_blocked_by_csp(element.cell().into(), child_text.raw_identity())
-        }
+        && hooks::inline_behavior_is_blocked(main_thread, element, InlineType::Style, child_text.raw_identity())
     {
         record_deferred_detachment();
         return false;
