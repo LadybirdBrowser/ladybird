@@ -76,8 +76,8 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 592);
-static_assert(sizeof(HTMLAudioElement) == 592);
+static_assert(sizeof(HTMLMediaElement) == 560);
+static_assert(sizeof(HTMLAudioElement) == 560);
 static_assert(sizeof(HTMLSourceElement) == 184);
 #endif
 
@@ -285,7 +285,10 @@ HTMLMediaElement::HTMLMediaElement(DOM::RustMadePrefix prefix)
 #pragma GCC diagnostic pop
 }
 
-HTMLMediaElement::~HTMLMediaElement() = default;
+HTMLMediaElement::~HTMLMediaElement()
+{
+    DOM::RustFFI::rust_html_media_destroy_state(&m_media_core);
+}
 
 // Fetch callbacks and queued media-element tasks retain the element while a
 // detached load can still produce an observable completion event.
@@ -533,12 +536,7 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
     if (has_playback_manager() && &old_document.page() != &document().page())
         document().page().client().rebind_media_playback_manager(playback_manager());
 
-    // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
-    // While the delaying-the-load-event flag is true, the element must delay the load event of its document.
-    // NB: The flag delays the load event of the element's current node document, so it follows the element when it is
-    //     adopted into another document.
-    if (m_delaying_the_load_event.has_value())
-        m_delaying_the_load_event.emplace(document());
+    DOM::RustFFI::rust_html_media_adopting_steps(this);
 
     // NB: The lock belongs to the old document's page, and the new document may differ in visibility.
     m_screen_wake_lock.clear();
@@ -664,9 +662,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::UponHasEndedPlaybackPossiblyChanged:
         self.upon_has_ended_playback_possibly_changed();
         return false;
-    case Step::SetDelayingTheLoadEvent:
-        self.set_delaying_the_load_event(argument != 0);
-        return false;
     case Step::DurationChanged: {
         auto& tracker = self.document().page().active_media_session_tracker();
         tracker.media_element_became_audible(self);
@@ -736,13 +731,8 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return false;
     case Step::HasRemoteFetch:
         return self.m_remote_fetch_data != nullptr;
-    case Step::ProgressEventIsDue:
-        return !self.m_last_progress_event_time.has_value() || MonotonicTime::now() - self.m_last_progress_event_time.value() > AK::Duration::from_milliseconds(350);
     case Step::DownloadIsSuspended:
         return self.m_remote_fetch_data && self.m_remote_fetch_data->download_is_suspended;
-    case Step::RecordProgressEventTime:
-        self.m_last_progress_event_time = MonotonicTime::now();
-        return false;
     case Step::CloseRemoteStream:
         self.m_remote_fetch_data->stream->close();
         return false;
@@ -762,8 +752,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return false;
     case Step::NodeDocumentIsFullyActiveForItsObservers:
         return self.document().is_fully_active() && self.document().observers_consider_fully_active();
-    case Step::IsDelayingTheLoadEvent:
-        return self.m_delaying_the_load_event.has_value();
     case Step::IsAddingMediaStreamTracks:
         return self.m_media_stream_playback && self.m_media_stream_playback->is_adding_tracks();
     }
@@ -1655,7 +1643,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
                 media_source->set_has_ever_been_attached();
 
                 // 2. Set the media element's delaying-the-load-event-flag to false.
-                set_delaying_the_load_event(false);
+                DOM::RustFFI::rust_html_media_set_delaying_the_load_event(this, false);
 
                 // FIXME: 3. If the MediaSource was constructed in a DedicatedWorkerGlobalScope, then setup worker
                 //           attachment communication and open the MediaSource:
@@ -1739,7 +1727,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             // NB: A stream that has no track yet may never get one, so it doesn't hold up the document's load event, nor
             //     count as a load in progress.
             set_network_state(NetworkState::Idle);
-            set_delaying_the_load_event(false);
+            DOM::RustFFI::rust_html_media_set_delaying_the_load_event(this, false);
             if (m_media_stream_playback->stream_is_active())
                 on_media_stream_active_change(true);
         },
@@ -2525,7 +2513,7 @@ void HTMLMediaElement::handle_media_source_failure(Utf16String const& error_mess
     reject_pending_play_promises<WebIDL::NotSupportedError>(promises, "Media is not supported"_utf16);
 
     // 7. Set the element's delaying-the-load-event flag to false. This stops delaying the load event.
-    set_delaying_the_load_event(false);
+    DOM::RustFFI::rust_html_media_set_delaying_the_load_event(this, false);
 }
 
 // https://w3c.github.io/media-source/#mediasource-detach
@@ -2698,15 +2686,6 @@ bool HTMLMediaElement::is_eligible_for_autoplay() const
 void HTMLMediaElement::set_network_state(NetworkState network_state)
 {
     m_media_core.network_state = to_underlying(network_state);
-    update_pending_activity();
-}
-
-void HTMLMediaElement::set_delaying_the_load_event(bool delaying)
-{
-    if (delaying)
-        m_delaying_the_load_event.emplace(document());
-    else
-        m_delaying_the_load_event.clear();
     update_pending_activity();
 }
 
