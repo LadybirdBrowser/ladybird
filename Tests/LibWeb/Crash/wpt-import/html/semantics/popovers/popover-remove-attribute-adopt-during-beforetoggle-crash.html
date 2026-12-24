@@ -1,0 +1,32 @@
+<!doctype html>
+<html class="test-wait">
+  <link rel="author" href="mailto:wpt@keithcirkel.co.uk" />
+  <link
+    rel="help"
+    href="https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute"
+  />
+  <div id="popover" popover="manual">popover</div>
+  <iframe id="other"></iframe>
+  <script>
+    const popover = document.getElementById("popover");
+    const other = document.getElementById("other");
+    popover.showPopover();
+    popover.addEventListener(
+      "beforetoggle",
+      () => {
+        other.contentDocument.body.append(popover);
+        try {
+          popover.showPopover();
+        } catch {}
+      },
+      { once: true },
+    );
+    popover.removeAttribute("popover");
+    document.body.append(popover);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document.documentElement.classList.remove("test-wait"),
+      ),
+    );
+  </script>
+</html>

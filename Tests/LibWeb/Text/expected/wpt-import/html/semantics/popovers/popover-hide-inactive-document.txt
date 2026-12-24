@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 8 tests
+
+4 Pass
+4 Fail
+Fail	hidePopover() hides a showing popover=auto once its iframe is removed
+Pass	togglePopover() hides a showing popover=auto once its iframe is removed
+Fail	hidePopover() hides a showing popover=auto once its iframe navigates away
+Pass	togglePopover() hides a showing popover=auto once its iframe navigates away
+Fail	hidePopover() hides a showing popover=manual once its iframe is removed
+Pass	togglePopover() hides a showing popover=manual once its iframe is removed
+Fail	hidePopover() hides a showing popover=manual once its iframe navigates away
+Pass	togglePopover() hides a showing popover=manual once its iframe navigates away

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    const deactivations = {
+        "removed iframe": async iframe => iframe.remove(),
+        "navigated iframe": async iframe => {
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.srcdoc = "navigated";
+            await loaded;
+        },
+    };
+
+    const actions = {
+        "hidePopover()": popover => popover.hidePopover(),
+        "togglePopover()": popover => popover.togglePopover(),
+        "togglePopover(true)": popover => popover.togglePopover(true),
+        "remove()": popover => popover.remove(),
+        "remove the ancestor": popover => popover.parentNode.remove(),
+        "move to the page": popover => document.body.append(popover),
+        "remove the attribute": popover => popover.removeAttribute("popover"),
+        "change the attribute": popover => popover.setAttribute("popover", popover.popover === "manual" ? "auto" : "manual"),
+        "hidePopover(), then showPopover()": popover => {
+            popover.hidePopover();
+            popover.showPopover();
+        },
+    };
+
+    async function run(deactivate, act, type, childType) {
+        const iframe = document.createElement("iframe");
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        iframe.srcdoc = "<!DOCTYPE html><button>before</button>";
+        document.body.append(iframe);
+        await loaded;
+
+        const frameDocument = iframe.contentDocument;
+        const wrapper = frameDocument.body.appendChild(frameDocument.createElement("div"));
+        const popover = wrapper.appendChild(frameDocument.createElement("div"));
+        popover.popover = type;
+        popover.innerHTML = "<button autofocus>inside</button>";
+        const popovers = [popover];
+        if (childType) {
+            const child = popover.appendChild(frameDocument.createElement("div"));
+            child.popover = childType;
+            child.textContent = "child";
+            popovers.push(child);
+        }
+
+        frameDocument.querySelector("button").focus();
+        for (const popover of popovers) popover.showPopover();
+        await animationFrame();
+        await animationFrame();
+        await deactivate(iframe);
+
+        const events = [];
+        for (const [index, popover] of popovers.entries()) {
+            popover.addEventListener("beforetoggle", ({ newState }) => events.push(`${index ? "child " : ""}${newState}`));
+        }
+
+        let result = "ok";
+        try {
+            act(popover);
+        } catch (error) {
+            result = error.name;
+        }
+        const open = popovers.map(popover => popover.matches(":popover-open"));
+        await animationFrame();
+        await animationFrame();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        document.body.append(...popovers);
+        const openInPage = popovers.map(popover => popover.matches(":popover-open"));
+        for (const popover of popovers) popover.remove();
+        iframe.remove();
+        return `${result}, open: ${open}, beforetoggle: ${events.join(", ") || "none"}, open in the page: ${openInPage}`;
+    }
+
+    asyncTest(async done => {
+        for (const [deactivation, deactivate] of Object.entries(deactivations)) {
+            for (const [type, childType] of [["manual"], ["auto"], ["hint"], ["auto", "auto"], ["auto", "hint"], ["auto", "manual"]]) {
+                println(`${deactivation}, ${type}${childType ? ` with ${childType} child` : ""}`);
+                for (const [action, act] of Object.entries(actions))
+                    println(`    ${action}: ${await run(deactivate, act, type, childType)}`);
+            }
+        }
+        done();
+    });
+</script>

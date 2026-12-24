@@ -59,7 +59,7 @@ use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::popover;
 use crate::html::popover::FireEvents;
 use crate::html::popover::FocusPreviousElement;
-use crate::html::popover::IgnoreDomState;
+use crate::html::popover::IgnorePopoverAttribute;
 use crate::html::popover::ThrowExceptions;
 use crate::html::popover::hide_popover;
 use crate::html::popover::not_thrown;
@@ -1091,7 +1091,8 @@ pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: Nod
 
     // 6. If removedNode's popover attribute is not in the No Popover state, then run the hide popover algorithm given
     //    removedNode, false, false, false, and null.
-    // NB: removedNode is no longer connected, so its DOM state is ignored.
+    // NB: The attribute can already be gone, if a beforetoggle event listener removes the element while the attribute
+    //     change steps hide it.
     // OPTIMIZATION: The hide popover algorithm immediately returns for a hidden popover, so avoid parsing the
     //               attribute unless removal can actually hide it.
     if popover::is_showing(removed_node) {
@@ -1101,7 +1102,7 @@ pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: Nod
             FocusPreviousElement::No,
             FireEvents::No,
             ThrowExceptions::No,
-            IgnoreDomState::Yes,
+            IgnorePopoverAttribute::Yes,
             None,
         ));
     }

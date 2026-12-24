@@ -234,7 +234,7 @@ fn fullscreen_an_element(main_thread: &mut MainThread<'_>, element: NodeRef, req
             popover::FocusPreviousElement::No,
             popover::FireEvents::No,
             popover::ThrowExceptions::No,
-            popover::IgnoreDomState::No,
+            popover::IgnorePopoverAttribute::No,
             None,
         );
     }
