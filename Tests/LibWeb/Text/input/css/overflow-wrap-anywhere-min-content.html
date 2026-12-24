@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../../../Ref/data/fonts/Ahem.ttf");
+    }
+    @font-face {
+        font-family: Lato;
+        src: url("../../../Assets/Lato-Bold.ttf");
+    }
+    div {
+        font: 20px/1 Ahem;
+        width: min-content;
+        overflow-wrap: anywhere;
+    }
+    #fractional {
+        letter-spacing: 0.25px;
+    }
+    #edges span {
+        padding-inline: 2px 5px;
+    }
+    #ligature,
+    #combining {
+        font-family: Lato;
+    }
+</style>
+<div id="simple">abcd</div>
+<div id="fractional">abcd</div>
+<div id="edges"><span>abcd</span></div>
+<div id="ligature">ffi</div>
+<div id="combining">a&#x301;i</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.ready;
+        for (const box of document.querySelectorAll("div"))
+            println(box.id + ": " + box.getBoundingClientRect().width);
+    });
+</script>
