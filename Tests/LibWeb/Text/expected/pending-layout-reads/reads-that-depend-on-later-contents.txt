@@ -1,3 +1,7 @@
+inline-block with a content minimum, width: 50 -> 80 (same)
+inline-block with fixed width, automatic height: 20 -> 80 (same)
+inline-block with fixed width and percentage padding: 70 -> 90 (same)
+fixed-size inline-block moves to another line: 20,0 50x10 -> 0,10 50x10 (same)
 box beside two floats grows, width: 200 -> 50 (same)
 box beside two floats grows, rect of first child: 100,0 200x16 -> 250,0 50x16 (same)
 box above a float grows into it, width: 500 -> 50 (same)
