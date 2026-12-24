@@ -4000,6 +4000,10 @@ impl<'pass> BlockFormattingContext<'pass> {
                 x: containing_block_rect_in_root.x,
                 y: containing_block_rect_in_root.y + content_block_offset,
             };
+            // A saturated content offset can leave the border edge in the same band, even if the local offset grew.
+            if position.y - metrics.border_box_top(false) <= border_box_block_offset_in_root {
+                break;
+            }
             // Deliberately re-run inline sizing after every band descent,
             // without committing: only the winning candidate is committed.
             let opportunity = self.float_reduced_inline_opportunity(sized_child, available_space, position, true);

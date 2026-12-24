@@ -2307,6 +2307,10 @@ impl<'context> InlineFormattingContext<'context> {
         block_start: CssPixels,
         block_end: CssPixels,
     ) -> SpaceUsedByFloats {
+        // With a negative containing block offset, a float can extend past the last representable line position.
+        if block_start == CssPixels::from_raw(i32::MAX) {
+            return SpaceUsedByFloats::default();
+        }
         let content_box_position_in_bfc_root = self.content_box_position_in_bfc_root();
         let rect = FfiCssPixelRect {
             x: content_box_position_in_bfc_root.x,
