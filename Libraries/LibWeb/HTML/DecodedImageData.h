@@ -19,9 +19,9 @@
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 #include <LibWebCommon/PixelUnits.h>
 
-namespace Web::Platform {
+namespace ImageDecoder {
 
-struct DecodedImage;
+struct ImageData;
 
 }
 
@@ -115,6 +115,6 @@ GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document&, Gfx::
 GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document&, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size);
 // Makes the image data of a multi-frame image, which the compositor moves through by itself, having its frames decoded from
 // the encoded data.
-GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document&, Platform::DecodedImage&, Gfx::DecodedImageFrame const& first_frame, Core::AnonymousBuffer const& encoded_data);
+GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document&, ImageDecoder::ImageData&, Gfx::DecodedImageFrame const& first_frame, Core::AnonymousBuffer const& encoded_data);
 
 }

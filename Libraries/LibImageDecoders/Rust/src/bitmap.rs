@@ -6,7 +6,11 @@
 
 use crate::exif::Orientation;
 use crate::image_decoder::DecodeError;
-use libimagedecoderclient_rust::image::IntSize;
+use ak::Span;
+use libimagedecoderclient_rust::frame::FramePixels;
+use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
+use libipc_rust::cpp_connection::RawAttachment;
+use libipc_rust::wire::Decoder;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -41,10 +45,16 @@ unsafe extern "C" {
     fn ladybird_image_bitmap_unref(bitmap: *mut c_void);
     /// Multiplies the color of the pixels by their alpha, unless that was done before.
     fn ladybird_image_bitmap_premultiply(bitmap: *mut c_void);
+    /// Encodes the pixels of a `Gfx::DecodedImageFrame` over the bitmap, and calls `take` with the bytes and the raw
+    /// attachments, which it hands over.
+    fn ladybird_image_bitmap_encode_as_frame(
+        bitmap: *mut c_void,
+        context: *mut c_void,
+        take: unsafe extern "C" fn(context: *mut c_void, bytes: Span<'_, u8>, attachments: Span<'_, RawAttachment>),
+    );
 }
 
 /// A `Gfx::Bitmap` with a decoded frame, of which this holds a reference.
-#[derive(Debug, PartialEq)]
 pub struct Bitmap {
     raw: NonNull<c_void>,
     pixels: NonNull<u8>,
@@ -76,6 +86,27 @@ impl Bitmap {
         // SAFETY: This holds a reference.
         unsafe { ladybird_image_bitmap_premultiply(self.as_raw()) };
         self
+    }
+
+    /// The pixels for another process to map.
+    pub fn share(&self, color_space: ColorSpace) -> Result<FramePixels, DecodeError> {
+        unsafe extern "C" fn take(context: *mut c_void, bytes: Span<'_, u8>, attachments: Span<'_, RawAttachment>) {
+            // SAFETY: The context is the pixels below, and C++ hands over each attachment.
+            let (pixels, attachments) = unsafe {
+                (
+                    &mut *context.cast::<Option<FramePixels>>(),
+                    RawAttachment::take_all(attachments.as_slice()),
+                )
+            };
+            *pixels = Decoder::new(bytes.as_slice(), attachments).decode().ok();
+        }
+
+        let mut pixels: Option<FramePixels> = None;
+        // SAFETY: This holds a reference to the bitmap, and the callback gets the context that it expects.
+        unsafe { ladybird_image_bitmap_encode_as_frame(self.as_raw(), (&raw mut pixels).cast(), take) };
+        let mut pixels = pixels.ok_or(DecodeError("Could not share a bitmap"))?;
+        pixels.color_space = color_space;
+        Ok(pixels)
     }
 
     fn rows(&self) -> impl Iterator<Item = &[Pixel]> {

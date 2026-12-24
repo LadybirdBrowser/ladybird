@@ -40,9 +40,4 @@ ErrorOr<void> encode(Encoder&, Gfx::GainMapMetadata const&);
 template<>
 ErrorOr<Gfx::GainMapMetadata> decode(Decoder&);
 
-template<>
-ErrorOr<void> encode(Encoder&, Gfx::GainMap const&);
-template<>
-ErrorOr<Gfx::GainMap> decode(Decoder&);
-
 }

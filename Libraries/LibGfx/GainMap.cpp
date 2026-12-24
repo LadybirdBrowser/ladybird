@@ -5,7 +5,6 @@
  */
 
 #include <AK/Math.h>
-#include <LibGfx/BitmapSequence.h>
 #include <LibGfx/GainMap.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
@@ -66,23 +65,6 @@ ErrorOr<Gfx::GainMapMetadata> decode(Decoder& decoder)
     if (!metadata.is_valid())
         return Error::from_string_literal("IPC: Invalid gain map metadata");
     return metadata;
-}
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, Gfx::GainMap const& gain_map)
-{
-    TRY(encoder.encode(gain_map.metadata));
-    return encoder.encode(Gfx::BitmapSequence { { gain_map.image } });
-}
-
-template<>
-ErrorOr<Gfx::GainMap> decode(Decoder& decoder)
-{
-    auto metadata = TRY(decoder.decode<Gfx::GainMapMetadata>());
-    auto images = TRY(decoder.decode<Gfx::BitmapSequence>());
-    if (images.bitmaps.size() != 1 || !images.bitmaps[0] || images.bitmaps[0]->format() != Gfx::BitmapFormat::BGRx8888)
-        return Error::from_string_literal("IPC: Invalid gain map bitmap");
-    return Gfx::GainMap { *images.bitmaps[0], metadata };
 }
 
 }

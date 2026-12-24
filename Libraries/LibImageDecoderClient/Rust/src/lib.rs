@@ -7,4 +7,5 @@
 //! What the ImageDecoder and the processes that have it decode images share. It leaves out the decoders, which none but the
 //! ImageDecoder is to link.
 
+pub mod frame;
 pub mod image;

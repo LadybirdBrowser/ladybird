@@ -367,10 +367,10 @@ void CompositorState::set_image_animation_start_time(ConnectionFromWebContent& c
     }
 }
 
-void CompositorState::animated_image_frames_decoded(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
+void CompositorState::animated_image_frames_decoded(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, Vector<Gfx::DecodedImageFrame> frames)
 {
     // NB: Frames that brought nothing new must wait for the next tick, or the same request would go out again at once.
-    if (auto* image = animated_image_mutable(client, id); image && image->receive_frames(move(bitmaps)))
+    if (auto* image = animated_image_mutable(client, id); image && image->receive_frames(move(frames)))
         update_animated_images();
 }
 

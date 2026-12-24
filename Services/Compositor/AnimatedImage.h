@@ -69,7 +69,7 @@ public:
 
     // Takes the frames that the decoder was asked for, of which there are none if it could not decode them. Returns
     // whether any of them is one the image did not have.
-    bool receive_frames(Vector<NonnullRefPtr<Gfx::Bitmap>>);
+    bool receive_frames(Vector<Gfx::DecodedImageFrame>);
     // The decoder is gone, and with it the frames it was asked for, which another one may give.
     void lose_decoder(MonotonicTime now);
 

@@ -5,12 +5,12 @@
  */
 
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/BitmapSequence.h>
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/RawAttachment.h>
 #include <LibImageDecoders/RustFFI.h>
 
-// The functions that Libraries/LibImageDecoders/Rust/src/bitmap.rs allocates frames with, and that wire.rs sends them with.
+// The functions that Libraries/LibImageDecoders/Rust/src/bitmap.rs allocates and shares frames with.
 
 namespace ImageDecoders::FFI {
 
@@ -65,19 +65,17 @@ extern "C" void ladybird_image_bitmap_premultiply(void* bitmap)
     static_cast<Gfx::Bitmap*>(bitmap)->set_alpha_type_destructive(Gfx::AlphaType::Premultiplied);
 }
 
-extern "C" bool ladybird_image_bitmaps_encode(ReadonlySpan<void*> bitmaps, void* context, void (*take)(void* context, ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>))
+extern "C" void ladybird_image_bitmap_encode_as_frame(void* bitmap, void* context, void (*take)(void* context, ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>))
 {
-    Gfx::BitmapSequence sequence;
-    for (auto* bitmap : bitmaps)
-        sequence.bitmaps.append(static_cast<Gfx::Bitmap*>(bitmap));
-
+    auto frame = Gfx::DecodedImageFrame::create(*static_cast<Gfx::Bitmap*>(bitmap));
+    if (frame.is_error())
+        return;
     IPC::MessageBuffer buffer;
     IPC::Encoder encoder { buffer };
-    if (encoder.encode(sequence).is_error())
-        return false;
+    if (IPC::encode_pixels_of_frame(encoder, frame.value()).is_error())
+        return;
     auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
     take(context, buffer.data().span(), attachments);
-    return true;
 }
 
 }

@@ -6,9 +6,8 @@
 
 #![allow(non_camel_case_types)]
 
-pub use libimagedecoderclient_rust::image::{ColorSpace as Gfx_ColorSpace, IntSize as Gfx_IntSize};
-pub use libimagedecoders_rust::image_decoder::GainMap as Gfx_GainMap;
-pub use libimagedecoders_rust::wire::BitmapSequence as Gfx_BitmapSequence;
+pub use libimagedecoderclient_rust::frame::DecodedImageFrame as Gfx_DecodedImageFrame;
+pub use libimagedecoderclient_rust::image::IntSize as Gfx_IntSize;
 pub use libipc_rust::BufferCopiedOnReceipt as IPC_BufferCopiedOnReceipt;
 
 include!(concat!(env!("OUT_DIR"), "/ImageDecoderClientEndpoint.rs"));

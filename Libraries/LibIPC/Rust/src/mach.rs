@@ -14,8 +14,10 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
+use crate::attachment::Attachment;
 pub use crate::receive_queue::PayloadBytes;
 use crate::transport::OwnedPayload;
+use crate::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 use ak::time::{Duration, MonotonicTime};
 
 pub type PortName = u32;
@@ -80,6 +82,7 @@ pub const MACH_NOTIFY_NO_SENDERS: i32 = 0o106;
 pub const MACH_NOTIFY_SEND_ONCE: i32 = 0o107;
 pub const MACH_NOTIFY_DEAD_NAME: i32 = 0o110;
 
+const MACH_PORT_RIGHT_SEND: u32 = 0;
 const MACH_PORT_RIGHT_RECEIVE: u32 = 1;
 const MACH_PORT_RIGHT_PORT_SET: u32 = 3;
 
@@ -240,6 +243,20 @@ impl MachPort {
         assert_eq!(self.right, PortRight::Receive);
         // NB: The call only adds a send right under the receive right's name.
         let result = unsafe { mach_port_insert_right(task_self(), self.name, self.name, MACH_MSG_TYPE_MAKE_SEND) };
+        if result != KERN_SUCCESS {
+            return Err(result);
+        }
+        Ok(Self {
+            name: self.name,
+            right: PortRight::Send,
+        })
+    }
+
+    /// Makes another send right to the port this send right is for.
+    pub fn copy_send_right(&self) -> Result<Self, KernReturn> {
+        assert_eq!(self.right, PortRight::Send);
+        // NB: The call only adds a send right under the same name.
+        let result = unsafe { mach_port_mod_refs(task_self(), self.name, MACH_PORT_RIGHT_SEND, 1) };
         if result != KERN_SUCCESS {
             return Err(result);
         }
@@ -439,6 +456,32 @@ impl MachPort {
             return Err(result);
         }
         Ok(is_valid(previous).then(|| Self::adopt(previous, PortRight::SendOnce)))
+    }
+}
+
+/// A send right goes as an attachment.
+impl Encode for MachPort {
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        let right = self.copy_send_right();
+        right
+            .map_err(|_| EncodeError::InvalidValue("a Mach port that is gone"))?
+            .encode_owned(encoder)
+    }
+
+    fn encode_owned(self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        assert_eq!(self.right, PortRight::Send);
+        encoder.append_attachment(Attachment::from_mach_port(self, MACH_MSG_TYPE_MOVE_SEND));
+        Ok(())
+    }
+}
+
+impl Decode for MachPort {
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        let (port, disposition) = decoder.take_attachment()?.into_mach_port();
+        if disposition != MACH_MSG_TYPE_MOVE_SEND {
+            return Err(DecodeError::InvalidValue("a moved Mach send right"));
+        }
+        Ok(port)
     }
 }
 

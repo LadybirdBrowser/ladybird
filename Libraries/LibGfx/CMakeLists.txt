@@ -1,6 +1,5 @@
 set(SOURCES
     Bitmap.cpp
-    BitmapSequence.cpp
     Color.cpp
     ColorSpace.cpp
     Cursor.cpp

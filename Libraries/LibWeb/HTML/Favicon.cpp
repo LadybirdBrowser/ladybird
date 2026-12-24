@@ -116,10 +116,10 @@ NonnullRefPtr<Core::Promise<GC::Root<Favicon>>> Favicon::decode(ReadonlyBytes fa
     };
 
     auto on_successful_decode = [icon_url = move(icon_url), promise](Web::Platform::DecodedImage& decoded_image) -> ErrorOr<void> {
-        auto favicon_bitmap = decoded_image.frames[0].bitmap;
+        auto favicon_bitmap = decoded_image.first_frame->bitmap_sharing_pixels();
         dbgln_if(IMAGE_DECODER_DEBUG, "Decoded favicon, {}", favicon_bitmap->size());
 
-        promise->resolve(GC::make_root(create(icon_url, favicon_bitmap.release_nonnull())));
+        promise->resolve(GC::make_root(create(icon_url, move(favicon_bitmap))));
         return {};
     };
 

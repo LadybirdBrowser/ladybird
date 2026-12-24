@@ -135,8 +135,8 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
                 return {};
             auto* m_page = page.ptr();
             RefPtr<Gfx::Bitmap const> bitmap;
-            if (!decoded_image.frames.is_empty() && decoded_image.frames[0].bitmap) {
-                bitmap = decoded_image.frames[0].bitmap;
+            if (decoded_image.first_frame.has_value()) {
+                bitmap = decoded_image.first_frame->bitmap_sharing_pixels();
                 auto size = bitmap->size();
                 if (size.width() > icon_maximum_side || size.height() > icon_maximum_side) {
                     auto scale = static_cast<float>(icon_maximum_side) / static_cast<float>(max(size.width(), size.height()));

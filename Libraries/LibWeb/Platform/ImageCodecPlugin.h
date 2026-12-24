@@ -7,44 +7,17 @@
 
 #pragma once
 
-#include <AK/RefPtr.h>
-#include <AK/Vector.h>
 #include <LibCore/Promise.h>
-#include <LibGfx/ColorSpace.h>
-#include <LibGfx/Forward.h>
-#include <LibGfx/GainMap.h>
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibIPC/ChannelEnd.h>
-#include <LibIPC/Forward.h>
+#include <LibImageDecoderClient/Client.h>
 #include <LibWeb/Export.h>
 
 class ImageDecoderServerEndpoint;
 
 namespace Web::Platform {
 
-struct Frame {
-    RefPtr<Gfx::Bitmap> bitmap;
-    size_t duration { 0 };
-};
-
-struct DecodedImage {
-    bool is_animated { false };
-    u32 loop_count { 0 };
-    // Only the first of an animated image. Empty for a still image that reached the limit from which its frame is left out.
-    Vector<Frame> frames;
-    // The durations of all frames of an animated image.
-    Vector<u32> all_durations;
-    Gfx::ColorSpace color_space;
-    Optional<Gfx::GainMap> gain_map {};
-    // The size of the image, which its frames have unless it can be decoded at reduced sizes.
-    Gfx::IntSize natural_size;
-    bool can_decode_at_reduced_sizes { false };
-};
-
-struct DecodedFirstFrame {
-    NonnullRefPtr<Gfx::Bitmap> bitmap;
-    Gfx::ColorSpace color_space;
-    Optional<Gfx::GainMap> gain_map {};
-};
+using DecodedImage = ImageDecoderClient::DecodedImage;
 
 class WEB_API ImageCodecPlugin {
 public:
@@ -63,7 +36,7 @@ public:
 
     // Decodes the first frame of an image at its full size while the caller waits, for a caller that needs the pixels of an
     // image it does not have, or not at that size.
-    virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data) = 0;
+    virtual ErrorOr<Gfx::DecodedImageFrame> decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data) = 0;
 
     // Has the decoder take the other end of the channel as a further client, which goes along with this one.
     virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) = 0;

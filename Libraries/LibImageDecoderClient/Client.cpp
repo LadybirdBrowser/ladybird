@@ -69,7 +69,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(Core::AnonymousB
     return promise;
 }
 
-ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data)
+ErrorOr<Gfx::DecodedImageFrame> Client::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data)
 {
     verify_event_loop();
     if (!encoded_data.is_valid())
@@ -80,64 +80,27 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::Anonym
         return Error::from_string_literal("ImageDecoder disconnected");
     auto result = response_or_error.release_value();
 
-    // NB: The decoder parses untrusted data, so its reply is checked rather than trusted.
     auto* image = result.get_pointer<ImageDecoder::ImageData>();
-    if (!image || image->bitmaps.bitmaps.size() != 1 || !image->bitmaps.bitmaps[0])
+    if (!image || !image->first_frame.has_value())
         return Error::from_string_literal("Image decoding failed");
-    return DecodedFirstFrame { image->bitmaps.bitmaps[0].release_nonnull(), move(image->color_profile), move(image->gain_map) };
+    return image->first_frame.release_value();
 }
 
-void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::ImageData data, MayLeaveOutFrame may_leave_out_frame)
+void Client::finish_decode(Core::Promise<DecodedImage>& promise, DecodedImage image, MayLeaveOutFrame may_leave_out_frame)
 {
     verify_event_loop();
-    auto& [is_animated, loop_count, bitmap_sequence, durations, color_space, gain_map, natural_size, can_decode_at_reduced_sizes] = data;
-    auto& bitmaps = bitmap_sequence.bitmaps;
-    auto reject = [&](StringView message) {
-        promise.reject(Error::from_string_view(message));
-    };
 
-    if (may_leave_out_frame == MayLeaveOutFrame::Yes && bitmaps.is_empty() && !is_animated) {
-        if (natural_size.is_empty() || Gfx::Bitmap::size_would_overflow(Gfx::BitmapFormat::BGRA8888, natural_size)) {
-            reject("Malformed image decoder reply"sv);
-            return;
-        }
-        DecodedImage image;
-        image.natural_size = natural_size;
-        image.can_decode_at_reduced_sizes = can_decode_at_reduced_sizes;
+    // The decoder parses untrusted data, so its replies are checked rather than trusted. Every image has a frame, and only
+    // that of a still image is left out.
+    bool is_well_formed = !image.frame_durations.is_empty();
+    if (!image.first_frame.has_value()) {
+        is_well_formed = may_leave_out_frame == MayLeaveOutFrame::Yes && image.frame_durations.size() == 1
+            && !image.natural_size.is_empty() && !Gfx::Bitmap::size_would_overflow(Gfx::BitmapFormat::BGRA8888, image.natural_size);
+    }
+    if (is_well_formed)
         promise.resolve(move(image));
-        return;
-    }
-
-    // The decoder parses untrusted data, so its replies are checked rather than trusted. Every frame has a duration, also
-    // those of an animated image, of which only the first is sent.
-    auto has_expected_frames = is_animated ? bitmaps.size() == 1 && durations.size() > 1 : durations.size() == bitmaps.size();
-    if (bitmaps.is_empty() || !has_expected_frames) {
-        reject("Malformed image decoder reply"sv);
-        return;
-    }
-
-    DecodedImage image;
-    image.is_animated = is_animated;
-    image.loop_count = loop_count;
-    image.frames.ensure_capacity(bitmaps.size());
-    image.color_space = move(color_space);
-    if (!is_animated && bitmaps.size() == 1)
-        image.gain_map = move(gain_map);
-    image.natural_size = natural_size;
-    image.can_decode_at_reduced_sizes = can_decode_at_reduced_sizes;
-
-    for (size_t i = 0; i < bitmaps.size(); ++i) {
-        if (!bitmaps[i]) {
-            reject("Invalid bitmap"sv);
-            return;
-        }
-
-        image.frames.empend(bitmaps[i].release_nonnull(), durations[i]);
-    }
-
-    if (is_animated)
-        image.all_durations = move(durations);
-    promise.resolve(move(image));
+    else
+        promise.reject(Error::from_string_literal("Malformed image decoder reply"));
 }
 
 void Client::verify_event_loop() const

@@ -187,22 +187,18 @@ void web_html_video_element_decode_poster_frame(HTMLVideoElement* video, u8 cons
         [weak_video = GC::Weak { *video }, poster_url = Utf16String::adopt_raw(raw_poster_url)](Platform::DecodedImage& image) -> ErrorOr<void> {
             if (!weak_video)
                 return {};
-            RefPtr<Gfx::Bitmap> bitmap;
-            if (!image.frames.is_empty())
-                bitmap = move(image.frames[0].bitmap);
             Gfx::DecodedImageFrame* poster_frame = nullptr;
-            if (bitmap) {
-                if (auto frame = Gfx::DecodedImageFrame::create(*bitmap); !frame.is_error())
-                    poster_frame = new Gfx::DecodedImageFrame(frame.release_value());
-            }
+            // FIXME: Show the poster frame in its color space.
+            if (image.first_frame.has_value())
+                poster_frame = new Gfx::DecodedImageFrame(image.first_frame->without_gain_map().with_pixels_reinterpreted_in({}));
             DOM::RustFFI::rust_html_video_element_set_poster_frame(weak_video.ptr().ptr(), poster_frame);
 
             // https://w3c.github.io/paint-timing/#sec-modifications-dom
             // When an Element element's associated image request has become completely available, run the
             // algorithm to process an image that finished loading passing in element and its associated image
             // request as inputs.
-            if (bitmap)
-                web_rust_paint_timing_process_an_image_that_finished_loading(*weak_video, Utf16String { poster_url }.into_raw(), nullptr, true, bitmap->width(), bitmap->height());
+            if (image.first_frame.has_value())
+                web_rust_paint_timing_process_an_image_that_finished_loading(*weak_video, Utf16String { poster_url }.into_raw(), nullptr, true, image.first_frame->width(), image.first_frame->height());
             return {};
         },
         [weak_video = GC::Weak { *video }](auto&) {
