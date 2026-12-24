@@ -28,7 +28,6 @@
                             Box<DIV>#flexInFlex.flex-item/flex REUSE SUBTREE
                             Box<DIV>#gridInFlex.grid-item/grid REUSE SUBTREE
                             Box<DIV>#paddedFlexInFlex.flex-item.padded/flex RUN (cache=miss)
-                              BlockContainer<DIV>#paddedFlexInFlexHalf.half/block REUSE SUBTREE
                           Box<DIV>#grid/grid REUSE SUBTREE
                 `,
                 check: equal => {
@@ -52,7 +51,6 @@
                             Box<DIV>#flexInGrid.flex-item/flex REUSE SUBTREE
                             Box<DIV>#gridInGrid.grid-item/grid REUSE SUBTREE
                             Box<DIV>#paddedGridInGrid.grid-item.padded/grid RUN (cache=miss)
-                              BlockContainer<DIV>#paddedGridInGridHalf.half/block REUSE SUBTREE
                 `,
                 check: equal => {
                     equal(flexInGridHalf.getBoundingClientRect().width, 20, "flex item child width");

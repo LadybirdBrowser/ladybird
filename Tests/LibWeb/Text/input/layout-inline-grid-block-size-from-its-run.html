@@ -19,7 +19,6 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           Box<DIV>#grid/grid RUN (cache=miss)
-                            BlockContainer<DIV>#bar/block RUN (cache=miss)
                 `,
                 check: equal => {
                     equal(grid.getBoundingClientRect().height, 40, "grid height");

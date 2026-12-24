@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #container { width: 100px; }
+    #item { height: 50%; min-height: 0; overflow: hidden; }
+</style>
+<div id="container"><div id="item"></div></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const item = document.getElementById("item");
+        const child = document.createElement("div");
+        child.style.height = "95px";
+        const measure = () => `${item.offsetHeight}/${item.scrollHeight}`;
+        internals.verifyReusedLayouts();
+
+        for (const display of ["flex", "grid"]) {
+            container.style.display = display;
+            for (const height of [100, 140]) {
+                container.style.height = `${height}px`;
+                const empty = measure();
+                item.appendChild(child);
+                const overflowing = measure();
+                child.remove();
+                println(`${display} ${height}px (height/scrollHeight): ${empty} -> ${overflowing} -> ${measure()}`);
+            }
+        }
+    });
+</script>
