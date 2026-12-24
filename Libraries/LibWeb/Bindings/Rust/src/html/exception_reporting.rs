@@ -436,7 +436,7 @@ pub(crate) fn report_an_exception(
     //     reporting mode and only Window and WorkerGlobalScope keep one.
     let global_scope = match window_from_global_object(global) {
         Some(window) => Some(window.as_event_target()),
-        None => worker_global_scope_from_global_object(global).map(|global_scope| global_scope.as_event_target()),
+        None => worker_global_scope_from_global_object(global).map(|global_scope| global_scope.event_target().clone()),
     };
     let objects = global_scope
         .as_ref()

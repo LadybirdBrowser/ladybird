@@ -469,7 +469,7 @@ public:
 
         m_global_scope = &as<Web::HTML::WorkerGlobalScope>(Web::Bindings::global_of_realm_execution_context(execution_context));
         m_global_scope->set_url(url);
-        m_global_scope->owner_set().append(outside.global.get<Web::HTML::SerializedWorkerGlobalScope>());
+        m_global_scope->append_to_owner_set(outside.global.get<Web::HTML::SerializedWorkerGlobalScope>());
 
         m_settings = Web::HTML::WorkerEnvironmentSettingsObject::setup(page, move(execution_context), outside, Web::HighResolutionTime::unsafe_shared_current_time(), url.origin(), Web::HTML::EnvironmentId::generate());
         m_settings->execution_ready = true;
@@ -552,7 +552,7 @@ public:
     {
         Web::HTML::clear_map_of_active_timers(Web::HTML::relevant_settings_object(*m_global_scope));
         Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_global_scope));
-        m_global_scope->owner_set().clear();
+        m_global_scope->clear_owner_set();
         Web::FileAPI::remove_entries_of_environment(*m_settings, *m_page);
 
         Web::Bindings::shut_down_agent();

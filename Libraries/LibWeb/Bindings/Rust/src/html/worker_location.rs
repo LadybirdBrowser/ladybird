@@ -12,21 +12,21 @@ use liburl_rust::url::ExcludeFragment;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::global_object::CppWorkerGlobalScope;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::html::worker_global_scope::WorkerGlobalScopeRef;
 
 // https://html.spec.whatwg.org/multipage/workers.html#workerlocation
 #[derive(Trace)]
 pub(crate) struct WorkerLocation {
     // A WorkerLocation object has an associated WorkerGlobalScope object (a WorkerGlobalScope object).
-    global_scope: CppWorkerGlobalScope,
+    global_scope: WorkerGlobalScopeRef,
 }
 
 impl Wrappable for WorkerLocation {}
 
 impl WorkerLocation {
-    pub(crate) fn create(vm: &Vm, global_scope: CppWorkerGlobalScope) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, global_scope: WorkerGlobalScopeRef) -> Ref<Self> {
         allocate(vm, |_| Self { global_scope })
     }
 

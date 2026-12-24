@@ -19,8 +19,6 @@ class WEB_API DedicatedWorkerGlobalScope
 public:
     virtual ~DedicatedWorkerGlobalScope() override;
 
-    GC::Ref<MessagePort> internal_port() const { return *m_internal_port; }
-
     void close();
 
     // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#concept-AnimationFrameProvider-supported

@@ -62,8 +62,7 @@ use crate::html::structured_serialize::{
     TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
 };
 use crate::html::window_or_worker_global_scope::{
-    GlobalScopeObject, GlobalScopeString, global_scope_object, global_scope_string, objects_of_global_scope,
-    wrapped_global_scope_object,
+    GlobalScopeObject, global_scope_object, objects_of_global_scope, wrapped_global_scope_object,
 };
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
@@ -544,7 +543,8 @@ pub(crate) use crate::html::window_or_worker_global_scope::{
 };
 
 unsafe extern "C" {
-    fn web_html_global_scope_set_string(window: *mut c_void, which: GlobalScopeString, value: usize);
+    fn web_html_window_name(window: *mut c_void) -> usize;
+    fn web_html_window_set_name(window: *mut c_void, name: usize);
     fn web_html_window_stop(window: *mut c_void);
     fn web_html_window_print(window: *mut c_void);
     fn web_html_window_origin_agent_cluster(window: *mut c_void) -> bool;
@@ -568,11 +568,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_html_window_get_selection(window: *mut c_void) -> *mut c_void;
     fn web_html_window_custom_elements(window: *mut c_void) -> *mut c_void;
-}
-
-fn set_string(this: &DomEventTarget, which: GlobalScopeString, value: &Utf16String) {
-    // SAFETY: The Window is live, and the value is lent for the call.
-    unsafe { web_html_global_scope_set_string(window_cell(this), which, value.raw_identity()) };
 }
 
 macro_rules! object_attributes {
@@ -694,13 +689,15 @@ pub(crate) fn custom_elements(
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name
-pub(crate) fn name(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    Ok(global_scope_string(this, cx, GlobalScopeString::WindowName))
+pub(crate) fn name(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Window is live, and LibWeb returns an owned string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_html_window_name(window_cell(this))) })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name
 pub(crate) fn set_name(this: &DomEventTarget, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    set_string(this, GlobalScopeString::WindowName, &value);
+    // SAFETY: The Window is live, and the name is lent for the call.
+    unsafe { web_html_window_set_name(window_cell(this), value.raw_identity()) };
     Ok(())
 }
 

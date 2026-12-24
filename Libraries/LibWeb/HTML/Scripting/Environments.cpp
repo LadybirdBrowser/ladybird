@@ -370,7 +370,7 @@ bool is_secure_context(Environment const& environment)
 
             // 1. If global's owner set[0]'s relevant settings object is a secure context, then return true.
             // NOTE: We only need to check the 0th item since they will necessarily all be consistent.
-            if (worker->owner_set().at(0).visit([](auto const& owner) { return owner.relevant_settings_object_is_secure_context; }))
+            if (worker->owner_is_secure_context(0))
                 return true;
 
             // 2. Return false.

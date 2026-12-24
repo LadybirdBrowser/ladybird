@@ -85,11 +85,6 @@ enum class WindowCrossOriginSteps : u8 {
     Blur,
 };
 
-enum class GlobalScopeString : u8 {
-    WindowName,
-    WorkerName,
-};
-
 static Window& as_window(DOM::EventTarget* target)
 {
     return static_cast<Window&>(*target);
@@ -131,8 +126,8 @@ double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
 WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
-FlatPtr web_html_global_scope_string(DOM::EventTarget*, GlobalScopeString);
-void web_html_global_scope_set_string(DOM::EventTarget*, GlobalScopeString, FlatPtr);
+FlatPtr web_html_window_name(DOM::EventTarget*);
+void web_html_window_set_name(DOM::EventTarget*, FlatPtr);
 bool web_html_window_origin_agent_cluster(DOM::EventTarget*);
 void web_html_window_stop(DOM::EventTarget*);
 void web_html_window_print(DOM::EventTarget*);
@@ -152,8 +147,8 @@ Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
-bool web_html_worker_global_scope_import_scripts(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr const* urls, size_t count, bool (*run_classic_script)(void*, ClassicScript&), void* context);
-MessagePort* web_html_dedicated_worker_global_scope_internal_port(DOM::EventTarget*);
+GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget*);
+GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget*);
 void web_html_worker_global_scope_close(DOM::EventTarget*, bool is_dedicated);
 }
 
@@ -225,26 +220,14 @@ WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTar
     return static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).skip_waiting().ptr();
 }
 
-FlatPtr web_html_global_scope_string(DOM::EventTarget* target, GlobalScopeString which)
+FlatPtr web_html_window_name(DOM::EventTarget* target)
 {
-    switch (which) {
-    case GlobalScopeString::WindowName:
-        return as_window(target).name().to_raw_leaked();
-    case GlobalScopeString::WorkerName:
-        return as_worker_global_scope(target).name().to_raw_leaked();
-    }
-    VERIFY_NOT_REACHED();
+    return as_window(target).name().to_raw_leaked();
 }
 
-void web_html_global_scope_set_string(DOM::EventTarget* target, GlobalScopeString which, FlatPtr raw_value)
+void web_html_window_set_name(DOM::EventTarget* target, FlatPtr name)
 {
-    auto value = Utf16String::from_raw(raw_value);
-    switch (which) {
-    case GlobalScopeString::WindowName:
-        return as_window(target).set_name(value);
-    default:
-        VERIFY_NOT_REACHED();
-    }
+    as_window(target).set_name(Utf16String::from_raw(name));
 }
 
 bool web_html_window_origin_agent_cluster(DOM::EventTarget* target)
@@ -415,21 +398,14 @@ void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, doubl
     steps.function()(now);
 }
 
-bool web_html_worker_global_scope_import_scripts(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, FlatPtr const* urls, size_t count, bool (*run_classic_script)(void*, ClassicScript&), void* context)
+GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget* target)
 {
-    Vector<Utf16String> url_strings;
-    url_strings.ensure_capacity(count);
-    for (size_t i = 0; i < count; ++i)
-        url_strings.unchecked_append(Utf16String::from_raw(urls[i]));
-    auto result = as_worker_global_scope(target).import_scripts(url_strings, [&](ClassicScript& script) {
-        return run_classic_script(context, script);
-    });
-    return DOM::completed_normally(*exception, result);
+    return as_worker_global_scope(target).state().ptr();
 }
 
-MessagePort* web_html_dedicated_worker_global_scope_internal_port(DOM::EventTarget* target)
+GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget* target)
 {
-    return static_cast<DedicatedWorkerGlobalScope&>(*target).internal_port().ptr();
+    return as_worker_global_scope(target).import_scripts_perform_the_fetch_hook().ptr();
 }
 
 void web_html_worker_global_scope_close(DOM::EventTarget* target, bool is_dedicated)

@@ -28,6 +28,7 @@ use crate::dom::event::AnyEvent;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
+use crate::html::worker_global_scope::{WorkerGlobalScope, WorkerGlobalScopeRef};
 use crate::media_capture::media_devices::MediaDevices;
 use crate::page::page_client::CppPageClient;
 use libweb_rust::dom::bindings::{EventCell, OnMainThread};
@@ -49,17 +50,11 @@ unsafe extern "C" {
     fn web_html_window_current_event<'a>(window: *mut c_void, world: *mut c_void) -> Option<&'a EventCell>;
     fn web_html_window_set_current_event(window: *mut c_void, world: *mut c_void, event: Option<&EventCell>);
     fn web_bindings_wrappable_as_worker_global_scope(wrappable: *mut c_void) -> *mut c_void;
-    fn web_bindings_worker_global_scope_is_closing(worker_global_scope: *mut c_void) -> bool;
-    fn web_bindings_worker_global_scope_url(worker_global_scope: *mut c_void) -> liburl_rust::RustUrl;
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window
 #[derive(Clone, Trace)]
 pub(crate) struct CppWindow(CppCell);
-
-/// https://html.spec.whatwg.org/multipage/workers.html#workerglobalscope
-#[derive(Clone, Trace)]
-pub(crate) struct CppWorkerGlobalScope(CppCell);
 
 /// The cell of a C++ object that LibWeb returns, or None for a null pointer.
 ///
@@ -121,14 +116,12 @@ pub(crate) fn global_object_is_window(global_object: Gc<Object>) -> bool {
 }
 
 /// The WorkerGlobalScope that the global object is, if it is one.
-pub(crate) fn worker_global_scope_from_global_object(global_object: Gc<Object>) -> Option<CppWorkerGlobalScope> {
+pub(crate) fn worker_global_scope_from_global_object(global_object: Gc<Object>) -> Option<WorkerGlobalScopeRef> {
     // SAFETY: The wrappable is null or live, and LibWeb returns null or the live WorkerGlobalScope that it is.
     unsafe {
-        cell_if_not_null(web_bindings_wrappable_as_worker_global_scope(
-            wrappable_of_global_object(global_object),
-        ))
+        let global_scope = web_bindings_wrappable_as_worker_global_scope(wrappable_of_global_object(global_object));
+        (!global_scope.is_null()).then(|| WorkerGlobalScope::of(global_scope))
     }
-    .map(CppWorkerGlobalScope)
 }
 
 /// Whether the global object is a DedicatedWorkerGlobalScope, which the [Exposed=DedicatedWorker] members of an
@@ -302,35 +295,5 @@ impl CppWindow {
     pub(crate) fn associated_document(&self) -> CppDocument {
         // SAFETY: The Window is live, and LibWeb returns its live associated Document.
         unsafe { CppDocument::from_raw(web_bindings_window_associated_document(self.0.as_ptr())) }
-    }
-}
-
-impl CppWorkerGlobalScope {
-    /// # Safety
-    ///
-    /// `worker_global_scope` must be a live WorkerGlobalScope.
-    pub(crate) unsafe fn from_raw(worker_global_scope: *mut c_void) -> Self {
-        // SAFETY: The caller passes a live WorkerGlobalScope.
-        Self(unsafe { CppCell::from_raw(worker_global_scope) })
-    }
-
-    /// https://html.spec.whatwg.org/multipage/workers.html#concept-workerglobalscope-url
-    pub(crate) fn url(&self) -> liburl_rust::Url {
-        // SAFETY: The WorkerGlobalScope is live, and LibWeb lends its URL, which this copies before the
-        //         WorkerGlobalScope can change it.
-        unsafe { web_bindings_worker_global_scope_url(self.0.as_ptr()).to_url() }
-    }
-
-    /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-closing
-    pub(crate) fn is_closing(&self) -> bool {
-        // SAFETY: The WorkerGlobalScope is live.
-        unsafe { web_bindings_worker_global_scope_is_closing(self.0.as_ptr()) }
-    }
-
-    /// The WorkerGlobalScope as an EventTarget.
-    pub(crate) fn as_event_target(&self) -> CppEventTarget {
-        // SAFETY: The WorkerGlobalScope is live, and is an EventTarget whose cell starts where the WorkerGlobalScope's
-        //         does, as EventTarget is its primary base class.
-        unsafe { CppEventTarget::from_raw(self.0.as_ptr()) }
     }
 }
