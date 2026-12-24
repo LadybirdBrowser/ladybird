@@ -1,0 +1,5 @@
+speculative parser fetched the scripts while the parser was blocked
+requests for the script that varies on Cookie: 2
+requests for the script that varies on *: 2
+requests for the script that varies on Accept-Encoding: 1
+scripts ran: cookie any encoding

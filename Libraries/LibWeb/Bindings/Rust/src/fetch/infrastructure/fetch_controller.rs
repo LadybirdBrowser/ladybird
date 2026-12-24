@@ -43,6 +43,7 @@ impl FetchProgress {
     const IS_ONGOING: u8 = 1 << 0;
     const HAS_STARTED_REQUEST: u8 = 1 << 1;
     const REQUIRES_NETWORK: u8 = 1 << 2;
+    const WAITS_FOR_PRELOADED_RESPONSE: u8 = 1 << 3;
 
     const fn has(self, bit: u8) -> bool {
         self.0 & bit != 0
@@ -178,6 +179,11 @@ impl CppFetchController {
     /// Whether the fetch could not be answered from the cache.
     pub(crate) fn requires_network(&self) -> bool {
         self.progress().has(FetchProgress::REQUIRES_NETWORK)
+    }
+
+    /// Whether the fetch waits for the response of a preload whose entry it consumed.
+    pub(crate) fn waits_for_preloaded_response(&self) -> bool {
+        self.progress().has(FetchProgress::WAITS_FOR_PRELOADED_RESPONSE)
     }
 
     /// Moves the fetch onto a parallel queue of its own, with the body intent of a sync XHR.

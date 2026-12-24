@@ -413,6 +413,7 @@ fn default_fetch_and_process_the_linked_resource(vm: &Vm, el: &CppElement) {
         &materialize(&request),
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
+            process_response: None,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, steps)),
         },
         UseParallelQueue::No,
@@ -673,6 +674,7 @@ fn fetch_and_process_the_linked_prefetch_resource(vm: &Vm, el: &CppElement) {
         &materialize(&request),
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
+            process_response: None,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, process_prefetch_response)),
         },
         UseParallelQueue::No,
@@ -825,6 +827,7 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
         &materialize(&request),
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
+            process_response: None,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, steps)),
         },
         UseParallelQueue::No,

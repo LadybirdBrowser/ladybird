@@ -1,0 +1,5 @@
+speculative parser fetched the style sheet and the last script while the parser was blocked
+requests for the style sheet: 1
+requests for the last script: 1
+style sheet applied: rgb(0, 128, 0)
+last script ran: true

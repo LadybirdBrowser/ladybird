@@ -1,0 +1,4 @@
+speculative parser fetched the scripts while the parser was blocked
+parser fetched the script that varies on Cookie while the speculative body was held back
+parser fetched the script that failed while the speculative body was held back
+scripts ran: varying

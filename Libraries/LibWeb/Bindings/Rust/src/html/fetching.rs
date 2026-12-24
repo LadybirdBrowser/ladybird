@@ -266,6 +266,7 @@ fn perform_fetch_or_fetch(
     }
     let algorithms = FetchAlgorithms {
         body_intent,
+        process_response: None,
         process_response_consume_body: Some(process_response_consume_body),
     };
     Some(fetch(settings_object, request, &algorithms, use_parallel_queue))
@@ -818,6 +819,7 @@ fn fetch_a_classic_script(
     );
     let algorithms = FetchAlgorithms {
         body_intent: BodyIntent::ConsumeForCallback,
+        process_response: None,
         process_response_consume_body: Some(process_response_consume_body),
     };
     let controller = fetch(settings_object, &request, &algorithms, UseParallelQueue::No);

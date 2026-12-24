@@ -368,7 +368,8 @@ u8 web_fetch_controller_progress(FetchController const* controller)
 {
     return (controller->control_block().is_ongoing() ? 1 << 0 : 0)
         | (controller->has_started_request() ? 1 << 1 : 0)
-        | (controller->requires_network() ? 1 << 2 : 0);
+        | (controller->requires_network() ? 1 << 2 : 0)
+        | (controller->waits_for_preloaded_response() ? 1 << 3 : 0);
 }
 
 void web_fetch_controller_retarget_for_sync_xhr(FetchController* controller)
