@@ -15,6 +15,7 @@ use crate::paint_stage::Presenting;
 use crate::painting::display_list::chunks::{Chunk, ChunkId, KeptChunks};
 use crate::painting::display_list::commands::CompositorContextId;
 use crate::painting::display_list_resources::DisplayListResources;
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::paint_passes::ClockTickVisualContexts;
 use crate::painting::record::RecordingOutput;
 use crate::painting::record::order_tree::RecordedChunk;
@@ -31,7 +32,6 @@ use libcompositing_rust::ipc_types::{
 use libcompositing_rust::scrolling::ScrollStateSnapshot;
 use libgfx_rust::IntRect;
 use libgfx_rust::font::FontHandle;
-use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::wire::{Decode, Decoder};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -185,11 +185,11 @@ struct CompositorFrame {
     generation: u64,
 }
 
-/// The fonts and the image frames that a display list or a visual context tree draws, which the compositor is told of
+/// The fonts and the images that a display list or a visual context tree draws, which the compositor is told of
 /// ahead of it.
 struct DrawnResources {
     fonts: Vec<FontHandle>,
-    image_frames: Vec<ImageFrameHandle>,
+    images: Vec<DrawnImage>,
 }
 
 struct DisplayListUpdate {
@@ -268,27 +268,27 @@ impl PresenterState {
         }
     }
 
-    /// The image frames that the filters of `visual_context_tree` draw and `drawn` lacks, as the display list the
+    /// The images that the filters of `visual_context_tree` draw and `drawn` lacks, as the display list the
     /// compositor has holds them.
-    fn filter_image_frames_missing_from(
+    fn filter_images_missing_from(
         &self,
         drawn: &DisplayListResources,
         visual_context_tree: &VisualContextTree,
-    ) -> Vec<ImageFrameHandle> {
-        let mut image_frames = Vec::new();
+    ) -> Vec<DrawnImage> {
+        let mut images = Vec::new();
         visual_context_tree.for_each_effects_filter_image_frame_id(&mut |id| {
-            if drawn.image_frames.contains_key(&id) {
+            if drawn.images.contains_key(&id) {
                 return;
             }
             let held = self
                 .compositor_display_list
                 .as_ref()
-                .and_then(|display_list| display_list.command_resources.image_frames.get(&id));
-            if let Some(image_frame) = held {
-                image_frames.push(image_frame.clone());
+                .and_then(|display_list| display_list.command_resources.images.get(&id));
+            if let Some(image) = held {
+                images.push(image.clone());
             }
         });
-        image_frames
+        images
     }
 
     /// Builds the frame that brings the compositor context `seal` names up to date with `published`, the display list a
@@ -328,11 +328,11 @@ impl PresenterState {
         if let Some(published) = published.filter(|_| !display_list_is_unchanged) {
             let output = published.clone();
             let command_resources = output.resources.with_vector_image_resources();
-            let mut image_frames: Vec<ImageFrameHandle> = command_resources.image_frames.values().cloned().collect();
-            image_frames.extend(self.filter_image_frames_missing_from(&command_resources, visual_context_tree));
+            let mut images: Vec<DrawnImage> = command_resources.images.values().cloned().collect();
+            images.extend(self.filter_images_missing_from(&command_resources, visual_context_tree));
             let resources = DrawnResources {
                 fonts: command_resources.fonts.values().cloned().collect(),
-                image_frames,
+                images,
             };
             let async_scrolling_metadata = output
                 .async_scrolling_metadata
@@ -370,8 +370,7 @@ impl PresenterState {
             );
             let resources = DrawnResources {
                 fonts: Vec::new(),
-                image_frames: self
-                    .filter_image_frames_missing_from(&DisplayListResources::default(), visual_context_tree),
+                images: self.filter_images_missing_from(&DisplayListResources::default(), visual_context_tree),
             };
             frame.visual_context_tree_update = Some(VisualContextTreeUpdate {
                 visual_context_tree: visual_context_tree.clone(),
@@ -602,7 +601,7 @@ fn post_resources_ahead(
     context_id: CompositorContextId,
     resources: &DrawnResources,
 ) -> bool {
-    poster.post_fonts_and_image_frames(context_id, &resources.fonts, &resources.image_frames)
+    poster.post_fonts_and_images(context_id, &resources.fonts, &resources.images)
 }
 
 impl Presenting<'_> {

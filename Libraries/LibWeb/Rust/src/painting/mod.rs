@@ -14,6 +14,7 @@ pub(crate) mod css_filter;
 mod devtools_layout;
 pub mod display_list;
 pub(crate) mod display_list_resources;
+pub(crate) mod drawn_image;
 pub(crate) mod dump;
 pub mod ffi;
 pub mod fragment_ownership;

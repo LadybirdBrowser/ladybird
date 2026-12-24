@@ -18,6 +18,7 @@ use crate::painting::display_list::commands::{
 };
 use crate::painting::display_list::ids::allocate_display_list_id;
 use crate::painting::display_list_resources::DisplayListResources;
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::paint_read::{GeometryRead, PaintSource};
 use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
@@ -97,7 +98,7 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                 ImageBlend::NORMAL,
                 ForceDarkRole::None,
             );
-            resources.image_frames.insert(frame.id(), frame);
+            resources.images.insert(frame.id(), DrawnImage::of_frame(frame));
         }
         FfiImageRasterizationKind::VectorImage => {
             // SAFETY: The caller keeps the host live for the call.
@@ -181,7 +182,7 @@ pub(crate) fn rasterize(
     let display_list = display_list_holding_vector_image_records(display_list, &resources.vector_images);
     let resources = resources.with_vector_image_resources();
     let fonts: Vec<FontHandle> = resources.fonts.values().cloned().collect();
-    let image_frames: Vec<ImageFrameHandle> = resources.image_frames.values().cloned().collect();
+    let images: Vec<DrawnImage> = resources.images.values().cloned().collect();
     // The list goes whole, as chunks named by what the compositor replays.
     let chunks: Vec<Chunk> = chunks_of(&display_list.bytes, &display_list.command_runs, &display_list.chunks)
         .map(|(chunk, records, runs)| {
@@ -218,7 +219,7 @@ pub(crate) fn rasterize(
         RasterTarget::Snapshot(..) => core::ptr::null(),
     };
     // SAFETY: The caller keeps a target bitmap live for the call.
-    if !unsafe { poster.stage_rasterization(token, &fonts, &image_frames, target_bitmap) } {
+    if !unsafe { poster.stage_rasterization(token, &fonts, &images, target_bitmap) } {
         return RasterizationOutcome::NotRasterized;
     }
     let posted = |was_posted| {

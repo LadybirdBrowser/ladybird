@@ -25,6 +25,7 @@ use crate::painting::display_list::summary::{
     records_blend_with_content_painted_before_them, vector_image_records_require_direct_replay,
 };
 use crate::painting::display_list_resources::DisplayListResources;
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::force_dark::ForceDarkRole;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{CompositingAndBlendingOperator, FloatRect, FloatSize, IntSize, MaskKind, ScalingMode};
@@ -71,7 +72,7 @@ impl VectorImageRecords {
         // The records live as long as the image does, and were reserved for every image they might name.
         records.shrink_to_fit();
         let mut drawn = DisplayListResources::default();
-        drawn.include_fonts_and_image_frames(&resources.with_vector_image_resources());
+        drawn.include_fonts_and_images(&resources.with_vector_image_resources());
         Arc::new(Self {
             id: allocate_display_list_id(),
             requires_direct_replay: vector_image_records_require_direct_replay(&records),
@@ -93,7 +94,7 @@ impl VectorImageRecords {
             ForceDarkRole::None,
         );
         let mut resources = DisplayListResources::default();
-        resources.image_frames.insert(frame.id(), frame);
+        resources.images.insert(frame.id(), DrawnImage::of_frame(frame));
         Arc::new(Self {
             id: allocate_display_list_id(),
             records: recorder.into_builder().finish().bytes,

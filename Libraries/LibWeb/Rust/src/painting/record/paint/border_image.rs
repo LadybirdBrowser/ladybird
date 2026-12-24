@@ -206,19 +206,6 @@ fn tile_size_for_scaling(tiling: &SliceTiling) -> (i32, i32) {
     )
 }
 
-/// The rect in the pixels of a frame of `frame_size` that `rect` in the image's own pixels covers, where the frame may
-/// hold the image at a reduced size.
-fn rect_in_frame_pixels(frame_size: (i32, i32), natural_size: (i32, i32), rect: FloatRect) -> FloatRect {
-    let scale_x = frame_size.0 as f32 / natural_size.0.max(1) as f32;
-    let scale_y = frame_size.1 as f32 / natural_size.1.max(1) as f32;
-    FloatRect::new(
-        rect.x * scale_x,
-        rect.y * scale_y,
-        rect.width * scale_x,
-        rect.height * scale_y,
-    )
-}
-
 /// Draws the part `source_rect` of a raster image, in the image's own pixels, into `dest_rect`.
 #[allow(clippy::too_many_arguments)]
 fn paint_border_image_slice<O: Observer>(
@@ -246,28 +233,23 @@ fn paint_border_image_slice<O: Observer>(
     let Some(frame) = &image.frame else {
         return;
     };
-    let frame_id = recorder.register_image_frame(frame);
-    let natural_source_size = (
+    let frame_id = recorder.register_image_frame(frame, image.natural_size);
+    let source_size = (
         source_rect.width.round_ties_even() as i32,
         source_rect.height.round_ties_even() as i32,
     );
-    let frame_source_rect = rect_in_frame_pixels((frame.width(), frame.height()), image.natural_size, source_rect);
-    let frame_source_size = (
-        frame_source_rect.width.round_ties_even() as i32,
-        frame_source_rect.height.round_ties_even() as i32,
-    );
-    let scaling_mode = to_gfx_scaling_mode(image_rendering, frame_source_size, tile_size_for_scaling(&tiling));
+    let scaling_mode = to_gfx_scaling_mode(image_rendering, source_size, tile_size_for_scaling(&tiling));
     let force_dark_role = crate::painting::force_dark::role_for_image(
         ForceDarkRole::Border,
         tiling.first_tile.width,
         tiling.first_tile.height,
         recorder.inputs.device_pixels_per_css_pixel,
-        natural_source_size,
+        source_size,
     );
     recorder.recorder.draw_tiled_decoded_image_frame(
         tiling.first_tile,
         dest_rect,
-        frame_source_rect,
+        source_rect,
         tiling.step,
         frame_id,
         scaling_mode,

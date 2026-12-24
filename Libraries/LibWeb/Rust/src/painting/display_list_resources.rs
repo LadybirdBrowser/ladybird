@@ -4,16 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What a display list draws besides its tape: fonts, image frames and the SVG images its commands name, which the list
+//! What a display list draws besides its tape: fonts, images and the SVG images its commands name, which the list
 //! holds for as long as anything holds the list. The compositor is sent a description of the fonts ahead of the list,
-//! has the image frames registered with it for as long as anything holds them, and gets the records of the SVG images
+//! has the images registered with it for as long as anything holds them, and gets the records of the SVG images
 //! in the list's tape.
 
 use crate::painting::display_list::chunks::Chunk;
 use crate::painting::display_list::summary::{DisplayListSummary, summarize};
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::vector_image_records::VectorImageRecords;
 use libgfx_rust::font::FontHandle;
-use libgfx_rust::image_frame::ImageFrameHandle;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -21,18 +21,18 @@ use std::sync::Arc;
 #[derive(Clone, Default)]
 pub(crate) struct DisplayListResources {
     pub(crate) fonts: HashMap<u64, FontHandle>,
-    pub(crate) image_frames: HashMap<u64, ImageFrameHandle>,
+    pub(crate) images: HashMap<u64, DrawnImage>,
     pub(crate) vector_images: HashMap<u64, Arc<VectorImageRecords>>,
 }
 
 impl DisplayListResources {
-    /// Takes the fonts and the image frames `other` holds that this does not.
-    pub(crate) fn include_fonts_and_image_frames(&mut self, other: &Self) {
+    /// Takes the fonts and the images `other` holds that this does not.
+    pub(crate) fn include_fonts_and_images(&mut self, other: &Self) {
         for (id, font) in &other.fonts {
             self.fonts.entry(*id).or_insert_with(|| font.clone());
         }
-        for (id, frame) in &other.image_frames {
-            self.image_frames.entry(*id).or_insert_with(|| frame.clone());
+        for (id, image) in &other.images {
+            self.images.entry(*id).or_insert_with(|| image.clone());
         }
     }
 
@@ -41,7 +41,7 @@ impl DisplayListResources {
     pub(crate) fn with_vector_image_resources(&self) -> Self {
         let mut closure = self.clone();
         for vector_image in self.vector_images.values() {
-            closure.include_fonts_and_image_frames(&vector_image.resources);
+            closure.include_fonts_and_images(&vector_image.resources);
         }
         closure
     }
@@ -55,8 +55,8 @@ impl DisplayListResources {
             }
         }
         for id in &summary.image_frame_ids {
-            if let Some(frame) = source.image_frames.get(id) {
-                self.image_frames.entry(*id).or_insert_with(|| frame.clone());
+            if let Some(image) = source.images.get(id) {
+                self.images.entry(*id).or_insert_with(|| image.clone());
             }
         }
         for id in &summary.vector_image_ids {

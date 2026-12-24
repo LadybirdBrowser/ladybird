@@ -185,9 +185,9 @@ static bool register_typefaces_of_fonts_with_compositor(IPC::ThreadSafeMessagePo
     return true;
 }
 
-// The image frames stay registered for as long as the caller holds them, which has to be until it has posted whatever
+// The images stay registered for as long as the caller holds them, which has to be until it has posted whatever
 // names them. Their registrations are posted while the registry is locked, as those of typefaces are.
-static bool register_image_frames_with_compositor(IPC::ThreadSafeMessagePoster& poster, ReadonlySpan<Gfx::DecodedImageFrame const*> image_frames)
+static bool register_images_with_compositor(IPC::ThreadSafeMessagePoster& poster, ReadonlySpan<FfiDrawnImage> images)
 {
     auto& registry = resources_registered_with_compositors();
     MutexLocker locker(registry.mutex);
@@ -201,15 +201,26 @@ static bool register_image_frames_with_compositor(IPC::ThreadSafeMessagePoster& 
         batch.clear();
         return poster.try_post(encoded_message);
     };
-    for (auto const* image_frame : image_frames) {
-        if (registered_identities.get(image_frame->id()).value_or(nullptr) == &image_frame->identity())
+    for (auto const& image : images) {
+        auto const& frame = *image.frame;
+        if (registered_identities.get(frame.id()).value_or(nullptr) == &frame.identity())
             continue;
-        registered_identities.set(image_frame->id(), &image_frame->identity());
-        batch.append({ Compositing::ImageFrameResourceId { image_frame->id() }, *image_frame });
+        registered_identities.set(frame.id(), &frame.identity());
+        batch.append({ Compositing::ImageFrameResourceId { frame.id() }, frame, { image.natural_width, image.natural_height } });
         if (batch.size() == max_image_frames_per_message && !post_batch())
             return false;
     }
     return batch.is_empty() || post_batch();
+}
+
+// Registers frames whose own pixels are the image's.
+static bool register_image_frames_with_compositor(IPC::ThreadSafeMessagePoster& poster, ReadonlySpan<Gfx::DecodedImageFrame const*> image_frames)
+{
+    Vector<FfiDrawnImage> images;
+    images.ensure_capacity(image_frames.size());
+    for (auto const* frame : image_frames)
+        images.unchecked_append({ frame, frame->width(), frame->height() });
+    return register_images_with_compositor(poster, images);
 }
 
 static Vector<Compositing::DisplayListFontDescription> descriptions_of_fonts(ReadonlySpan<Gfx::Font const*> fonts)
@@ -228,11 +239,11 @@ struct SharedBufferForRust {
     Core::AnonymousBuffer buffer;
 };
 
-// Registers what `fonts` and `image_frames` need registered, posts the descriptions of `fonts` for the context to
+// Registers what `fonts` and `images` need registered, posts the descriptions of `fonts` for the context to
 // hold, and answers whether the compositor could still be reached.
-static bool post_fonts_and_register_image_frames(IPC::ThreadSafeMessagePoster& poster, Web::CompositorContextId context_id, ReadonlySpan<Gfx::Font const*> fonts, ReadonlySpan<Gfx::DecodedImageFrame const*> image_frames)
+static bool post_fonts_and_register_images(IPC::ThreadSafeMessagePoster& poster, Web::CompositorContextId context_id, ReadonlySpan<Gfx::Font const*> fonts, ReadonlySpan<FfiDrawnImage> images)
 {
-    if (!register_image_frames_with_compositor(poster, image_frames))
+    if (!register_images_with_compositor(poster, images))
         return false;
     if (fonts.is_empty())
         return true;
@@ -865,7 +876,7 @@ bool CompositorConnection::can_send_message_to_compositor() const
 
 }
 
-extern "C" WEB_API bool web_compositor_post_fonts_and_image_frames(void* poster, u64 context_id, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count);
+extern "C" WEB_API bool web_compositor_post_fonts_and_images(void* poster, u64 context_id, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count);
 extern "C" WEB_API bool web_compositor_create_shared_buffer(size_t size, Web::Compositor::FfiSharedBuffer* out);
 extern "C" WEB_API void web_compositor_shared_buffer_release(void* owner);
 extern "C" WEB_API Core::Handle::NativeType web_compositor_shared_buffer_clone_descriptor(void* owner);
@@ -875,15 +886,15 @@ extern "C" WEB_API bool web_compositor_connection_for_sync_requests(Web::Composi
 extern "C" WEB_API bool web_compositor_connection_register_image_frames(Web::Compositor::CompositorConnection*, void const* const* image_frames, size_t image_frame_count);
 extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, void* request);
 extern "C" WEB_API void web_screenshot_request_destroy(void* request);
-extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count, void const* target_bitmap);
+extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count, void const* target_bitmap);
 
-extern "C" WEB_API bool web_compositor_post_fonts_and_image_frames(void* poster, u64 context_id, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count)
+extern "C" WEB_API bool web_compositor_post_fonts_and_images(void* poster, u64 context_id, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count)
 {
-    return Web::Compositor::post_fonts_and_register_image_frames(
+    return Web::Compositor::post_fonts_and_register_images(
         *static_cast<IPC::ThreadSafeMessagePoster*>(poster),
         Web::CompositorContextId { context_id },
         { reinterpret_cast<Gfx::Font const* const*>(fonts), font_count },
-        { reinterpret_cast<Gfx::DecodedImageFrame const* const*>(image_frames), image_frame_count });
+        { images, image_count });
 }
 
 extern "C" WEB_API bool web_compositor_create_shared_buffer(size_t size, Web::Compositor::FfiSharedBuffer* out)
@@ -961,19 +972,19 @@ extern "C" WEB_API void web_screenshot_request_destroy(void* request)
     delete static_cast<Web::Compositor::ScreenshotRequestForPaintThread*>(request);
 }
 
-extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count, void const* target_bitmap)
+extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count, void const* target_bitmap)
 {
     auto& message_poster = *static_cast<IPC::ThreadSafeMessagePoster*>(poster);
     ReadonlySpan<Gfx::Font const*> staged_fonts { reinterpret_cast<Gfx::Font const* const*>(fonts), font_count };
     if (!Web::Compositor::register_typefaces_of_fonts_with_compositor(message_poster, staged_fonts))
         return false;
-    ReadonlySpan<Gfx::DecodedImageFrame const*> staged_image_frames { reinterpret_cast<Gfx::DecodedImageFrame const* const*>(image_frames), image_frame_count };
-    if (!Web::Compositor::register_image_frames_with_compositor(message_poster, staged_image_frames))
+    ReadonlySpan<Web::Compositor::FfiDrawnImage> staged_images { images, image_count };
+    if (!Web::Compositor::register_images_with_compositor(message_poster, staged_images))
         return false;
     Vector<Compositing::ImageFrameResourceId> staged_image_frame_ids;
-    staged_image_frame_ids.ensure_capacity(staged_image_frames.size());
-    for (auto const* image_frame : staged_image_frames)
-        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image_frame->id() });
+    staged_image_frame_ids.ensure_capacity(staged_images.size());
+    for (auto const& image : staged_images)
+        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image.frame->id() });
     Optional<Gfx::ShareableBitmap> target;
     if (target_bitmap)
         target = Gfx::ShareableBitmap { const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap)), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };

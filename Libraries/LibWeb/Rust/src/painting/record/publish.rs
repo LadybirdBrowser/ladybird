@@ -8,6 +8,7 @@ use crate::layout::LayoutNodeArena;
 use crate::painting::display_list::chunks::Chunk;
 use crate::painting::display_list::commands::{DisplayListCommandType, DisplayListResourceId, PaintVectorImage};
 use crate::painting::display_list_resources::{DisplayListResources, summary_of};
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::host::FfiRecordingPublishCallbacks;
 use crate::painting::paint_state::PendingRecording;
 use crate::painting::record::recorder_state::RecorderState;
@@ -235,18 +236,21 @@ fn publish_resources(
     } = pending;
     let RecordingResourceManifest {
         fonts,
-        image_frames,
+        images,
         vector_image_render_requests,
         ..
     } = resources;
     let mut display_list_resources = DisplayListResources {
         fonts: fonts.into_iter().map(|(id, font)| (id.0, font)).collect(),
-        image_frames,
+        images,
         vector_images: HashMap::new(),
     };
     // The filters of the visual context tree's effects draw these.
     for frame in published_filter_image_frames_in(&svg_paint_resources) {
-        display_list_resources.image_frames.entry(frame.id()).or_insert(frame);
+        display_list_resources
+            .images
+            .entry(frame.id())
+            .or_insert_with(|| DrawnImage::of_frame(frame));
     }
     let resolved = resolve_vector_images(&mut output, &vector_image_render_requests);
     let resolved_ids: Vec<u64> = resolved.iter().map(|vector_image| vector_image.id()).collect();

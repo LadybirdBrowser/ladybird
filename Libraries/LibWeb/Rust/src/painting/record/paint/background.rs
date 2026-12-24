@@ -630,6 +630,8 @@ pub(crate) fn image_rendering_smooths(image_rendering: u8) -> bool {
     )
 }
 
+/// How to scale an image, or the part of it, that is `source` of its own pixels large to `target`. The rasterizer goes
+/// without mipmaps where the frame it draws the image with holds no more pixels than the target.
 pub(crate) fn to_gfx_scaling_mode(image_rendering: u8, source: (i32, i32), target: (i32, i32)) -> ScalingMode {
     if !image_rendering_smooths(image_rendering) {
         return ScalingMode::NearestNeighbor;
@@ -650,13 +652,12 @@ pub(crate) fn paint_decoded_image_frame<O: Observer>(
     blend: ImageBlend,
     force_dark_role: ForceDarkRole,
 ) {
-    let frame_id = recorder.register_image_frame(frame);
-    let frame_size = (frame.width(), frame.height());
+    let frame_id = recorder.register_image_frame(frame, natural_size);
     let target = (
         dest_rect.width.round_ties_even() as i32,
         dest_rect.height.round_ties_even() as i32,
     );
-    let scaling_mode = to_gfx_scaling_mode(image_rendering, frame_size, target);
+    let scaling_mode = to_gfx_scaling_mode(image_rendering, natural_size, target);
     let force_dark_role = crate::painting::force_dark::role_for_image(
         force_dark_role,
         dest_rect.width,
@@ -1166,10 +1167,9 @@ fn paint_image_layer<O: Observer>(
             let Some(frame) = &image.frame else {
                 return;
             };
-            let frame_id = recorder.register_image_frame(frame);
-            let frame_size = (frame.width(), frame.height());
+            let frame_id = recorder.register_image_frame(frame, natural_size);
             if tile_count == 1.0 {
-                let source_rect = source_rect_for_visible_image_part(visible_rect, tile_device_rect, frame_size);
+                let source_rect = source_rect_for_visible_image_part(visible_rect, tile_device_rect, natural_size);
                 let scaling_mode = to_gfx_scaling_mode(
                     image_rendering,
                     (
@@ -1198,7 +1198,7 @@ fn paint_image_layer<O: Observer>(
             } else if tile_count > 1.0 {
                 let scaling_mode = to_gfx_scaling_mode(
                     image_rendering,
-                    frame_size,
+                    natural_size,
                     (tile_device_rect.width, tile_device_rect.height),
                 );
                 let force_dark_role = crate::painting::force_dark::role_for_image(

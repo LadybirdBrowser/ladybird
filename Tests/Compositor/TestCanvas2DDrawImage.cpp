@@ -80,7 +80,7 @@ TEST_CASE(drawing_strips_of_one_image_reuses_its_gpu_texture)
     auto frame = MUST(Gfx::DecodedImageFrame::create(*source));
     Resources resources;
     resources.skia_backend_context_of_canvas = context;
-    resources.registered_image_frame = make_ref_counted<Compositing::RegisteredImageFrame>(frame);
+    resources.registered_image_frame = make_ref_counted<Compositing::RegisteredImageFrame>(frame, frame.size());
     CanvasPainting painting(resources, { 2, 1 });
 
     Compositing::RustFFI::FfiImageSource image_frame {};
