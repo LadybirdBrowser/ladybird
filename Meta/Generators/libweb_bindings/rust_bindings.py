@@ -1863,9 +1863,9 @@ def write_rust_interface(
             realm,
             prototype,
             web_native!(entries::<Implementation>),
-            web_native!(for_each::<Implementation>),
             web_native!(keys::<Implementation>),
             web_native!(values::<Implementation>),
+            web_native!(for_each::<Implementation>),
         );
 """
         )

@@ -12,8 +12,8 @@ use core::ops::Deref;
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, Attribute, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass,
-    Object, PropertyAttributes, PropertyKey, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Trace, Value, Vm,
-    call, create_iterator_result_object, host_data_of, is_host_instance_of,
+    Must, Object, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm,
+    ThrowCompletionOr, Trace, Value, Vm, call, create_iterator_result_object, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
@@ -74,29 +74,58 @@ impl<T: DefaultIteratorClasses> EmbedderValue for DefaultIterator<T> {
     const CLASS: &'static EmbedderClass<Self> = T::ITERATOR_CELL_CLASS;
 }
 
-/// Defines the iteration methods of an interface with a pair iterator on its interface prototype object,
-/// https://webidl.spec.whatwg.org/#define-the-iteration-methods
+// https://webidl.spec.whatwg.org/#define-the-iteration-methods
 pub(crate) fn define_pair_iterator_properties(
     vm: &Vm,
     realm: Gc<Realm>,
-    prototype: Gc<Object>,
+    target: Gc<Object>,
     entries: RawNativeFunctionPointer,
-    for_each: RawNativeFunctionPointer,
     keys: RawNativeFunctionPointer,
     values: RawNativeFunctionPointer,
+    for_each: RawNativeFunctionPointer,
 ) {
-    define_operation(vm, realm, prototype, "entries", entries, 0);
-    define_operation(vm, realm, prototype, "forEach", for_each, 1);
-    define_operation(vm, realm, prototype, "keys", keys, 0);
-    define_operation(vm, realm, prototype, "values", values, 0);
+    // 2. Otherwise, if definition has a pair iterator, then:
+    //     1. Define the %Symbol.iterator% and entries methods:
+    //         1. Let steps be the following series of steps:
+    //         2. Let F be CreateBuiltinFunction(steps, 0, "entries", « », realm).
+    let f = Value::from_object(RawNativeFunction::create(
+        vm,
+        entries,
+        0,
+        &NAMES.entries,
+        Some(realm),
+        None,
+        None,
+    ));
 
-    // https://webidl.spec.whatwg.org/#es-iterator
-    prototype.define_direct_property(
+    //         3. Perform DefineMethodProperty(target, %Symbol.iterator%, F, false).
+    target.define_direct_property(
         vm,
         &PropertyKey::from(vm.well_known_symbols().iterator),
-        prototype.get_without_side_effects(vm, &NAMES.entries),
+        f,
         PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
     );
+
+    //         4. Perform ! CreateDataPropertyOrThrow(target, "entries", F).
+    target.create_data_property_or_throw(vm, &NAMES.entries, f).must();
+
+    //     2. Define the keys method:
+    //         1. Let steps be the following series of steps:
+    //         2. Let F be CreateBuiltinFunction(steps, 0, "keys", « », realm).
+    //         3. Perform ! CreateDataPropertyOrThrow(target, "keys", F).
+    define_operation(vm, realm, target, "keys", keys, 0);
+
+    //     3. Define the values method:
+    //         1. Let steps be the following series of steps:
+    //         2. Let F be CreateBuiltinFunction(steps, 0, "values", « », realm).
+    //         3. Perform ! CreateDataPropertyOrThrow(target, "values", F).
+    define_operation(vm, realm, target, "values", values, 0);
+
+    //     4. Define the forEach method:
+    //         1. Let steps be the following series of steps, given function argument values callback and thisArg:
+    //         2. Let F be CreateBuiltinFunction(steps, 1, "forEach", « », realm).
+    //         3. Perform ! CreateDataPropertyOrThrow(target, "forEach", F).
+    define_operation(vm, realm, target, "forEach", for_each, 1);
 }
 
 /// A newly created default iterator object for the interface, with the object as its target, the kind, and index set

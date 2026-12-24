@@ -1,0 +1,9 @@
+Headers methods: entries, keys, values, forEach
+Headers iterator is entries: true
+URLSearchParams methods: entries, keys, values, forEach
+URLSearchParams iterator is entries: true
+StylePropertyMapReadOnly methods: entries, keys, values, forEach
+StylePropertyMapReadOnly iterator is entries: true
+x-name
+example
+x-name = example
