@@ -985,11 +985,9 @@ fn compute_font_feature_tag_value_list(value: &StyleValueData) -> StyleValueArc 
         _ => unreachable!("font feature settings must contain OpenType tagged values"),
     };
 
-    // Keep the last occurrence of each tag; later declarations take precedence.
-    let mut survivors: Vec<usize> = (0..values.len())
-        .filter(|&i| !((i + 1)..values.len()).any(|j| packed_tag(i) == packed_tag(j)))
-        .collect();
-    survivors.sort_unstable_by_key(|&index| packed_tag(index));
+    let mut survivors: Vec<usize> = (0..values.len()).collect();
+    survivors.sort_unstable_by_key(|&index| (packed_tag(index), std::cmp::Reverse(index)));
+    survivors.dedup_by_key(|index| packed_tag(*index));
     let values = survivors
         .into_iter()
         .map(|index| values[index].clone_retained())

@@ -15,7 +15,7 @@ use crate::css::css_string::CssString;
 use crate::css::custom_properties::Utf16SliceExt;
 use crate::css::ffi_support::ascii_lowercase;
 use crate::css::font_feature_values::{
-    FontFeatureValuesData, FontFeatureValuesRuleKind, font_feature_settings, font_variation_axes,
+    FontFeatureValuesData, FontFeatureValuesRuleKind, LINEAR_FEATURES, font_feature_settings, font_variation_axes,
 };
 use crate::css::font_palette_values::DeclaredFontPaletteValues;
 use crate::css::style_value::StyleValueData;
@@ -87,17 +87,30 @@ impl FontFace {
             _ => &[],
         };
         let mut feature_settings: Vec<FfiShapeFeature> = Vec::new();
-        for (tag, value) in font_feature_settings(values.feature_settings.optional_data()) {
+        let mut seen = std::collections::HashSet::new();
+        for (tag, value) in font_feature_settings(values.feature_settings.optional_data()).rev() {
             // https://drafts.csswg.org/css-fonts-4/#font-feature-settings-prop
             // If the same feature tag appears more than once, the value associated with the last appearance supersedes
             // any previous value for that axis.
-            feature_settings.retain(|feature| feature.tag != tag);
+            if feature_settings.len() < LINEAR_FEATURES {
+                if feature_settings.iter().any(|feature| feature.tag == tag) {
+                    continue;
+                }
+            } else {
+                if seen.is_empty() {
+                    seen.extend(feature_settings.iter().map(|feature| feature.tag));
+                }
+                if !seen.insert(tag) {
+                    continue;
+                }
+            }
             feature_settings.push(FfiShapeFeature {
                 tag,
                 value,
                 ..Default::default()
             });
         }
+        feature_settings.reverse();
         let mut variation_settings = Vec::new();
         set_variation_axes(
             &mut variation_settings,

@@ -20,7 +20,7 @@ use crate::css::css_enums::{
     keyword_to_generic_font_family,
 };
 use crate::css::custom_properties::Utf16SliceExt;
-use crate::css::font_feature_values::{ShapeFeatures, font_shape_features, font_variation_axes};
+use crate::css::font_feature_values::{FeatureIndices, ShapeFeatures, font_shape_features, font_variation_axes};
 use crate::css::font_matching::{FontMatchingCandidate, font_matching_order};
 use crate::css::style_value::StyleValueData;
 use crate::platform::font_plugin::FontPlugin;
@@ -278,8 +278,9 @@ fn shape_features_for_face(face: &FontFace, requested: &ShapeFeatures) -> Vec<Ff
     //    descriptor in the @font-face rule are applied.
     // NB: Only the features enabled by default come before this step, so the features of later steps keep their values.
     let mut features = requested.features.clone();
+    let mut indices = FeatureIndices::default();
     for setting in &face.feature_settings {
-        match features.iter().position(|feature| feature.tag == setting.tag) {
+        match indices.find_or_append(&features, setting.tag) {
             None => features.push(*setting),
             Some(index) => {
                 if requested.set_by_default.get(index) == Some(&true) {
