@@ -1154,7 +1154,7 @@ mod tests {
         arena.insert_child(middle, child, NodeSlotId::INVALID);
         box_link(&mut arena, root, NodeSlotId::INVALID, rect(0, 0, 100, 100));
         box_link(&mut arena, middle, root, rect(0, 0, 10, 10));
-        box_link(&mut arena, child, root, rect(-500, -600, 20, 20));
+        let mut child_link = box_link(&mut arena, child, root, rect(-500, -600, 20, 20));
         arena.note_whether_link_is_held_apart_from_its_containing_block(child, root, true);
         arena.settle_ink_overflow();
         assert!(
@@ -1169,6 +1169,23 @@ mod tests {
                 .rect
                 .contains_rect(rect(-500, -600, 20, 20))
         );
+
+        // Moving the child changes the ink of its containing block, but stamps both paint ancestors.
+        let as_of = arena.take_paint_generation();
+        child_link.offset.x = CssPixels::from_integer(-700);
+        arena.set_committed_fragment_link(child, child_link, None);
+        arena.clear_absolute_rect_memo();
+        let hit_test_stamp = arena.paintable_rows().hit_test_items_stamp();
+        arena.note_reused_box_moved(child, root);
+        assert_eq!(arena.paintable_rows().hit_test_items_stamp(), hit_test_stamp);
+        let changes = arena.paint_change_stamps(child).changes_since(as_of);
+        assert!(changes.inputs && changes.scroll_metadata && !changes.order);
+        assert!(arena.paint_change_stamps(middle).changes_since(as_of).below);
+        assert!(arena.paint_change_stamps(root).changes_since(as_of).below);
+        arena.settle_ink_overflow();
+        let moved = rect(-700, -600, 20, 20);
+        assert!(arena.stored_ink_overflow(root).rect.contains_rect(moved));
+        assert!(!arena.stored_ink_overflow(middle).rect.contains_rect(moved));
         arena
             .free_subtree(root)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());

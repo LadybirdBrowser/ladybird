@@ -443,7 +443,7 @@ impl<'tree> Commit<'_, 'tree> {
         // An offset change affects painting and hit testing, but leaves the paint order inputs unchanged.
         let arena = self.arena_mut();
         arena.note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::MovedWithDescendants);
-        arena.note_paint_change(node, RowPaintChange::EVERYTHING_IT_PAINTS | RowPaintChange::PLACE);
+        arena.note_reused_box_moved(node, link.placement.containing_block);
         arena.note_scroll_offset_may_leave_range(node);
         arena
             .paintable_rows
