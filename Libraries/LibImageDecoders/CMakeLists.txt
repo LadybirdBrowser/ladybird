@@ -6,7 +6,6 @@ set(SOURCES
     ${LIBGFX_IMAGE_FORMATS_DIR}/GIFLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ICOLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ImageDecoder.cpp
-    ${LIBGFX_IMAGE_FORMATS_DIR}/JPEGGainMap.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/JPEGLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/JPEGXLLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/PNGLoader.cpp
@@ -31,7 +30,6 @@ target_link_libraries(LibImageDecoders PRIVATE
     LibIPC
     LibTextCodec
     LibUnicode
-    LibXML
     JPEG::JPEG
     WebP::webp
     WebP::webpdecoder

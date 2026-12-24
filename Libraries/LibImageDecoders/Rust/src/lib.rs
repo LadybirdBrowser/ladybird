@@ -21,6 +21,9 @@ pub use bmp::*;
 pub mod exif;
 pub use exif::*;
 
+pub mod gain_map;
+pub use gain_map::*;
+
 pub mod ico;
 pub use ico::*;
 
