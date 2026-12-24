@@ -36,6 +36,9 @@ Vector<ProcessSnapshot> process_snapshots(ProcessManager& manager)
         // An owned view's page shares its owner's process, which the owner's tab already lists.
         if (view.owner_view_id().has_value())
             return IterationDecision::Continue;
+        // A tab whose process is gone is listed again once it has another.
+        if (!view.page().is_open())
+            return IterationDecision::Continue;
         if (!did_look_up_active_view) {
             active_view = Application::the().active_web_view();
             did_look_up_active_view = true;
