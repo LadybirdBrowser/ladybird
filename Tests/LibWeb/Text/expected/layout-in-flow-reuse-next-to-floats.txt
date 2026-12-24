@@ -26,6 +26,7 @@ a box reused without floats: reused [read-through-first], laid out again [read-t
 then a new float reaches it: reused [], laid out again [read-through-box read-through-first], matches a fresh layout
 a margin before a box that reads where it settled: reused [settled-box], laid out again [], matches a fresh layout
 a box carries the float it placed: reused [carries-box carries-beside], laid out again [carries-clear], matches a fresh layout
+text wraps around a float in a moved box: reused [shaped-box], laid out again [shaped-beside], matches a fresh layout
 a box read the float a reused box placed: reused [reader-box], laid out again [reader-beside], matches a fresh layout
 a reused box's float sizes its root: reused [grows-root-box], laid out again [], matches a fresh layout
 the root widens around a reused box with a float: reused [right-of-root-box], laid out again [], matches a fresh layout
