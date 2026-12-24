@@ -78,13 +78,13 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::Anonym
     auto response_or_error = try_decode_first_frame_synchronously(move(encoded_data));
     if (response_or_error.is_error())
         return Error::from_string_literal("ImageDecoder disconnected");
-    auto response = response_or_error.release_value();
+    auto result = response_or_error.release_value();
 
     // NB: The decoder parses untrusted data, so its reply is checked rather than trusted.
-    auto bitmaps = response.take_bitmaps().bitmaps;
-    if (bitmaps.size() != 1 || !bitmaps[0])
+    auto* image = result.get_pointer<ImageDecoder::ImageData>();
+    if (!image || image->bitmaps.bitmaps.size() != 1 || !image->bitmaps.bitmaps[0])
         return Error::from_string_literal("Image decoding failed");
-    return DecodedFirstFrame { bitmaps[0].release_nonnull(), response.take_color_profile(), response.take_gain_map() };
+    return DecodedFirstFrame { image->bitmaps.bitmaps[0].release_nonnull(), move(image->color_profile), move(image->gain_map) };
 }
 
 void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::ImageData data, MayLeaveOutFrame may_leave_out_frame)

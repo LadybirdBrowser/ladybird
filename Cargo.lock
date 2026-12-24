@@ -1668,6 +1668,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagedecoder_service"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "ladybird_build_support",
+ "libcore_rust",
+ "libimagedecoders_rust",
+ "libipc_rust",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

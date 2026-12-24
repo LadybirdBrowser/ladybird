@@ -40,3 +40,6 @@ private:
 };
 
 }
+
+// For Rust. Runs a function on ThreadPool::the().
+extern "C" void ladybird_thread_pool_submit(void* context, void (*run)(void* context));

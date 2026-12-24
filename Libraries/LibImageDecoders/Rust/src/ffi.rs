@@ -17,8 +17,6 @@ pub struct ImageDescription<'a> {
     pub size: IntSize,
     pub frame_count: usize,
     pub loop_count: u32,
-    pub header_tells_still_image: bool,
-    pub can_decode_at_reduced_sizes: bool,
     pub has_cicp: bool,
     pub color_primaries: u8,
     pub transfer_characteristics: u8,
@@ -44,8 +42,6 @@ pub unsafe extern "C" fn image_rust_open(data: Span<'_, u8>, description: *mut I
         size: image.size,
         frame_count: image.frame_durations.len(),
         loop_count: image.loop_count,
-        header_tells_still_image: image.header_tells_still_image,
-        can_decode_at_reduced_sizes: image.can_decode_at_reduced_sizes,
         ..Default::default()
     };
     match &image.color_space {
@@ -79,37 +75,24 @@ pub unsafe extern "C" fn image_rust_frame_duration(image: *const OpenImage, inde
 /// Decodes a frame into a `Gfx::Bitmap` that the caller has to release, or returns null.
 ///
 /// # Safety
-/// - `image` must be an open image.
-/// - `ideal_size` must be null or valid.
+/// `image` must be an open image.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn image_rust_frame(
-    image: *mut OpenImage,
-    index: usize,
-    ideal_size: *const IntSize,
-) -> *mut c_void {
-    // SAFETY: The caller guarantees that the pointers are valid.
-    let (image, ideal_size) = unsafe { (&mut *image, ideal_size.as_ref().copied()) };
-    image
-        .frame(index, ideal_size)
-        .map_or(std::ptr::null_mut(), Bitmap::into_raw)
+pub unsafe extern "C" fn image_rust_frame(image: *mut OpenImage, index: usize) -> *mut c_void {
+    // SAFETY: The caller guarantees that the pointer is valid.
+    let image = unsafe { &mut *image };
+    image.frame(index, None).map_or(std::ptr::null_mut(), Bitmap::into_raw)
 }
 
-/// Decodes the gain map for the frame of the ideal size into a `Gfx::Bitmap` that the caller has to release, or returns
-/// null if there is none.
+/// Decodes the gain map into a `Gfx::Bitmap` that the caller has to release, or returns null if there is none.
 ///
 /// # Safety
 /// - `image` must be an open image.
-/// - `ideal_size` must be null or valid.
 /// - `metadata` must be valid for writes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn image_rust_gain_map(
-    image: *mut OpenImage,
-    ideal_size: *const IntSize,
-    metadata: *mut GainMapMetadata,
-) -> *mut c_void {
+pub unsafe extern "C" fn image_rust_gain_map(image: *mut OpenImage, metadata: *mut GainMapMetadata) -> *mut c_void {
     // SAFETY: The caller guarantees that the pointers are valid.
-    let (image, ideal_size, metadata) = unsafe { (&mut *image, ideal_size.as_ref().copied(), &mut *metadata) };
-    let Some(gain_map) = image.gain_map(ideal_size) else {
+    let (image, metadata) = unsafe { (&mut *image, &mut *metadata) };
+    let Some(gain_map) = image.gain_map(None) else {
         return std::ptr::null_mut();
     };
     *metadata = gain_map.metadata;
