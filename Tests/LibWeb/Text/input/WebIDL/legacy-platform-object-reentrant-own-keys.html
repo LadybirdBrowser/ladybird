@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.createElement("div");
+        host.innerHTML = '<span id="itemName"></span>';
+        const collection = host.children;
+        Object.setPrototypeOf(collection, new Proxy({}, {
+            getOwnPropertyDescriptor(target, key) {
+                if (key === "itemName") {
+                    host.firstChild.removeAttribute("id");
+                    Object.defineProperty(collection, key, { value: 42 });
+                }
+            },
+        }));
+
+        println(Reflect.ownKeys(collection).join(","));
+    });
+</script>

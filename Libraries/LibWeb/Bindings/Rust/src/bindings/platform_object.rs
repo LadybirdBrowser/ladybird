@@ -25,11 +25,11 @@ use libjs_rust::api::{
     JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
     JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH, JS_HOST_CLASS_OBJECT,
     JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSCompletion, JSHostClass, JSHostObjectHooks, JSObject,
-    JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PrimitiveString,
-    PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm,
-    append_to_sink_of_hook, completion_into_abi, host_class_of, lookup_phase_lent_to_hook, object_from_abi,
-    property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
-    set_cache_metadata_lent_to_hook, wrappable_of,
+    JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, NonSymbolPropertyKey, Object,
+    PrimitiveString, PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm,
+    ThrowCompletionOr, Value, Vm, append_to_sink_of_hook, completion_into_abi, host_class_of,
+    lookup_phase_lent_to_hook, object_from_abi, property_descriptor_for_hook, property_descriptor_lent_to_hook,
+    property_key_lent_to_hook, set_cache_metadata_lent_to_hook, wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -1339,13 +1339,8 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
     // SAFETY: The runtime passes the sink of the call.
     let append_to_keys = |key: Value| unsafe { append_to_sink_of_hook(keys, key) };
 
-    #[cfg(debug_assertions)]
-    let mut seen = std::collections::HashSet::new();
-    #[cfg(debug_assertions)]
-    let mut append_to_keys = |key| {
-        debug_assert!(seen.insert(PropertyKey::from_value(vm, key).must()));
-        append_to_keys(key);
-    };
+    let mut index_count = 0;
+    let mut named_keys = std::collections::HashSet::new();
 
     // 2. If O supports indexed properties, then for each index of O’s supported property indices, in ascending
     //    numerical order, append ! ToString(index) to keys.
@@ -1358,20 +1353,28 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
                 vm,
                 u64::from(index),
             )));
+            index_count += 1;
         }
     }
+
+    // AD-HOC: Prototype traps can change the supported indices or create ordinary properties during step 3.
+    let index_already_appended = |key: &PropertyKey| key.is_number() && key.as_number() < index_count;
 
     // 3. If O supports named properties, then for each P of O’s supported property names that is visible according to
     //    the named property visibility algorithm, append P to keys.
     if info.supports_named_properties {
         let mut thrown = None;
         for_each_supported_property_name(info, wrapper, |named_property| {
-            let property_key = PropertyKey::from(named_property.clone());
+            let property_key = NonSymbolPropertyKey::from(named_property.clone());
             match is_named_property_exposed_on_object(vm, info, wrapper, &property_key, NameIsSupported::Yes) {
-                Ok(true) => append_to_keys(Value::from_string(PrimitiveString::create_from_fly_string(
-                    vm,
-                    named_property,
-                ))),
+                Ok(true) => {
+                    if !index_already_appended(&property_key) && named_keys.insert(property_key) {
+                        append_to_keys(Value::from_string(PrimitiveString::create_from_fly_string(
+                            vm,
+                            named_property,
+                        )));
+                    }
+                }
                 Ok(false) => {}
                 Err(throw) => {
                     thrown = Some(throw);
@@ -1395,11 +1398,18 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
         Err(throw) => return completion_into_abi::<()>(Err(throw)),
     };
     for index in 0..own_keys.len() {
-        append_to_keys(own_keys.get(index).expect("the index is in bounds"));
+        let key = own_keys.get(index).expect("the index is in bounds");
+        if key.is_string() && (index_count != 0 || !named_keys.is_empty()) {
+            let property_key = PropertyKey::from_value(vm, key).must();
+            if index_already_appended(&property_key) || named_keys.contains(&property_key) {
+                continue;
+            }
+        }
+        append_to_keys(key);
     }
 
     // 6. Assert: keys has no duplicate items.
-    // NB: Check each key as it is appended to the write-only sink.
+    // NB: OrdinaryOwnPropertyKeys is already unique, so only overlaps with earlier steps need filtering.
 
     // 7. Return keys.
     completion_into_abi(Ok(()))
