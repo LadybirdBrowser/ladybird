@@ -7,32 +7,94 @@
 //! What tests ask of the render state of a document through Internals: its traces, switches of its layout, and what
 //! the clock lanes of the document presented.
 
+use crate::animations::element_animations::record_memory_size;
 use crate::css::color_resolution::Rgba;
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::css::rule::{NativeRuleList, NativeRuleType};
 use crate::css::serialize::TextSink;
-use crate::css::style::engine_calls::with_engine;
+use crate::css::style::engine_calls::{self, with_engine};
 use crate::css::style::fast_hash::FastMap;
+use crate::css::style::memory_report::{MemoryOwner, MemoryReport};
+use crate::css::style::records_dump::StyleRecordsDump;
 use crate::css::style::scope_sheets::{FfiNonAuthorSheets, FfiScopeSheets, for_each_sheet, non_author_sheets};
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_sheet::NativeStyleSheet;
-use crate::dom::cssom_view::{forced_read, host_of};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node};
 use crate::dom::element::Element;
+use crate::dom::hooks::{GeometryRead, prepare_geometry_read};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::tree::for_each_shadow_including_descendant;
+use crate::heap_size::HeapSizer;
 use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, GENERATED_FOR_MARKER};
+use crate::layout::row_reads::{RowIdentities, RowSnapshot};
+use crate::painting::display_list::dump::compositor_animations;
+use crate::painting::ffi::read_arena;
+use crate::painting::paint_passes::prepare_paint_properties;
 use crate::painting::paintable_data::{SELECTION_STATE_END, SELECTION_STATE_START, SELECTION_STATE_START_AND_END};
-use crate::render_state::{self, DocumentHost, FfiClockLaneState, FfiScrollOffset};
+use crate::painting::stacking_context::verify::verification_report;
+use crate::painting::visual_context::dump::dump_box_visual_context_nodes;
+use crate::painting::{recorded_scrolling, recording_slot};
+use crate::render_state::{self, BegunRead, DocumentHost, FfiClockLaneState, FfiScrollOffset};
 use crate::stage::{MainThread, OnMainThread};
+use libcompositing_rust::scrolling::FirstWheelStepRouteForTesting;
+use libgfx_rust::FloatPoint;
+use std::collections::HashSet;
 
 /// Answers `ask` of the host of the render state of `document`, or the default for a document a style engine does not
 /// track.
 fn with_host<R: Default>(cx: impl OnMainThread, document: &NodeCell, ask: impl FnOnce(&DocumentHost) -> R) -> R {
     let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     host_of(&main_thread, document).map_or_else(R::default, ask)
+}
+
+/// Has C++ bring layout up to date for `read`, and answers `ask` of the document of `node`, its host and a read of its
+/// render state, or none where the document has no committed box of its viewport.
+fn of_rendered_document<R>(
+    cx: impl OnMainThread,
+    node: &NodeCell,
+    read: GeometryRead,
+    ask: impl FnOnce(&mut MainThread<'_>, NodeRef, &DocumentHost, &BegunRead) -> R,
+) -> Option<R> {
+    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    if !prepare_geometry_read(&mut main_thread, node, read).is_rendered {
+        return None;
+    }
+    let document = node.document();
+    let host = document.document_core().style_engine_host()?;
+    let read = host.begun_read_of_script_call(forced_read());
+    Some(ask(&mut main_thread, document, host, read))
+}
+
+/// Brings the layout of `document` up to date.
+pub fn update_layout(cx: impl OnMainThread, document: &NodeCell) {
+    of_rendered_document(cx, document, GeometryRead::Internals, |_, _, _, _| ());
+}
+
+/// Brings the layout of `document` and then its paint and hit testing properties up to date.
+pub fn update_visual_contexts(cx: impl OnMainThread, document: &NodeCell) {
+    of_rendered_document(cx, document, GeometryRead::Internals, |main_thread, _, host, read| {
+        prepare_paint_properties(main_thread, host, read);
+    });
+}
+
+/// The device pixels per CSS pixel of the page of `document`.
+fn device_pixels_per_css_pixel(cx: impl OnMainThread, document: &NodeCell) -> f64 {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState).device_pixels_per_css_pixel
+}
+
+/// The device pixel at the position in CSS pixels, as the input of a page of `document` names it.
+fn device_position(cx: impl OnMainThread, document: &NodeCell, (x, y): (f64, f64)) -> FloatPoint {
+    let device_pixels_per_css_pixel = device_pixels_per_css_pixel(cx, document);
+    let device_pixel =
+        |value| (CssPixels::nearest_value_for(value).to_double() * device_pixels_per_css_pixel) as i32 as f32;
+    FloatPoint {
+        x: device_pixel(x),
+        y: device_pixel(y),
+    }
 }
 
 /// Makes the layout passes of `document` lay out in parallel where they can.
@@ -48,6 +110,13 @@ pub fn verify_reused_layouts(cx: impl OnMainThread, document: &NodeCell) {
 /// Makes the render state of `document` panic answering this call.
 pub fn panic_render_state(cx: impl OnMainThread, document: &NodeCell) {
     with_host(cx, document, crate::render_state::devtools::panic_for_testing);
+}
+
+/// Traces the layout passes of `document`, and the builds of its layout tree where `tree_builds`.
+pub fn begin_layout_trace(cx: impl OnMainThread, document: &NodeCell, tree_builds: bool) {
+    with_host(cx, document, |host| {
+        crate::layout::trace::begin_layout_trace(host, document, tree_builds);
+    });
 }
 
 /// What the layout passes of `document` traced since the trace began, which the trace forgets.
@@ -125,6 +194,58 @@ pub fn inject_clock_tick(
     with_host(cx, document, |host| {
         render_state::inject_clock_tick_for_testing(host, frame_time_nanoseconds, scroll_offset);
     });
+}
+
+/// Hands the clock lanes of `document` the pointer at `x`, `y` in CSS pixels with `buttons` held, beside the mouse
+/// event `input_event_id`, or none for 0, and ticks them at `frame_time_nanoseconds`.
+pub fn inject_pointer(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    (x, y): (f64, f64),
+    buttons: u32,
+    frame_time_nanoseconds: i64,
+    input_event_id: u64,
+) {
+    let scale = device_pixels_per_css_pixel(cx, document);
+    let (x, y) = ((x * scale) as f32, (y * scale) as f32);
+    with_host(cx, document, |host| {
+        render_state::inject_pointer_for_testing(host, x, y, buttons, frame_time_nanoseconds, input_event_id);
+    });
+}
+
+/// Hands the clock lanes of `document` the pointer at `x`, `y` in CSS pixels, beside the mouse event
+/// `input_event_id`, or none for 0, which their next tick hovers.
+pub fn move_pointer(cx: impl OnMainThread, document: &NodeCell, (x, y): (f64, f64), input_event_id: u64) {
+    let scale = device_pixels_per_css_pixel(cx, document);
+    let (x, y) = ((x * scale) as f32, (y * scale) as f32);
+    with_host(cx, document, |host| {
+        render_state::move_pointer_for_testing(host, x, y, input_event_id);
+    });
+}
+
+/// What a test holds of the next frame that flies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameHold {
+    /// The claim of its style update by the Render thread.
+    StyleClaim,
+    /// Its style update.
+    Style,
+    /// Its recording.
+    Recording,
+}
+
+/// Holds the part of the next frame that `hold` names until [`release_held_frame`].
+pub fn hold_next_frame(_: impl OnMainThread, hold: FrameHold) {
+    match hold {
+        FrameHold::StyleClaim => recording_slot::hold_next_style_flight_claim_for_testing(),
+        FrameHold::Style => recording_slot::hold_next_style_flight_for_testing(),
+        FrameHold::Recording => recording_slot::hold_next_recording_for_testing(),
+    }
+}
+
+/// Lets go of what [`hold_next_frame`] holds.
+pub fn release_held_frame(_: impl OnMainThread) {
+    recording_slot::release_held_recording_for_testing();
 }
 
 /// Hands the clock lanes of `document` the pointer leaving it, and ticks them at `frame_time_nanoseconds`.
@@ -545,4 +666,239 @@ pub fn style_engine_matched_rules(cx: impl OnMainThread, document: &NodeCell) ->
         text.push(u16::from(b'\n'));
     }
     ak::Utf16String::from_utf16(&text)
+}
+
+/// What the style of a document holds on the heap.
+pub struct StyleMemory {
+    /// The name and the bytes of each owner of memory in the style engine.
+    pub owners: Vec<(&'static str, usize)>,
+    /// The bytes the elements refer to their installed styles in.
+    pub installed_styles: usize,
+    /// The bytes of the lists and the records of the animations of the elements.
+    pub animation_records: usize,
+    /// The elements the document holds.
+    pub elements: usize,
+    /// The elements that hold a style record.
+    pub styled_elements: usize,
+}
+
+/// What the style of `document` holds on the heap, by owner, but for the objects script sees of its animations.
+pub fn style_memory(cx: impl OnMainThread, document: &NodeCell) -> StyleMemory {
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let report = host_of(&main_thread, document).map_or_else(MemoryReport::default, |host| {
+        let read = host.begun_read_of_script_call(forced_read());
+        engine_calls::memory_report(host, read, HeapSizer::default())
+    });
+
+    let mut installed_styles = 0;
+    let mut animation_records = 0;
+    let mut counted_keyframe_sets = HashSet::new();
+    let mut current = document.first_child();
+    while let Some(node) = current {
+        if node.is_element() {
+            installed_styles += size_of::<*const ()>();
+        }
+        if let Some(animations) = node.element_animations() {
+            animation_records += record_memory_size(animations, &mut counted_keyframe_sets);
+        }
+        current = node.next_in_subtree(document);
+    }
+    StyleMemory {
+        owners: MemoryOwner::ALL
+            .iter()
+            .map(|&owner| (owner.name(), report.bytes(owner)))
+            .collect(),
+        installed_styles,
+        animation_records,
+        elements: report.elements,
+        styled_elements: report.styled_elements,
+    }
+}
+
+/// The bytes the style engines of `documents` hold on the heap, counting what they share once.
+pub fn style_memory_of_documents<'a>(
+    cx: impl OnMainThread,
+    documents: impl IntoIterator<Item = &'a NodeCell>,
+) -> usize {
+    let mut sizer = HeapSizer::default();
+    let mut bytes = 0;
+    for document in documents {
+        bytes += with_host(cx, document, |host| {
+            let read = host.begun_read_of_script_call(forced_read());
+            let mut report = engine_calls::memory_report(host, read, std::mem::take(&mut sizer));
+            sizer = std::mem::take(&mut report.sizer);
+            MemoryOwner::ALL.iter().map(|&owner| report.bytes(owner)).sum::<usize>()
+        });
+    }
+    bytes
+}
+
+/// The name and the value of each counter of the style engine of `document`.
+pub fn style_engine_counters(cx: impl OnMainThread, document: &NodeCell) -> Vec<(&'static str, u64)> {
+    with_host(cx, document, |host| {
+        engine_calls::counters(host, host.begun_read_of_script_call(forced_read()))
+    })
+}
+
+/// Which facts a dump of style records names beside the records.
+#[derive(Clone, Copy, Debug)]
+pub struct StyleRecordsDumpFacts {
+    pub custom_property_environments: bool,
+    pub layout: bool,
+    pub groups: bool,
+}
+
+/// The style record each element in the tree of `root` holds, one line for each element, numbering the records from one
+/// in the order the elements hold them, with `facts` of each. Where the facts are those of layout, layout is brought up
+/// to date first.
+pub fn dump_style_records(cx: impl OnMainThread, root: &NodeCell, facts: StyleRecordsDumpFacts) -> ak::Utf16String {
+    let (mut main_thread, root) = crate::dom::bindings::main_thread_and_node(cx, root);
+    if facts.layout {
+        prepare_geometry_read(&mut main_thread, root, GeometryRead::Internals);
+    }
+    let main_thread = &main_thread;
+    let dump = |layout: Option<(&RowIdentities, &RowSnapshot)>| {
+        let mut dump = StyleRecordsDump::new(main_thread, layout, facts.custom_property_environments, facts.groups);
+        dump.dump(root);
+        ak::Utf16String::from_utf16(&dump.into_text())
+    };
+    match host_of(main_thread, root) {
+        Some(host) if facts.layout => {
+            let identities = host.row_identities(forced_read());
+            host.read_rows_with_snapshot(forced_read(), |rows, _| dump(Some((&identities, rows))))
+        }
+        _ => dump(None),
+    }
+}
+
+/// The animations the compositor runs for `document`, one line each in the order of their text, and what is wrong with
+/// them.
+pub fn dump_compositor_animations(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16String {
+    let lines = of_rendered_document(
+        cx,
+        document,
+        GeometryRead::DocumentState,
+        |main_thread, document, host, read| {
+            let Some(animations) = read_arena(host, read, (), |arena, ()| compositor_animations(arena)) else {
+                return Vec::new();
+            };
+            let mut lines: Vec<Vec<u16>> = animations
+                .animations
+                .into_iter()
+                .map(|(property, element)| {
+                    let mut line: Vec<u16> = property.encode_utf16().collect();
+                    line.push(u16::from(b' '));
+                    match element.and_then(|element| element_for_style_node(main_thread, document, element.raw())) {
+                        Some(element) => line.extend(debug_description(main_thread, element)),
+                        None => line.extend("(no element)".encode_utf16()),
+                    }
+                    line
+                })
+                .collect();
+            lines.sort_unstable();
+            if !lines.is_empty() && !animations.share_timing_anchor {
+                lines.push("timing anchors differ".encode_utf16().collect());
+            }
+            if !animations.target_valid_nodes {
+                lines.push("an animation drives no live node".encode_utf16().collect());
+            }
+            lines
+        },
+    );
+    let mut text = Vec::new();
+    for line in lines.unwrap_or_default() {
+        text.extend(line);
+        text.push(u16::from(b'\n'));
+    }
+    ak::Utf16String::from_utf16(&text)
+}
+
+/// The nodes of the visual context tree that the box of `element` owns, one line each.
+pub fn dump_visual_context_nodes(cx: impl OnMainThread, element: &NodeCell) -> String {
+    of_rendered_document(cx, element, GeometryRead::Internals, |main_thread, _, host, read| {
+        let element = NodeRef::from_cell(element, main_thread);
+        prepare_paint_properties(main_thread, host, read);
+        let row = layout_node(main_thread, host, element)?;
+        read_arena(host, read, row, |arena, row| dump_box_visual_context_nodes(arena, row))
+    })
+    .flatten()
+    .unwrap_or_else(|| "(no box)".into())
+}
+
+/// The stacking contexts of `document`, one line each.
+pub fn dump_stacking_context_tree(cx: impl OnMainThread, document: &NodeCell) -> String {
+    let dump = of_rendered_document(
+        cx,
+        document,
+        GeometryRead::Internals,
+        crate::painting::stacking_context::dump::dump_stacking_context_tree,
+    );
+    match dump {
+        None => "No paintable".into(),
+        Some(dump) if dump.is_empty() => "No stacking context".into(),
+        Some(dump) => dump,
+    }
+}
+
+/// Where the stacking contexts of `document` differ from what paint preparation recorded.
+pub fn stacking_context_structure_verification_report(cx: impl OnMainThread, document: &NodeCell) -> String {
+    of_rendered_document(cx, document, GeometryRead::Internals, |main_thread, _, host, read| {
+        prepare_paint_properties(main_thread, host, read);
+        read_arena(host, read, (), |arena, ()| {
+            verification_report(arena, arena.bound_viewport_row())
+        })
+    })
+    .unwrap_or_default()
+}
+
+/// What changed from the dump `previous` to the dump `current`, both JSON Lines dumps of the display list of one
+/// document, or a summary of `current` where there is no previous one.
+pub fn display_list_dump_changes(previous: Option<&str>, current: &str) -> String {
+    crate::painting::display_list::dump_changes::display_list_dump_changes(previous, current)
+}
+
+/// The scrolling state of the display list recorded last for `document`, as JSON.
+pub fn recorded_async_scrolling_state(cx: impl OnMainThread, document: &NodeCell) -> String {
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    host_of(&main_thread, document).map_or_else(
+        empty_async_scrolling_state,
+        recorded_scrolling::async_scrolling_state_json,
+    )
+}
+
+/// The scrolling state of no display list, as JSON.
+pub fn empty_async_scrolling_state() -> String {
+    libcompositing_rust::ffi::recorded_display_list_async_scrolling_state_json(None)
+}
+
+/// Where the first step of a wheel gesture at `position` by `delta`, both in CSS pixels, goes through the
+/// display list recorded last for `document`, if any, where the listeners of wheel events changed
+/// `wheel_event_listener_state_generation` times.
+pub fn recorded_display_list_wheel_route(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    wheel_event_listener_state_generation: u64,
+    position: (f64, f64),
+    (delta_x, delta_y): (f64, f64),
+) -> Option<FirstWheelStepRouteForTesting> {
+    let position = device_position(cx, document, position);
+    let delta = FloatPoint {
+        x: delta_x as f32,
+        y: delta_y as f32,
+    };
+    with_host(cx, document, |host| {
+        recorded_scrolling::route_first_wheel_step(host, wheel_event_listener_state_generation, position, delta)
+    })
+}
+
+/// Whether the display list recorded last for `document` blocks a wheel event at `position` in CSS pixels.
+pub fn recorded_display_list_blocks_wheel_event_at(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    position: (f64, f64),
+) -> bool {
+    let position = device_position(cx, document, position);
+    with_host(cx, document, |host| {
+        recorded_scrolling::blocks_wheel_event_at(host, position)
+    })
 }

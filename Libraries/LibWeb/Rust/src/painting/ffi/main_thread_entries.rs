@@ -635,86 +635,6 @@ pub(crate) unsafe fn render_state_sticky_device_offset(
     true
 }
 
-/// Hands `append_line` each node of the prepared visual context tree the box in `slot` owns, as the tree dump describes
-/// it: its kind (0 for spatial, 1 for clip, 2 for effect), its index and its description.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `append_line` must copy the bytes synchronously.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_dump_box_visual_context_nodes(
-    host: &crate::render_state::DocumentHost,
-    slot: NodeSlotId,
-    context: *mut std::ffi::c_void,
-    append_line: unsafe extern "C" fn(*mut std::ffi::c_void, u8, u32, *const u8, usize),
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { prepare_paint_properties(host, host.begun_read_of_held_node(super::node_read())) };
-    let lines = read_arena(host, super::node_read(), slot, |arena, slot| {
-        use crate::painting::visual_context::dump::VisualContextTreeDump;
-        let Some(tree) = arena.paint_state().visual_context.tree.clone() else {
-            return Vec::new();
-        };
-        arena.with_paintable_visual_context_node_handles(slot, |handles| {
-            let spatial = handles
-                .spatial
-                .iter()
-                .map(|&index| (0, index.0, tree.dump_spatial_node(index)));
-            let clips = handles
-                .clip_handles()
-                .map(|index| (1, index.0, tree.dump_clip_node(index)));
-            let effects = handles
-                .effects
-                .iter()
-                .map(|&index| (2, index.0, tree.dump_effect_node(index)));
-            spatial.chain(clips).chain(effects).collect::<Vec<_>>()
-        })
-    });
-    for (kind, index, text) in lines {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { append_line(context, kind, index, text.as_ptr(), text.len()) };
-    }
-}
-
-/// Brings the paint and hit testing properties of `host`'s document up to date.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_prepare_paint_properties(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { prepare_paint_properties(host, read) };
-}
-
-/// Where the stacking context structure below the viewport of `host`'s document differs from what paint preparation
-/// recorded, handed to `consume` unless it does not.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `consume` must copy the bytes synchronously.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_stacking_context_structure_verification_report(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
-    context: *mut c_void,
-    consume: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { prepare_paint_properties(host, read) };
-    let report = read_arena(host, read, viewport, |arena, viewport| {
-        crate::painting::stacking_context::verify::verification_report(arena, viewport)
-    });
-    if !report.is_empty() {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { consume(context, report.as_ptr(), report.len()) };
-    }
-}
-
 ///
 /// # Safety
 ///
@@ -738,7 +658,7 @@ pub extern "C" fn render_state_take_recording_trace(
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
 ) {
-    let (mut main_thread, host) = host.enter();
+    let (main_thread, host) = host.enter();
     let Some(pending) = host.recording().take_pending_recording_trace() else {
         return;
     };
@@ -751,7 +671,7 @@ pub extern "C" fn render_state_take_recording_trace(
         if slot == pending.viewport {
             return "@viewport".into();
         }
-        crate::dom::box_description::describe_box(&mut main_thread, document, host, read, slot)
+        crate::dom::box_description::describe_box(&main_thread, document, host, read, slot)
     };
     let text = format!(
         "recording (overlay={})\n{}",
@@ -1150,32 +1070,6 @@ pub unsafe extern "C" fn render_state_render_vector_images(
         frame.into_inner().present(recorder, &display_lists, presenting)
     });
     host.recording().fly(flight);
-}
-
-/// Holds the next recording that flies before it reads its frame, until the test releases it or the host waits for it.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_hold_next_recording_for_testing() {
-    crate::painting::recording_slot::hold_next_recording_for_testing();
-}
-
-/// Keeps the Render thread from claiming the next style update that flies, until the test releases it or the host waits
-/// for it, which then takes it back.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_hold_next_style_flight_claim_for_testing() {
-    crate::painting::recording_slot::hold_next_style_flight_claim_for_testing();
-}
-
-/// Holds the next style update that flies before it reads anything, until the test releases it or the host waits
-/// for it.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_hold_next_style_flight_for_testing() {
-    crate::painting::recording_slot::hold_next_style_flight_for_testing();
-}
-
-/// Lets the recording held for the test go.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_release_held_recording_for_testing() {
-    crate::painting::recording_slot::release_held_recording_for_testing();
 }
 
 /// Takes the recording in flight of `host`'s document in where it has finished, and answers how it landed. The event

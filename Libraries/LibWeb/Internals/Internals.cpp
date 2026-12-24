@@ -6,7 +6,6 @@
  */
 
 #include <AK/Find.h>
-#include <AK/HashTable.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonParser.h>
 #include <AK/NumericLimits.h>
@@ -32,14 +31,10 @@
 #include <LibMediaCodecs/Limits.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/CustomPropertyData.h>
-#include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -164,6 +159,20 @@ struct MouseEventOptions {
     PointerInit const* pointer;
 };
 
+// The statistics of the style updates of a document, StyleUpdateStatistics in Bindings/Rust/src/internals/internals.rs.
+struct InternalsStyleUpdateStatistics {
+    u64 reaction_batch_runs;
+    u64 reaction_elements;
+    u64 published_reactions;
+    u64 transaction_setups;
+    u64 transaction_setup_microseconds;
+    u64 update_microseconds;
+    u64 submission_microseconds;
+    u64 bridge_microseconds;
+    u64 apply_microseconds;
+    u64 remainder_microseconds;
+};
+
 static u16 s_echo_server_port { 0 };
 static u16 s_https_echo_server_port { 0 };
 
@@ -215,86 +224,6 @@ static void force_incompatible_visual_context_tree_rebuild(HTML::Window& window)
     if (!document.has_committed_viewport_box())
         return;
     document.schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
-}
-
-static Utf16String dump_compositor_animations(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    struct Context {
-        GC::Ref<CSS::StyleComputer> style_computer;
-        Vector<Utf16String> animations;
-    } context { document.style_computer(), {} };
-    u8 flags = 3;
-    if (document.has_committed_viewport_box()) {
-        flags = Layout::RustFFI::render_state_dump_compositor_animations(document.layout_node_arena().host(), read, Painting::viewport_row_slot(read, document), &context,
-            [](void* raw_context, u8 kind, u32 element) {
-                auto& context = *static_cast<Context*>(raw_context);
-                static constexpr Array kind_names { "opacity"sv, "background-color"sv, "filter"sv, "transform"sv };
-                GC::Ptr<DOM::Element> dom_element;
-                if (element)
-                    dom_element = context.style_computer->element_for_style_node(CSS::StyleNodeID { element });
-                if (dom_element)
-                    context.animations.append(Utf16String::formatted("{} {}", kind_names[kind], dom_element->debug_description()));
-                else
-                    context.animations.append(Utf16String::formatted("{} (no element)", kind_names[kind]));
-            });
-    }
-    quick_sort(context.animations);
-    Utf16StringBuilder builder;
-    for (auto const& animation : context.animations) {
-        builder.append(animation);
-        builder.append_ascii('\n');
-    }
-    if (!context.animations.is_empty() && !(flags & 1))
-        builder.append_ascii("timing anchors differ\n"sv);
-    if (!(flags & 2))
-        builder.append_ascii("an animation drives no live node\n"sv);
-    if (document.compositor_animation_wakeup_timer_is_active())
-        builder.append_ascii("wakeup timer armed\n"sv);
-    if (document.compositor_animation_observation_timer_is_active())
-        builder.append_ascii("observation timer armed\n"sv);
-    return builder.to_string();
-}
-
-static Utf16String dump_visual_context_nodes(HTML::Window& window, DOM::Element& element)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    document.update_layout(DOM::UpdateLayoutReason::Debugging);
-    auto const* layout_node = element.layout_node(read);
-    if (!layout_node || !Painting::has_committed_box(*layout_node))
-        return "(no box)"_utf16;
-    struct Context {
-        Layout::BegunRead const& read;
-        GC::Ref<DOM::Document> document;
-        StringBuilder builder;
-    } context { read, document, {} };
-    Layout::RustFFI::render_state_dump_box_visual_context_nodes(layout_node->document_host(), Painting::committed_row_slot(*layout_node), &context,
-        [](void* raw_context, u8 kind, u32 index, u8 const* text, size_t length) {
-            auto& context = *static_cast<Context*>(raw_context);
-            context.builder.appendff("[{}{}] {}", kind == 0 ? 's' : kind == 1 ? 'c'
-                                                                              : 'e',
-                index, StringView { text, length });
-            if (kind == 2) {
-                Vector<Gfx::Color> keyframe_colors;
-                Layout::RustFFI::render_state_background_color_animation_keyframe_colors(context.document->layout_node_arena().host(), &context.read, index, &keyframe_colors, [](void* colors, Gfx::Color color) {
-                    static_cast<Vector<Gfx::Color>*>(colors)->append(color);
-                });
-                if (!keyframe_colors.is_empty()) {
-                    context.builder.append(" keyframes=["sv);
-                    for (size_t i = 0; i < keyframe_colors.size(); ++i)
-                        context.builder.appendff("{}{}", i ? ", "sv : ""sv, keyframe_colors[i].to_string());
-                    context.builder.append(']');
-                }
-            }
-            context.builder.append('\n');
-        });
-    if (layout_node->needs_compositor_effects_layer())
-        context.builder.append("compositor effects layer\n"sv);
-    if (layout_node->needs_compositor_background_color_frame())
-        context.builder.append("compositor background-color frame\n"sv);
-    return Utf16String::from_utf8_without_validation(context.builder.string_view());
 }
 
 static void set_force_dark_enabled(HTML::Window& window, bool enabled)
@@ -966,7 +895,7 @@ static void wheel(HTML::Window& window, double x, double y, double delta_x, doub
     WebIDL::wait_for_all(settings_object, scroll_promises, resolve, resolve);
 }
 
-static JsonObject compositor_scroll_state(HTML::Window& window, GC::Ptr<DOM::Element> scroller)
+static JsonValue compositor_scroll_state(HTML::Window& window, GC::Ptr<DOM::Element> scroller)
 {
     let_compositor_take_in_every_rendered_frame(window);
 
@@ -985,14 +914,7 @@ static JsonObject compositor_scroll_state(HTML::Window& window, GC::Ptr<DOM::Ele
     if (auto navigable = document.navigable(); navigable && navigable->has_compositor_context())
         scroll_state = navigable->compositor_context().scroll_state_for_testing(stretched_scroller);
     auto report = JsonValue::from_string(scroll_state);
-    if (report.is_error() || !report.value().is_object()) {
-        String empty_scroll_state;
-        Layout::RustFFI::render_state_empty_async_scrolling_state_json(&empty_scroll_state, [](void* receiver, u8 const* bytes, size_t byte_count) {
-            *static_cast<String*>(receiver) = MUST(String::from_utf8(StringView { bytes, byte_count }));
-        });
-        report = JsonValue::from_string(empty_scroll_state);
-    }
-    return report.release_value().as_object();
+    return report.is_error() ? JsonValue {} : report.release_value();
 }
 
 static void pinch(HTML::Window& window, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers)
@@ -1413,28 +1335,6 @@ static void set_content_blocking_enabled(HTML::Window& window, bool enabled)
     window.page().set_content_blocking_policy(enabled, {});
 }
 
-static void begin_layout_trace(HTML::Window& window, bool tree_builds)
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window.associated_document() };
-    Layout::RustFFI::render_state_begin_layout_trace(window.associated_document().layout_node_arena().host(), [](Layout::RustFFI::DocumentHost const* host, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, void* sink, void (*append)(void*, u8 const*, size_t)) {
-            auto const& node = *static_cast<Layout::Node const*>(Layout::RustFFI::render_state_node_shell_if_live(host, read, slot));
-            DOM::RustFFI::rust_layout_row_describe(&node.document(), host, read, slot, sink, append); }, tree_builds);
-}
-
-static void update_layout_for_testing(HTML::Window& window)
-{
-    window.associated_document().update_layout(DOM::UpdateLayoutReason::InternalsLayoutTest);
-}
-
-static void update_visual_contexts_for_testing(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    document.update_layout(DOM::UpdateLayoutReason::Debugging);
-    Layout::RustFFI::render_state_prepare_paint_properties(document.layout_node_arena().host(), read);
-}
-
 static u64 describe_owners_of_visual_context_nodes(HTML::Window& window)
 {
     return Painting::describe_owners_of_visual_context_nodes(window.associated_document(), {}, {}).structural_epoch;
@@ -1522,37 +1422,6 @@ static JsonObject compositor_wheel_target_at(HTML::Window& window, double x, dou
         result = compositor_context->route_first_wheel_step_for_testing(device_position_as_float_point(position), { static_cast<float>(delta_x), static_cast<float>(delta_y) });
     }
     return first_wheel_step_route_report(result.value_or({ .route = { InputRoutingDecision::NoAnswerFromCompositor }, .document_id = {} }));
-}
-
-static JsonObject recorded_display_list_wheel_target_at(HTML::Window& window, double x, double y, double delta_x, double delta_y)
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window.associated_document() };
-    auto& document = window.associated_document();
-    auto position = device_position_as_float_point(window.page().css_to_device_point({ x, y }));
-    Layout::RustFFI::FfiRecordedFirstWheelStepRoute route {};
-    if (!Layout::RustFFI::render_state_recorded_route_first_wheel_step(document.layout_node_arena().host(), document.wheel_event_listener_state_generation(), position, { static_cast<float>(delta_x), static_cast<float>(delta_y) }, &route))
-        return first_wheel_step_route_report({ .route = { InputRoutingDecision::NoAsyncScrollingState }, .document_id = {} });
-    Compositing::FirstWheelStepRouteForTesting result { .route = { static_cast<InputRoutingDecision>(route.decision) }, .document_id = {} };
-    if (route.has_scroller) {
-        result.route.scroller = Web::AsyncScrollNodeStableID {
-            .node_id = Web::UniqueNodeID { route.scroller_node_id },
-            .kind = static_cast<Web::AsyncScrollNodeKind>(route.scroller_kind),
-            .pseudo_element_type = route.scroller_pseudo_element_type,
-        };
-    }
-    if (route.has_document_id)
-        result.document_id = Web::UniqueNodeID { route.document_id };
-    return first_wheel_step_route_report(result);
-}
-
-static bool recorded_display_list_blocks_wheel_event_at(HTML::Window& window, double x, double y)
-{
-    // A script reads the render state, which waits for a frame in flight.
-    Layout::ForcedReadScope read { window.associated_document() };
-    auto& document = window.associated_document();
-    auto position = device_position_as_float_point(window.page().css_to_device_point({ x, y }));
-    return Layout::RustFFI::render_state_recorded_blocks_wheel_event_at(document.layout_node_arena().host(), position);
 }
 
 static void record_display_list_for_testing(HTML::Window& window, bool paint_overlay, bool cold, bool finest_runs)
@@ -1834,27 +1703,6 @@ static Utf16String dump_layout_tree(GC::Ref<DOM::Node> node)
     StringBuilder builder;
     Web::dump_tree(builder, *layout_node);
     return dump_string_to_utf16(builder.to_string_without_validation());
-}
-
-static Utf16String dump_stacking_context_tree(HTML::Window& window)
-{
-    return window.associated_document().dump_stacking_context_tree();
-}
-
-static Utf16String stacking_context_structure_verification_report(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    document.update_layout(DOM::UpdateLayoutReason::DumpDisplayList);
-    if (!document.has_committed_viewport_box())
-        return {};
-    StringBuilder builder;
-    Layout::RustFFI::render_state_stacking_context_structure_verification_report(
-        document.layout_node_arena().host(), read, Painting::viewport_row_slot(read, document), &builder,
-        [](void* context, u8 const* bytes, size_t byte_count) {
-            static_cast<StringBuilder*>(context)->append(StringView { bytes, byte_count });
-        });
-    return Utf16String::from_utf8_without_validation(builder.string_view());
 }
 
 static Utf16String dump_gc_graph()
@@ -2306,14 +2154,6 @@ static void disconnect_audio_server()
     WebAudio::disconnect_audio_server();
 }
 
-static void inject_hover_pointer(HTML::Window& window, double x, double y, Optional<double> frame_time_ms, Optional<u64> input_event_id, u32 buttons)
-{
-    auto& document = window.associated_document();
-    auto device_pixels_per_css_pixel = window.page().client().device_pixels_per_css_pixel();
-    auto frame_time = frame_time_ms.has_value() ? document.relevant_settings_object().time_origin() + *frame_time_ms : HighResolutionTime::unsafe_shared_current_time();
-    Layout::RustFFI::document_host_inject_pointer(document.layout_node_arena().host(), static_cast<float>(x * device_pixels_per_css_pixel), static_cast<float>(y * device_pixels_per_css_pixel), buttons, static_cast<i64>(frame_time * 1'000'000.0), input_event_id.value_or(0));
-}
-
 static void note_animated_content_moved_under_pointer(HTML::Window& window, double frame_time_ms)
 {
     auto& document = window.associated_document();
@@ -2337,13 +2177,6 @@ static u64 queue_mouse_move(HTML::Window& window, double x, double y, u32 button
     auto id = event.id;
     page.client().input_event_queue().enqueue({ page.client().id(), move(event), {}, {} });
     return id;
-}
-
-static void move_hover_pointer(HTML::Window& window, double x, double y, Optional<u64> input_event_id)
-{
-    auto& document = window.associated_document();
-    auto device_pixels_per_css_pixel = window.page().client().device_pixels_per_css_pixel();
-    Layout::RustFFI::document_host_move_pointer(document.layout_node_arena().host(), static_cast<float>(x * device_pixels_per_css_pixel), static_cast<float>(y * device_pixels_per_css_pixel), input_event_id.value_or(0));
 }
 
 static void set_manual_rendering_opportunities(HTML::Window& window, bool enabled)
@@ -2378,25 +2211,6 @@ static Utf16String frame_scheduler_state()
     return "idle"_utf16;
 }
 
-static void hold_next_frame(Utf16String const& hold)
-{
-    if (hold == "claim"sv) {
-        Layout::RustFFI::render_state_hold_next_style_flight_claim_for_testing();
-        return;
-    }
-    if (hold == "style"sv) {
-        Layout::RustFFI::render_state_hold_next_style_flight_for_testing();
-        HTML::main_thread_event_loop().hold_next_frame_for_testing();
-        return;
-    }
-    Layout::RustFFI::render_state_hold_next_recording_for_testing();
-    if (hold == "layout"sv) {
-        HTML::main_thread_event_loop().hold_next_layout_for_testing();
-        return;
-    }
-    HTML::main_thread_event_loop().hold_next_frame_for_testing();
-}
-
 static bool last_frame_keyboard_scroll_state_is_current(HTML::Window& window)
 {
     auto& page = window.page();
@@ -2428,12 +2242,6 @@ static String display_list_window_scroll_positions(DOM::Document& document)
     if (!navigable)
         return {};
     return navigable->presenter().display_list_window_scroll_positions_for_testing();
-}
-
-static void release_held_frame()
-{
-    Layout::RustFFI::render_state_release_held_recording_for_testing();
-    HTML::main_thread_event_loop().release_held_frames_for_testing();
 }
 
 static bool rendering_update_holds_tasks_of(DOM::Document& document)
@@ -2511,129 +2319,6 @@ static void request_full_layout_tree_update(HTML::Window& window)
     window.associated_document().set_needs_full_layout_tree_update();
 }
 
-// The bytes of the objects script sees of an animation and of its associated effect, beside their records. Defined in
-// Bindings/Rust/src/animations/animation.rs.
-extern "C" size_t web_animation_object_memory_size(Animations::RustFFI::AnimationCell const*);
-
-// NB: The Animation objects of the animations associated with the document's elements, which a CSS animation or
-//     transition only has once script asks for it.
-static u64 animation_object_bytes(DOM::Document& document)
-{
-    u64 bytes = 0;
-    document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
-        for (auto const& animation : element.associated_animations_unordered())
-            bytes += web_animation_object_memory_size(&animation.record());
-        return TraversalDecision::Continue;
-    });
-    return bytes;
-}
-
-// NB: The records animations and their effects keep their state in, the keyframe sets they run, each counted once
-//     however many effects share it, and each element's lists of its animations and transitions.
-static u64 animation_record_bytes(DOM::Document& document)
-{
-    u64 bytes = 0;
-    HashTable<Animations::RustFFI::KeyframeSet const*> counted_keyframe_sets;
-    document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
-        bytes += element.animation_record_memory_size([](void* context, Animations::RustFFI::KeyframeSet const* keyframe_set) {
-            return static_cast<HashTable<Animations::RustFFI::KeyframeSet const*>*>(context)->set(keyframe_set) == HashSetResult::InsertedNewEntry;
-        },
-            &counted_keyframe_sets);
-        return TraversalDecision::Continue;
-    });
-    return bytes;
-}
-
-static JsonObject style_memory_report(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    JsonObject owners;
-    auto define = [&](JsonObject& object, StringView name, u64 value) {
-        object.set(name, value);
-    };
-
-    Vector<u64> bytes;
-    for (size_t index = 0;; ++index) {
-        size_t name_length = 0;
-        if (!CSS::StyleEngineFFI::style_engine_memory_owner_name(index, &name_length))
-            break;
-        bytes.append(0);
-    }
-    u64 elements = 0;
-    u64 styled_elements = 0;
-    auto count = CSS::StyleEngineFFI::style_engine_memory_report(document.style_computer().style_engine().host(), read, bytes.span(), &elements, &styled_elements);
-    VERIFY(count == bytes.size());
-    for (size_t index = 0; index < bytes.size(); ++index) {
-        size_t name_length = 0;
-        auto const* name = CSS::StyleEngineFFI::style_engine_memory_owner_name(index, &name_length);
-        define(owners, StringView { name, name_length }, bytes[index]);
-    }
-
-    // NB: What the elements hold of style on the C++ side: the installed style view each carries. The custom-property
-    //     environments they hold are the style engine's stores.
-    u64 installed_style_bytes = 0;
-    document.for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element&) {
-        installed_style_bytes += sizeof(CSS::InstalledStyle);
-        return TraversalDecision::Continue;
-    });
-    define(owners, "cppInstalledStyles"sv, installed_style_bytes);
-    define(owners, "animationObjects"sv, animation_object_bytes(document));
-    define(owners, "animationRecords"sv, animation_record_bytes(document));
-
-    JsonObject object;
-    object.set("owners"sv, move(owners));
-    define(object, "elements"sv, elements);
-    define(object, "styledElements"sv, styled_elements);
-    return object;
-}
-
-static u64 style_memory_of_frames(HTML::Window& window)
-{
-    auto* sizer = CSS::StyleEngineFFI::style_engine_memory_sizer_create();
-    u64 bytes = 0;
-    for (auto const& navigable : window.associated_document().inclusive_descendant_navigables()) {
-        auto* local_navigable = as_if<HTML::LocalNavigable>(*navigable);
-        if (!local_navigable || !local_navigable->active_document())
-            continue;
-        auto document = local_navigable->active_document();
-        Layout::ForcedReadScope read { *document };
-        bytes += CSS::StyleEngineFFI::style_engine_memory_beyond(document->style_computer().style_engine().host(), read, sizer);
-    }
-    CSS::StyleEngineFFI::style_engine_memory_sizer_destroy(sizer);
-    return bytes;
-}
-
-static JsonObject style_engine_counters(HTML::Window& window)
-{
-    Layout::ForcedReadScope read { window.associated_document() };
-    JsonObject object;
-    auto& style_engine = window.associated_document().style_computer().style_engine();
-    StringView name;
-    u64 value = 0;
-    for (size_t index = 0; style_engine.counter(read, index, name, value); ++index)
-        object.set(name, value);
-    auto const& statistics = window.associated_document().style_update_statistics();
-    struct NamedStatistic {
-        StringView name;
-        u64 value;
-    };
-    for (auto const& [key, value] : Array<NamedStatistic, 10> {
-             NamedStatistic { "styleEngineReactionBatchRuns"sv, statistics.style_engine_reaction_batch_runs },
-             NamedStatistic { "styleEngineReactionElements"sv, statistics.style_engine_reaction_elements },
-             NamedStatistic { "styleEnginePublishedReactions"sv, statistics.style_engine_published_reactions },
-             NamedStatistic { "styleEngineTransactionSetups"sv, statistics.style_engine_transaction_setups },
-             NamedStatistic { "styleEngineTransactionSetupMicroseconds"sv, statistics.style_engine_transaction_setup_microseconds },
-             NamedStatistic { "styleUpdateMicroseconds"sv, statistics.style_update_microseconds },
-             NamedStatistic { "styleUpdateSubmissionMicroseconds"sv, statistics.style_update_submission_microseconds },
-             NamedStatistic { "styleUpdateBridgeMicroseconds"sv, statistics.style_update_bridge_microseconds },
-             NamedStatistic { "styleUpdateApplyMicroseconds"sv, statistics.style_update_apply_microseconds },
-             NamedStatistic { "styleUpdateRemainderMicroseconds"sv, statistics.style_update_remainder_microseconds },
-         })
-        object.set(key, value);
-    return object;
-}
-
 static void begin_rendering_trace()
 {
     HTML::main_thread_event_loop().begin_rendering_trace();
@@ -2642,69 +2327,6 @@ static void begin_rendering_trace()
 static String take_rendering_trace()
 {
     return HTML::main_thread_event_loop().take_rendering_trace();
-}
-
-static Utf16String dump_style_records(HTML::Window& window, GC::Ptr<DOM::Node> root, bool custom_property_environments, bool layout, bool groups)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    if (layout)
-        document.update_layout(DOM::UpdateLayoutReason::Debugging);
-    else
-        document.update_style();
-    HashMap<u64, size_t> record_numbers;
-    HashMap<u64, size_t> environment_numbers;
-    HashMap<void const*, size_t> payload_numbers;
-    auto number = [](auto& numbers, auto key) { return numbers.ensure(key, [&] { return numbers.size() + 1; }); };
-    StringBuilder builder;
-    Function<void(DOM::Node const&, size_t)> dump = [&](DOM::Node const& node, size_t depth) {
-        auto const* element = as_if<DOM::Element>(node);
-        if (element) {
-            builder.append_repeated("  "sv, depth);
-            builder.appendff("{}", element->debug_description());
-            auto record = element->style_record_identity().value();
-            if (record == 0)
-                builder.append(" no record"sv);
-            else
-                builder.appendff(" record {}", number(record_numbers, record));
-            if (custom_property_environments && record != 0) {
-                auto environment = element->installed_style().custom_property_environment();
-                builder.appendff(" environment {}", environment ? number(environment_numbers, environment) : 0);
-            }
-            if (layout) {
-                auto const* layout_node = element->layout_node(read);
-                if (!layout_node)
-                    builder.append(", no box"sv);
-                else if (auto layout_record = layout_node->style_record_identity().value())
-                    builder.appendff(", box record {}", number(record_numbers, layout_record));
-                else
-                    builder.append(", box holds no record"sv);
-            }
-            if (groups) {
-                if (auto computed_values = element->computed_style()) {
-                    auto parent = element->parent_element();
-                    auto parent_values = parent ? parent->computed_style() : CSS::ComputedStyleRecordView {};
-                    size_t group_index = 0;
-                    computed_values->for_each_style_group_sharing_state(parent_values ? &*parent_values : nullptr, [&](StringView name, bool shared_with_parent, bool is_default) {
-                        auto const* payload = computed_values->style_group_payload(static_cast<CSS::StyleGroupIndex>(group_index++));
-                        if (shared_with_parent)
-                            builder.appendff(" {}=parent", name);
-                        else if (is_default)
-                            builder.appendff(" {}=default", name);
-                        else
-                            builder.appendff(" {}={}", name, number(payload_numbers, payload));
-                    });
-                }
-            }
-            builder.append('\n');
-            if (auto shadow_root = element->shadow_root())
-                dump(*shadow_root, depth + 1);
-        }
-        for (auto const* child = node.first_child(); child; child = child->next_sibling())
-            dump(*child, element ? depth + 1 : depth);
-    };
-    dump(root ? *root : static_cast<DOM::Node const&>(document), 0);
-    return Utf16String::from_utf8_without_validation(builder.string_view());
 }
 
 static void update_style(HTML::Window& window)
@@ -2950,25 +2572,6 @@ static void set_media_context_menu_playback_rate(HTML::Window& window, double pl
     window.page().set_media_playback_rate(playback_rate);
 }
 
-static JsonObject recorded_async_scrolling_state(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    String json;
-    Layout::RustFFI::render_state_recorded_async_scrolling_state_json(document.layout_node_arena().host(), &json, [](void* receiver, u8 const* bytes, size_t byte_count) {
-        *static_cast<String*>(receiver) = MUST(String::from_utf8(StringView { bytes, byte_count }));
-    });
-    return MUST(JsonValue::from_string(json)).as_object();
-}
-
-// NB: The document that a scrolling state report names by its documentID, if it is still around.
-static DOM::Node* document_of_scrolling_state_report(JsonObject const& report)
-{
-    auto document_id = report.get_i64("documentID"sv);
-    if (!document_id.has_value())
-        return nullptr;
-    return DOM::Node::from_unique_id(UniqueNodeID { *document_id });
-}
-
 // NB: Why the steps of the Rust bindings could not list the properties of an object, PropertiesError in
 //     Bindings/Rust/src/html/devtools_object_table.rs.
 enum class DevToolsPropertiesError : u8 {
@@ -2985,13 +2588,9 @@ using DevToolsPropertiesSteps = DevToolsPropertiesError (*)(void* context, WebVi
 // The reports of Internals that Bindings/Rust/src/internals/internals.rs lends to script as objects without a prototype.
 extern "C" {
 void web_internals_compare_layout_tree_with_full_rebuild(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_style_engine_counters(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_style_memory_report(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
-DOM::Node* web_internals_compositor_scroll_state(HTML::Window&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
-DOM::Node* web_internals_recorded_async_scrolling_state(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_compositor_scroll_state(HTML::Window&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
 void web_internals_take_input_trace(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_compositor_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
-void web_internals_recorded_display_list_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
 void web_internals_take_context_menu_request(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, void* context, WebDriver::JSONNodeSteps);
 void web_internals_active_media_session_state(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
@@ -3047,28 +2646,10 @@ void web_internals_compare_layout_tree_with_full_rebuild(HTML::Window& window, v
     WebDriver::lend_json_nodes(compare_layout_tree_with_full_rebuild(window), context, steps);
 }
 
-void web_internals_style_engine_counters(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
+void web_internals_compositor_scroll_state(HTML::Window& window, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps steps)
 {
-    WebDriver::lend_json_nodes(style_engine_counters(window), context, steps);
-}
-
-void web_internals_style_memory_report(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
-{
-    WebDriver::lend_json_nodes(style_memory_report(window), context, steps);
-}
-
-DOM::Node* web_internals_compositor_scroll_state(HTML::Window& window, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps steps)
-{
-    auto report = compositor_scroll_state(window, scroller ? &as<DOM::Element>(*scroller) : nullptr);
-    WebDriver::lend_json_nodes(report, context, steps);
-    return document_of_scrolling_state_report(report);
-}
-
-DOM::Node* web_internals_recorded_async_scrolling_state(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
-{
-    auto report = recorded_async_scrolling_state(window);
-    WebDriver::lend_json_nodes(report, context, steps);
-    return document_of_scrolling_state_report(report);
+    if (auto report = compositor_scroll_state(window, scroller ? &as<DOM::Element>(*scroller) : nullptr); report.is_object())
+        WebDriver::lend_json_nodes(report, context, steps);
 }
 
 void web_internals_take_input_trace(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
@@ -3079,11 +2660,6 @@ void web_internals_take_input_trace(HTML::Window& window, void* context, WebDriv
 void web_internals_compositor_wheel_target_at(HTML::Window& window, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps steps)
 {
     WebDriver::lend_json_nodes(compositor_wheel_target_at(window, x, y, delta_x, delta_y), context, steps);
-}
-
-void web_internals_recorded_display_list_wheel_target_at(HTML::Window& window, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps steps)
-{
-    WebDriver::lend_json_nodes(recorded_display_list_wheel_target_at(window, x, y, delta_x, delta_y), context, steps);
 }
 
 void web_internals_take_context_menu_request(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
@@ -3225,8 +2801,6 @@ bool web_internals_media_element_video_sink_is_ticking(GC::Cell& element);
 void web_internals_disconnect_media_server();
 void web_internals_disconnect_audio_server();
 FlatPtr web_internals_dump_layout_tree(GC::Cell& node);
-FlatPtr web_internals_dump_stacking_context_tree(HTML::Window&);
-FlatPtr web_internals_stacking_context_structure_verification_report(HTML::Window&);
 FlatPtr web_internals_dump_gc_graph();
 void web_internals_disconnect_image_decoder();
 FlatPtr web_internals_heap_census();
@@ -3243,13 +2817,15 @@ void web_internals_begin_rendering_trace();
 FlatPtr web_internals_take_rendering_trace();
 void web_internals_set_manual_rendering_opportunities(HTML::Window&, bool enabled);
 void web_internals_inject_rendering_opportunity(HTML::Window&, double frame_time_ms, double const* cadence_ms, bool display_tick);
-void web_internals_inject_hover_pointer(HTML::Window&, double x, double y, double const* frame_time_ms, u64 const* input_event_id, u32 buttons);
 void web_internals_note_animated_content_moved_under_pointer(HTML::Window&, double frame_time_ms);
 u64 web_internals_queue_mouse_move(HTML::Window&, double x, double y, u32 buttons);
-void web_internals_move_hover_pointer(HTML::Window&, double x, double y, u64 const* input_event_id);
 FlatPtr web_internals_frame_scheduler_state();
 void web_internals_synchronize_compositor(HTML::Window&);
-void web_internals_hold_next_frame(FlatPtr hold);
+void web_internals_hold_next_frame(bool layout);
+u64 web_internals_wheel_event_listener_state_generation(HTML::Window&);
+void web_internals_compositor_animation_timers(HTML::Window&, bool* wakeup_is_armed, bool* observation_is_armed);
+void web_internals_style_update_statistics(HTML::Window&, InternalsStyleUpdateStatistics*);
+void web_internals_for_each_active_document_of_frames(HTML::Window&, void* context, void (*append)(void* context, DOM::Document&));
 FlatPtr web_internals_last_frame_presented_by(GC::Cell& document);
 FlatPtr web_internals_display_list_window_scroll_positions(GC::Cell& document);
 bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window&);
@@ -3267,25 +2843,19 @@ void web_internals_force_incompatible_visual_context_tree_rebuild(HTML::Window&)
 void web_internals_set_force_dark_enabled(HTML::Window&, bool enabled);
 void web_internals_set_show_line_box_borders(HTML::Window&, bool enabled);
 void web_internals_set_force_dark_thresholds(HTML::Window&, i32 foreground, i32 background);
-FlatPtr web_internals_dump_visual_context_nodes(HTML::Window&, GC::Cell& element);
-FlatPtr web_internals_dump_compositor_animations(HTML::Window&);
 void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML::Window&);
 bool web_internals_load_reference_test_metadata(DOM::RustFFI::HookException*, HTML::Window&);
 bool web_internals_has_pending_image_loads(HTML::Window&);
 u64 web_internals_discard_pixels_of_still_images(HTML::Window&, bool includes_needed_pixels);
 void web_internals_set_delay_before_decoding_still_images_smaller(HTML::Window&, u32 milliseconds);
-void web_internals_update_layout_for_testing(HTML::Window&);
-void web_internals_update_visual_contexts_for_testing(HTML::Window&);
 u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window&);
 void web_internals_begin_input_trace(HTML::Window&);
-bool web_internals_recorded_display_list_blocks_wheel_event_at(HTML::Window&, double x, double y);
 void web_internals_record_display_list_for_testing(HTML::Window&, bool paint_overlay, bool cold, bool finest_runs);
 void web_internals_resize_window(HTML::Window&, i32 width, i32 height);
 bool web_internals_headless(HTML::Window&);
 bool web_internals_screen_wake_lock_active(HTML::Window&);
 bool web_internals_needs_repaint(HTML::Window&);
 bool web_internals_needs_display_list_record(HTML::Window&);
-u64 web_internals_style_memory_of_frames(HTML::Window&);
 void web_internals_update_style(HTML::Window&);
 void web_internals_set_user_style(HTML::Window&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
@@ -3323,12 +2893,9 @@ GC::Cell* web_internals_active_favicon(HTML::Window&);
 void web_internals_image_request_urls(GC::Cell& document, void* strings, void (*append)(void*, FlatPtr));
 u64 web_internals_insert_css(HTML::Window&, FlatPtr css, Bindings::InternalsCSSOrigin origin);
 bool web_internals_remove_css(HTML::Window&, FlatPtr css, Bindings::InternalsCSSOrigin origin);
-void web_internals_begin_layout_trace(HTML::Window&, bool tree_builds);
 FlatPtr web_internals_dump_display_list(HTML::Window&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
 FlatPtr web_internals_dump_display_list_for_changes(HTML::Window&, bool raw_node_indices, i64& document_id);
-FlatPtr web_internals_display_list_dump_changes(FlatPtr previous_jsonl, FlatPtr jsonl);
 void web_internals_set_highlighted_node(HTML::Window&, GC::Cell* node);
-FlatPtr web_internals_dump_style_records(HTML::Window&, GC::Cell* root, bool custom_property_environments, bool layout, bool groups);
 void web_internals_click_through_ui_process(HTML::Window&, double x, double y, WebIDL::Promise&);
 void web_internals_mouse_event_through_ui_process(HTML::Window&, Bindings::MouseEventThroughUIProcessType, double x, double y, MouseEventOptions const&, WebIDL::Promise& promise);
 void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps);
@@ -3728,16 +3295,6 @@ FlatPtr web_internals_dump_layout_tree(GC::Cell& node)
     return dump_layout_tree(as<DOM::Node>(node)).into_raw();
 }
 
-FlatPtr web_internals_dump_stacking_context_tree(HTML::Window& window)
-{
-    return dump_stacking_context_tree(window).into_raw();
-}
-
-FlatPtr web_internals_stacking_context_structure_verification_report(HTML::Window& window)
-{
-    return stacking_context_structure_verification_report(window).into_raw();
-}
-
 FlatPtr web_internals_dump_gc_graph()
 {
     return dump_gc_graph().into_raw();
@@ -3818,17 +3375,6 @@ void web_internals_inject_rendering_opportunity(HTML::Window& window, double fra
     inject_rendering_opportunity(window, frame_time_ms, cadence_ms_value, display_tick);
 }
 
-void web_internals_inject_hover_pointer(HTML::Window& window, double x, double y, double const* frame_time_ms, u64 const* input_event_id, u32 buttons)
-{
-    Optional<double> frame_time_ms_value;
-    if (frame_time_ms)
-        frame_time_ms_value = *frame_time_ms;
-    Optional<u64> input_event_id_value;
-    if (input_event_id)
-        input_event_id_value = *input_event_id;
-    inject_hover_pointer(window, x, y, frame_time_ms_value, input_event_id_value, buttons);
-}
-
 void web_internals_disconnect_image_decoder()
 {
     static_cast<Platform::RemoteImageCodecPlugin&>(Platform::ImageCodecPlugin::the()).disconnect_client();
@@ -3844,14 +3390,6 @@ u64 web_internals_queue_mouse_move(HTML::Window& window, double x, double y, u32
     return queue_mouse_move(window, x, y, buttons);
 }
 
-void web_internals_move_hover_pointer(HTML::Window& window, double x, double y, u64 const* input_event_id)
-{
-    Optional<u64> input_event_id_value;
-    if (input_event_id)
-        input_event_id_value = *input_event_id;
-    move_hover_pointer(window, x, y, input_event_id_value);
-}
-
 FlatPtr web_internals_frame_scheduler_state()
 {
     return frame_scheduler_state().into_raw();
@@ -3862,9 +3400,51 @@ void web_internals_synchronize_compositor(HTML::Window& window)
     synchronize_compositor(window);
 }
 
-void web_internals_hold_next_frame(FlatPtr hold)
+u64 web_internals_wheel_event_listener_state_generation(HTML::Window& window)
 {
-    hold_next_frame(Utf16String::from_raw(hold));
+    return window.associated_document().wheel_event_listener_state_generation();
+}
+
+void web_internals_compositor_animation_timers(HTML::Window& window, bool* wakeup_is_armed, bool* observation_is_armed)
+{
+    auto const& document = window.associated_document();
+    *wakeup_is_armed = document.compositor_animation_wakeup_timer_is_active();
+    *observation_is_armed = document.compositor_animation_observation_timer_is_active();
+}
+
+void web_internals_style_update_statistics(HTML::Window& window, InternalsStyleUpdateStatistics* out)
+{
+    auto const& statistics = window.associated_document().style_update_statistics();
+    *out = {
+        .reaction_batch_runs = statistics.style_engine_reaction_batch_runs,
+        .reaction_elements = statistics.style_engine_reaction_elements,
+        .published_reactions = statistics.style_engine_published_reactions,
+        .transaction_setups = statistics.style_engine_transaction_setups,
+        .transaction_setup_microseconds = statistics.style_engine_transaction_setup_microseconds,
+        .update_microseconds = statistics.style_update_microseconds,
+        .submission_microseconds = statistics.style_update_submission_microseconds,
+        .bridge_microseconds = statistics.style_update_bridge_microseconds,
+        .apply_microseconds = statistics.style_update_apply_microseconds,
+        .remainder_microseconds = statistics.style_update_remainder_microseconds,
+    };
+}
+
+void web_internals_for_each_active_document_of_frames(HTML::Window& window, void* context, void (*append)(void* context, DOM::Document&))
+{
+    for (auto const& navigable : window.associated_document().inclusive_descendant_navigables()) {
+        auto* local_navigable = as_if<HTML::LocalNavigable>(*navigable);
+        if (local_navigable && local_navigable->active_document())
+            append(context, *local_navigable->active_document());
+    }
+}
+
+void web_internals_hold_next_frame(bool layout)
+{
+    auto& event_loop = HTML::main_thread_event_loop();
+    if (layout)
+        event_loop.hold_next_layout_for_testing();
+    else
+        event_loop.hold_next_frame_for_testing();
 }
 
 FlatPtr web_internals_last_frame_presented_by(GC::Cell& document)
@@ -3884,7 +3464,7 @@ bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window& win
 
 void web_internals_release_held_frame()
 {
-    release_held_frame();
+    HTML::main_thread_event_loop().release_held_frames_for_testing();
 }
 
 bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document)
@@ -3953,16 +3533,6 @@ void web_internals_set_force_dark_thresholds(HTML::Window& window, i32 foregroun
     set_force_dark_thresholds(window, foreground, background);
 }
 
-FlatPtr web_internals_dump_visual_context_nodes(HTML::Window& window, GC::Cell& element)
-{
-    return dump_visual_context_nodes(window, as<DOM::Element>(element)).into_raw();
-}
-
-FlatPtr web_internals_dump_compositor_animations(HTML::Window& window)
-{
-    return dump_compositor_animations(window).into_raw();
-}
-
 void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML::Window& window)
 {
     send_mismatched_visual_context_tree_update_to_compositor(window);
@@ -3991,16 +3561,6 @@ bool web_internals_has_pending_image_loads(HTML::Window& window)
     return has_pending_image_loads(window);
 }
 
-void web_internals_update_layout_for_testing(HTML::Window& window)
-{
-    update_layout_for_testing(window);
-}
-
-void web_internals_update_visual_contexts_for_testing(HTML::Window& window)
-{
-    update_visual_contexts_for_testing(window);
-}
-
 u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window& window)
 {
     return describe_owners_of_visual_context_nodes(window);
@@ -4009,11 +3569,6 @@ u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window& window)
 void web_internals_begin_input_trace(HTML::Window& window)
 {
     begin_input_trace(window);
-}
-
-bool web_internals_recorded_display_list_blocks_wheel_event_at(HTML::Window& window, double x, double y)
-{
-    return recorded_display_list_blocks_wheel_event_at(window, x, y);
 }
 
 void web_internals_record_display_list_for_testing(HTML::Window& window, bool paint_overlay, bool cold, bool finest_runs)
@@ -4044,11 +3599,6 @@ bool web_internals_needs_repaint(HTML::Window& window)
 bool web_internals_needs_display_list_record(HTML::Window& window)
 {
     return needs_display_list_record(window);
-}
-
-u64 web_internals_style_memory_of_frames(HTML::Window& window)
-{
-    return style_memory_of_frames(window);
 }
 
 void web_internals_update_style(HTML::Window& window)
@@ -4263,11 +3813,6 @@ bool web_internals_remove_css(HTML::Window& window, FlatPtr css, Bindings::Inter
     return remove_css(window, Utf16String::from_raw(css), origin);
 }
 
-void web_internals_begin_layout_trace(HTML::Window& window, bool tree_builds)
-{
-    begin_layout_trace(window, tree_builds);
-}
-
 FlatPtr web_internals_dump_display_list(HTML::Window& window, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl)
 {
     Painting::DisplayListDumpOptions options {
@@ -4289,22 +3834,9 @@ FlatPtr web_internals_dump_display_list_for_changes(HTML::Window& window, bool r
     return document.dump_display_list({ .raw_node_indices = raw_node_indices, .jsonl = true }).into_raw();
 }
 
-FlatPtr web_internals_display_list_dump_changes(FlatPtr previous_jsonl, FlatPtr jsonl)
-{
-    Optional<String> previous;
-    if (previous_jsonl)
-        previous = Utf16String::from_raw(previous_jsonl).to_utf8();
-    return Painting::display_list_dump_changes(previous.map([](auto const& jsonl) { return jsonl.bytes_as_string_view(); }), Utf16String::from_raw(jsonl).to_utf8()).into_raw();
-}
-
 void web_internals_set_highlighted_node(HTML::Window& window, GC::Cell* node)
 {
     set_highlighted_node(window, as_if<DOM::Node>(node));
-}
-
-FlatPtr web_internals_dump_style_records(HTML::Window& window, GC::Cell* root, bool custom_property_environments, bool layout, bool groups)
-{
-    return dump_style_records(window, as_if<DOM::Node>(root), custom_property_environments, layout, groups).into_raw();
 }
 
 void web_internals_click_through_ui_process(HTML::Window& window, double x, double y, WebIDL::Promise& promise)

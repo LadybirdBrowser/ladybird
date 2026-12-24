@@ -104,30 +104,30 @@ inline Gfx::ScalingMode to_gfx_scaling_mode(ImageRendering css_value, Gfx::IntSi
 }
 
 // Every ComputedValues style value group, in vtable registration order:
-// G(enumerator, member path, sharing-info name).
-#define LIBWEB_ENUMERATE_COMPUTED_VALUE_STYLE_GROUPS(G)                          \
-    G(InheritedListTableValues, m_inherited.list_table, "inheritedListTable")    \
-    G(InheritedUIValues, m_inherited.ui, "inheritedUI")                          \
-    G(InheritedSVGValues, m_inherited.svg, "inheritedSVG")                       \
-    G(InheritedTextValues, m_inherited.text, "inheritedText")                    \
-    G(FontValues, m_inherited.font, "font")                                      \
-    G(AnimationValues, m_noninherited.animation, "animation")                    \
-    G(SVGResetValues, m_noninherited.svg_reset, "svgReset")                      \
-    G(GridValues, m_noninherited.grid, "grid")                                   \
-    G(AnchorValues, m_noninherited.anchor, "anchor")                             \
-    G(ContentValues, m_noninherited.content_data, "content")                     \
-    G(AlignmentValues, m_noninherited.alignment, "alignment")                    \
-    G(MiscLayoutValues, m_noninherited.misc_layout, "miscLayout")                \
-    G(MiscInteractionValues, m_noninherited.misc_interaction, "miscInteraction") \
-    G(EffectsValues, m_noninherited.effects, "effects")                          \
-    G(MaskValues, m_noninherited.mask_data, "mask")                              \
-    G(TextResetValues, m_noninherited.text_reset, "textReset")                   \
-    G(TransformValues, m_noninherited.transform, "transform")                    \
-    G(BackgroundValues, m_noninherited.background, "background")                 \
-    G(BorderValues, m_noninherited.border, "border")                             \
-    G(SizingValues, m_noninherited.sizing, "sizing")                             \
-    G(SurroundValues, m_noninherited.surround, "surround")                       \
-    G(BoxValues, m_noninherited.box, "box")
+// G(enumerator, member path).
+#define LIBWEB_ENUMERATE_COMPUTED_VALUE_STYLE_GROUPS(G)       \
+    G(InheritedListTableValues, m_inherited.list_table)       \
+    G(InheritedUIValues, m_inherited.ui)                      \
+    G(InheritedSVGValues, m_inherited.svg)                    \
+    G(InheritedTextValues, m_inherited.text)                  \
+    G(FontValues, m_inherited.font)                           \
+    G(AnimationValues, m_noninherited.animation)              \
+    G(SVGResetValues, m_noninherited.svg_reset)               \
+    G(GridValues, m_noninherited.grid)                        \
+    G(AnchorValues, m_noninherited.anchor)                    \
+    G(ContentValues, m_noninherited.content_data)             \
+    G(AlignmentValues, m_noninherited.alignment)              \
+    G(MiscLayoutValues, m_noninherited.misc_layout)           \
+    G(MiscInteractionValues, m_noninherited.misc_interaction) \
+    G(EffectsValues, m_noninherited.effects)                  \
+    G(MaskValues, m_noninherited.mask_data)                   \
+    G(TextResetValues, m_noninherited.text_reset)             \
+    G(TransformValues, m_noninherited.transform)              \
+    G(BackgroundValues, m_noninherited.background)            \
+    G(BorderValues, m_noninherited.border)                    \
+    G(SizingValues, m_noninherited.sizing)                    \
+    G(SurroundValues, m_noninherited.surround)                \
+    G(BoxValues, m_noninherited.box)
 
 class StyleEngine;
 
@@ -288,17 +288,6 @@ public:
     void const* style_group_payload(StyleGroupIndex) const;
 
     static constexpr size_t inherited_style_group_count = 7;
-
-    // Calls back with (name, shared_with_parent, is_default) for every style value group,
-    // for introspecting how well group sharing is working (see internals.styleGroupSharingInfo()).
-    template<typename Callback>
-    void for_each_style_group_sharing_state(ComputedValues const* parent, Callback callback) const
-    {
-#define LIBWEB_VISIT_STYLE_GROUP(name, path, sharing_name) \
-    callback(sharing_name##sv, parent ? path.ptr_equals(parent->path) : false, path.is_default());
-        LIBWEB_ENUMERATE_COMPUTED_VALUE_STYLE_GROUPS(LIBWEB_VISIT_STYLE_GROUP)
-#undef LIBWEB_VISIT_STYLE_GROUP
-    }
 
     bool is_property_important(PropertyID) const;
 

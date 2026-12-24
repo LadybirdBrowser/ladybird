@@ -7756,21 +7756,6 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
     return Painting::snapshot_element(read, *this, *layout_node, maximum_size, point_in_viewport);
 }
 
-Utf16String Document::dump_stacking_context_tree()
-{
-    Layout::ForcedReadScope read { *this };
-    update_layout(UpdateLayoutReason::DumpDisplayList);
-
-    if (!has_committed_viewport_box())
-        return "No paintable"_utf16;
-
-    StringBuilder builder;
-    Painting::dump_stacking_context_tree(read, builder, *this);
-    if (builder.is_empty())
-        return "No stacking context"_utf16;
-    return Utf16String::from_utf8_without_validation(builder.string_view());
-}
-
 HashMap<Utf16FlyString, CSS::CustomPropertyRegistration>& Document::registered_property_set()
 {
     return m_registered_property_set;

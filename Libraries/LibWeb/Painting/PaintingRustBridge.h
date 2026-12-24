@@ -79,7 +79,6 @@ WEB_API void render_vector_images(Layout::BegunRead const&, DOM::Document&);
 WEB_API void publish_rust_display_list_recording(Layout::BegunRead const&, DOM::Document&);
 // Dumps the display list the document recorded last.
 WEB_API Utf16String serialize_painting_dump(Layout::BegunRead const&, DOM::Document const&, DisplayListDumpOptions const&);
-WEB_API Utf16String display_list_dump_changes(Optional<StringView> previous_jsonl, StringView jsonl);
 
 struct OwnersOfVisualContextNodes {
     // Zero for a document without a visual context tree.

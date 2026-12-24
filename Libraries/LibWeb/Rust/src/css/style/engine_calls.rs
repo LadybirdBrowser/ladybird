@@ -1227,40 +1227,20 @@ pub extern "C" fn style_engine_may_have_styles_decided_by_size_containers(
     }
 }
 
-/// The name of the style memory owner at `index`, with its length written out, or null past the last one.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_memory_owner_name(index: usize, out_name_length: &mut usize) -> *const u8 {
-    let Some(owner) = super::memory_report::MemoryOwner::ALL.get(index) else {
-        return std::ptr::null();
-    };
-    let name = owner.name();
-    *out_name_length = name.len();
-    name.as_ptr()
-}
-
-/// What the document's style engine holds on the heap, by owner, as a job on the render owner: the bytes of each owner
-/// in the order `style_engine_memory_owner_name` names them, with the elements the document holds and those of them
-/// holding a style record.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_memory_report(
+/// What the document's style engine holds on the heap, by owner, with the elements the document holds and those of them
+/// holding a style record, past what `sizer` has counted already.
+pub(crate) fn memory_report(
     host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    out_bytes: ak::SpanMut<'_, u64>,
-    out_elements: &mut u64,
-    out_styled_elements: &mut u64,
-) -> usize {
-    use super::memory_report::MemoryOwner;
-    let mut report = with_engine_and_arena(read, host, |engine, arena| engine.memory_report(arena));
+    read: &BegunRead,
+    sizer: crate::heap_size::HeapSizer,
+) -> super::memory_report::MemoryReport {
+    let report = super::memory_report::MemoryReport::past(sizer);
+    let mut report = with_engine_and_arena(read, host, |engine, arena| engine.memory_report(report, arena));
     // NB: The host's rows share every chunk they were not written in since the barrier with the
     //     published projection the engine counted.
     host.engine_memo().projection.borrow().report_memory(&mut report);
     host.engine_memo().report_memory(&mut report);
-    for (slot, owner) in out_bytes.into_slice().iter_mut().zip(MemoryOwner::ALL) {
-        *slot = report.bytes(*owner) as u64;
-    }
-    *out_elements = report.elements as u64;
-    *out_styled_elements = report.styled_elements as u64;
-    MemoryOwner::COUNT
+    report
 }
 
 /// Lets go of what the style passes of `host`'s document work in and keep for the next one, for a document that has not
@@ -1272,57 +1252,15 @@ pub extern "C" fn style_engine_trim_scratch(host: &DocumentHost, read: &crate::r
     host.ask(read, |state| state.arena_handle_mut().trim_scratch());
 }
 
-/// A record of the allocations reports have counted, for [`style_engine_memory_beyond`].
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_memory_sizer_create() -> *mut crate::heap_size::HeapSizer {
-    Box::into_raw(Box::default())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_memory_sizer_destroy(
-    sizer: crate::css::ffi_support::OwnedBox<crate::heap_size::HeapSizer>,
-) {
-    drop(sizer);
-}
-
-/// What the document's style engine holds on the heap that the reports `sizer` has been through have not counted.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_memory_beyond(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    sizer: &mut crate::heap_size::HeapSizer,
-) -> u64 {
-    use super::memory_report::{MemoryOwner, MemoryReport};
-    let report = MemoryReport::past(std::mem::take(sizer));
-    let mut report = with_engine_and_arena(read, host, |engine, arena| engine.memory_report_into(report, arena));
-    host.engine_memo().projection.borrow().report_memory(&mut report);
-    host.engine_memo().report_memory(&mut report);
-    *sizer = std::mem::take(&mut report.sizer);
-    MemoryOwner::ALL.iter().map(|&owner| report.bytes(owner) as u64).sum()
-}
-
-/// The name of the engine's counter at `index`, with its length and value written out, or null past the last one.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_counter(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    index: usize,
-    out_value: &mut u64,
-    out_name_length: &mut usize,
-) -> *const u8 {
-    let counter = with_engine(read, host, |engine| {
+/// The name and the value of each of the engine's counters.
+pub(crate) fn counters(host: &DocumentHost, read: &BegunRead) -> Vec<(&'static str, u64)> {
+    with_engine(read, host, |engine| {
         let retired = engine.computed_group_sets.retired_animation_overlay_records();
         engine
             .counters
             .set(Counter::RetiredAnimationOverlayRecords, retired as u64);
-        engine.counters().iter().nth(index)
-    });
-    let Some((name, value)) = counter else {
-        return std::ptr::null();
-    };
-    *out_value = value;
-    *out_name_length = name.len();
-    name.as_ptr()
+        engine.counters().iter().collect()
+    })
 }
 
 /// Decides what the transition step of the target `input` names, which holds the transitions `existing`, does to its

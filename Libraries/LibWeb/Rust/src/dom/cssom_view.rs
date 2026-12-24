@@ -1478,7 +1478,7 @@ pub fn resizer_pointer_event(
         Some(action) => action.element.get(),
         None => {
             let rows = host_of(&main_thread, document).map(|host| host.fresh_rows(forced_read()));
-            rows.and_then(|rows| crate::dom::box_description::dom_node_of_row(&mut main_thread, document, &rows, slot))
+            rows.and_then(|rows| crate::dom::box_description::dom_node_of_row(&main_thread, document, &rows, slot))
         }
     };
     let Some(element) = element.filter(|element| element.is_connected()) else {
@@ -2285,9 +2285,9 @@ impl<'a> ScrollBox<'a> {
 
     /// The element the box is the box of, if any.
     pub fn element(self) -> Option<NonNull<NodeCell>> {
-        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let (main_thread, document, host) = self.main_thread_document_and_host();
         let rows = host.fresh_rows(forced_read());
-        let node = crate::dom::box_description::dom_node_of_row(&mut main_thread, document, &rows, self.slot)?;
+        let node = crate::dom::box_description::dom_node_of_row(&main_thread, document, &rows, self.slot)?;
         node.is_element().then(|| NonNull::from(node.cell()))
     }
 

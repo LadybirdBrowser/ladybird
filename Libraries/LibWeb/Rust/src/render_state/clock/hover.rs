@@ -1755,7 +1755,7 @@ fn cursor_for_hit(state: &mut RenderState, hit: CursorHit) -> Option<u8> {
 }
 
 /// Hands the clock lanes of `host`'s document that the pointer rests where the compositor's animations move what is
-/// under it, ticks them at `frame_time_nanoseconds`, and waits as [`document_host_inject_pointer`] does. For a test.
+/// under it, ticks them at `frame_time_nanoseconds`, and waits as [`inject_pointer_for_testing`] does. For a test.
 pub(crate) fn inject_pointer_rest_for_testing(host: &crate::render_state::DocumentHost, frame_time_nanoseconds: i64) {
     super::settle_lanes_for_testing();
     host.clock_ticks().inject_pointer_rest(frame_time_nanoseconds);
@@ -1765,13 +1765,7 @@ pub(crate) fn inject_pointer_rest_for_testing(host: &crate::render_state::Docume
 /// Hands the clock lanes of `host`'s document a pointer move to `x`, `y` in device pixels, as the compositor would,
 /// beside the mouse event with the input event id `input_event_id`, or none for 0, which the next tick hovers. For a
 /// test, whose clock ticks only where it injects them.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_move_pointer(
-    host: &crate::render_state::DocumentHost,
-    x: f32,
-    y: f32,
-    input_event_id: u64,
-) {
+pub(crate) fn move_pointer_for_testing(host: &crate::render_state::DocumentHost, x: f32, y: f32, input_event_id: u64) {
     let _ = host.clock_ticks().pointer_moved(PendingPointer {
         position: Some(FloatPoint { x, y }),
         buttons: 0,
@@ -1783,8 +1777,7 @@ pub extern "C" fn document_host_move_pointer(
 /// Hands the clock lanes of `host`'s document a pointer move to `x`, `y` in device pixels, with `buttons` held, beside the
 /// mouse event with the input event id `input_event_id`, or none for 0, ticks them at `frame_time_nanoseconds`, and waits
 /// until the Render thread has run the tick and the Paint thread the recording of the frame it presents. For a test.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_inject_pointer(
+pub(crate) fn inject_pointer_for_testing(
     host: &crate::render_state::DocumentHost,
     x: f32,
     y: f32,
@@ -1806,7 +1799,7 @@ pub extern "C" fn document_host_inject_pointer(
 }
 
 /// Hands the clock lanes of `host`'s document the pointer leaving it, ticks them at `frame_time_nanoseconds`, and waits
-/// as [`document_host_inject_pointer`] does. For a test.
+/// as [`inject_pointer_for_testing`] does. For a test.
 pub(crate) fn inject_pointer_left_for_testing(host: &crate::render_state::DocumentHost, frame_time_nanoseconds: i64) {
     super::settle_lanes_for_testing();
     host.clock_ticks().inject_pointer(

@@ -102,8 +102,8 @@ static_assert(to_underlying(MathStyle::Compact) == 1);
 void const* ComputedValues::style_group_payload(StyleGroupIndex group) const
 {
     switch (group) {
-#define LIBWEB_STYLE_GROUP_PAYLOAD_CASE(name, path, sharing_name) \
-    case StyleGroupIndex::name:                                   \
+#define LIBWEB_STYLE_GROUP_PAYLOAD_CASE(name, path) \
+    case StyleGroupIndex::name:                     \
         return &*path;
         LIBWEB_ENUMERATE_COMPUTED_VALUE_STYLE_GROUPS(LIBWEB_STYLE_GROUP_PAYLOAD_CASE)
 #undef LIBWEB_STYLE_GROUP_PAYLOAD_CASE
@@ -116,7 +116,7 @@ void const* ComputedValues::style_group_payload(StyleGroupIndex group) const
 void ComputedValues::borrow_style_record_groups(ComputedValuesFFI::StyleRecordGroups const* groups)
 {
     VERIFY(groups);
-#define LIBWEB_BORROW_STYLE_GROUP(name, path, sharing_name) \
+#define LIBWEB_BORROW_STYLE_GROUP(name, path) \
     path.borrow(style_record_group_payload<to_underlying(StyleGroupIndex::name)>(groups));
     LIBWEB_ENUMERATE_COMPUTED_VALUE_STYLE_GROUPS(LIBWEB_BORROW_STYLE_GROUP)
 #undef LIBWEB_BORROW_STYLE_GROUP

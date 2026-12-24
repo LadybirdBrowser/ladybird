@@ -119,13 +119,9 @@ impl super::StyleEngine {
         }
     }
 
-    /// What the engine holds on the heap, by owner, with the layout arena's style columns.
-    pub(crate) fn memory_report(&self, arena: &crate::layout::LayoutNodeArena) -> MemoryReport {
-        self.memory_report_into(MemoryReport::default(), arena)
-    }
-
-    /// [`Self::memory_report`], past what `report` has counted already.
-    pub(crate) fn memory_report_into(
+    /// What the engine holds on the heap, by owner, with the layout arena's style columns, past what `report` has counted
+    /// already.
+    pub(crate) fn memory_report(
         &self,
         mut report: MemoryReport,
         arena: &crate::layout::LayoutNodeArena,

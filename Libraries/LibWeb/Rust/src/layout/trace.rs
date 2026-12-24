@@ -8,15 +8,11 @@ use super::LayoutNodeArena;
 use super::formatting_context::FormattingContextType;
 use super::layout_node_arena::IntrinsicSizeCacheKind;
 use super::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::dom::box_description::describe_box;
+use crate::dom::node::NodeCell;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
-use std::ffi::c_void;
 use std::fmt::Write;
-
-type AppendText = unsafe extern "C" fn(*mut c_void, *const u8, usize);
-/// Describes the row in the slot of the document whose host it is handed, as the row's layout node describes itself.
-pub(crate) type DescribeNode =
-    unsafe extern "C" fn(*const DocumentHost, &crate::render_state::BegunRead, NodeSlotId, *mut c_void, AppendText);
 
 #[derive(Clone)]
 
@@ -357,14 +353,17 @@ fn name_from_row(arena: &LayoutNodeArena, root: NodeSlotId) -> Option<String> {
 
 /// Has a running layout trace of `host`'s document name the boxes the passes it traced ran for. This runs once the
 /// outermost pass is over, while the boxes the pass ran for are still live: a later mutation may remove them or reuse
-/// their arena slots before JavaScript takes the trace. The host describes them through the callback it registered
-/// when tracing began. Nothing happens without a trace.
+/// their arena slots before JavaScript takes the trace. Nothing happens without a trace.
 pub(crate) fn name_layout_trace_owners(main_thread: &MainThread, read: &crate::render_state::BegunRead) {
     let Some(host) = main_thread.host() else {
         return;
     };
-    // Only a trace that began registered the callback, so the host knows a document never traced has nothing to name.
-    let Some(describe) = host.host_tables().layout_trace_describe_node.get() else {
+    // Only a trace that began names the document, so the host knows a document never traced has nothing to name.
+    let traced_document = host.host_tables().layout_traced_document.borrow();
+    let Some(document) = traced_document
+        .as_ref()
+        .and_then(|document| super::style_images::node_of(document, main_thread))
+    else {
         return;
     };
     let owners = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.layout_trace.unnamed_owners(arena));
@@ -378,28 +377,11 @@ pub(crate) fn name_layout_trace_owners(main_thread: &MainThread, read: &crate::r
                 owner.line,
                 owner
                     .name
-                    .unwrap_or_else(|| describe_node(host, read, owner.row, describe)),
+                    .unwrap_or_else(|| describe_box(main_thread, document, host, read, owner.row)),
             )
         })
         .collect();
     super::layout_changes::queue(host, super::layout_changes::LayoutChange::NameLayoutTraceOwners(names));
-}
-
-fn describe_node(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    row: NodeSlotId,
-    describe: DescribeNode,
-) -> String {
-    unsafe extern "C" fn append(sink: *mut c_void, bytes: *const u8, length: usize) {
-        // SAFETY: describe receives this live vector and supplies bytes valid for this call.
-        unsafe { &mut *sink.cast::<Vec<u8>>() }.extend_from_slice(unsafe { ak::slice_from_raw_parts(bytes, length) });
-    }
-    let mut bytes = Vec::<u8>::new();
-    // SAFETY: The pass is over, and the rows it ran for are live; describe copies the row's description synchronously
-    // without changing layout.
-    unsafe { describe(host, read, row, (&raw mut bytes).cast(), append) };
-    String::from_utf8(bytes).expect("layout trace label must be UTF-8")
 }
 
 impl LayoutNodeArena {
@@ -409,9 +391,11 @@ impl LayoutNodeArena {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_begin_layout_trace(host: &DocumentHost, describe_node: DescribeNode, tree_builds: bool) {
-    host.host_tables().layout_trace_describe_node.set(Some(describe_node));
+/// Traces the layout passes of `document`, whose host is `host`, and its layout tree builds where `tree_builds`.
+pub(crate) fn begin_layout_trace(host: &DocumentHost, document: &NodeCell, tree_builds: bool) {
+    host.host_tables()
+        .layout_traced_document
+        .replace(Some(super::style_images::weak_node(document)));
     super::layout_changes::queue(
         host,
         super::layout_changes::LayoutChange::BeginLayoutTrace { tree_builds },
@@ -495,25 +479,10 @@ mod tests {
     }
 
     #[test]
-    fn owners_are_named_through_the_registered_callback_once_the_pass_is_over() {
-        unsafe extern "C" fn describe(
-            _: *const DocumentHost,
-            _: &crate::render_state::BegunRead,
-            _: NodeSlotId,
-            sink: *mut c_void,
-            append: AppendText,
-        ) {
-            let name = b"Box<div>#owner";
-            // SAFETY: The trace hands a live sink and its append function.
-            unsafe { append(sink, name.as_ptr(), name.len()) };
-        }
+    fn owners_are_named_once_the_pass_is_over() {
         let mut arena = LayoutNodeArena::new();
         let owner = arena.allocate_for_test();
         arena.write_shape(owner.slot).set_kind(NodeKind::BlockContainer);
-        let host = crate::render_state::DocumentHost::for_test();
-        let host_tables = host.host_tables();
-        host_tables.layout_trace_describe_node.set(Some(describe));
-        let main_thread = MainThread::for_test_with_host(&host);
 
         arena.layout_trace.begin(false);
         arena.begin_active_layout_pass();
@@ -526,19 +495,12 @@ mod tests {
             .layout_trace
             .unnamed_owners(&arena)
             .into_iter()
-            .map(|owner| {
-                (
-                    owner.line,
-                    owner
-                        .name
-                        .unwrap_or_else(|| describe_node(&host, host.read_for_test(), owner.row, describe)),
-                )
-            })
+            .map(|owner| (owner.line, owner.name.unwrap_or_else(|| "Box<div>#owner".into())))
             .collect();
         arena.name_layout_trace_owners(names);
         assert_eq!(arena.layout_trace.take(), "Box<div>#owner/block RUN\n");
         arena
             .free_subtree(owner.slot)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
+            .destroy_shells_and_invoke_callbacks(&MainThread::for_test());
     }
 }
