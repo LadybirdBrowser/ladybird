@@ -1856,7 +1856,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     }
 
     /// The limits that [`Self::transferred_inline_size_limits`] gives, for a replaced box too.
-    fn transferred_inline_size_limits_of_any_box(
+    pub(crate) fn transferred_inline_size_limits_of_any_box(
         &self,
         sized: SizedBox<'_>,
         available_space: AvailableSpace,
