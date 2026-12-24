@@ -14,6 +14,7 @@
 #include <UI/Qt/CardDialog.h>
 #include <UI/Qt/StringUtils.h>
 
+#include <QDir>
 #include <QFileDialog>
 #include <QPointer>
 #include <QStandardPaths>
@@ -123,7 +124,11 @@ void BookmarksPage::export_bookmarks(JsonValue const& data)
     if (!data.is_string())
         return;
 
-    auto* dialog = new QFileDialog(nullptr, "Select save location", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+    // NB: A dialog given a directory that does not exist suggests the name of that directory for the file.
+    auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    if (!QDir { directory }.exists())
+        directory = QDir::homePath();
+    auto* dialog = new QFileDialog(nullptr, "Select save location", directory);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setAcceptMode(QFileDialog::AcceptSave);
     dialog->selectFile("bookmarks.html");

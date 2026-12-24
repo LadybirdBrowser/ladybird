@@ -2711,11 +2711,14 @@ void Application::open_navigation_in_new_window(Web::HTML::PreparedNavigationDes
 
 void Application::ask_user_for_download_path(ByteString const& file, IPC::Reply<Optional<ByteString>> reply) const
 {
-    // NB: The suggestion is either an absolute path in the downloads directory or a bare file name.
+    // NB: The suggestion is either an absolute path in the downloads directory or, if there is no such directory, a bare
+    //     file name. A dialog given a directory that does not exist suggests the name of that directory for the file.
     auto suggested_path = LexicalPath { file };
     auto directory = suggested_path.is_absolute()
         ? qstring_from_ak_string(suggested_path.dirname())
         : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    if (!QDir { directory }.exists())
+        directory = QDir::homePath();
 
     auto* dialog = new QFileDialog(nullptr, "Select save location", directory);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
