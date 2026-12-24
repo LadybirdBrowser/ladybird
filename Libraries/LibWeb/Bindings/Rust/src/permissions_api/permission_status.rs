@@ -16,22 +16,16 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::Event;
+use crate::html::window_or_worker_global_scope::global_scope_objects;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_store::register_status;
 use crate::permissions_api::permissions::{PermissionDescriptor, permission_query_algorithm, permission_state};
-
-unsafe extern "C" {
-    fn web_html_window_or_worker_global_scope_register_permission_status(
-        global_settings_object: *mut c_void,
-        status: *mut c_void,
-    );
-}
 
 // https://w3c.github.io/permissions/#dom-permissionstate
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,6 +69,20 @@ impl GetTheParent for PermissionStatus {
     }
 }
 
+impl EventListenerListChanged for PermissionStatus {
+    // https://w3c.github.io/permissions/#garbage-collection
+    fn event_listener_list_changed(this: Ref<Self>) {
+        // A PermissionStatus object MUST NOT be garbage collected if it has an event listener whose type is change.
+        let vm = Vm::of_this_thread();
+        let objects = global_scope_objects(vm, settings_object_of_realm(vm, this.realm).realm());
+        let mut statuses = objects.strongly_referenced_permission_statuses.borrow_mut(vm);
+        statuses.retain(|status| *status != this);
+        if this.event_target.has_event_listener("change") {
+            statuses.push(this);
+        }
+    }
+}
+
 impl PermissionStatus {
     // https://w3c.github.io/permissions/#dfn-create-a-permissionstatus
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, permission_desc: PermissionDescriptor) -> Ref<Self> {
@@ -98,17 +106,9 @@ impl PermissionStatus {
             query: permission_desc,
         });
         status.event_target.set_owner(status);
+        status.event_target.set_event_listener_list_changed_steps::<Self>();
 
-        // NB: The store tells every status when a permission changes, and the global keeps a status alive while it has a
-        //     change listener.
         register_status(vm, status);
-        // SAFETY: The settings object and the EventTarget are live.
-        unsafe {
-            web_html_window_or_worker_global_scope_register_permission_status(
-                settings_object_of_realm(vm, realm).as_ptr(),
-                status.event_target.as_ptr(),
-            );
-        }
 
         // 4. Return status.
         status
