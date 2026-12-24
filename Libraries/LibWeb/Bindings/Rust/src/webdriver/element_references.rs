@@ -9,6 +9,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use ak::Span;
 use libjs_rust::api::{Utf16View, Vm};
@@ -23,6 +24,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::html::navigable::{CppBrowsingContext, CppNavigable};
 use crate::page::fullscreen::CrossProcessId;
+use crate::webdriver::action_dispatch::window_not_found;
 use crate::webdriver::bidi::is_a;
 use crate::webdriver::json::{ErrorCode, ErrorSlot, Json, JsonBuilder, JsonObject, WebDriverError};
 
@@ -94,12 +96,12 @@ pub(super) fn get_a_node(vm: &Vm, reference: &[u8]) -> Option<DomNode> {
 }
 
 /// https://w3c.github.io/webdriver/#dfn-get-or-create-a-node-reference, given what gets the navigable that a node without
-/// a node id is seen in.
+/// a node id is seen in. Such a node gets no node id, and this returns None, if there is no navigable.
 pub(super) fn get_or_create_a_node_reference(
     vm: &Vm,
     node: DomNode,
-    navigable: impl FnOnce() -> CppNavigable,
-) -> String {
+    navigable: impl FnOnce() -> Option<CppNavigable>,
+) -> Option<String> {
     let unique_id = unique_id_of(on_main_thread(vm), node.cell());
     NODE_ID_MAP.with_borrow_mut(|map| {
         // 1. Let browsing context group node map be session's browsing context group node map.
@@ -121,10 +123,12 @@ pub(super) fn get_or_create_a_node_reference(
         // 5. If navigable seen nodes map does not contain navigable, set navigable seen nodes map[navigable] to an
         //    empty set.
         // 6. Append node id to navigable seen nodes map[navigable].
-        map.navigables.entry(unique_id).or_insert_with(|| navigable().id());
+        if let Entry::Vacant(entry) = map.navigables.entry(unique_id) {
+            entry.insert(navigable()?.id());
+        }
 
         // 6. Return node id map[node].
-        map.node_id(unique_id).expect("the map contains the node")
+        map.node_id(unique_id)
     })
 }
 
@@ -146,21 +150,26 @@ fn node_reference_is_known(browsing_context: &CppBrowsingContext, reference: &[u
 
 /// https://w3c.github.io/webdriver/#dfn-get-or-create-a-web-element-reference, or
 /// https://w3c.github.io/webdriver/#dfn-get-or-create-a-shadow-root-reference for a shadow root.
-pub(crate) fn get_or_create_a_reference(vm: &Vm, browsing_context: &CppBrowsingContext, node: DomNode) -> String {
+pub(crate) fn get_or_create_a_reference(
+    vm: &Vm,
+    browsing_context: &CppBrowsingContext,
+    node: DomNode,
+) -> Result<String, WebDriverError> {
     // 1. Assert: element implements Element.
     // 2. Return the result of trying to get or create a node reference given session, session's current browsing
     //    context, and element.
-    get_or_create_a_node_reference(vm, node, || {
-        browsing_context
-            .active_document()
-            .and_then(|document| document.navigable())
-            .expect("the current browsing context has a navigable")
-    })
+    // NB: Script can remove the frame that the command runs in, and the browsing context is then no longer open.
+    get_or_create_a_node_reference(vm, node, || browsing_context.active_document()?.navigable())
+        .ok_or_else(window_not_found)
 }
 
 /// https://w3c.github.io/webdriver/#dfn-web-element-reference-object, or
 /// https://w3c.github.io/webdriver/#dfn-shadow-root-reference-object for a shadow root.
-pub(super) fn reference_object(vm: &Vm, browsing_context: &CppBrowsingContext, node: DomNode) -> Json {
+pub(super) fn reference_object(
+    vm: &Vm,
+    browsing_context: &CppBrowsingContext,
+    node: DomNode,
+) -> Result<Json, WebDriverError> {
     // 1. Let identifier be the web element identifier.
     let identifier = if is_a(node, NodeClassId::ShadowRoot) {
         SHADOW_ROOT_IDENTIFIER
@@ -169,12 +178,12 @@ pub(super) fn reference_object(vm: &Vm, browsing_context: &CppBrowsingContext, n
     };
 
     // 2. Let reference be the result of get or create a web element reference given element.
-    let reference = get_or_create_a_reference(vm, browsing_context, node);
+    let reference = get_or_create_a_reference(vm, browsing_context, node)?;
 
     // 3. Return a JSON Object initialized with a property with name identifier and value reference.
     let mut object = JsonObject::default();
     object.set(identifier, Json::string(&reference));
-    Json::Object(object)
+    Ok(Json::Object(object))
 }
 
 /// https://w3c.github.io/webdriver/#dfn-is-stale
@@ -281,13 +290,21 @@ pub extern "C" fn web_webdriver_get_known_node(
     }
 }
 
-/// Appends the reference object of the node, an element or a shadow root, to the builder.
+/// Appends the reference object of the node, an element or a shadow root, to the builder, or puts the error in the slot.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webdriver_append_reference_object(
+    error: &ErrorSlot,
     builder: &JsonBuilder,
     browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
     node: &NodeCell,
-) {
+) -> bool {
     let browsing_context = CppBrowsingContext::from_lent(browsing_context);
-    reference_object(Vm::of_this_thread(), &browsing_context, node.into()).append_to(builder);
+    match reference_object(Vm::of_this_thread(), &browsing_context, node.into()) {
+        Ok(reference) => reference.append_to(builder),
+        Err(failure) => {
+            failure.set_in(error);
+            return false;
+        }
+    }
+    true
 }

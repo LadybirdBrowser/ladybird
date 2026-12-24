@@ -149,7 +149,7 @@ fn get_shared_id_for_a_node(vm: &Vm, node: DomNode) -> Option<String> {
     let navigable = document_of(vm, node.cell()).navigable()?;
 
     // 5. Return get or create a node reference with session, navigable and node.
-    Some(get_or_create_a_node_reference(vm, node, || navigable))
+    get_or_create_a_node_reference(vm, node, || Some(navigable))
 }
 
 /// https://w3c.github.io/webdriver-bidi/#deserialize-shared-reference

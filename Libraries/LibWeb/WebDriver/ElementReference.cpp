@@ -25,7 +25,7 @@ namespace Web::WebDriver {
 extern "C" {
 // Defined in Bindings/Rust/src/webdriver/element_references.rs.
 DOM::Node* web_webdriver_get_known_node(Optional<Error>&, HTML::BrowsingContext const&, ReadonlyBytes reference, bool is_shadow_root);
-void web_webdriver_append_reference_object(JSONBuilder&, HTML::BrowsingContext const&, DOM::Node const&);
+bool web_webdriver_append_reference_object(Optional<Error>&, JSONBuilder&, HTML::BrowsingContext const&, DOM::Node const&);
 }
 
 // https://w3c.github.io/webdriver/#dfn-web-element-identifier
@@ -33,9 +33,17 @@ static auto const& web_element_identifier = *new String("element-6066-11e4-a52e-
 
 // https://w3c.github.io/webdriver/#dfn-web-element-reference-object
 // https://w3c.github.io/webdriver/#dfn-shadow-root-reference-object
-JsonObject node_reference_object(HTML::BrowsingContext const& browsing_context, DOM::Node const& node)
+ErrorOr<JsonObject, Error> node_reference_object(HTML::BrowsingContext const& browsing_context, DOM::Node const& node)
 {
-    return build_json_value([&](auto& builder) { web_webdriver_append_reference_object(builder, browsing_context, node); }).as_object();
+    struct Context {
+        GC::Ref<HTML::BrowsingContext const> browsing_context;
+        GC::Ref<DOM::Node const> node;
+    } context { browsing_context, node };
+    auto reference = TRY(json_clone(&context, [](void* context, JSONBuilder& builder, Optional<Error>& error) {
+        auto const& [browsing_context, node] = *static_cast<Context*>(context);
+        return web_webdriver_append_reference_object(error, builder, *browsing_context, *node);
+    }));
+    return move(reference.as_object());
 }
 
 // https://w3c.github.io/webdriver/#dfn-represents-a-web-element

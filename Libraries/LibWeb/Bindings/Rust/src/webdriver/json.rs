@@ -245,6 +245,15 @@ impl<'a> Session<'a> {
         Failed
     }
 
+    fn append_reference_object(&self, builder: &JsonBuilder, node: DomNode) -> WebDriverResult<()> {
+        let reference = reference_object(self.vm, &self.browsing_context, node).map_err(|error| {
+            error.set_in(self.error);
+            Failed
+        })?;
+        reference.append_to(builder);
+        Ok(())
+    }
+
     fn script_returned_an_error(&self) -> Failed {
         self.fail(ErrorCode::JavascriptError, "Script returned an error")
     }
@@ -321,8 +330,7 @@ impl<'a> Session<'a> {
             // Otherwise:
             // 1. Let reference be the web element reference object for session and value.
             // 2. Return success with data reference.
-            reference_object(vm, &self.browsing_context, element).append_to(builder);
-            return Ok(());
+            return self.append_reference_object(builder, element);
         }
 
         // -> instance of ShadowRoot
@@ -336,8 +344,7 @@ impl<'a> Session<'a> {
             // Otherwise:
             // 1. Let reference be the shadow root reference object for session and value.
             // 2. Return success with data reference.
-            reference_object(vm, &self.browsing_context, shadow_root).append_to(builder);
-            return Ok(());
+            return self.append_reference_object(builder, shadow_root);
         }
 
         // -> a WindowProxy object
