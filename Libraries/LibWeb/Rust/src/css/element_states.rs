@@ -38,7 +38,7 @@ use crate::html::input_state::{
 };
 use crate::html::option::selectedness;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::select::{SELECT_IS_OPEN, SELECT_USER_VALIDITY, has_flag};
+use crate::html::select::{SELECT_IS_OPEN, SELECT_USER_VALIDITY, has_flag, renders_as_list_box};
 use crate::html::text_control::{
     INPUT_CHECKED, INPUT_INDETERMINATE, INPUT_PICKER_IS_OPEN, TEXT_CONTROL_USER_VALIDITY, relevant_value_length,
     text_control_core, text_node,
@@ -170,6 +170,11 @@ fn matches_open(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
         return text_control_core(&element).has(INPUT_PICKER_IS_OPEN) && supports_a_picker(main_thread, element);
     }
     false
+}
+
+/// Whether `element` matches `:-libweb-list-box`, which only the user agent style sheet can use.
+fn matches_list_box(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    is(element, NodeClassId::HTMLSelectElement) && renders_as_list_box(main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-checked
@@ -515,6 +520,7 @@ pub(crate) fn arrival_states(
         set(FfiStateFact::Enabled, !disabled && can_match_enabled(element));
         set(FfiStateFact::Indeterminate, matches_indeterminate(main_thread, element));
         set(FfiStateFact::Open, matches_open(main_thread, element));
+        set(FfiStateFact::LibwebListBox, matches_list_box(main_thread, element));
         set(
             FfiStateFact::PlaceholderShown,
             matches_placeholder_shown(main_thread, element),
@@ -595,6 +601,7 @@ pub(crate) fn element_matches_state(main_thread: &MainThread<'_>, element: NodeR
         StateFact::Enabled => can_match_enabled(element) && !is_actually_disabled(main_thread, element),
         StateFact::Indeterminate => matches_indeterminate(main_thread, element),
         StateFact::Open => matches_open(main_thread, element),
+        StateFact::LibwebListBox => matches_list_box(main_thread, element),
         StateFact::PlaceholderShown => matches_placeholder_shown(main_thread, element),
         StateFact::EvenLessGoodValue
         | StateFact::HighValue

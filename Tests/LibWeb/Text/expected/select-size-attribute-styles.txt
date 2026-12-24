@@ -1,0 +1,25 @@
+null: drop-down, clipped, drop-down style
+"": drop-down, clipped, drop-down style
+"0": drop-down, clipped, drop-down style
+"1": drop-down, clipped, drop-down style
+"2": list box, not clipped, list box style
+"00": drop-down, clipped, drop-down style
+"01": drop-down, clipped, drop-down style
+"02": list box, not clipped, list box style
+"+1": drop-down, clipped, drop-down style
+"+2": list box, not clipped, list box style
+" 1": drop-down, clipped, drop-down style
+" 2": list box, not clipped, list box style
+"1 ": drop-down, clipped, drop-down style
+"1.5": drop-down, clipped, drop-down style
+"2.5": list box, not clipped, list box style
+"-1": drop-down, clipped, drop-down style
+"-2": drop-down, clipped, drop-down style
+"abc": drop-down, clipped, drop-down style
+"1abc": drop-down, clipped, drop-down style
+"2abc": list box, not clipped, list box style
+"01", multiple: list box, not clipped, list box style
+Disabled list box keeps its colors: true
+Pressed list box keeps its colors: true
+"01", no longer multiple: drop-down, clipped, drop-down style
+:-libweb-list-box: SyntaxError

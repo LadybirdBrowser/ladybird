@@ -2,6 +2,10 @@
   "-libweb-html-document": {
     "argument": ""
   },
+  "-libweb-list-box": {
+    "argument": "",
+    "style-engine-state": true
+  },
   "-webkit-autofill": {
     "legacy-alias-for": "autofill"
   },
