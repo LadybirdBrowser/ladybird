@@ -454,9 +454,18 @@ impl RetainedState {
             };
             let plan_owed = plans_owed.binary_search(&node).is_ok();
             let composition_owed = compositions_owed.binary_search(&node).is_ok();
-            let owes_an_animation_plan = (plan_owed && self.record_declares_animations(new))
-                || self.row_owes_an_animation_plan(node, old, new, record);
-            let owes_a_transition_step = self.row_owes_a_transition_step(node, old_record, new_record);
+            let check_animation_work = || {
+                let plan = (plan_owed && self.record_declares_animations(new))
+                    || self.row_owes_an_animation_plan(node, old, new, record);
+                (plan, self.row_owes_a_transition_step(node, old_record, new_record))
+            };
+            let (owes_an_animation_plan, owes_a_transition_step) =
+                if self.can_skip_animation_checks(node, old_record, installed) {
+                    debug_assert_eq!(check_animation_work(), (false, false));
+                    (false, false)
+                } else {
+                    check_animation_work()
+                };
             // The host composes the record where the element has animations, or the row owes their plan
             // or the transition step, before it settles the element's pseudo-elements. It composes it too
             // where it composes over the record the element holds: the element is not yet associated
@@ -790,6 +799,25 @@ impl RetainedState {
             installation.effects.iter().map(InstalledElementEffects::damage),
         );
         rows
+    }
+
+    /// Animation, timeline and transition declarations share a group. If it is unchanged,
+    /// one lookup of the previous record suffices for both checks. For an animation overlay
+    /// we still need the full checks against the underlying style.
+    fn can_skip_animation_checks(&self, node: StyleNodeID, old: computed::FinalStyleRecordID, new: &Record) -> bool {
+        use crate::css::table_group_builder::group_index::ANIMATION;
+        let facts = new.facts();
+        if facts.declares_css_animations()
+            || facts.declares_transitions()
+            || self.css_defined_animations.node_runs_a_css_animation(node)
+        {
+            return false;
+        }
+        old == computed::FinalStyleRecordID::NONE
+            || self.computed_group_sets.installed_record(old).is_some_and(|previous| {
+                !previous.facts().declares_transitions()
+                    && previous.payloads[ANIMATION].as_ptr() == new.payloads[ANIMATION].as_ptr()
+            })
     }
 
     pub(super) fn rechecks_starting_style(
@@ -1224,6 +1252,34 @@ mod tests {
         };
         assert!(!rebuilds(moves[0].damage));
         assert!(rebuilds(moves[1].damage));
+    }
+
+    #[test]
+    fn removing_timeline_and_transition_declarations_still_requires_animation_work() {
+        let (mut engine, nodes) = document_with_children(3);
+        let (root, timeline, transition) = (nodes[0], nodes[1], nodes[2]);
+        let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        add_rules(
+            &mut engine,
+            sheet,
+            ".timeline { scroll-timeline-name: --progress } .transition { transition: opacity 1s }",
+        );
+        add_class(&mut engine, timeline, "timeline");
+        add_class(&mut engine, transition, "transition");
+        start_live(&mut engine, root);
+        engine.take_installation().note_held_by_the_host(&mut engine.retained);
+
+        remove_class(&mut engine, timeline, "timeline");
+        remove_class(&mut engine, transition, "transition");
+        let rows = engine.run_style_update(root);
+        assert!(
+            rows.iter()
+                .any(|row| row.style_node == timeline.raw() && row.owes_an_animation_plan)
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.style_node == transition.raw() && row.owes_a_transition_step)
+        );
     }
 
     #[test]
