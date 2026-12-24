@@ -57,9 +57,9 @@ public:
     // Lets go of all frames but the one the image shows, and of what the decoder was asked for.
     void let_go_of_frames();
 
-    // An image out of view keeps its frames until the time, in case it comes into view again soon.
+    // An image out of view pauses, and keeps its frames until the time, in case it comes into view again soon.
     MonotonicTime time_to_let_go_while_out_of_view(MonotonicTime now);
-    void came_into_view() { m_out_of_view_since.clear(); }
+    void came_into_view(MonotonicTime now);
 
     // Takes the frames that the decoder was asked for, of which there are none if it could not decode them. Returns
     // whether any of them is one the image did not have.

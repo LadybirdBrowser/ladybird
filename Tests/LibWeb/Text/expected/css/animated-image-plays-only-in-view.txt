@@ -3,4 +3,5 @@ image in an iframe below the viewport plays: false
 image plays once it is scrolled into view
 image in the iframe plays: false
 image in the iframe plays once the iframe is scrolled into view
+image pauses once it is scrolled out of view: true
 image that an animation moves plays wherever it is

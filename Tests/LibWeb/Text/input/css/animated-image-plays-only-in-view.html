@@ -49,6 +49,11 @@
         await waitForImageAnimationState(urlInFrame, state => state.shownFrameIndex > 0, frame.contentWindow);
         println("image in the iframe plays once the iframe is scrolled into view");
 
+        const frameOnceOutOfView = internals.imageAnimationStateForURL(imageURL).frameIndex;
+        await timeout(200);
+        const frameLater = internals.imageAnimationStateForURL(imageURL).frameIndex;
+        println(`image pauses once it is scrolled out of view: ${frameLater === frameOnceOutOfView}`);
+
         image.style.transform = "translateY(-3000px)";
         image.animate([{ transform: "translateY(-3000px)" }, { transform: "translateY(-3001px)" }], { duration: 100000 });
         await waitForShownImageFrames(imageURL, 3);
