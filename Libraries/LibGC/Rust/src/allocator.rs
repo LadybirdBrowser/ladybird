@@ -779,6 +779,11 @@ impl Allocator {
         (start, end)
     }
 
+    /// The card that a cell starts on, which the total of external memory that it is part of belongs to.
+    fn card_of_cell(&self, index: usize) -> usize {
+        self.cell_address(0, index) / CARD_SIZE
+    }
+
     /// Saves the old cells that might reach young cells. Nothing is marked yet, so the marks still identify exactly
     /// the old generation. Returns the bytes already counted by an earlier collection.
     pub(crate) fn remember_cells<const VERIFY: bool>(
@@ -814,19 +819,34 @@ impl Allocator {
             }
 
             if self.config.cache_external_memory_size {
-                // NB: A clean block keeps the total from the previous collection. New cells in the block
-                //     add to it as they are marked. If a cell changed its external memory we do not know
-                //     the old amount, so recompute the total for the whole block.
-                let cards = self.cards(block);
-                if cards.iter().all(|&card| card == 0) {
-                    bytes.external = bytes
-                        .external
-                        .saturating_add(descriptor.external_bytes().load(Ordering::Relaxed));
-                } else {
-                    cards.fill(0);
-                    descriptor.external_bytes().store(0, Ordering::Relaxed);
-                    let (begin, end) = self.cells();
-                    visit(begin, end);
+                // NB: Each card keeps the total of the cells that start on it from the previous collection. New
+                //     cells add to it as they are marked. If a cell changed its external memory we do not know
+                //     the old amount, so recompute the totals of the cards that the cells on a dirty card start on.
+                let totals = descriptor.external_bytes();
+                let mut visited_until = 0;
+                for_each_dirty_card(self.cards(block), |card| {
+                    let (begin, end) = self.cells_on_card(card);
+                    if begin >= end {
+                        return;
+                    }
+                    // Only the first cell can start on an earlier card, which others may start on as well.
+                    let first_card = self.card_of_cell(begin);
+                    totals[first_card].store(0, Ordering::Relaxed);
+                    if first_card != card && !self.config.large {
+                        totals[card].store(0, Ordering::Relaxed);
+                    }
+                    let mut begin = begin;
+                    while begin > self.first_cell_index && self.card_of_cell(begin - 1) == first_card {
+                        begin -= 1;
+                    }
+                    let begin = begin.max(visited_until);
+                    if begin < end {
+                        visit(begin, end);
+                        visited_until = end;
+                    }
+                });
+                for total in totals {
+                    bytes.external = bytes.external.saturating_add(total.load(Ordering::Relaxed));
                 }
                 continue;
             }
@@ -1081,7 +1101,7 @@ impl Allocator {
                 Some(block) => {
                     // NB: The next minor collection must recount external memory in both blocks of a move.
                     if self.config.cache_external_memory_size {
-                        self.cards(block)[0] = 1;
+                        self.cards(block).fill(1);
                     }
                     return self.take_one(block);
                 }
@@ -1121,7 +1141,7 @@ impl Allocator {
             self.mark_word(block, word).fetch_and(!moved, Ordering::Relaxed);
         }
         if self.config.cache_external_memory_size {
-            self.cards(block)[0] = 1;
+            self.cards(block).fill(1);
         }
     }
 }
@@ -1576,6 +1596,50 @@ mod tests {
             let mut remembered = Vec::new();
             allocator.remember_cells::<false>(|cells| cells.visit(|cell| remembered.push(cell)));
             assert_eq!(remembered, old);
+        }
+    }
+
+    #[test]
+    fn dirty_cards_recount_external_memory_of_the_cells_that_share_a_total() {
+        for size in [16, 24, 40, 128, 512, 800, 8192] {
+            let heap = TestHeap::new(size);
+            // SAFETY: The test is the only user of the allocator and has not allocated anything yet.
+            unsafe {
+                (*heap.allocator).config.has_write_barriers = true;
+                (*heap.allocator).config.cache_external_memory_size = true;
+            }
+            let allocator = heap.allocator();
+            let cells: Vec<_> = (0..allocator.cell_count).map(|_| heap.allocate()).collect();
+            heap.collect(&cells);
+            let block = cells[0] & !(BLOCK_SIZE - 1);
+            // SAFETY: The test is the only user of the allocator.
+            let totals = unsafe { &*allocator.descriptor(block) }.external_bytes();
+            // Stands in for the marker, which adds up the cells it visits.
+            let count = |cell: usize| totals[(cell - block) / CARD_SIZE].fetch_add(1, Ordering::Relaxed);
+            for &cell in &cells {
+                count(cell);
+            }
+            for card in 0..CARDS_PER_BLOCK {
+                // Two dirty cards in a row must not count the cells they share twice.
+                let dirty = card..(card + 2).min(CARDS_PER_BLOCK);
+                allocator.cards(block)[dirty.clone()].fill(1);
+                let mut remembered = Vec::new();
+                let bytes = allocator.remember_cells::<false>(|cells| cells.visit(|cell| remembered.push(cell)));
+                assert_eq!(bytes.external + remembered.len(), cells.len());
+                let (start, end) = (block + dirty.start * CARD_SIZE, block + dirty.end * CARD_SIZE);
+                for &cell in &cells {
+                    if cell < end && cell + size as usize > start {
+                        assert!(remembered.contains(&cell));
+                    }
+                }
+                // The cells on a card, and those that start on the card before it.
+                assert!(remembered.len() <= 3 * CARD_SIZE / size as usize + 3);
+                for &cell in &remembered {
+                    count(cell);
+                }
+                let bytes = allocator.remember_cells::<false>(|_| panic!("clean card"));
+                assert_eq!(bytes.external, cells.len());
+            }
         }
     }
 

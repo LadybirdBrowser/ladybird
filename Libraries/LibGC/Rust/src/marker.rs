@@ -26,7 +26,7 @@ use crossbeam_deque::{Injector, Steal, Stealer, Worker};
 
 use crate::allocator::{Allocator, RememberedCells};
 use crate::bitmap;
-use crate::block::{BLOCK_SIZE, BlockDescriptor, descriptor_table, heap_of_descriptor};
+use crate::block::{BLOCK_SIZE, BlockDescriptor, CARD_SIZE, descriptor_table, heap_of_descriptor};
 use crate::evacuation::{EvacuationSet, PinReason, RecordedSlot, RecordedSlots, SlotKind};
 use crate::pool::{Pool, PoolGuard};
 use crate::rust_panic::abort_on_panic;
@@ -616,13 +616,13 @@ impl Marker {
             // SAFETY: The cell is a live cell of the type whose function this is.
             let size = unsafe { external_memory_size(cell) };
             if descriptor.cache_external_memory_size && size != 0 {
-                // NB: Clean old cells skip the callback altogether. Keep one total per block, even where
+                // NB: Clean old cells skip the callback altogether. Keep one total per card, even where
                 //     several markers are tracing its cells in parallel.
-                let _ = descriptor
-                    .external_bytes()
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
-                        Some(old.saturating_add(size))
-                    });
+                let _ = descriptor.external_bytes()[(cell.addr() & (BLOCK_SIZE - 1)) / CARD_SIZE].fetch_update(
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                    |old| Some(old.saturating_add(size)),
+                );
             }
             let marked_external_bytes = &self.marked_external_bytes[heap_index].0;
             marked_external_bytes.set(marked_external_bytes.get().saturating_add(size));

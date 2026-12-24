@@ -81,8 +81,8 @@ When modifying a type that has opted in, check all the ways its references can c
   dirty its own card every time it is traced, so that every minor collection visits it. DOM
   nodes do this once they have rare data or animations.
 * If a type with write barriers reports external memory, dirty its card when the amount
-  changes. LibGC caches this total per block. A dirty card makes LibGC revisit every old
-  cell in that block to recompute the total.
+  changes. LibGC caches this total per card, for the cells that start on it. A dirty card
+  makes LibGC revisit the old cells on it, and those that share a total with one of them.
 * Initialization can span a collection. A constructor that publishes a new edge after a
   collection may already be writing to an old cell.
 
