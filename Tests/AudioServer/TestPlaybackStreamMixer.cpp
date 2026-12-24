@@ -263,6 +263,7 @@ TEST_CASE(anchors_are_dated_from_when_the_device_plays_the_buffer)
 
     auto before_render = MonotonicTime::now().nanoseconds();
     (void)fixture.device->render(32);
+    auto after_render = MonotonicTime::now().nanoseconds();
 
     // The device holds 100 ms ahead of this buffer, so the 32 frames have played once the latency and the buffer
     // have passed.
@@ -270,7 +271,7 @@ TEST_CASE(anchors_are_dated_from_when_the_device_plays_the_buffer)
     auto anchor = client.consumption_anchor().value();
     EXPECT_EQ(anchor.frames_consumed, 32u);
     EXPECT(anchor.played_at_ns >= before_render + 100'000'000 + buffer_duration_ns);
-    EXPECT(anchor.played_at_ns <= before_render + 101'000'000 + buffer_duration_ns);
+    EXPECT(anchor.played_at_ns <= after_render + 100'000'000 + buffer_duration_ns);
     EXPECT(anchor.playing);
 }
 
@@ -687,17 +688,21 @@ TEST_CASE(a_group_stays_audible_until_the_smoothing_has_passed_since_it_was_last
 
     auto heard_since = MonotonicTime::now();
     auto last_heard_at = heard_since;
+    fixture.mixer->on_group_audibility_changed = [&](Audio::PlaybackGroupId group, Audio::Audibility audibility) {
+        if (audibility == INAUDIBLE)
+            EXPECT(MonotonicTime::now() - last_heard_at >= SMOOTHING);
+        fixture.audibility_reports.append({ group, audibility });
+    };
     while (MonotonicTime::now() - heard_since < SMOOTHING + SMOOTHING) {
         (void)client.try_push(constant_frames(32, 1.0f));
         last_heard_at = MonotonicTime::now();
         fixture.render_and_report(32);
     }
-    EXPECT(fixture.audibility_reports == Vector<AudibilityReport> { { AUTHORIZED_GROUP, AUDIBLE } });
+    // Where the loop stalls for longer than the smoothing, the group is inaudible in between.
+    EXPECT(fixture.audibility_reports.first() == AudibilityReport { AUTHORIZED_GROUP, AUDIBLE });
 
     // Nothing more is rendered, as when the device has stopped.
-    EXPECT(fixture.pump_until([&] { return fixture.audibility_reports.size() == 2; }));
-    EXPECT(MonotonicTime::now() - last_heard_at >= SMOOTHING);
-    EXPECT(fixture.audibility_reports.last() == AudibilityReport { AUTHORIZED_GROUP, INAUDIBLE });
+    EXPECT(fixture.pump_until([&] { return fixture.audibility_reports.last() == AudibilityReport { AUTHORIZED_GROUP, INAUDIBLE }; }));
 }
 
 TEST_CASE(revoking_an_audible_group_makes_it_inaudible_at_once)
