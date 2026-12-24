@@ -8,6 +8,7 @@
 //! objects, which include them from the generated header LibWeb/DOM/RustFFI.h.
 
 pub mod adopt;
+pub mod anchor_name_map;
 pub mod attr;
 pub mod attributes;
 pub mod bindings;

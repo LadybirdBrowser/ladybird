@@ -9,7 +9,6 @@
 #include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/DOM/AnchorNameMap.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -49,9 +48,6 @@ public:
 
     GC::Ptr<Element> active_element();
 
-    AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
-    AnchorNameMap const& anchor_name_map() const { return m_anchor_name_map; }
-
     CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<ShadowRoot&>(*this) }; }
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
@@ -78,9 +74,6 @@ public:
     [[nodiscard]] CSS::TreeScopeID style_engine_tree_scope() const { return m_document_fragment_core.style_engine_tree_scope; }
     void set_style_engine_tree_scope(CSS::TreeScopeID tree_scope) { m_document_fragment_core.style_engine_tree_scope = tree_scope; }
 
-protected:
-    virtual void visit_edges(Cell::Visitor&) override;
-
 private:
     explicit ShadowRoot(RustMadePrefix);
 
@@ -105,8 +98,6 @@ private:
         else
             m_shadow_root_core.flags &= ~flag;
     }
-
-    AnchorNameMap m_anchor_name_map;
 };
 
 // https://dom.spec.whatwg.org/#concept-shadow-including-tree-order

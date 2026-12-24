@@ -943,7 +943,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         });
     }
 
-    m_anchor_name_map.visit_edges(visitor);
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
 

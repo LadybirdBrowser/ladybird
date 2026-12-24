@@ -40,7 +40,6 @@
 #include <LibWeb/CSS/RustInlineStyleBlocks.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleUpdateInputs.h>
-#include <LibWeb/DOM/AnchorNameMap.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -1256,9 +1255,6 @@ public:
     void element_with_id_was_added(Badge<DOM::Element>, GC::Ref<DOM::Element> element);
     void element_with_id_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Element> element);
 
-    // https://drafts.csswg.org/css-anchor-position-1/#determining
-    AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
-
     bool design_mode_enabled_state() const { return m_design_mode_enabled; }
     void set_design_mode_enabled_state(bool);
     Utf16FlyString design_mode() const;
@@ -1983,8 +1979,6 @@ private:
     };
     ParserStartHold m_parser_start_hold { ParserStartHold::None };
     GC::Ptr<Platform::Timer> m_parser_start_hold_cap;
-
-    AnchorNameMap m_anchor_name_map;
 
     bool m_design_mode_enabled { false };
 

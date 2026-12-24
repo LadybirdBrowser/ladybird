@@ -688,22 +688,16 @@ pub(crate) fn style_node_changed(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_anchor_name_elements(
+pub(crate) fn set_anchor_name_elements(
     host: &DocumentHost,
-    scope_host: u32,
+    scope_host: Option<StyleNodeID>,
     anchor_name: usize,
-    elements: ak::Span<'_, u32>,
+    elements: impl Iterator<Item = StyleNodeID>,
 ) {
     let change = LayoutChange::SetAnchorNameElements {
-        scope_host: StyleNodeID::from_raw(scope_host),
+        scope_host,
         anchor_name,
-        elements: elements
-            .as_slice()
-            .iter()
-            .copied()
-            .filter_map(StyleNodeID::from_raw)
-            .collect(),
+        elements: elements.collect(),
     };
     queue(host, change);
 }

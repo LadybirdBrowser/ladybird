@@ -1008,54 +1008,28 @@ void Element::set_style_depends_on_viewport_metrics()
     document().add_element_with_viewport_dependent_style(*this);
 }
 
-// The anchor names of one tree scope, and the identity the layout arena names that scope by: the
-// shadow host of the scope's root, or nothing for the document tree.
-struct AnchorNameScope {
-    AnchorNameMap& names;
-    Optional<CSS::StyleNodeID> host;
-};
-
-static AnchorNameScope anchor_name_scope_of(Element& element, Node& tree_root)
-{
-    if (auto* shadow_root = as_if<ShadowRoot>(tree_root)) {
-        auto* host = shadow_root->host();
-        return { shadow_root->anchor_name_map(), host ? host->style_node_id() : CSS::StyleNodeID {} };
-    }
-    return { element.document().anchor_name_map(), {} };
-}
-
 static bool unregister_current_anchor_names(Element& element, Node& tree_root)
 {
     auto const* anchor_values = element.style_group<CSS::ComputedValues::AnchorValues>();
     if (!anchor_values || anchor_values->anchor_names_span().is_empty())
         return false;
 
-    auto scope = anchor_name_scope_of(element, tree_root);
-    for (auto const& name : anchor_values->anchor_names_span())
-        scope.names.unregister_name(name, element, scope.host);
+    RustFFI::rust_dom_unregister_anchor_names(&element, &tree_root, anchor_values->anchor_names_span());
     return true;
 }
 
 // https://drafts.csswg.org/css-anchor-position-1/#determining
 // Update the anchor name registry when anchor-name changes, from whichever record the element installs.
-// FIXME: The tree root should be determined by the stylesheet origin, not the element's position in the tree.
 void Element::update_anchor_name_registry(CSS::ComputedValues const* old_computed_values, CSS::ComputedValues const& new_computed_values)
 {
     if (!is_connected())
         return;
-    auto scope = anchor_name_scope_of(*this, root());
-    bool element_had_registered_anchor_names = false;
-    if (old_computed_values) {
-        for (auto const& name : old_computed_values->anchor_names()) {
-            element_had_registered_anchor_names = true;
-            scope.names.unregister_name(name, *this, scope.host);
-        }
-    }
-    bool element_has_anchor_names = false;
-    for (auto const& name : new_computed_values.anchor_names()) {
-        element_has_anchor_names = true;
-        scope.names.register_name(name, *this, scope.host);
-    }
+    bool element_had_registered_anchor_names = old_computed_values && !old_computed_values->anchor_names().is_empty();
+    if (element_had_registered_anchor_names)
+        RustFFI::rust_dom_unregister_anchor_names(this, &root(), old_computed_values->anchor_names());
+    bool element_has_anchor_names = !new_computed_values.anchor_names().is_empty();
+    if (element_has_anchor_names)
+        RustFFI::rust_dom_register_anchor_names(this, &root(), new_computed_values.anchor_names());
 
     // Anchor names that vanish here become invisible to the partial relayout planner's
     // subtree check, while positioned boxes anywhere may hold geometry resolved against them.
@@ -2060,11 +2034,8 @@ void Element::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancest
     // A move into another tree scope has already unregistered them from the old one.
     if (is_connected()) {
         if (auto const* anchor_values = style_group<CSS::ComputedValues::AnchorValues>(); anchor_values && !anchor_values->anchor_names_span().is_empty()) {
-            auto scope = anchor_name_scope_of(*this, root());
-            for (auto const& name : anchor_values->anchor_names_span()) {
-                scope.names.unregister_name(name, *this, scope.host);
-                scope.names.register_name(name, *this, scope.host);
-            }
+            RustFFI::rust_dom_unregister_anchor_names(this, &root(), anchor_values->anchor_names_span());
+            RustFFI::rust_dom_register_anchor_names(this, &root(), anchor_values->anchor_names_span());
         }
     }
 

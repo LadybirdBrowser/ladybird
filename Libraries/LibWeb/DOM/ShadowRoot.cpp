@@ -56,12 +56,6 @@ GC::Ptr<Element> ShadowRoot::active_element()
     return calculate_active_element(*this);
 }
 
-void ShadowRoot::visit_edges(Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    m_anchor_name_map.visit_edges(visitor);
-}
-
 // https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry
 GC::Ptr<HTML::CustomElementRegistry> ShadowRoot::custom_element_registry() const
 {

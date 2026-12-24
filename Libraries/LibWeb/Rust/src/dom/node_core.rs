@@ -16,6 +16,7 @@ use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::member::store_member;
 
+use super::anchor_name_map::AnchorNameMapField;
 use super::direct_getters::Field;
 use super::document_highlights::DocumentHighlightsField;
 use super::document_shadow_roots::ShadowRootLists;
@@ -799,6 +800,8 @@ pub struct DocumentCore {
     /// The shadow roots of the document, see document_shadow_roots.rs.
     #[gc(untraced = "the document holds its shadow roots weakly")]
     shadow_roots: ShadowRootLists,
+    /// The anchor names of the document tree, see anchor_name_map.rs.
+    anchor_names: AnchorNameMapField,
     /// The visual viewport of the document, see visual_viewport.rs.
     visual_viewport: VisualViewportState,
 }
@@ -814,7 +817,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 432);
+const _: () = assert!(size_of::<DocumentCore>() == 440);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -890,6 +893,7 @@ impl DocumentCore {
             media_query_lists: WrappableMember::null(),
             adopted_style_sheets: WrappableMember::null(),
             shadow_roots: ShadowRootLists::default(),
+            anchor_names: AnchorNameMapField::empty(),
             visual_viewport: VisualViewportState::new(),
         }
     }
@@ -1370,6 +1374,10 @@ impl DocumentCore {
             true => flags | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE,
             false => flags,
         });
+    }
+
+    pub(super) fn anchor_names(&self) -> &AnchorNameMapField {
+        &self.anchor_names
     }
 
     pub(super) fn shadow_roots(&self) -> &ShadowRootLists {
