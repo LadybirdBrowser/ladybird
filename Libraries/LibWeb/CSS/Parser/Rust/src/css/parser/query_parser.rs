@@ -997,6 +997,9 @@ where
             }
         }
     }
+    if kind == QueryKind::ScrollState {
+        return None;
+    }
     {
         let mut transaction = stream.begin_transaction();
         transaction.discard_whitespace();
@@ -3561,6 +3564,24 @@ mod tests {
             parse_single_container_query(b"style(10px < 10em !)"),
             Some(Expression::StyleFunction(_))
         ));
+    }
+
+    #[test]
+    fn mixed_container_features_keep_the_boolean_expression() {
+        for source in [
+            b"style((x y) or (--ready))".as_slice(),
+            b"scroll-state((x y) or (stuck: top))",
+        ] {
+            let expression = parse_single_container_query(source).unwrap();
+            let (Expression::StyleFunction(condition) | Expression::ScrollStateFunction(condition)) = expression else {
+                panic!("Expected a container query function");
+            };
+            let result = condition.evaluate(&mut |operand| match operand {
+                Expression::StyleFeature(_) | Expression::QueryFeature(_) => MatchResult::True,
+                _ => MatchResult::Unknown,
+            });
+            assert!(result == MatchResult::True);
+        }
     }
 
     #[test]
