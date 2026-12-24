@@ -174,7 +174,7 @@ impl CompositorCore {
         context_ids
     }
 
-    fn root_context_id_of(&self, context_id: CompositorContextId) -> CompositorContextId {
+    pub(super) fn root_context_id_of(&self, context_id: CompositorContextId) -> CompositorContextId {
         let mut current = context_id;
         for _ in 0..=self.contexts.len() {
             let Some(parent) = self
@@ -1044,6 +1044,10 @@ impl CompositorCore {
                 ContextTimer::HiddenPurgeableTileDrop,
                 TIME_HIDDEN_BEFORE_DROPPING_PURGEABLE_TILES,
             );
+        } else if let Some(context) = self.context_if_present(context_id) {
+            // A tile is rastered again once an image it shows loses its pixels, so images keep theirs as long as tiles are kept.
+            context.borrow_mut().did_release_surfaces_while_hidden();
+            self.update_still_images_drawn_in_tree_of(context_id);
         }
         // Skia keeps the surfaces of the tiles for the surfaces made next, and only lets go of them after a flush.
         self.raster.purge_unused_gpu_resources_once_idle();
@@ -1139,6 +1143,7 @@ impl CompositorCore {
         root_context_id: CompositorContextId,
         now: MonotonicTime,
     ) {
+        self.update_still_images_drawn_in_tree_of(root_context_id);
         self.resume_display_ticks_of_contexts_nested_in(root_context_id, now);
         let frame_rect = self
             .presenting_of(root_context_id)
@@ -1188,6 +1193,7 @@ impl CompositorCore {
         context.borrow_mut().set_parent_context(parent_context_id);
         self.update_scroll_capabilities(now);
         // The context can be shown now, or on another display.
+        self.update_still_images_drawn_in_tree_of(context_id);
         self.resume_display_ticks_of_contexts_nested_in(context_id, now);
         let Some(parent_context_id) = parent_context_id else {
             return;

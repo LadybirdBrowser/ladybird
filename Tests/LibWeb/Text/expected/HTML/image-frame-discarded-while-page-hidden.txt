@@ -1,0 +1,6 @@
+visible: page: 256x192
+visible: iframe: 256x192
+hidden: page: none
+hidden: iframe: none
+visible again: page: 256x192
+visible again: iframe: 256x192

@@ -10,6 +10,7 @@
 
 use super::CompositorCore;
 use crate::host::{Host, Timer, WebContentClientId};
+use crate::presenting::PurgeableTiles;
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::image_draw_scales::largest_draw_scales_of_images;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::DecodeStillImageResponse;
@@ -352,6 +353,8 @@ pub(super) struct StillImages {
     clients: RefCell<HashMap<WebContentClientId, StillImagesOfClient>>,
     /// The contexts that may draw their images at another scale since the core last looked.
     contexts_painted: RefCell<HashSet<CompositorContextId>>,
+    /// The contexts that screenshots are to show, by the number of each screenshot.
+    contexts_of_waiting_screenshots: RefCell<HashMap<u64, CompositorContextId>>,
     /// When the timer of the images fires, if it runs.
     timer_deadline: Cell<Option<MonotonicTime>>,
 }
@@ -427,6 +430,56 @@ impl CompositorCore {
         }
     }
 
+    pub(super) fn update_still_images_drawn_in_tree_of(&self, context_id: CompositorContextId) {
+        for &id in self.contexts.keys() {
+            if self.is_in_tree_of(context_id, id) {
+                self.update_still_images_drawn_by(id);
+            }
+        }
+    }
+
+    fn is_in_tree_of(&self, containing_context_id: CompositorContextId, context_id: CompositorContextId) -> bool {
+        context_id == containing_context_id
+            || self
+                .context_still_nested_in(containing_context_id, Some(context_id))
+                .is_some()
+    }
+
+    /// Whether the images that the display list of the context draws need their pixels. Those of a hidden context do not
+    /// once there is nothing left of its last frame, as it is painted anew when it is shown again.
+    fn context_needs_pixels_of_images(&self, context_id: CompositorContextId) -> bool {
+        let root = self.context_if_present(self.root_context_id_of(context_id));
+        if !root.is_some_and(|root| root.borrow().released_surfaces_while_hidden()) {
+            return true;
+        }
+        let contexts_of_screenshots = self.still_images.contexts_of_waiting_screenshots.borrow();
+        contexts_of_screenshots
+            .values()
+            .any(|&context_of_screenshot| self.is_in_tree_of(context_of_screenshot, context_id))
+    }
+
+    /// Has the images that the screenshot shows decoded and keep their pixels, also when the context is hidden while the
+    /// screenshot waits for them.
+    pub(super) fn keep_still_images_for_screenshot(&self, screenshot_id: u64, context_id: CompositorContextId) {
+        let _entered = self.enter();
+
+        let contexts_of_screenshots = &self.still_images.contexts_of_waiting_screenshots;
+        let kept_already = contexts_of_screenshots.borrow_mut().insert(screenshot_id, context_id);
+        if kept_already.is_none() {
+            self.update_still_images_drawn_in_tree_of(context_id);
+        }
+    }
+
+    pub(super) fn no_longer_keep_still_images_for_screenshot(&self, screenshot_id: u64) {
+        let _entered = self.enter();
+
+        let contexts_of_screenshots = &self.still_images.contexts_of_waiting_screenshots;
+        let context_id = contexts_of_screenshots.borrow_mut().remove(&screenshot_id);
+        if let Some(context_id) = context_id {
+            self.update_still_images_drawn_in_tree_of(context_id);
+        }
+    }
+
     pub(super) fn update_still_images_drawn_by(&self, context_id: CompositorContextId) {
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
         else {
@@ -439,7 +492,9 @@ impl CompositorCore {
             return;
         };
 
-        let list = context.display_list();
+        let list = context
+            .display_list()
+            .filter(|_| self.context_needs_pixels_of_images(context_id));
         let display_list_id = list.as_ref().map(|list| list.id());
         let previous_list = list.as_ref().and_then(|list| presenting.previous_display_list(list));
         let previous_display_list_id = previous_list.map(|list| list.id());
@@ -628,11 +683,7 @@ impl CompositorCore {
         let clients = self.still_images.clients.borrow();
         clients.values().any(|images| {
             images.drawn_by_contexts.iter().any(|(&id, drawn)| {
-                let is_in_screenshot = id == context_id
-                    || self
-                        .context_if_present(id)
-                        .is_some_and(|context| self.is_nested_in(context_id, context));
-                is_in_screenshot
+                self.is_in_tree_of(context_id, id)
                     && drawn
                         .scales
                         .keys()
@@ -657,8 +708,8 @@ impl CompositorCore {
             .is_some_and(|images| images.images.values().any(StillImage::awaits_pixels))
     }
 
-    /// Lets go of the pixels of every image that nothing needs, however recently it was needed, or of all of them, and
-    /// answers how many images lost theirs.
+    /// Lets go of the pixels of every image that nothing needs, however recently it was needed or its context was hidden, or
+    /// of all of them, and answers how many images lost theirs.
     pub(super) fn discard_pixels_of_still_images_for_testing(
         &self,
         client: WebContentClientId,
@@ -666,6 +717,14 @@ impl CompositorCore {
     ) -> u64 {
         let _entered = self.enter();
 
+        if !includes_needed_pixels {
+            for (&context_id, context) in &self.contexts {
+                if context.borrow().is_owned_by(client) {
+                    let root_context_id = self.root_context_id_of(context_id);
+                    self.release_surfaces_of_hidden_context(root_context_id, PurgeableTiles::Drop);
+                }
+            }
+        }
         self.change_still_images_of(client, |images| {
             if !includes_needed_pixels {
                 return images.discard_idle_pixels(client, &self.host, 0, Duration::zero(), MonotonicTime::now());

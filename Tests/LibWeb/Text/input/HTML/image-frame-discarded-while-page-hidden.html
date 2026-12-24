@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // The decoded frames of the images that a hidden page and its iframes draw can be discarded, and are decoded again
+    // once the page is shown.
+    function imageURL(color) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 256;
+        canvas.height = 192;
+        const context = canvas.getContext("2d");
+        context.fillStyle = color;
+        context.fillRect(0, 0, 256, 192);
+        return canvas.toDataURL("image/png");
+    }
+
+    function loaded(element) {
+        return new Promise((resolve, reject) => {
+            element.onload = resolve;
+            element.onerror = () => reject(new Error("Failed to load"));
+        });
+    }
+
+    async function appendImage(targetDocument, color) {
+        const image = targetDocument.createElement("img");
+        image.src = imageURL(color);
+        targetDocument.body.appendChild(image);
+        await loaded(image);
+        return image;
+    }
+
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.width = 300;
+        iframe.height = 250;
+        iframe.srcdoc = "<!DOCTYPE html><body></body>";
+        document.body.appendChild(iframe);
+        await loaded(iframe);
+
+        const images = [
+            ["page", await appendImage(document, "rgb(200, 100, 0)")],
+            ["iframe", await appendImage(iframe.contentDocument, "rgb(0, 100, 200)")],
+        ];
+
+        function printFrames(description) {
+            for (const [owner, image] of images)
+                println(`${description}: ${owner}: ${internals.decodedImageFrameSize(image) || "none"}`);
+        }
+
+        await afterDrawsAreDecoded();
+        internals.discardUnneededImageFrames();
+        printFrames("visible");
+
+        await setSystemVisibilityState("hidden");
+        // NB: The compositor may hear later than the page that the page is hidden.
+        internals.discardUnneededImageFrames();
+        while (images.some(([, image]) => internals.decodedImageFrameSize(image) !== "")) {
+            await timeout(10);
+            internals.discardUnneededImageFrames();
+        }
+        printFrames("hidden");
+
+        await setSystemVisibilityState("visible");
+        await afterDrawsAreDecoded();
+        while (images.some(([, image]) => internals.decodedImageFrameSize(image) === "")) await timeout(10);
+        printFrames("visible again");
+    });
+</script>

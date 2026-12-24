@@ -435,6 +435,7 @@ impl CompositorCore {
         waited: Duration,
         now: MonotonicTime,
     ) -> Duration {
+        self.keep_still_images_for_screenshot(screenshot_id, context_id);
         if waited < SCREENSHOT_VIDEO_SINK_LIMIT
             && !self.catch_up_video_sinks_for_screenshot(screenshot_id, context_id, now)
         {
@@ -497,10 +498,12 @@ impl CompositorCore {
         drawn_sinks.values().all(|sink| !sink.is_catching_up())
     }
 
-    pub fn forget_video_sinks_caught_up_for_screenshot(&self, screenshot_id: u64) {
+    /// The screenshot is about to be painted, or was cancelled.
+    pub fn screenshot_no_longer_waits(&self, screenshot_id: u64) {
         self.video_sinks
             .sinks_caught_up_for_screenshots
             .borrow_mut()
             .remove(&screenshot_id);
+        self.no_longer_keep_still_images_for_screenshot(screenshot_id);
     }
 }
