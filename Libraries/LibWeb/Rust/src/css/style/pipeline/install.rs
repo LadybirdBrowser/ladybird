@@ -688,8 +688,10 @@ impl RetainedState {
                     }
                 }
             }
+            let hidden_by_composition = live.hidden_by_composition.contains(&node) && self.record_is_display_none(new);
             if old != new
                 || !main_holds_new
+                || hidden_by_composition
                 || plan_owed
                 || composition_owed
                 || pseudo_elements.moved
@@ -724,6 +726,9 @@ impl RetainedState {
                 };
                 let first_style = facts.element_damage.is_none();
                 let mut effects = self.main_effects(node, old_view, new_view, facts);
+                effects.effects = effects
+                    .effects
+                    .with(bridge::MainEffects::CLEAR_HIDDEN_DESCENDANTS, hidden_by_composition);
                 if effects
                     .effects
                     .intersects(bridge::MainEffects::CLEAR_HIDDEN_DESCENDANTS)

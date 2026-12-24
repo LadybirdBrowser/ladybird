@@ -17,7 +17,7 @@ use super::engine_calls::{
     style_engine_answer_pseudo_element_record_demand, style_engine_element_custom_property_data,
     style_engine_pseudo_element_custom_property_data,
 };
-use super::pipeline::Record;
+use super::pipeline::{Record, are_displayed};
 use super::publication::pseudo_kind;
 use super::reaction_application::FfiStyleUpdateMode;
 use crate::animations::timeline_source::{referenced_element, row_of};
@@ -153,11 +153,9 @@ fn is_in_display_none_subtree(record: &Record) -> bool {
     FfiStyleRecordView::of_record(record).dependency_flags & IN_DISPLAY_NONE_SUBTREE != 0
 }
 
-/// Whether the node, or a node its style descends from, is display: none beneath any animation.
-pub(crate) fn has_inclusive_ancestor_with_display_none_ignoring_animations(
-    main_thread: &MainThread<'_>,
-    node: NodeRef,
-) -> bool {
+/// Whether the node, or a node its style descends from, is display: none both beneath its animations and with them. One
+/// that a transition of display still displays hides nothing.
+pub(crate) fn has_inclusive_ancestor_hidden_by_display_none(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     // NB: A slottable is below the slot it is assigned to, which is not among its ancestors in the DOM.
     let mut ancestor = Some(node);
     while let Some(node) = ancestor {
@@ -167,7 +165,7 @@ pub(crate) fn has_inclusive_ancestor_with_display_none_ignoring_animations(
         };
         if element
             .installed_style()
-            .is_some_and(display_is_none_ignoring_animations)
+            .is_some_and(|record| display_is_none_ignoring_animations(record) && !are_displayed(&record.payloads))
         {
             return true;
         }
@@ -183,11 +181,11 @@ pub(crate) fn has_inclusive_ancestor_with_display_none_ignoring_animations(
     false
 }
 
-/// See [`has_inclusive_ancestor_with_display_none_ignoring_animations`].
+/// See [`has_inclusive_ancestor_hidden_by_display_none`].
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_css_has_inclusive_ancestor_with_display_none_ignoring_animations(node: EntryNode<'_>) -> bool {
+pub extern "C" fn rust_css_has_inclusive_ancestor_hidden_by_display_none(node: EntryNode<'_>) -> bool {
     let (main_thread, node) = node.enter();
-    has_inclusive_ancestor_with_display_none_ignoring_animations(&main_thread, node)
+    has_inclusive_ancestor_hidden_by_display_none(&main_thread, node)
 }
 
 /// What a read knows of the box of the element it brings the style up to date of.
@@ -278,7 +276,7 @@ impl AbstractElement {
         // SAFETY: The document is live.
         let layout_is_up_to_date = || unsafe { web_css_layout_is_up_to_date(self.element.document().cell()) };
         (box_of_read == BoxOfRead::Absent || !layout_is_up_to_date())
-            && has_inclusive_ancestor_with_display_none_ignoring_animations(main_thread, self.element)
+            && has_inclusive_ancestor_hidden_by_display_none(main_thread, self.element)
     }
 
     fn update_style(self, _: &mut MainThread<'_>, mode: FfiStyleUpdateMode) {

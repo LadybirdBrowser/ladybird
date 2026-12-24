@@ -1224,6 +1224,15 @@ impl RetainedState {
         Some(self.custom_property_environments.store(held.identity))
     }
 
+    /// Whether the descendants of `node`, which holds `record`, have styles. See [`Records::displays_descendants`].
+    pub(super) fn displays_descendants(&self, node: StyleNodeID, record: &Arc<Record>) -> bool {
+        record.is_displayed()
+            || self
+                .computed_group_sets
+                .composition_over_record(node, record)
+                .is_some_and(|composition| are_displayed(composition.payloads))
+    }
+
     /// Install the record of a style the host made holding `payloads`, whose computed values are
     /// the initial ones, and answer its identity. Nothing holds
     /// the record yet: the next sweep frees it unless a holder pins it first.
@@ -2045,6 +2054,13 @@ pub(super) struct Records<'a> {
     inherits_after_change_styles: bool,
 }
 
+/// Whether the computed values `payloads` hold generate boxes, or have descendants that do.
+pub(in super::super) fn are_displayed(payloads: &crate::css::computed_values::StyleGroups) -> bool {
+    !crate::css::computed_value_views::ComputedValuesView::of(payloads)
+        .display()
+        .is_none()
+}
+
 impl<'a> Records<'a> {
     /// The root font inputs the last pass that styled the document element `node` resolved
     /// against, where one did.
@@ -2102,6 +2118,17 @@ impl<'a> Records<'a> {
             return None;
         }
         Some(composition)
+    }
+
+    /// Whether the descendants of `node` have styles: whether its record is displayed, or the animations the host
+    /// composes over that record display it, as a transition does while an element goes to `display: none`.
+    pub(super) fn displays_descendants(&self, node: StyleNodeID) -> bool {
+        self.get(node).is_some_and(|record| {
+            record.is_displayed()
+                || self
+                    .composition_with_transitions(node)
+                    .is_some_and(|composition| are_displayed(composition.payloads))
+        })
     }
 
     fn composition_with_transitions(&self, node: StyleNodeID) -> Option<computed::StyleRecordView<'a>> {
