@@ -15,7 +15,6 @@
 #include <AK/Vector.h>
 #include <LibAudio/PlaybackGroupId.h>
 #include <LibCompositing/Video/VideoSinkHandle.h>
-#include <LibCore/Promise.h>
 #include <LibGfx/Size.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaClient/Forward.h>
@@ -96,12 +95,6 @@ public:
     void enable_an_audio_track(u64 track_identifier) const;
     void disable_an_audio_track(u64 track_identifier) const;
 
-    struct AddedTracks {
-        Vector<Track> audio_tracks;
-        Vector<Track> video_tracks;
-    };
-    using AddMediaSourcePromise = Core::Promise<AddedTracks, DecoderError>;
-    NonnullRefPtr<AddMediaSourcePromise> add_media_source(RemoteMediaStream&) const;
     void remove_media_source(RemoteLiveSource const&) const;
 
     void start() const;

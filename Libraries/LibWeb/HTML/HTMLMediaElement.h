@@ -75,7 +75,6 @@ public:
     static bool rust_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
     static void rust_queue_media_element_task(DOM::Node*, DOM::RustFFI::MediaTask, u64 argument);
     static void rust_set_media_error(DOM::Node*, u8 code, size_t message);
-    static void rust_media_playback_manager_error(DOM::Node*, size_t message, bool has_generation, u64 generation);
 
     // NB: A move runs no children changed steps, so the move algorithm reports these instead.
     void child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
@@ -91,14 +90,12 @@ public:
     void queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>>, Task::Retention = Task::Retention::DroppedWithDocument);
     Task::Source media_element_event_task_source() const { return m_media_element_event_task_source.source; }
 
-    void cancel_the_fetching_process();
     bool is_fetching() const;
 
     GC::Ptr<MediaError> error() const { return m_media_core.error; }
-    void set_decoder_error(Utf16String error_message);
 
     Utf16String const& current_src() const { return m_media_core.current_src; }
-    Optional<URL::URL const&> fetched_url() const;
+    Optional<URL::URL> fetched_url() const;
 
     bool has_media_stream_provider() const { return m_media_core.assigned_media_provider_object_kind == DOM::RustFFI::MediaProviderKind::MediaStream; }
 
@@ -199,17 +196,10 @@ public:
 
     void update_ready_state();
 
-    void media_source_duration_changed(double duration, double playback_position_before_the_change) { set_duration(duration, playback_position_before_the_change); }
-    void media_source_metadata_available() { on_metadata_parsed(SourceType::Local); }
+    void on_audio_track_added(MediaClient::Track const&);
+    void on_video_track_added(MediaClient::Track const&);
 
-    // The media data processing steps that the end of stream algorithm of an attached MediaSource runs.
-    enum class MediaSourceFailureSteps : u8 {
-        MediaDataCannotBeFetched,
-        ConnectionInterrupted,
-        UnsupportedFormat,
-        MediaDataIsCorrupted,
-    };
-    void queue_media_source_failure_steps(MediaSourceFailureSteps);
+    void media_source_duration_changed(double duration, double playback_position_before_the_change) { set_duration(duration, playback_position_before_the_change); }
 
     bool has_playback_manager() const { return m_media_core.playback_manager.playback_manager() != nullptr; }
     MediaClient::RemotePlaybackManager playback_manager() const;
@@ -288,57 +278,23 @@ private:
     }
 
     class ActiveVideoSink;
-    struct RemoteFetchData;
 
     WebIDL::ExceptionOr<void> load_element();
-    void load_assigned_media_provider_object();
-    void load_src_attribute();
-    bool fetch_source_candidate();
-    void end_source_selection();
-
-    void load_url_resource(URL::URL const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
-    void load_remote_resource(u64 first_byte);
     MediaProvider assigned_media_provider_object() const;
-    void load_local_resource(MediaProvider const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
-    void update_download_suspension();
-    void stop_suspending_the_download_after_first_frame();
-    void stop_suspending_the_download_after_a_track_change();
-    void run_remote_mode_resource_fetch_steps(u64 first_byte, u32 fetch_generation);
-    void process_end_of_remote_media(u64 first_byte, bool response_is_partial);
+    void play_media_stream(MediaCapture::MediaStream&);
 
     void add_current_video_sink(Compositing::VideoSinkHandle);
     void release_active_video_sink();
 
-    Optional<Utf16String> verify_response_or_get_failure_reason(GC::Ref<Fetch::Infrastructure::ResponseView>, u64 first_byte);
     bool should_hold_screen_wake_lock() const;
 
-    void handle_data_request(Optional<u64> offset);
-
-    void set_up_playback_manager_for_remote();
-    void set_up_playback_manager_for_local(GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
-    void listen_for_playback_manager_errors();
-    void handle_playback_manager_error(Utf16String error_description, Optional<u64> playback_manager_generation);
-    void run_playback_manager_failure_callback(Utf16String error_description);
-    void process_media_data(DOM::RustFFI::MediaFetchingStatus);
-    void maybe_complete_remote_fetch();
-    void queue_interrupted_fetch_steps();
-
-    enum class SourceType : u8 {
-        Remote,
-        Local,
-    };
-
     void forget_media_resource_specific_tracks();
-    void detach_attached_media_source();
     void set_ready_state(ReadyState);
 
-    void on_audio_track_added(MediaClient::Track const&);
-    void on_video_track_added(MediaClient::Track const&);
     void on_media_stream_track_added(MediaClient::Track const&, Utf16String const& media_stream_track_id);
     void on_media_stream_track_removed(u64 track_identifier);
     void on_media_stream_active_change(bool active);
     void update_media_stream_ready_state();
-    void on_metadata_parsed(SourceType);
     void play_element();
     void pause_element();
     void seek_element(double playback_position);
@@ -379,14 +335,11 @@ private:
 
     GC::Ptr<DOM::DocumentObserver> m_document_observer;
 
-    OwnPtr<RemoteFetchData> m_remote_fetch_data;
-    u32 m_current_fetch_generation { 0 };
     mutable bool m_video_frame_was_recently_captured { false };
 
     bool m_is_showing_statistics { false };
 
     OwnPtr<MediaStreamPlayback> m_media_stream_playback;
-    GC::Ptr<GC::Function<void(Utf16String)>> m_playback_manager_failure_callback;
 
     RefPtr<Core::Timer> m_playback_position_update_timer;
     GC::Ptr<VideoTrack> m_selected_video_track;

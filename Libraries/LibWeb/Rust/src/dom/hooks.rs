@@ -748,9 +748,6 @@ pub struct ElementStepHooks {
     pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
     /// See [`queue_media_element_task`].
     pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask, argument: u64),
-    // See media_playback_manager_error().
-    pub media_playback_manager_error:
-        unsafe extern "C" fn(element: RawNodeRef, message: usize, has_generation: bool, generation: u64),
     /// See [`set_media_error`].
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     /// See [`image_step`].
@@ -2029,8 +2026,6 @@ pub enum MediaStep {
     UpdateScreenWakeLock,
     /// Updates what the element represents: its poster or its video frame.
     UpdateRepresentation,
-    /// Suspends or resumes the download of the media resource of the element as it now should.
-    UpdateDownloadSuspension,
     /// Updates whether the element keeps itself alive.
     UpdatePendingActivity,
     // The argument is the interval in milliseconds, or zero to stop the timer.
@@ -2049,17 +2044,8 @@ pub enum MediaStep {
     /// Invalidates the style of the element after its readyState changed, where the argument says whether the element
     /// was buffering before.
     InvalidateStyleAfterReadyStateChange,
-    /// Keeps fetching the media resource of the element once it has its first frame.
-    StopSuspendingTheDownloadAfterFirstFrame,
-    /// Runs the steps of the resource selection algorithm of the element for its object mode.
-    LoadAssignedMediaProviderObject,
-    /// Runs the steps of the resource selection algorithm of the element for its attribute mode.
-    LoadSrcAttribute,
     /// Whether the node document of the element is fully active.
     NodeDocumentIsFullyActive,
-    /// Runs the steps of the resource selection algorithm of the element from encoding-parsing the src attribute of
-    /// its candidate through the resource fetch algorithm, and answers false where they fail before the fetch.
-    FetchSourceCandidate,
     /// Fires an event named error at the candidate of the resource selection algorithm of the element. Runs script.
     FireErrorAtSourceCandidate,
     /// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
@@ -2076,35 +2062,19 @@ pub enum MediaStep {
     DurationChanged,
     /// Repaints the element.
     SetNeedsRepaint,
-    /// Aborts the running resource selection algorithm of the element, and removes the tasks of its media element
-    /// event task source from their task queues, as the media element load algorithm does.
-    AbortTheResourceSelectionAndPendingTasks,
-    /// Stops the fetching process of the element.
-    CancelTheFetchingProcess,
-    /// Detaches the MediaSource that is attached to the element, if any.
-    /// https://w3c.github.io/media-source/#mediasource-detach
-    DetachAttachedMediaSource,
+    /// Removes the tasks of the media element event task source of the element from their task queues, as the media
+    /// element load algorithm does.
+    RemovePendingTasks,
+    /// Creates the playback manager of the element, which plays a live source where the argument is not zero.
+    CreatePlaybackManager,
+    /// Plays the MediaStream that is the assigned media provider object of the element.
+    PlayAssignedMediaStream,
     /// https://html.spec.whatwg.org/multipage/media.html#forget-the-media-element's-media-resource-specific-tracks
     ForgetMediaResourceSpecificTracks,
     /// Fires an event named change at the TextTrackList of the element. Runs script.
     FireChangeAtTextTracks,
-    /// Fires the event of the MediaTask that the argument names, one that fires an event, at the element. Runs script.
-    FireEvent,
-    /// Whether the element fetches a remote media resource that is not complete yet, and that it may suspend the
-    /// download of: one that it did not play, seek or change the tracks of since it fetched the first frame.
-    RemoteFetchMaySuspend,
-    /// Whether the fetch of the remote media resource of the element that the argument names is its current one.
-    IsCurrentFetchGeneration,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
-    /// Fetches the entire remote media resource of the element in a new fetch.
-    FetchTheEntireRemoteResource,
-    /// Whether the element fetches a remote media resource.
-    HasRemoteFetch,
-    /// Whether the download of the remote media resource of the element, where it has one, is suspended.
-    DownloadIsSuspended,
-    /// Closes the stream of the remote media resource of the element.
-    CloseRemoteStream,
     /// For a video element, sets its videoWidth and videoHeight attributes from its selected video track, where it has
     /// one.
     SetVideoDimensionsFromSelectedVideoTrack,
@@ -2200,7 +2170,8 @@ pub enum MediaTask {
     UpdateReadyStateIfHaveMetadata,
     // Updates the ready state of the element, which rust_html_media_element_task_ran() runs.
     UpdateReadyState,
-    // Completes the remote fetch of the element if its media resource is now complete, and updates its ready state.
+    // Completes the remote fetch of the element if its media resource is now complete, and updates its ready state,
+    // which rust_html_media_element_task_ran() runs.
     RemoteBufferedRangesChanged,
     // Runs the media data processing steps list for new data of the element's attached MediaSource, and updates its
     // ready state, which rust_html_media_element_task_ran() runs.
@@ -2221,27 +2192,6 @@ pub(crate) fn queue_media_element_task(
 ) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.queue_media_element_task)(element, task, argument) }
-}
-
-// Queues the steps for a failure of the playback manager of `element`, a media element, with `message`, a borrowed
-// string, for the MediaError. `generation` is that of the playback manager the element had as it failed, if any.
-// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn media_playback_manager_error(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    message: usize,
-    generation: Option<u64>,
-) {
-    // SAFETY: The callback is called on the main thread with a live element, and the caller keeps the string alive.
-    unsafe {
-        (hooks(main_thread).element_steps.media_playback_manager_error)(
-            element,
-            message,
-            generation.is_some(),
-            generation.unwrap_or(0),
-        );
-    }
 }
 
 /// Sets the error attribute of `element`, a media element, to the result of creating a MediaError with `code` and

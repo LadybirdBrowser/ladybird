@@ -27,49 +27,15 @@ enum class TrackListKind : u8 {
 };
 
 extern "C" {
-// Defined in Bindings/Rust/src/media_source_extensions/media_source.rs.
-bool web_rust_media_source_ready_state_is_closed(MediaSource const*);
-void web_rust_media_source_set_has_ever_been_attached(MediaSource*);
-void web_rust_media_source_set_assigned_to_media_element(MediaSource*, HTML::HTMLMediaElement*);
-void web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(MediaSource*);
-void web_rust_media_source_detach_from_media_element(MediaSource*);
-
 // Declared in Bindings/Rust/src/media_source_extensions/media_source.rs.
 void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement*, GC::Cell*, void (*steps)(void*));
 void web_media_source_media_element_duration_changed(HTML::HTMLMediaElement&, double new_duration, double playback_position_before_the_change);
 bool web_media_source_media_element_has_error(HTML::HTMLMediaElement&);
 void web_media_source_media_element_update_ready_state(HTML::HTMLMediaElement&);
-void web_media_source_media_element_metadata_available(HTML::HTMLMediaElement&);
 bool web_media_source_media_element_ready_state_is_have_nothing(HTML::HTMLMediaElement&);
-void web_media_source_queue_media_element_failure_steps(HTML::HTMLMediaElement&, HTML::HTMLMediaElement::MediaSourceFailureSteps);
 void web_media_source_media_element_add_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
 void web_media_source_media_element_remove_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
 void web_media_source_queue_media_element_track_event(HTML::HTMLMediaElement&, TrackListKind, bool added, void* track);
-}
-
-bool MediaSource::ready_state_is_closed() const
-{
-    return web_rust_media_source_ready_state_is_closed(this);
-}
-
-void MediaSource::set_has_ever_been_attached()
-{
-    web_rust_media_source_set_has_ever_been_attached(this);
-}
-
-void MediaSource::set_assigned_to_media_element(HTML::HTMLMediaElement& media_element)
-{
-    web_rust_media_source_set_assigned_to_media_element(this, &media_element);
-}
-
-void MediaSource::set_ready_state_to_open_and_fire_sourceopen_event()
-{
-    web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(this);
-}
-
-void MediaSource::detach_from_media_element()
-{
-    web_rust_media_source_detach_from_media_element(this);
 }
 
 void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement* media_element, GC::Cell* cell, void (*steps)(void*))
@@ -99,25 +65,9 @@ void web_media_source_media_element_update_ready_state(HTML::HTMLMediaElement& m
     media_element.update_ready_state();
 }
 
-void web_media_source_media_element_metadata_available(HTML::HTMLMediaElement& media_element)
-{
-    // If the HTMLMediaElement's readyState attribute is HAVE_NOTHING, then set the HTMLMediaElement's readyState
-    // attribute to HAVE_METADATA.
-    // NB: The media data processing steps for when "enough of the media data has been fetched to determine the
-    //     duration of the media resource, its dimensions, and other metadata" set the readyState, and also apply to a
-    //     media source.
-    if (media_element.ready_state() == HTML::HTMLMediaElement::ReadyState::HaveNothing)
-        media_element.media_source_metadata_available();
-}
-
 bool web_media_source_media_element_ready_state_is_have_nothing(HTML::HTMLMediaElement& media_element)
 {
     return media_element.ready_state() == HTML::HTMLMediaElement::ReadyState::HaveNothing;
-}
-
-void web_media_source_queue_media_element_failure_steps(HTML::HTMLMediaElement& media_element, HTML::HTMLMediaElement::MediaSourceFailureSteps failure_steps)
-{
-    media_element.queue_media_source_failure_steps(failure_steps);
 }
 
 void web_media_source_media_element_add_track(HTML::HTMLMediaElement& media_element, TrackListKind kind, void* track)

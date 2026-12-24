@@ -382,26 +382,6 @@ void Request::append_to_navigation_timing_allow_values_list(Response const& resp
     m_navigation_timing_allow_values_list.append(tao_values.release_value());
 }
 
-// https://fetch.spec.whatwg.org/#concept-request-add-range-header
-void Request::add_range_header(u64 first, Optional<u64> const& last)
-{
-    // To add a range header to a request request, with an integer first, and an optional integer last, run these steps:
-
-    // 1. Assert: last is not given, or first is less than or equal to last.
-    VERIFY(!last.has_value() || first <= last.value());
-
-    // 2. Let rangeValue be `bytes=`.
-    // 3. Serialize and isomorphic encode first, and append the result to rangeValue.
-    // 4. Append 0x2D (-) to rangeValue.
-    // 5. If last is given, then serialize and isomorphic encode it, and append the result to rangeValue.
-    auto range_value = last.has_value()
-        ? ByteString::formatted("bytes={}-{}", first, *last)
-        : ByteString::formatted("bytes={}-", first);
-
-    // 6. Append (`Range`, rangeValue) to request’s header list.
-    m_header_list->append({ "Range"sv, move(range_value) });
-}
-
 // https://fetch.spec.whatwg.org/#append-a-request-origin-header
 void Request::add_origin_header()
 {

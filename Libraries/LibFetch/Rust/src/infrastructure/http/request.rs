@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libhttp_rust::cache::CacheMode;
+use libhttp_rust::header::Header;
 use libhttp_rust::header_list::HeaderList;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
@@ -406,6 +407,29 @@ impl<E: Embedder> Request<E> {
     /// Sets the URL of the request, which leaves it as the one URL of its URL list.
     pub fn set_url(&mut self, url: Url) {
         self.url_list = vec![url];
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-request-add-range-header
+    pub fn add_range_header(&mut self, first: u64, last: Option<u64>) {
+        // To add a range header to a request request, with an integer first, and an optional integer last, run these
+        // steps:
+
+        // 1. Assert: last is not given, or first is less than or equal to last.
+        assert!(last.is_none_or(|last| first <= last));
+
+        // 2. Let rangeValue be `bytes=`.
+        // 3. Serialize and isomorphic encode first, and append the result to rangeValue.
+        // 4. Append 0x2D (-) to rangeValue.
+        // 5. If last is given, then serialize and isomorphic encode it, and append the result to rangeValue.
+        let range_value = match last {
+            Some(last) => format!("bytes={first}-{last}"),
+            None => format!("bytes={first}-"),
+        };
+
+        // 6. Append (`Range`, rangeValue) to request’s header list.
+        self.header_list
+            .borrow_mut()
+            .append(Header::new(b"Range".as_slice(), range_value.as_bytes()));
     }
 
     /// https://fetch.spec.whatwg.org/#concept-request-clone

@@ -29,16 +29,21 @@ use libmedia_rust::time_ranges::Range;
 use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
-use libweb_rust::dom::bindings::{MediaNumber, MediaObject, OnMainThreadByContract, media_number, media_object};
+use libweb_rust::dom::bindings::{
+    InterfaceObjectRef, MediaNumber, MediaObject, MediaSourceFailureSteps, OnMainThreadByContract, media_number,
+    media_object, queue_media_source_failure_steps,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::media_element_playback_manager;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::dom_exception;
+use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi};
+use crate::bindings::interface::{
+    Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell,
+};
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -63,17 +68,6 @@ pub(crate) enum TrackListKind {
     Text,
 }
 
-/// The media data processing steps of the resource fetch algorithm that the end of stream algorithm runs, as
-/// HTMLMediaElement::MediaSourceFailureSteps numbers them.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MediaSourceFailureSteps {
-    MediaDataCannotBeFetched,
-    ConnectionInterrupted,
-    UnsupportedFormat,
-    MediaDataIsCorrupted,
-}
-
 unsafe extern "C" {
     fn web_media_source_media_element_duration_changed(
         media_element: *mut c_void,
@@ -87,12 +81,7 @@ unsafe extern "C" {
     );
     pub(crate) fn web_media_source_media_element_has_error(media_element: *mut c_void) -> bool;
     pub(crate) fn web_media_source_media_element_update_ready_state(media_element: *mut c_void);
-    pub(crate) fn web_media_source_media_element_metadata_available(media_element: *mut c_void);
     fn web_media_source_media_element_ready_state_is_have_nothing(media_element: *mut c_void) -> bool;
-    fn web_media_source_queue_media_element_failure_steps(
-        media_element: *mut c_void,
-        failure_steps: MediaSourceFailureSteps,
-    );
     pub(crate) fn web_media_source_media_element_add_track(
         media_element: *mut c_void,
         kind: TrackListKind,
@@ -1091,8 +1080,14 @@ impl MediaSource {
     }
 
     fn queue_media_element_failure_steps(&self, failure_steps: MediaSourceFailureSteps) {
-        // SAFETY: The media element is live.
-        unsafe { web_media_source_queue_media_element_failure_steps(self.media_element(), failure_steps) }
+        // SAFETY: The media element is live, and a MediaSource is used on the main thread.
+        unsafe {
+            queue_media_source_failure_steps(
+                OnMainThreadByContract::new(),
+                &*self.media_element().cast::<NodeCell>(),
+                failure_steps,
+            );
+        }
     }
 
     pub(crate) fn duration_value(&self) -> f64 {
@@ -1245,46 +1240,38 @@ impl MediaSource {
     }
 }
 
-/// The MediaSource of the cell, a MediaSource or a ManagedMediaSource.
-fn media_source_of(media_source: &InterfaceCell) -> &MediaSource {
+/// The MediaSource of the object, a MediaSource or a ManagedMediaSource.
+fn media_source_of(media_source: &InterfaceObjectRef) -> &MediaSource {
+    let media_source = interface_cell(media_source);
     if let Some(media_source) = media_source.implementation_if::<MediaSource>() {
         return media_source;
     }
     media_source.implementation::<ManagedMediaSource>().parent()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_source_ready_state_is_closed(media_source: &InterfaceCell) -> bool {
-    media_source_of(media_source).ready_state.get() == ReadyState::Closed
+pub(crate) fn media_source_ready_state_is_closed(media_source: InterfaceObjectRef) -> bool {
+    media_source_of(&media_source).ready_state.get() == ReadyState::Closed
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_source_set_has_ever_been_attached(media_source: &InterfaceCell) {
-    media_source_of(media_source).has_ever_been_attached.set(true);
+pub(crate) fn media_source_set_has_ever_been_attached(media_source: InterfaceObjectRef) {
+    media_source_of(&media_source).has_ever_been_attached.set(true);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_source_set_assigned_to_media_element(
-    media_source: &InterfaceCell,
-    media_element: &crate::bindings::cpp_cell::LentCppCell<crate::bindings::cpp_cell::cpp_class::Cell>,
-) {
-    let vm = media_source.vm();
-    *media_source_of(media_source).media_element_assigned_to.borrow_mut(vm) = Some(CppCell::from_lent(media_element));
+pub(crate) fn media_source_set_assigned_to_media_element(media_source: InterfaceObjectRef, media_element: &NodeCell) {
+    // SAFETY: The media element is a live cell of LibWeb's C++ code.
+    let media_element = unsafe { CppCell::from_raw(DomNode::from(media_element).as_ptr()) };
+    *media_source_of(&media_source)
+        .media_element_assigned_to
+        .borrow_mut(Vm::of_this_thread()) = Some(media_element);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(
-    media_source: &InterfaceCell,
-) {
-    let vm = media_source.vm();
-    media_source_of(media_source).set_ready_state_to_open_and_fire_sourceopen_event(vm);
+pub(crate) fn media_source_set_ready_state_to_open_and_fire_sourceopen_event(media_source: InterfaceObjectRef) {
+    media_source_of(&media_source).set_ready_state_to_open_and_fire_sourceopen_event(Vm::of_this_thread());
 }
 
 // https://w3c.github.io/media-source/#mediasource-detach
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_source_detach_from_media_element(media_source: &InterfaceCell) {
-    let vm = media_source.vm();
-    media_source_of(media_source).detach_from_media_element(vm);
+pub(crate) fn media_source_detach_from_media_element(media_source: InterfaceObjectRef) {
+    media_source_of(&media_source).detach_from_media_element(Vm::of_this_thread());
 }
 
 /// Creates a TextTrack for a SourceBuffer with the identifier, the kind, the label and the language.

@@ -10,12 +10,9 @@
 #include <AK/AnyOf.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
-#include <AK/SaturatingMath.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
-#include <LibURL/Parser.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
@@ -24,7 +21,6 @@
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/AudioTrack.h>
@@ -55,7 +51,6 @@
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
-#include <LibWeb/MediaClient/RemoteMediaStream.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
@@ -63,7 +58,6 @@
 #include <LibWeb/Page/ScreenWakeLockHandle.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/StorageAPI/StorageKey.h>
 #include <LibWeb/WebIDL/Promise.h>
 
@@ -71,8 +65,8 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 504);
-static_assert(sizeof(HTMLAudioElement) == 504);
+static_assert(sizeof(HTMLMediaElement) == 488);
+static_assert(sizeof(HTMLAudioElement) == 488);
 static_assert(sizeof(HTMLSourceElement) == 184);
 #endif
 
@@ -230,46 +224,6 @@ private:
     VideoFrameCounts m_frame_counts_of_this_page;
 };
 
-static u64 s_next_remote_fetch_data_id = 0;
-
-struct HTMLMediaElement::RemoteFetchData {
-    AK_ALLOC_WITH_KMALLOC;
-
-    // Tells one resource fetch from the next one, whatever range fetches each of them makes.
-    u64 id { s_next_remote_fetch_data_id++ };
-    URL::URL url_record;
-    RefPtr<MediaClient::RemoteMediaStream> stream;
-    GC::Weak<Fetch::Infrastructure::FetchController> fetch_controller;
-    GC::Ptr<GC::Function<void(Utf16String)>> failure_callback;
-    bool accepts_byte_ranges { false };
-    u64 offset { 0 };
-    Optional<u64> range_end;
-    Optional<u64> resource_length;
-    bool resource_was_complete { false };
-    bool download_is_suspended { false };
-    bool may_suspend_after_first_frame { true };
-    bool fetching_was_interrupted { false };
-
-    ~RemoteFetchData()
-    {
-        if (stream)
-            stream->set_data_request_callback(nullptr);
-
-        if (fetch_controller)
-            fetch_controller->stop_fetch();
-    }
-};
-
-static HighResolutionTime::DOMHighResTimeStamp event_time_stamp_for_element(HTMLElement& element)
-{
-    return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element));
-}
-
-static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name)
-{
-    return DOM::Event::create(event_name, event_time_stamp_for_element(element));
-}
-
 HTMLMediaElement::HTMLMediaElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
@@ -297,7 +251,7 @@ MediaClient::RemotePlaybackManager HTMLMediaElement::playback_manager() const
 
 bool HTMLMediaElement::is_fetching() const
 {
-    return m_remote_fetch_data && m_remote_fetch_data->fetch_controller;
+    return DOM::RustFFI::rust_html_media_is_fetching(this);
 }
 
 void HTMLMediaElement::initialize_element()
@@ -313,29 +267,14 @@ void HTMLMediaElement::initialize_element()
         // the document is active again.
         self.pause_element();
 
-        // AD-HOC: Let the fetch stop while the document is inactive.
-        // FIXME: Add a heuristic to also go idle when enough data is buffered ahead.
-        if (self.m_remote_fetch_data)
-            self.m_remote_fetch_data->stream->set_may_idle(true);
+        DOM::RustFFI::rust_html_media_document_became_inactive(&self);
 
         self.detach_video_sink_edge();
         self.update_pending_activity();
     }));
 
     m_document_observer->set_document_became_active(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-        // AD-HOC: Now that the document is active again, let the stream notify us when to start fetching again, unless
-        //         the download is suspended.
-        if (self.m_remote_fetch_data)
-            self.m_remote_fetch_data->stream->set_may_idle(self.m_remote_fetch_data->download_is_suspended);
-
-        DOM::RustFFI::rust_html_media_resume_source_selection(&self);
-
-        // NB: Make up for fetch and readiness updates that the event loop dropped while the window's document was
-        //     destroyed. Both derive their state afresh, so they do nothing when none was dropped.
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.maybe_complete_remote_fetch();
-            self.update_ready_state();
-        }));
+        DOM::RustFFI::rust_html_media_document_became_active(&self);
 
         self.add_current_video_sink();
         self.update_pending_activity();
@@ -413,9 +352,6 @@ void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
     DOM::RustFFI::rust_html_trace_media_element(&m_media_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_document_observer);
     visitor.visit(m_selected_video_track);
-    visitor.visit(m_playback_manager_failure_callback);
-    if (m_remote_fetch_data)
-        visitor.visit(m_remote_fetch_data->failure_callback);
     if (m_controls)
         m_controls->visit_edges(visitor);
     if (m_screen_wake_lock.has_value())
@@ -538,13 +474,6 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
     update_pending_activity();
 }
 
-void HTMLMediaElement::cancel_the_fetching_process()
-{
-    m_current_fetch_generation++;
-    set_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT, false);
-    m_remote_fetch_data.clear();
-}
-
 static WebIDL::ExceptionOr<void> media_exception_to_exception_or(DOM::RustFFI::MediaException exception)
 {
     switch (exception) {
@@ -557,8 +486,6 @@ static WebIDL::ExceptionOr<void> media_exception_to_exception_or(DOM::RustFFI::M
     }
     VERIFY_NOT_REACHED();
 }
-
-static Utf16FlyString const& event_name_of_media_task(DOM::RustFFI::MediaTask);
 
 bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argument)
 {
@@ -584,9 +511,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return false;
     case Step::UpdateRepresentation:
         self.update_representation();
-        return false;
-    case Step::UpdateDownloadSuspension:
-        self.update_download_suspension();
         return false;
     case Step::UpdatePendingActivity:
         self.update_pending_activity();
@@ -625,19 +549,8 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::InvalidateStyleAfterReadyStateChange:
         CSS::Invalidation::invalidate_style_after_media_ready_state_change(self, argument != 0);
         return false;
-    case Step::StopSuspendingTheDownloadAfterFirstFrame:
-        self.stop_suspending_the_download_after_first_frame();
-        return false;
-    case Step::LoadAssignedMediaProviderObject:
-        self.load_assigned_media_provider_object();
-        return false;
-    case Step::LoadSrcAttribute:
-        self.load_src_attribute();
-        return false;
     case Step::NodeDocumentIsFullyActive:
         return self.document().is_fully_active();
-    case Step::FetchSourceCandidate:
-        return self.fetch_source_candidate();
     case Step::FireErrorAtSourceCandidate: {
         auto& candidate = *self.m_media_core.source_candidate;
         candidate.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(candidate), HTML::EventNames::error));
@@ -664,14 +577,10 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::SetNeedsRepaint:
         self.set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
-    case Step::AbortTheResourceSelectionAndPendingTasks:
+    case Step::RemovePendingTasks:
         // https://w3c.github.io/media-playback-quality/#concepts
         // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
         self.m_video_frame_counts_at_last_load = self.video_frame_counts();
-
-        // NB: The resource selection algorithm in its children mode also resumes from changes to the element's
-        //     children, so end it too.
-        self.end_source_selection();
 
         main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
             return task.source() == self.media_element_event_task_source();
@@ -681,11 +590,14 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         //         that a track added in the same task as a load is still selected.
         web_rust_text_track_list_media_element_tasks_removed(self.text_tracks().ptr());
         return false;
-    case Step::CancelTheFetchingProcess:
-        self.cancel_the_fetching_process();
+    case Step::CreatePlaybackManager: {
+        auto mode = argument != 0 ? MediaClient::PlaybackMode::Live : MediaClient::PlaybackMode::Default;
+        DOM::RustFFI::rust_html_media_adopt_playback_manager(&self.m_media_core, self.document().page().client().create_media_playback_manager(mode).leak());
+        self.install_playback_debug_info_reporter();
         return false;
-    case Step::DetachAttachedMediaSource:
-        self.detach_attached_media_source();
+    }
+    case Step::PlayAssignedMediaStream:
+        self.play_media_stream(static_cast<MediaCapture::MediaStream&>(*self.m_media_core.assigned_media_provider_object));
         return false;
     case Step::ForgetMediaResourceSpecificTracks:
         self.forget_media_resource_specific_tracks();
@@ -693,30 +605,8 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::FireChangeAtTextTracks:
         self.text_tracks()->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::change));
         return false;
-    case Step::FireEvent:
-        self.dispatch_event(create_event_for_element(self, event_name_of_media_task(static_cast<DOM::RustFFI::MediaTask>(argument))));
-        return false;
-    case Step::RemoteFetchMaySuspend: {
-        auto const& fetch_data = self.m_remote_fetch_data;
-        if (!fetch_data || fetch_data->resource_was_complete || !fetch_data->may_suspend_after_first_frame)
-            return false;
-        return fetch_data->accepts_byte_ranges;
-    }
-    case Step::IsCurrentFetchGeneration:
-        return argument == self.m_current_fetch_generation;
     case Step::NodeDocumentIsCompletelyLoaded:
         return self.document().readiness() == DocumentReadyState::Complete;
-    case Step::FetchTheEntireRemoteResource:
-        VERIFY(self.m_remote_fetch_data);
-        self.run_remote_mode_resource_fetch_steps(0, ++self.m_current_fetch_generation);
-        return false;
-    case Step::HasRemoteFetch:
-        return self.m_remote_fetch_data != nullptr;
-    case Step::DownloadIsSuspended:
-        return self.m_remote_fetch_data && self.m_remote_fetch_data->download_is_suspended;
-    case Step::CloseRemoteStream:
-        self.m_remote_fetch_data->stream->close();
-        return false;
     case Step::SetVideoDimensionsFromSelectedVideoTrack:
         if (auto* video_element = as_if<HTMLVideoElement>(self); video_element && self.m_selected_video_track) {
             auto track = self.m_selected_video_track->track_in_playback_manager();
@@ -737,14 +627,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return self.m_media_stream_playback && self.m_media_stream_playback->is_adding_tracks();
     }
     VERIFY_NOT_REACHED();
-}
-
-void HTMLMediaElement::rust_media_playback_manager_error(DOM::Node* node, size_t message, bool has_generation, u64 generation)
-{
-    Optional<u64> playback_manager_generation;
-    if (has_generation)
-        playback_manager_generation = generation;
-    as<HTMLMediaElement>(*node).handle_playback_manager_error(Utf16String::from_raw(message), playback_manager_generation);
 }
 
 void HTMLMediaElement::rust_set_media_error(DOM::Node* node, u8 code, size_t message)
@@ -810,12 +692,6 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
             DOM::RustFFI::rust_html_media_dispatch_time_update_event(&self);
         }));
         return;
-    case Task::RemoteBufferedRangesChanged:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.maybe_complete_remote_fetch();
-            self.update_ready_state();
-        }));
-        return;
     case Task::NotifyAboutPlaying:
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(argument, self.current_playback_position()), [](auto promises_id, auto starting_position, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_notify_about_playing_task_ran(&self, promises_id, starting_position);
@@ -847,6 +723,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     case Task::FireSuspendWhileWaitingForAnImplementationDefinedEvent:
     case Task::UpdateReadyState:
     case Task::UpdateReadyStateIfHaveMetadata:
+    case Task::RemoteBufferedRangesChanged:
     case Task::MediaSourceBufferedRangesChanged:
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
@@ -858,12 +735,6 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
         }));
         return;
     }
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#fatal-decode-error
-void HTMLMediaElement::set_decoder_error(Utf16String error_message)
-{
-    DOM::RustFFI::rust_html_media_set_decoder_error(this, error_message.raw_identity());
 }
 
 GC::Ref<TimeRanges> HTMLMediaElement::buffered() const
@@ -995,705 +866,49 @@ void HTMLMediaElement::child_moved_in()
         DOM::RustFFI::rust_html_media_source_selection_children_changed(this, nullptr, nullptr, false);
 }
 
-void HTMLMediaElement::end_source_selection()
+Optional<URL::URL> HTMLMediaElement::fetched_url() const
 {
-    set_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION, false);
-    m_media_core.source_candidate = nullptr;
-    m_media_core.node_before_pointer = nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
-void HTMLMediaElement::load_assigned_media_provider_object()
-{
-    // -> If mode is object
-    auto failed_with_media_provider = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }), [](auto& weak_self, Utf16String error_message) {
-        if (!weak_self)
-            return;
-        auto& self = *weak_self;
-
-        // 4. Failed with media provider: Reaching this step indicates that the media resource failed to load. Take pending play promises and queue
-        //    a media element task given the media element to run the dedicated media source failure steps with the result.
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_dedicated_media_source_failure_steps(&self, error_message.raw_identity());
-        }),
-            Task::Retention::KeptUntilNodeDocumentIsFullyActive);
-
-        // 5. Wait for the task queued by the previous step to have executed.
-        // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
+    Optional<URL::URL> fetched_url;
+    DOM::RustFFI::rust_html_media_fetched_url(this, &fetched_url, [](void* fetched_url, void const* raw_url) {
+        URL::URL url;
+        url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+        *static_cast<Optional<URL::URL>*>(fetched_url) = move(url);
     });
-
-    // 1. ⌛ Set the currentSrc attribute to the empty string.
-    m_media_core.current_src = {};
-
-    // 2. End the synchronous section, continuing the remaining steps in parallel.
-
-    // 3. Run the resource fetch algorithm with the assigned media provider object. If that algorithm returns without aborting this one,
-    //    then the load failed.
-    VERIFY(m_media_core.assigned_media_provider_object);
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failed_with_media_provider), [](auto& failed_with_media_provider, HTMLMediaElement& self) {
-        self.load_local_resource(self.assigned_media_provider_object(), failed_with_media_provider);
-    }),
-        Task::Retention::KeptUntilNodeDocumentIsFullyActive);
-
-    // 6. Return. The element won't attempt to load another resource until this algorithm is triggered again.
+    return fetched_url;
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
-void HTMLMediaElement::load_src_attribute()
+// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+void HTMLMediaElement::play_media_stream(MediaCapture::MediaStream& stream)
 {
-    // -> If mode is attribute
-    auto failed_with_attribute = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }), [](auto& weak_self, Utf16String error_message) {
-        if (!weak_self)
-            return;
-        auto& self = *weak_self;
-
-        // 6. Failed with attribute: Reaching this step indicates that the media resource failed to load or that the given URL could not be parsed. Take
-        //    pending play promises and queue a media element task given the media element to run the dedicated media source failure steps with the result.
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_dedicated_media_source_failure_steps(&self, error_message.raw_identity());
-        }),
-            Task::Retention::KeptUntilNodeDocumentIsFullyActive);
-
-        // 7. Wait for the task queued by the previous step to have executed.
-        // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
+    // NB: An audio element has ended playback once the stream is inaudible, and a video element once it is inactive.
+    auto activity_of = is<HTMLAudioElement>(*this) ? MediaStreamPlayback::ActivityOf::AudioTracks : MediaStreamPlayback::ActivityOf::AnyTrack;
+    m_media_stream_playback = MediaStreamPlayback::create(playback_manager(), stream, activity_of);
+    set_media_flag(DOM::RustFFI::MEDIA_PLAYS_MEDIA_STREAM, true);
+    m_media_stream_playback->on_track_added = GC::weak_callback(*this, [](auto& self, MediaClient::Track const& track, Utf16String const& media_stream_track_id) {
+        self.on_media_stream_track_added(track, media_stream_track_id);
     });
-
-    // 1. ⌛ If the src attribute's value is the empty string, then end the synchronous section, and jump down to the failed with attribute step below.
-    auto source = attribute(HTML::AttributeNames::src).value_or({});
-    if (source.is_empty()) {
-        failed_with_attribute->function()("The 'src' attribute is empty"_utf16);
-        return;
-    }
-
-    // 2. ⌛ Let urlRecord be the result of encoding-parsing a URL given the src attribute's value,
-    //    relative to the media element's node document when the src attribute was last changed.
-    auto url_record = document().encoding_parse_url(source);
-
-    // 3. ⌛ If urlRecord is not failure, then set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
-    if (url_record.has_value())
-        m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
-
-    // 4. End the synchronous section, continuing the remaining steps in parallel.
-
-    // 5. If urlRecord was obtained successfully, run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one,
-    //    then the load failed.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(url_record), failed_with_attribute), [](auto& url_record, auto& failed_with_attribute, HTMLMediaElement& self) {
-        if (url_record.has_value()) {
-            self.load_url_resource(*url_record, failed_with_attribute);
-            return;
-        }
-    }),
-        Task::Retention::KeptUntilNodeDocumentIsFullyActive);
-
-    // 8. Return. The element won't attempt to load another resource until this algorithm is triggered again.
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
-bool HTMLMediaElement::fetch_source_candidate()
-{
-    auto& candidate = as<HTMLSourceElement>(*m_media_core.source_candidate);
-    auto candidate_src = candidate.get_attribute(HTML::AttributeNames::src).value_or({});
-
-    // 4. ⌛ Let urlRecord be the result of encoding-parsing a URL given candidate's src attribute's value, relative to candidate's node document when the src attribute was last changed.
-    auto url_record = candidate.document().encoding_parse_url(candidate_src);
-
-    // 5. ⌛ If urlRecord is failure, then end the synchronous section, and jump down to the failed with elements step below.
-    if (!url_record.has_value())
-        return false;
-
-    // 7. ⌛ Set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
-    m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
-
-    // 8. End the synchronous section, continuing the remaining steps in parallel.
-
-    // 9. Run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one, then
-    //    the load failed.
-    // NB: The callback holds the element weakly, so a fetch that outlives the selection doesn't keep the element and
-    //     its whole document alive. The element goes on with the selection until on_metadata_parsed(), and that's as
-    //     long as the callback can run: Once readyState is past HAVE_NOTHING, every failure takes the media data
-    //     processing steps instead (MEDIA_ERR_NETWORK or MEDIA_ERR_DECODE). Gecko/WebKit/Blink do so too.
-    load_url_resource(*url_record, GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }, m_media_core.source_selection), [](auto& weak_self, auto selection, Utf16String) {
-        if (weak_self)
-            DOM::RustFFI::rust_html_media_source_candidate_failed(&*weak_self, selection);
-    }));
-    return true;
-}
-
-Optional<URL::URL const&> HTMLMediaElement::fetched_url() const
-{
-    if (!m_remote_fetch_data)
-        return {};
-    return m_remote_fetch_data->url_record;
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-void HTMLMediaElement::load_url_resource(URL::URL const& url_record, GC::Ref<GC::Function<void(Utf16String)>> failure_callback)
-{
-    // 1. Let mode be remote.
-    // 2. If the algorithm was invoked with media provider object, then set mode to local.
-    // NB: We invoke load_local_resource() directly when a media provider object is being loaded.
-
-    //    Otherwise:
-    // AD-HOC: Skip these steps if the URL has no blob URL entry. Otherwise, we'll access a nonexistent
-    //         blob URL entry below.
-    if (auto blob_url_entry = FileAPI::blob_url_entry_in_the_user_agent_store(document().page(), url_record); blob_url_entry.has_value()) {
-        // 1. Let isTopLevelSelfFetch be false.
-        auto is_top_level_self_fetch = false;
-        // 2. Let settingsObject be the media element's node document's relevant settings object.
-        auto& settings_object = document().relevant_settings_object();
-        // 3. Let global be the media element's node document's relevant global object.
-        auto const* global_window = as_if<Window>(*document().relevant_global_event_target());
-        // 4. If all of the following conditions are true:
-        if (
-            // global is a Window object;
-            global_window != nullptr &&
-            // global's navigable is not null;
-            global_window->navigable() != nullptr &&
-            // global's navigable's parent is null; and
-            global_window->navigable()->parent() == nullptr &&
-            // settingsObject's creation URL equals the URL record,
-            settings_object.creation_url == url_record) {
-            // then set isTopLevelSelfFetch to true.
-            is_top_level_self_fetch = true;
-        }
-
-        // 5. Let stringOrEnvironment be "top-level-self-fetch" if isTopLevelSelfFetch is true; otherwise settingsObject.
-        // AD-HOC: settingsObject is given as its storage key for non-storage purposes, the only part of it that
-        //         obtaining a blob object reads.
-        auto string_or_environment = [&] -> Variant<StorageAPI::StorageKey, FileAPI::TopLevelSelfFetch> {
-            if (is_top_level_self_fetch)
-                return FileAPI::TopLevelSelfFetch();
-            return StorageAPI::obtain_a_storage_key_for_non_storage_purposes(settings_object);
-        }();
-
-        // 6. Let object be the result of obtaining a blob object using the URL record's blob URL entry and stringOrEnvironment.
-        auto object = FileAPI::obtain_a_blob_object(*blob_url_entry, string_or_environment);
-        // 7. If object is a media provider object,
-        if (object.has_value() && object->has<FileAPI::SerializedBlobURLEntry::MediaSource>()) {
-            // then set mode to local.
-
-            // NB: The subsequent steps for local resources are contained in load_local_resource().
-            // NB: A MediaSource is only usable from the process that created it.
-            auto blob_entry = FileAPI::local_blob_url_entry(url_record);
-            if (!blob_entry.has_value()) {
-                failure_callback->function()(u"Media provider object was created by another process"_utf16);
-                return;
-            }
-            load_local_resource(blob_entry->object.get<GC::Ref<MediaSourceExtensions::MediaSource>>(), failure_callback);
-            return;
-        }
-    }
-
-    // This is only reached via a media element task that runs only once the node document is fully active.
-    // The observer callbacks that stop/restart the fetch depend on this invariant, so ensure it here.
-    VERIFY(document().is_fully_active());
-
-    m_remote_fetch_data = make<RemoteFetchData>();
-    m_remote_fetch_data->url_record = url_record;
-    m_remote_fetch_data->stream = MediaClient::RemoteMediaStream::create();
-    m_remote_fetch_data->stream->set_data_request_callback(GC::weak_callback(*this, [](auto& self, Optional<u64> offset) {
-        self.handle_data_request(offset);
-    }));
-    m_remote_fetch_data->failure_callback = failure_callback;
-
-    // AD-HOC: If the poster is cleared, that means we've started playing or seeked, so continue the download.
-    m_remote_fetch_data->may_suspend_after_first_frame = show_poster();
-
-    load_remote_resource(0);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-void HTMLMediaElement::update_download_suspension()
-{
-    if (!m_remote_fetch_data)
-        return;
-
-    auto should_suspend = DOM::RustFFI::rust_html_media_should_suspend_the_download(this);
-    if (m_remote_fetch_data->download_is_suspended == should_suspend)
-        return;
-    m_remote_fetch_data->download_is_suspended = should_suspend;
-
-    // NB: The stream lets any reads that are waiting finish before it stops the fetch, and when the download resumes,
-    //     it fetches what reads are waiting on. An inactive document's stream stays idle until it becomes active.
-    if (document().is_fully_active())
-        m_remote_fetch_data->stream->set_may_idle(should_suspend);
-
-    // NB: When the download resumes, processing the next media data sets the networkState back to NETWORK_LOADING.
-    if (!should_suspend) {
-        // NB: Data beyond the current playback position may no longer be enough.
-        update_ready_state();
-        return;
-    }
-
-    // When a media element's download has been suspended, the user agent must queue a media element task given the
-    // media element to set the networkState to NETWORK_IDLE and fire an event named suspend at the element.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(m_remote_fetch_data->id), [](auto& fetch_data_id, HTMLMediaElement& self) {
-        if (!self.m_remote_fetch_data || self.m_remote_fetch_data->id != fetch_data_id || !self.m_remote_fetch_data->download_is_suspended)
-            return;
-        self.set_network_state(NetworkState::Idle);
-        // NB: A suspended download lets the readyState reach HAVE_ENOUGH_DATA.
-        self.update_ready_state();
-        self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::suspend));
-    }),
-        Task::Retention::KeptUntilRunnable);
-
-    // NB: The spec also stops delaying the load event when a download is suspended, but we only suspend at
-    //     HAVE_CURRENT_DATA, and reaching that state already stopped delaying it.
-}
-
-void HTMLMediaElement::stop_suspending_the_download_after_first_frame()
-{
-    if (!m_remote_fetch_data)
-        return;
-    m_remote_fetch_data->may_suspend_after_first_frame = false;
-    update_download_suspension();
-}
-
-void HTMLMediaElement::stop_suspending_the_download_after_a_track_change()
-{
-    // NB: The initial track selection happens before the first frame is available, and doesn't count as a change.
-    if (ready_state() < ReadyState::HaveCurrentData)
-        return;
-    stop_suspending_the_download_after_first_frame();
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-void HTMLMediaElement::load_remote_resource(u64 first_byte)
-{
-    auto fetch_generation = ++m_current_fetch_generation;
-    if (DOM::RustFFI::rust_html_media_fetch_remote_resource(this, fetch_generation))
-        run_remote_mode_resource_fetch_steps(first_byte, fetch_generation);
-}
-
-void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 fetch_generation)
-{
-    auto const& url_record = m_remote_fetch_data->url_record;
-
-    if (!has_playback_manager())
-        set_up_playback_manager_for_remote();
-
-    // 2. Let destination be "audio" if the media element is an audio element, or "video" otherwise.
-    auto destination = is<HTMLAudioElement>(*this)
-        ? Fetch::Infrastructure::Request::Destination::Audio
-        : Fetch::Infrastructure::Request::Destination::Video;
-
-    // 3. Let request be the result of creating a potential-CORS request given current media resource's URL record, destination, and the current state
-    //    of the media element's crossorigin content attribute.
-    auto request = create_potential_CORS_request(url_record, destination, m_crossorigin);
-
-    // 4. Set request's client to the media element's node document's relevant settings object.
-    request->set_client(document().relevant_settings_object().address());
-
-    // 5. Set request's initiator type to destination.
-    request->set_initiator_type(destination == Fetch::Infrastructure::Request::Destination::Audio
-            ? Fetch::Infrastructure::Request::InitiatorType::Audio
-            : Fetch::Infrastructure::Request::InitiatorType::Video);
-
-    // 6. Let byteRange, which is "entire resource" or a (number, number or "until end") tuple, be the byte range required to satisfy missing data in
-    //    media data. This value is implementation-defined and may rely on codec, network conditions or other heuristics. The user-agent may determine
-    //    to fetch the resource in full, in which case byteRange would be "entire resource", to fetch from a byte offset until the end, in which case
-    //    byteRange would be (number, "until end"), or to fetch a range between two byte offsets, in which case byteRange would be a (number, number)
-    //    tuple representing the two offsets.
-
-    // 7. If byteRange is not "entire resource", then:
-    // NB: byteRange never "entire resource". We request a range even from the start of the resource,
-    //     since some servers end the response early when it has no Range header.
-
-    //    1. If byteRange[1] is "until end", then add a range header to request given byteRange[0].
-    request->add_range_header(first_byte, {});
-    m_remote_fetch_data->offset = first_byte;
-    //    2. Otherwise, add a range header to request given byteRange[0] and byteRange[1].
-    //    NB: We don't currently have any need to request a range with a delimited end.
-
-    // 8. Fetch request, with processResponse set to the following steps given response response:
-    Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
-
-    fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak(*this), first_byte, fetch_generation), [](auto& weak_self, auto& first_byte, auto& fetch_generation, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
-        if (!weak_self)
-            return;
-        GC::Ref self = *weak_self;
-        auto& fetch_data = self->m_remote_fetch_data;
-
-        auto response_is_cors_cross_origin = response->is_cors_cross_origin();
-
-        // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
-        //        https://github.com/whatwg/html/issues/9355
-        response = response->unsafe_response();
-
-        // 1. Let global be the media element's node document's relevant global object.
-        // NB: The task destination of a read is the relevant settings object of global.
-        auto& global_settings_object = HTML::relevant_settings_object(*self);
-
-        if (auto accept_ranges = response->header_list()->extract_header_list_values("Accept-Ranges"sv); accept_ranges.template has<Vector<ByteString>>())
-            fetch_data->accepts_byte_ranges = accept_ranges.template get<Vector<ByteString>>().contains([](auto const& units) { return units == "bytes"sv; });
-
-        // 4. If the result of verifying response given the current media resource and byteRange is false, then abort these steps.
-        // NOTE: We do this step before creating the updateMedia task so that we can invoke the failure callback.
-        auto maybe_verify_response_failure = self->verify_response_or_get_failure_reason(response, first_byte);
-        if (maybe_verify_response_failure.has_value()) {
-            // NB: A response to a range fetch that a later one has replaced has nothing left to report.
-            if (fetch_generation != self->m_current_fetch_generation)
-                return;
-
-            // AD-HOC: A server answers 416 when no bytes exist from the start of the range, so the resource ends there.
-            if (response->status() == 416) {
-                fetch_data->fetch_controller = nullptr;
-                fetch_data->stream->set_expected_size(first_byte);
-                fetch_data->stream->close();
-                return;
-            }
-
-            // -> If the media data cannot be fetched at all, due to network errors, causing the user agent to give up trying to
-            //    fetch the resource
-            if (self->ready_state() == ReadyState::HaveNothing) {
-                fetch_data->stream->close();
-                fetch_data->failure_callback->function()(maybe_verify_response_failure.release_value());
-                return;
-            }
-
-            // -> If the connection is interrupted after some media data has been received, causing the user agent to give up trying
-            //    to fetch the resource
-            // NB: Once readyState is past HAVE_NOTHING, a failed response answers a refetch the playback manager asked
-            //     for. So it's a fatal network error, not a candidate to fail over from. Gecko/WebKit/Blink do so too.
-            self->queue_interrupted_fetch_steps();
-            return;
-        }
-
-        // 2. Let updateMedia be to queue a media element task given the media element to run the first appropriate steps from the media data processing
-        //    steps list below. (A new task is used for this so that the work described below occurs relative to the appropriate media element event task
-        //    source rather than using the networking task source.)
-        auto update_media = GC::create_function(self->heap(), GC::captures(GC::Weak(self), first_byte, fetch_generation, response_is_cors_cross_origin), [](auto& weak_self, auto& first_byte, auto& fetch_generation, auto& response_is_cors_cross_origin, ByteBuffer media_data) {
-            if (!weak_self)
-                return;
-            if (fetch_generation != weak_self->m_current_fetch_generation)
-                return;
-            auto& fetch_data = weak_self->m_remote_fetch_data;
-
-            // AD-HOC: A body can run on past the end of its Content-Range, where its bytes have no known place in the
-            //         resource. Drop them, and end the fetch there.
-            auto media_bytes = media_data.bytes();
-            auto reached_range_end = false;
-            if (fetch_data->range_end.has_value()) {
-                auto bytes_left_in_range = fetch_data->range_end.value() - fetch_data->offset;
-                if (media_bytes.size() >= bytes_left_in_range) {
-                    media_bytes = media_bytes.trim(bytes_left_in_range);
-                    reached_range_end = true;
-                }
-            }
-
-            // 6. Update the media data with the contents of response's unsafe response obtained in this fashion. response can be CORS-same-origin or
-            //    CORS-cross-origin; this affects whether subtitles referenced in the media data are exposed in the API and, for video elements, whether
-            //    a canvas gets tainted when the video is drawn on it.
-            if (response_is_cors_cross_origin)
-                weak_self->set_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN, true);
-            // AD-HOC: Media data that would end past the largest byte offset has nowhere to go, so the fetch fails.
-            if (fetch_data->stream->add_chunk_at(fetch_data->offset, media_bytes).is_error()) {
-                weak_self->queue_interrupted_fetch_steps();
-                return;
-            }
-            fetch_data->offset += media_bytes.size();
-
-            weak_self->queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.process_media_data(DOM::RustFFI::MediaFetchingStatus::Ongoing);
-            }));
-
-            if (reached_range_end) {
-                // NB: Tasks that the stopped fetch already queued must not continue it.
-                weak_self->m_current_fetch_generation++;
-                if (auto& fetch_controller = fetch_data->fetch_controller)
-                    fetch_controller->stop_fetch();
-                weak_self->process_end_of_remote_media(first_byte, true);
-            }
-        });
-
-        // 3. Let processEndOfMedia be the following step: If the fetching process has completes without errors, including decoding the media data,
-        //    and if all of the data is available to the user agent without network access, then, the user agent must move on to the final step below.
-        //    This might never happen, e.g. when streaming an infinite resource such as web radio, or if the resource is longer than the user agent's
-        //    ability to cache data.
-        auto response_is_partial = response->status() == 206;
-        auto process_end_of_media = GC::create_function(self->heap(), GC::captures(GC::Weak(self), first_byte, fetch_generation, response_is_partial), [](auto& weak_self, auto& first_byte, auto& fetch_generation, auto& response_is_partial) {
-            if (!weak_self)
-                return;
-            if (fetch_generation != weak_self->m_current_fetch_generation)
-                return;
-
-            weak_self->process_end_of_remote_media(first_byte, response_is_partial);
-        });
-
-        // 5. Otherwise, incrementally read response's body given updateMedia, processEndOfMedia, an empty algorithm, and global.
-
-        // AD-HOC: We need to pass a non-empty error algorithm in order to invoke the requisite steps.
-        auto process_body_error = GC::create_function(self->heap(), GC::captures(GC::Weak(self), fetch_generation), [](auto& weak_self, auto& fetch_generation, Streams::StreamError) {
-            if (!weak_self)
-                return;
-            if (fetch_generation != weak_self->m_current_fetch_generation)
-                return;
-
-            weak_self->queue_interrupted_fetch_steps();
-        });
-
-        // AD-HOC: A response with a null body status (204, 205, 304) has nothing to read, so treat the resource as
-        //         complete with no content, so that it fails to parse metadata.
-        if (!response->body()) {
-            process_end_of_media->function()();
-            return;
-        }
-
-        response->body()->incrementally_read(HTML::relevant_settings_object(*self), update_media, process_end_of_media, process_body_error, GC::Ref { global_settings_object });
+    m_media_stream_playback->on_track_removed = GC::weak_callback(*this, [](auto& self, u64 track_identifier) {
+        self.on_media_stream_track_removed(track_identifier);
     });
+    m_media_stream_playback->on_active_change = GC::weak_callback(*this, [](auto& self, bool active) {
+        self.on_media_stream_active_change(active);
+    });
+    m_media_stream_playback->on_track_failed = GC::weak_callback(*this, [](auto& self) {
+        self.update_media_stream_ready_state();
+    });
+    m_media_stream_playback->on_adding_tracks_change = GC::weak_callback(*this, [](auto& self) {
+        self.update_pending_activity();
+    });
+    update_volume();
+    playback_manager().start();
 
-    m_remote_fetch_data->fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-void HTMLMediaElement::process_end_of_remote_media(u64 first_byte, bool response_is_partial)
-{
-    auto& fetch_data = m_remote_fetch_data;
-    fetch_data->fetch_controller = nullptr;
-
-    // AD-HOC: A server may send only part of the range that was requested, and leave the client to request the
-    //         rest (RFC 9110, section 15.3.7).
-    auto received_data = fetch_data->offset > first_byte;
-    auto reached_resource_end = fetch_data->resource_length.has_value() && fetch_data->offset >= fetch_data->resource_length.value();
-    if (response_is_partial && received_data && !reached_resource_end) {
-        run_remote_mode_resource_fetch_steps(fetch_data->offset, ++m_current_fetch_generation);
-        return;
-    }
-
-    // AD-HOC: A partial response that sent none of its range leaves the bytes from there unavailable.
-    if (response_is_partial && !received_data && !reached_resource_end) {
-        if (ready_state() == ReadyState::HaveNothing) {
-            fetch_data->stream->close();
-            fetch_data->failure_callback->function()(Utf16String::formatted("Partial response from byte {} has no data", first_byte));
-            return;
-        }
-        queue_interrupted_fetch_steps();
-        return;
-    }
-
-    fetch_data->stream->close();
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, GC::Ref<GC::Function<void(Utf16String)>> failure_callback)
-{
-    // 1. Let mode be remote.
-    // 2. If the algorithm was invoked with media provider object, then set mode to local.
-    // 3. If mode is remote, then let the current media resource be the resource given by the URL record passed to this
-    //    algorithm; otherwise, let the current media resource be the resource given by the media provider object.
-    //    Either way, the current media resource is now the element's media resource.
-    // NB: The mode is already determined to be local, so only the "mode is local" steps apply.
-
-    // FIXME: 4. Remove all media-resource-specific text tracks from the media element's list of pending text tracks, if any.
-
-    // 5. Run the appropriate steps from the following list:
-    //    -> If mode is remote
-    //    -> Otherwise (mode is local)
-
-    // https://w3c.github.io/media-source/#mediasource-attach
-    // At the beginning of the "Otherwise (mode is local)" section of the resource fetch algorithm,
-    // execute the additional steps, below.
-
-    media_provider.visit(
-        // 1. If the resource fetch algorithm was invoked with a media provider object that is a MediaSource object, a
-        //    MediaSourceHandle object or a URL record whose object is a MediaSource object, then:
-        [&](GC::Ref<MediaSourceExtensions::MediaSource> media_source) {
-            // FIXME: -> If the media provider object is a URL record whose object is a MediaSource that was constructed in
-            //           a DedicatedWorkerGlobalScope, such as would occur if attempting to use a MediaSource object URL
-            //           from a DedicatedWorkerGlobalScope MediaSource
-            //               Run the "If the media data cannot be fetched at all, due to network errors, causing the user
-            //               agent to give up trying to fetch the resource" steps of the resource fetch algorithm's media
-            //               data processing steps list.
-
-            // FIXME: -> If the media provider object is a MediaSourceHandle whose [[Detached]] internal slot is true
-            //               Run the "If the media data cannot be fetched at all, due to network errors, causing the user
-            //               agent to give up trying to fetch the resource" steps of the resource fetch algorithm's media
-            //               data processing steps list.
-
-            // FIXME: -> If the media provider object is a MediaSourceHandle whose underlying MediaSource's [[has ever been
-            //           attached]] internal slot is true
-            //               Run the "If the media data cannot be fetched at all, due to network errors, causing the user
-            //               agent to give up trying to fetch the resource" steps of the resource fetch algorithm's media
-            //               data processing steps list.
-
-            // -> If readyState is NOT set to "closed"
-            if (!media_source->ready_state_is_closed()) {
-                // Run the "If the media data cannot be fetched at all, due to network errors, causing the user agent to
-                // give up trying to fetch the resource" steps of the resource fetch algorithm's media data processing
-                // steps list.
-                failure_callback->function()("MediaSource is not closed"_utf16);
-            }
-            // -> Otherwise
-            else {
-                // 1. Set the MediaSource's [[has ever been attached]] internal slot to true.
-                media_source->set_has_ever_been_attached();
-
-                // 2. Set the media element's delaying-the-load-event-flag to false.
-                DOM::RustFFI::rust_html_media_set_delaying_the_load_event(this, false);
-
-                // FIXME: 3. If the MediaSource was constructed in a DedicatedWorkerGlobalScope, then setup worker
-                //           attachment communication and open the MediaSource:
-                //            1. Set [[channel with worker]] to be a new MessageChannel.
-                //            2. Set [[port to worker]] to the port1 value of [[channel with worker]].
-                //            3. Execute StructuredSerializeWithTransfer with the port2 of [[channel with worker]] as both
-                //               the value and the sole member of the transferList, and let the result be serialized port2.
-                //            4. Queue a task on the MediaSource's DedicatedWorkerGlobalScope that will
-                //                1. Execute StructuredDeserializeWithTransfer with serialized port2 and
-                //                   DedicatedWorkerGlobalScope's realm, and set [[port to main]] to be the resulting
-                //                   deserialized clone of the transferred port2 value of [[channel with worker]].
-                //                2. Set the readyState attribute to "open".
-                //                3. Queue a task to fire an event named sourceopen at the MediaSource.
-
-                // Otherwise, the MediaSource was constructed in a Window:
-                // FIXME: 1. Set [[channel with worker]] null.
-                //        2. Set [[port to worker]] null.
-                //        3. Set [[port to main]] null.
-
-                media_source->set_assigned_to_media_element(*this);
-                m_media_core.attached_media_source = media_source;
-                update_pending_activity();
-                set_up_playback_manager_for_local(failure_callback);
-
-                // 4. Set the readyState attribute to "open".
-                // 5. Queue a task to fire an event named sourceopen at the MediaSource.
-                media_source->set_ready_state_to_open_and_fire_sourceopen_event();
-
-                // FIXME: 4. Continue the resource fetch algorithm by running the remaining "Otherwise (mode is local)"
-                //           steps, with these requirements:
-                //            1. Text in the resource fetch algorithm or the media data processing steps list that refers
-                //               to "the download", "bytes received", or "whenever new data for the current media resource
-                //               becomes available" refers to data passed in via appendBuffer().
-                //            2. References to HTTP in the resource fetch algorithm and the media data processing steps
-                //               list shall not apply because the HTMLMediaElement does not fetch media data via HTTP when
-                //               a MediaSource is attached.
-
-                // NB: Since we haven't created a RemoteFetchData instance and assigned it here, we won't do anything
-                //     further with regard to the HTTP fetch. Data received, etc. is handled largely through
-                //     the demuxers that our PlaybackManager is given.
-            }
-        },
-        [&](GC::Ref<MediaCapture::MediaStream> stream) {
-            // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-            // NB: The stream's tracks play through the playback manager like any other media, so that it keeps them in
-            //     sync and the element's controls apply to them.
-            DOM::RustFFI::rust_html_media_adopt_playback_manager(&m_media_core, document().page().client().create_media_playback_manager(MediaClient::PlaybackMode::Live).leak());
-            install_playback_debug_info_reporter();
-            set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
-            set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
-
-            m_playback_manager_failure_callback = GC::create_function(GC::Heap::the(), GC::captures(failure_callback), [](auto& failure_callback, Utf16String error_message) {
-                failure_callback->function()(move(error_message));
-            });
-            listen_for_playback_manager_errors();
-            DOM::RustFFI::rust_html_media_listen_to_playback_manager(this, DOM::RustFFI::PlaybackManagerSource::MediaStream);
-
-            // NB: An audio element has ended playback once the stream is inaudible, and a video element once it is inactive.
-            auto activity_of = is<HTMLAudioElement>(*this) ? MediaStreamPlayback::ActivityOf::AudioTracks : MediaStreamPlayback::ActivityOf::AnyTrack;
-            m_media_stream_playback = MediaStreamPlayback::create(playback_manager(), stream, activity_of);
-            set_media_flag(DOM::RustFFI::MEDIA_PLAYS_MEDIA_STREAM, true);
-            m_media_stream_playback->on_track_added = GC::weak_callback(*this, [](auto& self, MediaClient::Track const& track, Utf16String const& media_stream_track_id) {
-                self.on_media_stream_track_added(track, media_stream_track_id);
-            });
-            m_media_stream_playback->on_track_removed = GC::weak_callback(*this, [](auto& self, u64 track_identifier) {
-                self.on_media_stream_track_removed(track_identifier);
-            });
-            m_media_stream_playback->on_active_change = GC::weak_callback(*this, [](auto& self, bool active) {
-                self.on_media_stream_active_change(active);
-            });
-            m_media_stream_playback->on_track_failed = GC::weak_callback(*this, [](auto& self) {
-                self.update_media_stream_ready_state();
-            });
-            m_media_stream_playback->on_adding_tracks_change = GC::weak_callback(*this, [](auto& self) {
-                self.update_pending_activity();
-            });
-            update_volume();
-            playback_manager().start();
-
-            set_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE, false);
-            // NB: A stream that has no track yet may never get one, so it doesn't hold up the document's load event, nor
-            //     count as a load in progress.
-            set_network_state(NetworkState::Idle);
-            DOM::RustFFI::rust_html_media_set_delaying_the_load_event(this, false);
-            if (m_media_stream_playback->stream_is_active())
-                on_media_stream_active_change(true);
-        },
-        [&](GC::Ref<FileAPI::Blob>) {
-            // FIXME: Support File objects.
-            failure_callback->function()("File objects are not supported"_utf16);
-        },
-        [](Empty) { });
-
-    // The resource described by the current media resource, if any, contains the media data. It is
-    // CORS-same-origin.
-    //
-    // If the current media resource is a raw data stream (e.g. from a File object), then to determine the
-    // format of the media resource, the user agent must use the rules for sniffing audio and video
-    // specifically. Otherwise, if the data stream is pre-decoded, then the format is the format given by the
-    // relevant specification.
-    //
-    // Whenever new data for the current media resource becomes available, queue a media element task given the
-    // media element to run the first appropriate steps from the media data processing steps list below.
-    //
-    // When the current media resource is permanently exhausted (e.g. all the bytes of a Blob have been processed),
-    // if there were no decoding errors, then the user agent must move on to the final step below. This might never
-    // happen, e.g. if the current media resource is a MediaStream.
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#verify-a-media-response
-Optional<Utf16String> HTMLMediaElement::verify_response_or_get_failure_reason(GC::Ref<Fetch::Infrastructure::ResponseView> response, u64 first_byte)
-{
-    // 1. If response is a network error, then return false.
-    if (response->is_network_error()) {
-        VERIFY(response->network_error_message().has_value());
-        return Utf16String::from_utf8(*response->network_error_message());
-    }
-
-    // 2. If byteRange is "entire resource", then return true.
-    // NB: We always fetch a range.
-
-    // 3. Let internalResponse be response's unsafe response.
-    auto internal_response = response->unsafe_response();
-
-    // 4. If internalResponse's status is 200, then return true.
-    if (internal_response->status() == 200) {
-        m_remote_fetch_data->offset = 0;
-        m_remote_fetch_data->range_end = {};
-        if (auto content_length = internal_response->header_list()->extract_length(); content_length.has<u64>())
-            m_remote_fetch_data->stream->set_expected_size(content_length.get<u64>());
-        // NB: The server sent the entire resource for a range request, whatever its Accept-Ranges header says. So
-        //     later requests for data wait for this fetch to reach it, rather than starting it over from the beginning.
-        m_remote_fetch_data->accepts_byte_ranges = false;
-        return {};
-    }
-
-    // 5. If internalResponse's status is not 206, then return false.
-    if (internal_response->status() != 206)
-        return Utf16String::formatted("Unexpected status code: {}", internal_response->status());
-
-    // 6. If the result of extracting content-range values from internalResponse is failure, then return false.
-    auto maybe_content_range = internal_response->header_list()->extract_content_range_values();
-    if (!maybe_content_range.has<HTTP::HeaderList::ContentRangeValues>())
-        return Utf16String::formatted("Failed to extract values from Content-Range: {}", internal_response->header_list()->get("Content-Range"sv));
-
-    auto const& content_range = maybe_content_range.get<HTTP::HeaderList::ContentRangeValues>();
-
-    // AD-HOC: The server chooses where its bytes land in the resource, so hold it to the range that was asked for.
-    //         Otherwise a response could place bytes anywhere, including past the end of the representable resource.
-    if (content_range.last_byte_pos < content_range.first_byte_pos)
-        return Utf16String::formatted("Content-Range ends before it begins: {}", internal_response->header_list()->get("Content-Range"sv));
-    if (content_range.complete_length.has_value() && content_range.last_byte_pos >= content_range.complete_length.value())
-        return Utf16String::formatted("Content-Range extends past the complete length: {}", internal_response->header_list()->get("Content-Range"sv));
-    if (content_range.first_byte_pos != first_byte)
-        return Utf16String::formatted("Content-Range does not begin at the requested byte {}: {}", first_byte, internal_response->header_list()->get("Content-Range"sv));
-
-    m_remote_fetch_data->offset = content_range.first_byte_pos;
-    m_remote_fetch_data->range_end = AK::saturating_add<u64>(content_range.last_byte_pos, 1);
-    if (content_range.complete_length.has_value()) {
-        m_remote_fetch_data->resource_length = content_range.complete_length.value();
-        m_remote_fetch_data->stream->set_expected_size(content_range.complete_length.value());
-    }
-
-    return {};
+    set_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE, false);
+    // NB: A stream that has no track yet may never get one, so it doesn't hold up the document's load event, nor
+    //     count as a load in progress.
+    set_network_state(NetworkState::Idle);
+    DOM::RustFFI::rust_html_media_set_delaying_the_load_event(this, false);
+    if (m_media_stream_playback->stream_is_active())
+        on_media_stream_active_change(true);
 }
 
 bool HTMLMediaElement::should_hold_screen_wake_lock() const
@@ -1719,39 +934,6 @@ void HTMLMediaElement::update_screen_wake_lock()
     }
 
     m_screen_wake_lock.clear();
-}
-
-void HTMLMediaElement::handle_data_request(Optional<u64> offset)
-{
-    VERIFY(m_remote_fetch_data);
-
-    if (error() || m_remote_fetch_data->fetching_was_interrupted)
-        return;
-
-    auto& fetch_controller = m_remote_fetch_data->fetch_controller;
-
-    if (!offset.has_value()) {
-        if (fetch_controller) {
-            fetch_controller->stop_fetch();
-            fetch_controller = nullptr;
-        }
-        // Tasks that the stopped fetch already queued must not continue it.
-        m_current_fetch_generation++;
-        return;
-    }
-
-    if (!m_remote_fetch_data->accepts_byte_ranges) {
-        if (!fetch_controller)
-            load_remote_resource(0);
-        return;
-    }
-
-    if (fetch_controller) {
-        fetch_controller->stop_fetch();
-        fetch_controller = nullptr;
-    }
-
-    load_remote_resource(offset.value());
 }
 
 void HTMLMediaElement::set_audio_track_enabled(AudioTrack& audio_track, bool enabled)
@@ -1783,7 +965,7 @@ void HTMLMediaElement::update_playback_of_audio_track(AudioTrack const& audio_tr
             playback_manager().enable_an_audio_track(track_identifier);
         else
             playback_manager().disable_an_audio_track(track_identifier);
-        stop_suspending_the_download_after_a_track_change();
+        DOM::RustFFI::rust_html_media_stop_suspending_the_download_after_a_track_change(this);
     }
 
     update_audio_play_state();
@@ -1939,7 +1121,7 @@ void HTMLMediaElement::select_video_track(GC::Ptr<VideoTrack> video_track)
     }
 
     m_selected_video_track = video_track;
-    stop_suspending_the_download_after_a_track_change();
+    DOM::RustFFI::rust_html_media_stop_suspending_the_download_after_a_track_change(this);
     if (video_track) {
         auto track = video_track->track_in_playback_manager();
         attach_selected_video_track_sink(track.identifier);
@@ -2160,238 +1342,6 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
         self.audio_tracks()->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self)), EventNames::removetrack, GC::Ref { *audio_track }));
     }),
         Task::Retention::KeptUntilRunnable);
-}
-
-void HTMLMediaElement::on_metadata_parsed(SourceType source_type)
-{
-    DOM::RustFFI::rust_html_media_metadata_parsed(this, source_type == SourceType::Remote);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-void HTMLMediaElement::set_up_playback_manager_for_remote()
-{
-    DOM::RustFFI::rust_html_media_adopt_playback_manager(&m_media_core, document().page().client().create_media_playback_manager().leak());
-    install_playback_debug_info_reporter();
-
-    playback_manager().set_playback_rate(static_cast<float>(m_media_core.playback_rate));
-    update_volume();
-
-    set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
-    set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
-
-    // NB: The spec is unclear on whether the following media resource track conditions should trigger multiple
-    //     times on one media resource, but it is implied to be possible by the start of the "Media elements"
-    //     section, where it says that a "media resource can have multiple audio and video tracks."
-    //     https://html.spec.whatwg.org/multipage/media.html#media-elements
-    //     Therefore, we enumerate all the available tracks into our VideoTrackList and AudioTrackList.
-
-    m_playback_manager_failure_callback = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }), [](auto& weak_self, Utf16String error_message) {
-        if (!weak_self)
-            return;
-        auto& self = *weak_self;
-
-        // 1. The user agent should cancel the fetching process.
-        VERIFY(self.m_remote_fetch_data);
-        auto failure_callback = exchange(self.m_remote_fetch_data->failure_callback, nullptr);
-        self.cancel_the_fetching_process();
-
-        // 2. Abort this subalgorithm, returning to the resource selection algorithm.
-        failure_callback->function()(move(error_message));
-    });
-
-    auto add_media_source_promise = playback_manager().add_media_source(*m_remote_fetch_data->stream);
-    add_media_source_promise
-        ->when_resolved(GC::weak_callback(*this, [playback_manager_generation = m_media_core.playback_manager.generation()](auto& self, MediaClient::RemotePlaybackManager::AddedTracks& added_tracks) {
-            auto playback_manager_is_gone = [&] {
-                return !self.has_playback_manager() || self.m_media_core.playback_manager.generation() != playback_manager_generation;
-            };
-            self.listen_for_playback_manager_errors();
-
-            // -> If the media resource is found to have an audio track
-            for (auto const& track : added_tracks.audio_tracks) {
-                self.on_audio_track_added(track);
-                if (playback_manager_is_gone())
-                    return;
-            }
-
-            // -> If the media resource is found to have a video track
-            for (auto const& track : added_tracks.video_tracks) {
-                self.on_video_track_added(track);
-                if (playback_manager_is_gone())
-                    return;
-            }
-
-            // -> Once enough of the media data has been fetched to determine the duration of the media resource, its dimensions, and other metadata
-            self.on_metadata_parsed(SourceType::Remote);
-
-            // NB: The initial source state may already contain a complete scan, with no later change.
-            self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.maybe_complete_remote_fetch();
-            }));
-        }))
-        .when_rejected(GC::weak_callback(*this, [](auto& self, MediaClient::DecoderError& error) {
-            Optional<u64> playback_manager_generation;
-            if (self.has_playback_manager())
-                playback_manager_generation = self.m_media_core.playback_manager.generation();
-            self.handle_playback_manager_error(Utf16String::from_utf8(error.description()), playback_manager_generation);
-        }));
-
-    DOM::RustFFI::rust_html_media_listen_to_playback_manager(this, DOM::RustFFI::PlaybackManagerSource::Remote);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-void HTMLMediaElement::listen_for_playback_manager_errors()
-{
-    DOM::RustFFI::rust_html_media_listen_for_playback_manager_errors(this);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-void HTMLMediaElement::handle_playback_manager_error(Utf16String error_description, Optional<u64> playback_manager_generation)
-{
-
-    // NB: Queue a task for this so that we don't destroy the PlaybackManager within one of its callbacks when we
-    //     call forget_media_resource_specific_tracks().
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_description), playback_manager_generation), [](auto& error_description, auto& playback_manager_generation, HTMLMediaElement& self) {
-        if (self.error())
-            return;
-        if (!playback_manager_generation.has_value() || !self.has_playback_manager() || self.m_media_core.playback_manager.generation() != playback_manager_generation.value())
-            return;
-
-        // NB: Failures to add a media source and failures during playback are both handled here, so the ready state
-        //     decides which of the failure steps below apply: until metadata arrives the resource was never established
-        //     as usable.
-
-        // -> If the media data is corrupted
-        if (self.ready_state() != ReadyState::HaveNothing) {
-            self.set_decoder_error(move(error_description));
-            return;
-        }
-
-        // -> If the media data can be fetched but is found by inspection to be in an unsupported format, or can otherwise not be rendered at all
-        self.run_playback_manager_failure_callback(move(error_description));
-    }),
-        Task::Retention::KeptUntilRunnable);
-}
-
-void HTMLMediaElement::run_playback_manager_failure_callback(Utf16String error_description)
-{
-    // The callback is taken by the first failure. Later failures find the dedicated media source failure steps already
-    // queued, and those set the error.
-    auto failure_callback = exchange(m_playback_manager_failure_callback, nullptr);
-    if (!failure_callback)
-        return;
-    failure_callback->function()(move(error_description));
-}
-
-void HTMLMediaElement::queue_media_source_failure_steps(MediaSourceFailureSteps failure_steps)
-{
-    if (!has_playback_manager())
-        return;
-
-    // The MediaSource runs its end of stream algorithm from within media client callbacks, so the steps run in a task
-    // as the playback manager's errors do.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failure_steps, m_media_core.playback_manager.generation()), [](auto& failure_steps, auto& playback_manager_generation, HTMLMediaElement& self) {
-        if (self.error())
-            return;
-        if (!self.has_playback_manager() || self.m_media_core.playback_manager.generation() != playback_manager_generation)
-            return;
-
-        switch (failure_steps) {
-        case MediaSourceFailureSteps::MediaDataCannotBeFetched:
-            self.run_playback_manager_failure_callback("MediaSource ended with a network error"_utf16);
-            return;
-        case MediaSourceFailureSteps::ConnectionInterrupted:
-            self.process_media_data(DOM::RustFFI::MediaFetchingStatus::Interrupted);
-            return;
-        case MediaSourceFailureSteps::UnsupportedFormat:
-            self.run_playback_manager_failure_callback("MediaSource ended with a decode error"_utf16);
-            return;
-        case MediaSourceFailureSteps::MediaDataIsCorrupted:
-            self.set_decoder_error("MediaSource ended with a decode error"_utf16);
-            return;
-        }
-        VERIFY_NOT_REACHED();
-    }),
-        Task::Retention::KeptUntilRunnable);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-void HTMLMediaElement::set_up_playback_manager_for_local(GC::Ref<GC::Function<void(Utf16String)>> failure_callback)
-{
-    DOM::RustFFI::rust_html_media_adopt_playback_manager(&m_media_core, document().page().client().create_media_playback_manager().leak());
-    install_playback_debug_info_reporter();
-
-    playback_manager().set_playback_rate(static_cast<float>(m_media_core.playback_rate));
-    update_volume();
-
-    set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
-    set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
-
-    // NB: The Media Source Extensions spec creates the tracks in its initialization segment received algorithm, and
-    //     SourceBuffer runs the steps once enough of the media data has been fetched to determine its metadata.
-
-    m_playback_manager_failure_callback = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }, failure_callback), [](auto& weak_self, auto& failure_callback, Utf16String error_message) {
-        if (!weak_self)
-            return;
-        auto& self = *weak_self;
-
-        // 1. The user agent should cancel the fetching process.
-        self.cancel_the_fetching_process();
-
-        // 2. Abort this subalgorithm, returning to the resource selection algorithm.
-        failure_callback->function()(move(error_message));
-    });
-    listen_for_playback_manager_errors();
-
-    DOM::RustFFI::rust_html_media_listen_to_playback_manager(this, DOM::RustFFI::PlaybackManagerSource::MediaSource);
-}
-
-void HTMLMediaElement::queue_interrupted_fetch_steps()
-{
-    VERIFY(m_remote_fetch_data);
-    if (auto& fetch_controller = m_remote_fetch_data->fetch_controller) {
-        fetch_controller->stop_fetch();
-        fetch_controller = nullptr;
-    }
-    m_remote_fetch_data->fetching_was_interrupted = true;
-
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(m_remote_fetch_data->id), [](auto& fetch_data_id, HTMLMediaElement& self) {
-        if (!self.m_remote_fetch_data || self.m_remote_fetch_data->id != fetch_data_id || self.error())
-            return;
-        self.process_media_data(DOM::RustFFI::MediaFetchingStatus::Interrupted);
-    }),
-        Task::Retention::KeptUntilRunnable);
-}
-
-void HTMLMediaElement::maybe_complete_remote_fetch()
-{
-    if (error() || !m_remote_fetch_data || !has_playback_manager())
-        return;
-    auto& fetch_data = *m_remote_fetch_data;
-    auto resource_is_complete = playback_manager().buffered_time_ranges().resource_is_complete;
-    if (fetch_data.resource_was_complete == resource_is_complete)
-        return;
-    // NB: Record the transition before dispatching events, which can synchronously start another load.
-    fetch_data.resource_was_complete = resource_is_complete;
-    update_download_suspension();
-    if (resource_is_complete)
-        process_media_data(DOM::RustFFI::MediaFetchingStatus::Complete);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-void HTMLMediaElement::process_media_data(DOM::RustFFI::MediaFetchingStatus fetching_status)
-{
-    DOM::RustFFI::rust_html_media_process_media_data(this, fetching_status);
-}
-
-// https://w3c.github.io/media-source/#mediasource-detach
-void HTMLMediaElement::detach_attached_media_source()
-{
-    if (!m_media_core.attached_media_source)
-        return;
-    m_media_core.attached_media_source->detach_from_media_element();
-    m_media_core.attached_media_source = nullptr;
-    update_pending_activity();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#forget-the-media-element's-media-resource-specific-tracks
@@ -2766,6 +1716,97 @@ double web_html_media_element_timeline_offset(HTMLMediaElement*);
 double web_html_media_element_timeline_offset(HTMLMediaElement* element)
 {
     return element->timeline_offset_in_milliseconds();
+}
+
+extern "C" {
+Fetch::Infrastructure::FetchController* web_html_media_element_fetch(DOM::Node&, Fetch::Infrastructure::Request*, u64 first_byte, u32 fetch_generation);
+
+// Defined in Bindings/Rust/src/html/html_media_element.rs.
+void web_rust_html_media_element_process_response(DOM::Node*, Fetch::Infrastructure::ResponseView*, u64 first_byte, u32 fetch_generation);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+Fetch::Infrastructure::FetchController* web_html_media_element_fetch(DOM::Node& element, Fetch::Infrastructure::Request* request, u64 first_byte, u32 fetch_generation)
+{
+    Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
+    fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { element }, first_byte, fetch_generation), [](auto& weak_element, auto& first_byte, auto& fetch_generation, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
+        if (weak_element)
+            web_rust_html_media_element_process_response(weak_element.ptr().ptr(), response.ptr(), first_byte, fetch_generation);
+    });
+
+    return Fetch::Fetching::fetch(HTML::relevant_settings_object(element), *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+void web_html_media_element_stop_fetch(void* fetch_controller)
+{
+    static_cast<Fetch::Infrastructure::FetchController*>(fetch_controller)->stop_fetch();
+}
+
+void web_html_media_element_track_added(Node* element, void const* ffi_track)
+{
+    auto track = MediaClient::Track::from_ffi(*static_cast<MediaClient::RustFFI::FfiTrack const*>(ffi_track));
+    auto& media_element = as<HTML::HTMLMediaElement>(*element);
+    if (track.type() == MediaClient::TrackType::Video)
+        media_element.on_video_track_added(track);
+    else
+        media_element.on_audio_track_added(track);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+bool web_html_media_element_obtain_media_provider_object(Node* element, void const* raw_url, void** media_source)
+{
+    URL::URL url_record;
+    url_record.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    auto& document = element->document();
+
+    // AD-HOC: Skip these steps if the URL has no blob URL entry. Otherwise, we'll access a nonexistent
+    //         blob URL entry below.
+    auto blob_url_entry = FileAPI::blob_url_entry_in_the_user_agent_store(document.page(), url_record);
+    if (!blob_url_entry.has_value())
+        return false;
+
+    // 1. Let isTopLevelSelfFetch be false.
+    auto is_top_level_self_fetch = false;
+    // 2. Let settingsObject be the media element's node document's relevant settings object.
+    auto& settings_object = document.relevant_settings_object();
+    // 3. Let global be the media element's node document's relevant global object.
+    auto const* global_window = as_if<HTML::Window>(*document.relevant_global_event_target());
+    // 4. If all of the following conditions are true:
+    if (
+        // global is a Window object;
+        global_window != nullptr &&
+        // global's navigable is not null;
+        global_window->navigable() != nullptr &&
+        // global's navigable's parent is null; and
+        global_window->navigable()->parent() == nullptr &&
+        // settingsObject's creation URL equals the URL record,
+        settings_object.creation_url == url_record) {
+        // then set isTopLevelSelfFetch to true.
+        is_top_level_self_fetch = true;
+    }
+
+    // 5. Let stringOrEnvironment be "top-level-self-fetch" if isTopLevelSelfFetch is true; otherwise settingsObject.
+    // AD-HOC: settingsObject is given as its storage key for non-storage purposes, the only part of it that
+    //         obtaining a blob object reads.
+    auto string_or_environment = [&] -> Variant<StorageAPI::StorageKey, FileAPI::TopLevelSelfFetch> {
+        if (is_top_level_self_fetch)
+            return FileAPI::TopLevelSelfFetch();
+        return StorageAPI::obtain_a_storage_key_for_non_storage_purposes(settings_object);
+    }();
+
+    // 6. Let object be the result of obtaining a blob object using the URL record's blob URL entry and stringOrEnvironment.
+    auto object = FileAPI::obtain_a_blob_object(*blob_url_entry, string_or_environment);
+
+    if (!object.has_value() || !object->has<FileAPI::SerializedBlobURLEntry::MediaSource>())
+        return false;
+
+    if (auto blob_entry = FileAPI::local_blob_url_entry(url_record); blob_entry.has_value())
+        *media_source = blob_entry->object.get<GC::Ref<MediaSourceExtensions::MediaSource>>().ptr();
+    return true;
 }
 
 }

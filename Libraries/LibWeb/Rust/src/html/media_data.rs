@@ -12,46 +12,74 @@
 //! the ready state that the buffered media data gives, and whether an element keeps itself alive.
 //! https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
 //!
-//! C++ keeps the fetch, which the steps here reach through hooks::media_step() and hooks::set_media_error(), and the
-//! playback manager that decodes the media data, which it lends through hooks::media_playback_manager().
+//! The Rust bindings make the request for the fetch and read its response, see [`MediaElementOps`]. C++ keeps the tracks
+//! and the playback of a MediaStream, which the steps here reach through hooks::media_step().
 
 use crate::dom::entry_node::EntryNode;
+use core::cell::Cell;
+use core::cell::RefCell;
+use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
+use std::rc::Weak;
+use std::sync::OnceLock;
 
+use ak::Utf16String;
 use ak::Utf16StringUnits;
 use ak::time::Duration;
 use ak::time::MonotonicTime;
 use libgc_api::WeakImpl;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
+use libmediaclient_rust::ffi::FfiTrack;
+use libmediaclient_rust::remote_media_stream::RemoteMediaStream;
+use liburl_rust::RustUrl;
+use liburl_rust::Url;
 
+use crate::dom::dispatch::fire_an_event;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
 use crate::dom::hooks::MediaTask;
+use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
+use crate::dom::trace::InterfaceObjectRef;
+use crate::html::event_loop::task::TaskRetention;
+use crate::html::event_loop::task::queue_a_media_element_task;
 use crate::html::media::HAVE_CURRENT_DATA;
 use crate::html::media::HAVE_ENOUGH_DATA;
 use crate::html::media::HAVE_FUTURE_DATA;
 use crate::html::media::HAVE_METADATA;
 use crate::html::media::HAVE_NOTHING;
 use crate::html::media::MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT;
+use crate::html::media::MEDIA_DATA_IS_CORS_CROSS_ORIGIN;
 use crate::html::media::MEDIA_ENDED;
 use crate::html::media::MEDIA_ERROR_NONE;
-use crate::html::media::MEDIA_HAS_SOURCE_SELECTION;
+use crate::html::media::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK;
+use crate::html::media::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK;
 use crate::html::media::MEDIA_PLAYS_MEDIA_STREAM;
 use crate::html::media::MEDIA_SEEKING;
+use crate::html::media::MEDIA_SHOW_POSTER;
 use crate::html::media::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT;
+use crate::html::media::MediaProviderKind;
 use crate::html::media::NETWORK_EMPTY;
 use crate::html::media::NETWORK_IDLE;
 use crate::html::media::NETWORK_LOADING;
 use crate::html::media::NETWORK_NO_SOURCE;
+use crate::html::media::PlaybackManagerSource;
+use crate::html::media::detach_attached_media_source;
+use crate::html::media::end_source_selection;
+use crate::html::media::failed_with_attribute;
+use crate::html::media::failed_with_media_provider;
 use crate::html::media::is_delaying_the_load_event;
 use crate::html::media::is_eligible_for_autoplay;
+use crate::html::media::listen_for_playback_manager_errors;
+use crate::html::media::listen_to_playback_manager;
 use crate::html::media::media_core;
 use crate::html::media::media_duration_in_seconds;
 use crate::html::media::playback_manager;
+use crate::html::media::process_next_candidate;
 use crate::html::media::queue_task;
 use crate::html::media::reject_pending_play_promises;
 use crate::html::media::seek_element_accurately;
@@ -63,6 +91,7 @@ use crate::html::media::set_ready_state;
 use crate::html::media::set_show_poster;
 use crate::html::media::step;
 use crate::html::media::take_pending_play_promises;
+use crate::html::media::weak_element;
 use crate::html::media::with_live_element;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
@@ -75,10 +104,8 @@ const MEDIA_ERR_DECODE: u8 = 3;
 pub const MEDIA_ERR_SRC_NOT_SUPPORTED: u8 = 4;
 
 /// How far the fetch of a media resource got, for the media data processing steps list.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum MediaFetchingStatus {
+enum MediaFetchingStatus {
     /// Media data arrived, and more may follow.
     Ongoing,
     /// The entire media resource has been fetched.
@@ -87,8 +114,103 @@ pub enum MediaFetchingStatus {
     Interrupted,
 }
 
-fn fire_event(main_thread: &mut MainThread<'_>, element: NodeRef, event: MediaTask) {
-    hooks::media_step(main_thread, element, MediaStep::FireEvent, f64::from(event as u8));
+/// The media data processing steps that the end of stream algorithm of an attached MediaSource runs.
+/// https://w3c.github.io/media-source/#end-of-stream-algorithm
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaSourceFailureSteps {
+    MediaDataCannotBeFetched,
+    ConnectionInterrupted,
+    UnsupportedFormat,
+    MediaDataIsCorrupted,
+}
+
+/// The steps of the resource selection algorithm that a failure of the resource fetch algorithm returns to.
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FailureSteps {
+    MediaProvider,
+    Attribute,
+    /// For the run of the algorithm in its children mode that the number names.
+    Elements(u64),
+}
+
+/// The fetch of the media resource of a media element, whatever ranges of it are requested.
+pub struct RemoteFetchData {
+    pub url_record: Url,
+    pub stream: Rc<RemoteMediaStream>,
+    fetch_controller: RefCell<Option<WeakImpl>>,
+    pub accepts_byte_ranges: Cell<bool>,
+    pub offset: Cell<u64>,
+    pub range_end: Cell<Option<u64>>,
+    pub resource_length: Cell<Option<u64>>,
+    resource_was_complete: Cell<bool>,
+    download_is_suspended: Cell<bool>,
+    may_suspend_after_first_frame: Cell<bool>,
+    fetching_was_interrupted: Cell<bool>,
+}
+
+impl RemoteFetchData {
+    fn fetch_controller(&self) -> Option<NonNull<c_void>> {
+        self.fetch_controller.borrow().as_ref().and_then(WeakImpl::cell)
+    }
+
+    pub fn clear_fetch_controller(&self) {
+        self.fetch_controller.replace(None);
+    }
+
+    fn stop_fetch(&self) {
+        let fetch_controller = self.fetch_controller.take();
+        if let Some(fetch_controller) = fetch_controller.as_ref().and_then(WeakImpl::cell) {
+            // SAFETY: The fetch controller is live.
+            unsafe { web_html_media_element_stop_fetch(fetch_controller) };
+        }
+    }
+}
+
+impl Drop for RemoteFetchData {
+    fn drop(&mut self) {
+        self.stream.set_data_request_callback(None);
+        self.stop_fetch();
+    }
+}
+
+/// What the Rust bindings do for media elements, which register it with [`register_media_element_ops`].
+pub struct MediaElementOps {
+    /// Fetches the media resource of the element from a byte offset on, for the fetch that a generation names, and
+    /// returns the fetch controller.
+    pub fetch_media_resource: fn(element: &NodeCell, first_byte: u64, fetch_generation: u32) -> NonNull<c_void>,
+    pub media_source_ready_state_is_closed: fn(media_source: InterfaceObjectRef) -> bool,
+    pub media_source_set_has_ever_been_attached: fn(media_source: InterfaceObjectRef),
+    pub media_source_set_assigned_to_media_element: fn(media_source: InterfaceObjectRef, element: &NodeCell),
+    pub media_source_set_ready_state_to_open_and_fire_sourceopen_event: fn(media_source: InterfaceObjectRef),
+    pub media_source_detach_from_media_element: fn(media_source: InterfaceObjectRef),
+}
+
+static OPS: OnceLock<MediaElementOps> = OnceLock::new();
+
+pub(crate) fn ops() -> &'static MediaElementOps {
+    OPS.get()
+        .expect("the bindings register the media element operations before any element exists")
+}
+
+/// Registers what the Rust bindings do for media elements. Only the first call has an effect.
+pub fn register_media_element_ops(ops: MediaElementOps) {
+    OPS.get_or_init(|| ops);
+}
+
+unsafe extern "C" {
+    fn web_html_media_element_stop_fetch(fetch_controller: NonNull<c_void>);
+
+    /// Obtains the object of `url`, a RustUrl that may be a blob URL, for `element`, and answers whether it is a media
+    /// provider object. `media_source` is then the MediaSource, or null where another process created it.
+    fn web_html_media_element_obtain_media_provider_object(
+        element: RawNodeRef,
+        url: *const c_void,
+        media_source: *mut *mut c_void,
+    ) -> bool;
+
+    /// Runs the steps for where the media resource of `element` is found to have `track`, an FfiTrack.
+    fn web_html_media_element_track_added(element: RawNodeRef, track: *const c_void);
 }
 
 fn set_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
@@ -127,7 +249,12 @@ fn should_suspend_the_download(main_thread: &mut MainThread<'_>, element: NodeRe
 
     // NB: Once the media has been played, seeked or had its tracks changed, it is likely to be played again, so we
     //     keep fetching for the rest of the load. Gecko and Blink do the same.
-    if !step(main_thread, element, MediaStep::RemoteFetchMaySuspend) {
+    let remote_fetch_may_suspend = remote_fetch_data(&element).is_some_and(|fetch_data| {
+        !fetch_data.resource_was_complete.get()
+            && fetch_data.may_suspend_after_first_frame.get()
+            && fetch_data.accepts_byte_ranges.get()
+    });
+    if !remote_fetch_may_suspend {
         return false;
     }
 
@@ -148,6 +275,98 @@ fn should_suspend_the_download(main_thread: &mut MainThread<'_>, element: NodeRe
     }
 
     media_core(&element).ready_state.get() >= HAVE_CURRENT_DATA
+}
+
+/// The fetch of the media resource of `element`, where its resource fetch algorithm runs in its remote mode.
+pub(crate) fn remote_fetch_data(element: &NodeRef) -> Option<Rc<RemoteFetchData>> {
+    media_core(element).state.get()?.remote_fetch_data.borrow().clone()
+}
+
+/// Whether `fetch_data` is the fetch of the media resource of `element`, which a later load replaces.
+fn is_current_remote_fetch(element: &NodeRef, fetch_data: &Weak<RemoteFetchData>) -> bool {
+    remote_fetch_data(element).is_some_and(|current| core::ptr::eq(Rc::as_ptr(&current), fetch_data.as_ptr()))
+}
+
+pub(crate) fn is_current_fetch_generation(element: &NodeRef, fetch_generation: u32) -> bool {
+    media_core(element).state.ensure().current_fetch_generation.get() == fetch_generation
+}
+
+/// Names the next fetch of the media resource of `element`, so that what the one before it queued does nothing more.
+fn next_fetch_generation(element: &NodeRef) -> u32 {
+    let current_fetch_generation = &media_core(element).state.ensure().current_fetch_generation;
+    let fetch_generation = current_fetch_generation.get().wrapping_add(1);
+    current_fetch_generation.set(fetch_generation);
+    fetch_generation
+}
+
+pub(crate) fn download_is_suspended(element: &NodeRef) -> bool {
+    remote_fetch_data(element).is_some_and(|fetch_data| fetch_data.download_is_suspended.get())
+}
+
+pub(crate) fn cancel_the_fetching_process(element: NodeRef) {
+    next_fetch_generation(&element);
+    let core = media_core(&element);
+    core.set(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT, false);
+    let fetch_data = core.state.ensure().remote_fetch_data.take();
+    drop(fetch_data);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+pub(crate) fn update_download_suspension(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let Some(fetch_data) = remote_fetch_data(&element) else {
+        return;
+    };
+
+    let should_suspend = should_suspend_the_download(main_thread, element);
+    if fetch_data.download_is_suspended.get() == should_suspend {
+        return;
+    }
+    fetch_data.download_is_suspended.set(should_suspend);
+
+    // NB: The stream lets any reads that are waiting finish before it stops the fetch, and when the download resumes,
+    //     it fetches what reads are waiting on. An inactive document's stream stays idle until it becomes active.
+    if step(main_thread, element, MediaStep::NodeDocumentIsFullyActive) {
+        fetch_data.stream.set_may_idle(should_suspend);
+    }
+
+    let suspended_fetch_data = Rc::downgrade(&fetch_data);
+    drop(fetch_data);
+
+    // NB: When the download resumes, processing the next media data sets the networkState back to NETWORK_LOADING.
+    if !should_suspend {
+        // NB: Data beyond the current playback position may no longer be enough.
+        update_ready_state(main_thread, element);
+        return;
+    }
+
+    // When a media element's download has been suspended, the user agent must queue a media element task given the
+    // media element to set the networkState to NETWORK_IDLE and fire an event named suspend at the element.
+    queue_a_media_element_task(
+        main_thread,
+        element,
+        TaskRetention::KeptUntilRunnable,
+        move |main_thread, element| {
+            if !is_current_remote_fetch(&element, &suspended_fetch_data) || !download_is_suspended(&element) {
+                return;
+            }
+            set_network_state(main_thread, element, NETWORK_IDLE);
+            // NB: A suspended download lets the readyState reach HAVE_ENOUGH_DATA.
+            update_ready_state(main_thread, element);
+            fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
+        },
+    );
+
+    // NB: The spec also stops delaying the load event when a download is suspended, but we only suspend at
+    //     HAVE_CURRENT_DATA, and reaching that state already stopped delaying it.
+}
+
+pub(crate) fn stop_suspending_the_download_after_first_frame(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let Some(fetch_data) = remote_fetch_data(&element) else {
+        return;
+    };
+    fetch_data.may_suspend_after_first_frame.set(false);
+    drop(fetch_data);
+    update_download_suspension(main_thread, element);
 }
 
 /// Whether the resource fetch algorithm of `element` runs its optional substeps that wait for an
@@ -218,19 +437,9 @@ fn wait_for_an_implementation_defined_event_before_fetching_the_resource(
 
 /// Whether the resource fetch algorithm of `element` still waits for an implementation-defined event in the fetch
 /// that `fetch_generation` names.
-fn still_waits_for_an_implementation_defined_event(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    fetch_generation: u64,
-) -> bool {
-    #[allow(clippy::cast_precision_loss)]
-    let fetch_generation = fetch_generation as f64;
-    hooks::media_step(
-        main_thread,
-        element,
-        MediaStep::IsCurrentFetchGeneration,
-        fetch_generation,
-    ) && media_core(&element).has(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)
+fn still_waits_for_an_implementation_defined_event(element: &NodeRef, fetch_generation: u64) -> bool {
+    u64::from(media_core(element).state.ensure().current_fetch_generation.get()) == fetch_generation
+        && media_core(element).has(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)
 }
 
 /// The steps of the resource fetch algorithm of `element` after it waited for an implementation-defined event.
@@ -255,7 +464,652 @@ pub(crate) fn continue_fetching_the_resource_after_an_implementation_defined_eve
     // 7. Set the networkState to NETWORK_LOADING.
     set_network_state(main_thread, element, NETWORK_LOADING);
 
-    step(main_thread, element, MediaStep::FetchTheEntireRemoteResource);
+    let fetch_generation = next_fetch_generation(&element);
+    run_remote_mode_resource_fetch_steps(main_thread, element, 0, fetch_generation);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+pub(crate) fn load_url_resource(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    url_record: Url,
+    failure_steps: FailureSteps,
+) {
+    media_core(&element)
+        .state
+        .ensure()
+        .failure_steps
+        .set(Some(failure_steps));
+
+    // 1. Let mode be remote.
+    // 2. If the algorithm was invoked with media provider object, then set mode to local.
+    // NB: We invoke load_local_resource() directly when a media provider object is being loaded.
+
+    //    Otherwise:
+    // NB: C++ runs the first six of these steps.
+    let mut media_source = core::ptr::null_mut();
+    // SAFETY: The element is live, and the URL and the MediaSource are borrowed for the call.
+    let object_is_a_media_provider_object = unsafe {
+        let url_record = RustUrl::from_url(&url_record);
+        web_html_media_element_obtain_media_provider_object(
+            element,
+            (&raw const url_record).cast(),
+            &raw mut media_source,
+        )
+    };
+
+    // 7. If object is a media provider object, then set mode to local.
+    if object_is_a_media_provider_object {
+        // NB: A MediaSource is only usable from the process that created it.
+        let Some(media_source) = NonNull::new(media_source) else {
+            resource_fetch_failed(
+                main_thread,
+                element,
+                Utf16String::from_ascii(b"Media provider object was created by another process"),
+            );
+            return;
+        };
+        // SAFETY: C++ returns a live MediaSource.
+        let media_source = unsafe { InterfaceObjectRef::from_cell(media_source) };
+        load_local_resource(main_thread, element, MediaProviderKind::MediaSource, media_source);
+        return;
+    }
+
+    // This is only reached via a media element task that runs only once the node document is fully active.
+    // The observer callbacks that stop/restart the fetch depend on this invariant, so ensure it here.
+    assert!(step(main_thread, element, MediaStep::NodeDocumentIsFullyActive));
+
+    let stream = RemoteMediaStream::create();
+    let weak = weak_element(element);
+    stream.set_data_request_callback(Some(Rc::new(move |offset| {
+        with_live_element(&weak, |main_thread, element| {
+            handle_data_request(main_thread, element, offset);
+        });
+    })));
+    let fetch_data = Rc::new(RemoteFetchData {
+        url_record,
+        stream,
+        fetch_controller: RefCell::default(),
+        accepts_byte_ranges: Cell::new(false),
+        offset: Cell::new(0),
+        range_end: Cell::new(None),
+        resource_length: Cell::new(None),
+        resource_was_complete: Cell::new(false),
+        download_is_suspended: Cell::new(false),
+        // AD-HOC: If the poster is cleared, that means we've started playing or seeked, so continue the download.
+        may_suspend_after_first_frame: Cell::new(media_core(&element).has(MEDIA_SHOW_POSTER)),
+        fetching_was_interrupted: Cell::new(false),
+    });
+    let old_fetch_data = media_core(&element)
+        .state
+        .ensure()
+        .remote_fetch_data
+        .replace(Some(fetch_data));
+    drop(old_fetch_data);
+
+    load_remote_resource(main_thread, element, 0);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+fn load_remote_resource(main_thread: &mut MainThread<'_>, element: NodeRef, first_byte: u64) {
+    let fetch_generation = next_fetch_generation(&element);
+
+    // 1. Let mode be remote.
+    // 2. If the algorithm was invoked with media provider object, then set mode to local.
+    // 3. If mode is remote, then let the current media resource be the resource given by the URL record passed to this
+    //    algorithm; otherwise, let the current media resource be the resource given by the media provider object.
+    //    Either way, the current media resource is now the element's media resource.
+    // NB: Mode is already determined to be remote, so only the "mode is remote" steps apply.
+
+    // FIXME: 4. Remove all media-resource-specific text tracks from the media element's list of pending text tracks,
+    //           if any.
+
+    // 5. Run the appropriate steps from the following list:
+    // -> If mode is remote
+    // 1. Optionally, run the following substeps. This is the expected behavior if the user agent intends to not
+    //    attempt to fetch the resource until the user requests it explicitly (e.g. as a way to implement the preload
+    //    attribute's none keyword).
+    if should_wait_for_an_implementation_defined_event_before_fetching_the_resource(main_thread, element) {
+        wait_for_an_implementation_defined_event_before_fetching_the_resource(main_thread, element, fetch_generation);
+        return;
+    }
+
+    run_remote_mode_resource_fetch_steps(main_thread, element, first_byte, fetch_generation);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+fn run_remote_mode_resource_fetch_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    first_byte: u64,
+    fetch_generation: u32,
+) {
+    if !media_core(&element).playback_manager.is_set() {
+        set_up_playback_manager_for_remote(main_thread, element);
+    }
+
+    // NB: The bindings run the steps from here on.
+    let fetch_controller = (ops().fetch_media_resource)(element.cell(), first_byte, fetch_generation);
+    // SAFETY: The bindings return a live fetch controller.
+    let fetch_controller = unsafe { WeakImpl::for_cell(fetch_controller) };
+    remote_fetch_data(&element)
+        .expect("the element fetches its media resource")
+        .fetch_controller
+        .replace(Some(fetch_controller));
+}
+
+/// The steps of updateMedia, with the bytes of the media data that arrived in the fetch from `first_byte` on.
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+pub(crate) fn update_media(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    first_byte: u64,
+    response_is_cors_cross_origin: bool,
+    mut media_bytes: &[u8],
+) {
+    let fetch_data = remote_fetch_data(&element).expect("the element fetches its media resource");
+
+    // AD-HOC: A body can run on past the end of its Content-Range, where its bytes have no known place in the
+    //         resource. Drop them, and end the fetch there.
+    let mut reached_range_end = false;
+    if let Some(range_end) = fetch_data.range_end.get() {
+        let bytes_left_in_range = range_end - fetch_data.offset.get();
+        if media_bytes.len() as u64 >= bytes_left_in_range {
+            media_bytes = &media_bytes[..usize::try_from(bytes_left_in_range).expect("the bytes are in memory")];
+            reached_range_end = true;
+        }
+    }
+
+    // 6. Update the media data with the contents of response's unsafe response obtained in this fashion. response can
+    //    be CORS-same-origin or CORS-cross-origin; this affects whether subtitles referenced in the media data are
+    //    exposed in the API and, for video elements, whether a canvas gets tainted when the video is drawn on it.
+    if response_is_cors_cross_origin {
+        media_core(&element).set(MEDIA_DATA_IS_CORS_CROSS_ORIGIN, true);
+    }
+    // AD-HOC: Media data that would end past the largest byte offset has nowhere to go, so the fetch fails.
+    if fetch_data
+        .stream
+        .add_chunk_at(fetch_data.offset.get(), media_bytes)
+        .is_err()
+    {
+        queue_interrupted_fetch_steps(main_thread, element);
+        return;
+    }
+    fetch_data
+        .offset
+        .set(fetch_data.offset.get() + media_bytes.len() as u64);
+
+    queue_a_media_element_task(
+        main_thread,
+        element,
+        TaskRetention::DroppedWithDocument,
+        |main_thread, element| {
+            process_media_data(main_thread, element, MediaFetchingStatus::Ongoing);
+        },
+    );
+
+    if reached_range_end {
+        // NB: Tasks that the stopped fetch already queued must not continue it.
+        next_fetch_generation(&element);
+        fetch_data.stop_fetch();
+        drop(fetch_data);
+        process_end_of_remote_media(main_thread, element, first_byte, true);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+pub(crate) fn process_end_of_remote_media(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    first_byte: u64,
+    response_is_partial: bool,
+) {
+    let fetch_data = remote_fetch_data(&element).expect("the element fetches its media resource");
+    fetch_data.clear_fetch_controller();
+
+    // AD-HOC: A server may send only part of the range that was requested, and leave the client to request the
+    //         rest (RFC 9110, section 15.3.7).
+    let offset = fetch_data.offset.get();
+    let received_data = offset > first_byte;
+    let reached_resource_end = fetch_data
+        .resource_length
+        .get()
+        .is_some_and(|resource_length| offset >= resource_length);
+    if response_is_partial && received_data && !reached_resource_end {
+        let fetch_generation = next_fetch_generation(&element);
+        run_remote_mode_resource_fetch_steps(main_thread, element, offset, fetch_generation);
+        return;
+    }
+
+    // AD-HOC: A partial response that sent none of its range leaves the bytes from there unavailable.
+    if response_is_partial && !received_data && !reached_resource_end {
+        if media_core(&element).ready_state.get() == HAVE_NOTHING {
+            fetch_data.stream.close();
+            let message = Utf16String::from_utf8(&format!("Partial response from byte {first_byte} has no data"));
+            resource_fetch_failed(main_thread, element, message);
+            return;
+        }
+        queue_interrupted_fetch_steps(main_thread, element);
+        return;
+    }
+
+    fetch_data.stream.close();
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+pub(crate) fn load_local_resource(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    media_provider_kind: MediaProviderKind,
+    media_provider: InterfaceObjectRef,
+) {
+    // 1. Let mode be remote.
+    // 2. If the algorithm was invoked with media provider object, then set mode to local.
+    // 3. If mode is remote, then let the current media resource be the resource given by the URL record passed to this
+    //    algorithm; otherwise, let the current media resource be the resource given by the media provider object.
+    //    Either way, the current media resource is now the element's media resource.
+    // NB: The mode is already determined to be local, so only the "mode is local" steps apply.
+
+    // FIXME: 4. Remove all media-resource-specific text tracks from the media element's list of pending text tracks,
+    //           if any.
+
+    // 5. Run the appropriate steps from the following list:
+    //    -> If mode is remote
+    //    -> Otherwise (mode is local)
+
+    // https://w3c.github.io/media-source/#mediasource-attach
+    // At the beginning of the "Otherwise (mode is local)" section of the resource fetch algorithm,
+    // execute the additional steps, below.
+
+    match media_provider_kind {
+        // 1. If the resource fetch algorithm was invoked with a media provider object that is a MediaSource object, a
+        //    MediaSourceHandle object or a URL record whose object is a MediaSource object, then:
+        MediaProviderKind::MediaSource => {
+            // FIXME: -> If the media provider object is a URL record whose object is a MediaSource that was constructed in
+            //           a DedicatedWorkerGlobalScope, such as would occur if attempting to use a MediaSource object URL
+            //           from a DedicatedWorkerGlobalScope MediaSource
+            //               Run the "If the media data cannot be fetched at all, due to network errors, causing the user
+            //               agent to give up trying to fetch the resource" steps of the resource fetch algorithm's media
+            //               data processing steps list.
+
+            // FIXME: -> If the media provider object is a MediaSourceHandle whose [[Detached]] internal slot is true
+            //               Run the "If the media data cannot be fetched at all, due to network errors, causing the user
+            //               agent to give up trying to fetch the resource" steps of the resource fetch algorithm's media
+            //               data processing steps list.
+
+            // FIXME: -> If the media provider object is a MediaSourceHandle whose underlying MediaSource's [[has ever been
+            //           attached]] internal slot is true
+            //               Run the "If the media data cannot be fetched at all, due to network errors, causing the user
+            //               agent to give up trying to fetch the resource" steps of the resource fetch algorithm's media
+            //               data processing steps list.
+
+            // -> If readyState is NOT set to "closed"
+            if !(ops().media_source_ready_state_is_closed)(media_provider) {
+                // Run the "If the media data cannot be fetched at all, due to network errors, causing the user agent to
+                // give up trying to fetch the resource" steps of the resource fetch algorithm's media data processing
+                // steps list.
+                resource_fetch_failed(
+                    main_thread,
+                    element,
+                    Utf16String::from_ascii(b"MediaSource is not closed"),
+                );
+            }
+            // -> Otherwise
+            else {
+                // 1. Set the MediaSource's [[has ever been attached]] internal slot to true.
+                (ops().media_source_set_has_ever_been_attached)(media_provider);
+
+                // 2. Set the media element's delaying-the-load-event-flag to false.
+                set_delaying_the_load_event(main_thread, element, false);
+
+                // FIXME: 3. If the MediaSource was constructed in a DedicatedWorkerGlobalScope, then setup worker
+                //           attachment communication and open the MediaSource:
+                //            1. Set [[channel with worker]] to be a new MessageChannel.
+                //            2. Set [[port to worker]] to the port1 value of [[channel with worker]].
+                //            3. Execute StructuredSerializeWithTransfer with the port2 of [[channel with worker]] as both
+                //               the value and the sole member of the transferList, and let the result be serialized port2.
+                //            4. Queue a task on the MediaSource's DedicatedWorkerGlobalScope that will
+                //                1. Execute StructuredDeserializeWithTransfer with serialized port2 and
+                //                   DedicatedWorkerGlobalScope's realm, and set [[port to main]] to be the resulting
+                //                   deserialized clone of the transferred port2 value of [[channel with worker]].
+                //                2. Set the readyState attribute to "open".
+                //                3. Queue a task to fire an event named sourceopen at the MediaSource.
+
+                // Otherwise, the MediaSource was constructed in a Window:
+                // FIXME: 1. Set [[channel with worker]] null.
+                //        2. Set [[port to worker]] null.
+                //        3. Set [[port to main]] null.
+
+                (ops().media_source_set_assigned_to_media_element)(media_provider, element.cell());
+                media_core(&element).attached_media_source.set(media_provider.cell());
+                step(main_thread, element, MediaStep::UpdatePendingActivity);
+                set_up_playback_manager_for_local(main_thread, element);
+
+                // 4. Set the readyState attribute to "open".
+                // 5. Queue a task to fire an event named sourceopen at the MediaSource.
+                (ops().media_source_set_ready_state_to_open_and_fire_sourceopen_event)(media_provider);
+
+                // FIXME: 4. Continue the resource fetch algorithm by running the remaining "Otherwise (mode is local)"
+                //           steps, with these requirements:
+                //            1. Text in the resource fetch algorithm or the media data processing steps list that refers
+                //               to "the download", "bytes received", or "whenever new data for the current media resource
+                //               becomes available" refers to data passed in via appendBuffer().
+                //            2. References to HTTP in the resource fetch algorithm and the media data processing steps
+                //               list shall not apply because the HTMLMediaElement does not fetch media data via HTTP when
+                //               a MediaSource is attached.
+
+                // NB: Since we haven't created a RemoteFetchData instance and assigned it here, we won't do anything
+                //     further with regard to the HTTP fetch. Data received, etc. is handled largely through
+                //     the demuxers that our PlaybackManager is given.
+            }
+        }
+        MediaProviderKind::MediaStream => {
+            // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+            // NB: The stream's tracks play through the playback manager like any other media, so that it keeps them in
+            //     sync and the element's controls apply to them.
+            hooks::media_step(main_thread, element, MediaStep::CreatePlaybackManager, 1.0);
+            let core = media_core(&element);
+            core.set(MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
+            core.set(MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
+            listen_for_playback_manager_errors(main_thread, element);
+            listen_to_playback_manager(main_thread, element, PlaybackManagerSource::MediaStream);
+            step(main_thread, element, MediaStep::PlayAssignedMediaStream);
+        }
+        MediaProviderKind::Blob => {
+            // FIXME: Support File objects.
+            resource_fetch_failed(
+                main_thread,
+                element,
+                Utf16String::from_ascii(b"File objects are not supported"),
+            );
+        }
+        MediaProviderKind::None => {}
+    }
+
+    // The resource described by the current media resource, if any, contains the media data. It is
+    // CORS-same-origin.
+    //
+    // If the current media resource is a raw data stream (e.g. from a File object), then to determine the
+    // format of the media resource, the user agent must use the rules for sniffing audio and video
+    // specifically. Otherwise, if the data stream is pre-decoded, then the format is the format given by the
+    // relevant specification.
+    //
+    // Whenever new data for the current media resource becomes available, queue a media element task given the
+    // media element to run the first appropriate steps from the media data processing steps list below.
+    //
+    // When the current media resource is permanently exhausted (e.g. all the bytes of a Blob have been processed),
+    // if there were no decoding errors, then the user agent must move on to the final step below. This might never
+    // happen, e.g. if the current media resource is a MediaStream.
+}
+
+/// Runs the steps that a failure of the resource fetch algorithm of `element` returns to, with `message` for the
+/// MediaError.
+pub(crate) fn resource_fetch_failed(main_thread: &mut MainThread<'_>, element: NodeRef, message: Utf16String) {
+    let failure_steps = media_core(&element).state.ensure().failure_steps.get();
+    match failure_steps {
+        Some(FailureSteps::MediaProvider) => failed_with_media_provider(main_thread, element, message),
+        Some(FailureSteps::Attribute) => failed_with_attribute(main_thread, element, message),
+        // NB: The failure of a run that a later one replaced queues a task that finds it so.
+        Some(FailureSteps::Elements(selection)) => {
+            hooks::queue_media_element_task(main_thread, element, MediaTask::FailedWithElements, selection);
+        }
+        None => {}
+    }
+}
+
+/// Fetches the media resource of `element` from `offset` on, as its stream asks for, or stops the fetch.
+fn handle_data_request(main_thread: &mut MainThread<'_>, element: NodeRef, offset: Option<u64>) {
+    let fetch_data = remote_fetch_data(&element).expect("the element fetches its media resource");
+
+    if media_core(&element).error_code.get() != MEDIA_ERROR_NONE || fetch_data.fetching_was_interrupted.get() {
+        return;
+    }
+
+    let Some(offset) = offset else {
+        fetch_data.stop_fetch();
+        // Tasks that the stopped fetch already queued must not continue it.
+        next_fetch_generation(&element);
+        return;
+    };
+
+    if !fetch_data.accepts_byte_ranges.get() {
+        if fetch_data.fetch_controller().is_none() {
+            load_remote_resource(main_thread, element, 0);
+        }
+        return;
+    }
+
+    fetch_data.stop_fetch();
+    load_remote_resource(main_thread, element, offset);
+}
+
+/// Gives `element` a new playback manager for media that a fetch or a MediaSource provides.
+fn create_playback_manager(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    step(main_thread, element, MediaStep::CreatePlaybackManager);
+    let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
+    let core = media_core(&element);
+    #[allow(clippy::cast_possible_truncation)]
+    playback_manager.set_playback_rate(core.playback_rate.get() as f32);
+    playback_manager.set_volume(core.effective_media_volume());
+
+    core.set(MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
+    core.set(MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+fn set_up_playback_manager_for_remote(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    create_playback_manager(main_thread, element);
+
+    // NB: The spec is unclear on whether the following media resource track conditions should trigger multiple
+    //     times on one media resource, but it is implied to be possible by the start of the "Media elements"
+    //     section, where it says that a "media resource can have multiple audio and video tracks."
+    //     https://html.spec.whatwg.org/multipage/media.html#media-elements
+    //     Therefore, we enumerate all the available tracks into our VideoTrackList and AudioTrackList.
+
+    let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
+    let stream = Rc::clone(
+        &remote_fetch_data(&element)
+            .expect("the element fetches its media resource")
+            .stream,
+    );
+    let playback_manager_generation = media_core(&element).playback_manager.generation_of_current();
+    let weak = weak_element(element);
+    let weak_for_rejection = weak_element(element);
+    playback_manager
+        .add_media_source(&stream)
+        .when_resolved(move |added_tracks| {
+            with_live_element(&weak, |main_thread, element| {
+                let playback_manager_is_gone =
+                    || media_core(&element).playback_manager.generation_of_current() != playback_manager_generation;
+                listen_for_playback_manager_errors(main_thread, element);
+
+                // -> If the media resource is found to have an audio track
+                // -> If the media resource is found to have a video track
+                for track in added_tracks.audio_tracks.iter().chain(&added_tracks.video_tracks) {
+                    let track = FfiTrack::lend(track);
+                    // SAFETY: The element is live, and the track is lent for the call.
+                    unsafe { web_html_media_element_track_added(element, (&raw const track).cast()) };
+                    if playback_manager_is_gone() {
+                        return;
+                    }
+                }
+
+                // -> Once enough of the media data has been fetched to determine the duration of the media resource,
+                //    its dimensions, and other metadata
+                metadata_parsed(main_thread, element, true);
+
+                // NB: The initial source state may already contain a complete scan, with no later change.
+                queue_a_media_element_task(
+                    main_thread,
+                    element,
+                    TaskRetention::DroppedWithDocument,
+                    maybe_complete_remote_fetch,
+                );
+            });
+        })
+        .when_rejected(move |error| {
+            with_live_element(&weak_for_rejection, |main_thread, element| {
+                handle_playback_manager_error(main_thread, element, Utf16String::from_utf8(error.description()));
+            });
+        });
+
+    listen_to_playback_manager(main_thread, element, PlaybackManagerSource::Remote);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+fn set_up_playback_manager_for_local(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    create_playback_manager(main_thread, element);
+
+    // NB: The Media Source Extensions spec creates the tracks in its initialization segment received algorithm, and
+    //     SourceBuffer runs the steps once enough of the media data has been fetched to determine its metadata.
+
+    listen_for_playback_manager_errors(main_thread, element);
+    listen_to_playback_manager(main_thread, element, PlaybackManagerSource::MediaSource);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+pub(crate) fn handle_playback_manager_error(main_thread: &mut MainThread<'_>, element: NodeRef, message: Utf16String) {
+    let playback_manager_generation = media_core(&element).playback_manager.generation_of_current();
+
+    // NB: Queue a task for this so that we don't destroy the playback manager within one of its callbacks when we
+    //     forget the media element's media-resource-specific tracks.
+    queue_a_media_element_task(
+        main_thread,
+        element,
+        TaskRetention::KeptUntilRunnable,
+        move |main_thread, element| {
+            if !plays_through_playback_manager(&element, playback_manager_generation) {
+                return;
+            }
+
+            // NB: Failures to add a media source and failures during playback are both handled here, so the ready state
+            //     decides which of the failure steps below apply: until metadata arrives the resource was never
+            //     established as usable.
+
+            // -> If the media data is corrupted
+            if media_core(&element).ready_state.get() != HAVE_NOTHING {
+                set_decoder_error(main_thread, element, &message);
+                return;
+            }
+
+            // -> If the media data can be fetched but is found by inspection to be in an unsupported format, or can
+            //    otherwise not be rendered at all
+            media_data_cannot_be_used(main_thread, element, message);
+        },
+    );
+}
+
+/// Whether `element` still plays through the playback manager that `generation` names, and has no error.
+fn plays_through_playback_manager(element: &NodeRef, generation: Option<u64>) -> bool {
+    let core = media_core(element);
+    core.error_code.get() == MEDIA_ERROR_NONE
+        && generation.is_some()
+        && core.playback_manager.generation_of_current() == generation
+}
+
+/// The steps of the media data processing steps list for where the media data cannot be fetched at all, or is found by
+/// inspection to be in an unsupported format, or can otherwise not be rendered at all.
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+fn media_data_cannot_be_used(main_thread: &mut MainThread<'_>, element: NodeRef, message: Utf16String) {
+    // NB: The first failure takes the failure steps. Later failures find the dedicated media source failure steps
+    //     already queued, and those set the error.
+    let state = media_core(&element).state.ensure();
+    if state.failure_steps.get().is_none() {
+        return;
+    }
+
+    // 1. The user agent should cancel the fetching process.
+    cancel_the_fetching_process(element);
+
+    // 2. Abort this subalgorithm, returning to the resource selection algorithm.
+    resource_fetch_failed(main_thread, element, message);
+    state.failure_steps.set(None);
+}
+
+pub(crate) fn queue_media_source_failure_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    failure_steps: MediaSourceFailureSteps,
+) {
+    let playback_manager_generation = media_core(&element).playback_manager.generation_of_current();
+    if playback_manager_generation.is_none() {
+        return;
+    }
+
+    // The MediaSource runs its end of stream algorithm from within media client callbacks, so the steps run in a task
+    // as the playback manager's errors do.
+    queue_a_media_element_task(
+        main_thread,
+        element,
+        TaskRetention::KeptUntilRunnable,
+        move |main_thread, element| {
+            if !plays_through_playback_manager(&element, playback_manager_generation) {
+                return;
+            }
+
+            match failure_steps {
+                MediaSourceFailureSteps::MediaDataCannotBeFetched => {
+                    let message = Utf16String::from_ascii(b"MediaSource ended with a network error");
+                    media_data_cannot_be_used(main_thread, element, message);
+                }
+                MediaSourceFailureSteps::ConnectionInterrupted => {
+                    process_media_data(main_thread, element, MediaFetchingStatus::Interrupted);
+                }
+                MediaSourceFailureSteps::UnsupportedFormat => {
+                    let message = Utf16String::from_ascii(b"MediaSource ended with a decode error");
+                    media_data_cannot_be_used(main_thread, element, message);
+                }
+                MediaSourceFailureSteps::MediaDataIsCorrupted => {
+                    let message = Utf16String::from_ascii(b"MediaSource ended with a decode error");
+                    set_decoder_error(main_thread, element, &message);
+                }
+            }
+        },
+    );
+}
+
+pub(crate) fn queue_interrupted_fetch_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let fetch_data = remote_fetch_data(&element).expect("the element fetches its media resource");
+    fetch_data.stop_fetch();
+    fetch_data.fetching_was_interrupted.set(true);
+
+    let fetch_data = Rc::downgrade(&fetch_data);
+    queue_a_media_element_task(
+        main_thread,
+        element,
+        TaskRetention::KeptUntilRunnable,
+        move |main_thread, element| {
+            if !is_current_remote_fetch(&element, &fetch_data)
+                || media_core(&element).error_code.get() != MEDIA_ERROR_NONE
+            {
+                return;
+            }
+            process_media_data(main_thread, element, MediaFetchingStatus::Interrupted);
+        },
+    );
+}
+
+fn maybe_complete_remote_fetch(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if media_core(&element).error_code.get() != MEDIA_ERROR_NONE {
+        return;
+    }
+    let (Some(fetch_data), Some(playback_manager)) =
+        (remote_fetch_data(&element), playback_manager(main_thread, element))
+    else {
+        return;
+    };
+    let resource_is_complete = playback_manager.buffered_time_ranges().resource_is_complete;
+    drop(playback_manager);
+    if fetch_data.resource_was_complete.get() == resource_is_complete {
+        return;
+    }
+    // NB: Record the transition before dispatching events, which can synchronously start another load.
+    fetch_data.resource_was_complete.set(resource_is_complete);
+    drop(fetch_data);
+    update_download_suspension(main_thread, element);
+    if resource_is_complete {
+        process_media_data(main_thread, element, MediaFetchingStatus::Complete);
+    }
 }
 
 /// The steps that run where the fatal errors of the media data processing steps list occur after the user agent has
@@ -264,7 +1118,7 @@ pub(crate) fn continue_fetching_the_resource_after_an_implementation_defined_eve
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
 fn fatal_error_after_metadata(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
     // 1. The user agent should cancel the fetching process.
-    step(main_thread, element, MediaStep::CancelTheFetchingProcess);
+    cancel_the_fetching_process(element);
 
     // 2. Set the error attribute to the result of creating a MediaError with MEDIA_ERR_NETWORK (or MEDIA_ERR_DECODE).
     set_error(main_thread, element, code, message);
@@ -276,7 +1130,7 @@ fn fatal_error_after_metadata(main_thread: &mut MainThread<'_>, element: NodeRef
     set_delaying_the_load_event(main_thread, element, false);
 
     // 5. Fire an event named error at the media element.
-    fire_event(main_thread, element, MediaTask::FireError);
+    fire_an_event(main_thread, element, ak::fly_string_raw!("error"), 0);
 
     // 6. Abort the overall resource selection algorithm.
     // NB: Cancelling the fetching process stops the resource selection algorithm when the error is set.
@@ -288,17 +1142,17 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
         // -> Once the entire media resource has been fetched (but potentially before any of it has been decoded)
         MediaFetchingStatus::Complete => {
             // Fire an event named progress at the media element.
-            fire_event(main_thread, element, MediaTask::FireProgress);
+            fire_an_event(main_thread, element, ak::fly_string_raw!("progress"), 0);
 
             // AD-HOC: Don't reset network state to idle if a new load started. The remote fetch data is installed in
             //         a task after the load starts, so a check that there is one suffices.
-            if !step(main_thread, element, MediaStep::HasRemoteFetch) {
+            if remote_fetch_data(&element).is_none() {
                 return;
             }
 
             // Set the networkState to NETWORK_IDLE and fire an event named suspend at the media element.
             set_network_state(main_thread, element, NETWORK_IDLE);
-            fire_event(main_thread, element, MediaTask::FireSuspend);
+            fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
 
             update_ready_state(main_thread, element);
         }
@@ -313,7 +1167,7 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
             let now = MonotonicTime::now();
             let last = media_core(&element).last_progress_event_time_ns.get();
             if last < 0 || now - MonotonicTime::from_nanoseconds(last) > Duration::from_milliseconds(350) {
-                if !step(main_thread, element, MediaStep::DownloadIsSuspended) {
+                if !download_is_suspended(&element) {
                     media_core(&element).last_progress_event_time_ns.set(now.nanoseconds());
                     // FIXME: 1. Set the element's is currently stalled to false.
                     // 2. Fire an event named progress at the element.
@@ -335,7 +1189,10 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
                 fatal_error_after_metadata(main_thread, element, MEDIA_ERR_NETWORK, message.raw_identity());
             } else {
                 // NB: Before the metadata is known, only the end of the stream lets the demuxer finish or fail.
-                step(main_thread, element, MediaStep::CloseRemoteStream);
+                remote_fetch_data(&element)
+                    .expect("the element fetches its media resource")
+                    .stream
+                    .close();
             }
         }
     }
@@ -349,12 +1206,8 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-have_enough_data
-fn waiting_longer_will_not_result_in_further_data_being_obtained(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-) -> bool {
-    media_core(&element).network_state.get() == NETWORK_IDLE
-        && step(main_thread, element, MediaStep::DownloadIsSuspended)
+fn waiting_longer_will_not_result_in_further_data_being_obtained(element: &NodeRef) -> bool {
+    media_core(element).network_state.get() == NETWORK_IDLE && download_is_suspended(element)
 }
 
 /// https://w3c.github.io/media-source/#buffer-monitoring
@@ -416,8 +1269,7 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
     let is_buffered_to_end_of_media = current_range_end.to_seconds_f64() >= media_core(&element).duration.get();
 
     // AD-HOC: HAVE_ENOUGH_DATA also applies once "waiting longer will not result in further data being obtained".
-    let has_enough_data_while_suspended =
-        waiting_longer_will_not_result_in_further_data_being_obtained(main_thread, element);
+    let has_enough_data_while_suspended = waiting_longer_will_not_result_in_further_data_being_obtained(&element);
 
     // -> If HTMLMediaElement's buffered contains a TimeRanges that includes the current playback position and
     //    enough data to ensure uninterrupted playback:
@@ -465,12 +1317,9 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
 /// duration of the media resource, its dimensions, and other metadata, where `source_is_remote` says whether the
 /// resource fetch algorithm runs in its remote mode.
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is_remote: bool) {
+pub(crate) fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is_remote: bool) {
     // AD-HOC: After selecting a track, the resource selection algorithm in its children mode needs to go on no more.
-    let core = media_core(&element);
-    core.set(MEDIA_HAS_SOURCE_SELECTION, false);
-    core.source_candidate.set(None);
-    core.node_before_pointer.set(None);
+    end_source_selection(element);
 
     // FIXME: 1. Establish the media timeline for the purposes of the current playback position and the earliest
     //           possible position, based on the media data.
@@ -556,21 +1405,46 @@ fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is
 
 fn follow_duration_changes_of_playback_manager(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
-    // SAFETY: The element is a live cell, and this runs on the main thread, which owns its heap.
-    let weak_element = unsafe { WeakImpl::for_cell(NonNull::from(element.cell()).cast()) };
+    let weak = weak_element(element);
     playback_manager.set_on_duration_change(Some(Rc::new(move |duration| {
-        with_live_element(&weak_element, |main_thread, element| {
+        with_live_element(&weak, |main_thread, element| {
             set_duration(main_thread, element, media_duration_in_seconds(duration), None);
         });
     })));
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#fatal-decode-error
+fn set_decoder_error(main_thread: &mut MainThread<'_>, element: NodeRef, message: &Utf16String) {
+    if media_core(&element).error_code.get() != MEDIA_ERROR_NONE {
+        return;
+    }
+
+    // -> If the media data is corrupted
+    // Fatal errors in decoding the media data that occur after the user agent has established whether the current
+    // media resource is usable (i.e. once the media element's readyState attribute is no longer HAVE_NOTHING) must
+    // cause the user agent to execute the following steps:
+
+    // NB: The playback manager's error handler only takes this branch once the ready state says we have the metadata.
+    assert_ne!(media_core(&element).ready_state.get(), HAVE_NOTHING);
+
+    fatal_error_after_metadata(main_thread, element, MEDIA_ERR_DECODE, message.raw_identity());
+}
+
 /// https://html.spec.whatwg.org/multipage/media.html#dedicated-media-source-failure-steps
-fn dedicated_media_source_failure_steps(main_thread: &mut MainThread<'_>, element: NodeRef, message: usize) {
+pub(crate) fn dedicated_media_source_failure_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    message: &Utf16String,
+) {
     let promises = take_pending_play_promises(element);
 
     // 1. Set the error attribute to the result of creating a MediaError with MEDIA_ERR_SRC_NOT_SUPPORTED.
-    set_error(main_thread, element, MEDIA_ERR_SRC_NOT_SUPPORTED, message);
+    set_error(
+        main_thread,
+        element,
+        MEDIA_ERR_SRC_NOT_SUPPORTED,
+        message.raw_identity(),
+    );
 
     // NB: Detach the attached MediaSource before the next step forgets the tracks, which drops the playback manager
     //     the MediaSource talks to. Otherwise the MediaSource stays attached and "open" with nothing behind it, and the
@@ -583,7 +1457,7 @@ fn dedicated_media_source_failure_steps(main_thread: &mut MainThread<'_>, elemen
     //     https://w3c.github.io/media-source/#mediasource-detach
     //     https://github.com/w3c/media-source/issues/18
     //     https://github.com/whatwg/html/issues/1098
-    step(main_thread, element, MediaStep::DetachAttachedMediaSource);
+    detach_attached_media_source(main_thread, element);
 
     // 2. Forget the media element's media-resource-specific tracks.
     step(main_thread, element, MediaStep::ForgetMediaResourceSpecificTracks);
@@ -595,7 +1469,7 @@ fn dedicated_media_source_failure_steps(main_thread: &mut MainThread<'_>, elemen
     set_show_poster(main_thread, element, true);
 
     // 5. Fire an event named error at the media element.
-    fire_event(main_thread, element, MediaTask::FireError);
+    fire_an_event(main_thread, element, ak::fly_string_raw!("error"), 0);
 
     // NB: If the error has been reset, that means we've entered the media element load algorithm within the error
     //     event handler. If that's the case, as part of the resource selection algorithm, these steps must abort.
@@ -704,22 +1578,26 @@ pub(crate) fn media_data_task_ran(
             }
             // NB: Data that arrives after we suspended the download only satisfies reads that were already waiting for
             //     it, so the download stays suspended.
-            if step(main_thread, element, MediaStep::DownloadIsSuspended) {
+            if download_is_suspended(&element) {
                 return true;
             }
             set_network_state(main_thread, element, NETWORK_LOADING);
         }
         MediaTask::FireSuspendWhileWaitingForAnImplementationDefinedEvent => {
-            if still_waits_for_an_implementation_defined_event(main_thread, element, argument) {
-                fire_event(main_thread, element, MediaTask::FireSuspend);
+            if still_waits_for_an_implementation_defined_event(&element, argument) {
+                fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
             }
+        }
+        MediaTask::RemoteBufferedRangesChanged => {
+            maybe_complete_remote_fetch(main_thread, element);
+            update_ready_state(main_thread, element);
         }
         MediaTask::MediaSourceBufferedRangesChanged => {
             process_media_data(main_thread, element, MediaFetchingStatus::Ongoing);
             update_ready_state(main_thread, element);
         }
         MediaTask::StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent => {
-            if still_waits_for_an_implementation_defined_event(main_thread, element, argument) {
+            if still_waits_for_an_implementation_defined_event(&element, argument) {
                 set_delaying_the_load_event(main_thread, element, false);
             }
         }
@@ -729,42 +1607,65 @@ pub(crate) fn media_data_task_ran(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_should_suspend_the_download(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
-    should_suspend_the_download(&mut main_thread, element)
+pub extern "C" fn rust_html_media_is_fetching(element: EntryNode<'_>) -> bool {
+    let (_main_thread, element) = element.enter();
+    remote_fetch_data(&element).is_some_and(|fetch_data| fetch_data.fetch_controller().is_some())
 }
 
-/// Runs the first steps of the resource fetch algorithm of `element` in its remote mode, for the fetch that
-/// `fetch_generation` names, and answers whether the caller goes on to fetch the resource.
-/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+/// Hands `receive_url` the URL that the media resource of `element` is fetched from, a RustUrl, if there is one.
+///
+/// # Safety
+///
+/// `receive_url` must be callable with `context`.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_fetch_remote_resource(element: EntryNode<'_>, fetch_generation: u32) -> bool {
-    let (mut main_thread, element) = element.enter();
-
-    // 1. Let mode be remote.
-    // 2. If the algorithm was invoked with media provider object, then set mode to local.
-    // 3. If mode is remote, then let the current media resource be the resource given by the URL record passed to this
-    //    algorithm; otherwise, let the current media resource be the resource given by the media provider object.
-    //    Either way, the current media resource is now the element's media resource.
-    // NB: Mode is already determined to be remote, so only the "mode is remote" steps apply.
-
-    // FIXME: 4. Remove all media-resource-specific text tracks from the media element's list of pending text tracks,
-    //           if any.
-
-    // 5. Run the appropriate steps from the following list:
-    // -> If mode is remote
-    // 1. Optionally, run the following substeps. This is the expected behavior if the user agent intends to not
-    //    attempt to fetch the resource until the user requests it explicitly (e.g. as a way to implement the preload
-    //    attribute's none keyword).
-    if should_wait_for_an_implementation_defined_event_before_fetching_the_resource(&mut main_thread, element) {
-        wait_for_an_implementation_defined_event_before_fetching_the_resource(
-            &mut main_thread,
-            element,
-            fetch_generation,
-        );
-        return false;
+pub unsafe extern "C" fn rust_html_media_fetched_url(
+    element: EntryNode<'_>,
+    context: *mut c_void,
+    receive_url: unsafe extern "C" fn(context: *mut c_void, url: *const c_void),
+) {
+    let (_main_thread, element) = element.enter();
+    if let Some(fetch_data) = remote_fetch_data(&element) {
+        let url = RustUrl::from_url(&fetch_data.url_record);
+        // SAFETY: Guaranteed by the caller, and the URL is lent for the call.
+        unsafe { receive_url(context, (&raw const url).cast()) };
     }
-    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_stop_suspending_the_download_after_a_track_change(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    // NB: The initial track selection happens before the first frame is available, and doesn't count as a change.
+    if media_core(&element).ready_state.get() < HAVE_CURRENT_DATA {
+        return;
+    }
+    stop_suspending_the_download_after_first_frame(&mut main_thread, element);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_document_became_inactive(element: EntryNode<'_>) {
+    let (_main_thread, element) = element.enter();
+    // AD-HOC: Let the fetch stop while the document is inactive.
+    // FIXME: Add a heuristic to also go idle when enough data is buffered ahead.
+    if let Some(fetch_data) = remote_fetch_data(&element) {
+        fetch_data.stream.set_may_idle(true);
+    }
+}
+
+/// Goes on with the load of `element` now that its node document is fully active.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_document_became_active(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    // AD-HOC: Now that the document is active again, let the stream notify us when to start fetching again, unless
+    //         the download is suspended.
+    if let Some(fetch_data) = remote_fetch_data(&element) {
+        fetch_data.stream.set_may_idle(fetch_data.download_is_suspended.get());
+    }
+
+    process_next_candidate(&mut main_thread, element);
+
+    // NB: Make up for fetch and readiness updates that the event loop dropped while the window's document was
+    //     destroyed. Both derive their state afresh, so they do nothing when none was dropped.
+    queue_task(&mut main_thread, element, MediaTask::RemoteBufferedRangesChanged);
 }
 
 /// Reacts to a change of the preload or autoplay attribute of `element`.
@@ -778,65 +1679,14 @@ pub extern "C" fn rust_html_media_preload_or_autoplay_attribute_changed(element:
         //     wait_for_an_implementation_defined_event_before_fetching_the_resource().
         continue_fetching_the_resource_after_an_implementation_defined_event(&mut main_thread, element);
     }
-    step(&mut main_thread, element, MediaStep::UpdateDownloadSuspension);
+    update_download_suspension(&mut main_thread, element);
     step(&mut main_thread, element, MediaStep::UpdatePendingActivity);
-}
-
-/// Runs the media data processing steps list for `element` where its fetch reached `fetching_status`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_process_media_data(element: EntryNode<'_>, fetching_status: MediaFetchingStatus) {
-    let (mut main_thread, element) = element.enter();
-    process_media_data(&mut main_thread, element, fetching_status);
-}
-
-/// Runs the steps of the media data processing steps list for where the media data is corrupted, with `message`, a
-/// borrowed string, for the MediaError.
-/// https://html.spec.whatwg.org/multipage/media.html#fatal-decode-error
-///
-/// # Safety
-///
-/// As for [`rust_html_media_should_suspend_the_download`], and `message` must be a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_decoder_error(element: EntryNode<'_>, message: usize) {
-    let (mut main_thread, element) = element.enter();
-    if media_core(&element).error_code.get() != MEDIA_ERROR_NONE {
-        return;
-    }
-
-    // -> If the media data is corrupted
-    // Fatal errors in decoding the media data that occur after the user agent has established whether the current
-    // media resource is usable (i.e. once the media element's readyState attribute is no longer HAVE_NOTHING) must
-    // cause the user agent to execute the following steps:
-
-    // NB: The playback manager's error handler only takes this branch once the ready state says we have the metadata.
-    assert_ne!(media_core(&element).ready_state.get(), HAVE_NOTHING);
-
-    fatal_error_after_metadata(&mut main_thread, element, MEDIA_ERR_DECODE, message);
-}
-
-/// Runs the dedicated media source failure steps of `element` with `message`, a borrowed string, for the MediaError.
-///
-/// # Safety
-///
-/// As for [`rust_html_media_set_decoder_error`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_dedicated_media_source_failure_steps(element: EntryNode<'_>, message: usize) {
-    let (mut main_thread, element) = element.enter();
-    dedicated_media_source_failure_steps(&mut main_thread, element, message);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_media_update_ready_state(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
     update_ready_state(&mut main_thread, element);
-}
-
-/// Runs the media data processing steps of `element` for when its metadata is known, where `source_is_remote` says
-/// whether its resource fetch algorithm runs in its remote mode.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_metadata_parsed(element: EntryNode<'_>, source_is_remote: bool) {
-    let (mut main_thread, element) = element.enter();
-    metadata_parsed(&mut main_thread, element, source_is_remote);
 }
 
 #[unsafe(no_mangle)]

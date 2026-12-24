@@ -15,7 +15,6 @@ use crate::remote_audio_encoder::RemoteAudioEncoder;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_live_picture_source::RemoteLivePictureSource;
 use crate::remote_live_source::RemoteLiveSource;
-use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use crate::remote_video_encoder::RemoteVideoEncoder;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
@@ -484,37 +483,6 @@ pub extern "C" fn media_client_playback_manager_disable_an_audio_track(
     playback_manager.disable_an_audio_track(track_identifier);
 }
 
-// The context lives until destroy is called, after one of resolved or rejected was, or after neither will be.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_add_media_source(
-    playback_manager: &RemotePlaybackManager,
-    stream: &RemoteMediaStream,
-    context: *mut c_void,
-    resolved: unsafe extern "C" fn(*mut c_void, ak::Span<'_, FfiTrack<'_>>, ak::Span<'_, FfiTrack<'_>>),
-    rejected: unsafe extern "C" fn(*mut c_void, FfiDecoderError<'_>),
-    destroy: unsafe extern "C" fn(*mut c_void),
-) {
-    let context = Rc::new(CppCallbackContext { context, destroy });
-    let promise = playback_manager.add_media_source(stream);
-    let resolved_context = Rc::clone(&context);
-    promise.when_resolved(move |added_tracks| {
-        let audio_tracks = std::mem::take(&mut added_tracks.audio_tracks);
-        let video_tracks = std::mem::take(&mut added_tracks.video_tracks);
-        // SAFETY: The context lives until it is dropped, and the tracks outlive the call.
-        unsafe {
-            resolved(
-                resolved_context.get(),
-                ak::Span::new(&lend_tracks(&audio_tracks)),
-                ak::Span::new(&lend_tracks(&video_tracks)),
-            );
-        }
-    });
-    promise.when_rejected(move |error| {
-        // SAFETY: The context lives until it is dropped, and the error outlives the call.
-        unsafe { rejected(context.get(), FfiDecoderError::lend(error)) };
-    });
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_remove_live_source(
     playback_manager: &RemotePlaybackManager,
@@ -575,61 +543,6 @@ pub extern "C" fn media_client_playback_manager_set_audio_group(
     audio_group: u64,
 ) {
     playback_manager.set_audio_group(PlaybackGroupId::new(audio_group));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_media_stream_create() -> *const RemoteMediaStream {
-    Rc::into_raw(RemoteMediaStream::create())
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_media_stream_destroy(stream: *const RemoteMediaStream) {
-    // SAFETY: The facade gives up its reference.
-    let stream = unsafe { adopt_rc(stream) };
-    stream.set_data_request_callback(None);
-    drop(stream);
-}
-
-// A null context clears the callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_media_stream_set_data_request_callback(
-    stream: &RemoteMediaStream,
-    context: *mut c_void,
-    invoke: unsafe extern "C" fn(*mut c_void, bool, u64),
-    destroy: unsafe extern "C" fn(*mut c_void),
-) {
-    let callback = (!context.is_null()).then(|| {
-        let context = CppCallbackContext { context, destroy };
-        Rc::new(move |offset: Option<u64>| {
-            // SAFETY: The context lives until the callback is dropped.
-            unsafe { invoke(context.get(), offset.is_some(), offset.unwrap_or(0)) };
-        }) as Rc<dyn Fn(Option<u64>)>
-    });
-    stream.set_data_request_callback(callback);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_media_stream_set_may_idle(stream: &RemoteMediaStream, may_idle: bool) {
-    stream.set_may_idle(may_idle);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_media_stream_add_chunk_at(
-    stream: &RemoteMediaStream,
-    offset: u64,
-    bytes: ak::Span<'_, u8>,
-) -> bool {
-    stream.add_chunk_at(offset, bytes.as_slice()).is_ok()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_media_stream_set_expected_size(stream: &RemoteMediaStream, size: u64) {
-    stream.set_expected_size(size);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_media_stream_close(stream: &RemoteMediaStream) {
-    stream.close();
 }
 
 // The context lives until destroy is called, after the source lets go of the callbacks.

@@ -25,6 +25,21 @@ unsafe extern "C" {
         steps: *mut c_void,
         discard_steps: *mut c_void,
     );
+
+    /// Queues a media element task given `element`.
+    ///
+    /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
+    fn web_html_queue_a_media_element_task(element: RawNodeRef, retention: TaskRetention, steps: *mut c_void);
+}
+
+/// How long the event loop keeps a task whose document cannot run it.
+/// NB: The values are those of Task::Retention in HTML/EventLoop/Task.h.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TaskRetention {
+    DroppedWithDocument,
+    KeptUntilRunnable,
+    KeptUntilNodeDocumentIsFullyActive,
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#generic-task-sources
@@ -55,6 +70,17 @@ pub(crate) fn queue_an_element_task(
     // 1. Let global be element's relevant global object.
     // 2. Queue a global task given source, global, and steps.
     queue_a_global_task(main_thread, element, task_source, steps);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
+pub(crate) fn queue_a_media_element_task(
+    _: &mut MainThread<'_>,
+    element: NodeRef,
+    retention: TaskRetention,
+    steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
+) {
+    // SAFETY: The element is a live media element, and C++ takes the steps.
+    unsafe { web_html_queue_a_media_element_task(element, retention, into_raw(Box::new(steps))) };
 }
 
 /// Queues a global task on the relevant global object of `node`, which the task passes to `steps`.

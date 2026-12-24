@@ -3583,7 +3583,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .data_list_step = RustDOMHooks::data_list_step,
         .media_step = HTML::HTMLMediaElement::rust_media_step,
         .queue_media_element_task = HTML::HTMLMediaElement::rust_queue_media_element_task,
-        .media_playback_manager_error = HTML::HTMLMediaElement::rust_media_playback_manager_error,
         .set_media_error = HTML::HTMLMediaElement::rust_set_media_error,
         .image_step = HTML::run_image_step,
         .image_request_step = HTML::run_image_request_step,

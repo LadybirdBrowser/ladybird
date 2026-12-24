@@ -12,6 +12,7 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
+#include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
@@ -148,6 +149,10 @@ static_assert(to_underlying(TaskSource::UserInteraction) == to_underlying(HTML::
 static_assert(to_underlying(TaskSource::Networking) == to_underlying(HTML::Task::Source::Networking));
 static_assert(to_underlying(TaskSource::Embed) == to_underlying(HTML::Task::Source::Embed));
 
+static_assert(to_underlying(TaskRetention::DroppedWithDocument) == to_underlying(HTML::Task::Retention::DroppedWithDocument));
+static_assert(to_underlying(TaskRetention::KeptUntilRunnable) == to_underlying(HTML::Task::Retention::KeptUntilRunnable));
+static_assert(to_underlying(TaskRetention::KeptUntilNodeDocumentIsFullyActive) == to_underlying(HTML::Task::Retention::KeptUntilNodeDocumentIsFullyActive));
+
 namespace {
 
 class OwnedNodeTaskSteps {
@@ -188,6 +193,15 @@ void web_html_queue_a_global_task(Node* node, TaskSource task_source, void* step
         });
     };
     HTML::queue_global_task(static_cast<HTML::Task::Source>(task_source), HTML::relevant_settings_object(*node), create_steps(steps), HTML::Task::Priority::Normal, discard_steps ? create_steps(discard_steps).ptr() : nullptr);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
+void web_html_queue_a_media_element_task(Node* element, TaskRetention retention, void* steps)
+{
+    as<HTML::HTMLMediaElement>(*element).queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(OwnedNodeTaskSteps { steps }), [](OwnedNodeTaskSteps& steps, HTML::HTMLMediaElement& element) {
+        steps.run(element);
+    }),
+        static_cast<HTML::Task::Retention>(retention));
 }
 
 }

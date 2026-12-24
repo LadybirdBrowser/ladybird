@@ -5,7 +5,6 @@
  */
 
 #include <LibWeb/MediaClient/RemoteLiveSource.h>
-#include <LibWeb/MediaClient/RemoteMediaStream.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
 namespace MediaClient {
@@ -113,26 +112,6 @@ void RemotePlaybackManager::enable_an_audio_track(u64 track_identifier) const
 void RemotePlaybackManager::disable_an_audio_track(u64 track_identifier) const
 {
     RustFFI::media_client_playback_manager_disable_an_audio_track(m_playback_manager, track_identifier);
-}
-
-NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManager::add_media_source(RemoteMediaStream& stream) const
-{
-    auto promise = AddMediaSourcePromise::construct();
-    struct Context {
-        AK_ALLOC_WITH_KMALLOC;
-
-        NonnullRefPtr<AddMediaSourcePromise> promise;
-    };
-    RustFFI::media_client_playback_manager_add_media_source(
-        m_playback_manager, &stream.rust_media_stream(), new Context { promise },
-        [](void* context, ReadonlySpan<RustFFI::FfiTrack> audio_tracks, ReadonlySpan<RustFFI::FfiTrack> video_tracks) {
-            static_cast<Context*>(context)->promise->resolve(AddedTracks { tracks_from_ffi(audio_tracks), tracks_from_ffi(video_tracks) });
-        },
-        [](void* context, RustFFI::FfiDecoderError error) {
-            static_cast<Context*>(context)->promise->reject(DecoderError::from_ffi(error));
-        },
-        [](void* context) { delete static_cast<Context*>(context); });
-    return promise;
 }
 
 void RemotePlaybackManager::remove_media_source(RemoteLiveSource const& source) const
