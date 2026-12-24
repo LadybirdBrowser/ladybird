@@ -9,10 +9,12 @@
 #include <LibCore/File.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibTest/TestCase.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionPorts.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -105,4 +107,75 @@ TEST_CASE(extension_teardown_is_scoped_to_the_hosting_page)
 
     WebView::ExtensionPorts::document_did_go_away(extension_page, frame.document_id);
     EXPECT(Test::spin_until([&] { return title == "disconnected"sv; }));
+}
+
+TEST_CASE(extension_messages_require_the_sending_world_in_the_hosted_document)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererExtensionTeardown"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto directory = ByteString::formatted("{}/extension", environment.directory());
+    TRY_OR_FAIL(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
+    auto manifest = TRY_OR_FAIL(Core::File::open(ByteString::formatted("{}/manifest.json", directory), Core::File::OpenMode::Write));
+    TRY_OR_FAIL(manifest->write_until_depleted(R"({
+        "manifest_version": 3, "name": "Test", "version": "1.0",
+        "permissions": ["storage"], "optional_permissions": ["userScripts"]
+    })"sv.bytes()));
+    auto extension = TRY_OR_FAIL(app->load_extension(directory));
+    constexpr auto permissions = R"({"permissions":["userScripts"],"origins":[]})"sv;
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, permissions, true));
+    auto view = Test::create_view();
+    auto other = Test::create_view();
+    auto& page = view->page();
+    auto& document = view->traversable().active_document();
+
+    auto request_error = [&](WebView::WebContentPage& host, Optional<String> context, String api = "runtime"_string, String method = "connect"_string, String arguments = "[null,null]"_string) {
+        auto transport = MUST(IPC::Transport::create_paired());
+        auto peer = MUST(transport.remote_handle.create_transport());
+        auto request = make<Messages::WebContentClient::DidSendExtensionApiRequest>(host.id(), document.id(), move(context), move(api), move(method), move(arguments));
+        request->set_request_id(1);
+        request->set_reply_poster(IPC::ThreadSafeMessagePoster::create(*transport.local));
+        VERIFY(!MUST(stub_of(host).handle(move(request))));
+        Optional<String> error;
+        bool received = false;
+        VERIFY(Test::spin_until([&] {
+            peer->read_as_many_messages_as_possible_without_blocking([&](IPC::Transport::Message&& message) {
+                auto reply = MUST(WebContentClientEndpoint::decode_message(message.bytes.bytes(), message.attachments));
+                error = static_cast<Messages::WebContentClient::DidSendExtensionApiRequestResponse&>(*reply).error();
+                received = true;
+            });
+            return received;
+        }));
+        return error;
+    };
+
+    auto user = extension->user_script_context_id();
+    auto content = extension->uuid();
+    auto serial = extension->user_script_serial();
+    VERIFY(serial);
+    HashTable<u64> scripts;
+    document.did_get_content_scripts(scripts);
+    EXPECT(request_error(page, user).has_value());
+    EXPECT(request_error(page, content).has_value());
+    scripts.set(extension->load_serial());
+    document.did_get_content_scripts(scripts);
+    EXPECT(!request_error(page, content).has_value());
+    EXPECT(request_error(page, user).has_value());
+    scripts.clear();
+    scripts.set(serial);
+    document.did_get_content_scripts(scripts);
+    EXPECT(!request_error(page, user).has_value());
+    EXPECT(request_error(page, content).has_value());
+    EXPECT(request_error(page, {}).has_value());
+    EXPECT(request_error(other->page(), user).has_value());
+    EXPECT(request_error(page, user, "storage.local"_string, "get"_string, "[]"_string).has_value());
+    EXPECT(request_error(page, user, "userScripts"_string, "getScripts"_string, "[]"_string).has_value());
+    scripts.set(extension->load_serial());
+    document.did_get_content_scripts(scripts);
+    EXPECT(!request_error(page, content).has_value());
+    EXPECT(!request_error(page, user).has_value());
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, permissions, false));
+    EXPECT(request_error(page, user).has_value());
+    EXPECT(!request_error(page, content).has_value());
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, permissions, true));
+    EXPECT(request_error(page, user).has_value());
 }

@@ -43,6 +43,7 @@ void add_to_population(WebContentPage&, NavigationLoader const& loader, Canonica
 bool run_in(Extension const&, WebContentPage const&, CanonicalNavigable const&);
 // Whether they run in the document, which is the active document of the navigable or the one it commits next.
 bool run_in(Extension const&, WebContentPage const&, CanonicalNavigable const&, CanonicalDocument const&);
+bool user_scripts_run_in(Extension const&, WebContentPage const&, CanonicalDocument const&);
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
@@ -65,5 +66,6 @@ void extension_did_unload(Extension const&);
 // Calls the callback for each active document in which the content scripts of the extension run, with the page that
 // hosts it and its navigable.
 void for_each_document(Extension const&, Function<void(WebContentPage&, CanonicalNavigable const&)> const&);
+void for_each_messaging_context(Extension const&, Function<void(WebContentPage&, CanonicalNavigable const&, String const&)> const&);
 
 }

@@ -2088,9 +2088,17 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 //     promise of its call settles.
 void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcessId document_id, String const& extension_uuid, ExtensionAPIReply reply, String const& namespace_name, String const& function_name, String const& arguments_json)
 {
-    auto extension = Application::extension_registry().find_by_uuid(extension_uuid);
+    auto uuid = extension_uuid.bytes_as_string_view();
+    bool is_user_script = uuid.starts_with(Extension::user_script_prefix);
+    if (is_user_script)
+        uuid = uuid.substring_view(Extension::user_script_prefix.length());
+    auto extension = Application::extension_registry().find_by_uuid(uuid);
     auto sender = extension_request_sender(*this, document_id, [&](CanonicalNavigable const& navigable, CanonicalDocument const& document) {
-        return extension && ExtensionContentScripts::run_in(*extension, *this, navigable, document);
+        if (!extension)
+            return false;
+        if (is_user_script)
+            return ExtensionContentScripts::user_scripts_run_in(*extension, *this, document);
+        return ExtensionContentScripts::run_in(*extension, *this, navigable, document);
     });
     if (!sender.has_value()) {
         reply("The content scripts of the document cannot use the API of the extension"_string, {});
@@ -2098,10 +2106,10 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     }
 
     // NB: The Hub refuses a storage area that the extension keeps from its content scripts.
-    auto is_content_script_function = (namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv))
-        || (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv)
+    auto is_messaging_function = namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv);
+    auto is_content_script_function = (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv)
         || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv, "storage.session"sv);
-    if (!is_content_script_function) {
+    if (!is_messaging_function && (is_user_script || !is_content_script_function)) {
         reply(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         return;
     }
@@ -2219,10 +2227,22 @@ struct PendingExtensionMessage {
     RefPtr<WebContentPage> sender_page;
     Web::HTML::CrossProcessId sender_document_id;
     ExtensionAPIReply reply;
-    // The UUID of the extension whose content scripts the message went to, or none if it went to extension pages.
-    Optional<String> receiver_content_script_extension_uuid;
-    // The documents that did not answer yet, with the page of each.
-    HashMap<Web::HTML::CrossProcessId, RefPtr<WebContentPage>> awaited_documents;
+    Optional<String> sender_context_id;
+
+    struct Receiver {
+        Web::HTML::CrossProcessId document_id;
+        // The content scripts or user scripts that the message went to, or none if it went to an extension page.
+        Optional<String> context_id;
+        bool operator==(Receiver const&) const = default;
+    };
+    struct ReceiverTraits : public AK::DefaultTraits<Receiver> {
+        static unsigned hash(Receiver const& receiver)
+        {
+            return pair_int_hash(Traits<Web::HTML::CrossProcessId>::hash(receiver.document_id), Traits<Optional<String>>::hash(receiver.context_id));
+        }
+    };
+    // The receivers that did not answer yet, with the page of each.
+    HashMap<Receiver, RefPtr<WebContentPage>, ReceiverTraits> awaited_receivers;
     bool has_receiver { false };
 };
 
@@ -2232,14 +2252,18 @@ static HashMap<u64, PendingExtensionMessage>& pending_extension_messages()
     return *messages;
 }
 
+static void retire_extension_message_for(u64 token, PendingExtensionMessage::Receiver const& receiver, WebContentPage& page)
+{
+    if (page.is_open())
+        page.async_retire_extension_event(receiver.document_id, receiver.context_id, token);
+}
+
 // NB: A document that kept a message waiting, but that another document answered, or whose sender went away, waits
 //     for nothing any more.
 static void retire_extension_message(u64 token, PendingExtensionMessage const& message)
 {
-    for (auto const& [document_id, page] : message.awaited_documents) {
-        if (page->is_open())
-            page->async_retire_extension_event(document_id, message.receiver_content_script_extension_uuid, token);
-    }
+    for (auto const& [receiver, page] : message.awaited_receivers)
+        retire_extension_message_for(token, receiver, *page);
 }
 
 // Forgets the messages that the page sent, which the predicate picks, as nobody waits for their answers any more.
@@ -2253,15 +2277,17 @@ static void forget_extension_messages_of_sender(WebContentPage const& page, Func
     });
 }
 
-// NB: The documents of a page that closes answer none of the messages they got, so they count as documents without
-//     listeners. The messages that the page sent have nobody to answer any more.
-static void forget_extension_message_receivers_of(WebContentPage& page)
+static void forget_extension_message_receivers(Function<bool(PendingExtensionMessage::Receiver const&, WebContentPage&)> const& is_gone)
 {
-    forget_extension_messages_of_sender(page, [](auto const&) { return true; });
     Vector<u64> answered_tokens;
     for (auto& [token, message] : pending_extension_messages()) {
-        message.awaited_documents.remove_all_matching([&](auto const&, auto const& receiver) { return receiver == &page; });
-        if (message.awaited_documents.is_empty())
+        message.awaited_receivers.remove_all_matching([&](auto const& receiver, auto const& page) {
+            if (!is_gone(receiver, *page))
+                return false;
+            retire_extension_message_for(token, receiver, *page);
+            return true;
+        });
+        if (message.awaited_receivers.is_empty())
             answered_tokens.append(token);
     }
     for (auto token : answered_tokens) {
@@ -2273,10 +2299,18 @@ static void forget_extension_message_receivers_of(WebContentPage& page)
     }
 }
 
-void WebContentPage::extension_did_unload(String const& extension_uuid)
+// NB: The documents of a page that closes answer none of the messages they got, so they count as documents without
+//     listeners. The messages that the page sent have nobody to answer any more.
+static void forget_extension_message_receivers_of(WebContentPage& page)
+{
+    forget_extension_messages_of_sender(page, [](auto const&) { return true; });
+    forget_extension_message_receivers([&](auto const&, auto& receiver) { return &receiver == &page; });
+}
+
+static void cancel_extension_messages(Function<bool(PendingExtensionMessage const&)> const& matches)
 {
     pending_extension_messages().remove_all_matching([&](u64 token, auto const& message) {
-        if (message.extension_uuid != extension_uuid)
+        if (!matches(message))
             return false;
         retire_extension_message(token, message);
         message.reply(MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
@@ -2284,9 +2318,20 @@ void WebContentPage::extension_did_unload(String const& extension_uuid)
     });
 }
 
+void WebContentPage::user_scripts_revoked(String const& context_id)
+{
+    cancel_extension_messages([&](auto const& message) { return message.sender_context_id == context_id; });
+    forget_extension_message_receivers([&](auto const& receiver, auto&) { return receiver.context_id == context_id; });
+}
+
+void WebContentPage::extension_did_unload(String const& extension_uuid)
+{
+    cancel_extension_messages([&](auto const& message) { return message.extension_uuid == extension_uuid; });
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/sendMessage
-// NB: The message goes to the runtime.onMessage listeners of every other active document of the extension's origin.
-//     The first that answers decides the result.
+// NB: The message goes to the listeners in every other active document of the extension's origin. The first that answers
+//     decides the result.
 // Whether the page may have one more message wait for an answer, which it rejects for the sender if not.
 static bool may_send_one_more_extension_message(WebContentPage& page, ExtensionAPIReply const& reply)
 {
@@ -2334,15 +2379,16 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     auto token = Extension::allocate_event_token();
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
-    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), {}, {}, false };
+    auto event = sender_content_script_extension_uuid == extension.user_script_context_id() ? "runtime.onUserScriptMessage"_string : "runtime.onMessage"_string;
+    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), sender_content_script_extension_uuid, {}, false };
     for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         if (document_id == sender_document_id && !sender_content_script_extension_uuid.has_value())
             return;
-        message.awaited_documents.set(document_id, page);
-        page.async_deliver_extension_event(document_id, {}, token, "runtime.onMessage"_string, arguments_json);
+        message.awaited_receivers.set({ document_id, {} }, page);
+        page.async_deliver_extension_event(document_id, {}, token, event, arguments_json);
     });
 
-    if (message.awaited_documents.is_empty()) {
+    if (message.awaited_receivers.is_empty()) {
         message.reply(MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
         return;
     }
@@ -2360,16 +2406,16 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
     sender.set("url"sv, sender_url.serialize());
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
-    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), extension.uuid(), {}, false };
-    ExtensionContentScripts::for_each_document(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable) {
+    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), {}, {}, false };
+    ExtensionContentScripts::for_each_messaging_context(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable, String const& context_id) {
         if (&page.traversable() != &traversable || (frame_id.has_value() && navigable.extension_frame_id() != *frame_id))
             return;
         auto document_id = navigable.active_document().id();
-        message.awaited_documents.set(document_id, page);
-        page.async_deliver_extension_event(document_id, extension.uuid(), token, "runtime.onMessage"_string, arguments_json);
+        message.awaited_receivers.set({ document_id, context_id }, page);
+        page.async_deliver_extension_event(document_id, context_id, token, "runtime.onMessage"_string, arguments_json);
     });
 
-    if (message.awaited_documents.is_empty()) {
+    if (message.awaited_receivers.is_empty()) {
         message.reply(MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
         return;
     }
@@ -2401,12 +2447,10 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
     if (it == pending_extension_messages().end())
         return;
     auto& message = it->value;
-    if (content_script_extension_uuid != message.receiver_content_script_extension_uuid)
+    auto receiver = message.awaited_receivers.find({ document_id, content_script_extension_uuid });
+    if (receiver == message.awaited_receivers.end() || receiver->value != this)
         return;
-    auto receiver = message.awaited_documents.get(document_id);
-    if (!receiver.has_value() || *receiver != this)
-        return;
-    message.awaited_documents.remove(document_id);
+    message.awaited_receivers.remove(receiver);
     message.has_receiver |= has_listeners;
 
     if (has_response) {
@@ -2418,7 +2462,7 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
         }
         message.reply(move(error), move(response_json));
         retire_extension_message(token, message);
-    } else if (message.awaited_documents.is_empty()) {
+    } else if (message.awaited_receivers.is_empty()) {
         Optional<String> no_receiver_error;
         if (!message.has_receiver)
             no_receiver_error = MUST(String::from_utf8(Extension::no_message_receiver_error));

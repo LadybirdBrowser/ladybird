@@ -1595,7 +1595,7 @@ String const& Extension::api_bootstrap_json(IsPrivate is_private) const
 
 String Extension::user_script_context_id() const
 {
-    return MUST(String::formatted("user-script:{}", m_uuid));
+    return MUST(String::formatted("{}{}", user_script_prefix, m_uuid));
 }
 
 Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::user_scripts_of_document(URL::URL const& url, bool is_top_level, bool& messaging) const

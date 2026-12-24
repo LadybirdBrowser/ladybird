@@ -615,6 +615,7 @@ public:
     // An extension that loads again keeps its UUID, but not what was given to it before.
     u64 load_serial() const { return m_load_serial; }
     u64 user_script_serial() const { return m_user_script_serial; }
+    static constexpr auto user_script_prefix = "user-script:"sv;
     String user_script_context_id() const;
     Optional<Web::WebExtensions::ContentScriptsOfExtension> user_scripts_of_document(URL::URL const&, bool is_top_level, bool& messaging) const;
     static u64 last_load_serial();
