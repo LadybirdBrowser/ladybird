@@ -8,6 +8,7 @@
 #include <AK/CharacterTypes.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/StringBuilder.h>
+#include <AK/UnicodeUtils.h>
 #include <AK/Utf8View.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
@@ -70,6 +71,17 @@ static ByteString temporary_frame_path(u64 transmission_number)
 static void append_graphics_command(StringBuilder& builder, StringView keys, StringView payload)
 {
     builder.appendff("\x1b_G{};{}\x1b\\", keys, payload);
+}
+
+// Pages choose some of the text in the status line. A terminal acts on a control character rather than showing it, a
+// line or paragraph separator doesn't belong in a single row, and a bidirectional embedding, override, or isolate can
+// reorder what follows it, such as the URL after a title.
+static bool can_disrupt_status_line(u32 code_point)
+{
+    return is_ascii_control(code_point)
+        || (code_point >= 0x80 && code_point <= 0x9f)
+        || (code_point >= 0x2028 && code_point <= 0x202e)
+        || (code_point >= 0x2066 && code_point <= 0x2069);
 }
 
 ErrorOr<void> TerminalWebView::take_over_terminal()
@@ -690,13 +702,15 @@ void TerminalWebView::draw_status_line()
     }
     Utf8View text_view { text.string_view() };
     auto visible_length = min(text_view.length(), static_cast<size_t>(max(0, m_pane_geometry.columns - 2)));
-    auto visible_text = text_view.unicode_substring_view(0, visible_length);
+    StringBuilder visible_text;
+    for (auto code_point : text_view.unicode_substring_view(0, visible_length))
+        visible_text.append_code_point(can_disrupt_status_line(code_point) ? AK::UnicodeUtils::REPLACEMENT_CODE_POINT : code_point);
 
     StringBuilder line;
     line.appendff("\x1b[{};1H\x1b[2K", m_pane_geometry.rows);
     if (!m_url_prompt_text.has_value())
         line.appendff("\x1b[{}m●\x1b[0m", is_loading() ? 33 : 32);
-    line.appendff("\x1b[2m{}\x1b[0m", visible_text.as_string());
+    line.appendff("\x1b[2m{}\x1b[0m", visible_text.string_view());
 
     auto status_line = line.to_byte_string();
     if (status_line == m_drawn_status_line)
