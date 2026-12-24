@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<style>
+    #outer { width: max-content; }
+    #child { width: 40px; }
+    #outer::before { content: ""; display: block; width: 60px; }
+    #outer.wide::before { width: 100px; }
+</style>
+<div id="outer"><div><div id="child"></div></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const outer = document.getElementById("outer");
+        const child = document.getElementById("child");
+        println(outer.offsetWidth);
+        child.style.width = "80px";
+        println(outer.offsetWidth);
+        outer.classList.add("wide");
+        println(outer.offsetWidth);
+        outer.classList.remove("wide");
+        child.style.width = "40px";
+        println(outer.offsetWidth);
+    });
+</script>
