@@ -15,7 +15,6 @@ class DecoderError;
 class RemoteLiveAudioSource;
 class RemoteLivePictureSource;
 class RemoteLiveSource;
-class RemoteMediaStream;
 class OwnedRemotePlaybackManager;
 class RemotePlaybackManager;
 class Track;

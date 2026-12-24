@@ -280,8 +280,10 @@ pub use crate::html::key_input::produces_keypress;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
-pub use crate::html::media::{HAVE_ENOUGH_DATA, MediaException, MediaProviderKind};
-pub use crate::html::media_data::MEDIA_ERR_SRC_NOT_SUPPORTED;
+pub use crate::html::media::{HAVE_ENOUGH_DATA, HAVE_NOTHING, MediaException, MediaProviderKind};
+pub use crate::html::media_data::{
+    MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, RemoteFetchData, register_media_element_ops,
+};
 use crate::html::named_properties;
 use crate::html::navigable::{self as html_navigable, NavigableRef, NavigateParams, SecurityError};
 use crate::html::option;
@@ -5819,4 +5821,72 @@ pub fn media_steps(cx: impl OnMainThread, this: &NodeCell, steps: MediaSteps, va
         MediaSteps::Pause => media::pause(&mut main_thread, element),
     }
     MediaException::None
+}
+
+/// The fetch of the media resource of `this`, a media element, where its resource fetch algorithm runs in its remote
+/// mode.
+pub fn media_remote_fetch_data(cx: impl OnMainThread, this: &NodeCell) -> Option<std::rc::Rc<RemoteFetchData>> {
+    crate::html::media_data::remote_fetch_data(&node(cx, this))
+}
+
+/// Whether `fetch_generation` names the latest fetch of the media resource of `this`, a media element.
+pub fn media_is_current_fetch_generation(cx: impl OnMainThread, this: &NodeCell, fetch_generation: u32) -> bool {
+    crate::html::media_data::is_current_fetch_generation(&node(cx, this), fetch_generation)
+}
+
+/// Runs the steps that a failure of the resource fetch algorithm of `this`, a media element, returns to, with `message`
+/// for the MediaError.
+pub fn media_resource_fetch_failed(cx: impl OnMainThread, this: &NodeCell, message: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::resource_fetch_failed(&mut main_thread, element, message);
+}
+
+/// Queues the steps for where the fetch of the media resource of `this`, a media element, was interrupted.
+pub fn queue_media_interrupted_fetch_steps(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::queue_interrupted_fetch_steps(&mut main_thread, element);
+}
+
+/// The steps of updateMedia for `this`, a media element.
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+pub fn update_media(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    first_byte: u64,
+    response_is_cors_cross_origin: bool,
+    media_data: &[u8],
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::update_media(
+        &mut main_thread,
+        element,
+        first_byte,
+        response_is_cors_cross_origin,
+        media_data,
+    );
+}
+
+/// The steps of processEndOfMedia for `this`, a media element.
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+pub fn process_end_of_remote_media(cx: impl OnMainThread, this: &NodeCell, first_byte: u64, response_is_partial: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::process_end_of_remote_media(&mut main_thread, element, first_byte, response_is_partial);
+}
+
+/// Queues the media data processing steps that the end of stream algorithm of the MediaSource attached to `this`, a
+/// media element, runs.
+/// https://w3c.github.io/media-source/#end-of-stream-algorithm
+pub fn queue_media_source_failure_steps(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    failure_steps: MediaSourceFailureSteps,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::queue_media_source_failure_steps(&mut main_thread, element, failure_steps);
+}
+
+/// Runs the steps for where the metadata of the MediaSource attached to `this`, a media element, is known.
+pub fn media_source_metadata_available(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::metadata_parsed(&mut main_thread, element, false);
 }

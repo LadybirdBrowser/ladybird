@@ -24,6 +24,10 @@ use libmedia_rust::media_source_extensions::source_buffer_processor as processor
 use libmedia_rust::track::Track;
 use libmediaclient_rust::ffi::FfiTrack;
 use libmediaclient_rust::remote_source_buffer::RemoteSourceBuffer;
+use libweb_rust::dom::bindings::{
+    HAVE_NOTHING, OnMainThreadByContract, media_ready_state, media_source_metadata_available,
+};
+use libweb_rust::dom::node::NodeCell;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::BufferSource;
@@ -45,8 +49,8 @@ use crate::media_source_extensions::managed_source_buffer::ManagedSourceBuffer;
 use crate::media_source_extensions::media_source::{
     AnyMediaSource, EndOfStreamError, ReadyState, TrackListKind, create_text_track, media_element_track_list,
     playback_manager_of, type_is_supported, web_media_source_media_element_add_track,
-    web_media_source_media_element_has_error, web_media_source_media_element_metadata_available,
-    web_media_source_media_element_update_ready_state, web_media_source_queue_media_element_track_event,
+    web_media_source_media_element_has_error, web_media_source_media_element_update_ready_state,
+    web_media_source_queue_media_element_track_event,
 };
 use crate::webidl::quota_exceeded_error;
 
@@ -1513,8 +1517,16 @@ impl SourceBuffer {
             .iter()
             .all(|source_buffer| source_buffer.first_initialization_segment_received.get());
         if all_source_buffers_received_first_initialization_segment {
-            // SAFETY: The media element is live.
-            unsafe { web_media_source_media_element_metadata_available(media_element) };
+            // If the HTMLMediaElement's readyState attribute is HAVE_NOTHING, then set the HTMLMediaElement's readyState
+            // attribute to HAVE_METADATA.
+            // NB: The media data processing steps for when "enough of the media data has been fetched to determine the
+            //     duration of the media resource, its dimensions, and other metadata" set the readyState, and also apply
+            //     to a media source.
+            // SAFETY: The media element is live, and a SourceBuffer is used on the main thread.
+            let (cx, media_element) = unsafe { (OnMainThreadByContract::new(), &*media_element.cast::<NodeCell>()) };
+            if media_ready_state(cx, media_element) == u16::from(HAVE_NOTHING) {
+                media_source_metadata_available(cx, media_element);
+            }
         }
     }
 

@@ -7,31 +7,46 @@
 //! The members of HTMLMediaElement that are implemented in Rust.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Date, Object, Value, Vm};
+use libhttp_rust::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderListView};
+use libjs_rust::api::{Date, Object, Trace, Value, Vm};
 use libmedia_rust::media_support::MediaSupport;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaException, MediaFlag, MediaNumber, MediaObject,
-    MediaProviderKind, MediaSteps,
+    self as dom_bindings, HAVE_NOTHING, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaException, MediaFlag,
+    MediaNumber, MediaObject, MediaProviderKind, MediaSteps, RemoteFetchData, register_media_element_ops,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi, interface_object_ref};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi, interface_object_ref, realm_of_node_document};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
+use crate::fetch::infrastructure::http::requests::{Destination, InitiatorType, materialize};
+use crate::fetch::infrastructure::http::response_view::{CppResponseView, InfrastructureResponse};
 use crate::file_api::blob::AnyBlob;
 use crate::html::audio_track_list::AudioTrackList;
+use crate::html::cors_setting_attribute::cors_setting_attribute_from_keyword;
+use crate::html::fetch_client::FetchClient;
+use crate::html::fetching::create_a_potential_cors_request;
 use crate::html::media_error::MediaError;
 use crate::html::text_track::{TextTrack, TextTrackKind};
 use crate::html::text_track_list::{self, TextTrackList};
 use crate::html::time_ranges::{TimeRange, TimeRanges};
 use crate::html::video_track_list::VideoTrackList;
 use crate::media_capture::media_stream::MediaStream;
-use crate::media_source_extensions::media_source::{AnyMediaSource, TrackListKind, media_element_track_list};
+use crate::media_source_extensions::media_source::{
+    AnyMediaSource, TrackListKind, media_element_track_list, media_source_detach_from_media_element,
+    media_source_ready_state_is_closed, media_source_set_assigned_to_media_element,
+    media_source_set_has_ever_been_attached, media_source_set_ready_state_to_open_and_fire_sourceopen_event,
+};
 
 /// https://html.spec.whatwg.org/multipage/media.html#mediaprovider
 pub(crate) enum MediaProvider {
@@ -50,6 +65,343 @@ pub(crate) enum CanPlayTypeResult {
 
 unsafe extern "C" {
     fn web_html_media_element_timeline_offset(element: *mut c_void) -> f64;
+
+    /// Returns the fetch controller. The response is given to web_rust_html_media_element_process_response().
+    fn web_html_media_element_fetch(
+        element: *mut c_void,
+        request: *mut c_void,
+        first_byte: u64,
+        fetch_generation: u32,
+    ) -> *mut c_void;
+}
+
+/// Registers what these bindings do for media elements, which each agent does as it starts.
+pub(crate) fn register() {
+    register_media_element_ops(MediaElementOps {
+        fetch_media_resource,
+        media_source_ready_state_is_closed,
+        media_source_set_has_ever_been_attached,
+        media_source_set_assigned_to_media_element,
+        media_source_set_ready_state_to_open_and_fire_sourceopen_event,
+        media_source_detach_from_media_element,
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+fn fetch_media_resource(element: &NodeCell, first_byte: u64, fetch_generation: u32) -> NonNull<c_void> {
+    let element = DomNode::from(element);
+    let fetch_data = dom_bindings::media_remote_fetch_data(element.on_main_thread(), element.cell())
+        .expect("the element fetches its media resource");
+
+    // 2. Let destination be "audio" if the media element is an audio element, or "video" otherwise.
+    let is_audio_element =
+        dom_bindings::node_is_a(element.on_main_thread(), element.cell(), NodeClassId::HTMLAudioElement);
+    let destination = if is_audio_element {
+        Destination::Audio
+    } else {
+        Destination::Video
+    };
+
+    // 3. Let request be the result of creating a potential-CORS request given current media resource's URL record,
+    //    destination, and the current state of the media element's crossorigin content attribute.
+    let crossorigin = dom_bindings::get_attribute_ns(
+        element.on_main_thread(),
+        element.cell(),
+        None,
+        &Utf16String::from_ascii(b"crossorigin"),
+    );
+    let mut request = create_a_potential_cors_request(
+        &fetch_data.url_record,
+        Some(destination),
+        cors_setting_attribute_from_keyword(crossorigin.as_ref()),
+    );
+
+    // 4. Set request's client to the media element's node document's relevant settings object.
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm_of_node_document(element.as_ptr()));
+    request.client = Some(FetchClient::SettingsObject(settings_object));
+
+    // 5. Set request's initiator type to destination.
+    request.initiator_type = Some(if is_audio_element {
+        InitiatorType::Audio
+    } else {
+        InitiatorType::Video
+    });
+
+    // 6. Let byteRange, which is "entire resource" or a (number, number or "until end") tuple, be the byte range
+    //    required to satisfy missing data in media data. This value is implementation-defined and may rely on codec,
+    //    network conditions or other heuristics. The user-agent may determine to fetch the resource in full, in which
+    //    case byteRange would be "entire resource", to fetch from a byte offset until the end, in which case byteRange
+    //    would be (number, "until end"), or to fetch a range between two byte offsets, in which case byteRange would be
+    //    a (number, number) tuple representing the two offsets.
+
+    // 7. If byteRange is not "entire resource", then:
+    // NB: byteRange never "entire resource". We request a range even from the start of the resource, since some
+    //     servers end the response early when it has no Range header.
+
+    //    1. If byteRange[1] is "until end", then add a range header to request given byteRange[0].
+    request.add_range_header(first_byte, None);
+    fetch_data.offset.set(first_byte);
+
+    //    2. Otherwise, add a range header to request given byteRange[0] and byteRange[1].
+    //    NB: We don't currently have any need to request a range with a delimited end.
+
+    // 8. Fetch request, with processResponse set to the following steps given response response:
+    // NB: See web_rust_html_media_element_process_response().
+    let request = materialize(&request);
+    // SAFETY: The element and the request are live, and LibWeb returns a live fetch controller.
+    let fetch_controller =
+        unsafe { web_html_media_element_fetch(element.as_ptr(), request.as_ptr(), first_byte, fetch_generation) };
+    NonNull::new(fetch_controller).expect("LibWeb returns a fetch controller")
+}
+
+/// The updateMedia, the processEndOfMedia and the error steps with which a media element reads the body of a response.
+#[derive(Trace)]
+struct ResponseBodySteps {
+    element: WeakCppCell,
+    #[gc(untraced)]
+    first_byte: u64,
+    #[gc(untraced)]
+    fetch_generation: u32,
+    #[gc(untraced)]
+    response_is_cors_cross_origin: bool,
+    #[gc(untraced)]
+    response_is_partial: bool,
+}
+
+impl ResponseBodySteps {
+    /// The element, unless it was collected or a later fetch replaced this one.
+    fn element_if_current(&self) -> Option<DomNode> {
+        // SAFETY: The cell is that of a live media element.
+        let element = unsafe { DomNode::from_ptr(self.element.get()?.as_ptr()) }?;
+        dom_bindings::media_is_current_fetch_generation(element.on_main_thread(), element.cell(), self.fetch_generation)
+            .then_some(element)
+    }
+}
+
+impl ProcessBodyIncrementally for ResponseBodySteps {
+    fn process_body_chunk(&self, _: &Vm, bytes: &[u8]) {
+        let Some(element) = self.element_if_current() else {
+            return;
+        };
+        dom_bindings::update_media(
+            element.on_main_thread(),
+            element.cell(),
+            self.first_byte,
+            self.response_is_cors_cross_origin,
+            bytes,
+        );
+    }
+
+    fn process_end_of_body(&self, _: &Vm) {
+        let Some(element) = self.element_if_current() else {
+            return;
+        };
+        dom_bindings::process_end_of_remote_media(
+            element.on_main_thread(),
+            element.cell(),
+            self.first_byte,
+            self.response_is_partial,
+        );
+    }
+
+    fn process_body_error(&self, _: &Vm) {
+        let Some(element) = self.element_if_current() else {
+            return;
+        };
+        dom_bindings::queue_media_interrupted_fetch_steps(element.on_main_thread(), element.cell());
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_html_media_element_process_response(
+    element: &NodeCell,
+    response: &LentCppCell<cpp_class::ResponseView>,
+    first_byte: u64,
+    fetch_generation: u32,
+) {
+    let vm = response.vm();
+    let element = DomNode::from(element);
+    let Some(fetch_data) = dom_bindings::media_remote_fetch_data(element.on_main_thread(), element.cell()) else {
+        return;
+    };
+
+    let response = CppResponseView::from_lent(response).describe();
+    let response_is_cors_cross_origin = response.is_cors_cross_origin();
+
+    // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
+    //        https://github.com/whatwg/html/issues/9355
+    let response = response.unsafe_response();
+
+    // 1. Let global be the media element's node document's relevant global object.
+    let global = realm_of_node_document(element.as_ptr());
+
+    if let ExtractedHeaderListValues::Values(accept_ranges) = response
+        .header_list
+        .borrow()
+        .extract_header_list_values(b"Accept-Ranges")
+    {
+        fetch_data
+            .accepts_byte_ranges
+            .set(accept_ranges.iter().any(|unit| unit == b"bytes"));
+    }
+
+    // 4. If the result of verifying response given the current media resource and byteRange is false, then abort these
+    //    steps.
+    // NB: We do this step before creating the updateMedia task so that we can run the failure steps.
+    if let Err(failure_reason) = verify_a_media_response(response, &fetch_data, first_byte) {
+        // NB: A response to a range fetch that a later one has replaced has nothing left to report.
+        if !dom_bindings::media_is_current_fetch_generation(element.on_main_thread(), element.cell(), fetch_generation)
+        {
+            return;
+        }
+
+        // AD-HOC: A server answers 416 when no bytes exist from the start of the range, so the resource ends there.
+        if response.status == 416 {
+            fetch_data.clear_fetch_controller();
+            fetch_data.stream.set_expected_size(first_byte);
+            fetch_data.stream.close();
+            return;
+        }
+
+        // -> If the media data cannot be fetched at all, due to network errors, causing the user agent to give up
+        //    trying to fetch the resource
+        if dom_bindings::media_ready_state(element.on_main_thread(), element.cell()) == u16::from(HAVE_NOTHING) {
+            fetch_data.stream.close();
+            dom_bindings::media_resource_fetch_failed(
+                element.on_main_thread(),
+                element.cell(),
+                Utf16String::from_utf8(&failure_reason),
+            );
+            return;
+        }
+
+        // -> If the connection is interrupted after some media data has been received, causing the user agent to give
+        //    up trying to fetch the resource
+        // NB: Once readyState is past HAVE_NOTHING, a failed response answers a refetch the playback manager asked for.
+        //     So it's a fatal network error, not a candidate to fail over from. Gecko/WebKit/Blink do so too.
+        dom_bindings::queue_media_interrupted_fetch_steps(element.on_main_thread(), element.cell());
+        return;
+    }
+
+    // 2. Let updateMedia be to queue a media element task given the media element to run the first appropriate steps
+    //    from the media data processing steps list below. (A new task is used for this so that the work described below
+    //    occurs relative to the appropriate media element event task source rather than using the networking task
+    //    source.)
+    // 3. Let processEndOfMedia be the following step: If the fetching process has completes without errors, including
+    //    decoding the media data, and if all of the data is available to the user agent without network access, then,
+    //    the user agent must move on to the final step below. This might never happen, e.g. when streaming an infinite
+    //    resource such as web radio, or if the resource is longer than the user agent's ability to cache data.
+    // SAFETY: The element is a live cell of LibWeb's C++ code.
+    let weak_element = WeakCppCell::new(vm, &unsafe { CppCell::from_raw(element.as_ptr()) });
+    let steps = ResponseBodySteps {
+        element: weak_element,
+        first_byte,
+        fetch_generation,
+        response_is_cors_cross_origin,
+        response_is_partial: response.status == 206,
+    };
+
+    // 5. Otherwise, incrementally read response's body given updateMedia, processEndOfMedia, an empty algorithm, and
+    //    global.
+    // AD-HOC: We need to pass a non-empty error algorithm in order to invoke the requisite steps.
+    // AD-HOC: A response with a null body status (204, 205, 304) has nothing to read, so treat the resource as complete
+    //         with no content, so that it fails to parse metadata.
+    let Some(body) = &response.body else {
+        steps.process_end_of_body(vm);
+        return;
+    };
+    incrementally_read(vm, body, steps, global);
+}
+
+/// Returns why the response is not a media response where the result is false.
+/// https://html.spec.whatwg.org/multipage/media.html#verify-a-media-response
+fn verify_a_media_response(
+    response: &InfrastructureResponse,
+    fetch_data: &RemoteFetchData,
+    first_byte: u64,
+) -> Result<(), String> {
+    // 1. If response is a network error, then return false.
+    if response.is_network_error() {
+        return Err(response
+            .network_error_message
+            .clone()
+            .expect("a network error has a message"));
+    }
+
+    // 2. If byteRange is "entire resource", then return true.
+    // NB: We always fetch a range.
+
+    // 3. Let internalResponse be response's unsafe response.
+    let internal_response = response.unsafe_response();
+    let header_list = internal_response.header_list.borrow();
+
+    // 4. If internalResponse's status is 200, then return true.
+    if internal_response.status == 200 {
+        fetch_data.offset.set(0);
+        fetch_data.range_end.set(None);
+        if let ExtractedLength::Length(content_length) = header_list.extract_length() {
+            fetch_data.stream.set_expected_size(content_length);
+        }
+        // NB: The server sent the entire resource for a range request, whatever its Accept-Ranges header says. So later
+        //     requests for data wait for this fetch to reach it, rather than starting it over from the beginning.
+        fetch_data.accepts_byte_ranges.set(false);
+        return Ok(());
+    }
+
+    // 5. If internalResponse's status is not 206, then return false.
+    if internal_response.status != 206 {
+        return Err(format!("Unexpected status code: {}", internal_response.status));
+    }
+
+    // 6. If the result of extracting content-range values from internalResponse is failure, then return false.
+    let content_range_header = || {
+        header_list.get(b"Content-Range").map_or_else(
+            || "None".to_owned(),
+            |content_range| String::from_utf8_lossy(&content_range).into_owned(),
+        )
+    };
+    let Some(content_range) = header_list.extract_content_range_values() else {
+        return Err(format!(
+            "Failed to extract values from Content-Range: {}",
+            content_range_header()
+        ));
+    };
+
+    // AD-HOC: The server chooses where its bytes land in the resource, so hold it to the range that was asked for.
+    //         Otherwise a response could place bytes anywhere, including past the end of the representable resource.
+    if content_range.last_byte_pos < content_range.first_byte_pos {
+        return Err(format!(
+            "Content-Range ends before it begins: {}",
+            content_range_header()
+        ));
+    }
+    if content_range
+        .complete_length
+        .is_some_and(|complete_length| content_range.last_byte_pos >= complete_length)
+    {
+        return Err(format!(
+            "Content-Range extends past the complete length: {}",
+            content_range_header()
+        ));
+    }
+    if content_range.first_byte_pos != first_byte {
+        return Err(format!(
+            "Content-Range does not begin at the requested byte {first_byte}: {}",
+            content_range_header()
+        ));
+    }
+
+    fetch_data.offset.set(content_range.first_byte_pos);
+    fetch_data
+        .range_end
+        .set(Some(content_range.last_byte_pos.saturating_add(1)));
+    if let Some(complete_length) = content_range.complete_length {
+        fetch_data.resource_length.set(Some(complete_length));
+        fetch_data.stream.set_expected_size(complete_length);
+    }
+
+    Ok(())
 }
 
 fn flag(this: &DomNode, flag: MediaFlag) -> bool {
