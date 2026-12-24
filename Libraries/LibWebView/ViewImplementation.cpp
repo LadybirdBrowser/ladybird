@@ -1680,6 +1680,9 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
 // Input waits for the compositor to finish scrolling for a key, so later input cannot overtake it.
 void ViewImplementation::send_queued_input_events()
 {
+    // A page whose process is gone still displays the tab until another page takes its place.
+    m_pending_input_events.remove_all_matching([](auto const& pending) { return !pending.endpoint->is_open(); });
+
     bool awaiting_scroll_change = false;
     bool has_earlier_pinch_yet_to_zoom = false;
     for (size_t index = 0; index < m_pending_input_events.size(); ++index) {
@@ -5311,7 +5314,7 @@ JsonValue ViewImplementation::webdriver_session_history() const
     serialized.set("currentURL"sv, url().serialize());
     serialized.set("displayedURL"sv, m_displayed_url.serialize());
     serialized.set("title"sv, m_title.to_utf8());
-    serialized.set("webContentProcessID"sv, page().client().pid());
+    serialized.set("webContentProcessID"sv, page().is_open() ? JsonValue { page().client().pid() } : JsonValue {});
     serialized.set("backButtonEnabled"sv, m_can_navigate_back);
     serialized.set("forwardButtonEnabled"sv, m_can_navigate_forward);
     serialized.set("crashOverlayActive"sv, crash_overlay_active());
@@ -6264,6 +6267,9 @@ NonnullRefPtr<Core::Promise<LexicalPath>> ViewImplementation::take_screenshot(Sc
         break;
     }
 
+    if (!page().is_open())
+        return Core::Promise<LexicalPath>::rejected(Error::from_string_literal("The page has no process to paint a screenshot"));
+
     auto promise = Core::Promise<LexicalPath>::construct();
     m_pending_screenshot = promise;
     page().async_take_document_screenshot(request_screenshot_of_page(), type == ScreenshotType::Visible);
@@ -6289,6 +6295,11 @@ NonnullRefPtr<Core::Promise<LexicalPath>> ViewImplementation::take_dom_node_scre
         // For simplicity, only allow taking one screenshot at a time for now. Revisit if we need
         // to allow spamming screenshot requests for some reason.
         promise->reject(Error::from_string_literal("A screenshot request is already in progress"));
+        return promise;
+    }
+
+    if (!page().is_open()) {
+        promise->reject(Error::from_string_literal("The page has no process to paint a screenshot"));
         return promise;
     }
 
