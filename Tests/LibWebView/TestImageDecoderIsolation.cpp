@@ -396,7 +396,7 @@ TEST_CASE(image_decoders_end_once_released)
     client->async_connect_frame_client(server_end);
     // NB: The decoder handles a client's messages in order, so the frame client is connected once this returns.
     auto image = MUST(decode_base64("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"sv));
-    MUST(client->decode_first_frame_synchronously(ImageDecoderClient::share_encoded_data(image)));
+    MUST(client->try_decode_first_frame_synchronously(ImageDecoderClient::share_encoded_data(image)));
     client->shutdown();
     manager.process_did_release_decoder(2'000'003);
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });

@@ -90,10 +90,6 @@ void ExtensionToolbarIcons::decode(u64 load_serial, ByteBuffer data)
     }
 
     auto on_resolved = [this, load_serial](ImageDecoderClient::DecodedImage& image) -> ErrorOr<void> {
-        if (!image.first_frame.has_value()) {
-            did_finish(load_serial, {});
-            return {};
-        }
         auto bitmap = image.first_frame->bitmap_sharing_pixels();
         if (bitmap->width() > MAXIMUM_ICON_SIZE || bitmap->height() > MAXIMUM_ICON_SIZE) {
             did_finish(load_serial, {});
