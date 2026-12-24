@@ -1394,6 +1394,47 @@ impl Item {
         Some(CssPixels::nearest_value_for_f32(width))
     }
 
+    /// Measure the graphemes that split_for_overflow_break would take at zero available width.
+    fn simple_grapheme_inline_sizes(
+        &self,
+        prepared: &PreparedInlineContent,
+        segmenter: &text_chunker::GraphemeSegmenter,
+    ) -> Option<Vec<CssPixels>> {
+        let glyphs = self.horizontal_ltr_glyphs(prepared)?;
+        let zero = CssPixels::default();
+        if !matches!(segmenter, text_chunker::GraphemeSegmenter::SingleCodeUnits { .. })
+            || !self.has_simple_breaks
+            || glyphs.len() < 2
+            || glyphs.len() != self.length_in_node
+            || glyphs.stored_glyph_at(0).is_some()
+            || self.border_box_inline_size() <= zero
+            || self.margin_start + self.border_start + self.padding_start < zero
+        {
+            return None;
+        }
+        // With derived placements the second glyph starts at the first glyph's advance.
+        // A positive advance forces a break there, including after each split.
+        let (last, prefixes) = glyphs.split_last()?;
+        let mut remaining = f64::from(self.prepared_item(prepared).shape().width());
+        let mut sizes = Vec::with_capacity(glyphs.len());
+        for glyph in prefixes {
+            let width = CssPixels::nearest_value_for_f32(glyph.advance);
+            if glyph.length_in_code_units() != 1 || width <= zero {
+                return None;
+            }
+            sizes.push(width);
+            remaining -= f64::from(glyph.advance);
+        }
+        // Subtract in the same precision as split_at_shaped_glyph. A positive remainder
+        // means none of the earlier splits would have exhausted the run's width.
+        let width = CssPixels::nearest_value_for_f32(remaining as f32);
+        if last.length_in_code_units() != 1 || width <= zero || width + self.padding_end + self.border_end <= zero {
+            return None;
+        }
+        sizes.push(width);
+        Some(sizes)
+    }
+
     pub(crate) fn grapheme_cluster_inline_sizes(
         &self,
         prepared: &PreparedInlineContent,
@@ -1403,6 +1444,9 @@ impl Item {
         word_spacing: f32,
     ) -> Vec<CssPixels> {
         assert_eq!(self.type_, ItemType::Text);
+        if let Some(sizes) = self.simple_grapheme_inline_sizes(prepared, segmenter) {
+            return sizes;
+        }
         let mut remainder = self.clone();
         let mut sizes = Vec::new();
         while remainder.border_box_inline_size() > CssPixels::default()

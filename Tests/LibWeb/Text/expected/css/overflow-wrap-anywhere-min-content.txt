@@ -1,0 +1,5 @@
+simple: 20
+fractional: 20.25
+edges: 25
+ligature: 7.015625
+combining: 10.46875
