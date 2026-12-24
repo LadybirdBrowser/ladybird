@@ -128,8 +128,7 @@ TEST_CASE(copy_to_decoded_image_frame_unlocks_the_iosurface)
 {
     auto bitmap = TRY_OR_FAIL(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 65, 65 }));
     bitmap->set_pixel(64, 64, Gfx::Color::Red);
-    auto copy = TRY_OR_FAIL(bitmap->to_bitmap_shareable_with_gpu_access());
-    auto frame = TRY_OR_FAIL(Gfx::DecodedImageFrame::create(*copy));
+    auto frame = TRY_OR_FAIL(Gfx::DecodedImageFrame::create(*bitmap));
     auto const* surface = frame.iosurface();
     VERIFY(surface);
     auto fresh = TRY_OR_FAIL(Core::IOSurfaceHandle::try_create_with_four_bytes_per_pixel(65, 65, 'BGRA'));

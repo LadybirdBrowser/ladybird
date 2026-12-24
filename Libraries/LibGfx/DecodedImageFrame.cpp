@@ -92,9 +92,66 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_shared_memory(Core::An
 }
 
 #ifdef AK_OS_MACOS
+static u32 iosurface_pixel_format_of(BitmapFormat format)
+{
+    switch (format) {
+    case BitmapFormat::BGRx8888:
+    case BitmapFormat::BGRA8888:
+        return 'BGRA';
+    case BitmapFormat::RGBx8888:
+    case BitmapFormat::RGBA8888:
+        return 'RGBA';
+    case BitmapFormat::Invalid:
+        break;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static ErrorOr<void> validate_iosurface_holds_pixels_of(Core::IOSurfaceHandle const& iosurface, BitmapFormat format, IntSize size)
+{
+    if (!is_valid_bitmap_format(to_underlying(format)))
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface format is invalid");
+    if (size.is_empty() || Bitmap::size_would_overflow(format, size))
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface size is invalid");
+    if (iosurface.plane_count() != 0 || iosurface.bytes_per_element() != 4 || iosurface.pixel_format() != iosurface_pixel_format_of(format))
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface does not hold pixels of its format");
+    if (iosurface.width() != static_cast<size_t>(size.width()) || iosurface.height() != static_cast<size_t>(size.height()))
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface is not of its size");
+
+    auto bytes_per_row = iosurface.bytes_per_row();
+    if (bytes_per_row < Bitmap::minimum_pitch(size.width(), format) || bytes_per_row % alignof(RawPixel) != 0)
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface rows are invalid");
+    Checked<size_t> size_of_pixels = bytes_per_row;
+    size_of_pixels *= static_cast<size_t>(size.height());
+    if (size_of_pixels.has_overflow() || size_of_pixels.value() > iosurface.alloc_size())
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface rows are outside of its memory");
+    if (!iosurface.data())
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface is not mapped");
+    return {};
+}
+
+// Copies the pixels into memory that the GPU can sample without another copy.
+static ErrorOr<Core::IOSurfaceHandle> copy_to_iosurface(Bitmap const& bitmap)
+{
+    // NB: The rows of a surface only a few pixels wide are mostly padding, which would take more memory than shared
+    //     memory and a copy of it on the GPU take together.
+    auto row_size = Bitmap::minimum_pitch(bitmap.width(), bitmap.format());
+    if (Core::IOSurfaceHandle::bytes_per_row_aligned_as_the_system_aligns_it(row_size) > 2 * row_size)
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface rows would be mostly padding");
+
+    auto iosurface = TRY(Core::IOSurfaceHandle::try_create_with_four_bytes_per_pixel(bitmap.width(), bitmap.height(), iosurface_pixel_format_of(bitmap.format())));
+    TRY(validate_iosurface_holds_pixels_of(iosurface, bitmap.format(), bitmap.size()));
+    if (!iosurface.lock_for_writing())
+        return Error::from_string_literal("Gfx::DecodedImageFrame IOSurface cannot be written to");
+    for (int y = 0; y < bitmap.height(); ++y)
+        memcpy(static_cast<u8*>(iosurface.data()) + y * iosurface.bytes_per_row(), bitmap.scanline_u8(y), row_size);
+    iosurface.unlock_after_writing();
+    return iosurface;
+}
+
 ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_iosurface(Core::IOSurfaceHandle iosurface, IntSize size, BitmapFormat format, AlphaType alpha_type, ColorSpace color_space)
 {
-    TRY(Bitmap::validate_iosurface_holds_pixels_of(iosurface, format, size));
+    TRY(validate_iosurface_holds_pixels_of(iosurface, format, size));
     auto shared_iosurface = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) SharedIOSurface(move(iosurface))));
     return DecodedImageFrame { move(shared_iosurface), size, format, alpha_type, move(color_space) };
 }
@@ -102,18 +159,17 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_iosurface(Core::IOSurf
 
 ErrorOr<DecodedImageFrame> DecodedImageFrame::create(Bitmap const& bitmap, ColorSpace color_space)
 {
-#ifdef AK_OS_MACOS
-    if (auto const* iosurface = bitmap.iosurface_for_sharing())
-        return create_over_iosurface(Core::IOSurfaceHandle::from_ref(iosurface->core_foundation_pointer()), bitmap.size(), bitmap.format(), bitmap.alpha_type(), move(color_space));
-#endif
-    if (bitmap.anonymous_buffer().is_valid())
-        return create_over_shared_memory(bitmap.anonymous_buffer(), 0, bitmap.size(), bitmap.format(), bitmap.alpha_type(), move(color_space));
-
     if (bitmap.size().is_empty())
         return Error::from_string_literal("Gfx::DecodedImageFrame size is invalid");
 
-    auto bitmap_in_shareable_memory = TRY(bitmap.to_bitmap_shareable_with_gpu_access());
-    return create(*bitmap_in_shareable_memory, move(color_space));
+#ifdef AK_OS_MACOS
+    if (!bitmap.anonymous_buffer().is_valid()) {
+        if (auto iosurface = copy_to_iosurface(bitmap); !iosurface.is_error())
+            return create_over_iosurface(iosurface.release_value(), bitmap.size(), bitmap.format(), bitmap.alpha_type(), move(color_space));
+    }
+#endif
+    auto shareable_bitmap = TRY(bitmap.to_bitmap_backed_by_anonymous_buffer());
+    return create_over_shared_memory(shareable_bitmap->anonymous_buffer(), 0, bitmap.size(), bitmap.format(), bitmap.alpha_type(), move(color_space));
 }
 
 ErrorOr<DecodedImageFrame> DecodedImageFrame::receive_from_rust(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments)
