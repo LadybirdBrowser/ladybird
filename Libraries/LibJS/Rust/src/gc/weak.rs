@@ -86,7 +86,8 @@ unsafe impl<T> Trace for GcWeak<T> {
     fn trace(&self, _: &mut Visitor) {}
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::NoEdges
+        // SAFETY: A weak reference keeps nothing alive.
+        unsafe { EdgeStores::assume_no_edges() }
     }
 }
 

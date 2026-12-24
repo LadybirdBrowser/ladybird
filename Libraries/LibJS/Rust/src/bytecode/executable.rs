@@ -1179,24 +1179,13 @@ impl Default for KeyedPropertyLookupCache {
 // https://tc39.es/ecma262/#sec-gettemplateobject
 // Template objects are cached at the call site.
 #[repr(C)]
+#[derive(Trace)]
 pub struct TemplateObjectCache {
     header: CellHeader,
     cached_template_object: RecordedCell<Option<Gc<Array>>>,
 }
 
 define_cell!(TemplateObjectCache, Other);
-
-// SAFETY: Visits the template object, the only cell a cache reaches.
-unsafe impl Trace for TemplateObjectCache {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        // NB: The template object is visited in place, so that a collection that moves it rewrites it here.
-        self.cached_template_object.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        RecordedCell::<Option<Gc<Array>>>::edge_stores()
-    }
-}
 
 impl TemplateObjectCache {
     pub fn create(vm: &Vm) -> Gc<TemplateObjectCache> {
@@ -1235,9 +1224,9 @@ unsafe impl Trace for ObjectPropertyIteratorCacheData {
         self.storage.trace(visitor);
     }
 
-    // NB: The keys never change, and create_with_fast_path() records the values it materializes.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The keys never change, and create_with_fast_path() records the values it materializes.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

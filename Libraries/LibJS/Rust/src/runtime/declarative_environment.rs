@@ -75,16 +75,8 @@ impl DeclarativeEnvironmentRareData {
     }
 }
 
-// SAFETY: The flags hold no cells; the storage traces the rest.
-unsafe impl Trace for DeclarativeEnvironmentRareData {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.storage.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        DeclarativeEnvironmentRareDataStorage::edge_stores()
-    }
-}
+// SAFETY: The flags hold no cells.
+libgc_api::trace_fields!(unsafe DeclarativeEnvironmentRareData { storage; untraced: header, binding_flags });
 
 define_cell!(DeclarativeEnvironmentRareData, Other);
 
@@ -198,10 +190,10 @@ unsafe impl Trace for DeclarativeEnvironment {
         }
     }
 
-    // NB: The shape and the rare data are members, and the barriers of the runtime, the interpreter and the JIT record
-    //     the stores of binding values and the changes of their storage.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The shape and the rare data are members, and the barriers of the runtime, the interpreter and the JIT
+        //         record the stores of binding values and the changes of their storage.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 
@@ -286,16 +278,8 @@ pub fn allocate_environment<T: GcCell>(
 
 define_cell!(GlobalDeclarativeEnvironment, Other, extends: [DeclarativeEnvironment, Environment]);
 
-// SAFETY: Visits what the declarative environment holds. The serial number is no cell.
-unsafe impl Trace for GlobalDeclarativeEnvironment {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        DeclarativeEnvironment::edge_stores()
-    }
-}
+// SAFETY: The serial number is no cell.
+libgc_api::trace_fields!(unsafe GlobalDeclarativeEnvironment { base; untraced: serial_number });
 
 impl Deref for GlobalDeclarativeEnvironment {
     type Target = DeclarativeEnvironment;

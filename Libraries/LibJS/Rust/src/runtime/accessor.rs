@@ -28,14 +28,8 @@ use libjs_abi::direct_getter::DirectGetter;
 
 define_cell!(Accessor, Accessor);
 
-// SAFETY: Visits the getter, the setter and the key of the cached value, which are all the cells an accessor holds.
-unsafe impl Trace for Accessor {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.getter.trace(visitor);
-        self.setter.trace(visitor);
-        self.cached_value_key.trace(visitor);
-    }
-}
+// SAFETY: The flags are no cells.
+libgc_api::trace_fields!(unsafe Accessor { getter, setter, cached_value_key; untraced: header, flags });
 
 impl Accessor {
     pub fn create(
@@ -208,13 +202,8 @@ const _: () = assert!(size_of::<NativeAccessor>() == 32);
 
 define_cell!(NativeAccessor, Accessor, extends: [Accessor]);
 
-// SAFETY: Visits the cells of the Accessor and the realm, which are all the cells a native accessor holds.
-unsafe impl Trace for NativeAccessor {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-        self.realm.trace(visitor);
-    }
-}
+// SAFETY: The record is a number.
+libgc_api::trace_fields!(unsafe NativeAccessor { base, realm; untraced: record });
 
 impl NativeAccessor {
     fn new(vm: &Vm, realm: Option<Gc<Realm>>, record: u32, flags: u8) -> Gc<NativeAccessor> {

@@ -12,7 +12,6 @@ use crate::gc::class::{Extends, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::embedder_cell::{EmbedderCell, EmbedderValue};
 use crate::gc::foreign::ForeignCellSlot;
-use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::accessor::Accessor;
@@ -75,7 +74,7 @@ pub struct RealmStorage {
     pub(crate) array_iterator_iteration: WatchedCondition,
     /// The builtin `next` of %ArrayIteratorPrototype%, which array iterators have while the realm's
     /// `array_iterator_next_watchpoint_set` is valid (see `runtime::realm_watchpoints`).
-    pub(crate) array_iterator_builtin_next: Cell<Option<Gc<FunctionObject>>>,
+    pub(crate) array_iterator_builtin_next: RecordedCell<Option<Gc<FunctionObject>>>,
     /// The stack strings that the stack getter built for objects of the realm whose error data the objects of several
     /// realms share, keyed weakly by the object. The stack getter creates the map on the first such read (see
     /// `ErrorData::cached_string()`).
@@ -86,44 +85,40 @@ pub struct RealmStorage {
 
 define_cell!(Realm, Other);
 
-// SAFETY: Visits every cell a realm holds.
-unsafe impl Trace for Realm {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.intrinsics.trace(visitor);
-        self.global_object.trace(visitor);
-        self.global_environment.trace(visitor);
-        self.global_declarative_environment.trace(visitor);
-        self.host_defined.trace(visitor);
-        self.storage.embedder_data.trace(visitor);
-        self.storage.regexp_primordial_properties.trace(visitor);
-        self.storage.array_species.trace(visitor);
-        self.storage.promise_species.trace(visitor);
-        self.storage.promise_then.trace(visitor);
-        self.storage.array_iterator_method.trace(visitor);
-        self.storage
-            .array_prototypes_without_is_concat_spreadable
-            .trace(visitor);
-        self.storage.string_objects_convert_to_their_string_data.trace(visitor);
-        self.storage.string_iteration.trace(visitor);
-        self.storage.map_iteration.trace(visitor);
-        self.storage.set_iteration.trace(visitor);
-        self.storage.array_iterator_iteration.trace(visitor);
-        self.storage.array_iterator_builtin_next.trace(visitor);
-        self.storage.default_array_prototype_chain.trace(visitor);
-        self.storage
-            .stack_strings_of_objects_with_shared_error_data
-            .trace(visitor);
-        // NB: JIT code reads the sets through these fields, so they are visited in place, where a collection that
-        //     moves the sets rewrites them.
-        self.array_iterator_next_watchpoint_set.trace(visitor);
-        self.array_iterator_return_watchpoint_set.trace(visitor);
-    }
+// SAFETY: These are all the cells a realm holds.
+// NB: Every field is visited in place, so that a collection that moves a cell rewrites it where JIT code reads it.
+libgc_api::trace_fields!(unsafe Realm {
+    intrinsics,
+    global_object,
+    global_environment,
+    global_declarative_environment,
+    host_defined,
+    array_iterator_next_watchpoint_set,
+    array_iterator_return_watchpoint_set,
+    storage;
+    untraced: header,
+    random_number_generator_state,
+});
 
-    // NB: Every field it visits, those of the storage included, records its stores.
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
-    }
-}
+// SAFETY: Whether the realm is empty is no cell.
+libgc_api::trace_fields!(unsafe RealmStorage {
+    embedder_data,
+    regexp_primordial_properties,
+    array_species,
+    promise_species,
+    promise_then,
+    array_iterator_method,
+    array_prototypes_without_is_concat_spreadable,
+    string_objects_convert_to_their_string_data,
+    string_iteration,
+    map_iteration,
+    set_iteration,
+    array_iterator_iteration,
+    array_iterator_builtin_next,
+    default_array_prototype_chain,
+    stack_strings_of_objects_with_shared_error_data;
+    untraced: empty,
+});
 
 /// Accessors for the intrinsics CreateIntrinsics creates up front, which the object model asks the realm for.
 macro_rules! realm_intrinsic_accessors {

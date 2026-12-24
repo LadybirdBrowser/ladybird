@@ -60,9 +60,9 @@ macro_rules! member_fields {
                     visitor.visit_member(self);
                 }
 
-                // NB: Everything that stores into such a field does so through store_member().
                 fn edge_stores() -> libgc_api::visitor::EdgeStores {
-                    libgc_api::visitor::EdgeStores::Recorded
+                    // SAFETY: Everything that stores into such a field does so through store_member().
+                    unsafe { libgc_api::visitor::EdgeStores::assume_recorded() }
                 }
             }
         )*
@@ -79,16 +79,12 @@ macro_rules! fields_without_cells {
                 fn trace(&self, _: &mut libgc_api::Visitor<'_>) {}
 
                 fn edge_stores() -> libgc_api::visitor::EdgeStores {
-                    libgc_api::visitor::EdgeStores::NoEdges
+                    // SAFETY: The field holds no cells.
+                    unsafe { libgc_api::visitor::EdgeStores::assume_no_edges() }
                 }
             }
         )*
     };
-}
-
-/// How the stores into the field of a `T` that `field` borrows are recorded.
-pub(super) fn edge_stores_of_field<T, F: Trace>(_field: fn(&T) -> &F) -> EdgeStores {
-    F::edge_stores()
 }
 
 /// Lets minor collections skip the old cells of `allocator`, whose stores are `edge_stores`, while their cards are

@@ -371,7 +371,8 @@ unsafe impl Trace for RareDataField {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: trace() dirties the field while there is rare data, so every minor collection visits such a node.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

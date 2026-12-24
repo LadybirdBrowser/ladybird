@@ -38,7 +38,6 @@ use crate::gc::class_id::ClassId;
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::heap::RuntimeClassAllocator;
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::host_class::{
@@ -66,18 +65,8 @@ use crate::runtime::shape::Shape;
 // and no object has it as its class.
 define_cell!(HostObject, Object, extends: [Object], methods: ORDINARY_OBJECT_METHODS);
 
-// SAFETY: Visits the object and the embedder's two cells, which are all the cells a host object reaches.
-unsafe impl Trace for HostObject {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-        self.wrappable.trace(visitor);
-        self.host_data.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::of_parts([Object::edge_stores(), ForeignCellSlot::edge_stores()])
-    }
-}
+// SAFETY: The object and the embedder's two cells are all the cells a host object reaches.
+libgc_api::trace_fields!(unsafe HostObject { base, wrappable, host_data; untraced: host_class });
 
 impl Deref for HostObject {
     type Target = Object;

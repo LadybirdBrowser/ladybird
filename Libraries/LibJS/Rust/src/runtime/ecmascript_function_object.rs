@@ -78,9 +78,9 @@ unsafe impl Trace for EcmascriptFunctionObjectStorage {
         }
     }
 
-    // NB: The class data is outside the heap, so class_data_to_add_to() dirties the function.
     fn edge_stores() -> EdgeStores {
-        ClassData::edge_stores().in_recording_slot()
+        // SAFETY: The class data is outside the heap, and class_data_to_add_to() dirties the function before it changes.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 
@@ -128,7 +128,8 @@ unsafe impl Trace for EcmascriptFunctionObject {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The environment and the shared data are members, and the rest is the FunctionObject's.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

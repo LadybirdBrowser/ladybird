@@ -9,9 +9,9 @@ use core::cell::Cell;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
-use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::member::ValueStorageSlot;
 use crate::layout::value::Value;
 use crate::runtime::property_attributes::{DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::value_storage;
@@ -47,6 +47,7 @@ impl Default for ValueAndAttributes {
 /// The entries are an open-addressing hash table in value storage, two values per entry: the index and attributes of
 /// the element as a number, then its value. So the dictionary owns nothing outside the heap, and needs no destructor.
 #[repr(C)]
+#[derive(Trace)]
 pub struct IndexedDictionary {
     pub header: CellHeader,
     array_size: Cell<usize>,
@@ -57,7 +58,7 @@ pub struct IndexedDictionary {
     /// How many entries the table has, a power of two, or 0 while it has none.
     capacity: Cell<u32>,
     /// The values of the table, from value_storage::allocate(), or null while it has none.
-    table: Cell<*mut Value>,
+    table: ValueStorageSlot,
 }
 
 define_cell!(IndexedDictionary, Other);
@@ -84,22 +85,6 @@ fn is_element(word: Value) -> bool {
     word != FREE && word != TOMBSTONE
 }
 
-// SAFETY: Visits the table's cell and every value in it.
-unsafe impl Trace for IndexedDictionary {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        let table = self.table.get();
-        if table.is_null() {
-            return;
-        }
-        // SAFETY: The table holds VALUES_PER_ENTRY values for each entry, and nothing writes it during a collection.
-        let values = unsafe { ak::slice_from_raw_parts(table, self.capacity.get() as usize * VALUES_PER_ENTRY) };
-        visitor.visit_values(values);
-        // SAFETY: The table is storage that value_storage::allocate() returned.
-        let storage = unsafe { value_storage::cell(table) };
-        visitor.visit_interior_pointer(&self.table, storage);
-    }
-}
-
 impl IndexedDictionary {
     pub fn create(vm: &Vm) -> Gc<IndexedDictionary> {
         vm.heap().allocate(|_| IndexedDictionary {
@@ -108,7 +93,7 @@ impl IndexedDictionary {
             count: Cell::new(0),
             used: Cell::new(0),
             capacity: Cell::new(0),
-            table: Cell::new(core::ptr::null_mut()),
+            table: ValueStorageSlot::null(),
         })
     }
 
@@ -206,8 +191,7 @@ impl IndexedDictionary {
         let words = new_capacity
             .checked_mul(VALUES_PER_ENTRY as u32)
             .expect("a dictionary table has fewer than 2^32 words");
-        let new_table = value_storage::allocate(vm.heap(), words, FREE);
-        value_storage::install(&self.table, new_table);
+        self.table.allocate(vm.heap(), words, FREE);
         self.capacity.set(new_capacity);
         self.count.set(0);
         self.used.set(0);

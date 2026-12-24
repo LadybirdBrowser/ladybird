@@ -311,9 +311,8 @@ unsafe impl Trace for DataBlock {
         }
     }
 
-    // NB: The buffer replaces its block through a GcRefCell, and the owner is in the block itself.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        ForeignCellSlot::edge_stores()
     }
 }
 

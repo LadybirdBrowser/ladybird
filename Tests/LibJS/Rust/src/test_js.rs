@@ -11,7 +11,7 @@ use core::ops::ControlFlow;
 use core::ptr::NonNull;
 use std::ffi::{CStr, CString};
 
-use ak::Utf16FlyString;
+use ak::{Utf16FlyString, Utf16String};
 
 use libjs_rust::api::{
     HostObject, JS_HOST_CLASS_OBJECT, JSCompletion, JSGetCacheMetadata, JSHostClass, JSHostObjectHooks, JSObject,
@@ -21,23 +21,48 @@ use libjs_rust::bytecode::flushing::{ALL_FLUSH_LAYERS, FlushLayer};
 use libjs_rust::bytecode::property_access::Strict;
 use libjs_rust::gc::class::{Extends, ExternalMemorySize, GcCell};
 use libjs_rust::interpreter::vm::Vm;
+use libjs_rust::layout::accessor::Accessor;
 use libjs_rust::layout::cell::Gc;
+use libjs_rust::layout::environment::DeclarativeEnvironment;
+use libjs_rust::layout::environment::EnvironmentShape;
+use libjs_rust::layout::environment::GlobalEnvironment;
+use libjs_rust::layout::function_object::NativeFunction;
 use libjs_rust::layout::object::Object;
+use libjs_rust::layout::object::TypedArrayBase;
+use libjs_rust::layout::primitive_string::InlineString;
 use libjs_rust::layout::realm::Realm;
+use libjs_rust::layout::shape::Shape;
+use libjs_rust::layout::shape::WatchpointSet;
 use libjs_rust::layout::value::Value;
 use libjs_rust::layout_forward::RawNativeFunctionPointer;
 use libjs_rust::raw_native;
 use libjs_rust::runtime::abstract_operations::{call, can_be_held_weakly};
+use libjs_rust::runtime::accessor::NativeAccessor;
+use libjs_rust::runtime::arguments_object::ArgumentsObject;
+use libjs_rust::runtime::array::Array;
 use libjs_rust::runtime::array_buffer::{ArrayBuffer, Order, detach_array_buffer};
+use libjs_rust::runtime::big_int::BigInt;
+use libjs_rust::runtime::bound_function::BoundFunction;
 use libjs_rust::runtime::completion::ThrowCompletionOr;
 use libjs_rust::runtime::date::clear_system_time_zone_cache;
+use libjs_rust::runtime::descriptor_array::DescriptorArray;
 use libjs_rust::runtime::ecmascript_function_object::EcmascriptFunctionObject;
 use libjs_rust::runtime::error::ErrorKind;
 use libjs_rust::runtime::error_types::ErrorType;
 use libjs_rust::runtime::finalization_registry::FinalizationRegistry;
+use libjs_rust::runtime::function_environment::FunctionEnvironment;
+use libjs_rust::runtime::indexed_properties::IndexedDictionary;
+use libjs_rust::runtime::map::Map;
 use libjs_rust::runtime::primitive_string::PrimitiveString;
-use libjs_rust::runtime::symbol::Symbol;
+use libjs_rust::runtime::primitive_string::RopeString;
+use libjs_rust::runtime::primitive_string::Substring;
+use libjs_rust::runtime::private_environment::PrivateEnvironment;
+use libjs_rust::runtime::set::Set;
+use libjs_rust::runtime::shape::DictionaryPropertyTable;
+use libjs_rust::runtime::special_property_cache::SpecialPropertyCache;
+use libjs_rust::runtime::symbol::{GlobalSymbolRegistry, Symbol};
 use libjs_rust::runtime::typed_array::{Uint8Array, typed_array_from};
+use libjs_rust::runtime::value_storage::ValueStorage;
 use libjs_rust::runtime::weak_map::WeakMap;
 use libjs_rust::runtime::weak_set::WeakSet;
 use libjs_rust::script::Script;
@@ -59,6 +84,7 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("setDictionaryGeneration", raw_native!(set_dictionary_generation)),
     ("gc", raw_native!(collect_garbage)),
     ("gcYoung", raw_native!(collect_young_garbage)),
+    ("classesThatMissStores", raw_native!(classes_that_miss_stores)),
     ("flushCode", raw_native!(flush_code)),
     ("isCodeFlushed", raw_native!(is_code_flushed)),
     ("parkSourceTexts", raw_native!(park_source_texts)),
@@ -235,6 +261,53 @@ fn can_parse_source(vm: &Vm) -> ThrowCompletionOr<Value> {
     let source = vm.argument(0).to_utf16_string(vm)?;
     let script = Script::parse(vm, &source, realm);
     Ok(Value::from_bool(script.is_ok()))
+}
+
+/// The names of the classes, of some whose fields should all record their stores, that a minor collection visits every
+/// cell of. That is safe but slow, so nothing else notices when one gets a field that does not.
+#[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
+fn classes_that_miss_stores(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let names: Vec<&str> = [
+        Accessor::CLASS,
+        ArgumentsObject::CLASS,
+        Array::CLASS,
+        BigInt::CLASS,
+        BoundFunction::CLASS,
+        DeclarativeEnvironment::CLASS,
+        DescriptorArray::CLASS,
+        DictionaryPropertyTable::CLASS,
+        EcmascriptFunctionObject::CLASS,
+        EnvironmentShape::CLASS,
+        FunctionEnvironment::CLASS,
+        GlobalEnvironment::CLASS,
+        GlobalSymbolRegistry::CLASS,
+        HostObject::CLASS,
+        IndexedDictionary::CLASS,
+        InlineString::CLASS,
+        Map::CLASS,
+        NativeAccessor::CLASS,
+        NativeFunction::CLASS,
+        Object::CLASS,
+        PrimitiveString::CLASS,
+        PrivateEnvironment::CLASS,
+        Realm::CLASS,
+        RopeString::CLASS,
+        Set::CLASS,
+        Shape::CLASS,
+        SpecialPropertyCache::CLASS,
+        Substring::CLASS,
+        TypedArrayBase::CLASS,
+        ValueStorage::CLASS,
+        WatchpointSet::CLASS,
+    ]
+    .iter()
+    .filter(|class| !class.has_write_barriers())
+    .map(|class| class.name)
+    .collect();
+    Ok(Value::from_string(PrimitiveString::create(
+        vm,
+        Utf16String::from_utf8(&names.join(" ")),
+    )))
 }
 
 #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]

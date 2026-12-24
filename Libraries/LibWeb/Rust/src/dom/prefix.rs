@@ -93,11 +93,11 @@ unsafe impl<T, const N: usize> Trace for OpaqueCxx<T, N> {
     #[inline(always)]
     fn trace(&self, _: &mut libgc_api::Visitor<'_>) {}
 
-    // NB: Three slots can reach cells. The wrapper records its stores in set_main_world_wrapper() and
-    //     set_preservation_flag(), the inline style is a GC::Member, and an element with animations stays remembered,
-    //     see trace_cxx_members() in element_objects.rs.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: Three slots can reach cells. The wrapper records its stores in set_main_world_wrapper() and
+        //         set_preservation_flag(), the inline style is a GC::Member, and an element with animations stays
+        //         remembered, see trace_cxx_members() in element_objects.rs.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

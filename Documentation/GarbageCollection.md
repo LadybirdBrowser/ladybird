@@ -60,15 +60,22 @@ those cards. For LibJS, see [Class::has_write_barriers](../Libraries/LibJS/Rust/
 In Rust, the types of the fields say whether they record their stores, through
 [Trace::edge_stores](../Libraries/LibGC/RustAPI/src/visitor.rs), and `#[derive(Trace)]`
 combines them. A LibJS class opts in once all its fields do, and drops out if it gets a
-field that does not, like a plain `Cell<Option<Gc<T>>>`. Use a `Member`, a `RecordedCell`
-or a `GcRefCell` for a reference that changes. A handwritten `Trace` implementation counts
-as missing stores unless it implements `edge_stores` too.
+field that does not, like a plain `Cell<Option<Gc<T>>>`. Use a `Member`, a `RecordedCell`,
+a `GcRefCell` or a `ValueStorageSlot` for a reference that changes. A type in LibJS's
+`layout` module cannot use the derive, so list its fields with `trace_fields!` instead,
+which takes every field, traced or not.
+
+A handwritten `Trace` implementation counts as missing stores. It can promise otherwise with
+`EdgeStores::assume_recorded` and its siblings, which are unsafe: a wrong promise frees cells
+that are still in use, and the verifier misses it when another store happens to dirty the
+same cell. Prefer a field type that makes the store and its record in one step.
 
 When modifying a type that has opted in, check all the ways its references can change.
 
-* Assignments to `GC::Member`, LibJS `Member` and `RecordedCell` fields record the store, and
-  so do replacing the state of a `GcRefCell` or borrowing it mutably. A slot in a native
-  allocation outside the heap needs a barrier on its owning cell instead. The Rust helper
+* Assignments to `GC::Member`, LibJS `Member`, `RecordedCell` and `ValueStorageSlot` fields
+  record the store, and so do replacing the state of a `GcRefCell` or borrowing it mutably.
+  A slot in a native allocation outside the heap needs a barrier on its owning cell instead.
+  The Rust helper
   [remember](../Libraries/LibGC/RustAPI/src/member.rs) takes the address to record.
 * Use [value_storage::store](../Libraries/LibJS/Rust/src/runtime/value_storage.rs) for a
   JavaScript value slot and `value_storage::install` when replacing the backing storage.

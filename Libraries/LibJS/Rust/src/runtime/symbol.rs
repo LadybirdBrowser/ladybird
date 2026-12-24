@@ -11,7 +11,6 @@ use libgc_api::Trace;
 
 use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::utf16::{Utf16View, utf16_string_external_memory_size};
@@ -126,20 +125,8 @@ impl Symbol {
 }
 
 /// The global symbols by the code units of their keys.
+#[derive(Trace)]
 struct SymbolsByKey(HashMap<Vec<u16>, Gc<Symbol>>);
-
-// SAFETY: Visits every symbol of the map.
-unsafe impl Trace for SymbolsByKey {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        for symbol in self.0.values() {
-            symbol.trace(visitor);
-        }
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
-    }
-}
 
 /// The GlobalSymbolRegistry List, https://tc39.es/ecma262/#table-globalsymbolregistry-record-fields.
 /// The VM roots it, so the symbols it holds live as long as the VM.

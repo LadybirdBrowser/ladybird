@@ -45,9 +45,9 @@ unsafe impl Trace for Exports {
         }
     }
 
-    // NB: The targets are outside the heap, so the object dirties itself when it resolves one.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The targets are outside the heap, and the object dirties itself when it resolves one.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

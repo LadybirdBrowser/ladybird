@@ -471,10 +471,10 @@ unsafe impl Trace for Object {
         }
     }
 
-    // NB: The shape is a member, and the barriers of the runtime, the interpreter and the JIT record the stores into
-    //     the storage of the properties and the changes of storage.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The shape is a member, and the barriers of the runtime, the interpreter and the JIT record the stores into
+        //         the storage of the properties and the changes of storage.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

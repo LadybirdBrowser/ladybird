@@ -16,6 +16,7 @@ use core::marker::PhantomData;
 use core::ptr::NonNull;
 
 use super::cell::Gc;
+use super::value::Value;
 use crate::layout_forward::gc_member::{
     COMPRESSED_POINTER_RANGE, COMPRESSED_POINTER_SHIFT, decompress, remember, store_member,
 };
@@ -266,6 +267,46 @@ impl<T: Copy> RecordedCell<T> {
     #[inline(always)]
     pub fn as_ptr(&self) -> *const T {
         self.0.as_ptr()
+    }
+}
+
+/// The storage of values that a cell keeps in a ValueStorage cell: a pointer to its first value, or null while it has
+/// none. The interpreter and JIT code read it as a pointer. Every change records the write barrier, as members do, and
+/// tracing the slot visits the storage and all the values in it (see `runtime::value_storage`).
+#[repr(transparent)]
+pub struct ValueStorageSlot(Cell<*mut Value>);
+
+impl ValueStorageSlot {
+    #[inline(always)]
+    pub const fn null() -> Self {
+        Self(Cell::new(core::ptr::null_mut()))
+    }
+
+    /// The first value of the storage, or null.
+    #[inline(always)]
+    pub fn get(&self) -> *mut Value {
+        self.0.get()
+    }
+
+    /// The pointer where it is, for tracing it.
+    ///
+    /// # Safety
+    ///
+    /// Only the collector may change it through the cell, which records nothing.
+    #[inline(always)]
+    pub unsafe fn as_cell(&self) -> &Cell<*mut Value> {
+        &self.0
+    }
+
+    /// # Safety
+    ///
+    /// `values` must be null or live storage that `value_storage::allocate()` returned, all of whose values are
+    /// initialized.
+    #[inline(always)]
+    pub unsafe fn set(&self, values: *mut Value) {
+        // SAFETY: A slot in the heap is in a live cell of the heap of this thread, as the cell is borrowed.
+        unsafe { remember(&raw const self.0) };
+        self.0.set(values);
     }
 }
 

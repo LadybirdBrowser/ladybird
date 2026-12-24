@@ -10,7 +10,7 @@ use core::ops::ControlFlow;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::runtime::property_attributes::PropertyAttributes;
@@ -62,6 +62,11 @@ unsafe impl Trace for DescriptorArray {
         for entry in unsafe { self.entries.borrow_for_trace() } {
             entry.property_key.trace(visitor);
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: Every change of the entries borrows the GcRefCell mutably, and dirties the array when its size changes.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

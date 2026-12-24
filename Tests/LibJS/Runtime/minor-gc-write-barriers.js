@@ -13,6 +13,10 @@ function collectYoung() {
     gcYoung();
 }
 
+test("classes whose fields all record their stores", () => {
+    expect(classesThatMissStores()).toBe("");
+});
+
 test("the result and the reactions of an old promise", () => {
     let resolve;
     const promise = new Promise(r => (resolve = r));

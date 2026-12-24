@@ -161,40 +161,12 @@ impl Class {
         self.owner_thread_only
     }
 
-    /// Minor collections can skip old cells of these classes when their cards are clean. This requires every
-    /// new edge to go through a Member or a barrier in the runtime, interpreter and JIT, including writes into
-    /// storage owned by the cell. Changes to external memory must dirty the cell as well.
-    ///
-    /// The types of a class's fields say whether they record their stores (see Trace::edge_stores()), so most classes
-    /// need nothing else, and a class that gets a field which does not goes back to being traced every collection. The
-    /// classes listed here have barriers in the code that writes their storage, which their types do not tell. Classes
+    /// Whether minor collections can skip old cells of the class when their cards are clean. The types of the fields say
+    /// if every store of a new edge dirties one (see Trace::edge_stores()), so a class that gets a field which does not
+    /// goes back to being traced every collection. Changes to external memory must dirty the cell as well. Classes
     /// derived at run time have the layout and the trace of the class they extend, so they record what it does.
     pub fn has_write_barriers(&self) -> bool {
         (self.edge_stores)().are_recorded()
-            || matches!(
-                self.id,
-                ClassId::PrimitiveString
-                    | ClassId::RopeString
-                    | ClassId::Substring
-                    | ClassId::InlineString
-                    | ClassId::ValueStorage
-                    | ClassId::IndexedDictionary
-                    | ClassId::Map
-                    | ClassId::Set
-                    | ClassId::Shape
-                    | ClassId::DescriptorArray
-                    | ClassId::DictionaryPropertyTable
-                    | ClassId::Object
-                    | ClassId::Array
-                    | ClassId::EcmascriptFunctionObject
-                    | ClassId::DeclarativeEnvironment
-                    | ClassId::FunctionEnvironment
-                    | ClassId::EnvironmentShape
-                    | ClassId::BigInt
-                    | ClassId::Accessor
-                    | ClassId::NativeAccessor
-                    | ClassId::WatchpointSet
-            )
     }
 
     /// Whether collections that do not scan the stack may move the cells of this class, see gc_allocator_set_movable().
