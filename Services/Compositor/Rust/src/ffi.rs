@@ -17,7 +17,7 @@ use crate::host::{
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::raster_host::{FfiRasterHost, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
-use ak::time::MonotonicTime;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
@@ -450,6 +450,7 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.canvas_2d_contexts().forget_client(client);
     core.canvas_captures.borrow_mut().forget_client(client);
     core.webgl_contexts().forget_client(client);
+    core.forget_still_images_of_client(client);
     core.forget_placeholder_canvases_of_client(client);
     core.raster().canvas_surfaces().forget_client(client);
     core.forget_canvases_of_client(client);
@@ -487,16 +488,23 @@ pub unsafe extern "C" fn compositor_core_connect_video_presentation(
     unsafe { &*core }.connect_video_presentation(client, transport, effect_receiver);
 }
 
-/// Has the video sinks that a screenshot of the context draws catch up to their clocks, and answers whether all of
-/// them have. The caller numbers its screenshots, and tells of the end of each.
+/// How many nanoseconds longer a screenshot of the context, which has waited for the ones given, waits for what it draws to be
+/// ready, or 0 if it does not. The caller numbers its screenshots, and tells of the end of each.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_catch_up_video_sinks_for_screenshot(
+pub extern "C" fn compositor_core_time_left_to_wait_for_screenshot(
     core: &CompositorCore,
     screenshot_id: u64,
     context_id: u64,
+    waited_nanoseconds: i64,
     now_nanoseconds: i64,
-) -> bool {
-    core.catch_up_video_sinks_for_screenshot(screenshot_id, CompositorContextId(context_id), time(now_nanoseconds))
+) -> i64 {
+    core.time_left_to_wait_for_screenshot(
+        screenshot_id,
+        CompositorContextId(context_id),
+        Duration::from_nanoseconds(waited_nanoseconds),
+        time(now_nanoseconds),
+    )
+    .to_nanoseconds()
 }
 
 #[unsafe(no_mangle)]
@@ -550,4 +558,54 @@ pub extern "C" fn compositor_core_check_context_owner(
         CompositorContextId(context_id),
         WebContentClientId(web_content_client_id),
     )
+}
+
+/// Has the core decide when the still image that the client registered is decoded. It has pixels decoded at the reduction,
+/// or none where that is 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_register_still_image(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    image_id: u64,
+    natural_size: IntSize,
+    can_decode_at_reduced_sizes: bool,
+    reduction_denominator_of_pixels: u8,
+) {
+    core.register_still_image(
+        WebContentClientId(web_content_client_id),
+        image_id,
+        natural_size,
+        can_decode_at_reduced_sizes,
+        (reduction_denominator_of_pixels != 0).then_some(reduction_denominator_of_pixels),
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_unregister_still_image(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    image_id: u64,
+) {
+    core.unregister_still_image(WebContentClientId(web_content_client_id), image_id);
+}
+
+/// Ends a decode that the core asked for. Answers whether the host is to show the pixels it gave.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_still_image_was_decoded(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    image_id: u64,
+    is_decoded: bool,
+) -> bool {
+    core.still_image_was_decoded(WebContentClientId(web_content_client_id), image_id, is_decoded)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_image_decoder_was_connected(core: &CompositorCore, web_content_client_id: u64) {
+    core.image_decoder_was_connected(WebContentClientId(web_content_client_id));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_image_decoder_was_lost(core: &CompositorCore, web_content_client_id: u64) {
+    core.image_decoder_was_lost(WebContentClientId(web_content_client_id));
 }

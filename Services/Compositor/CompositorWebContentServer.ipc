@@ -47,9 +47,17 @@ endpoint CompositorWebContentServer
     // takes its place.
     register_image_frames(Vector<Compositing::DisplayListImageFrameResource> image_frames) =|
     unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id) =|
-    // A still image is registered like an image frame. What draws it shows the pixels it has at the time, if any.
+    // A still image is registered like an image frame. The compositor has it decoded, over the channel to the image
+    // decoder, while a display list draws it, at the size its draws need.
     register_still_images(Vector<Compositing::StillImageResource> still_images) =|
-    set_still_image_pixels(Compositing::ImageFrameResourceId image_id, Optional<Gfx::DecodedImageFrame> pixels) =|
+    // Answers once the image is decoded, or cannot be. The reduction is for an image that no display list draws yet.
+    [RustReceiver] decode_still_image(Compositing::ImageFrameResourceId image_id, u8 reduction_denominator) => async (bool is_decoded)
+    // The size of the pixels the image has, which is empty for one that has none.
+    [RustReceiver] still_image_pixels_for_testing(Compositing::ImageFrameResourceId image_id) => (Gfx::IntSize size)
+    // Whether a still image that is drawn is yet to be decoded.
+    [RustReceiver] still_images_await_pixels_for_testing() => (bool await_pixels)
+    [RustReceiver] discard_pixels_of_still_images_for_testing(bool includes_needed_pixels) => (u64 image_count)
+    [RustReceiver] set_delay_before_decoding_still_images_smaller_for_testing(Optional<u32> delay_in_milliseconds) =|
 
     // The fonts that a display list draws go ahead of it, in describe_display_list_fonts. The context keeps the fonts
     // and the image frames that its display list and its visual context tree draw. Only Rust sends and receives the

@@ -12,7 +12,9 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
+#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/StillImage.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -45,7 +47,7 @@ bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, flo
 Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVG::SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
-DecodedImageData* web_rust_decoded_image_data_create_bitmap(DOM::Document&, Gfx::DecodedImageFrame const*, size_t frame_count, i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, u8 first_reduction_denominator, bool draws_are_reported, ByteBuffer* encoded_data, size_t encoded_data_size);
+DecodedImageData* web_rust_decoded_image_data_create_bitmap(DOM::Document&, Gfx::DecodedImageFrame const*, size_t frame_count, i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, u8 reduction_denominator, bool is_drawn_as_still_image, Core::AnonymousBuffer const& encoded_data, size_t encoded_data_size);
 DecodedImageData* web_rust_decoded_image_data_create_animated_bitmap(DOM::Document&, i64 session_id, u32 frame_count, u32 loop_count, Gfx::DecodedImageFrame* first_frame, Gfx::DecodedImageFrame* default_frame, u64 image_decoder_client_generation, AnimatedImageCompositorHost*);
 
 DOM::DocumentObserver* web_html_decoded_image_data_observe_document(DOM::Document&, DecodedImageData*);
@@ -231,15 +233,15 @@ void DecodedImageData::did_request_frame()
     web_rust_decoded_image_data_did_request_frame(this);
 }
 
+u64 DecodedImageData::still_image_id() const
+{
+    return kind() == Kind::Bitmap ? DOM::RustFFI::rust_bitmap_image_still_image_id(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content)) : 0;
+}
+
 size_t DecodedImageData::external_memory_size() const
 {
     auto const& info = type_info();
     return info.external_memory_size ? info.external_memory_size(reinterpret_cast<GC::Cell const*>(this)) : 0;
-}
-
-void reset_delay_before_decoding_images_smaller_for_testing()
-{
-    DOM::RustFFI::rust_bitmap_images_set_delay_before_decoding_smaller_for_testing(false, 0);
 }
 
 static void tell_of_document_state_change(GC::Weak<DecodedImageData> const& weak_image_data, DOM::RustFFI::DocumentStateChange change)
@@ -320,50 +322,39 @@ GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Documen
     return *web_rust_decoded_image_data_create_animated_bitmap(document, session_id, frame_count, result.loop_count, animated_frame, default_frame, generation, weak_compositor_host);
 }
 
-GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document& document, Gfx::DecodedImageFrame const& frame, size_t frame_count, ByteBuffer encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes)
+GC::Ref<DecodedImageData> create_bitmap_decoded_image_data(DOM::Document& document, Gfx::DecodedImageFrame const& frame, size_t frame_count, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes)
 {
-    // NB: Nothing tells the document of an SVG image how large it draws its images, so they are decoded at full size.
-    bool draws_are_reported = !document.is_decoded_svg();
-    return *web_rust_decoded_image_data_create_bitmap(document, &frame, frame_count, natural_size.width(), natural_size.height(), draws_are_reported && can_decode_at_reduced_sizes, 1, draws_are_reported, &encoded_data, encoded_data.size());
+    // NB: The document of an SVG image is rasterized right away, so its images are drawn with frames at full size.
+    bool is_drawn_as_still_image = !document.is_decoded_svg();
+    // NB: The decoder parses untrusted data, so its word that the frame is a reduction of a larger image is only taken for a
+    //     size the frame could have been reduced to.
+    Optional<u8> reduction_denominator;
+    if (is_drawn_as_still_image && frame_count == 1 && can_decode_at_reduced_sizes)
+        reduction_denominator = Gfx::reduction_denominator_giving(frame.size(), natural_size);
+    if (!reduction_denominator.has_value())
+        natural_size = frame.size();
+    return *web_rust_decoded_image_data_create_bitmap(document, &frame, frame_count, natural_size.width(), natural_size.height(), reduction_denominator.has_value(), reduction_denominator.value_or(1), is_drawn_as_still_image, encoded_data, encoded_data.size());
 }
 
-GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document& document, ByteBuffer encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size)
+static Compositor::CompositorConnection* ensure_compositor_connection(Page& page)
+{
+    page.ensure_compositor_host();
+    return page.has_compositor_host() ? page.compositor_host().compositor_connection() : nullptr;
+}
+
+GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document& document, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size)
 {
     VERIFY(!document.is_decoded_svg());
-    u8 first_reduction_denominator = can_decode_at_reduced_sizes ? Gfx::reduction_denominator_covering(natural_size, ideal_size) : 1;
-    return *web_rust_decoded_image_data_create_bitmap(document, nullptr, 1, natural_size.width(), natural_size.height(), can_decode_at_reduced_sizes, first_reduction_denominator, true, &encoded_data, encoded_data.size());
+    // NB: The compositor would ask for the channel once it draws the image, when this thread may be busy.
+    if (auto* compositor = ensure_compositor_connection(document.page()))
+        compositor->ensure_image_decoder_channel();
+    u8 reduction_denominator = can_decode_at_reduced_sizes ? Gfx::reduction_denominator_covering(natural_size, ideal_size) : 1;
+    return *web_rust_decoded_image_data_create_bitmap(document, nullptr, 1, natural_size.width(), natural_size.height(), can_decode_at_reduced_sizes, reduction_denominator, true, encoded_data, encoded_data.size());
 }
 
 }
 
 using Web::HTML::DecodedImageData;
-
-// Wraps what the decoder made of the encoded data at the given reduction into a frame, unless it is not of the size that
-// reduction gives.
-static Gfx::DecodedImageFrame* frame_decoded_at(Gfx::IntSize natural_size, u8 reduction_denominator, Gfx::Bitmap const& bitmap, Gfx::ColorSpace color_space, Optional<Gfx::GainMap> gain_map, Optional<u64> id_to_keep)
-{
-    // NB: The decoder parses untrusted data, so a bitmap of another size than the one asked for is not trusted.
-    auto expected_size = Gfx::reduced_size(natural_size, reduction_denominator);
-    if (bitmap.size() != expected_size) {
-        dbgln("DecodedImageData: Frame decoded at 1/{} of its size has size {}, expected {}", reduction_denominator, bitmap.size(), expected_size);
-        return nullptr;
-    }
-    auto frame = id_to_keep.has_value()
-        ? Gfx::DecodedImageFrame::create_with_id(*id_to_keep, bitmap, move(color_space), move(gain_map))
-        : Gfx::DecodedImageFrame::create(bitmap, move(color_space), move(gain_map));
-    if (frame.is_error()) {
-        dbgln("DecodedImageData: Could not hold frame decoded at 1/{} of its size: {}", reduction_denominator, frame.error());
-        return nullptr;
-    }
-    return new Gfx::DecodedImageFrame { frame.release_value() };
-}
-
-static Optional<Gfx::IntSize> ideal_size_for_reduction(Gfx::IntSize natural_size, u8 reduction_denominator)
-{
-    if (reduction_denominator == 1)
-        return {};
-    return Gfx::reduced_size(natural_size, reduction_denominator);
-}
 
 namespace Web::DOM::RustFFI {
 
@@ -417,63 +408,34 @@ void web_html_decoded_image_data_deferred_invoke(void* context, void (*steps)(vo
     Core::deferred_invoke([context, steps] { steps(context); });
 }
 
-void* web_html_bitmap_image_take_encoded_data(void* encoded_data, size_t* capacity)
+void* web_html_bitmap_image_decode_synchronously(void const* still_image, u64 id)
 {
-    auto* taken = new ByteBuffer(move(*static_cast<ByteBuffer*>(encoded_data)));
-    // NB: The encoded data is kept for as long as the image, so it should not keep the room it was received into.
-    //     Keeping that room is better than failing to create the image, though.
-    if (taken->capacity() > taken->size()) {
-        if (auto copy = ByteBuffer::copy(taken->bytes()); !copy.is_error())
-            *taken = copy.release_value();
-    }
-    *capacity = taken->capacity();
-    return taken;
-}
-
-void web_html_bitmap_image_destroy_encoded_data(void* encoded_data)
-{
-    delete static_cast<ByteBuffer*>(encoded_data);
-}
-
-void* web_html_bitmap_image_decode_synchronously(void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator, bool keeps_id, u64 id)
-{
-    Gfx::IntSize natural_size { natural_width, natural_height };
-    auto decoded = Web::Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(*static_cast<ByteBuffer const*>(encoded_data), ideal_size_for_reduction(natural_size, reduction_denominator));
-    if (decoded.is_error()) {
-        dbgln("DecodedImageData: Could not decode frame at 1/{} of its size: {}", reduction_denominator, decoded.error());
+    auto const& image = *static_cast<Compositor::StillImage const*>(still_image);
+    auto frame = [&] -> ErrorOr<Gfx::DecodedImageFrame> {
+        auto decoded = TRY(Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(image.encoded_data()));
+        // NB: The decoder parses untrusted data, so a bitmap of another size than the image's is not trusted.
+        if (decoded.bitmap->size() != image.natural_size())
+            return Error::from_string_literal("Not of the size of the image");
+        if (id != 0)
+            return Gfx::DecodedImageFrame::create_with_id(id, *decoded.bitmap, move(decoded.color_space), move(decoded.gain_map));
+        return Gfx::DecodedImageFrame::create(*decoded.bitmap, move(decoded.color_space), move(decoded.gain_map));
+    }();
+    if (frame.is_error()) {
+        dbgln("DecodedImageData: Could not decode an image again: {}", frame.error());
         return nullptr;
     }
-    return frame_decoded_at(natural_size, reduction_denominator, *decoded.value().bitmap, move(decoded.value().color_space), move(decoded.value().gain_map), keeps_id ? Optional<u64> { id } : Optional<u64> {});
+    return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
-void web_html_bitmap_image_decode(void const* image, void const* encoded_data, i32 natural_width, i32 natural_height, u8 reduction_denominator, void* cell, void (*steps)(void*))
+void web_html_still_image_decode(void* element, void const* still_image, u8 reduction_denominator, void* decoded, void* failed, void (*steps)(void*))
 {
-    Gfx::IntSize natural_size { natural_width, natural_height };
-    auto run_steps = [cell = GC::Root<GC::Cell>(static_cast<GC::Cell*>(cell)), steps] {
-        if (steps)
-            steps(cell.ptr());
+    auto run_steps = [decoded = GC::Root<GC::Cell>(static_cast<GC::Cell*>(decoded)), failed = GC::Root<GC::Cell>(static_cast<GC::Cell*>(failed)), steps](bool is_decoded) {
+        steps(is_decoded ? decoded.ptr() : failed.ptr());
     };
-    auto const* weak_image = static_cast<BitmapImage const*>(image);
-    // NB: The decode hands the weak reference to the image back exactly once, however it ends.
-    (void)Web::Platform::ImageCodecPlugin::the().decode_image(
-        *static_cast<ByteBuffer const*>(encoded_data), ideal_size_for_reduction(natural_size, reduction_denominator),
-        [weak_image, natural_size, reduction_denominator, run_steps](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
-            // NB: A still image has no animation to decode, but the decoder parses untrusted data, so a session it
-            //     opened anyway is closed whether or not the image is still there.
-            if (result.session_id != 0)
-                Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
-            Gfx::DecodedImageFrame* frame = nullptr;
-            if (result.session_id == 0 && result.frames.size() == 1)
-                frame = frame_decoded_at(natural_size, reduction_denominator, *result.frames.first().bitmap, move(result.color_space), move(result.gain_map), {});
-            rust_bitmap_image_did_decode(weak_image, reduction_denominator, frame);
-            run_steps();
-            return {};
-        },
-        [weak_image, reduction_denominator, run_steps](Error& error) {
-            dbgln("DecodedImageData: Could not decode frame at 1/{} of its size: {}", reduction_denominator, error);
-            rust_bitmap_image_did_decode(weak_image, reduction_denominator, nullptr);
-            run_steps();
-        });
+    if (auto* compositor = HTML::ensure_compositor_connection(static_cast<DOM::Element*>(element)->document().page()))
+        compositor->decode_still_image(*static_cast<Compositor::StillImage const*>(still_image), reduction_denominator, move(run_steps));
+    else
+        run_steps(true);
 }
 
 bool web_html_bitmap_image_frame_pixels_are_held_elsewhere(void const* frame)

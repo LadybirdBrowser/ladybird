@@ -44,6 +44,7 @@
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
@@ -453,15 +454,26 @@ static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells move_ce
     });
 }
 
+static Compositor::CompositorConnection* compositor_connection_of(Page& page)
+{
+    return page.has_compositor_host() ? page.compositor_host().compositor_connection() : nullptr;
+}
+
 static String decoded_image_frame_size(DOM::Element& element)
 {
     auto* image = as_if<HTML::HTMLImageElement>(element);
     if (!image)
         return {};
-    auto frame = HTML::shown_image_of(*image)->current_frame();
-    if (!frame.has_value())
+    auto shown_image = HTML::shown_image_of(*image);
+    auto frame = shown_image->current_frame();
+    auto size = frame.has_value() ? frame->size() : Gfx::IntSize {};
+    if (auto* compositor = compositor_connection_of(image->document().page()); compositor && shown_image->data) {
+        if (auto size_in_compositor = compositor->still_image_pixels_for_testing(shown_image->data->still_image_id()); size_in_compositor.width() > size.width())
+            size = size_in_compositor;
+    }
+    if (size.is_empty())
         return {};
-    return MUST(String::formatted("{}x{}", frame->width(), frame->height()));
+    return MUST(String::formatted("{}x{}", size.width(), size.height()));
 }
 
 static bool has_pending_image_loads(HTML::Window& window)
@@ -471,8 +483,9 @@ static bool has_pending_image_loads(HTML::Window& window)
         if (it.value && it.value->is_fetching())
             return true;
     }
-    // An image that is decoded for its draws is shown once the decode lands.
-    return DOM::RustFFI::rust_bitmap_images_have_decodes_in_flight();
+    // An image that is decoded once it is drawn is shown once it is decoded.
+    auto* compositor = compositor_connection_of(window.associated_document().page());
+    return compositor && compositor->still_images_await_pixels_for_testing();
 }
 
 static WebIDL::ExceptionOr<Utf16String> set_time_zone(Utf16String const& time_zone)
@@ -3444,6 +3457,8 @@ FlatPtr web_internals_dump_compositor_animations(HTML::Window&);
 void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML::Window&);
 bool web_internals_load_reference_test_metadata(DOM::RustFFI::HookException*, HTML::Window&);
 bool web_internals_has_pending_image_loads(HTML::Window&);
+u64 web_internals_discard_pixels_of_still_images(HTML::Window&, bool includes_needed_pixels);
+void web_internals_set_delay_before_decoding_still_images_smaller(HTML::Window&, u32 milliseconds);
 void web_internals_update_layout_for_testing(HTML::Window&);
 void web_internals_update_visual_contexts_for_testing(HTML::Window&);
 u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window&);
@@ -4179,6 +4194,19 @@ void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML
 bool web_internals_load_reference_test_metadata(DOM::RustFFI::HookException* exception, HTML::Window& window)
 {
     return DOM::completed_normally(*exception, load_reference_test_metadata(window));
+}
+
+u64 web_internals_discard_pixels_of_still_images(HTML::Window& window, bool includes_needed_pixels)
+{
+    auto* compositor = compositor_connection_of(window.page());
+    return compositor ? compositor->discard_pixels_of_still_images_for_testing(includes_needed_pixels) : 0;
+}
+
+void web_internals_set_delay_before_decoding_still_images_smaller(HTML::Window& window, u32 milliseconds)
+{
+    window.page().ensure_compositor_host();
+    if (auto* compositor = compositor_connection_of(window.page()))
+        compositor->set_delay_before_decoding_still_images_smaller_for_testing(milliseconds);
 }
 
 bool web_internals_has_pending_image_loads(HTML::Window& window)

@@ -101,6 +101,8 @@ pub enum Timer {
     CanvasesComeToRest,
     CanvasFrameIsDueForCapture,
     UnpaintedVideoSinksAreDueForUpdate,
+    /// A still image is decoded that waited to be, or lets go of its pixels.
+    StillImagesAreDue,
 }
 
 // The host knows a timer by a number of its own, which stays the same for as long as the timer exists.
@@ -200,8 +202,14 @@ pub struct FfiCompositorCoreHost {
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiOverlayLabel<'_>),
     ),
-    /// Has the host look, on a later turn, for screenshots that no longer wait for the video sinks they draw.
-    pub video_sinks_may_have_caught_up: unsafe extern "C" fn(*mut c_void),
+    /// Has the host look, on a later turn, for screenshots that no longer wait for what they draw.
+    pub screenshots_may_be_ready: unsafe extern "C" fn(*mut c_void),
+    /// Arguments: the client, whose image decoder the host has a channel to, the id of a still image it registered, and the
+    /// reduction to decode the image at. The host tells the core on a later turn how that went.
+    pub decode_still_image: unsafe extern "C" fn(*mut c_void, u64, u64, u8),
+    /// Arguments: the client, and the id of a still image. The core hears nothing more of the decode it asked for.
+    pub cancel_decode_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
+    pub drop_pixels_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
 }
 
 type PostEncodedMessage = unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>);
@@ -336,9 +344,24 @@ impl Host {
         self.timer_numbers.borrow().timer_of_number.get(&number).copied()
     }
 
-    pub fn video_sinks_may_have_caught_up(&self) {
+    pub fn screenshots_may_be_ready(&self) {
         // SAFETY: The host outlives this.
-        unsafe { (self.ffi.video_sinks_may_have_caught_up)(self.ffi.host) };
+        unsafe { (self.ffi.screenshots_may_be_ready)(self.ffi.host) };
+    }
+
+    pub fn decode_still_image(&self, client_id: WebContentClientId, id: u64, reduction_denominator: u8) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.decode_still_image)(self.ffi.host, client_id.0, id, reduction_denominator) };
+    }
+
+    pub fn cancel_decode_of_still_image(&self, client_id: WebContentClientId, id: u64) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.cancel_decode_of_still_image)(self.ffi.host, client_id.0, id) };
+    }
+
+    pub fn drop_pixels_of_still_image(&self, client_id: WebContentClientId, id: u64) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.drop_pixels_of_still_image)(self.ffi.host, client_id.0, id) };
     }
 
     pub fn overlay_label_shaper(&self, context_id: CompositorContextId) -> ContextOverlayLabelShaper<'_> {

@@ -278,7 +278,6 @@ public:
     void clamp_viewport_scroll_offset();
     // The viewport's part of storing a scroll offset of it, which answers whether the offset moved the viewport.
     bool store_viewport_scroll_offset(DOM::Document&, CSSPixelPoint);
-    void decode_images_of_shown_documents_at_sizes_drawn();
     bool store_scroll_offset(Web::AsyncScrollNodeStableID, CSSPixelPoint, Painting::CompositorScrollRequest);
     // The scrolls of the boxes of this navigable, a cell of Bindings/Rust/src/html/navigable_scrolling.
     GC::ForeignCell& scrolling();
@@ -408,9 +407,6 @@ public:
         return *m_compositor_context;
     }
     bool has_compositor_context() const { return m_compositor_context; }
-    // The scale the compositor rasters the navigable at where another navigable draws it, once it reported one.
-    Optional<double> raster_scale_of_embedding() const { return m_raster_scale_of_embedding; }
-    void adopt_compositor_raster_scale_of_embedding(double raster_scale);
     // The context, for the page to retire when the navigable stops hosting the tab's document.
     OwnPtr<Compositor::CompositorContextHandle> take_compositor_context();
 
@@ -584,7 +580,6 @@ private:
     NonnullOwnPtr<Compositor::NavigablePresenter> m_presenter { make<Compositor::NavigablePresenter>() };
     u64 m_committed_generation { 0 };
     OwnPtr<Compositor::CompositorContextHandle> m_compositor_context;
-    Optional<double> m_raster_scale_of_embedding;
     GC::Ptr<GC::ForeignCell> m_scrolling;
     ScrollingWork const* m_scrolling_work { nullptr };
     bool m_is_re_snapping_scroll_containers { false };

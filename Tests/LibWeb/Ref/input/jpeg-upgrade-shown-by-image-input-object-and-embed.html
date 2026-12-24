@@ -48,11 +48,14 @@
     }
 
     async function afterDrawsAreDecoded() {
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        // NB: How large a recording draws an image is known once the recording lands.
-        internals.synchronizeCompositor();
-        while (internals.hasPendingImageLoads)
-            await new Promise(resolve => setTimeout(resolve, 10));
+        // NB: A frame can wait for the one before it, so what is drawn now may take a second round to be known.
+        for (let round = 0; round < 2; ++round) {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            // NB: How large a recording draws an image is known once the recording lands.
+            internals.synchronizeCompositor();
+            while (internals.hasPendingImageLoads)
+                await new Promise(resolve => setTimeout(resolve, 10));
+        }
     }
 
     function loaded(element) {

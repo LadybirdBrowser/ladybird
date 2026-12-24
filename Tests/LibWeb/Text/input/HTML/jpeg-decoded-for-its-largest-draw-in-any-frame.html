@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    img, iframe {
+        display: block;
+        border: 0;
+    }
+</style>
+<body>
+<script>
+    // An image that a page and an iframe of the page both draw is decoded once, at the size that the larger of its draws
+    // needs, and at the size that the other one needs once that one is gone.
+    function jpegURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgb(60, 120, 180)";
+        context.fillRect(0, 0, 2048, 1536);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    function loaded(element) {
+        return new Promise((resolve, reject) => {
+            element.onload = resolve;
+            element.onerror = () => reject(new Error("Failed to load"));
+        });
+    }
+
+    promiseTest(async () => {
+        internals.setDelayBeforeDecodingImagesSmaller(0);
+        const image = document.createElement("img");
+        image.style.width = "200px";
+        image.src = jpegURL();
+        document.body.appendChild(image);
+        await loaded(image);
+        await afterDrawsAreDecoded();
+        println(`drawn by the page alone: ${internals.decodedImageFrameSize(image)}`);
+
+        const iframe = document.createElement("iframe");
+        iframe.width = 600;
+        iframe.height = 400;
+        iframe.srcdoc = "<style>body { margin: 0 }</style>";
+        document.body.appendChild(iframe);
+        await loaded(iframe);
+        // NB: The iframe is given an element that has loaded the image already, so that both draw the same one.
+        const imageInIframe = image.cloneNode();
+        imageInIframe.style.width = "512px";
+        document.body.appendChild(imageInIframe);
+        await afterDrawsAreDecoded();
+        iframe.contentDocument.body.appendChild(imageInIframe);
+        await afterDrawsAreDecoded();
+        println(`drawn larger by an iframe: ${internals.decodedImageFrameSize(image)}`);
+
+        iframe.remove();
+        await afterDrawsAreDecoded();
+        println(`once the iframe is gone: ${internals.decodedImageFrameSize(image)}`);
+    });
+</script>

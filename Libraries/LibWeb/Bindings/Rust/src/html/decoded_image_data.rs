@@ -672,8 +672,8 @@ fn into_raw(data: DataRef) -> NonNull<c_void> {
 ///
 /// # Safety
 ///
-/// `document` must be a live document, the frame must be null or live, the encoded data must be a C++ ByteBuffer that nothing
-/// reads after the call, and the call must be made on the main thread.
+/// `document` must be a live document, the frame must be null or live, the encoded data must be live, and the call must be made
+/// on the main thread.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
@@ -683,25 +683,25 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_bitmap(
     natural_width: i32,
     natural_height: i32,
     can_decode_at_reduced_sizes: bool,
-    first_reduction_denominator: u8,
-    draws_are_reported: bool,
-    encoded_data: *mut c_void,
+    reduction_denominator: u8,
+    is_drawn_as_still_image: bool,
+    encoded_data: NonNull<c_void>,
     encoded_data_size: usize,
 ) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(document.as_ptr()) };
     let clients = Rc::new(ImageClients::default());
+    let natural_size = (natural_width, natural_height);
     // SAFETY: Guaranteed by the caller.
-    let (image, natural_size) = unsafe {
+    let image = unsafe {
         bitmap_image::create(
             Rc::clone(&clients),
             frame,
             frame_count,
-            natural_width,
-            natural_height,
+            natural_size,
             can_decode_at_reduced_sizes,
-            first_reduction_denominator,
-            draws_are_reported,
+            reduction_denominator,
+            is_drawn_as_still_image,
             encoded_data,
             encoded_data_size,
         )

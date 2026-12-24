@@ -32,14 +32,6 @@
         return canvas.toDataURL("image/jpeg", 1);
     }
 
-    async function afterDrawsAreDecoded() {
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        // NB: How large a recording draws an image is known once the recording lands.
-        internals.synchronizeCompositor();
-        while (internals.hasPendingImageLoads)
-            await new Promise(resolve => setTimeout(resolve, 10));
-    }
-
     // NB: The scale the iframe is drawn at reaches its document once the compositor draws the page.
     async function frameSizeOnceChangedFrom(image, size) {
         await afterDrawsAreDecoded();

@@ -16,6 +16,7 @@ pub mod device_pixels;
 pub mod effect_geometry;
 pub mod ffi_bytes;
 pub mod ids;
+pub mod image_draw_scales;
 pub mod layers;
 pub mod nested_records;
 pub mod placement;

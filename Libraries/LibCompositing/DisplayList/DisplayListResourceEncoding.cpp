@@ -124,6 +124,8 @@ ErrorOr<void> encode(Encoder& encoder, Compositing::StillImageResource const& re
 {
     TRY(encoder.encode(resource.id));
     TRY(encoder.encode(resource.natural_size));
+    TRY(encoder.encode(resource.can_decode_at_reduced_sizes));
+    TRY(encoder.encode(resource.encoded_data));
     TRY(encoder.encode(resource.pixels));
     return {};
 }
@@ -135,11 +137,15 @@ ErrorOr<Compositing::StillImageResource> decode(Decoder& decoder)
     auto natural_size = TRY(decoder.decode<Gfx::IntSize>());
     if (natural_size.is_empty())
         return Error::from_string_literal("IPC: Invalid natural size of a still image");
+    auto can_decode_at_reduced_sizes = TRY(decoder.decode<bool>());
+    auto encoded_data = TRY(decoder.decode<Core::AnonymousBuffer>());
     auto pixels = TRY(decoder.decode<Optional<Gfx::DecodedImageFrame>>());
 
     return Compositing::StillImageResource {
         .id = id,
         .natural_size = natural_size,
+        .can_decode_at_reduced_sizes = can_decode_at_reduced_sizes,
+        .encoded_data = move(encoded_data),
         .pixels = move(pixels),
     };
 }

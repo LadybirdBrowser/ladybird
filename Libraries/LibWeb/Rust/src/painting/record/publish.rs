@@ -266,22 +266,6 @@ fn publish_resources(
         }
     }
     output.resources = display_list_resources;
-    // A recording whose chunks and spaces are those of the one published last draws the images at the scales that one
-    // did.
-    output.image_draw_scales = match recorder.published_recording.as_deref() {
-        Some(source)
-            if Arc::ptr_eq(&output.chunks, &source.chunks)
-                && Option::zip(output.visual_context_tree.as_ref(), source.visual_context_tree.as_ref())
-                    .is_some_and(|(tree, source_tree)| Arc::ptr_eq(tree, source_tree)) =>
-        {
-            Arc::clone(&source.image_draw_scales)
-        }
-        _ => crate::painting::record::image_draw_scales::largest_draw_scale_of_each_image(
-            output.chunks.iter().flat_map(|chunk| chunk.image_draws().iter()),
-            output.visual_context_tree.as_deref(),
-        )
-        .into(),
-    };
     // Only a recording that publishes becomes the one the next recording copies from, so only it keeps the SVG images
     // it carried over from the one published last.
     let published = recorder.published_recording.as_deref().filter(|_| publishes_recording);

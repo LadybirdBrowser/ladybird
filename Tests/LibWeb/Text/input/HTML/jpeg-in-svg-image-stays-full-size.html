@@ -37,14 +37,6 @@
         return `${lightness(data[0])}, ${lightness(data[4])}`;
     }
 
-    async function afterDrawsAreDecoded() {
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        // NB: How large a recording draws an image is known once the recording lands.
-        internals.synchronizeCompositor();
-        while (internals.hasPendingImageLoads)
-            await new Promise(resolve => setTimeout(resolve, 10));
-    }
-
     promiseTest(async () => {
         internals.setDelayBeforeDecodingImagesSmaller(0);
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1536">`

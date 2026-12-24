@@ -223,6 +223,7 @@ impl CompositorCore {
 
     /// Schedules the frames and display ticks that the call that is ending asked for.
     pub(super) fn finish_entry(&self, now: MonotonicTime) {
+        self.update_still_images_of_painted_contexts();
         loop {
             let requests = std::mem::take(&mut *self.present_requests.borrow_mut());
             let display_tick_requests = self.host.take_display_tick_requests();
@@ -451,10 +452,7 @@ impl CompositorCore {
         // A context nested in itself, through others, is already being painted.
         let mut child_presenting = self.presenting_of(child_context_id)?.try_borrow_mut().ok()?;
         child_presenting.update_composited_raster_transform(destination_rect, canvas_matrix, visible_device_rect);
-        child_state
-            .try_borrow_mut()
-            .ok()?
-            .report_raster_scale_of_embedding(child_presenting.raster_scale());
+        self.still_images.context_was_painted(child_context_id);
         if child_presenting.needs_rasterization() {
             let (display_list, frame_inputs) = {
                 let mut child_state = child_state.try_borrow_mut().ok()?;
@@ -557,6 +555,7 @@ impl CompositorCore {
             frame_inputs,
             &|task| self.submit_stack_work(client, context_id, task),
         );
+        self.still_images.context_was_painted(context_id);
         if let Some(presentation_id) = bound_presentation
             && let Some(layers) = presenting.take_description_of_layers_to_publish(now)
         {

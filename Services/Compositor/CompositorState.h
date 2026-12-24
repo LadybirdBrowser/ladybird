@@ -80,8 +80,13 @@ public:
     void animated_image_decode_failed(ConnectionFromWebContent&, i64 session_id);
     // The client's images lost the decoder their sessions were on. Each keeps the frame it shows.
     void animated_image_decoder_lost(ConnectionFromWebContent&);
-    // Shows the still image that is registered with the client with the pixels it now has.
-    void still_image_pixels_changed(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
+    void image_decoder_was_connected(ConnectionFromWebContent&);
+    void image_decoder_was_lost(ConnectionFromWebContent&);
+
+    // The logic in Rust decides when the still images of a client are decoded, and when their pixels go again.
+    void register_still_image(ConnectionFromWebContent&, Compositing::StillImageResource const&, Optional<u8> reduction_denominator_of_pixels);
+    void unregister_still_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
+    void still_image_was_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Compositing::RegisteredImageFrame&, Optional<Gfx::DecodedImageFrame>);
     AnimatedImage const* animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId) const;
     // The messages of WebContent and of a presentation that the scroll and input logic takes undecoded.
     IPC::RawMessage::OutcomeInRust handle_message_from_web_content(WebContentClientId, IPC::RawMessage&);
@@ -222,13 +227,15 @@ private:
     u64 m_next_presentation_id { 1 };
     HashMap<PresentationId, ConnectionFromPresentation*> m_presentations_by_id;
 
-    // A screenshot that waits for the video sinks it draws to catch up to their clocks, ticking or not.
+    // A screenshot that waits for the video sinks it draws to catch up to their clocks, ticking or not, and for the still
+    // images it draws to be decoded.
     struct PendingScreenshot {
         ScreenshotFrame frame;
         Gfx::ShareableBitmap target_bitmap;
+        MonotonicTime waits_since;
         RefPtr<Core::Timer> deadline;
     };
-    void paint_screenshots_whose_sinks_have_caught_up();
+    void paint_screenshots_whose_content_is_ready();
     void paint_pending_screenshot(u64 screenshot_id);
     HashMap<u64, PendingScreenshot> m_pending_screenshots;
     bool m_screenshot_check_is_scheduled { false };

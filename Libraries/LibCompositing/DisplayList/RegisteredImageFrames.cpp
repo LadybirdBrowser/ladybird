@@ -61,6 +61,7 @@ RegisteredImageFrame::RegisteredImageFrame(Gfx::DecodedImageFrame frame)
 RegisteredImageFrame::RegisteredImageFrame(StillImageResource image)
     : m_frame(move(image.pixels))
     , m_natural_size(image.natural_size)
+    , m_encoded_data(move(image.encoded_data))
 {
 }
 

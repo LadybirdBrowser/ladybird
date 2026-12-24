@@ -26,6 +26,7 @@
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ExportFormat.h>
+#include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
 #include <LibIPC/ReplyScope.h>
@@ -275,7 +276,7 @@ void CompositorState::destroy_contexts_for_web_content_client(ConnectionFromWebC
     m_web_content_clients.remove(client.web_content_client_id());
     for (auto request_id : failed_screenshots)
         cancel_screenshot(request_id);
-    paint_screenshots_whose_sinks_have_caught_up();
+    paint_screenshots_whose_content_is_ready();
 }
 
 RefPtr<Compositing::RegisteredImageFrame> CompositorState::registered_image_frame_of(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id) const
@@ -401,8 +402,32 @@ void CompositorState::animated_image_decoder_lost(ConnectionFromWebContent& clie
     }
 }
 
-void CompositorState::still_image_pixels_changed(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
+void CompositorState::image_decoder_was_connected(ConnectionFromWebContent& client)
 {
+    RustFFI::compositor_core_image_decoder_was_connected(m_core, client.web_content_client_id().value());
+}
+
+void CompositorState::image_decoder_was_lost(ConnectionFromWebContent& client)
+{
+    RustFFI::compositor_core_image_decoder_was_lost(m_core, client.web_content_client_id().value());
+}
+
+void CompositorState::register_still_image(ConnectionFromWebContent& client, Compositing::StillImageResource const& image, Optional<u8> reduction_denominator_of_pixels)
+{
+    RustFFI::compositor_core_register_still_image(m_core, client.web_content_client_id().value(), image.id.value(), image.natural_size, image.can_decode_at_reduced_sizes, reduction_denominator_of_pixels.value_or(0));
+}
+
+void CompositorState::unregister_still_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
+{
+    RustFFI::compositor_core_unregister_still_image(m_core, client.web_content_client_id().value(), id.value());
+}
+
+void CompositorState::still_image_was_decoded(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, Compositing::RegisteredImageFrame& image, Optional<Gfx::DecodedImageFrame> frame)
+{
+    if (!RustFFI::compositor_core_still_image_was_decoded(m_core, client.web_content_client_id().value(), id.value(), frame.has_value()))
+        return;
+
+    image.replace_pixels(move(frame));
     for_each_context_drawing_image(client, id, [&](auto context_id, auto& raster_targets) {
         // NB: The image made from the old pixels keeps them, and nothing draws it anymore.
         u64 const ids[] { id.value() };
@@ -508,10 +533,6 @@ void CompositorState::set_context_visibility(Web::CompositorContextId context_id
         schedule_animated_image_update({});
 }
 
-// How long a screenshot waits for the video sinks it draws to catch up to their clocks, after which it shows the frames
-// they have.
-static constexpr auto SCREENSHOT_VIDEO_SINK_LIMIT = AK::Duration::from_seconds(2);
-
 void CompositorState::request_screenshot(Compositing::ScreenshotRequestId request_id, ConnectionFromWebContent& client, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)
 {
     // The Browser asks for each screenshot once, and again only of a Compositor that has replaced the one it asked.
@@ -575,19 +596,14 @@ void CompositorState::take_screenshot_of_frame(ScreenshotFrame frame)
     auto target_bitmap = Gfx::ShareableBitmap { bitmap_or_error.release_value(), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
 
     auto screenshot_id = m_next_pending_screenshot_id++;
-    (void)RustFFI::compositor_core_catch_up_video_sinks_for_screenshot(m_core, screenshot_id, frame.context_id.value(), now_nanoseconds());
-
-    PendingScreenshot screenshot { frame, move(target_bitmap), {} };
-    screenshot.deadline = Core::Timer::create_single_shot(SCREENSHOT_VIDEO_SINK_LIMIT, [this, screenshot_id] {
-        paint_pending_screenshot(screenshot_id);
-    });
-    screenshot.deadline->start();
+    PendingScreenshot screenshot { frame, move(target_bitmap), MonotonicTime::now(), {} };
+    screenshot.deadline = Core::Timer::create_single_shot(AK::Duration::zero(), [this] { paint_screenshots_whose_content_is_ready(); });
     m_pending_screenshots.set(screenshot_id, move(screenshot));
-    paint_screenshots_whose_sinks_have_caught_up();
+    paint_screenshots_whose_content_is_ready();
 }
 
 // Painting may update the sinks, so it waits until whatever found them caught up is done with them.
-void CompositorState::paint_screenshots_whose_sinks_have_caught_up()
+void CompositorState::paint_screenshots_whose_content_is_ready()
 {
     if (m_pending_screenshots.is_empty() || m_screenshot_check_is_scheduled)
         return;
@@ -596,8 +612,12 @@ void CompositorState::paint_screenshots_whose_sinks_have_caught_up()
         self->m_screenshot_check_is_scheduled = false;
         Vector<u64> screenshots_to_paint;
         for (auto& [screenshot_id, screenshot] : self->m_pending_screenshots) {
-            if (RustFFI::compositor_core_catch_up_video_sinks_for_screenshot(self->m_core, screenshot_id, screenshot.frame.context_id.value(), now_nanoseconds()))
+            auto now = MonotonicTime::now();
+            auto time_left = AK::Duration::from_nanoseconds(RustFFI::compositor_core_time_left_to_wait_for_screenshot(self->m_core, screenshot_id, screenshot.frame.context_id.value(), (now - screenshot.waits_since).to_nanoseconds(), now.nanoseconds()));
+            if (time_left.is_zero())
                 screenshots_to_paint.append(screenshot_id);
+            else
+                screenshot.deadline->restart(time_left);
         }
         for (auto screenshot_id : screenshots_to_paint)
             self->paint_pending_screenshot(screenshot_id);
@@ -1279,7 +1299,10 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             if (has_font_family)
                 font_family_view = StringView { font_family };
             context->raster_targets.shape_overlay_label(font_family_view, font_size_in_points, device_pixel_ratio, StringView { text }, receiver, receive); },
-        .video_sinks_may_have_caught_up = [](void* host) { state_of(host).paint_screenshots_whose_sinks_have_caught_up(); },
+        .screenshots_may_be_ready = [](void* host) { state_of(host).paint_screenshots_whose_content_is_ready(); },
+        .decode_still_image = [](void* host, u64 client, u64 image_id, u8 reduction_denominator) { state_of(host).web_content_client_if_present(WebContentClientId { client })->decode_still_image(Compositing::ImageFrameResourceId { image_id }, reduction_denominator); },
+        .cancel_decode_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->cancel_decode_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
+        .drop_pixels_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->drop_pixels_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
     };
 }
 

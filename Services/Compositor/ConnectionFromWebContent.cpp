@@ -6,6 +6,7 @@
 
 #include <Compositor/ConnectionFromWebContent.h>
 #include <LibGfx/ColorSpace.h>
+#include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibWebCommon/Page/InputEvent.h>
 
 namespace Compositor {
@@ -58,25 +59,86 @@ void ConnectionFromWebContent::drop_image_decoder()
         return;
     m_image_decoder->on_death = nullptr;
     m_animation_frames.cancel_all();
+    m_still_image_decodes.clear();
     m_image_decoder = nullptr;
 }
 
 void ConnectionFromWebContent::connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end)
 {
-    // NB: A new channel means a new decoder, whose sessions the ones of the old decoder must not be confused with.
-    m_compositor_state->animated_image_decoder_lost(*this);
-    drop_image_decoder();
-
     auto image_decoder = end.connect<ImageDecoderClient::Client>();
     if (image_decoder.is_error()) {
         dbgln("Compositor: Could not take up an image decoder channel: {}", image_decoder.error());
         return;
     }
+    // NB: A new channel means a new decoder, whose sessions the ones of the old decoder must not be confused with.
+    m_compositor_state->animated_image_decoder_lost(*this);
+    drop_image_decoder();
     m_image_decoder = image_decoder.release_value();
     m_image_decoder->on_death = [this] {
         m_compositor_state->animated_image_decoder_lost(*this);
         drop_image_decoder();
+        m_compositor_state->image_decoder_was_lost(*this);
     };
+    m_compositor_state->image_decoder_was_connected(*this);
+}
+
+void ConnectionFromWebContent::decode_still_image(Compositing::ImageFrameResourceId id, u8 reduction_denominator)
+{
+    auto image = m_registered_image_frames.image_frame(id);
+    VERIFY(image);
+    auto decode = make<IPC::ReplyScope>();
+    auto size = Gfx::reduced_size(image->natural_size(), reduction_denominator);
+    m_image_decoder->async_decode_image(image->encoded_data(), size, {}, {}, decode->track([this, id, size](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+        still_image_was_decoded(id, size, move(response));
+    }));
+    m_still_image_decodes.set(id, move(decode));
+}
+
+void ConnectionFromWebContent::cancel_decode_of_still_image(Compositing::ImageFrameResourceId id)
+{
+    m_still_image_decodes.remove(id);
+}
+
+// The image decoder parses untrusted data, so its answer is only taken for what it was asked for.
+static ErrorOr<Gfx::DecodedImageFrame> still_image_frame_from(ImageDecoder::ImageData image, Gfx::IntSize expected_size)
+{
+    if (image.session_id != 0 || image.bitmaps.bitmaps.size() != 1 || !image.bitmaps.bitmaps.first())
+        return Error::from_string_literal("Not a still image");
+    auto bitmap = image.bitmaps.bitmaps.first().release_nonnull();
+    if (bitmap->size() != expected_size)
+        return Error::from_string_literal("Not of the size asked for");
+    return Gfx::DecodedImageFrame::create(*bitmap, move(image.color_profile), move(image.gain_map));
+}
+
+void ConnectionFromWebContent::still_image_was_decoded(Compositing::ImageFrameResourceId id, Gfx::IntSize size, IPC::ReplyOr<ImageDecoder::ImageResult> response)
+{
+    // NB: Losing the decoder ends all of its decodes together.
+    if (response.is_error())
+        return;
+    // NB: This runs in the callback that the decode holds.
+    auto decode = m_still_image_decodes.take(id);
+    auto image = m_registered_image_frames.image_frame(id);
+    if (!image)
+        return;
+
+    auto result = response.release_value();
+    // NB: A still image has no animation to decode, but a session that was opened anyway is closed.
+    if (auto const* data = result.get_pointer<ImageDecoder::ImageData>(); data && data->session_id != 0)
+        m_image_decoder->async_stop_animation_decode(data->session_id);
+    auto frame = [&] -> ErrorOr<Gfx::DecodedImageFrame> {
+        if (result.has<String>())
+            return Error::from_string_literal("The image decoder failed");
+        return still_image_frame_from(move(result.get<ImageDecoder::ImageData>()), size);
+    }();
+    if (frame.is_error())
+        dbgln("Compositor: Could not decode a still image at {}: {}", size, frame.error());
+    m_compositor_state->still_image_was_decoded(*this, id, *image, frame.is_error() ? OptionalNone {} : Optional<Gfx::DecodedImageFrame> { frame.release_value() });
+}
+
+void ConnectionFromWebContent::drop_pixels_of_still_image(Compositing::ImageFrameResourceId id)
+{
+    if (auto image = m_registered_image_frames.image_frame(id))
+        image->replace_pixels({});
 }
 
 void ConnectionFromWebContent::add_animated_image(u64 frame_id, i64 session_id, Gfx::IntSize size, Gfx::ColorSpace color_space, Vector<u32> frame_durations_in_milliseconds, u32 loop_count)
@@ -197,21 +259,23 @@ void ConnectionFromWebContent::register_image_frames(Vector<Compositing::Display
 
 void ConnectionFromWebContent::register_still_images(Vector<Compositing::StillImageResource> still_images)
 {
-    for (auto& still_image : still_images)
+    for (auto& still_image : still_images) {
+        Optional<u8> reduction_denominator_of_pixels;
+        if (still_image.pixels.has_value())
+            reduction_denominator_of_pixels = Gfx::reduction_denominator_giving(still_image.pixels->size(), still_image.natural_size);
+        if (!still_image.encoded_data.is_valid() || reduction_denominator_of_pixels.has_value() != still_image.pixels.has_value()) {
+            did_misbehave("WebContent registered a still image without its data or with pixels of another one");
+            return;
+        }
+        m_compositor_state->register_still_image(*this, still_image, reduction_denominator_of_pixels);
         m_registered_image_frames.register_still_image(move(still_image));
-}
-
-void ConnectionFromWebContent::set_still_image_pixels(Compositing::ImageFrameResourceId image_id, Optional<Gfx::DecodedImageFrame> pixels)
-{
-    auto image = m_registered_image_frames.image_frame(image_id);
-    if (!image)
-        return;
-    image->replace_pixels(move(pixels));
-    m_compositor_state->still_image_pixels_changed(*this, image_id);
+    }
 }
 
 void ConnectionFromWebContent::unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id)
 {
+    m_still_image_decodes.remove(image_frame_id);
+    m_compositor_state->unregister_still_image(*this, image_frame_id);
     m_registered_image_frames.unregister_image_frame(image_frame_id);
 }
 

@@ -1226,36 +1226,6 @@ fn take_in_presented_recording(
     host.take_in_recording(output, publishes_recording);
 }
 
-/// Decodes the images that the recording `host`'s document took in last draws and that have no frame while the caller
-/// waits.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, which is the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_decode_drawn_images_without_frames(host: &crate::render_state::DocumentHost) {
-    crate::html::bitmap_image::decode_drawn_images_without_frames(&host.image_draw_scales_of_landed_recording());
-}
-
-/// Decodes the images that the recording `host`'s document took in last draws without a frame, or at another size than
-/// their frames hold pixels for, at the size their draws need, where the device pixels the draws are in are shown at
-/// `device_pixel_scale` times their size.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, which is the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_decode_images_at_sizes_drawn(
-    host: &crate::render_state::DocumentHost,
-    device_pixel_scale: f64,
-) {
-    crate::html::bitmap_image::decode_images_at_sizes_drawn(
-        host.document_id(),
-        &host.image_draw_scales_of_landed_recording(),
-        device_pixel_scale,
-    );
-}
-
 /// Answers how a recording landed, and writes what the presentation it gave back presented to
 /// `presented_other_scroll_offsets`.
 fn recording_landing(

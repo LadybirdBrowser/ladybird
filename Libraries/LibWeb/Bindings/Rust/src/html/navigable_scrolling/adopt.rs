@@ -301,8 +301,6 @@ impl NavigableScrolling {
             return false;
         }
         self.did_store_scroll_offset(document.visual_viewport_id(), CompositorScrollRequest::None);
-        // SAFETY: The navigable is live.
-        unsafe { super::web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(self.navigable()) };
         true
     }
 

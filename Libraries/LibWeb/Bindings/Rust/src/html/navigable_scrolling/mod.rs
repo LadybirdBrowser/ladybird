@@ -166,7 +166,6 @@ unsafe extern "C" {
     /// document has no navigable.
     fn web_navigable_scrolling_of_document(document: *mut c_void) -> *mut c_void;
     fn web_navigable_scrolling_update_hover(navigable: *mut c_void);
-    fn web_navigable_scrolling_decode_images_of_shown_documents_at_sizes_drawn(navigable: *mut c_void);
     /// Reads what the synthetic pseudo-element scroll node `id` has scrolled to into `offset`, or with `store`, stores
     /// `offset` as that and answers whether that moved it. False if the pseudo-element does not exist.
     fn web_navigable_scrolling_pseudo_element_scroll_offset(

@@ -7619,43 +7619,6 @@ void Document::finish_display_list_recording(Layout::BegunRead const& read, Pain
 {
     Painting::publish_rust_display_list_recording(read, *this);
     adopt_published_recording(hit_test_items_stand, recording);
-    decode_images_at_sizes_drawn();
-}
-
-// FIXME: The pinch zoom of a top-level document in another process is not known here.
-static double pinch_zoom_scale_of_top_level_document_of(Document const& document)
-{
-    auto const* top_level_navigable = as_if<HTML::LocalNavigable>(*document.page().top_level_traversable());
-    if (!top_level_navigable)
-        return 1;
-    auto top_level_document = top_level_navigable->active_document();
-    if (!top_level_document)
-        return 1;
-    return top_level_document->visual_viewport_scale();
-}
-
-// NB: The compositor rasters a navigable that another one draws at the scale that one draws it at, which takes in every
-//     scale above it, the pinch zoom of the top-level document included.
-static double scale_the_device_pixels_of_document_are_shown_at(Document const& document)
-{
-    if (auto const* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr())) {
-        if (auto raster_scale = navigable->raster_scale_of_embedding(); raster_scale.has_value())
-            return *raster_scale;
-    }
-    return pinch_zoom_scale_of_top_level_document_of(document);
-}
-
-void Document::decode_images_at_sizes_drawn()
-{
-    if (!m_layout_node_arena)
-        return;
-    Layout::RustFFI::render_state_decode_images_at_sizes_drawn(m_layout_node_arena->host(), scale_the_device_pixels_of_document_are_shown_at(*this));
-}
-
-void Document::decode_drawn_images_without_frames()
-{
-    if (m_layout_node_arena)
-        Layout::RustFFI::render_state_decode_drawn_images_without_frames(m_layout_node_arena->host());
 }
 
 bool Document::hit_test_items_on_screen_are_as_adopted() const
