@@ -9,6 +9,7 @@
 use core::ffi::CStr;
 use core::num::NonZeroUsize;
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// What the system does for a region. Addresses and sizes are multiples of the page size.
 #[cfg(all(unix, not(miri)))]
@@ -255,6 +256,71 @@ mod system {
     }
 }
 
+/// How many bytes of address space the process has, whether they are in use or not: what the kernel gives a process, or
+/// the limit set on it, if that is less. This is `usize::MAX` where nothing says that it is small.
+pub fn address_space_size() -> usize {
+    #[cfg(all(target_os = "linux", not(miri)))]
+    {
+        let mut limit = libc::rlimit {
+            rlim_cur: libc::RLIM_INFINITY,
+            rlim_max: libc::RLIM_INFINITY,
+        };
+        // SAFETY: getrlimit() writes to a local, and getauxval() has no preconditions.
+        let random_bytes = unsafe {
+            libc::getrlimit(libc::RLIMIT_AS, &raw mut limit);
+            usize::try_from(libc::getauxval(libc::AT_RANDOM)).expect("an address fits in a usize")
+        };
+        // NB: The kernel puts these bytes above the stack of the main thread, at the very top of the address space, so
+        //     the address needs as many bits as the address space has.
+        let size = if random_bytes == 0 {
+            usize::MAX
+        } else {
+            random_bytes.checked_next_power_of_two().unwrap_or(usize::MAX)
+        };
+        // NB: No limit is the largest number there is.
+        size.min(usize::try_from(limit.rlim_cur).unwrap_or(usize::MAX))
+    }
+    #[cfg(not(all(target_os = "linux", not(miri))))]
+    usize::MAX
+}
+
+/// What a region is for, which decides how much of a small address space it takes. All regions of a kind share one part
+/// of the address space, and each new one takes a small part of what the others left. So however many there are, they
+/// leave most of the address space for everything else.
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    /// Work data of a thread, which has a few such regions for as long as it compiles or parses. With 39-bit addresses,
+    /// the first ones get 1 GiB each.
+    ThreadWork,
+    /// Data of a job. A process can have thousands of jobs, waiting for a thread or done. With 39-bit addresses, the
+    /// first regions get 16 MiB each.
+    Job,
+}
+
+impl Kind {
+    /// The address space that the regions of this kind have now.
+    fn reserved(self) -> &'static AtomicUsize {
+        static THREAD_WORK: AtomicUsize = AtomicUsize::new(0);
+        static JOB: AtomicUsize = AtomicUsize::new(0);
+        match self {
+            Self::ThreadWork => &THREAD_WORK,
+            Self::Job => &JOB,
+        }
+    }
+
+    /// The most address space that a new region reserves, unless it needs more at once, when the process has
+    /// `address_space_size` bytes, `reserved` of them in regions of this kind. With addresses of 47 or 48 bits, that is
+    /// more than any region is made for.
+    fn largest_reservation(self, address_space_size: usize, reserved: usize) -> usize {
+        const MIB: usize = 1024 * 1024;
+        let (budget, parts, minimum) = match self {
+            Self::ThreadWork => (address_space_size / 16 * 3, 64, 64 * MIB),
+            Self::Job => (address_space_size / 16, 2048, MIB),
+        };
+        1 << (budget.saturating_sub(reserved) / parts).max(minimum).ilog2()
+    }
+}
+
 /// A range of address space of which the first `committed` bytes are memory that can be read and written. The rest is
 /// reserved: nothing else gets mapped there, and it takes no memory. A region takes its address space when it first
 /// gets memory, so one that is never used costs the system nothing.
@@ -263,6 +329,7 @@ pub(crate) struct Region {
     base: Option<NonNull<u8>>,
     reserved: usize,
     committed: usize,
+    kind: Kind,
     name: &'static CStr,
 }
 
@@ -280,6 +347,10 @@ impl Region {
         self.reserved
     }
 
+    pub(crate) fn name(&self) -> &'static CStr {
+        self.name
+    }
+
     /// Whether the region has taken its address space.
     #[cfg(test)]
     pub(crate) fn has_address_space(&self) -> bool {
@@ -292,7 +363,7 @@ impl Region {
     }
 
     /// A region of at least `size` bytes, none of them memory yet.
-    pub(crate) fn new(size: usize, name: &'static CStr) -> Self {
+    pub(crate) fn new(size: usize, kind: Kind, name: &'static CStr) -> Self {
         let reserved = size
             .max(1)
             .checked_next_multiple_of(system::page_size())
@@ -301,6 +372,7 @@ impl Region {
             base: None,
             reserved,
             committed: 0,
+            kind,
             name,
         }
     }
@@ -328,15 +400,19 @@ impl Region {
         }
     }
 
-    /// Reserves the address space of the region, or as much of it as the system has room for, but at least `needed`
-    /// bytes. A process can have far less address space than the regions it makes reserve all together (on a kernel
-    /// with 39-bit addresses, or under an RLIMIT_AS), so a region that gets less can still give out what it got.
+    /// Reserves the address space of the region, or less if the address space is small (see `Kind`) or has no room for
+    /// all of it, but at least `needed` bytes. The region can then give out no more than it got.
     fn take_address_space(&mut self, needed: usize) -> NonNull<u8> {
         let page_size = system::page_size();
-        let mut size = self.reserved;
+        let reserved = self.kind.reserved();
+        let largest = self
+            .kind
+            .largest_reservation(address_space_size(), reserved.load(Ordering::Relaxed));
+        let mut size = self.reserved.min(largest.max(needed));
         loop {
             if let Some(base) = system::try_reserve(size, self.name) {
                 self.reserved = size;
+                reserved.fetch_add(size, Ordering::Relaxed);
                 return base;
             }
             assert!(size > needed, "mapping address space for a region failed");
@@ -368,6 +444,7 @@ impl Drop for Region {
         };
         // SAFETY: The reservation is this region's, which nothing can use once it is dropped.
         unsafe { system::release(base, self.reserved) };
+        self.kind.reserved().fetch_sub(self.reserved, Ordering::Relaxed);
     }
 }
 
@@ -378,4 +455,35 @@ unsafe impl Send for Region {}
 #[cfg(test)]
 pub(crate) fn page_size() -> usize {
     system::page_size()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIB: usize = 1 << 20;
+    const GIB: usize = 1 << 30;
+
+    #[test]
+    fn a_region_takes_a_small_part_of_a_small_address_space() {
+        let first = |kind: Kind, address_space_size| kind.largest_reservation(address_space_size, 0);
+        assert_eq!(first(Kind::ThreadWork, 512 * GIB), GIB);
+        assert_eq!(first(Kind::ThreadWork, 256 * GIB), 512 * MIB);
+        assert_eq!(first(Kind::ThreadWork, 1 << 47), 256 * GIB);
+        assert_eq!(first(Kind::Job, 512 * GIB), 16 * MIB);
+        assert_eq!(first(Kind::Job, 256 * GIB), 8 * MIB);
+        assert_eq!(first(Kind::Job, 1 << 47), 4 * GIB);
+        assert_eq!(first(Kind::Job, GIB), MIB);
+    }
+
+    #[test]
+    fn many_regions_leave_most_of_a_small_address_space() {
+        for (kind, count, most) in [(Kind::ThreadWork, 200, 96 * GIB), (Kind::Job, 10_000, 32 * GIB)] {
+            let mut reserved = 0;
+            for _ in 0..count {
+                reserved += kind.largest_reservation(512 * GIB, reserved);
+            }
+            assert!(reserved <= most, "{reserved}");
+        }
+    }
 }

@@ -624,6 +624,12 @@ impl DecommitWorker {
     }
 }
 
+/// How many bytes of address space the process has (see `ak::address_space_size()`).
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_gc_address_space_size() -> usize {
+    ak::address_space_size()
+}
+
 /// Takes the heap region that C++ reserved at `base`, whose first and last chunks are `first_chunk_offset` and
 /// `last_chunk_offset` bytes into it.
 #[unsafe(no_mangle)]
