@@ -77,6 +77,9 @@ When modifying a type that has opted in, check all the ways its references can c
 * LibGC reads dirty portions of old value storage directly, even if its owner is clean.
   Initialize every slot, including unused capacity up to the end of the allocation.
   The owner must still trace the storage cell and its live values.
+* A cell whose native storage changes in too many places to put a barrier on each can
+  dirty its own card every time it is traced, so that every minor collection visits it. DOM
+  nodes do this once they have rare data or animations.
 * If a type with write barriers reports external memory, dirty its card when the amount
   changes. LibGC caches this total per block. A dirty card makes LibGC revisit every old
   cell in that block to recompute the total.

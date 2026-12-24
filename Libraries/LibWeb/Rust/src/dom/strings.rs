@@ -207,7 +207,10 @@ impl StringField {
     #[inline(always)]
     pub(crate) unsafe fn replace(&self, value: ak::Utf16String) -> ak::Utf16String {
         // SAFETY: Guaranteed by the caller: the field holds a reference to a live string, which passes to the caller,
-        //         and takes over the reference of `value`.
+        //         and takes over the reference of `value`. A cell that holds the field is live, and is dirtied as the
+        //         memory it holds outside the heap changes.
+        unsafe { libgc_api::member::remember(self) };
+        // SAFETY: As above.
         unsafe { ak::Utf16String::from_raw_owned(core::ptr::replace(self.0.get(), value.into_raw())) }
     }
 }

@@ -23,6 +23,7 @@ use core::mem::offset_of;
 use core::ptr::NonNull;
 use hashbrown::HashTable;
 
+use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
 
 use super::qualified_name;
@@ -49,6 +50,11 @@ unsafe impl Trace for ElementDataField {
             //         making the map reallocates, never a finalizer or sweep callback.
             unsafe { visitor.visit_owned_member(AttributeMapSlot::of(attribute_map)) };
         }
+    }
+
+    // NB: The list is outside the heap. The functions that change it dirty the element.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 
@@ -643,6 +649,13 @@ impl ElementDataField {
         Self(UnsafeCell::new(core::ptr::null_mut()))
     }
 
+    /// Has the next minor collection visit the element, as every function that changes the memory of the list does.
+    #[inline(always)]
+    fn record_change(&self) {
+        // SAFETY: An element that holds the field is live, and only this thread uses it.
+        unsafe { libgc_api::member::remember(self) };
+    }
+
     /// The attributes, in order.
     #[inline(always)]
     pub fn as_slice(&self) -> &[Attribute] {
@@ -769,6 +782,7 @@ impl ElementDataField {
 
     /// Makes the list `shared` holds the list of the element, which has none.
     pub(super) fn adopt(&self, shared: &SharedElementData) {
+        self.record_change();
         assert!(self.header().is_null());
         // SAFETY: `shared` keeps the list live, only the main thread counts, and nothing reads the field as it is
         //         written.
@@ -853,6 +867,7 @@ impl ElementDataField {
     /// `declarations` must be null or a block that Box::into_raw() made, which nothing else owns, and nothing may
     /// borrow the declarations the list had. The call must be made on the main thread.
     pub(super) unsafe fn set_inline_declarations(&self, declarations: *mut DeclarationBlock, are_shareable: bool) {
+        self.record_change();
         if declarations.is_null() && self.inline_declarations().is_none() {
             return;
         }
@@ -891,6 +906,7 @@ impl ElementDataField {
     /// passes to the caller, or null where it has none. Where others hold the list too, or held it with them, the
     /// element first takes a block of its own, which starts from the same declarations, so that the others keep theirs.
     pub(super) fn take_inline_declarations(&self) -> *mut DeclarationBlock {
+        self.record_change();
         if self.inline_declarations().is_none() {
             return core::ptr::null_mut();
         }
@@ -911,6 +927,7 @@ impl ElementDataField {
     /// Nothing may borrow the element's declarations, `source` must be no block of the element's list, and the call
     /// must be made on the main thread.
     pub(super) unsafe fn replace_inline_declarations(&self, source: &DeclarationBlock) {
+        self.record_change();
         if self.inline_declarations().is_none() {
             return;
         }
@@ -938,7 +955,8 @@ impl ElementDataField {
         let size = self.as_slice().iter().fold(allocation_size, |size, attribute| {
             size.saturating_add(attribute.value.external_memory_size())
         });
-        // NB: Each holder of a list answers for its share of it.
+        // NB: Each holder of a list answers for its share of it. An element that starts or stops sharing the list does
+        //     not dirty the others, so the collector may count their old shares until it visits them again.
         // SAFETY: The list is live.
         size / unsafe { (*self.header()).reference_count.get() } as usize
     }
@@ -981,6 +999,7 @@ impl ElementDataField {
     /// prefix where `has_prefix` says so, which keeps the element's map where the list had one.
     #[inline(never)]
     fn reallocate(&self, capacity: usize, has_prefix: bool) {
+        self.record_change();
         let old_list = self.header();
         let size = self.as_slice().len();
         assert!(capacity >= size);
@@ -1066,6 +1085,7 @@ impl ElementDataField {
     /// Nothing may borrow the attribute's value.
     #[inline(always)]
     pub(super) unsafe fn replace_value(&self, index: usize, value: ak::Utf16String) -> ak::Utf16String {
+        self.record_change();
         self.make_unique();
         // SAFETY: Guaranteed by the caller, and the attribute at `index` is in the list, which as_slice() checks.
         unsafe { self.as_slice()[index].value.replace(value) }
@@ -1090,6 +1110,7 @@ impl ElementDataField {
     /// Nothing may borrow an attribute of the list.
     #[inline(always)]
     pub(super) unsafe fn append(&self, name: NonNull<QualifiedNameImpl>, value: ak::Utf16String) {
+        self.record_change();
         let size = self.as_slice().len();
         if size == self.capacity() || self.is_shared() {
             self.grow(size);
@@ -1135,6 +1156,7 @@ impl ElementDataField {
     ///
     /// Nothing may borrow an attribute of the list.
     pub(super) unsafe fn take(&self, index: usize) -> (NonNull<QualifiedNameImpl>, ak::Utf16String) {
+        self.record_change();
         self.make_unique();
         let list = self.header();
         assert!(index < self.as_slice().len());
@@ -1165,6 +1187,7 @@ impl ElementDataField {
         name: NonNull<QualifiedNameImpl>,
         value: ak::Utf16String,
     ) -> (NonNull<QualifiedNameImpl>, ak::Utf16String) {
+        self.record_change();
         self.make_unique();
         let list = self.header();
         assert!(index < self.as_slice().len());
@@ -1196,7 +1219,9 @@ impl ElementDataField {
     }
 
     /// Gives the list a field for the element's NamedNodeMap, see ElementDataPrefix, and gives it back.
+    /// Whoever stores a map in it must not collect garbage before that.
     pub(super) fn ensure_attribute_map(&self) -> &Cell<u32> {
+        self.record_change();
         if !self.has_prefix() {
             let capacity = if self.is_shared() {
                 self.as_slice().len()

@@ -1423,6 +1423,7 @@ FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
 FlatPtr web_internals_viewport_overflow_x(HTML::Window&);
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window&, double x, double y);
 void web_internals_gc();
+void web_internals_gc_young();
 void web_internals_release_memory();
 void web_internals_gc_async(bool move_cells, WebIDL::Promise&);
 u32 web_internals_worker_agent_count();
@@ -2343,6 +2344,11 @@ FlatPtr web_internals_dictionary_lookup_at(HTML::Window& window, double x, doubl
 void web_internals_gc()
 {
     GC::Heap::the().collect_garbage();
+}
+
+void web_internals_gc_young()
+{
+    GC::Heap::the().collect_garbage(GC::Heap::CollectionType::CollectYoungGarbage);
 }
 
 void web_internals_release_memory()

@@ -518,6 +518,7 @@ unsafe extern "C" {
     fn web_internals_viewport_overflow_x(window: *mut c_void) -> usize;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
     safe fn web_internals_gc();
+    safe fn web_internals_gc_young();
     safe fn web_internals_disconnect_image_decoder();
     safe fn web_internals_release_memory();
     fn web_internals_gc_async(move_cells: bool, promise: *mut c_void);
@@ -4284,6 +4285,11 @@ impl Internals {
 
     pub(crate) fn gc(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         web_internals_gc();
+        Ok(())
+    }
+
+    pub(crate) fn gc_young(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        web_internals_gc_young();
         Ok(())
     }
 

@@ -10,12 +10,17 @@
 //! with a core hands the core to the functions here. C++ visits what the opaque OpaqueCxx slots of the prefixes hold.
 //!
 //! Tracing runs on the threads of the collector while the main thread is stopped, so it only reads.
+//!
+//! Each field also says whether it records the stores into it (see Trace::edge_stores()), which lets minor collections
+//! skip the old nodes of a class whose fields all do. A field that owns memory outside the heap dirties its own card, as
+//! it is in the cell, whenever something there changes.
 
 use core::ffi::c_void;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
 
 use libgc_api::capi::GCVisitor;
+use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
 
 use super::node::heap_region_base;
@@ -54,6 +59,11 @@ macro_rules! member_fields {
                 fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
                     visitor.visit_member(self);
                 }
+
+                // NB: Everything that stores into such a field does so through store_member().
+                fn edge_stores() -> libgc_api::visitor::EdgeStores {
+                    libgc_api::visitor::EdgeStores::Recorded
+                }
             }
         )*
     };
@@ -67,9 +77,32 @@ macro_rules! fields_without_cells {
             unsafe impl libgc_api::Trace for $type {
                 #[inline(always)]
                 fn trace(&self, _: &mut libgc_api::Visitor<'_>) {}
+
+                fn edge_stores() -> libgc_api::visitor::EdgeStores {
+                    libgc_api::visitor::EdgeStores::NoEdges
+                }
             }
         )*
     };
+}
+
+/// How the stores into the field of a `T` that `field` borrows are recorded.
+pub(super) fn edge_stores_of_field<T, F: Trace>(_field: fn(&T) -> &F) -> EdgeStores {
+    F::edge_stores()
+}
+
+/// Lets minor collections skip the old cells of `allocator`, whose stores are `edge_stores`, while their cards are
+/// clean, if all of them are recorded.
+///
+/// # Safety
+///
+/// No heap may have allocated from the allocator yet. Every change to the external memory size of its cells must dirty
+/// a card of the cell.
+pub(super) unsafe fn configure_write_barriers(allocator: &libgc_api::cell::Allocator, edge_stores: EdgeStores) {
+    if edge_stores.are_recorded() {
+        // SAFETY: The allocator is live, and the rest is guaranteed by the caller.
+        unsafe { libgc_api::capi::gc_allocator_set_has_write_barriers(allocator.as_raw(), 0) };
+    }
 }
 
 pub(crate) use fields_without_cells;

@@ -1,0 +1,19 @@
+expandos of elements: PASS
+expandos of text nodes: PASS
+expandos of comments: PASS
+inline styles: PASS
+attribute maps: PASS
+child node lists: PASS
+child collections: PASS
+class lists: PASS
+children: PASS
+siblings of text nodes: PASS
+attribute nodes: PASS
+documents of adopted attribute nodes: PASS
+shadow roots: PASS
+event listeners: PASS
+event listeners of elements that had some: PASS
+event handlers: PASS
+event handlers of elements that had some: PASS
+mutation observers: PASS
+animations: PASS

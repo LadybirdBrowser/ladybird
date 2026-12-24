@@ -2061,7 +2061,7 @@ impl NodeCore {
     /// Sets the node document of the node, an Attr node, for which that is all setting it does.
     #[inline(always)]
     pub(super) fn set_document_of_attr(&self, document: NodePointer) {
-        self.document.0.set(document.compressed());
+        self.document.set(document);
     }
 }
 
