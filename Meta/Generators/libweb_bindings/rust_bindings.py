@@ -267,13 +267,8 @@ def direct_getter_fields(
     """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
     value = checked_direct_getter_field(interface, member, context)
     if is_implemented_in_rust(interface):
-        inheriting = inheriting_interfaces(interface, context)
-        subclasses = " && ".join(
-            f"<{rust_interface_path(other)} as "
-            f"Inherits<{rust_interface_path(context.interfaces[other.parent_name])}>>::PARENT_IS_AT_START"
-            for other in inheriting
-        )
-        descriptor = f"rust_direct_getter::<Implementation>({value}, {subclasses or 'false'})"
+        subclasses = "true" if inheriting_interfaces(interface, context) else "false"
+        descriptor = f"rust_direct_getter::<Implementation>({value}, {subclasses})"
     else:
         node_class = node_class_name(interface, context)
         if node_class is not None:
@@ -1661,8 +1656,22 @@ def write_rust_interface(
 
 """
     )
+    if parent is not None and is_implemented_in_rust(parent):
+        out.write(
+            f"""    const _: () = {{
+        fn require_inline_parent<T: crate::bindings::interface::InlineParent<{rust_interface_path(parent)}>>() {{}}
+        let _ = require_inline_parent::<Implementation>;
+    }};
+"""
+        )
     if is_event_interface(interface, context):
-        write_event_interface(out, context, interface)
+        out.write(
+            """    const _: () = {
+        fn require_event<T: crate::dom::event::EventInterface>() {}
+        let _ = require_event::<Implementation>;
+    };
+"""
+        )
     write_this_implementation(out, context, interface)
 
     defined_property_names: List[str] = []
@@ -2539,29 +2548,6 @@ def write_rust_static_operation(
     else:
         out.write(steps.getvalue())
     out.write("    }\n")
-
-
-def write_event_interface(out: TextIO, context: GenerationContext, interface: Interface) -> None:
-    """Check that the native event projects to its declared base."""
-    parent = context.interfaces.get(interface.parent_name)
-    if parent is not None:
-        parent_path = rust_interface_path(parent)
-        out.write(
-            f"""    const _: () = assert!(
-        <Implementation as Inherits<{parent_path}>>::PARENT_IS_AT_START
-            && Wrapped::<Implementation>::IMPLEMENTATION_OFFSET_IN_CELL
-                == Wrapped::<{parent_path}>::IMPLEMENTATION_OFFSET_IN_CELL
-    );
-
-"""
-        )
-    out.write(
-        """    const _: () = {
-        fn require_event<T: crate::dom::event::EventInterface>() {}
-        let _ = require_event::<Implementation>;
-    };
-"""
-    )
 
 
 def write_this_implementation(out: TextIO, context: GenerationContext, interface: Interface) -> None:

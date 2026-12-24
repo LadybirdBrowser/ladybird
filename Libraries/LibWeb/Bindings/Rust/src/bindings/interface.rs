@@ -165,9 +165,6 @@ pub(crate) type Ref<T> = Gc<EmbedderCell<Wrapped<T>>>;
 /// interface: where an object of the interface keeps what it is as an object of the inherited interface. The
 /// attributes and operations of the inherited interface run on that.
 pub(crate) trait Inherits<Parent> {
-    /// Whether the parent is at the start of the implementation, where a [DirectGetter] of the parent finds its field.
-    const PARENT_IS_AT_START: bool = false;
-
     fn parent(&self) -> &Parent;
 }
 
@@ -189,8 +186,6 @@ macro_rules! inherits {
         };
 
         impl $crate::bindings::interface::Inherits<$parent> for $child {
-            const PARENT_IS_AT_START: bool = true;
-
             fn parent(&self) -> &$parent {
                 &self.$field
             }
@@ -206,7 +201,6 @@ pub(crate) use inherits;
 /// The cell is still of its own class, so wrapping the result would make a wrapper of the wrong interface.
 pub(crate) fn upcast<T: Interface + InlineParent<P>, P: Interface>(object: Ref<T>) -> Ref<P> {
     const {
-        assert!(T::PARENT_IS_AT_START);
         assert!(Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL == Wrapped::<P>::IMPLEMENTATION_OFFSET_IN_CELL);
     };
     // SAFETY: The cell is live, and its implementation starts with that of `P`, at the same offset.
