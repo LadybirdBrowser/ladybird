@@ -361,11 +361,6 @@ void Node::bump_dom_tree_version()
     RustFFI::rust_dom_bump_dom_tree_version(this);
 }
 
-void Node::bump_character_data_version()
-{
-    RustFFI::rust_dom_bump_character_data_version(this);
-}
-
 // https://dom.spec.whatwg.org/#dom-node-nodevalue
 Optional<Utf16String> Node::node_value() const
 {
@@ -2056,9 +2051,26 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
     }());
 }
 
-void RustFFI::web_dom_set_needs_layout_tree_update(Node* node)
+void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateReason reason)
 {
-    node->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
+    node->set_needs_layout_tree_update(true, [&] {
+        switch (reason) {
+        case LayoutTreeUpdateReason::CharacterDataReplaceData:
+            return SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData;
+        case LayoutTreeUpdateReason::StyleChange:
+            return SetNeedsLayoutTreeUpdateReason::StyleChange;
+        case LayoutTreeUpdateReason::WhitespaceTextBoxChange:
+            return SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange;
+        }
+        VERIFY_NOT_REACHED();
+    }());
+}
+
+void RustFFI::web_dom_mark_box_of_changed_text(Node* text)
+{
+    Layout::RustFFI::FfiBoxMarks marks {};
+    marks.text_data_changed = true;
+    text->mark_box(marks);
 }
 
 void RustFFI::web_dom_set_needs_repaint(Node* node)
@@ -3345,6 +3357,11 @@ public:
         node->detach_remaining_layout_nodes_for_removal();
     }
 
+    static void children_changed_by_mutation(Node* parent, Node* node)
+    {
+        parent->children_changed({ Node::ChildrenChangedMetadata::Type::Mutation, *node });
+    }
+
     static void keyboard_scroll_dom_tree_changed(Node* node)
     {
         node->document().page().keyboard_scroll_dom_tree_changed(*node);
@@ -3600,7 +3617,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
-    .character_data_replaced = RustCharacterDataHooks::character_data_replaced,
+    .children_changed_by_mutation = RustDOMHooks::children_changed_by_mutation,
     .selection_range_changed = Selection::RustSelectionHooks::selection_range_changed,
     .selection_moved_by_user = Selection::RustSelectionHooks::selection_moved_by_user,
     .window_inner_height = Selection::RustSelectionHooks::window_inner_height,

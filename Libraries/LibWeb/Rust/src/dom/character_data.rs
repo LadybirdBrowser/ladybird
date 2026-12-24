@@ -1,21 +1,19 @@
 /*
+ * Copyright (c) 2018-2022, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2025, Jelle Raaijmakers <jelle@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Replacing the data of a CharacterData node, on the data in its core.
+//! Replacing the data of a CharacterData node, and what follows from it.
 //! https://dom.spec.whatwg.org/#concept-cd-replace
-//!
-//! Rust builds the new data, stores it, and moves the live ranges. What the replacement does to the systems whose
-//! state C++ keeps, mutation records, the editing history, the children changed steps of the node's parent, and the
-//! style and layout of the node's text, C++ does in one callback, which Rust skips where it has nothing to do.
 
 use super::hooks;
-use super::hooks::CHARACTER_DATA_DATA_CHANGED;
-use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
-use super::hooks::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK;
 use super::insert::insert;
+use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::mark_box_of_changed_text;
+use super::layout_invalidation::set_needs_layout_tree_update;
 use super::mutation_observers::MutationRecordFacts;
 use super::mutation_observers::MutationRecordType;
 use super::mutation_observers::queue_a_mutation_record;
@@ -36,9 +34,14 @@ use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::raw_strings_equal;
+use super::strings::units_are_ascii_whitespace;
+use super::strings::units_end_in_ascii_whitespace;
+use super::tree_version::bump_character_data_version;
 use crate::css::style::dom_inputs;
+use crate::css::style::language_inputs::invalidate_style_after_text_change_under;
 use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
+use crate::editing::document_editing::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK;
 use crate::editing::history;
 use crate::stage::MainThread;
 use crate::unicode::Segmenter;
@@ -162,20 +165,12 @@ pub(crate) fn replace_data(
     };
     queue_a_mutation_record(main_thread, node, &facts, &[], &[], None, None);
 
-    let mut steps = 0;
-
-    // 12. If node's parent is non-null, then run the children changed steps for node's parent.
-    if node.parent().is_some() {
-        steps |= CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
-    }
-
     // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
     if document_flags & DOCUMENT_HAS_EDITING_HISTORY != 0 {
         history::notify_dom_mutation(node.document());
     }
-    // OPTIMIZATION: Data replaced with the same data leaves the rest as it is.
+
     if data_changed {
-        steps |= CHARACTER_DATA_DATA_CHANGED;
         // A spelling marker covers the text it was flagged on: Data replaced around it moves it, and data replaced
         // inside it ends it.
         if node.has_spelling_markers()
@@ -190,21 +185,105 @@ pub(crate) fn replace_data(
             .has_style_flag(super::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
             && crate::editing::writing_suggestions::did_change_text(node.document(), node)
         {
-            steps |= CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK;
+            hooks::queue_user_edit_tasks(
+                main_thread,
+                node.document(),
+                EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK,
+            );
         }
     }
-    if steps != 0 {
-        hooks::character_data_replaced(main_thread, node, old_data.raw_identity(), steps);
+
+    // 12. If node is a ProcessingInstruction node and piAttributesAlreadyUpdated is false, then update attributes from
+    //     data given node.
+    // FIXME: Update the attributes of a ProcessingInstruction node from its data.
+
+    // 13. If node's parent is non-null, then run the children changed steps for node's parent.
+    if let Some(parent) = node.parent() {
+        hooks::children_changed_by_mutation(main_thread, parent, node);
     }
+
+    // OPTIMIZATION: Data replaced with the same data leaves the rest as it is.
     if data_changed {
-        update_segmenters(main_thread, node);
-    }
-    // NB: The style engine hears of the new data of a text node once the steps above have run, which leaves it at the
-    //     point of the change it heard of it at when C++ told it, after the children changed steps.
-    if data_changed && is_text(node) {
-        dom_inputs::record_text_data_change(node.read(main_thread));
+        did_replace_data(main_thread, node, &old_data);
     }
     true
+}
+
+/// What replacing the data of `node` with other data does to its style and its layout.
+fn did_replace_data(main_thread: &mut MainThread<'_>, node: NodeRef, old_data: &ak::Utf16String) {
+    if is_text(node) {
+        let old_units = old_data.as_units();
+        let new_units = node.read(main_thread).data().units();
+        let whitespace_only_changed = units_are_ascii_whitespace(old_units) != units_are_ascii_whitespace(new_units);
+        let trailing_whitespace_changed =
+            units_end_in_ascii_whitespace(old_units) != units_end_in_ascii_whitespace(new_units);
+
+        // A text node holding nothing leaves its parent `:empty`, so data arriving in it or leaving it moves the
+        // parent's emptiness without any node being created or destroyed.
+        if let Some(parent) = node.parent().filter(|parent| parent.is_element()) {
+            dom_inputs::record_element_emptiness_changed(
+                main_thread,
+                parent,
+                node,
+                !old_units.is_empty(),
+                !new_units.is_empty(),
+            );
+        }
+
+        // NB: Called during DOM text mutation, layout is stale.
+        mark_box_of_changed_text(main_thread, node);
+        // White space alone may render as nothing, so a text that turns into it or out of it may gain or lose its box.
+        // So may white space text after it, which renders nothing after text ending in collapsible white space.
+        if node.is_connected()
+            && (whitespace_only_changed
+                || (trailing_whitespace_changed && whitespace_text_may_follow(main_thread, node)))
+        {
+            if !node.core().has_layout_box() {
+                set_needs_layout_tree_update(main_thread, node, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
+            } else if whitespace_only_changed {
+                set_needs_layout_tree_update(main_thread, node, LayoutTreeUpdateReason::CharacterDataReplaceData);
+            }
+            if let Some(parent) = node.parent() {
+                set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
+            }
+        }
+    }
+
+    bump_character_data_version(main_thread, node);
+    update_segmenters(main_thread, node);
+
+    if !is_text(node) {
+        return;
+    }
+    if let Some(parent) = node.parent().filter(|parent| parent.is_element()) {
+        invalidate_style_after_text_change_under(main_thread, parent);
+    }
+    dom_inputs::record_text_data_change(node.read(main_thread));
+}
+
+/// Whether white space text may follow `node` among the boxes of its parent, with no in-flow box between them.
+fn whitespace_text_may_follow(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    for sibling in core::iter::successors(node.next_sibling(), |sibling| sibling.next_sibling()) {
+        if is_text(sibling) {
+            return units_are_ascii_whitespace(sibling.read(main_thread).data().units());
+        }
+        let Some(style) = sibling
+            .read(main_thread)
+            .as_element()
+            .and_then(|element| element.installed_style())
+        else {
+            continue;
+        };
+        let values = style.computed_values();
+        // The children of a display: contents element continue the boxes before it.
+        if values.display().is_contents() {
+            return true;
+        }
+        if !values.display().is_none() && !values.is_floating() && !values.is_absolutely_positioned() {
+            return false;
+        }
+    }
+    false
 }
 
 /// The segmenters of the data of a Text node, each made the first time it is asked for.

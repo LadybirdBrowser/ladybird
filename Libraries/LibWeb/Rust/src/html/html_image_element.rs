@@ -36,6 +36,7 @@ use crate::dom::hooks::IMAGE_REQUEST_STATE_BROKEN;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
 use crate::dom::hooks::ImageStep;
 use crate::dom::hooks::IsSubtreeRoot;
+use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -309,7 +310,7 @@ fn record_box_kind(main_thread: &mut MainThread<'_>, img: NodeRef) {
     record_element_facts(main_thread, img, ELEMENT_FACTS_BOX_KIND);
     let box_kind = box_kind(as_element(main_thread, img)) as u8;
     if image_core(&img).recorded_box_kind.replace(box_kind) != box_kind {
-        set_needs_layout_tree_update(main_thread, img);
+        set_needs_layout_tree_update(main_thread, img, LayoutTreeUpdateReason::StyleChange);
     }
 }
 

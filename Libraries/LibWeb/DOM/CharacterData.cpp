@@ -21,33 +21,6 @@
 
 namespace Web::DOM {
 
-static bool ends_in_ascii_whitespace(Utf16String const& data)
-{
-    return !data.is_empty() && is_ascii_space(data.code_unit_at(data.length_in_code_units() - 1));
-}
-
-// Whether white space text may follow the node among the boxes of its parent, with no in-flow box between them.
-static bool whitespace_text_may_follow(Node const& node)
-{
-    for (auto const* sibling = node.next_sibling(); sibling; sibling = sibling->next_sibling()) {
-        if (auto const* text = as_if<Text>(*sibling))
-            return text->data().is_ascii_whitespace();
-        auto const* element = as_if<Element>(*sibling);
-        if (!element || !element->has_style())
-            continue;
-        CSS::ComputedStyleRecordView values { element->installed_style() };
-        auto display = values->display();
-        // The children of a display: contents element continue the boxes before it.
-        if (display.is_contents())
-            return true;
-        auto is_out_of_flow = values->float_() != CSS::Float::None
-            || first_is_one_of(values->position(), CSS::Positioning::Absolute, CSS::Positioning::Fixed);
-        if (!display.is_none() && !is_out_of_flow)
-            return false;
-    }
-    return false;
-}
-
 CharacterData::CharacterData(VtableProbe probe)
     : Node(probe)
 {
@@ -89,75 +62,13 @@ WebIDL::ExceptionOr<void> CharacterData::replace_data(size_t offset, size_t coun
 
 WebIDL::ExceptionOr<void> CharacterData::replace_data(size_t offset, size_t count, Utf16View const& data, Utf16String const* data_string)
 {
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/character_data.rs, and calls back into
-    //     RustCharacterDataHooks::character_data_replaced() for what it does beyond the data and the live ranges.
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/character_data.rs.
     bool replaced = data.has_latin1_storage()
         ? RustFFI::rust_dom_replace_data(this, offset, count, data.latin1_span().data(), nullptr, data.length_in_code_units(), data_string ? data_string->raw_identity() : 0)
         : RustFFI::rust_dom_replace_data(this, offset, count, nullptr, reinterpret_cast<u16 const*>(data.utf16_span().data()), data.length_in_code_units(), data_string ? data_string->raw_identity() : 0);
     if (!replaced)
         return WebIDL::IndexSizeError::create("Replacement offset out of range."_utf16);
     return {};
-}
-
-void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_data, u8 steps)
-{
-    auto& character_data = static_cast<CharacterData&>(*node);
-    auto old_data = Utf16String::from_raw(old_raw_data);
-
-    // NB: libweb_rust queues the mutation record of step 4 before this, see Rust/src/dom/character_data.rs.
-
-    // 12. If node’s parent is non-null, then run the children changed steps for node’s parent.
-    if (steps & RustFFI::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS) {
-        if (auto* parent = character_data.parent()) {
-            Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Mutation, character_data };
-            parent->children_changed(metadata);
-        }
-    }
-
-    if (steps & RustFFI::CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK)
-        web_page_queue_editing_tasks(&character_data.document(), RustFFI::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK);
-
-    if (steps & RustFFI::CHARACTER_DATA_DATA_CHANGED)
-        character_data.did_replace_data(old_data);
-}
-
-// What replacing the data of the node does to its style and its layout, where the new data is not the old data.
-void CharacterData::did_replace_data(Utf16String const& old_data)
-{
-    // A text node holding nothing leaves its parent `:empty`, so data arriving in it or leaving it
-    // moves the parent's emptiness without any node being created or destroyed.
-    if (is<Text>(*this) && old_data.is_empty() != m_character_data_core.data.is_empty()) {
-        if (auto* parent = as_if<Element>(parent_node()))
-            CSS::record_element_emptiness_changed(*parent, *this, !old_data.is_empty(), !m_character_data_core.data.is_empty());
-    }
-
-    // NB: Called during DOM text mutation, layout is stale.
-    // NB: libweb_rust tells the style engine of the new data of a text node once this returns, see
-    //     Rust/src/dom/character_data.rs.
-    if (is<Text>(*this)) {
-        auto whitespace_only_changed = old_data.is_ascii_whitespace() != m_character_data_core.data.is_ascii_whitespace();
-        Layout::RustFFI::FfiBoxMarks marks {};
-        marks.text_data_changed = true;
-        mark_box(marks);
-        // White space alone may render as nothing, so a text that turns into it or out of it may gain or lose its box.
-        // So may white space text after it, which renders nothing after text ending in collapsible white space.
-        auto trailing_whitespace_changed = ends_in_ascii_whitespace(old_data) != ends_in_ascii_whitespace(m_character_data_core.data);
-        if (is_connected() && (whitespace_only_changed || (trailing_whitespace_changed && whitespace_text_may_follow(*this)))) {
-            if (!has_layout_box())
-                set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange);
-            else if (whitespace_only_changed)
-                set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData);
-            if (auto* parent = this->parent())
-                parent->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange);
-        }
-    }
-
-    bump_character_data_version();
-
-    if (is<Text>(*this) && document().has_element_with_auto_directionality()) {
-        if (auto parent = parent_element())
-            CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent.ptr(), CSS::StyleEngineFFI::ElementInputChange::TextUnder);
-    }
 }
 
 // https://dom.spec.whatwg.org/#dom-characterdata-appenddata

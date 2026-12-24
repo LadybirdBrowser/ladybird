@@ -10,6 +10,7 @@
 //! place, for as long as it borrows a field, and swaps the strings of the fields it writes, see their replace().
 
 use ak::Utf16StringUnits;
+use ak::character_types::is_ascii_space;
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
 
@@ -439,6 +440,21 @@ pub fn units_contain_ascii(string: Utf16StringUnits<'_>, ascii: u8) -> bool {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.contains(&ascii),
         Utf16StringUnits::Utf16(units) => units.contains(&u16::from(ascii)),
     }
+}
+
+/// Whether every code unit of `string` is ASCII whitespace as AK has it, which includes U+000B.
+pub(crate) fn units_are_ascii_whitespace(string: Utf16StringUnits<'_>) -> bool {
+    match string {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.iter().all(|&unit| is_ascii_space(unit))
+        }
+        Utf16StringUnits::Utf16(units) => units.iter().all(|&unit| is_ascii_space(unit)),
+    }
+}
+
+/// Whether the last code unit of `string` is ASCII whitespace as AK has it, which includes U+000B.
+pub(crate) fn units_end_in_ascii_whitespace(string: Utf16StringUnits<'_>) -> bool {
+    !string.is_empty() && is_ascii_space(string.code_unit_at(string.len() - 1))
 }
 
 /// The raw word of the string kept in place whose raw word is `raw`, in ASCII lowercase.

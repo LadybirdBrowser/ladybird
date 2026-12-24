@@ -318,7 +318,6 @@ public:
     u64 dom_tree_version() const;
     u64 character_data_version() const;
     void bump_dom_tree_version();
-    void bump_character_data_version();
 
     GC::Ptr<Document> owner_document() const;
 
