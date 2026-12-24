@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const count of [4, 520]) {
+            const host = document.createElement("div");
+            document.body.append(host);
+            const scope = host.attachShadow({ mode: "open" });
+            let css = "@layer base { div { margin-left: 7px; --x: 9; } }";
+            for (let i = 0; i < count; ++i)
+                css += `@layer l${i} { div { all: revert-layer; --x: revert-layer; } }`;
+            scope.innerHTML = `<style>${css}</style><div></div>`;
+            const target = scope.querySelector("div");
+            const computed = getComputedStyle(target);
+            const read = () => println([computed.marginLeft, computed.getPropertyValue("--x")].join());
+            read();
+            const base = scope.querySelector("style").sheet.cssRules[0];
+            base.cssRules[0].style.cssText = "margin-left: 13px; --x: changed";
+            read();
+            base.deleteRule(0);
+            read();
+            base.insertRule("div { margin-left: 7px; --x: 9 }");
+            read();
+            target.style.cssText = "margin-inline-start: revert-layer; --x: revert-layer";
+            read();
+            target.style.cssText = "margin-inline-start: revert-rule !important; --x: revert-rule !important";
+            read();
+            target.style.cssText = "margin-left: revert !important; --x: revert !important";
+            read();
+        }
+        for (const keyword of ["revert-rule", "revert-layer"]) {
+            const host = document.createElement("div");
+            document.body.append(host);
+            const scope = host.attachShadow({ mode: "open" });
+            let css = "@layer base { div { margin-inline-start: 11px; --x: base } }";
+            for (let i = 0; i < 600; ++i) {
+                const value = i % 2 ? keyword : `var(--missing, ${keyword})`;
+                css += `@layer l${i} { div { margin-left: ${value}; --x: ${keyword} } }`;
+            }
+            scope.innerHTML = `<style>${css}</style><div></div>`;
+            const computed = getComputedStyle(scope.lastChild);
+            println([computed.marginLeft, computed.getPropertyValue("--x")].join());
+        }
+    });
+</script>

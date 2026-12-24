@@ -115,47 +115,18 @@ impl CascadePriority {
         }
     }
 
-    /// Whether a `revert` or `revert-layer` declared at this priority rolls back past a declaration
-    /// at `other`, so that the declaration takes no part in what the property reverts to.
-    #[must_use]
-    pub fn reverts_past(&self, operator: CascadeOperator, other: &Self) -> bool {
-        // UA, user, and author.
-        let origin_group = |origin_importance: u8| match origin_importance {
-            0 | 8 => 0,
-            1 | 7 => 1,
-            _ => 2,
-        };
-        match operator {
-            // https://drafts.csswg.org/css-cascade-5/#valdef-all-revert
-            CascadeOperator::Revert => origin_group(other.origin_importance) >= origin_group(self.origin_importance),
-            // https://drafts.csswg.org/css-cascade-5/#valdef-all-revert-layer
-            // The cascaded value rolls back to the earlier layers of the declaration's origin and
-            // context, important or not.
-            CascadeOperator::RevertLayer => {
-                // NB: Inline styles occupy a separate cascade step, even though they share the implicit outer
-                //     layer's rank with unlayered style rules, so a revert-layer in them only rolls back other
-                //     inline styles.
-                other.origin() == self.origin()
-                    && other.context_depth() == self.context_depth()
-                    && match self.element_attachment {
-                        ElementAttachment::InlineStyle => other.element_attachment == ElementAttachment::InlineStyle,
-                        _ => other.layer_rank() >= self.layer_rank(),
-                    }
-            }
-            // https://drafts.csswg.org/css-cascade-5/#revert-rule-keyword
-            // The cascaded value is rolled back such that the specified value is calculated as if the current style
-            // rule had not been present at all.
-            // NB: The declarations of a rule share its sheet and rule ranks, whatever their importance. The inline
-            //     style of an element is one block, and counts as one rule.
-            CascadeOperator::RevertRule => {
-                other.origin() == self.origin()
-                    && other.context_depth() == self.context_depth()
-                    && other.element_attachment == self.element_attachment
-                    && other.sheet_rank == self.sheet_rank
-                    && other.rule_rank == self.rule_rank
-            }
-            _ => false,
-        }
+    fn origin_group(self) -> u8 {
+        self.origin().min(2)
+    }
+
+    fn rule_key(self) -> RuleKey {
+        (
+            self.origin(),
+            self.context_depth(),
+            self.element_attachment,
+            self.sheet_rank,
+            self.rule_rank,
+        )
     }
 
     /// The origin of the declaration this priority was built for.
@@ -196,6 +167,67 @@ impl CascadePriority {
             true => u64::MAX - self.layer,
             false => self.layer,
         }
+    }
+}
+
+type RuleKey = (u8, u32, ElementAttachment, u64, u64);
+
+#[derive(Default)]
+struct RevertedLayers {
+    inline: bool,
+    first: Option<u64>,
+}
+
+#[derive(Default)]
+pub(super) struct Rollback {
+    pub(super) next_block: usize,
+    pub(super) first: Option<CascadePriority>,
+    origin: Option<u8>,
+    layers: super::HashMap<(u8, u32), RevertedLayers>,
+    rules: super::HashSet<RuleKey>,
+}
+
+impl Rollback {
+    pub(super) fn exclude(&mut self, priority: CascadePriority, operator: CascadeOperator) {
+        self.first.get_or_insert(priority);
+        match operator {
+            // https://drafts.csswg.org/css-cascade-5/#valdef-all-revert
+            CascadeOperator::Revert => {
+                let group = priority.origin_group();
+                self.origin = Some(self.origin.map_or(group, |old| old.min(group)));
+            }
+            // https://drafts.csswg.org/css-cascade-5/#valdef-all-revert-layer
+            CascadeOperator::RevertLayer => {
+                let layers = self
+                    .layers
+                    .entry((priority.origin(), priority.context_depth()))
+                    .or_default();
+                // Inline styles share the outer layer's rank, but reverting an inline style leaves that layer in play.
+                if priority.element_attachment == ElementAttachment::InlineStyle {
+                    layers.inline = true;
+                } else {
+                    let rank = priority.layer_rank();
+                    layers.first = Some(layers.first.map_or(rank, |old| old.min(rank)));
+                }
+            }
+            // https://drafts.csswg.org/css-cascade-5/#revert-rule-keyword
+            CascadeOperator::RevertRule => {
+                self.rules.insert(priority.rule_key());
+            }
+            _ => unreachable!("only rollback keywords exclude declarations"),
+        }
+    }
+
+    pub(super) fn excludes(&self, priority: CascadePriority) -> bool {
+        self.origin.is_some_and(|group| priority.origin_group() >= group)
+            || self
+                .layers
+                .get(&(priority.origin(), priority.context_depth()))
+                .is_some_and(|layers| {
+                    (layers.inline && priority.element_attachment == ElementAttachment::InlineStyle)
+                        || layers.first.is_some_and(|rank| priority.layer_rank() >= rank)
+                })
+            || self.rules.contains(&priority.rule_key())
     }
 }
 

@@ -6,6 +6,7 @@
 
 //! The engine's computation of one element's style from the winners its cascade decided.
 
+use super::super::cascade::Rollback;
 use super::super::element_declarations::ElementDeclarations;
 use super::super::process_style::{InitialGroupsInputs, SharedInitialGroups};
 use super::super::publication::pseudo_kind;
@@ -1449,7 +1450,7 @@ impl RetainedState {
     ) -> Option<&'a RetainedStyleValueData> {
         let mut winner = *winners.iter().find(|winner| winner.property == property)?;
         let mut priority = None;
-        let mut reverted = smallvec::SmallVec::new();
+        let mut reverted = Rollback::default();
         loop {
             let declarations = match winner.source {
                 WinnerSource::Rule(rule) => self.rules.declarations_of(rule),
@@ -1463,10 +1464,10 @@ impl RetainedState {
             ) {
                 return Some(written);
             }
-            reverted.push((
+            reverted.exclude(
                 priority.unwrap_or_else(|| cascade.priority_of(winner.source, winner.important)),
                 operator,
-            ));
+            );
             let (lower_priority, lower) = cascade.winner_below(property, None, &mut reverted)?;
             (priority, winner) = (Some(lower_priority), lower);
         }
@@ -1540,8 +1541,7 @@ impl RetainedState {
             // https://drafts.csswg.org/css-cascade-5/#default
             // `revert` and `revert-layer`, declared or substituted, roll the property back below
             // the declaration that held them, to a lower declaration that is substituted in turn.
-            // The declarations it rolled back, with the keyword of each.
-            let mut reverted: smallvec::SmallVec<[(CascadePriority, CascadeOperator); 2]> = smallvec::SmallVec::new();
+            let mut reverted = Rollback::default();
             let (mut priority, mut winner) = (None, winner);
             let mut classified = loop {
                 let Winner {
@@ -1575,10 +1575,10 @@ impl RetainedState {
                 } else {
                     break Some(classified);
                 };
-                reverted.push((
+                reverted.exclude(
                     priority.unwrap_or_else(|| cascade.priority_of(source, important)),
                     operator,
-                ));
+                );
                 // What the property rolls back to is decided by declarations the winners do not name.
                 decided.reads.element_dependent = true;
                 match cascade.winner_below(target_property, counterpart, &mut reverted) {
@@ -1597,10 +1597,7 @@ impl RetainedState {
                              ..
                          }| {
                             counterpart == Some(other)
-                                && reverted.iter().any(|(reverting, operator)| {
-                                    reverting
-                                        .reverts_past(*operator, &cascade.priority_of(other_source, other_important))
-                                })
+                                && reverted.excludes(cascade.priority_of(other_source, other_important))
                         },
                     ) =>
                     {
@@ -1696,8 +1693,11 @@ impl RetainedState {
             }
             let rolled_back = priority.map(|priority| RolledBack {
                 place: (priority, winner.index),
-                revert: (reverted[0].0, winners[position].index),
-                reverts: reverted.clone(),
+                revert: (
+                    reverted.first.expect("a rollback starts at a winner"),
+                    winners[position].index,
+                ),
+                reverts: reverted,
             });
             rolled_below |= rolled_back.is_some();
             resolved.push((winner, classified, rolled_back));
@@ -1729,10 +1729,7 @@ impl RetainedState {
                         !rolled
                             && logical_counterpart(places[position].0, flow.0, flow.1) == Some(property)
                             && rolled_back.revert > counterpart
-                            && rolled_back
-                                .reverts
-                                .iter()
-                                .any(|(reverting, operator)| reverting.reverts_past(*operator, &counterpart.0))
+                            && rolled_back.reverts.excludes(counterpart.0)
                     }) =>
                 {
                     rolled_back.revert
@@ -2875,7 +2872,7 @@ pub(in crate::css::style) trait CascadeBelow {
         &self,
         property: u16,
         counterpart: Option<u16>,
-        reverted: &mut smallvec::SmallVec<[(CascadePriority, CascadeOperator); 2]>,
+        reverted: &mut Rollback,
     ) -> Option<(CascadePriority, Winner)>;
 
     /// The own declarations of an element no rule reaches, which its winners name in place of
@@ -2910,9 +2907,7 @@ impl ResolvedWinnerValue<'_> {
 struct RolledBack {
     place: (CascadePriority, usize),
     revert: (CascadePriority, usize),
-    /// Every revert the property rolled back below, from the winner's down, as the counterpart may be rolled back past
-    /// by one below the winner's.
-    reverts: smallvec::SmallVec<[(CascadePriority, CascadeOperator); 2]>,
+    reverts: Rollback,
 }
 
 /// The logical or physical counterpart of `property` in the element's resolved writing mode and direction.
