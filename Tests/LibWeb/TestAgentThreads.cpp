@@ -37,6 +37,7 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
@@ -549,7 +550,7 @@ public:
     // What the host of a worker does once the worker's event loop is destroyed.
     void shut_down()
     {
-        m_global_scope->clear_map_of_active_timers();
+        Web::HTML::clear_map_of_active_timers(Web::HTML::relevant_settings_object(*m_global_scope));
         Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_global_scope));
         m_global_scope->owner_set().clear();
         Web::FileAPI::remove_entries_of_environment(*m_settings, *m_page);

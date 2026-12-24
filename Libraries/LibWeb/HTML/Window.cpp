@@ -51,6 +51,7 @@
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/Node.h>
@@ -199,6 +200,11 @@ EnvironmentSettingsObject& Window::relevant_settings_object() const
 {
     VERIFY(m_environment_settings_object);
     return *m_environment_settings_object;
+}
+
+Optional<URL::Origin> Window::extract_an_origin() const
+{
+    return window_or_worker_global_scope_extract_an_origin(relevant_settings_object());
 }
 
 void Window::visit_edges(GC::Cell::Visitor& visitor)

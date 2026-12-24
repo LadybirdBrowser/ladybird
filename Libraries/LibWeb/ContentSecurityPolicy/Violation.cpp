@@ -45,10 +45,10 @@ static GC::Ptr<DOM::EventTarget> global_scope_from_settings_object(GC::Ptr<HTML:
     if (!settings_object)
         return nullptr;
 
-    auto* global_scope = HTML::global_window_or_worker_global_scope_if_any(*settings_object);
-    if (!global_scope)
+    auto& global_object = settings_object->global_object_impl();
+    if (!is<HTML::Window>(global_object) && !is<HTML::WorkerGlobalScope>(global_object))
         return nullptr;
-    return global_scope->this_impl();
+    return as<DOM::EventTarget>(global_object);
 }
 
 // https://w3c.github.io/webappsec-csp/#create-violation-for-global

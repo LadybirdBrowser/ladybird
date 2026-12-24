@@ -32,7 +32,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
+#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -370,7 +370,7 @@ WebIDL::CallbackType* web_dom_event_handler_callback_for_event(Event& event, Web
     // 5. Let special error event handling be true if event is an ErrorEvent object, event's type is error, and event's currentTarget implements the WindowOrWorkerGlobalScope mixin.
     //    Otherwise, let special error event handling be false.
     // NB: The Rust bindings check whether event is an ErrorEvent object.
-    *is_special_error_event = name == HTML::EventNames::error && is<HTML::WindowOrWorkerGlobalScopeMixin>(event_target);
+    *is_special_error_event = name == HTML::EventNames::error && (is<HTML::Window>(event_target) || is<HTML::WorkerGlobalScope>(event_target));
 
     // NB: Step 7 processes the return value of a BeforeUnloadEvent of type beforeunload.
     *is_beforeunload = name == HTML::EventNames::beforeunload;

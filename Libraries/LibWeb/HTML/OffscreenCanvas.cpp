@@ -9,7 +9,6 @@
 #include <LibWeb/HTML/OffscreenCanvas.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 
 namespace Web::HTML {
@@ -38,7 +37,7 @@ void OffscreenCanvas::commit_to_placeholder()
 bool web_offscreen_canvas_enqueue_placeholder_commit(EnvironmentSettingsObject& settings_object, OffscreenCanvas& offscreen_canvas)
 {
     // FIXME: Commit frames of OffscreenCanvases in shared and service workers.
-    auto& global_object = global_window_or_worker_global_scope(settings_object).this_impl();
+    auto& global_object = settings_object.global_object_impl();
     auto* window = as_if<Window>(global_object);
     auto* dedicated_worker = as_if<DedicatedWorkerGlobalScope>(global_object);
     if (!window && !dedicated_worker)

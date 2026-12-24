@@ -21,8 +21,8 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
+#include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/HTML/WindowEventHandlers.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/UserActivationConsumption.h>
 #include <LibWebCommon/HTML/WindowType.h>
@@ -50,9 +50,7 @@ WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&
 
 namespace Web::HTML {
 
-class WEB_API AK_COMPACT_EMPTY_BASES Window final
-    : public DOM::EventTarget
-    , public WindowOrWorkerGlobalScopeMixin {
+class WEB_API Window final : public DOM::EventTarget {
     WEB_WRAPPABLE(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
 
@@ -70,11 +68,7 @@ public:
     virtual bool dispatch_event(DOM::Event&) override;
     bool dispatch_event_with_legacy_target_override(DOM::Event&);
 
-    // ^WindowOrWorkerGlobalScopeMixin
-    virtual DOM::EventTarget& this_impl() override { return *this; }
-    virtual DOM::EventTarget const& this_impl() const override { return *this; }
-
-    virtual Optional<URL::Origin> extract_an_origin() const override { return window_or_worker_global_scope_extract_an_origin(); }
+    virtual Optional<URL::Origin> extract_an_origin() const override;
 
     Page& page();
     Page const& page() const;

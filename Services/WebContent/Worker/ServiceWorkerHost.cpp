@@ -29,6 +29,7 @@
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
+#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerDebugConsoleClient.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
@@ -96,9 +97,10 @@ void ServiceWorkerHost::terminate()
 void ServiceWorkerHost::run_closing_steps()
 {
     if (m_global_scope) {
-        m_global_scope->clear_map_of_active_timers();
-        m_global_scope->forcibly_close_all_event_sources();
-        Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_global_scope));
+        auto& global_settings_object = Web::HTML::relevant_settings_object(*m_global_scope);
+        Web::HTML::clear_map_of_active_timers(global_settings_object);
+        Web::HTML::forcibly_close_all_event_sources(global_settings_object);
+        Web::HTML::MessagePort::disentangle_ports_of_environment(global_settings_object);
         if (m_settings_object)
             Web::FileAPI::remove_entries_of_environment(*m_settings_object, *m_global_scope->page());
     }

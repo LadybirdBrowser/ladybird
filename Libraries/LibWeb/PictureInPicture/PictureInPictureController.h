@@ -14,6 +14,7 @@
 #include <LibGfx/Size.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
 
 namespace Web::PictureInPicture {

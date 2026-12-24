@@ -19,8 +19,6 @@
 
 namespace Web::HTML {
 
-class WindowOrWorkerGlobalScopeMixin;
-
 // https://tc39.es/ecma262/#sec-agents
 struct WEB_API Agent {
     AK_ALLOC_WITH_KMALLOC;
@@ -96,7 +94,7 @@ void set_surrounding_agent(NonnullOwnPtr<Agent>);
 NonnullOwnPtr<Agent> take_surrounding_agent();
 
 Agent& relevant_agent(DOM::Node const&);
-Agent& relevant_agent(WindowOrWorkerGlobalScopeMixin const&);
+Agent& relevant_agent(Window const&);
 Agent& relevant_agent(EnvironmentSettingsObject const&);
 
 }

@@ -8,58 +8,44 @@
 #pragma once
 
 #include <AK/Forward.h>
-#include <AK/HashMap.h>
-#include <AK/HashTable.h>
-#include <AK/Utf16FlyString.h>
-#include <AK/Utf16String.h>
-#include <AK/Utf16View.h>
-#include <AK/Variant.h>
-#include <LibCore/Forward.h>
+#include <AK/Optional.h>
+#include <LibGC/Ptr.h>
+#include <LibURL/Origin.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/ImageBitmap.h>
-#include <LibWeb/PerformanceTimeline/PerformanceEntry.h>
 
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
-class WEB_API WindowOrWorkerGlobalScopeMixin {
-public:
-    virtual ~WindowOrWorkerGlobalScopeMixin();
 
-    virtual DOM::EventTarget& this_impl() = 0;
-    virtual DOM::EventTarget const& this_impl() const = 0;
+WEB_API void clear_map_of_active_timers(EnvironmentSettingsObject&);
 
-    void clear_map_of_active_timers();
-
-    enum class CheckIfPerformanceBufferIsFull {
-        No,
-        Yes,
-    };
-
-    void queue_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry);
-    void add_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry, CheckIfPerformanceBufferIsFull check_if_performance_buffer_is_full = CheckIfPerformanceBufferIsFull::No);
-
-    void forcibly_close_all_event_sources();
-
-    void close_all_idb_connections();
-
-    enum class AffectedAnyWebSockets {
-        No,
-        Yes,
-    };
-    AffectedAnyWebSockets make_disappear_all_web_sockets();
-
-    static void set_experimental_interfaces_exposed(bool);
-    static bool expose_experimental_interfaces();
-    static bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);
-
-protected:
-    Optional<URL::Origin> window_or_worker_global_scope_extract_an_origin() const;
+enum class CheckIfPerformanceBufferIsFull : u8 {
+    No,
+    Yes,
 };
 
-void set_has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget&, bool has_pending_activity);
-bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const&);
-void clear_objects_with_pending_activity(EnvironmentSettingsObject& global_settings_object);
+void queue_performance_entry(EnvironmentSettingsObject&, GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry);
+void add_performance_entry(EnvironmentSettingsObject&, GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry, CheckIfPerformanceBufferIsFull = CheckIfPerformanceBufferIsFull::No);
+
+WEB_API void forcibly_close_all_event_sources(EnvironmentSettingsObject&);
+
+void close_all_idb_connections(EnvironmentSettingsObject&);
+
+enum class AffectedAnyWebSockets : u8 {
+    No,
+    Yes,
+};
+AffectedAnyWebSockets make_disappear_all_web_sockets(EnvironmentSettingsObject&);
+
+void set_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget&, bool has_pending_activity);
+bool has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
+void clear_objects_with_pending_activity(EnvironmentSettingsObject&);
+
+Optional<URL::Origin> window_or_worker_global_scope_extract_an_origin(EnvironmentSettingsObject const&);
+
+WEB_API void set_experimental_interfaces_exposed(bool);
+bool expose_experimental_interfaces();
+bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);
 
 }

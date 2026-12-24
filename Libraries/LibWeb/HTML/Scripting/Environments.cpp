@@ -27,7 +27,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkletGlobalScope.h>
@@ -326,13 +325,14 @@ EnvironmentSettingsObject& relevant_settings_object(Window const& window)
 
 EnvironmentSettingsObject& relevant_settings_object(WorkerGlobalScope const& worker_global_scope)
 {
-    return relevant_settings_object(static_cast<WindowOrWorkerGlobalScopeMixin const&>(worker_global_scope));
+    return relevant_settings_object_of_global_scope(worker_global_scope);
 }
 
-EnvironmentSettingsObject& relevant_settings_object(WindowOrWorkerGlobalScopeMixin const& global_scope)
+EnvironmentSettingsObject& relevant_settings_object_of_global_scope(DOM::EventTarget const& global_scope)
 {
+    VERIFY(is<Window>(global_scope) || is<WorkerGlobalScope>(global_scope));
     // NB: The relevant realm of a global is the realm of its wrapper in the main world.
-    return *static_cast<EnvironmentSettingsObject*>(Bindings::web_bindings_main_world_wrapper_settings_object(&global_scope.this_impl()));
+    return *static_cast<EnvironmentSettingsObject*>(Bindings::web_bindings_main_world_wrapper_settings_object(&global_scope));
 }
 
 EnvironmentSettingsObject& relevant_settings_object(DOM::Node const& node)
@@ -345,36 +345,6 @@ Window& relevant_window(DOM::Node const& node)
 {
     // NB: The relevant global object of a node is the relevant global object of its node document.
     return as<Window>(*node.document().relevant_global_event_target());
-}
-
-WindowOrWorkerGlobalScopeMixin& global_window_or_worker_global_scope(EnvironmentSettingsObject& settings_object)
-{
-    auto* global_scope = global_window_or_worker_global_scope_if_any(settings_object);
-    VERIFY(global_scope);
-    return *global_scope;
-}
-
-WindowOrWorkerGlobalScopeMixin* global_window_or_worker_global_scope_if_any(EnvironmentSettingsObject& settings_object)
-{
-    auto& global = settings_object.global_object_impl();
-    if (auto* window = as_if<Window>(global))
-        return window;
-    return as_if<WorkerGlobalScope>(global);
-}
-
-WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Node const& node)
-{
-    return relevant_window_or_worker_global_scope(*node.document().relevant_global_event_target());
-}
-
-WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::EventTarget const& event_target)
-{
-    if (auto* window = as_if<Window>(const_cast<DOM::EventTarget*>(&event_target)))
-        return *window;
-
-    auto* worker_global_scope = as_if<WorkerGlobalScope>(const_cast<DOM::EventTarget*>(&event_target));
-    VERIFY(worker_global_scope);
-    return *worker_global_scope;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#entry-settings-object
