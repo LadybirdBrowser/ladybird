@@ -64,6 +64,9 @@ struct SvgResourceUsers {
 impl SvgResourceUsers {
     /// The user of the resource `slot` is inside of, or none when `slot` is inside of no resource.
     fn of(&mut self, layout_arena: &impl PaintableRowsRead, slot: NodeSlotId) -> Option<SvgResourceUser> {
+        if !cfg!(debug_assertions) && !layout_arena.may_have_svg_resource_boxes() {
+            return None;
+        }
         let mut outermost_resource = None;
         let mut known_user = None;
         let mut node = Some(slot);
@@ -85,6 +88,7 @@ impl SvgResourceUsers {
         }
         let end = node;
         let user = known_user.or_else(|| outermost_resource.map(|resource| Self::user_of(layout_arena, resource)));
+        debug_assert!(user.is_none() || layout_arena.may_have_svg_resource_boxes());
         // NB: Every box from `slot` up to where the walk ended, or up to the outermost resource, has the same answer,
         //     so a walk from a box below any of them ends there.
         let mut node = Some(slot);
