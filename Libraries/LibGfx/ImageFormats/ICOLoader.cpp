@@ -6,7 +6,7 @@
 
 #include <LibGfx/ImageFormats/BMPLoader.h>
 #include <LibGfx/ImageFormats/ICOLoader.h>
-#include <LibGfx/ImageFormats/PNGLoader.h>
+#include <LibGfx/ImageFormats/RustImageDecoderPlugin.h>
 #include <LibImageDecoders/RustFFI.h>
 
 namespace Gfx {
@@ -58,10 +58,8 @@ IntSize ICOImageDecoderPlugin::size()
 ErrorOr<NonnullRefPtr<Bitmap>> ICOImageDecoderPlugin::decode_image()
 {
     auto image = m_context->data.slice(m_context->info.image_offset, m_context->info.image_size);
-    if (PNGImageDecoderPlugin::sniff(image)) {
-        auto png_decoder = TRY(PNGImageDecoderPlugin::create(image));
+    if (auto png_decoder = TRY(RustImageDecoderPlugin::try_create(image)))
         return TRY(png_decoder->frame(0)).image;
-    }
     auto bmp_decoder = TRY(BMPImageDecoderPlugin::create_as_included_in_ico({}, image, m_context->info.height));
     return TRY(bmp_decoder->frame(0)).image;
 }

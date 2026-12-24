@@ -7,7 +7,7 @@
 use crate::bitmap::Bitmap;
 use crate::ffi::catch_panic_or;
 use crate::gain_map::GainMapMetadata;
-use crate::jpeg;
+use crate::{jpeg, png};
 use std::sync::Arc;
 
 /// The bytes of an image file.
@@ -53,10 +53,31 @@ impl IntSize {
 
 pub enum ColorSpace {
     Srgb,
+    /// The parts of a coding-independent code point that set the color space of RGB pixels.
+    Cicp {
+        color_primaries: u8,
+        transfer_characteristics: u8,
+        maximum_content_light_level: f32,
+    },
     IccProfile(Vec<u8>),
 }
 
 impl ColorSpace {
+    /// The color space that a coding-independent code point names, or sRGB for one that images cannot be shown in.
+    pub fn from_cicp(color_primaries: u8, transfer_characteristics: u8, maximum_content_light_level: f32) -> Self {
+        let has_known_primaries = matches!(color_primaries, 1 | 2 | 4..=12 | 22);
+        // The logarithmic curves (9 and 10) and BT.1361 (12) are not supported.
+        let has_supported_transfer = matches!(transfer_characteristics, 1 | 2 | 4..=8 | 11 | 13..=18);
+        if !has_known_primaries || !has_supported_transfer {
+            return Self::Srgb;
+        }
+        Self::Cicp {
+            color_primaries,
+            transfer_characteristics,
+            maximum_content_light_level,
+        }
+    }
+
     /// The color space that an ICC profile describes, or sRGB for one without any bytes.
     pub fn from_icc_profile(profile: Vec<u8>) -> Self {
         if profile.is_empty() {
@@ -70,6 +91,13 @@ impl ColorSpace {
 pub struct GainMap {
     pub image: Bitmap,
     pub metadata: GainMapMetadata,
+}
+
+/// A frame of an animation that is decoded as a whole.
+pub struct AnimationFrame {
+    pub bitmap: Bitmap,
+    /// In milliseconds.
+    pub duration: u32,
 }
 
 /// The decoder of an open image file.
@@ -92,6 +120,8 @@ pub struct OpenImage {
     pub size: IntSize,
     /// How long each frame is shown, in milliseconds.
     pub frame_durations: Vec<u32>,
+    /// How many times an animation plays, or 0 for one that repeats forever.
+    pub loop_count: u32,
     /// Whether the header alone tells that this is a still image, whose frame has the size above unless it is decoded at a
     /// reduced size.
     pub header_tells_still_image: bool,
@@ -107,6 +137,7 @@ impl OpenImage {
             decoder: Some(Box::new(decoder)),
             size,
             frame_durations: vec![0],
+            loop_count: 0,
             header_tells_still_image: false,
             can_decode_at_reduced_sizes: false,
             color_space: ColorSpace::Srgb,
@@ -116,7 +147,13 @@ impl OpenImage {
     /// Opens an image file, or gives nothing for one of a format that none of the decoders here takes.
     pub fn open(data: &EncodedImage) -> Option<Result<Self, DecodeError>> {
         catch_panic_or(Some(Err(DECODER_PANICKED)), || {
-            jpeg::sniff(data).then(|| jpeg::open(data))
+            if jpeg::sniff(data) {
+                return Some(jpeg::open(data));
+            }
+            if png::sniff(data) {
+                return Some(png::open(data));
+            }
+            None
         })
     }
 

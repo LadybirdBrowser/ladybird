@@ -20,10 +20,16 @@ public:
     virtual ~RustImageDecoderPlugin() override;
 
     virtual IntSize size() override { return { m_description.size.width, m_description.size.height }; }
+    virtual bool is_animated() override { return m_description.frame_count > 1; }
+    virtual size_t loop_count() override { return m_description.loop_count; }
+    virtual size_t frame_count() override { return m_description.frame_count; }
+    virtual int frame_duration(size_t index) override;
     virtual ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) override;
     virtual bool can_decode_at_reduced_sizes() override { return m_description.can_decode_at_reduced_sizes; }
     virtual bool header_tells_still_image() override { return m_description.header_tells_still_image; }
     virtual ErrorOr<Optional<GainMap>> gain_map() override;
+    virtual ErrorOr<Optional<Media::CodingIndependentCodePoints>> cicp() override;
+    virtual float maximum_content_light_level() const override { return m_description.maximum_content_light_level; }
     virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() override;
 
 private:

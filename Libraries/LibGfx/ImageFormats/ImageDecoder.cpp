@@ -14,7 +14,6 @@
 #include <LibGfx/ImageFormats/ICOLoader.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibGfx/ImageFormats/JPEGXLLoader.h>
-#include <LibGfx/ImageFormats/PNGLoader.h>
 #include <LibGfx/ImageFormats/RustImageDecoderPlugin.h>
 #include <LibGfx/ImageFormats/WebPLoader.h>
 
@@ -106,7 +105,6 @@ static ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriat
         { GIFImageDecoderPlugin::sniff, GIFImageDecoderPlugin::create },
         { ICOImageDecoderPlugin::sniff, ICOImageDecoderPlugin::create },
         { JPEGXLImageDecoderPlugin::sniff, JPEGXLImageDecoderPlugin::create },
-        { PNGImageDecoderPlugin::sniff, PNGImageDecoderPlugin::create },
         { WebPImageDecoderPlugin::sniff, WebPImageDecoderPlugin::create },
         { AVIFImageDecoderPlugin::sniff, AVIFImageDecoderPlugin::create }
     };

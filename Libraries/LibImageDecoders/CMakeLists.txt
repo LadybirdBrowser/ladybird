@@ -7,7 +7,6 @@ set(SOURCES
     ${LIBGFX_IMAGE_FORMATS_DIR}/ICOLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ImageDecoder.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/JPEGXLLoader.cpp
-    ${LIBGFX_IMAGE_FORMATS_DIR}/PNGLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/RustImageDecoderPlugin.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/WebPLoader.cpp
 )
