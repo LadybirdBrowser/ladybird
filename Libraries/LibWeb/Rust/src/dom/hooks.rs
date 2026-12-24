@@ -839,6 +839,8 @@ pub struct ElementStepHooks {
     pub cached_text_segmenter:
         unsafe extern "C" fn(text: RawNodeRef, granularity: TextSegmenterGranularity) -> NonNull<c_void>,
     // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
+    /// See [`clear_adopted_style_sheets`].
+    pub clear_adopted_style_sheets: extern "C" fn(adopted_style_sheets: NonNull<c_void>),
     /// See [`scroll_into_view`].
     pub scroll_into_view: unsafe extern "C" fn(
         element: RawNullableNodeRef,
@@ -959,6 +961,12 @@ pub(crate) fn custom_element_hooks() -> &'static CustomElementHooks {
     // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
     let hooks = unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists");
     &hooks.custom_elements
+}
+
+/// Empties the adopted style sheets of a shadow root, which detaches them, see
+/// Bindings/Rust/src/dom/adopted_style_sheets.rs.
+pub(crate) fn clear_adopted_style_sheets(main_thread: &mut MainThread<'_>, adopted_style_sheets: NonNull<c_void>) {
+    (hooks(main_thread).element_steps.clear_adopted_style_sheets)(adopted_style_sheets);
 }
 
 /// Scrolls `element` into view as scrollIntoView() does with the behavior "auto", `block` and `inline`, see

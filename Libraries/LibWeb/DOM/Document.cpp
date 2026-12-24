@@ -67,7 +67,6 @@
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/AbstractElement.h>
-#include <LibWeb/DOM/AdoptedStyleSheets.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/CustomEvent.h>
@@ -949,8 +948,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         m_layout_node_arena->visit_edges(visitor);
 
     Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
-
-    visitor.visit(m_adopted_style_sheets);
 
     visitor.visit(m_view_transitions);
 
@@ -6871,13 +6868,6 @@ void Document::ensure_dynamic_view_transition_style_sheet()
 {
     if (!dynamic_view_transition_style_sheet())
         CSS::StyleEngineFFI::rust_style_scope_view_transition_sheet(this, parse_css_stylesheet(CSS::Parser::ParsingParams {}, ""sv, {})->native_sheet().handle());
-}
-
-GC::Ref<GC::ForeignCell> Document::adopted_style_sheets() const
-{
-    if (!m_adopted_style_sheets)
-        m_adopted_style_sheets = create_adopted_style_sheets_list(const_cast<Document&>(*this));
-    return *m_adopted_style_sheets;
 }
 
 static Optional<CSS::StyleSheetState&> find_style_sheet_with_url(Utf16View url, CSS::StyleSheetState& style_sheet)

@@ -45,8 +45,6 @@ use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Empties the adopted style sheets of the shadow root, which detaches them.
-    fn web_dom_shadow_root_clear_adopted_style_sheets(shadow_root: NonNull<NodeCell>);
     /// Whether the documents have the same relevant settings object.
     fn web_dom_documents_have_same_relevant_settings_object(a: NonNull<NodeCell>, b: NonNull<NodeCell>) -> bool;
     /// Moves what the old document and the element keep for each other in C++ to the new node document of the element.
@@ -106,13 +104,14 @@ fn adopt_from_other_document(
         // belongs to the document it is leaving. Give it up here, while that document is still the
         // one the sheet answers to, and take a new one below.
         for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-            if !inclusive_descendant.is_shadow_root() {
+            let Some(shadow_root) = inclusive_descendant.shadow_root_core() else {
                 return;
-            }
+            };
             // NB: Removing the sheets detaches them, while the shadow root is still in the document they left.
             if !keeps_adopted_style_sheets {
-                // SAFETY: The shadow root is live.
-                unsafe { web_dom_shadow_root_clear_adopted_style_sheets(NonNull::from(inclusive_descendant.cell())) };
+                if let Some(adopted_style_sheets) = shadow_root.adopted_style_sheets().get() {
+                    hooks::clear_adopted_style_sheets(main_thread, adopted_style_sheets);
+                }
                 return;
             }
             shadow_roots_with_adopted_sheets.push(inclusive_descendant);

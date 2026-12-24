@@ -17,8 +17,6 @@
 
 namespace Web::DOM {
 
-struct AdoptedStyleSheetsAccess;
-
 // NB: libweb_rust allocates, traces and destroys every shadow root, and makes the prefix of each, over which C++
 //     constructs the rest, see Rust/src/dom/node_objects.rs.
 class WEB_API ShadowRoot final : public DocumentFragment {
@@ -87,10 +85,6 @@ protected:
     virtual void visit_edges(Cell::Visitor&) override;
 
 private:
-    friend struct AdoptedStyleSheetsAccess;
-
-    GC::Ref<GC::ForeignCell> adopted_style_sheets() const;
-
     explicit ShadowRoot(RustMadePrefix);
 
     friend class CSS::StyleScope;
@@ -117,8 +111,6 @@ private:
     }
 
     AnchorNameMap m_anchor_name_map;
-
-    mutable GC::Member<GC::ForeignCell> m_adopted_style_sheets;
 
     IntrusiveListNode<ShadowRoot> m_list_node;
     IntrusiveListNode<ShadowRoot> m_slot_assignment_list_node;
