@@ -141,6 +141,12 @@ bool RustEditingHooks::can_draw_writing_suggestion_at(DOM::Node* text)
     return true;
 }
 
+InputMethodSurroundingText input_method_surrounding_text(DOM::Document& document)
+{
+    auto text = DOM::RustFFI::rust_editing_input_method_surrounding_text(&document);
+    return { text.cursor, text.anchor, Utf16String::adopt_raw(text.before), Utf16String::adopt_raw(text.after) };
+}
+
 void dismiss_writing_suggestion(DOM::Document& document)
 {
     // NB: Only a document whose writing suggestion follows the caret has one showing or on its way.

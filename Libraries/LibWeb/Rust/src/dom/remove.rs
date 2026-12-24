@@ -610,6 +610,7 @@ fn run_removing_steps_for_subtree(
                 }
             }
         }
+        crate::editing::composition::clear_detached_marked_text(parent.document());
     }
     // OPTIMIZATION: The controls of the subtree all left the same ancestors, which are looked at once for all controls
     //               that leave before anything can run script.

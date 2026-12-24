@@ -57,10 +57,14 @@ QVariant input_method_query_for_state(WebView::ViewImplementation::InputMethodSt
             return *rect;
         return {};
     case Qt::ImAbsolutePosition:
-    case Qt::ImCursorPosition:
         return state.cursor_position;
-    case Qt::ImAnchorPosition:
-        return state.anchor_position;
+    case Qt::ImCursorPosition:
+        return static_cast<int>(state.text_before_cursor.length_in_code_units());
+    case Qt::ImAnchorPosition: {
+        auto before = static_cast<int>(state.text_before_cursor.length_in_code_units());
+        auto after = static_cast<int>(state.text_after_cursor.length_in_code_units());
+        return before + clamp(state.anchor_position - state.cursor_position, -before, after);
+    }
     case Qt::ImTextBeforeCursor:
         return qstring_from_utf16_string(state.text_before_cursor);
     case Qt::ImTextAfterCursor:

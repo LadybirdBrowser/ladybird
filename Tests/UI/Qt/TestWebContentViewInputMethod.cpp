@@ -46,12 +46,45 @@ TEST_CASE(cursor_and_surrounding_text_map_to_queries)
         .caret_rect = {},
     };
 
-    EXPECT_EQ(Ladybird::input_method_query_for_state(state, Qt::ImCursorPosition, 1.0).toInt(), 3);
+    EXPECT_EQ(Ladybird::input_method_query_for_state(state, Qt::ImCursorPosition, 1.0).toInt(), 2);
     EXPECT_EQ(Ladybird::input_method_query_for_state(state, Qt::ImAbsolutePosition, 1.0).toInt(), 3);
-    EXPECT_EQ(Ladybird::input_method_query_for_state(state, Qt::ImAnchorPosition, 1.0).toInt(), 1);
+    EXPECT_EQ(Ladybird::input_method_query_for_state(state, Qt::ImAnchorPosition, 1.0).toInt(), 0);
     EXPECT(Ladybird::input_method_query_for_state(state, Qt::ImTextBeforeCursor, 1.0).toString() == QStringLiteral("ab"));
     EXPECT(Ladybird::input_method_query_for_state(state, Qt::ImTextAfterCursor, 1.0).toString() == QStringLiteral("c"));
     EXPECT(Ladybird::input_method_query_for_state(state, Qt::ImSurroundingText, 1.0).toString() == QStringLiteral("abc"));
+}
+
+TEST_CASE(cursor_between_surrogates_preserves_the_surrounding_text)
+{
+    auto value = "😀x"_utf16;
+    WebView::ViewImplementation::InputMethodState state;
+    state.cursor_position = 1;
+    state.anchor_position = 1;
+    state.text_before_cursor = Utf16String::from_utf16(value.substring_view(0, 1));
+    state.text_after_cursor = Utf16String::from_utf16(value.substring_view(1));
+
+    EXPECT_EQ(Ladybird::input_method_query_for_state(state, Qt::ImCursorPosition, 1.0).toInt(), 1);
+    EXPECT_EQ(Ladybird::input_method_query_for_state(state, Qt::ImAnchorPosition, 1.0).toInt(), 1);
+    EXPECT(Ladybird::input_method_query_for_state(state, Qt::ImSurroundingText, 1.0).toString() == QStringLiteral("😀x"));
+}
+
+TEST_CASE(selection_is_clipped_to_the_surrounding_text)
+{
+    WebView::ViewImplementation::InputMethodState state;
+    state.cursor_position = 3000;
+    state.text_before_cursor = "ab"_utf16;
+    state.text_after_cursor = "cd"_utf16;
+
+    auto position = [&](Qt::InputMethodQuery query) {
+        return Ladybird::input_method_query_for_state(state, query, 1.0).toInt();
+    };
+    EXPECT_EQ(position(Qt::ImAbsolutePosition), 3000);
+    EXPECT_EQ(position(Qt::ImCursorPosition), 2);
+    EXPECT_EQ(position(Qt::ImAnchorPosition), 0);
+    state.anchor_position = 3001;
+    EXPECT_EQ(position(Qt::ImAnchorPosition), 3);
+    state.anchor_position = 4000;
+    EXPECT_EQ(position(Qt::ImAnchorPosition), 4);
 }
 
 TEST_CASE(caret_rect_scales_by_device_pixel_ratio_and_falls_back_when_absent)
