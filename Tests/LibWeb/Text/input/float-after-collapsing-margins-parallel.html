@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    #container { width: 10px; }
+    #first { float: right; width: 10px; height: 20px; }
+    #middle { margin-bottom: 16px; }
+    #last { float: left; width: 8px; height: 4px; }
+</style>
+<body>
+<div id="container">
+    <div id="first"></div>
+    <div id="middle"></div>
+    <div id="last"></div>
+</div>
+<div><div></div></div>
+<script>
+    internals.forceParallelLayout();
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+        println(last.getBoundingClientRect().top - first.getBoundingClientRect().top);
+        middle.style.marginBottom = "-1px";
+        println(last.getBoundingClientRect().top - first.getBoundingClientRect().top);
+        document.body.style.cssText = "margin: 8px 8px 8px -40px; writing-mode: sideways-lr";
+        const sideways = container;
+        sideways.removeAttribute("id");
+        sideways.style.cssText = "width: max-content; max-height: fit-content(3em)";
+        sideways.innerHTML = `
+            <div style="float: inline-end">
+                <div style="margin: 0 20px"></div>
+                <div style="height: 10px"></div>
+            </div>
+            <div style="max-height: 5px"><blockquote style="margin-right: -1%"></blockquote></div>
+            <div style="float: left; margin-bottom: 8px"></div>`;
+        await animationFrame();
+        await animationFrame();
+        const [start, , end] = sideways.children;
+        println(end.getBoundingClientRect().left - start.getBoundingClientRect().left);
+    });
+</script>
