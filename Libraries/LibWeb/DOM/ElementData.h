@@ -82,10 +82,6 @@ public:
     //     one.
     CSS::Parser::ValueParserFFI::DeclarationBlock* inline_declarations() const { return m_data ? m_data->inline_declarations : nullptr; }
 
-    // Whether the declarations are the block that every element of the document whose style attribute has the value
-    // the data holds gets from it, which an element that adopts the data takes as its own.
-    bool inline_declarations_are_shareable() const { return m_data && m_data->inline_declarations_are_shareable; }
-
     // The number of elements, and of parsers' kept lists, that hold the list.
     size_t holder_count() const { return m_data ? m_data->reference_count : 1; }
 

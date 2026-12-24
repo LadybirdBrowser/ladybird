@@ -49,6 +49,7 @@ use crate::editing::document_editing::WeakNode;
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_an_element_task;
 use crate::html::link::HeldSheet;
+use crate::html::link::is_potentially_render_blocking;
 use crate::html::presentational_hints::attribute;
 use crate::html::script;
 use crate::stage::MainThread;
@@ -384,11 +385,8 @@ fn create_the_associated_css_style_sheet(
     // 8. If element's media attribute's value matches the environment and element is potentially render-blocking, then
     //    block rendering on element.
     let mut keep_render_blocking = false;
-    // SAFETY: The element is live.
-    if core.has(STYLE_SHEET_MEDIA_MATCHES_ENVIRONMENT)
-        && unsafe { script::web_dom_element_is_potentially_render_blocking(element.cell().into()) }
-    {
-        // SAFETY: As above.
+    if core.has(STYLE_SHEET_MEDIA_MATCHES_ENVIRONMENT) && is_potentially_render_blocking(main_thread, element) {
+        // SAFETY: The element is live.
         unsafe { script::web_dom_element_block_rendering(element.cell().into()) };
         keep_render_blocking = true;
     }
@@ -672,12 +670,9 @@ pub extern "C" fn rust_html_style_element_finished_loading_critical_subresources
     finished_loading_critical_subresources(&mut main_thread, element, core, any_failed);
 }
 
-/// Whether `element`, an HTML style element, is implicitly potentially render-blocking.
 /// https://html.spec.whatwg.org/multipage/semantics.html#the-style-element
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_style_is_implicitly_potentially_render_blocking(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
+pub(super) fn is_implicitly_potentially_render_blocking(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // A style element is implicitly potentially render-blocking if the element was created by its node document's
     // parser.
-    style_core(&mut main_thread, element).parser_document() == Some(element.document())
+    style_core(main_thread, element).parser_document() == Some(element.document())
 }

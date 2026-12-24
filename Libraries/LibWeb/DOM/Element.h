@@ -204,11 +204,8 @@ public:
     // Appends the hints the element's attributes map to, as its class maps them, in order.
     void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
 
-    enum class AttributeValueChanged : bool {
-        No,
-        Yes,
-    };
-    void run_attribute_change_steps(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_, AttributeValueChanged);
+    void class_list_attribute_changed();
+    void set_inline_style_declarations_from_text(Utf16View text, bool text_is_value);
     void tell_style_engine_of_attribute_change(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
     // Whether an element's display is none, with its animations and ignoring them.
@@ -623,8 +620,6 @@ public:
     void block_rendering();
     // https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
     void unblock_rendering();
-    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#potentially-render-blocking
-    bool is_potentially_render_blocking();
 
     virtual void initialize_element() { }
 
@@ -664,9 +659,6 @@ protected:
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor) override;
 
     virtual void children_changed(ChildrenChangedMetadata const&) override;
-
-    // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
-    void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
@@ -780,9 +772,6 @@ private:
     bool m_is_style_query_container : 1 { false };
     bool m_is_size_query_container : 1 { false };
     bool m_style_uses_tree_counting_function : 1 { false };
-    // Whether the style attribute was set while the element was not connected, so that whether Content Security
-    // Policy blocks it is decided when the element is inserted.
-    bool m_style_attribute_awaits_content_security_policy_check : 1 { false };
 
     // https://dom.spec.whatwg.org/#concept-element-custom-element-state
     CustomElementState m_custom_element_state { CustomElementState::Undefined };
@@ -837,7 +826,6 @@ inline bool Element::has_class(Utf16FlyString const& class_name, CaseSensitivity
 // The callbacks of the attribute algorithms in libweb_rust (see Rust/src/dom/attributes.rs), which DOM::Node registers
 // with the other DOM hooks.
 struct RustAttributeHooks {
-    static void attribute_changed(Node*, QualifiedName::Impl*, size_t old_value, size_t new_value, u8 steps);
     static void synchronize_style_attribute(Node*);
     static bool trusted_types_compliant_attribute_value(RustFFI::HookException*, Node*, QualifiedName::Impl*, size_t value, size_t* verified_value);
 };

@@ -7,7 +7,6 @@
 //! The members of the table, table section, tr and table cell elements that work on the table's structure,
 //! https://html.spec.whatwg.org/multipage/tables.html
 
-use crate::dom::entry_node::EntryNode;
 use core::ops::ControlFlow;
 
 use crate::css::style::boundary::StyleChange;
@@ -725,12 +724,4 @@ pub(crate) fn publish_spans(main_thread: &MainThread<'_>, element: NodeRef) {
         row_span: u16::try_from(row_span).expect("a row span is clamped to 65534"),
     };
     host.queue_change(ArenaChange::Style(StyleChange::SetElementTableSpans { node, spans }));
-}
-
-/// Publishes the spans the attributes of `element` give it, see publish_spans(), as it arrives in the style engine or
-/// as one of the attributes changes.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_table_publish_spans(element: EntryNode<'_>) {
-    let (main_thread, element) = element.enter();
-    publish_spans(&main_thread, element);
 }

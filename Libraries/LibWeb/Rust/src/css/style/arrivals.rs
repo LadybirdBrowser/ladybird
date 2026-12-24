@@ -52,6 +52,7 @@ unsafe extern "C" {
         flush_deferred_geometry_transaction: bool,
     );
     fn web_css_is_in_style_stabilization_epoch(document: &NodeCell) -> bool;
+    pub(crate) fn web_css_record_element_id_changed(element: &NodeCell);
 }
 
 /// How a take-in treats the children of an element that arrives in a display:none subtree. They have no boxes, and their
@@ -931,15 +932,13 @@ pub unsafe extern "C" fn style_engine_record_waiting_element_name_changed(
 }
 
 /// Notes that the classes of `element` changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_waiting_element_classes_changed(element: EntryNode<'_>) {
-    let (main_thread, element) = element.enter();
+pub(crate) fn record_waiting_element_classes_changed(main_thread: &MainThread<'_>, element: NodeRef) {
     let folds = element.document_core().in_quirks_mode();
     record_waiting_element_change(element, |keys| {
         keys.reached_by_any_arrival
             || (!keys.names.is_empty()
                 && element
-                    .read(&main_thread)
+                    .read(main_thread)
                     .as_element()
                     .expect("the node is an element")
                     .classes()
@@ -987,7 +986,14 @@ pub enum ElementInputChange {
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_element_input_changed(element: EntryNode<'_>, change: ElementInputChange) {
     let (mut main_thread, element) = element.enter();
-    let main_thread = &mut main_thread;
+    record_element_input_changed(&mut main_thread, element, change);
+}
+
+pub(crate) fn record_element_input_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    change: ElementInputChange,
+) {
     match change {
         ElementInputChange::Language => language_inputs::invalidate_style_after_language_change(main_thread, element),
         ElementInputChange::DirAttribute => {

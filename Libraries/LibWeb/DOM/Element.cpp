@@ -88,8 +88,6 @@
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/HTMLTableCellElement.h>
-#include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HTMLUListElement.h>
@@ -98,7 +96,6 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
-#include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -279,28 +276,6 @@ void Element::add_to_subtree_name_filter(u64 bits)
 void Element::synchronize_all_attributes() const
 {
     synchronize_style_attribute();
-}
-
-// https://dom.spec.whatwg.org/#handle-attribute-changes
-void RustAttributeHooks::attribute_changed(Node* node, QualifiedName::Impl* name_parts, size_t old_raw_value, size_t new_raw_value, u8 steps)
-{
-    auto& element = static_cast<Element&>(*node);
-    QualifiedName name { *name_parts };
-    Optional<Utf16String> old_value;
-    if (!(steps & RustFFI::ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL))
-        old_value = Utf16String::from_raw(old_raw_value);
-    Optional<Utf16String> new_value;
-    if (!(steps & RustFFI::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL))
-        new_value = Utf16String::from_raw(new_raw_value);
-
-    // NB: libweb_rust runs steps 1 and 2 before this, see Rust/src/dom/attributes.rs.
-
-    // 3. Run the attribute change steps with element, attribute’s local name, oldValue, newValue, and attribute’s namespace.
-    // NB: libweb_rust compared the values, and says whether they differ.
-    if (steps & RustFFI::ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS)
-        element.run_attribute_change_steps(name.local_name(), old_value, new_value, name.namespace_(), (steps & RustFFI::ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED) ? Element::AttributeValueChanged::No : Element::AttributeValueChanged::Yes);
-    else if (steps & RustFFI::ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE)
-        element.tell_style_engine_of_attribute_change(name.local_name(), old_value, new_value, name.namespace_());
 }
 
 void RustAttributeHooks::synchronize_style_attribute(Node* node)
@@ -547,62 +522,29 @@ void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints
     RustFFI::rust_dom_element_append_presentational_hints(this, &hints);
 }
 
-void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_, AttributeValueChanged value_changed)
+void RustFFI::web_layout_restamp_table_spans(Node* element)
 {
-    attribute_changed(local_name, old_value, value, namespace_);
-
-    // Published here rather than inside attribute_changed, because that function returns early for
-    // the names whose change steps are specified elsewhere - and one of them is `style`, whose
-    // early return is taken by exactly the CSSOM writes that change it. An attribute a selector
-    // tests has to be heard about however it was written.
-    if (value_changed == AttributeValueChanged::Yes)
-        CSS::record_element_attribute_changed(*this, local_name, namespace_, old_value, value);
-
-    if (value_changed == AttributeValueChanged::Yes
-        && local_name.is_one_of(HTML::AttributeNames::spellcheck, HTML::AttributeNames::readonly, HTML::AttributeNames::disabled, HTML::AttributeNames::type, HTML::AttributeNames::contenteditable)) {
-        if (document().has_spelling_markers())
-            RustFFI::rust_editing_did_change_checking_state(this);
-    }
-
-    // NB: Whether the focused area is mutable is part of the input method state, which asks the UI for a keyboard.
-    if (value_changed == AttributeValueChanged::Yes && local_name == HTML::AttributeNames::readonly && document().focused_area().ptr() == this)
-        document().page().client().page_did_change_input_method_context();
-
-    if (value_changed == AttributeValueChanged::Yes) {
-        if (local_name.is_one_of(HTML::AttributeNames::colspan, HTML::AttributeNames::rowspan, HTML::AttributeNames::span)) {
-            RustFFI::rust_html_table_publish_spans(this);
-            Layout::ForcedReadScope read { document() };
-            if (auto* layout_node = unsafe_layout_node(read))
-                Layout::RustFFI::render_state_restamp_table_spans(layout_node->document_host(), Layout::Node::slot_id(layout_node));
-            // NB: The spans decide which cells of the table's grid are missing, which its boxes fill.
-            auto effective_span = [&](Optional<Utf16String> const& attribute_value) {
-                if (local_name == HTML::AttributeNames::colspan)
-                    return HTML::table_cell_column_span(attribute_value);
-                if (local_name == HTML::AttributeNames::rowspan)
-                    return HTML::table_cell_row_span(attribute_value);
-                return WebIDL::UnsignedLong { 1 };
-            };
-            if (is<HTML::HTMLTableCellElement>(*this) && effective_span(old_value) != effective_span(value)) {
-                if (auto table = first_ancestor_of_type<HTML::HTMLTableElement>())
-                    table->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TableCellSpanAttribute);
-            }
-        }
-        if (!document().suppresses_attribute_style_invalidation()) {
-            CSS::Invalidation::invalidate_style_after_attribute_change(
-                *this,
-                local_name,
-                old_value,
-                value);
-            if (local_name == HTML::AttributeNames::id || local_name == HTML::AttributeNames::class_)
-                invalidate_content_blocker_style_if_needed(*this);
-        }
-        // NB: libweb_rust tells the collections whose filters read the attribute of the change, and bumps the DOM tree
-        //     version, as the hook that runs these steps returns (see Rust/src/dom/attributes.rs).
-    }
+    Layout::ForcedReadScope read { element->document() };
+    if (auto* layout_node = element->unsafe_layout_node(read))
+        Layout::RustFFI::render_state_restamp_table_spans(layout_node->document_host(), Layout::Node::slot_id(layout_node));
 }
 
-// NB: What run_attribute_change_steps() tells the style engine of a change to an attribute that no attribute change
-//     steps act on, which libweb_rust has the hook that handles attribute changes run alone.
+void RustFFI::web_dom_element_invalidate_content_blocker_style_if_needed(Node* element)
+{
+    invalidate_content_blocker_style_if_needed(as<Element>(*element));
+}
+
+static Optional<Utf16String> optional_string_from_raw(FlatPtr raw)
+{
+    return raw ? Optional<Utf16String> { Utf16String::from_raw(raw) } : OptionalNone {};
+}
+
+void RustFFI::web_dom_element_tell_style_engine_of_attribute_change(Node* element, QualifiedName::Impl* name_parts, size_t old_value, size_t value)
+{
+    QualifiedName name { *name_parts };
+    as<Element>(*element).tell_style_engine_of_attribute_change(name.local_name(), optional_string_from_raw(old_value), optional_string_from_raw(value), name.namespace_());
+}
+
 void Element::tell_style_engine_of_attribute_change(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     CSS::record_element_attribute_changed(*this, local_name, namespace_, old_value, value);
@@ -1554,12 +1496,12 @@ double Element::current_css_zoom() const
 // Defined in Bindings/Rust/src/content_security_policy/blocking_algorithms.rs.
 extern "C" bool web_rust_content_security_policy_inline_behavior_is_blocked(Node* element, RustFFI::InlineType, size_t source);
 
-static bool style_attribute_is_blocked_by_content_security_policy(Element& element, Utf16View value)
+bool RustFFI::web_dom_element_style_attribute_is_blocked_by_content_security_policy(Node* element, size_t value)
 {
     // OPTIMIZATION: Without a policy, nothing blocks the attribute.
-    if (element.document().relevant_settings_object().policy_container()->csp_list.policies().is_empty())
+    if (element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty())
         return false;
-    return web_rust_content_security_policy_inline_behavior_is_blocked(&element, RustFFI::InlineType::StyleAttribute, Utf16String::from_utf16(value).raw_identity());
+    return web_rust_content_security_policy_inline_behavior_is_blocked(element, RustFFI::InlineType::StyleAttribute, value);
 }
 
 void Element::clone_inline_style_from(Element const& source)
@@ -1567,26 +1509,26 @@ void Element::clone_inline_style_from(Element const& source)
     // NB: A source whose style attribute still awaits its check leaves the copy to make that check once connected. So
     //     does a source in another document, whose declarations were checked against another policy.
     auto const* source_declarations = source.inline_style_declarations();
-    if ((!m_inline_style && !m_element_core.data.inline_declarations()) || !source_declarations || source.m_style_attribute_awaits_content_security_policy_check || &source.document() != &document())
+    if ((!m_inline_style && !m_element_core.data.inline_declarations()) || !source_declarations || source.has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK) || &source.document() != &document())
         return;
     if (m_inline_style)
         m_inline_style->set_declarations(*source_declarations);
     else
         RustFFI::rust_dom_element_replace_inline_declarations(this, source_declarations);
-    m_style_attribute_awaits_content_security_policy_check = false;
+    set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
 void Element::check_awaiting_style_attribute()
 {
-    if (!m_style_attribute_awaits_content_security_policy_check)
+    if (!has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK))
         return;
-    m_style_attribute_awaits_content_security_policy_check = false;
+    set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
 
     auto value = attribute(HTML::AttributeNames::style);
     if (!value.has_value() || !inline_style_declarations())
         return;
-    if (!style_attribute_is_blocked_by_content_security_policy(*this, value->utf16_view()))
+    if (!RustFFI::web_dom_element_style_attribute_is_blocked_by_content_security_policy(this, value->raw_identity()))
         return;
     if (m_inline_style)
         m_inline_style->set_declarations_from_text({});
@@ -3041,151 +2983,55 @@ Optional<Element::Directionality> Element::directionality_unless_from_parent() c
     return static_cast<Directionality>(directionality);
 }
 
-// Whether the value of a blocking attribute has "render" among its blocking tokens.
-static bool blocking_tokens_contain_render(Utf16View tokens)
+void RustFFI::web_dom_element_class_list_attribute_changed(Node* element)
 {
-    size_t start = 0;
-    for (size_t i = 0; i <= tokens.length_in_code_units(); ++i) {
-        if (i != tokens.length_in_code_units() && !Infra::is_ascii_whitespace(tokens.code_unit_at(i)))
-            continue;
-        if (i > start && tokens.substring_view(start, i - start).equals_ignoring_ascii_case(u"render"sv))
-            return true;
-        start = i + 1;
-    }
-    return false;
+    as<Element>(*element).class_list_attribute_changed();
 }
 
-// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
-void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+void Element::class_list_attribute_changed()
 {
-    // AD-HOC: Everything below requires that there is no namespace, so return early if there is one.
-    //         `xml:lang` is the one exception: it is the element's language exactly as a bare `lang`
-    //         is, and the style engine is told a language moved by being told, not by asking.
-    if (namespace_.has_value()) {
-        if (namespace_ == Namespace::XML && local_name == HTML::AttributeNames::lang)
-            CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Language);
+    if (auto* rare_data = element_rare_data(); rare_data && rare_data->class_list)
+        rare_data->class_list->associated_attribute_changed();
+}
+
+bool RustFFI::web_dom_element_inline_style_is_updating(Node* element)
+{
+    auto inline_style = as<Element>(*element).inline_style();
+    return inline_style && inline_style->is_updating();
+}
+
+void RustFFI::web_dom_element_set_inline_style_from_attribute(Node* element, size_t raw_value)
+{
+    // NB: The empty text stands in for a value the element takes no declarations from.
+    bool text_is_value = raw_value != 0;
+    auto value = text_is_value ? Utf16String::from_raw(raw_value) : Utf16String {};
+    as<Element>(*element).set_inline_style_declarations_from_text(value.utf16_view(), text_is_value);
+}
+
+void Element::set_inline_style_declarations_from_text(Utf16View text, bool text_is_value)
+{
+    if (m_inline_style) {
+        m_inline_style->set_declarations_from_text(text);
         return;
     }
-
-    // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-mechanism
-    // Whenever a render-blocking element el becomes browsing-context disconnected, or el's blocking attribute's
-    // value is changed so that el is no longer potentially render-blocking, then unblock rendering on el.
-    // AD-HOC: An element that was not potentially render-blocking before the change is in the set for another reason,
-    //         which the change does not take away. See stylesheet_linked_resource_fetch_setup_steps() in Rust/src/html/link.rs.
-    if (local_name == HTML::AttributeNames::blocking
-        && document().is_render_blocking_element(*this)
-        && !is_potentially_render_blocking()
-        && old_value.has_value() && blocking_tokens_contain_render(old_value->utf16_view())) {
-        unblock_rendering();
-    }
-
-    switch (local_name.raw_identity()) {
-    case HTML::AttributeNames::id.raw_identity(): {
-        // NB: libweb_rust has already kept the element's new ID, and staged it with the style engine, see
-        //     Rust/src/dom/attributes.rs, so the old one is worked out from the old value.
-        Optional<Utf16FlyString> old_id;
-        if (old_value.has_value() && !old_value->is_empty())
-            old_id = Utf16FlyString::from_utf16(old_value->utf16_view());
-
-        // Setting the id an element already has moves nothing that is keyed by it.
-        if (id() != old_id) {
-            if (is_connected())
-                document().element_id_changed({}, *this, old_id);
-            CSS::record_element_id_changed(*this, id());
-        }
-        break;
-    }
-    case HTML::AttributeNames::class_.raw_identity():
-        // NB: libweb_rust has already parsed the classes, and staged those that joined or left with the style engine,
-        //     see Rust/src/dom/attributes.rs.
-        if (auto* rare_data = element_rare_data(); rare_data && rare_data->class_list)
-            rare_data->class_list->associated_attribute_changed();
-
-        if (style_node_id().value() == 0 && is_connected())
-            CSS::StyleEngineFFI::style_engine_record_waiting_element_classes_changed(this);
-        break;
-    case HTML::AttributeNames::style.raw_identity(): {
-        // https://drafts.csswg.org/cssom/#ref-for-cssstyledeclaration-updating-flag
-        if (m_inline_style && m_inline_style->is_updating())
-            return;
-        // The new declaration block has not replaced the old one yet, so this is the last point at
-        // which a deferred geometry-read boundary can commit its before-change style.
-        document().flush_deferred_style_change_event();
-        // NB: The text is the value of the attribute where `text_is_value` says so, and otherwise stands in for it.
-        auto set_inline_style_declarations_from_text = [&](Utf16View text, bool text_is_value) {
-            if (m_inline_style) {
-                m_inline_style->set_declarations_from_text(text);
-                return;
-            }
-            // NB: Elements that write the same text share its block, which an edit through the CSSOM replaces
-            //     rather than changes. The element's data keeps the block, see Rust/src/dom/element_core.rs, and says
-            //     whether it is the block every element that writes the value gets, which elements that adopt the data
-            //     take as theirs.
-            auto& inline_style_blocks = document().inline_style_blocks();
-            bool quirks = document().in_quirks_mode();
-            if (!text.is_empty()) {
-                if (auto* shared = inline_style_blocks.find(text, quirks)) {
-                    RustFFI::rust_dom_element_set_inline_declarations(this, shared, text_is_value);
-                    return;
-                }
-            }
-            CSS::Parser::ParsingParams parsing_params { document() };
-            parsing_params.rule_context.append(CSS::Parser::RuleContext::Style);
-            // NB: Only a block whose parse reported nothing is shared, so that a hit never hides a report.
-            bool parsed_cleanly = false;
-            auto* declarations = parse_css_property_declaration_block(parsing_params, text, &parsed_cleanly).leak_handle();
-            bool is_shared = false;
-            if (parsed_cleanly)
-                is_shared = text.is_empty() || inline_style_blocks.insert(text, quirks, *declarations);
-            RustFFI::rust_dom_element_set_inline_declarations(this, declarations, text_is_value && is_shared);
-        };
-        // https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
-        // However, if the Should element's inline behavior be blocked by Content Security Policy? algorithm returns
-        // "Blocked" when executed upon the attribute's element, "style attribute", and the attribute's value, then
-        // the style rules defined in the attribute's value must not be applied to the element.
-        // NB: The internal elements of a user agent shadow tree get their style attribute before they are inserted
-        //     into it, and are styled by the user agent rather than the document. So the check is made when an
-        //     element that is not connected becomes connected, and the resources its declarations use are fetched then.
-        // NB: Script that has the CSSOM object of the declarations can read them before that.
-        if (value.has_value() && !is_connected() && !m_inline_style) {
-            m_style_attribute_awaits_content_security_policy_check = true;
-            // OPTIMIZATION: An element that adopted the data of another element with the same attributes, as the
-            //               fragment parser has it do, has the declarations that the other got from the same value,
-            //               which every element of the document gets from it. Every write of an attribute leaves the
-            //               element with data of its own before this runs, so data that others hold too is adopted.
-            if (m_element_core.data.holder_count() > 1 && m_element_core.data.inline_declarations_are_shareable())
-                return;
-            set_inline_style_declarations_from_text(*value, true);
+    // NB: Elements that write the same text share its block, which an edit through CSSOM replaces rather than changes.
+    auto& inline_style_blocks = document().inline_style_blocks();
+    bool quirks = document().in_quirks_mode();
+    if (!text.is_empty()) {
+        if (auto* shared = inline_style_blocks.find(text, quirks)) {
+            RustFFI::rust_dom_element_set_inline_declarations(this, shared, text_is_value);
             return;
         }
-        m_style_attribute_awaits_content_security_policy_check = false;
-        if (!value.has_value()) {
-            set_inline_style_declarations_from_text({}, false);
-            return;
-        }
-        if (style_attribute_is_blocked_by_content_security_policy(*this, *value)) {
-            set_inline_style_declarations_from_text({}, false);
-            return;
-        }
-        set_inline_style_declarations_from_text(*value, true);
-        break;
     }
-    case HTML::AttributeNames::dir.raw_identity():
-        // NB: libweb_rust reads the state of the dir attribute from its value, see Rust/src/html/directionality.rs.
-        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::DirAttribute);
-        break;
-    case HTML::AttributeNames::lang.raw_identity():
-        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Language);
-        break;
-    case HTML::AttributeNames::part.raw_identity():
-        // NB: libweb_rust parses the part names of the element before it publishes them, see
-        //     Rust/src/css/style/element_parts.rs.
-        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Part);
-        break;
-    case HTML::AttributeNames::exportparts.raw_identity():
-        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::ExportParts);
-        break;
-    }
+    CSS::Parser::ParsingParams parsing_params { document() };
+    parsing_params.rule_context.append(CSS::Parser::RuleContext::Style);
+    // NB: Only a block whose parse reported nothing is shared, so that a hit never hides a report.
+    bool parsed_cleanly = false;
+    auto* declarations = parse_css_property_declaration_block(parsing_params, text, &parsed_cleanly).leak_handle();
+    bool is_shared = false;
+    if (parsed_cleanly)
+        is_shared = text.is_empty() || inline_style_blocks.insert(text, quirks, *declarations);
+    RustFFI::rust_dom_element_set_inline_declarations(this, declarations, text_is_value && is_shared);
 }
 
 Optional<Utf16FlyString> Element::name() const
@@ -3501,23 +3347,6 @@ void Element::unblock_rendering()
     document.remove_render_blocking_element(*this);
 }
 
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#potentially-render-blocking
-bool Element::is_potentially_render_blocking()
-{
-    // An element is potentially render-blocking if its blocking tokens set contains "render", or if it is
-    // implicitly potentially render-blocking, which will be defined at the individual elements.
-    if (is_html_link_element() && RustFFI::rust_html_link_is_implicitly_potentially_render_blocking(this))
-        return true;
-    if (is_html_script_element() && RustFFI::rust_html_script_is_implicitly_potentially_render_blocking(this))
-        return true;
-    if (is_html_style_element() && RustFFI::rust_html_style_is_implicitly_potentially_render_blocking(this))
-        return true;
-    if (namespace_uri() != Namespace::HTML || !local_name().is_one_of(HTML::TagNames::link, HTML::TagNames::script, HTML::TagNames::style))
-        return false;
-    auto value = attribute(HTML::AttributeNames::blocking);
-    return value.has_value() && blocking_tokens_contain_render(value->utf16_view());
-}
-
 // NB: A plain HTML element can run the rest of its removing steps in Rust, see Rust/src/dom/steps.rs.
 void RustFFI::web_dom_element_run_pointer_lock_removing_steps(Node* element)
 {
@@ -3531,11 +3360,6 @@ void RustFFI::web_dom_element_did_lose_focus(Node* element)
 }
 
 // NB: What the script elements ask of elements, see Rust/src/html/script.rs.
-bool RustFFI::web_dom_element_is_potentially_render_blocking(Node* element)
-{
-    return as<Element>(*element).is_potentially_render_blocking();
-}
-
 bool RustFFI::web_dom_element_is_render_blocking(Node* element)
 {
     return element->document().is_render_blocking_element(as<Element>(*element));

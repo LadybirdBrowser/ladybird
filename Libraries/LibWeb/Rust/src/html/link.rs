@@ -405,7 +405,7 @@ fn link_types(link_types: Utf16StringUnits<'_>) -> u8 {
 
 /// Whether the blocking attribute value `tokens` holds the render token.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#blocking-attribute
-fn blocking_tokens_contain_render(tokens: Utf16StringUnits<'_>) -> bool {
+pub(super) fn blocking_tokens_contain_render(tokens: Utf16StringUnits<'_>) -> bool {
     let length = tokens.len();
     let mut start = 0;
     for position in 0..=length {
@@ -866,9 +866,19 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, link: NodeRef) {
     }
 }
 
-fn is_potentially_render_blocking(element: NodeRef) -> bool {
-    // SAFETY: The element is live.
-    unsafe { script::web_dom_element_is_potentially_render_blocking(element.cell().into()) }
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#potentially-render-blocking
+pub(super) fn is_potentially_render_blocking(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // An element is potentially render-blocking if its blocking tokens set contains "render", or if it is implicitly
+    // potentially render-blocking, which will be defined at the individual elements.
+    let is_implicitly_potentially_render_blocking = match element.class_id() {
+        NodeClassId::HTMLLinkElement => is_implicitly_potentially_render_blocking(element),
+        NodeClassId::HTMLScriptElement => script::is_implicitly_potentially_render_blocking(main_thread, element),
+        NodeClassId::HTMLStyleElement => style_element::is_implicitly_potentially_render_blocking(main_thread, element),
+        _ => return false,
+    };
+    is_implicitly_potentially_render_blocking
+        || attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("blocking"))
+            .is_some_and(|tokens| blocking_tokens_contain_render(tokens.units()))
 }
 
 fn block_rendering(element: NodeRef) {
@@ -1150,7 +1160,7 @@ fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link:
         && (core.has_link_type(LINK_TYPE_ICON)
             || !core.has_link_type(LINK_TYPE_STYLESHEET)
             || core.fetch_controller.get().is_none()
-            || !(is_potentially_render_blocking(link) || holds_first_rendering(link))
+            || !(is_potentially_render_blocking(main_thread, link) || holds_first_rendering(link))
             || !media_attribute_matches_environment(main_thread, link))
     {
         unblock_rendering(link);
@@ -1336,7 +1346,7 @@ pub fn stylesheet_linked_resource_fetch_setup_steps(
     // 3. If element's media attribute's value matches the environment and element is potentially render-blocking, then
     //    block rendering on element.
     let media_matches_environment = media_attribute_matches_environment(main_thread, link);
-    if media_matches_environment && is_potentially_render_blocking(link) {
+    if media_matches_environment && is_potentially_render_blocking(main_thread, link) {
         block_rendering(link);
     }
 
@@ -1812,9 +1822,7 @@ pub extern "C" fn rust_html_link_element_has_icon_link_type(link: EntryNode<'_>)
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_link_is_implicitly_potentially_render_blocking(link: EntryNode<'_>) -> bool {
-    let (_, link) = link.enter();
+fn is_implicitly_potentially_render_blocking(link: NodeRef) -> bool {
     // A link element of this type is implicitly potentially render-blocking if the element was created by its node
     // document's parser.
     link_core(&link).parser_document() == Some(link.document())

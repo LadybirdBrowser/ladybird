@@ -1,4 +1,7 @@
 /*
+ * Copyright (c) 2018-2024, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2022-2023, Sam Atkins <atkinssj@serenityos.org>
+ * Copyright (c) 2025, Simon Farre <simon.farre.cx@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -6,11 +9,22 @@
 
 //! Elements as Rust reaches them: nodes whose cells embed an element core, which Rust reads in place.
 
+use core::ptr::NonNull;
+
+use super::attributes::fly_string_of;
+use super::document;
 use super::element_core::Attribute;
+use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_IS_CUSTOM;
+use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK;
 use super::element_core::ElementCore;
+use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::set_needs_layout_tree_update;
 use super::node::Node;
+use super::node_class::NodeClassId;
+use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_FAILED;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
@@ -18,10 +32,47 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
+use super::qualified_name::QualifiedNameImpl;
+use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use crate::css::state_invalidation::invalidate_after_custom_element_state_change;
+use crate::css::style::arrivals::ElementInputChange;
+use crate::css::style::arrivals::record_element_input_changed;
+use crate::css::style::arrivals::record_waiting_element_classes_changed;
+use crate::css::style::arrivals::web_css_record_element_id_changed;
 use crate::css::style::pipeline::Record;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
+use crate::editing::spelling;
+use crate::html::html_element::input_method_context_changed;
+use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
+use crate::html::table;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    fn web_dom_element_class_list_attribute_changed(element: RawNodeRef);
+
+    /// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
+    fn web_dom_element_inline_style_is_updating(element: RawNodeRef) -> bool;
+
+    /// `value` is a raw word, or 0 where the element takes no declarations from the attribute.
+    fn web_dom_element_set_inline_style_from_attribute(element: RawNodeRef, value: usize);
+
+    /// https://w3c.github.io/webappsec-csp/#should-block-inline
+    fn web_dom_element_style_attribute_is_blocked_by_content_security_policy(element: RawNodeRef, value: usize)
+    -> bool;
+
+    /// `old_value` and `value` are raw words, or 0 for none.
+    fn web_dom_element_tell_style_engine_of_attribute_change(
+        element: RawNodeRef,
+        name: NonNull<QualifiedNameImpl>,
+        old_value: usize,
+        value: usize,
+    );
+
+    fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
+
+    fn web_layout_restamp_table_spans(element: RawNodeRef);
+}
 
 /// An element of the DOM, borrowed on the main thread for `'a`, during which the DOM does not change. Made from a node
 /// handle that is an element.
@@ -195,6 +246,205 @@ pub(crate) fn set_prefix(main_thread: &mut MainThread<'_>, element: NodeRef, pre
             .core
             .qualified_name()
             .set_prefix(main_thread, prefix);
+    }
+}
+
+/// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
+fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<BorrowedString<'_>>,
+    value: Option<BorrowedString<'_>>,
+) {
+    let local_name = name.local_name().raw_identity();
+
+    // NB: The only attribute in a namespace that has steps is xml:lang, which gives the element's language as lang does.
+    if let Some(namespace) = name.namespace() {
+        if namespace.raw_identity() == crate::namespace::XML.raw_identity() && local_name == ak::fly_string_raw!("lang")
+        {
+            record_element_input_changed(main_thread, element, ElementInputChange::Language);
+        }
+        return;
+    }
+
+    if local_name == ak::fly_string_raw!("id") {
+        // NB: The element already has its new ID, see handle_attribute_changes_of().
+        let old_id = old_value
+            .filter(|old_value| !old_value.units().is_empty())
+            .map(fly_string_of);
+
+        // Setting the id an element already has moves nothing that is keyed by it.
+        let id = element.element_core().expect("only an element has an ID").id();
+        if id.map(FlyStringField::raw_identity) != old_id.as_ref().map(ak::Utf16FlyString::raw_identity) {
+            if element.is_connected() {
+                document::element_id_changed(main_thread, element.document(), element, old_id);
+            }
+            // SAFETY: The element is live.
+            unsafe { web_css_record_element_id_changed(element.cell()) };
+        }
+    } else if local_name == ak::fly_string_raw!("class") {
+        // NB: The element already has its new classes, see handle_attribute_changes_of().
+        let core = element.element_core().expect("only an element has classes");
+        if core.extra_flags() & ELEMENT_EXTRA_HAS_CLASS_LIST != 0 {
+            // SAFETY: The element is live.
+            unsafe { web_dom_element_class_list_attribute_changed(element) };
+        }
+
+        if element.core().style_node_id().is_none() && element.is_connected() {
+            record_waiting_element_classes_changed(main_thread, element);
+        }
+    } else if local_name == ak::fly_string_raw!("style") {
+        style_attribute_changed(element, value);
+    } else if local_name == ak::fly_string_raw!("dir") {
+        record_element_input_changed(main_thread, element, ElementInputChange::DirAttribute);
+    } else if local_name == ak::fly_string_raw!("lang") {
+        record_element_input_changed(main_thread, element, ElementInputChange::Language);
+    } else if local_name == ak::fly_string_raw!("part") {
+        record_element_input_changed(main_thread, element, ElementInputChange::Part);
+    } else if local_name == ak::fly_string_raw!("exportparts") {
+        record_element_input_changed(main_thread, element, ElementInputChange::ExportParts);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
+fn style_attribute_changed(element: NodeRef, value: Option<BorrowedString<'_>>) {
+    // SAFETY: The element is live, and its prefix does not change during the call.
+    let has_inline_style_object = unsafe { element_prefix(&element).has_inline_style_object() };
+
+    // https://drafts.csswg.org/cssom/#ref-for-cssstyledeclaration-updating-flag
+    // SAFETY: The element is live.
+    if has_inline_style_object && unsafe { web_dom_element_inline_style_is_updating(element) } {
+        return;
+    }
+
+    // NB: This is the last point at which the style from before the change can be committed.
+    flush_deferred_style_change_event(element.document());
+
+    let core = element.element_core().expect("only an element has a style attribute");
+    let set_inline_style = |value: Option<BorrowedString<'_>>| {
+        // SAFETY: The element is live, and the caller holds a reference to the value.
+        unsafe { web_dom_element_set_inline_style_from_attribute(element, value.map_or(0, BorrowedString::raw)) };
+    };
+
+    // However, if the Should element's inline behavior be blocked by Content Security Policy? algorithm returns
+    // "Blocked" when executed upon the attribute's element, "style attribute", and the attribute's value, then
+    // the style rules defined in the attribute's value must not be applied to the element.
+    // NB: The elements of user agent shadow trees are exempt, but get their style attribute before they are inserted.
+    // NB: Script that has the CSSOM object of the declarations can read them before that.
+    let awaits_check = value.is_some() && !element.is_connected() && !has_inline_style_object;
+    core.set_state_flag(
+        ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK,
+        awaits_check,
+    );
+    if awaits_check {
+        // OPTIMIZATION: Data adopted from another element already has the declarations of the same value.
+        if core.data().is_shared() && core.data().inline_declarations_are_shareable() {
+            return;
+        }
+        set_inline_style(value);
+        return;
+    }
+
+    set_inline_style(value.filter(|value| !style_attribute_is_blocked_by_content_security_policy(element, *value)));
+}
+
+fn style_attribute_is_blocked_by_content_security_policy(element: NodeRef, value: BorrowedString<'_>) -> bool {
+    // SAFETY: The element is live, and the caller holds a reference to the value.
+    unsafe { web_dom_element_style_attribute_is_blocked_by_content_security_policy(element, value.raw()) }
+}
+
+pub(super) fn tell_style_engine_of_attribute_change(
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<BorrowedString<'_>>,
+    value: Option<BorrowedString<'_>>,
+) {
+    // SAFETY: The element is live, and the caller holds references to the name and the values.
+    unsafe {
+        web_dom_element_tell_style_engine_of_attribute_change(
+            element,
+            name.into(),
+            old_value.map_or(0, BorrowedString::raw),
+            value.map_or(0, BorrowedString::raw),
+        );
+    }
+}
+
+pub(super) fn run_attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    old_value: Option<BorrowedString<'_>>,
+    value: Option<BorrowedString<'_>>,
+    value_changed: bool,
+) {
+    attribute_change_steps(main_thread, element, name, old_value, value);
+
+    if !value_changed {
+        return;
+    }
+
+    // NB: The style engine also hears of the changes that attribute_change_steps() returns early for.
+    tell_style_engine_of_attribute_change(element, name, old_value, value);
+
+    let document = element.document();
+    let local_name = name.local_name().raw_identity();
+    if [
+        ak::fly_string_raw!("spellcheck"),
+        ak::fly_string_raw!("readonly"),
+        ak::fly_string_raw!("disabled"),
+        ak::fly_string_raw!("type"),
+        ak::fly_string_raw!("contenteditable"),
+    ]
+    .contains(&local_name)
+        && document
+            .document_core()
+            .has_style_flag(DOCUMENT_STYLE_HAS_SPELLING_MARKERS)
+    {
+        spelling::did_change_checking_state(main_thread, element);
+    }
+
+    // NB: Whether the focused area is mutable is part of the input method state, which asks the UI for a keyboard.
+    if local_name == ak::fly_string_raw!("readonly") && document.document_core().focused_area() == Some(element) {
+        input_method_context_changed(document);
+    }
+
+    if [
+        ak::fly_string_raw!("colspan"),
+        ak::fly_string_raw!("rowspan"),
+        ak::fly_string_raw!("span"),
+    ]
+    .contains(&local_name)
+    {
+        table::publish_spans(main_thread, element);
+        // SAFETY: The element is live.
+        unsafe { web_layout_restamp_table_spans(element) };
+
+        // NB: The spans decide which cells of the table's grid are missing, which its boxes fill.
+        let effective_span = |value: Option<BorrowedString<'_>>| {
+            let value = value.as_ref().map(BorrowedString::units);
+            if local_name == ak::fly_string_raw!("colspan") {
+                table_cell_column_span(value)
+            } else if local_name == ak::fly_string_raw!("rowspan") {
+                table_cell_row_span(value)
+            } else {
+                1
+            }
+        };
+        if element.class_id() == NodeClassId::HTMLTableCellElement
+            && effective_span(old_value) != effective_span(value)
+            && let Some(table) = element
+                .ancestors()
+                .find(|ancestor| ancestor.class_id() == NodeClassId::HTMLTableElement)
+        {
+            set_needs_layout_tree_update(main_thread, table, LayoutTreeUpdateReason::TableCellSpanAttribute);
+        }
+    }
+
+    if local_name == ak::fly_string_raw!("id") || local_name == ak::fly_string_raw!("class") {
+        // SAFETY: The element is live.
+        unsafe { web_dom_element_invalidate_content_blocker_style_if_needed(element) };
     }
 }
 

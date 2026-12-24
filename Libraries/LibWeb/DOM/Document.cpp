@@ -6669,23 +6669,6 @@ void Document::subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node
     }
 }
 
-void Document::element_id_changed(Badge<DOM::Element>, GC::Ref<DOM::Element> element, Optional<Utf16FlyString> old_id)
-{
-    // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.
-    RustFFI::rust_html_reset_form_owners_of_elements_with_form_attribute(this);
-
-    // NB: libweb_rust has moved the element between the entries of the map of elements by ID, see
-    //     Rust/src/dom/id_map.rs, and among the potentially named elements, see Rust/src/html/named_properties.rs.
-    auto new_id = element->id();
-    note_svg_paint_resources_changed();
-    if (old_id.has_value()) {
-        svg_resource_id_changed(*old_id);
-    }
-    if (new_id.has_value()) {
-        svg_resource_id_changed(*new_id);
-    }
-}
-
 void Document::element_with_id_was_added(Badge<DOM::Element>, GC::Ref<DOM::Element> element)
 {
     // NB: libweb_rust keeps the elements with a form attribute, see Rust/src/html/form_owner.rs.

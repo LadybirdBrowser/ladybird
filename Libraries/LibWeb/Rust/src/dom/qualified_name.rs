@@ -129,8 +129,8 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         _ => 0,
     };
     let step_facts = match ascii {
-        // The names DOM::Element::attribute_changed() acts on.
-        b"blocking" | b"class" | b"style" | b"dir" | b"lang" | b"part" | b"exportparts" => LOCAL_NAME_HAS_BASE_STEPS,
+        // The names element::attribute_change_steps() acts on.
+        b"class" | b"style" | b"dir" | b"lang" | b"part" | b"exportparts" => LOCAL_NAME_HAS_BASE_STEPS,
         // https://w3c.github.io/aria/#ARIAMixin
         b"aria-activedescendant"
         | b"aria-controls"
@@ -141,13 +141,13 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         | b"aria-labelledby"
         | b"aria-owns" => LOCAL_NAME_REFLECTS_ARIA_ELEMENTS,
         // NB: The steps for an element's id do nothing where the value stays the same.
-        // The names DOM::Element::run_attribute_change_steps() acts on: the spell checking state, and table spans.
+        // The names element::run_attribute_change_steps() acts on: the spell checking state, and table spans.
         b"id" | b"spellcheck" | b"readonly" | b"disabled" | b"type" | b"colspan" | b"rowspan" | b"span" => {
             LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE
         }
         b"contenteditable" => LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE | LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
         // The names html_element::attribute_change_steps() acts on, and the event handler content attributes.
-        b"inert" | b"inputmode" | b"nonce" | b"popover" => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
+        b"blocking" | b"inert" | b"inputmode" | b"nonce" | b"popover" => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
         _ if ascii.starts_with(b"on") => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
         _ => 0,
     };

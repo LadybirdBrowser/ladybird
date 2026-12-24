@@ -777,12 +777,13 @@ void defer_validity_states(DOM::Element& element)
         style_engine->defer_element_validity_states(element);
 }
 
-void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> const& new_value)
+void StyleEngineFFI::web_css_record_element_id_changed(DOM::Node const* node)
 {
+    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
     auto* style_engine = style_engine_for_identified(element);
     if (!style_engine) {
-        if (new_value.has_value())
-            StyleEngineFFI::style_engine_record_waiting_element_name_changed(&element, new_value->raw_identity(), false);
+        if (element.id().has_value())
+            StyleEngineFFI::style_engine_record_waiting_element_name_changed(&element, element.id()->raw_identity(), false);
         return;
     }
 

@@ -29,7 +29,7 @@
 //! | ElementPrefix | animations | Animations::Animatable::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
 //! | ElementPrefix | installed_style | DOM::Element::m_installed_style, a CSS::InstalledStyle | the style engine reaching the element's record |
 //! | ElementPrefix | animation_subtree_style_generation | DOM::Element::m_animation_subtree_style_generation, a u64 | the animation bookkeeping in Rust |
-//! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_is_being_activated to m_style_attribute_awaits_content_security_policy_check | flags Rust reads, in the core |
+//! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_style_uses_attr_css_function to m_style_uses_tree_counting_function | flags Rust reads, in the core |
 //! | ElementPrefix | inline_style | DOM::Element::m_inline_style, a GC::Member<CSS::CSSStyleProperties> | the GC API crate |
 //!
 //! Each level starts after all of the level above it, padding included, which is where #[repr(C)] places a nested
@@ -653,6 +653,17 @@ impl ElementPrefix {
         !self.parent_node.node.rare_data.is_null()
     }
 
+    /// Whether the element has a CSSOM object of the declarations of its style attribute, which C++ keeps.
+    ///
+    /// # Safety
+    ///
+    /// As for has_cxx_edges().
+    #[inline(always)]
+    pub(super) unsafe fn has_inline_style_object(&self) -> bool {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { !self.inline_style.holds([0]) }
+    }
+
     /// Whether the element's style attribute has declarations, which its data keeps, or a CSSOM object of them, which
     /// C++ keeps.
     ///
@@ -662,7 +673,7 @@ impl ElementPrefix {
     #[inline(always)]
     pub(super) unsafe fn has_inline_style(&self) -> bool {
         // SAFETY: Guaranteed by the caller.
-        self.core.data().inline_declarations().is_some() || unsafe { !self.inline_style.holds([0]) }
+        self.core.data().inline_declarations().is_some() || unsafe { self.has_inline_style_object() }
     }
 }
 

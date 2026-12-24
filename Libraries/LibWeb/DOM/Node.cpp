@@ -1988,6 +1988,8 @@ void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateR
             return SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData;
         case LayoutTreeUpdateReason::StyleChange:
             return SetNeedsLayoutTreeUpdateReason::StyleChange;
+        case LayoutTreeUpdateReason::TableCellSpanAttribute:
+            return SetNeedsLayoutTreeUpdateReason::TableCellSpanAttribute;
         case LayoutTreeUpdateReason::WhitespaceTextBoxChange:
             return SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange;
         }
@@ -3487,7 +3489,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .enqueue_mutation_records = web_mutation_observer_enqueue_records,
     .transient_registered_observer_added = web_mutation_observer_transient_registered_observer_added,
-    .attribute_changed = RustAttributeHooks::attribute_changed,
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,

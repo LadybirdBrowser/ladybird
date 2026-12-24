@@ -61,6 +61,7 @@ use crate::dom::trace::WrappableMember;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::image::cors_setting_attribute_from_keyword;
+use crate::html::link::is_potentially_render_blocking;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -122,8 +123,6 @@ unsafe extern "C" {
     /// Registers an import map given the relevant global object of `element` and `result`.
     fn web_html_script_element_register_an_import_map(element: NonNull<NodeCell>, result: NonNull<c_void>);
 
-    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#potentially-render-blocking
-    pub(crate) fn web_dom_element_is_potentially_render_blocking(element: NonNull<NodeCell>) -> bool;
     /// Whether `element` is in the render-blocking element set of its node document.
     pub(crate) fn web_dom_element_is_render_blocking(element: NonNull<NodeCell>) -> bool;
     /// https://html.spec.whatwg.org/multipage/dom.html#block-rendering
@@ -1053,9 +1052,8 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
     };
 
     // 7. If el is potentially render-blocking, then block rendering on el.
-    // SAFETY: The element is live.
-    if unsafe { web_dom_element_is_potentially_render_blocking(element.cell().into()) } {
-        // SAFETY: As above.
+    if is_potentially_render_blocking(main_thread, element) {
+        // SAFETY: The element is live.
         unsafe { web_dom_element_block_rendering(element.cell().into()) };
     }
 
@@ -1130,10 +1128,9 @@ fn fetch_inline_module_script(main_thread: &mut MainThread<'_>, element: NodeRef
     );
 
     // 2. If el is potentially render-blocking:
-    // SAFETY: The element is live.
-    if unsafe { web_dom_element_is_potentially_render_blocking(element.cell().into()) } {
+    if is_potentially_render_blocking(main_thread, element) {
         // 1. Block rendering on el.
-        // SAFETY: As above.
+        // SAFETY: The element is live.
         unsafe { web_dom_element_block_rendering(element.cell().into()) };
 
         // 2. Set options's render-blocking to true.
@@ -1250,19 +1247,16 @@ pub extern "C" fn rust_html_script_element_is_ready_to_be_parser_executed(elemen
     is_ready_to_be_parser_executed(&mut main_thread, element)
 }
 
-/// Whether `element`, an HTML script element, is implicitly potentially render-blocking.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_script_is_implicitly_potentially_render_blocking(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
-    let core = script_core(&mut main_thread, element);
+pub(super) fn is_implicitly_potentially_render_blocking(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    let core = script_core(main_thread, element);
 
     // A script element el is implicitly potentially render-blocking if el's type is "classic", el is parser-inserted,
     // and el does not have an async or defer attribute.
     core.script_type.get() == ScriptType::Classic
         && core.parser_document().is_some()
-        && !has_content_attribute(&main_thread, element, ak::fly_string_raw!("async"))
-        && !has_content_attribute(&main_thread, element, ak::fly_string_raw!("defer"))
+        && !has_content_attribute(main_thread, element, ak::fly_string_raw!("async"))
+        && !has_content_attribute(main_thread, element, ak::fly_string_raw!("defer"))
 }
 
 fn has_content_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
