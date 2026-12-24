@@ -24,7 +24,6 @@ struct Frame {
 
 struct DecodedImage {
     bool is_animated { false };
-    Gfx::FloatPoint scale { 1, 1 };
     u32 loop_count { 0 };
     // Only the first of an animated image. Empty for a still image that reached the limit from which its frame is left out.
     Vector<Frame> frames;

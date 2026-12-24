@@ -33,7 +33,7 @@ static bool reply_is_accepted(Gfx::BitmapSequence sequence, Vector<u32> duration
     auto client = adopt_ref(*new ImageDecoderClient::Client(move(paired.local)));
     auto server = MUST(paired.remote_handle.create_transport());
     auto promise = client->decode_image(ImageDecoderClient::share_encoded_data("x"sv.bytes()), {}, {});
-    ImageDecoder::ImageData image { is_animated == IsAnimated::Yes, 0, move(sequence), move(durations), { 1, 1 }, {}, {}, { 1, 1 }, false };
+    ImageDecoder::ImageData image { is_animated == IsAnimated::Yes, 0, move(sequence), move(durations), {}, {}, { 1, 1 }, false };
     auto buffer = MUST(Messages::ImageDecoderServer::DecodeImageResponse::static_encode(image));
     buffer.set_request_id(1);
     MUST(buffer.transfer_message(*server));
