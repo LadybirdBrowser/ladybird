@@ -187,10 +187,10 @@ static void connect_storage_for_storage_event_listener(HTML::Window& window)
     if (!document || !document->is_fully_active())
         return;
 
-    if (auto local_storage = window.local_storage(); !local_storage.is_error())
-        local_storage.value()->connect();
-    if (auto session_storage = window.session_storage(); !session_storage.is_error())
-        session_storage.value()->connect();
+    if (auto local_storage = window.local_storage())
+        local_storage->connect();
+    if (auto session_storage = window.session_storage())
+        session_storage->connect();
 }
 
 static void notify_page_that_window_listens_for_gamepad_events(HTML::Window& window)

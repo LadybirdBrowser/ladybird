@@ -174,6 +174,12 @@ void web_html_window_consume_history_action_user_activation(GC::ForeignCell&);
 void web_html_window_notify_about_user_activation(GC::ForeignCell&);
 void web_html_run_activation_notification_steps(DOM::Document&, Window::NotifyPageClient);
 void web_html_window_consume_user_activation(GC::ForeignCell&);
+void web_html_window_focus(GC::ForeignCell&);
+Storage* web_html_window_local_storage(GC::ForeignCell&);
+Storage* web_html_window_session_storage(GC::ForeignCell&);
+i32 web_html_window_inner_width(GC::ForeignCell&);
+i32 web_html_window_inner_height(GC::ForeignCell&);
+double web_html_window_device_pixel_ratio(GC::ForeignCell&);
 }
 
 GC_DEFINE_ALLOCATOR(Window);
@@ -497,50 +503,14 @@ void Window::fire_a_page_transition_event(Utf16FlyString const& event_name, bool
     dispatch_event_with_legacy_target_override(event);
 }
 
-// https://html.spec.whatwg.org/multipage/webstorage.html#dom-localstorage
-WebIDL::ExceptionOr<GC::Ref<Storage>> Window::local_storage()
+GC::Ptr<Storage> Window::local_storage()
 {
-    // 1. If this's associated Document's local storage holder is non-null, then return this's associated Document's local storage holder.
-    auto& associated_document = this->associated_document();
-    if (auto storage = associated_document.local_storage_holder())
-        return GC::Ref { *storage };
-
-    // 2. Let map be the result of running obtain a local storage bottle map with this's relevant settings object and "localStorage".
-    // 3. If map is failure, then throw a "SecurityError" DOMException.
-    // 4. Let storage be a new Storage object whose map is map.
-    // NB: The bottle map is Rust's, so Storage::create() obtains it, and returns null for failure.
-    auto storage = Storage::create(*this, Storage::Type::Local);
-    if (!storage)
-        return WebIDL::SecurityError::create("localStorage is not available"_utf16);
-
-    // 5. Set this's associated Document's local storage holder to storage.
-    associated_document.set_local_storage_holder(storage);
-
-    // 6. Return storage.
-    return GC::Ref { *storage };
+    return web_html_window_local_storage(m_state);
 }
 
-// https://html.spec.whatwg.org/multipage/webstorage.html#dom-sessionstorage
-WebIDL::ExceptionOr<GC::Ref<Storage>> Window::session_storage()
+GC::Ptr<Storage> Window::session_storage()
 {
-    // 1. If this's associated Document's session storage holder is non-null, then return this's associated Document's session storage holder.
-    auto& associated_document = this->associated_document();
-    if (auto storage = associated_document.session_storage_holder())
-        return GC::Ref { *storage };
-
-    // 2. Let map be the result of running obtain a session storage bottle map with this's relevant settings object and "sessionStorage".
-    // 3. If map is failure, then throw a "SecurityError" DOMException.
-    // 4. Let storage be a new Storage object whose map is map.
-    // NB: The bottle map is Rust's, so Storage::create() obtains it, and returns null for failure.
-    auto storage = Storage::create(*this, Storage::Type::Session);
-    if (!storage)
-        return WebIDL::SecurityError::create("sessionStorage is not available"_utf16);
-
-    // 5. Set this's associated Document's session storage holder to storage.
-    associated_document.set_session_storage_holder(storage);
-
-    // 6. Return storage.
-    return GC::Ref { *storage };
+    return web_html_window_session_storage(m_state);
 }
 
 bool Window::has_sticky_activation() const
@@ -669,247 +639,6 @@ GC::Ref<WindowProxy> Window::window() const
     return global_this_window_proxy(*this);
 }
 
-// https://html.spec.whatwg.org/multipage/window-object.html#dom-self
-GC::Ref<WindowProxy> Window::self() const
-{
-    // The window, frames, and self getter steps are to return this's relevant realm.[[GlobalEnv]].[[GlobalThisValue]].
-    return global_this_window_proxy(*this);
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-2
-GC::Ref<DOM::Document const> Window::document() const
-{
-    // The document getter steps are to return this's associated Document.
-    return associated_document();
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name
-Utf16String Window::name() const
-{
-    // 1. If this's navigable is null, then return the empty string.
-    if (!navigable())
-        return {};
-
-    // 2. Return this's navigable's target name.
-    return navigable()->target_name();
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#apis-for-creating-and-navigating-browsing-contexts-by-name:dom-name
-void Window::set_name(Utf16View name)
-{
-    // 1. If this's navigable is null, then return.
-    auto navigable = this->navigable();
-    if (!navigable)
-        return;
-
-    // 2. Set this's navigable's active session history entry's document state's navigable target name to the given value.
-    if (navigable->target_name() == name)
-        return;
-    auto navigable_target_name = Utf16String::from_utf16(name);
-    navigable->active_session_history_entry()->document_state()->set_navigable_target_name(navigable_target_name);
-    navigable->page().client().page_did_set_navigable_target_name(navigable->id(), navigable->active_document()->id(), navigable_target_name);
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-close
-void Window::close()
-{
-    // 1. Let thisTraversable be this's navigable.
-    auto traversable = navigable();
-
-    // 2. If thisTraversable is not a top-level traversable, then return.
-    if (!traversable || !traversable->is_top_level_traversable())
-        return;
-
-    // 3. If thisTraversable's is closing is true, then return.
-    if (traversable->is_closing())
-        return;
-
-    // 4. Let browsingContext be thisTraversable's active browsing context.
-    // NB: Familiarity is checked on the navigables whose active browsing contexts these are.
-
-    auto& incumbent_global_object = HTML::incumbent_window();
-
-    // 5. Let sourceSnapshotParams be the result of snapshotting source snapshot params given the incumbent global object's
-    //    associated Document.
-    auto source_snapshot_params = snapshot_source_snapshot_params(incumbent_global_object.associated_document());
-
-    auto incumbent_navigable = incumbent_global_object.navigable();
-    if (!incumbent_navigable)
-        return;
-
-    // 6. If all the following are true:
-    if (
-        // thisTraversable is script-closable;
-        traversable->is_script_closable()
-
-        // the incumbent global object's browsing context is familiar with browsingContext; and
-        && incumbent_navigable->is_familiar_with(*traversable)
-
-        // the incumbent global object's navigable is allowed by sandboxing to navigate thisTraversable, given sourceSnapshotParams,
-        && incumbent_navigable->allowed_by_sandboxing_to_navigate(*traversable, source_snapshot_params))
-    // then:
-    {
-        // 1. Set thisTraversable's is closing to true.
-        traversable->set_closing(true);
-
-        // 2. Queue a task on the DOM manipulation task source to definitely close thisTraversable.
-        HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(incumbent_global_object), GC::create_function(GC::Heap::the(), GC::captures(traversable), [](auto& traversable) {
-            as<LocalTraversableNavigable>(*traversable).definitely_close_top_level_traversable();
-        }));
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-closed
-bool Window::closed() const
-{
-    // The closed getter steps are to return true if this's navigable is null or its is closing is true; otherwise
-    // false.
-    if (auto navigable = this->navigable(); !navigable || navigable->is_closing())
-        return true;
-
-    return false;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history
-GC::Ref<History> Window::history() const
-{
-    // The history getter steps are to return this's associated Document's history object.
-    return associated_document().history();
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-stop
-void Window::stop()
-{
-    // 1. If this's navigable is null, then return.
-    auto navigable = this->navigable();
-    if (!navigable)
-        return;
-
-    // 2. Stop loading this's navigable.
-    navigable->stop_loading();
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-window-focus
-void Window::focus()
-{
-    // 1. Let current be this's navigable.
-    auto current = navigable();
-
-    // 2. If current is null, then return.
-    if (!current)
-        return;
-
-    // 3. If the allow focus steps given current's active document return false, then return.
-    if (!document()->allow_focus())
-        return;
-
-    // 4. Run the focusing steps with current.
-    // FIXME: We should pass in the browsing context itself instead of the active document, however the focusing steps don't currently accept browsing contexts.
-    //        Passing in a browsing context always makes it resolve to its active document for focus, so this is fine for now.
-    DOM::RustFFI::rust_html_run_focusing_steps(current->active_document().ptr(), nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-
-    // FIXME: 5. If current is a top-level traversable, user agents are encouraged to trigger some sort of notification to
-    //           indicate to the user that the page is attempting to gain focus.
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-window-blur
-void Window::blur()
-{
-    // The Window blur() method steps are to do nothing.
-}
-
-// https://html.spec.whatwg.org/multipage/window-object.html#dom-frames
-GC::Ref<WindowProxy> Window::frames() const
-{
-    // The window, frames, and self getter steps are to return this's relevant realm.[[GlobalEnv]].[[GlobalThisValue]].
-    return global_this_window_proxy(*this);
-}
-
-// https://html.spec.whatwg.org/multipage/window-object.html#dom-length
-u32 Window::length()
-{
-    // The length getter steps are to return this's associated Document's document-tree child navigables's size.
-    return associated_document().document_tree_child_navigables().size();
-}
-
-// INTEROP: Browsers discard the navigables of a removed navigable container right away, while the spec only destroys
-//          their documents in a later task. So we treat a navigable in a destroyed subtree as discarded, except while
-//          the document is being unloaded: browsers unload it during the removal, when it is not discarded yet.
-static bool has_been_discarded(Navigable const& navigable, DOM::Document const& document)
-{
-    return navigable.is_in_a_destroyed_subtree() && document.unload_counter() == 0;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-top
-GC::Ptr<WindowProxy const> Window::top() const
-{
-    // 1. If this's navigable is null, then return null.
-    auto navigable = this->navigable();
-    if (!navigable || has_been_discarded(*navigable, associated_document()))
-        return {};
-
-    // 2. Return this's navigable's top-level traversable's active WindowProxy.
-    return navigable->top_level_traversable()->active_window_proxy();
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
-GC::Ptr<WindowProxy> Window::opener() const
-{
-    // 1. Let current be this's browsing context.
-    auto current = browsing_context();
-
-    // 2. If current is null, then return null.
-    if (!current)
-        return nullptr;
-
-    // 3. If current's opener browsing context is null, then return null.
-    // 4. Return current's opener browsing context's WindowProxy object.
-    return current->opener_browsing_context_window_proxy();
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-parent
-GC::Ptr<WindowProxy const> Window::parent() const
-{
-    // 1. Let navigable be this's navigable.
-    GC::Ptr<Navigable> navigable = this->navigable();
-
-    // 2. If navigable is null, then return null.
-    if (!navigable || has_been_discarded(*navigable, associated_document()))
-        return {};
-
-    // 3. If navigable's parent is not null, then set navigable to navigable's parent.
-    if (auto parent = navigable->parent())
-        navigable = parent;
-
-    // 4. Return navigable's active WindowProxy.
-    return navigable->active_window_proxy();
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frameelement
-GC::Ptr<DOM::Element const> Window::frame_element() const
-{
-    // 1. Let current be this's node navigable.
-    auto current = navigable();
-
-    // 2. If current is null, then return null.
-    if (!current)
-        return {};
-
-    // 3. Let container be current's container.
-    auto container = current->container();
-
-    // 4. If container is null, then return null.
-    if (!container)
-        return {};
-
-    // 5. If container's node document's origin is not same origin-domain with the current settings object's origin, then return null.
-    if (!container->document().origin().is_same_origin_domain(current_settings_object().origin()))
-        return {};
-
-    // 6. Return container.
-    return container;
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-open
 WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> Window::open(Optional<Utf16String> const& url, Optional<Utf16String> const& target, Optional<Utf16String> const& features)
 {
@@ -927,53 +656,9 @@ DOM::RustFFI::CloseWatcherManager& Window::close_watcher_manager() const
     return *web_html_window_close_watcher_manager(m_state);
 }
 
-// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-print
-void Window::print()
-{
-    // 1. Let document be this's associated Document.
-    auto& document = associated_document();
-
-    // 2. If document is not fully active, then return.
-    if (!document.is_fully_active())
-        return;
-
-    // 3. If document's unload counter is greater than 0, then return.
-    if (document.unload_counter() > 0)
-        return;
-
-    // 4. If document is ready for post-load tasks, then run the printing steps for document.
-    if (document.ready_for_post_load_tasks()) {
-        document.run_the_printing_steps();
-        return;
-    }
-
-    // 5. Otherwise, set document's print when loaded flag.
-    document.set_print_when_loaded();
-}
-
 extern "C" {
 void web_window_queue_posted_message(Window*, SerializedTransferRecord*, URL::FFI::FfiOrigin const* target_origin, URL::FFI::FfiOrigin const* source_origin, WindowProxy* source);
-EnvironmentSettingsObject* web_window_post_message_incumbent_settings();
-void web_window_post_message_settings_origin(EnvironmentSettingsObject*, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
-WindowProxy* web_window_post_message_source(EnvironmentSettingsObject*);
 void web_window_post_message_parse_target_origin(FlatPtr, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
-EnvironmentSettingsObject* web_window_post_message_settings_object(Window*);
-void web_window_post_message_document_origin(Window*, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
-}
-
-EnvironmentSettingsObject* web_window_post_message_incumbent_settings()
-{
-    return &incumbent_settings_object();
-}
-
-void web_window_post_message_settings_origin(EnvironmentSettingsObject* settings, void* context, void (*receive)(void*, URL::FFI::FfiOrigin const*))
-{
-    URL::RustIntegration::lend_origin_to_ffi(settings->origin(), [&](auto const& origin) { receive(context, &origin); });
-}
-
-WindowProxy* web_window_post_message_source(EnvironmentSettingsObject* settings)
-{
-    return global_this_window_proxy(as<Window>(settings->global_object_impl())).ptr();
 }
 
 void web_window_post_message_parse_target_origin(FlatPtr raw_target_origin, void* context, void (*receive)(void*, URL::FFI::FfiOrigin const*))
@@ -982,16 +667,6 @@ void web_window_post_message_parse_target_origin(FlatPtr raw_target_origin, void
     auto target_origin = Utf16String::from_raw(raw_target_origin);
     if (auto url = DOMURL::parse(target_origin.utf16_view()); url.has_value())
         URL::RustIntegration::lend_origin_to_ffi(url->origin(), [&](auto const& origin) { receive(context, &origin); });
-}
-
-EnvironmentSettingsObject* web_window_post_message_settings_object(Window* window)
-{
-    return &window->relevant_settings_object();
-}
-
-void web_window_post_message_document_origin(Window* window, void* context, void (*receive)(void*, URL::FFI::FfiOrigin const*))
-{
-    URL::RustIntegration::lend_origin_to_ffi(window->document()->origin(), [&](auto const& origin) { receive(context, &origin); });
 }
 
 void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source)
@@ -1007,105 +682,24 @@ void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16
     });
 }
 
-// The viewport of a nested navigable has the size of the box of its container, which the layout of the container
-// document decides. This brings that layout up to date, outermost document first, for a read of the viewport's size.
-void Window::update_layout_that_sizes_viewport()
+void Window::focus()
 {
-    GC::RootVector<GC::Ref<NavigableContainer>> containers;
-    for (auto navigable = associated_document().navigable(); navigable;) {
-        auto container = navigable->container();
-        if (!container)
-            break;
-        containers.append(*container);
-        navigable = container->document().navigable();
-    }
-    for (auto const& container : containers.in_reverse()) {
-        // NB: A layout update that is running sizes the viewport itself before it is over.
-        if (!container->document().is_running_update_layout())
-            container->document().update_layout_if_needed_for_node(container, DOM::UpdateLayoutReason::WindowInnerSize);
-    }
+    web_html_window_focus(m_state);
 }
 
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-innerwidth
 i32 Window::inner_width() const
 {
-    // The innerWidth attribute must return the viewport width including the size of a rendered scroll bar (if any),
-    // or zero if there is no viewport.
-    if (auto const navigable = associated_document().navigable())
-        return navigable->viewport_rect().width().to_int();
-    return 0;
+    return web_html_window_inner_width(m_state);
 }
 
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-innerheight
 i32 Window::inner_height() const
 {
-    // The innerHeight attribute must return the viewport height including the size of a rendered scroll bar (if any),
-    // or zero if there is no viewport.
-    if (auto const navigable = associated_document().navigable())
-        return navigable->viewport_rect().height().to_int();
-    return 0;
+    return web_html_window_inner_height(m_state);
 }
 
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-scrollx
-double Window::scroll_x() const
-{
-    // The scrollX attribute must return the x-coordinate, relative to the initial containing block origin,
-    // of the left of the viewport, or zero if there is no viewport.
-    if (auto const navigable = associated_document().navigable())
-        return navigable->viewport_rect().x().to_double();
-    return 0;
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-scrolly
-double Window::scroll_y() const
-{
-    // The scrollY attribute must return the y-coordinate, relative to the initial containing block origin,
-    // of the top of the viewport, or zero if there is no viewport.
-    if (auto const navigable = associated_document().navigable())
-        return navigable->viewport_rect().y().to_double();
-    return 0;
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-screenx
-i32 Window::screen_x() const
-{
-    // The screenX and screenLeft attributes must return the x-coordinate, relative to the origin of the Web-exposed
-    // screen area, of the left of the client window as number of CSS pixels, or zero if there is no such thing.
-    return page().window_position().x().value();
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-screeny
-i32 Window::screen_y() const
-{
-    // The screenY and screenTop attributes must return the y-coordinate, relative to the origin of the screen of the
-    // Web-exposed screen area, of the top of the client window as number of CSS pixels, or zero if there is no such thing.
-    return page().window_position().y().value();
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-outerwidth
-i32 Window::outer_width() const
-{
-    // The outerWidth attribute must return the width of the client window. If there is no client window this
-    // attribute must return zero.
-    return page().window_size().width().value();
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-outerheight
-i32 Window::outer_height() const
-{
-    // The outerHeight attribute must return the height of the client window. If there is no client window this
-    // attribute must return zero.
-    return page().window_size().height().value();
-}
-
-// https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-devicepixelratio
 double Window::device_pixel_ratio() const
 {
-    // 1. If there is no output device, return 1 and abort these steps.
-    // 2. Let CSS pixel size be the size of a CSS pixel at the current page zoom and using a scale factor of 1.0.
-    // 3. Let device pixel size be the vertical size of a device pixel of the output device.
-    // 4. Return the result of dividing CSS pixel size by device pixel size.
-    return page().client().device_pixels_per_css_pixel();
+    return web_html_window_device_pixel_ratio(m_state);
 }
 
 // Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
@@ -1116,38 +710,10 @@ void Window::add_animation_frame_steps(GC::Ref<GC::Function<void(double)>> steps
     (void)web_html_window_add_animation_frame_steps(*this, *steps, false);
 }
 
-// https://w3c.github.io/selection-api/#dom-window-getselection
-GC::Ptr<Selection::Selection> Window::get_selection() const
-{
-    // The method must invoke and return the result of getSelection() on this's Window.document attribute.
-    return associated_document().get_selection();
-}
-
-// https://html.spec.whatwg.org/multipage/browsers.html#dom-originagentcluster
-bool Window::origin_agent_cluster() const
-{
-    // The originAgentCluster getter steps are to return the surrounding agent's agent cluster's is origin-keyed.
-    return as<WindowEnvironmentSettingsObject>(relevant_settings_object()).agent_cluster_is_origin_keyed();
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
 GC::Ref<Navigation> Window::navigation() const
 {
     return *web_html_window_navigation(m_state);
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-window-customelements
-GC::Ref<CustomElementRegistry> Window::custom_elements()
-{
-    // The Window customElements getter steps are:
-
-    // 1. Assert: this's associated Document's custom element registry is a CustomElementRegistry object.
-    // Note: A Window's associated Document is always created with a new CustomElementRegistry object.
-    auto registry = associated_document().custom_element_registry();
-    VERIFY(registry);
-
-    // 2. Return this's associated Document's custom element registry.
-    return *registry;
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#document-tree-child-navigable-target-name-property-set

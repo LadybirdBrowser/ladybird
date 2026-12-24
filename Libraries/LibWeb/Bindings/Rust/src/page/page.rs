@@ -6,6 +6,7 @@
 
 use core::ffi::c_void;
 
+use libgfx_rust::{IntPoint, IntSize};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -14,6 +15,8 @@ use crate::page::page_client::CppPageClient;
 
 unsafe extern "C" {
     fn web_page_client(page: *mut c_void) -> *mut c_void;
+    fn web_page_window_position(page: *mut c_void, position: &mut IntPoint);
+    fn web_page_window_size(page: *mut c_void, size: &mut IntSize);
     fn web_page_prepare_canvas_contexts_for_compositing(page: *mut c_void);
     fn web_page_hosted_navigables(
         page: *mut c_void,
@@ -45,6 +48,22 @@ impl CppPage {
     pub(crate) fn client(&self) -> CppPageClient {
         // SAFETY: The page is live, and LibWeb returns its live client.
         unsafe { CppPageClient::from_raw(web_page_client(self.as_ptr())) }
+    }
+
+    /// The position of the client window, in device pixels.
+    pub(crate) fn window_position(&self) -> IntPoint {
+        let mut position = IntPoint::default();
+        // SAFETY: The page is live.
+        unsafe { web_page_window_position(self.as_ptr(), &mut position) };
+        position
+    }
+
+    /// The size of the client window, in device pixels.
+    pub(crate) fn window_size(&self) -> IntSize {
+        let mut size = IntSize::default();
+        // SAFETY: The page is live.
+        unsafe { web_page_window_size(self.as_ptr(), &mut size) };
+        size
     }
 
     pub(crate) fn prepare_canvas_contexts_for_compositing(&self) {

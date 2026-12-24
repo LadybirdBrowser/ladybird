@@ -36,17 +36,14 @@ public:
     URL::Origin const& origin() const;
 
     GC::Ref<WindowProxy> window() const;
-    GC::Ref<WindowProxy> self() const;
     GC::Ref<Location> location();
     bool closed() const;
-    GC::Ref<WindowProxy> frames() const;
     u32 length();
     GC::Ptr<WindowProxy const> top() const;
     GC::Ptr<WindowProxy> opener() const;
     GC::Ptr<WindowProxy const> parent() const;
     void close();
     void focus();
-    void blur();
 
     Vector<GC::Root<Navigable>> document_tree_child_navigables();
     GC::OrderedRootHashMap<Utf16FlyString, GC::Ref<Navigable>> document_tree_child_navigable_target_name_property_set();

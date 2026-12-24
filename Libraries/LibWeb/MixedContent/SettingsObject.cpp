@@ -35,10 +35,10 @@ ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(HT
     // 2. If settings’ global object is a window, then:
     if (auto* window = as_if<HTML::Window>(settings.global_object_impl())) {
         // 1. Set document to settings’ global object's associated Document.
-        auto document = window->document();
+        auto const& document = window->associated_document();
 
         // 2. For each navigable navigable in document’s ancestor navigables:
-        for (auto const& navigable : document->ancestor_navigables()) {
+        for (auto const& navigable : document.ancestor_navigables()) {
             // 1. If navigable’s active document's origin is a potentially trustworthy origin, then return "Prohibits Mixed Security Contexts".
             if (SecureContexts::is_origin_potentially_trustworthy(*navigable->active_document_origin()) == SecureContexts::Trustworthiness::PotentiallyTrustworthy)
                 return ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;

@@ -28,7 +28,6 @@ use crate::dom::document::CppDocument;
 use crate::dom::document_or_shadow_root::active_element_of;
 use crate::html::html_insertion::{fragment_serializing_algorithm_steps, is_in_xml_document};
 use crate::html::navigable::CppBrowsingContext;
-use crate::html::window::scroll_offset_of;
 use crate::infra::json::utf16_string_of_utf8;
 use crate::page::state::PageStateRef;
 use crate::webdriver::action_dispatch::window_not_found;
@@ -576,7 +575,10 @@ fn absolute_rect_of_element(vm: &Vm, document: &CppDocument, element: DomNode) -
     // 2. Let window be the associated window of current top-level browsing context.
     // AD-HOC: The window of the current browsing context, whose viewport rect is relative to. The top-level browsing
     //         context's window is in another process when the current one is in an isolated frame.
-    let (scroll_x, scroll_y) = document.window().map_or((0.0, 0.0), |window| scroll_offset_of(&window));
+    let (scroll_x, scroll_y) = document.window().map_or((0.0, 0.0), |window| {
+        let window = window.state();
+        (window.scroll_x(), window.scroll_y())
+    });
 
     // 3. Let x be (scrollX of window + rect’s x coordinate).
     // 4. Let y be (scrollY of window + rect’s y coordinate).

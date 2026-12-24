@@ -1,4 +1,4 @@
 // https://html.spec.whatwg.org/multipage/webstorage.html#windowlocalstorage
 interface mixin WindowLocalStorage {
-    [ReturnsJSValue] readonly attribute Storage localStorage;
+    readonly attribute Storage localStorage;
 };

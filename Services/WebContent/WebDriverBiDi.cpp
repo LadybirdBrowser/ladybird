@@ -79,7 +79,7 @@ static Web::WebDriver::Response create_a_new_top_level_traversable(Web::HTML::Na
         return no_such_frame();
 
     auto& active_window = *local_navigable->active_window();
-    Web::HTML::TemporaryExecutionContext execution_context { active_window.document()->relevant_settings_object() };
+    Web::HTML::TemporaryExecutionContext execution_context { active_window.associated_document().relevant_settings_object() };
     auto opened_window = active_window.window_open_steps_internal(u"about:blank"sv, u""sv, u"noopener"sv);
     if (opened_window.is_error() || !opened_window.value().navigable)
         return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnsupportedOperation, "Unable to create a top-level traversable"sv);

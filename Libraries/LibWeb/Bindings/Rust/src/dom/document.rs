@@ -23,6 +23,7 @@ use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::{DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD};
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
+use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
 use libweb_rust::web_animations::TimelineRecordRef;
 
 use super::collection::new_collection;
@@ -68,6 +69,7 @@ use crate::html::dom_string_list::DOMStringList;
 use crate::html::drag_event::DragEvent;
 use crate::html::exports::create_storage_event_for_create_event;
 use crate::html::hash_change_event::create_hash_change_event_for_create_event;
+use crate::html::history::History;
 use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::location::Location;
@@ -79,6 +81,7 @@ use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsa
 use crate::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerOptions, get_a_sanitizer_config_from_options,
 };
+use crate::html::storage::{Storage, StorageType};
 use crate::html::visibility_state::VisibilityState;
 use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
@@ -132,6 +135,18 @@ unsafe extern "C" {
         navigables: *mut c_void,
         on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
     );
+    fn web_bindings_document_document_tree_child_navigables(
+        document: *mut c_void,
+        navigables: *mut c_void,
+        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
+    fn web_bindings_document_history(document: *mut c_void) -> *mut c_void;
+    fn web_bindings_document_storage_holder(document: *mut c_void, storage_type: StorageType) -> *mut c_void;
+    fn web_bindings_document_set_storage_holder(document: *mut c_void, storage_type: StorageType, storage: *mut c_void);
+    fn web_bindings_document_ready_for_post_load_tasks(document: *mut c_void) -> bool;
+    fn web_bindings_document_run_the_printing_steps(document: *mut c_void);
+    fn web_bindings_document_set_print_when_loaded(document: *mut c_void);
+    fn web_html_document_allow_focus(document: *mut c_void) -> bool;
     fn web_bindings_document_ancestor_origins_list(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_fully_active(document: *mut c_void) -> bool;
@@ -368,6 +383,71 @@ impl CppDocument {
         // SAFETY: The Document is live, and the list outlives the call.
         unsafe { web_bindings_document_descendant_navigables(self.0.as_ptr(), list, append_navigable) };
         navigables
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
+    pub(crate) fn document_tree_child_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        let navigables = MarkedVec::new(vm);
+        let list = (&raw const navigables).cast_mut().cast();
+        // SAFETY: The Document is live, and the list outlives the call.
+        unsafe { web_bindings_document_document_tree_child_navigables(self.0.as_ptr(), list, append_navigable) };
+        navigables
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#doc-history
+    pub(crate) fn history(&self) -> Ref<History> {
+        // SAFETY: The Document is live, and LibWeb returns the live cell of its History.
+        unsafe { cell_from_abi(web_bindings_document_history(self.0.as_ptr())) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
+    pub(crate) fn storage_holder(&self, storage_type: StorageType) -> Option<Ref<Storage>> {
+        // SAFETY: The Document is live, and LibWeb returns null or the live cell of a Storage object.
+        let storage = unsafe { web_bindings_document_storage_holder(self.0.as_ptr(), storage_type) };
+        // SAFETY: As above.
+        (!storage.is_null()).then(|| unsafe { cell_from_abi(storage) })
+    }
+
+    pub(crate) fn set_storage_holder(&self, storage_type: StorageType, storage: Ref<Storage>) {
+        // SAFETY: The Document and the Storage object are live.
+        unsafe { web_bindings_document_set_storage_holder(self.0.as_ptr(), storage_type, cell_into_abi(storage)) };
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-counter
+    pub(crate) fn unload_counter(&self) -> u32 {
+        // SAFETY: The Document is used on the main thread.
+        dom_bindings::document_unload_counter(unsafe { OnMainThreadByContract::new() }, self.cell())
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
+    pub(crate) fn is_ready_for_post_load_tasks(&self) -> bool {
+        // SAFETY: The Document is live.
+        unsafe { web_bindings_document_ready_for_post_load_tasks(self.0.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
+    pub(crate) fn run_the_printing_steps(&self) {
+        // SAFETY: The Document is live.
+        unsafe { web_bindings_document_run_the_printing_steps(self.0.as_ptr()) };
+    }
+
+    /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
+    pub(crate) fn set_print_when_loaded(&self) {
+        // SAFETY: The Document is live.
+        unsafe { web_bindings_document_set_print_when_loaded(self.0.as_ptr()) };
+    }
+
+    /// https://html.spec.whatwg.org/multipage/interaction.html#allow-focus-steps
+    pub(crate) fn allow_focus(&self) -> bool {
+        // SAFETY: The Document is live.
+        unsafe { web_html_document_allow_focus(self.0.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
+    pub(crate) fn snapshot_source_snapshot_params(&self) -> SourceSnapshotParams {
+        // SAFETY: The Document is used on the main thread.
+        snapshot_source_snapshot_params(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
@@ -989,7 +1069,6 @@ unsafe extern "C" {
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
     fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: *mut c_void);
     fn web_html_navigable_ongoing_navigation_is_navigation_id(navigable: *mut c_void) -> bool;
-    fn web_html_navigable_stop_loading(navigable: *mut c_void);
     fn web_dom_document_open_window(
         exception: *mut HookException,
         document: *mut c_void,
@@ -1607,7 +1686,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
         unsafe {
             web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable);
             if web_html_navigable_ongoing_navigation_is_navigation_id(navigable) {
-                web_html_navigable_stop_loading(navigable);
+                CppNavigable::from_raw(navigable).stop_loading();
             }
         }
     }

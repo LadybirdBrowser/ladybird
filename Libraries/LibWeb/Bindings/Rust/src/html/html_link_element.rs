@@ -73,7 +73,6 @@ use crate::html::preload_entry::{
     PreloadEntry, PreloadEntryRef, PreloadKey, set_preloaded_resource, translate_a_preload_destination,
 };
 use crate::html::script_fetch_options::ScriptFetchOptions;
-use crate::html::window::device_pixel_ratio_of;
 use crate::loader::resource_loader;
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#link-processing-options
@@ -139,7 +138,7 @@ fn device_pixel_ratio(environment: &CppEnvironmentSettingsObject) -> f64 {
     if let Some(window) = window_from_global_object(environment.global_object())
         && window.associated_document().is_fully_active()
     {
-        device_pixel_ratio = device_pixel_ratio_of(&window);
+        device_pixel_ratio = window.state().device_pixel_ratio();
     }
     device_pixel_ratio
 }

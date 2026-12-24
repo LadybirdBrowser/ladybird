@@ -4724,6 +4724,22 @@ pub fn custom_element_registry_of_element(cx: impl OnMainThread, element: &NodeC
     custom_element_registry::look_up_a_custom_element_registry(node(cx, element)).into()
 }
 
+/// Runs the focusing steps for `new_focus_target`, without a fallback target, focus trigger or options.
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+pub fn run_focusing_steps(cx: impl OnMainThread, new_focus_target: &NodeCell) {
+    let (mut main_thread, new_focus_target) = main_thread_and_node(cx, new_focus_target);
+    html_focus::run_focusing_steps_for(&mut main_thread, new_focus_target);
+}
+
+/// The custom element registry of `document`, or null.
+pub fn custom_element_registry_of_document(cx: impl OnMainThread, document: &NodeCell) -> RawCustomElementRegistry {
+    node(cx, document)
+        .document_core()
+        .custom_element_registry()
+        .get()
+        .into()
+}
+
 /// The custom element definition of `element`, or null.
 pub fn custom_element_definition_of_element(cx: impl OnMainThread, element: &NodeCell) -> RawCustomElementDefinition {
     custom_element_registry::custom_element_definition(node(cx, element)).into()
