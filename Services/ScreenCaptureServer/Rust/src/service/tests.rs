@@ -1351,6 +1351,9 @@ fn closing_a_stream_takes_back_its_frames() {
     let frames_of_other_stream: Vec<ReceivedFrame> =
         frames.iter().filter(|frame| frame.stream_id == 2).copied().collect();
     harness.release_all(&frames_of_other_stream);
+    harness.pump_until("the server takes the frames of the other stream back", |harness| {
+        harness.service.loan_count() == 0
+    });
     harness.tick();
     let stream_ids: Vec<u64> = harness.take_frames().iter().map(|frame| frame.stream_id).collect();
     assert_eq!(stream_ids, [2]);
