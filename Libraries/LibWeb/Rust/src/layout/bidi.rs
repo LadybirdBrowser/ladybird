@@ -297,7 +297,10 @@ impl InlineContent {
                 let style = StyleValues::for_node(pass, pass.parent(node));
                 let text = &pass.text_content(node).text;
                 builder.append_text(node, text, style);
-            } else if facts.is_floating_or_absolutely_positioned() || facts.is_svg_mask_box() {
+            } else if facts.is_absolutely_positioned()
+                || (facts.is_box() && facts.is_floating())
+                || facts.is_svg_mask_box()
+            {
                 // Out-of-flow boxes do not affect the direction of the surrounding text.
             } else if facts.is_break_node() {
                 builder.end_paragraph(Some((node, 0, &[u16::from(b'\n')])));

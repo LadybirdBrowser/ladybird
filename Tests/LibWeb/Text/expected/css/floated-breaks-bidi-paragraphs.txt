@@ -1,0 +1,6 @@
+float: none, RTL, LTR: right, left
+float: none, LTR, RTL: left, right
+float: left, RTL, LTR: right, left
+float: left, LTR, RTL: left, right
+float: right, RTL, LTR: right, left
+float: right, LTR, RTL: left, right

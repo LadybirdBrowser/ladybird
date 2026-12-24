@@ -2739,7 +2739,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             self.skip_to_next_within_item();
             return Some(PreparedItem::new(ItemType::AbsolutelyPositionedElement, node, 0));
         }
-        if facts.is_floating() {
+        if facts.is_box() && facts.is_floating() {
             self.skip_to_next_within_item();
             return Some(PreparedItem::new(ItemType::FloatingElement, node, 0));
         }
