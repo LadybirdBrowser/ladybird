@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2020-2022, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2022, Luke Wilde <lukew@serenityos.org>
+ * Copyright (c) 2024, Glenn Skrzypczak <glenn.skrzypczak@gmail.com>
+ * Copyright (c) 2025, Felipe Muñoz Mazur <felipe.munoz.mazur@protonmail.com>
+ * Copyright (c) 2025, Simon Farre <simon.farre.cx@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -8,39 +13,25 @@
 //! https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm, which the listener of
 //! every activated event handler runs.
 
-use crate::bindings::world::on_main_thread;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
     Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr,
     Value, Vm,
 };
-use libweb_rust::dom::event::EventCell;
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::event_handlers;
+use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE};
 
-use crate::bindings::callback::CallbackFunction;
+use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::bindings::world_boundary::web_native;
 use crate::dom::event::AnyEvent;
 use crate::dom::event_handlers::current_value_of_event_handler;
 use crate::dom::event_listener_invocation::invoke_event_handler;
 use crate::html::before_unload_event::BeforeUnloadEvent;
 use crate::html::error_event::ErrorEvent;
-
-unsafe extern "C" {
-    /// Steps 4 and 5 of the event handler processing algorithm, given callback, the current value of the event
-    /// handler, a WebIDL::CallbackType: returns it, or null if the algorithm returns before it invokes it. Writes
-    /// whether special error event handling is true for an ErrorEvent object, and whether the event's type is
-    /// beforeunload, to the out parameters.
-    fn web_dom_event_handler_callback_for_event(
-        event: &EventCell,
-        callback: *mut c_void,
-        is_special_error_event: *mut bool,
-        is_beforeunload: *mut bool,
-    ) -> *mut c_void;
-}
 
 /// The steps of the callback of the listener that activating an event handler adds: the event handler processing
 /// algorithm, given the event that it is called with, whose currentTarget and type are the eventTarget and name of
@@ -83,11 +74,6 @@ fn process_event_handler_for_event(
 
     // 2. Let callback be the result of getting the current value of the event handler given eventTarget and name.
     // 3. If callback is null, then return.
-    // 4. If callback's associated realm's global object is a Window object whose associated Document is not fully
-    //    active, then return.
-    // 5. Let special error event handling be true if event is an ErrorEvent object, event's type is error, and event's
-    //    currentTarget implements the WindowOrWorkerGlobalScope mixin. Otherwise, let special error event handling be
-    //    false.
     // SAFETY: The world is live, and the bindings run on the main thread.
     let value = unsafe {
         event_handlers::current_event_handler_for_event(
@@ -97,27 +83,36 @@ fn process_event_handler_for_event(
         )
     };
     // NB: Getting the current value of an event handler whose value is an internal raw uncompiled handler compiles it,
-    //     after which steps 3 to 5 run with its new value.
+    //     after which the steps below run with its new value.
     let Some(callback) = current_value_of_event_handler(vm, value) else {
         return Ok(());
     };
-    let mut is_special_error_event = false;
-    let mut is_beforeunload = false;
-    // SAFETY: The event and the callback are live, and the out parameters outlive the call.
-    let callback = unsafe {
-        web_dom_event_handler_callback_for_event(
-            event.cell(),
-            callback.as_ptr(),
-            &raw mut is_special_error_event,
-            &raw mut is_beforeunload,
-        )
-    };
-    if callback.is_null() {
+
+    // 4. If callback's associated realm's global object is a Window object whose associated Document is not fully
+    //    active, then return.
+    if let Some(window) = window_from_global_object(callback.associated_realm().global_object())
+        && !window.associated_document().is_fully_active()
+    {
         return Ok(());
     }
-    // SAFETY: LibWeb returns a live WebIDL::CallbackType.
-    let callback = unsafe { CallbackFunction::from_raw(callback) };
-    let special_error_event = event.downcast::<ErrorEvent>().filter(|_| is_special_error_event);
+
+    // 5. Let special error event handling be true if event is an ErrorEvent object, event's type is "error", and
+    //    event's currentTarget implements the WindowOrWorkerGlobalScope mixin. Otherwise, let special error event
+    //    handling be false.
+    let event_type = event.core().r#type();
+    let special_error_event = event.downcast::<ErrorEvent>().filter(|_| {
+        event_type == ak::fly_string!("error")
+            // SAFETY: The event keeps its currentTarget alive.
+            && dom_bindings::event_current_target(on_main_thread(vm), event.core()).is_some_and(|current_target| unsafe {
+                dom_bindings::event_target_has_flag(
+                    on_main_thread(vm),
+                    current_target.as_ref(),
+                    EVENT_TARGET_IS_WINDOW | EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
+                )
+            })
+    });
+
+    let is_beforeunload = event_type == ak::fly_string!("beforeunload");
     let before_unload_event = event.downcast::<BeforeUnloadEvent>();
 
     // 6. Process the Event object event as follows:

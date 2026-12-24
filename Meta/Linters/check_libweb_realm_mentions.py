@@ -44,8 +44,6 @@ ALLOWED_REALM_MENTIONS = {
 
 
 def is_excluded(path):
-    if path.name.endswith("BindingsGlue.h"):
-        return True
     if any(path.is_relative_to(prefix) for prefix in EXCLUDED_PREFIXES):
         return True
     relative_parts = path.relative_to(LIBWEB_ROOT).parts
@@ -91,7 +89,7 @@ def main():
 
     if failures:
         print("LibWeb implementation-side realm mention baseline changed.")
-        print("Excluded: Bindings/, HTML/Scripting/, WebIDL/, and *BindingsGlue.h.")
+        print("Excluded: Bindings/, HTML/Scripting/, and WebIDL/.")
         print("Checked pattern: JS::Realm or LibJS/Runtime/Realm.h")
         print()
         for component, actual_counts, expected_counts, reason in failures:

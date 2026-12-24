@@ -13,22 +13,16 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/EventTiming/EventTiming.h>
-#include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Navigable.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -39,28 +33,12 @@
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 
-namespace Web::Bindings {
-
-// Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs.
-extern "C" HTML::Window* web_bindings_callback_associated_window(WebIDL::CallbackType&);
-
-HTML::Window* window_from_callback(WebIDL::CallbackType& callback)
-{
-    return web_bindings_callback_associated_window(callback);
-}
-
-}
-
 namespace Web::DOM {
 
 extern "C" {
 
 // Defined in Bindings/Rust/src/dom/event_target.rs.
 void web_dom_event_target_add_event_listener(EventTarget*, FlatPtr type, WebIDL::CallbackType*, bool capture, bool once);
-
-// Called by Bindings/Rust/src/dom/event_handler_processing.rs and Bindings/Rust/src/dom/event_handlers.rs.
-WebIDL::CallbackType* web_dom_event_handler_callback_for_event(Event&, WebIDL::CallbackType&, bool* is_special_error_event, bool* is_beforeunload);
-bool web_dom_uncompiled_event_handler(EventTarget&, EventTarget** element, EventTarget** document, EventTarget** form_owner, HTML::EnvironmentSettingsObject** settings_object);
 }
 
 GC_DEFINE_ALLOCATOR(EventTarget);
@@ -244,75 +222,11 @@ void EventTarget::run_event_listener_list_changed_steps(u8 steps)
         connect_storage_for_storage_event_listener(as<HTML::Window>(*this));
 }
 
-// Steps 3.1, 3.2, 3.5 and 3.6 of https://html.spec.whatwg.org/multipage/webappapis.html#getting-the-current-value-of-the-event-handler,
-// for the Rust bindings, which compile the event handler of event_target whose value is an internal raw uncompiled
-// handler, in Libraries/LibWeb/Bindings/Rust/src/dom/event_handlers.rs: writes element (null if there is none),
-// document, form owner (null if there is none) and settings object, and returns false if scripting is disabled for
-// document.
-bool web_dom_uncompiled_event_handler(EventTarget& event_target, EventTarget** element_out, EventTarget** document_out, EventTarget** form_owner_out, HTML::EnvironmentSettingsObject** settings_object_out)
-{
-    // 1. If eventTarget is an element, then let element be eventTarget, and document be element's node document.
-    //    Otherwise, eventTarget is a Window object, let element be null, and document be eventTarget's associated Document.
-    GC::Ptr<Element> element;
-    GC::Ptr<Document> document;
-
-    if (auto* element_event_target = as_if<Element>(event_target)) {
-        element = element_event_target;
-        document = &element_event_target->document();
-    } else {
-        auto& window_event_target = as<HTML::Window>(event_target);
-        document = window_event_target.associated_document();
-    }
-
-    VERIFY(document);
-
-    // 2. If scripting is disabled for document, then return null.
-    if (document->is_scripting_disabled())
-        return false;
-
-    // 5. If element is not null and element has a form owner, let form owner be that form owner. Otherwise, let form owner be null.
-    GC::Ptr<HTML::HTMLFormElement> form_owner;
-    if (auto const* html_element = as_if<HTML::HTMLElement>(element.ptr()))
-        form_owner = HTML::form_owner(*html_element);
-
-    // 6. Let settings object be the relevant settings object of document.
-    *settings_object_out = &document->relevant_settings_object();
-
-    *element_out = element.ptr();
-    *document_out = document.ptr();
-    *form_owner_out = form_owner.ptr();
-    return true;
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
 void EventTarget::erase_all_event_listeners_and_handlers()
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/event_handlers.rs.
     RustFFI::rust_dom_erase_all_event_listeners_and_handlers(this);
-}
-
-// Steps 4 and 5 of https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm, given
-// callback, for the Rust bindings, which ran steps 2 and 3, in
-// Libraries/LibWeb/Bindings/Rust/src/dom/event_handler_processing.rs.
-WebIDL::CallbackType* web_dom_event_handler_callback_for_event(Event& event, WebIDL::CallbackType& callback, bool* is_special_error_event, bool* is_beforeunload)
-{
-    auto& event_target = *event.current_target();
-    auto const& name = event.type();
-
-    // 4. If callback's associated realm's global object is a Window object whose associated Document is not fully
-    //    active, then return.
-    if (auto* window = Bindings::window_from_callback(callback); window && !window->associated_document().is_fully_active())
-        return nullptr;
-
-    // 5. Let special error event handling be true if event is an ErrorEvent object, event's type is error, and event's currentTarget implements the WindowOrWorkerGlobalScope mixin.
-    //    Otherwise, let special error event handling be false.
-    // NB: The Rust bindings check whether event is an ErrorEvent object.
-    *is_special_error_event = name == HTML::EventNames::error && (is<HTML::Window>(event_target) || is<HTML::WorkerGlobalScope>(event_target));
-
-    // NB: Step 7 processes the return value of a BeforeUnloadEvent of type beforeunload.
-    *is_beforeunload = name == HTML::EventNames::beforeunload;
-
-    return &callback;
 }
 
 bool EventTarget::dispatch_event(Event& event)

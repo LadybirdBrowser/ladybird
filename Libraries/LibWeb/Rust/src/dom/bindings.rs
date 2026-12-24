@@ -529,11 +529,11 @@ pub fn relevant_window(cx: impl OnMainThread, this: &EventTargetCell) -> Option<
     Some(NonNull::from(window.cell()))
 }
 
-/// Whether the event target's core has the flag, one of the EVENT_TARGET_* flags.
+/// Whether the event target's core has any of the flags, which are EVENT_TARGET_* flags.
 #[inline(always)]
-pub fn event_target_has_flag(cx: impl OnMainThread, this: &EventTargetCell, flag: u8) -> bool {
+pub fn event_target_has_flag(cx: impl OnMainThread, this: &EventTargetCell, flags: u8) -> bool {
     let target = event_target(cx, this);
-    target.core().flags() & flag != 0
+    target.core().flags() & flags != 0
 }
 
 /// Steps 4 and 5 of adding an event listener whose type is `event_type`, whose callback is the JS object `callback`,
@@ -1420,6 +1420,12 @@ pub fn text_area_set_default_value(cx: impl OnMainThread, this: &NodeCell, value
 pub fn text_area_text_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (_main_thread, text_area) = main_thread_and_node(cx, this);
     html_text_area_element::text_length(text_area)
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-noscript
+pub fn is_scripting_disabled(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    hooks::scripting_is_disabled(&mut main_thread, node)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form
