@@ -52,7 +52,6 @@ from Generators.libweb_bindings.wrappers import parent_interface
 from Generators.libweb_bindings.wrappers import wrapper_host_class_flags
 from Generators.libweb_bindings.wrappers import wrapper_host_class_hooks
 from Generators.libweb_bindings.wrappers import wrapper_is_only_created_with_kept_shape
-from Generators.libweb_bindings.wrappers import wrapper_keeps_shape
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Interface
@@ -745,13 +744,11 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
 """
 
 
-def cpp_wrapper_creation(context: GenerationContext, interface: Interface) -> str:
+def cpp_wrapper_creation(interface: Interface) -> str:
     """How the bindings create a new wrapper of an interface implemented in C++, as a WrapperCreation."""
     if "Global" in interface.extended_attributes:
         return "WrapperCreation::Global"
-    if wrapper_keeps_shape(context, interface):
-        return "WrapperCreation::WithKeptShape"
-    return "WrapperCreation::WithOwnShape"
+    return "WrapperCreation::WithKeptShape"
 
 
 def write_cpp_wrapper_host_class(out: TextIO, context: GenerationContext, interface: Interface) -> None:
@@ -823,7 +820,7 @@ pub(crate) mod wrapper_classes {{
     for interface in cpp_interfaces:
         entries[values[interface.name]] = (
             f"Some(CppWrapperClass {{ host_class: &{wrapper_name(interface).upper()}_HOST_CLASS, "
-            f"creation: {cpp_wrapper_creation(context, interface)} }})"
+            f"creation: {cpp_wrapper_creation(interface)} }})"
         )
     rows = "".join(f"    {entry},\n" for entry in entries)
     out.write(

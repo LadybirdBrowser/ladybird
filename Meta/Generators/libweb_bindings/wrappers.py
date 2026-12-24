@@ -151,15 +151,6 @@ def wrapper_host_class_flags(context: GenerationContext, interface: Interface) -
     return flags
 
 
-def wrapper_keeps_shape(context: GenerationContext, interface: Interface) -> bool:
-    """Whether the new wrappers of the interface in a realm share the shape that the realm keeps for them."""
-    # NB: Each wrapper of a class that is not cacheable across realms gets a shape of its own, and a [Global] wrapper
-    #     is created once per realm.
-    is_global = "Global" in interface.extended_attributes
-    flags = wrapper_host_class_flags(context, interface)
-    return not is_global and "JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS" not in flags
-
-
 def has_unforgeable_members(interface: Interface) -> bool:
     """Whether the interface has unforgeable members, which the bindings define on each new wrapper."""
     if any("LegacyUnforgeable" in attribute.extended_attributes for attribute in interface.regular_attributes):
@@ -186,7 +177,7 @@ def wrapper_is_only_created_with_kept_shape(context: GenerationContext, interfac
     """Whether the function that creates a new wrapper of the interface does nothing beyond creating it with the shape
     that its realm keeps for the wrappers of the interface, once the realm keeps one: so that the Rust bindings may
     create the wrapper themselves then."""
-    return wrapper_keeps_shape(context, interface) and not interfaces_defining_unforgeable_members_on_wrapper(
+    return "Global" not in interface.extended_attributes and not interfaces_defining_unforgeable_members_on_wrapper(
         context, interface
     )
 
