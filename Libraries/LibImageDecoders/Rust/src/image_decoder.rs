@@ -7,7 +7,7 @@
 use crate::bitmap::Bitmap;
 use crate::ffi::catch_panic_or;
 use crate::gain_map::GainMapMetadata;
-use crate::{bmp, gif, ico, jpeg, jpeg_xl, png};
+use crate::{bmp, gif, ico, jpeg, jpeg_xl, png, webp};
 use std::sync::Arc;
 
 /// The bytes of an image file.
@@ -115,13 +115,14 @@ pub trait ImageDecoder: Send {
 type Sniff = fn(&[u8]) -> bool;
 type Open = fn(&EncodedImage) -> Result<OpenImage, DecodeError>;
 
-const FORMATS: [(Sniff, Open); 6] = [
+const FORMATS: [(Sniff, Open); 7] = [
     (bmp::sniff, bmp::open),
     (gif::sniff, gif::open),
     (ico::sniff, ico::open),
     (jpeg::sniff, jpeg::open),
     (jpeg_xl::sniff, jpeg_xl::open),
     (png::sniff, png::open),
+    (webp::sniff, webp::open),
 ];
 
 /// An open image file. A panic of its decoder fails the call that ran into it, and those that come after.

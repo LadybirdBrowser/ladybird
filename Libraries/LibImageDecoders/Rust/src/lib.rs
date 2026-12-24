@@ -37,3 +37,5 @@ mod jpeg_xl;
 mod png;
 
 mod tiff;
+
+pub mod webp;
