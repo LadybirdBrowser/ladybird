@@ -8,6 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-progress-element
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-meter-element
 
+use crate::dom::shadow_root::create_user_agent_shadow_root;
 use core::cell::Cell;
 
 use libgc_api::Trace;
@@ -52,7 +53,7 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef)
     if host.shadow_root().is_some() || !host.is_connected() {
         return None;
     }
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, host, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, host, false);
 
     let bar = element_factory::create_html_element(main_thread, host.document(), CreatedElementName::Div);
     append(main_thread, shadow_root, bar);

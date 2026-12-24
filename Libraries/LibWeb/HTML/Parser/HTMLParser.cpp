@@ -26,7 +26,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/QualifiedName.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -84,7 +83,6 @@ static_assert(to_underlying(DOM::QuirksMode::No) == 0 && to_underlying(DOM::Quir
 extern "C" void ladybird_html_parser_set_document_quirks_mode(DOM::Document&, DOM::QuirksMode);
 extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Document&);
 extern "C" void ladybird_html_parser_handle_element_popped(DOM::Node&);
-extern "C" DOM::Node* ladybird_html_parser_attach_declarative_shadow_root(DOM::Node&, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
 
 namespace Parser {
 
@@ -649,35 +647,6 @@ extern "C" void ladybird_html_parser_handle_element_popped(DOM::Node& element)
     // the element's blocked-on-parser flag to false.
     if (auto* media_element = as_if<HTMLMediaElement>(element))
         media_element->did_pop_off_parser_stack_of_open_elements();
-}
-
-extern "C" DOM::Node* ladybird_html_parser_attach_declarative_shadow_root(DOM::Node& host, RustFfiHtmlShadowRootMode mode, RustFfiHtmlSlotAssignmentMode slot_assignment, bool clonable, bool serializable, bool delegates_focus, bool keep_custom_element_registry_null)
-{
-    auto& host_element = as<DOM::Element>(host);
-    if (host_element.is_shadow_host())
-        return nullptr;
-
-    GC::Ptr<CustomElementRegistry> registry;
-    if (!keep_custom_element_registry_null)
-        registry = host_element.document().custom_element_registry();
-
-    auto result = host_element.attach_a_shadow_root(
-        mode == RustFfiHtmlShadowRootMode::Open ? Web::DOM::ShadowRootMode::Open : Web::DOM::ShadowRootMode::Closed,
-        clonable,
-        serializable,
-        delegates_focus,
-        slot_assignment == RustFfiHtmlSlotAssignmentMode::Manual ? Web::DOM::SlotAssignmentMode::Manual : Web::DOM::SlotAssignmentMode::Named,
-        registry);
-    if (result.is_error())
-        return nullptr;
-
-    auto shadow_root = host_element.shadow_root();
-    VERIFY(shadow_root);
-    shadow_root->set_declarative(true);
-    shadow_root->set_available_to_element_internals(true);
-    if (keep_custom_element_registry_null)
-        shadow_root->set_keep_custom_element_registry_null(true);
-    return shadow_root.ptr();
 }
 
 }

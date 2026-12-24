@@ -11,6 +11,7 @@
 //! hooks.
 
 use crate::dom::entry_node::EntryNode;
+use crate::dom::shadow_root::create_user_agent_shadow_root;
 use core::cell::Cell;
 
 use libgc_api::Trace;
@@ -294,7 +295,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     //               steps again. An element in the contents of a template, or in a fragment it never left, has none.
     if inserted_node.shadow_root().is_none() && inserted_node.is_connected() {
         let document = inserted_node.document();
-        let shadow_root = hooks::create_user_agent_shadow_root(main_thread, inserted_node, true);
+        let shadow_root = create_user_agent_shadow_root(main_thread, inserted_node, true);
 
         // - The first child element is a slot that is expected to take the details element's first summary
         //   element child, if any. This element has a single child summary element called the default summary

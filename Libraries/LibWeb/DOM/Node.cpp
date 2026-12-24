@@ -2487,50 +2487,9 @@ public:
         return true;
     }
 
-    // https://dom.spec.whatwg.org/#concept-node-clone
-    static bool attach_shadow_root_copy(RustFFI::HookException* exception, Node* node, Node* copy, GC::Ptr<Node>* shadow_root_copy)
+    static void throw_not_supported_error(RustFFI::HookException* exception, ReadonlySpan<u8> message)
     {
-        // 6. If node is an element, node is a shadow host, and node’s shadow root’s clonable is true:
-        auto& node_element = static_cast<Element&>(*node);
-        if (!node_element.shadow_root()->clonable())
-            return true;
-
-        // 1. Assert: copy is not a shadow host.
-        auto& copy_element = as<Element>(*copy);
-        VERIFY(!copy_element.is_shadow_host());
-
-        // 2. Let shadowRootRegistry be node’s shadow root’s custom element registry.
-        auto shadow_root_registry = node_element.shadow_root()->custom_element_registry();
-
-        // 3. If shadowRootRegistry is a global custom element registry, then set shadowRootRegistry to document’s
-        //    effective global custom element registry.
-        // NB: The copy's node document is document.
-        if (is_a_global_custom_element_registry(shadow_root_registry))
-            shadow_root_registry = copy_element.document().effective_global_custom_element_registry();
-
-        // 4. Attach a shadow root with copy, node’s shadow root’s mode, true, node’s shadow root’s serializable,
-        //    node’s shadow root’s delegates focus, node’s shadow root’s slot assignment, and shadowRootRegistry.
-        if (auto attached = copy_element.attach_a_shadow_root(node_element.shadow_root()->mode(), true, node_element.shadow_root()->serializable(), node_element.shadow_root()->delegates_focus(), node_element.shadow_root()->slot_assignment(), shadow_root_registry); attached.is_error()) {
-            store_hook_exception(*exception, attached.release_error());
-            return false;
-        }
-
-        // 5. Set copy’s shadow root’s declarative to node’s shadow root’s declarative.
-        copy_element.shadow_root()->set_declarative(node_element.shadow_root()->declarative());
-
-        // 6. Set copy’s shadow root’s keep custom element registry null to node’s shadow root’s keep custom element
-        //    registry null.
-        copy_element.shadow_root()->set_keep_custom_element_registry_null(node_element.shadow_root()->keep_custom_element_registry_null());
-
-        // AD-HOC: The copy is not custom yet, so attaching its shadow root did not make it available to element
-        //         internals. Other engines copy that from node's shadow root, so a cloned custom element's internals
-        //         reach the shadow root it was cloned with.
-        if (node_element.shadow_root()->available_to_element_internals())
-            copy_element.shadow_root()->set_available_to_element_internals(true);
-
-        // NB: libweb_rust runs step 7, see Rust/src/dom/clone.rs.
-        *shadow_root_copy = copy_element.shadow_root();
-        return true;
+        store_hook_exception(*exception, WebIDL::NotSupportedError::create(Utf16String::from_ascii_without_validation(message)));
     }
 
     static void accessibility_tree_changed(Node* node)
@@ -3431,20 +3390,14 @@ public:
         return found.has_value() ? static_cast<i64>(*found) : -1;
     }
 
-    static Node* create_user_agent_shadow_root(Node* host, bool manual_slot_assignment)
+    static void detach_remaining_layout_nodes_for_removal(Node* node)
     {
-        auto& element = as<Element>(*host);
-        auto shadow_root = ShadowRoot::create(element.document(), element, ShadowRootMode::Closed);
-        shadow_root->set_user_agent_internal(true);
-        if (manual_slot_assignment)
-            shadow_root->set_slot_assignment(SlotAssignmentMode::Manual);
-        element.set_shadow_root(shadow_root);
-        return shadow_root.ptr();
+        node->detach_remaining_layout_nodes_for_removal();
     }
 
-    static void remove_shadow_root(Node* host)
+    static void note_element_assigned_slot_changed(Node* element)
     {
-        as<Element>(*host).set_shadow_root(nullptr);
+        element->document().note_element_assigned_slot_changed(as<Element>(*element));
     }
 
     static void data_list_step(Node* data_list, RustFFI::DataListStep step, Node* root)
@@ -3677,7 +3630,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .cloning = {
         .clone_single_node = RustDOMHooks::clone_single_node,
         .run_element_cloning_steps = RustDOMHooks::run_element_cloning_steps,
-        .attach_shadow_root_copy = RustDOMHooks::attach_shadow_root_copy,
+        .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     },
     .slots = {
         .assigned_slot_changed = RustDOMHooks::assigned_slot_changed,
@@ -3713,8 +3666,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
-        .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
-        .remove_shadow_root = RustDOMHooks::remove_shadow_root,
+        .detach_remaining_layout_nodes_for_removal = RustDOMHooks::detach_remaining_layout_nodes_for_removal,
+        .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,

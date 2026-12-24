@@ -29,7 +29,5 @@ include = [
     "RustFfiHtmlAttributeNamespace",
     "RustFfiHtmlNamespace",
     "RustFfiHtmlQuirksMode",
-    "RustFfiHtmlShadowRootMode",
-    "RustFfiHtmlSlotAssignmentMode",
     "RustFfiTokenizerHandle",
 ]

@@ -265,6 +265,11 @@ fn record_subtree_disconnecting(
     });
 }
 
+/// Records that `shadow_root` and its descendants are about to leave the tree with their host.
+pub(crate) fn record_shadow_tree_disconnecting(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
+    record_subtree_disconnecting(main_thread, shadow_root, PreviousSiblings::Arrived, Departing::Walked);
+}
+
 /// Records the departure of `root` and its shadow-including descendants. The `count` nodes at `nodes` are the list
 /// described by `Departing`. Where `count` is zero, walk the live tree from `root` instead.
 ///

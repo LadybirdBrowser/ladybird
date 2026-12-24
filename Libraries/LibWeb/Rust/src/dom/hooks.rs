@@ -208,13 +208,8 @@ pub struct CloneHooks {
     /// See [`run_element_cloning_steps`].
     pub run_element_cloning_steps:
         extern "C" fn(exception: &mut HookException, node: RawNodeRef, copy: RawNodeRef, subtree: bool) -> bool,
-    /// See [`attach_shadow_root_copy`].
-    pub attach_shadow_root_copy: extern "C" fn(
-        exception: &mut HookException,
-        node: RawNodeRef,
-        copy: RawNodeRef,
-        shadow_root_copy: &mut NullableNodeRef,
-    ) -> bool,
+    /// See [`throw_not_supported_error`].
+    pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
 }
 
 /// The callbacks of moving a node.
@@ -604,10 +599,10 @@ pub struct ElementStepHooks {
     pub create_dom_token_list: extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
     /// See [`dom_token_list_attribute_changed`].
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
-    /// See [`create_user_agent_shadow_root`].
-    pub create_user_agent_shadow_root: extern "C" fn(host: RawNodeRef, manual_slot_assignment: bool) -> RawNodeRef,
-    /// See [`remove_shadow_root`].
-    pub remove_shadow_root: extern "C" fn(host: RawNodeRef),
+    /// See [`detach_remaining_layout_nodes_for_removal`].
+    pub detach_remaining_layout_nodes_for_removal: extern "C" fn(node: RawNodeRef),
+    /// See [`note_element_assigned_slot_changed`].
+    pub note_element_assigned_slot_changed: extern "C" fn(element: RawNodeRef),
     /// See [`obtain_theme_color`].
     pub obtain_theme_color: extern "C" fn(document: RawNodeRef),
     /// See [`obtain_supported_color_schemes`].
@@ -2486,25 +2481,22 @@ pub(crate) unsafe fn select_type_ahead(
     usize::try_from(found).ok()
 }
 
-/// Makes a closed shadow root, which is user agent internal, the shadow root of `host`, an element without one, with
-/// manual slot assignment where `manual_slot_assignment` says so, and returns it.
+/// Detaches the layout nodes of `node` and its shadow-including descendants, which are about to leave the tree.
 ///
-/// Allocates. Runs no script.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn create_user_agent_shadow_root(
-    main_thread: &mut MainThread<'_>,
-    host: NodeRef,
-    manual_slot_assignment: bool,
-) -> NodeRef {
-    (hooks(main_thread).element_steps.create_user_agent_shadow_root)(host, manual_slot_assignment)
+pub(crate) fn detach_remaining_layout_nodes_for_removal(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    (hooks(main_thread)
+        .element_steps
+        .detach_remaining_layout_nodes_for_removal)(node);
 }
 
-/// Removes the shadow root of `host`, an element, if it has one.
+/// Has the next style update settle the animations of `element`, whose place in the flat tree changed.
 ///
-/// Allocates. Runs no script, as the shadow tree is internal to the user agent.
+/// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn remove_shadow_root(main_thread: &mut MainThread<'_>, host: NodeRef) {
-    (hooks(main_thread).element_steps.remove_shadow_root)(host);
+pub(crate) fn note_element_assigned_slot_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    (hooks(main_thread).element_steps.note_element_assigned_slot_changed)(element);
 }
 
 /// A step that C++ takes for a datalist element, whose options the input elements that use it as their suggestions
@@ -3784,25 +3776,16 @@ pub(crate) fn run_element_cloning_steps(
     (hooks(main_thread).cloning.run_element_cloning_steps)(exception, node, copy, subtree)
 }
 
-/// Steps 6.1 to 6.6 of cloning a node, for `node`, a shadow host, and its copy `copy`: where the shadow root of `node`
-/// is clonable, attaches a shadow root to `copy` like it, and answers it. Answers Ok(None) where the shadow root is not
-/// clonable, and Err(()) where a step threw, whose exception `exception` then holds.
-/// https://dom.spec.whatwg.org/#concept-node-clone
+/// Has `exception`, which holds none, hold a "NotSupportedError" DOMException with `message`, an ASCII string.
 ///
-/// Allocates. Runs no script, and changes no tree.
-#[inline]
-pub(crate) fn attach_shadow_root_copy(
+/// Allocates. Runs no script.
+#[cold]
+pub(crate) fn throw_not_supported_error(
     main_thread: &mut MainThread<'_>,
     exception: &mut HookException,
-    node: NodeRef,
-    copy: NodeRef,
-) -> Result<Option<NodeRef>, ()> {
-    let mut shadow_root_copy = NullableNodeRef::from(None);
-    let ok = (hooks(main_thread).cloning.attach_shadow_root_copy)(exception, node, copy, &mut shadow_root_copy);
-    match ok {
-        true => Ok(shadow_root_copy.into()),
-        false => Err(()),
-    }
+    message: &str,
+) {
+    (hooks(main_thread).cloning.throw_not_supported_error)(exception, ak::Span::new(message.as_bytes()));
 }
 
 /// Has `slottable`'s assigned slot go from `old_slot` to `new_slot`, and tells the systems whose state C++ keeps,

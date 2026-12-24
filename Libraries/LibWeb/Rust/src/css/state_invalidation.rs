@@ -271,12 +271,17 @@ fn record_states_implied_by_attribute(
     }
 }
 
-/// Whether moving `subtree` would move the `:focus-within` chain of `source`.
-/// A shadow root does not itself occur on the path from its children to its host.
+/// See [`subtree_holds_focus_within_source`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_subtree_holds_focus_within_source(subtree: EntryNode<'_>, source: &LentNode) -> bool {
     let (main_thread, subtree) = subtree.enter();
     let source = source.hold(&main_thread);
+    subtree_holds_focus_within_source(subtree, source)
+}
+
+/// Whether moving `subtree` would move the `:focus-within` chain of `source`.
+/// A shadow root does not itself occur on the path from its children to its host.
+pub(crate) fn subtree_holds_focus_within_source(subtree: NodeRef, source: NodeRef) -> bool {
     // A slot can acquire assigned nodes and a host can take the children of its shadow root.
     // No other childless node can be above the source in the flat tree.
     if subtree.first_child().is_none() && subtree.shadow_root().is_none() && !is_slot(subtree) {

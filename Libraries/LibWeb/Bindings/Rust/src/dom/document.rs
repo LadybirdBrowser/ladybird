@@ -1138,7 +1138,7 @@ fn run_document_steps(this: &DomNode, steps: impl FnOnce(*mut HookException) -> 
     Err(hook_exception(vm, &mut exception))
 }
 
-fn registry_pointer(registry: Option<Ref<CustomElementRegistry>>) -> *mut c_void {
+pub(super) fn registry_pointer(registry: Option<Ref<CustomElementRegistry>>) -> *mut c_void {
     registry.map_or(core::ptr::null_mut(), cell_into_abi)
 }
 

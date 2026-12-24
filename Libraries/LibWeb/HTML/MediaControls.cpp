@@ -58,8 +58,8 @@ MediaControls::~MediaControls()
     if (m_media_element)
         m_media_element->remove_playback_debug_info_listener(*this);
     remove_event_listeners();
-    if (m_host)
-        m_host->set_shadow_root(nullptr);
+    if (auto host = m_host.ptr())
+        DOM::RustFFI::rust_dom_remove_shadow_root(host.ptr());
 }
 
 void MediaControls::visit_edges(GC::Cell::Visitor& visitor)
@@ -88,9 +88,7 @@ void MediaControls::create_shadow_tree()
 
     bool is_video = is<HTMLVideoElement>(host);
 
-    auto shadow_root = DOM::ShadowRoot::create(document, host, Web::DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    host.set_shadow_root(shadow_root);
+    auto& shadow_root = as<DOM::ShadowRoot>(*DOM::RustFFI::rust_dom_create_user_agent_shadow_root(&host));
 
     auto options = MediaControlsDOM::Options::None;
     if (is_video) {
@@ -100,7 +98,7 @@ void MediaControls::create_shadow_tree()
         if (&host == m_media_element.ptr().ptr())
             options |= MediaControlsDOM::Options::Fullscreen;
     }
-    m_dom = MediaControlsDOM(document, *shadow_root, options);
+    m_dom = MediaControlsDOM(document, shadow_root, options);
 
     if (is_video)
         m_dom->container->class_list()->add("video"_utf16);

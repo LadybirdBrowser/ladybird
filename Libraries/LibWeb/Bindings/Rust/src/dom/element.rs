@@ -34,7 +34,7 @@ use crate::bindings::dom_node::{
     validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
@@ -47,6 +47,7 @@ use crate::css::css::{
     ScrollToOptions,
 };
 use crate::css::style_property_map_read_only::StylePropertyMapReadOnly;
+use crate::dom::document::registry_pointer;
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::dom::named_node_map::NamedNodeMap;
 use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
@@ -84,6 +85,7 @@ use libweb_rust::dom::bindings::{
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClassId, node_classes};
 use libweb_rust::dom::qualified_name;
+use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode};
 
 /// https://dom.spec.whatwg.org/#concept-element
@@ -744,18 +746,6 @@ enum ElementObject {
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
-    fn web_dom_element_attach_shadow(
-        exception: *mut HookException,
-        element: *mut c_void,
-        mode: u8,
-        delegates_focus: bool,
-        slot_assignment: u8,
-        clonable: bool,
-        serializable: bool,
-        has_registry: bool,
-        registry: *mut c_void,
-        result: *mut *mut c_void,
-    ) -> bool;
 }
 
 /// The object of the element, which is the cell of an interface implemented in Rust.
@@ -839,29 +829,21 @@ pub(crate) fn attach_shadow(
     cx: &BrandedCallContext<'_>,
     init: ShadowRootInit,
 ) -> WebIdlResult<DomNode> {
-    let registry = init.custom_element_registry;
-    let mut exception = HookException::new();
-    let mut shadow_root = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, the node is a live element, and the registry is lent for the call.
-    let completed = unsafe {
-        web_dom_element_attach_shadow(
-            &raw mut exception,
-            this.as_ptr(),
-            init.mode as u8,
-            init.delegates_focus,
-            init.slot_assignment as u8,
-            init.clonable,
-            init.serializable,
-            registry.is_some(),
-            registry.flatten().map_or(core::ptr::null_mut(), cell_into_abi),
-            &raw mut shadow_root,
-        )
+    let init = dom_bindings::ShadowRootInit {
+        closed: init.mode == ShadowRootMode::Closed,
+        delegates_focus: init.delegates_focus,
+        slot_assignment: init.slot_assignment as u8,
+        clonable: init.clonable,
+        serializable: init.serializable,
+        custom_element_registry: init
+            .custom_element_registry
+            .map(|registry| RawCustomElementRegistry::from_raw(registry_pointer(registry))),
     };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
+    // SAFETY: The registry is null or live.
+    match unsafe { dom_bindings::attach_shadow(cx, this.cell(), &init) } {
+        Ok(shadow_root) => Ok(node_of(shadow_root)),
+        Err(error) => Err(dom_exception("NotSupportedError", error.message())),
     }
-    // SAFETY: LibWeb wrote a live shadow root where the call completed normally.
-    Ok(unsafe { DomNode::from_ptr(shadow_root) }.expect("attachShadow() returns a shadow root"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-closest

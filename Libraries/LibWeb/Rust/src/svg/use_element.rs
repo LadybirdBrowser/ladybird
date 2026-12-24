@@ -18,7 +18,7 @@ use crate::dom::cssom_view::host_of;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, HookException, IsSubtreeRoot};
+use crate::dom::hooks::{HookException, IsSubtreeRoot};
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentReadyState, NodeMember, NodePointer};
@@ -28,6 +28,7 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_svg_extras, svg_extras};
 use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
+use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::slots::set_uses_document_style_sheets;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
@@ -402,7 +403,7 @@ pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, use_element: Node
     //       This doesn't actually match other browsers, and there's a spec issue to change it.
     //       Spec bug: https://github.com/w3c/svgwg/issues/875
     // The user agent must create a use-element shadow tree whose host is the ‘use’ element itself
-    hooks::create_user_agent_shadow_root(main_thread, use_element, false);
+    create_user_agent_shadow_root(main_thread, use_element, false);
 }
 
 fn register_for_referenced_element_changes(main_thread: &mut MainThread<'_>, use_element: NodeRef) {

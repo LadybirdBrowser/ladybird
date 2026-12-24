@@ -1487,77 +1487,6 @@ GC::Ref<DOMTokenList> Element::class_list()
     return *rare_data.class_list;
 }
 
-// https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
-WebIDL::ExceptionOr<void> Element::attach_a_shadow_root(ShadowRootMode mode, bool clonable, bool serializable, bool delegates_focus, SlotAssignmentMode slot_assignment, GC::Ptr<HTML::CustomElementRegistry> registry)
-{
-    // NB: libweb_rust runs steps 1 to 11, see Rust/src/dom/shadow_root.rs.
-    RustFFI::AttachShadowRootOptions const options {
-        .closed = mode == ShadowRootMode::Closed,
-        .clonable = clonable,
-        .serializable = serializable,
-        .delegates_focus = delegates_focus,
-        .slot_assignment = to_underlying(slot_assignment),
-    };
-    GC::Ptr<Node> new_shadow;
-    switch (RustFFI::rust_dom_attach_a_shadow_root(this, &options, &new_shadow)) {
-    case RustFFI::AttachShadowRootResult::Created:
-        break;
-    case RustFFI::AttachShadowRootResult::Reused:
-        return {};
-    case RustFFI::AttachShadowRootResult::NotHtmlNamespace:
-        return WebIDL::NotSupportedError::create("Element's namespace is not the HTML namespace"_utf16);
-    case RustFFI::AttachShadowRootResult::InvalidShadowHostName:
-        return WebIDL::NotSupportedError::create("Element's local name is not a valid shadow host name"_utf16);
-    case RustFFI::AttachShadowRootResult::ShadowDisabled:
-        return WebIDL::NotSupportedError::create("Cannot attach a shadow root to a custom element that has disabled shadow roots"_utf16);
-    case RustFFI::AttachShadowRootResult::AlreadyShadowHost:
-        return WebIDL::NotSupportedError::create("Element already is a shadow host"_utf16);
-    }
-    auto& shadow = as<ShadowRoot>(*new_shadow);
-
-    // 12. Set shadow’s custom element registry to registry.
-    shadow.set_custom_element_registry(registry);
-
-    // NB: A shadow root with no slots yet takes the host's children out of the flat tree, and with them any chain of a
-    //     state that propagates along it.
-    bool const holds_a_propagating_state_source = CSS::Invalidation::descendants_hold_a_propagating_state_source(*this);
-
-    // 13. Set element’s shadow root to shadow.
-    set_shadow_root(shadow);
-
-    // NB: This takes the children out of the flat tree until a slot takes them.
-    for_each_child_of_type<Element>([&](Element& child) {
-        document().note_element_assigned_slot_changed(child);
-        return IterationDecision::Continue;
-    });
-    if (holds_a_propagating_state_source)
-        CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*this, nullptr);
-    return {};
-}
-
-// https://dom.spec.whatwg.org/#dom-element-attachshadow
-WebIDL::ExceptionOr<GC::Ref<ShadowRoot>> Element::attach_shadow(ShadowRootOptions const& init)
-{
-    // 1. Let registry be this’s node document’s custom element registry.
-    auto registry = document().custom_element_registry();
-
-    // 2. If init["customElementRegistry"] exists, then set registry to it.
-    if (init.custom_element_registry.has_value())
-        registry = init.custom_element_registry.value();
-
-    // 3. If registry is non-null, registry’s is scoped is false, and registry is not this’s node document’s custom
-    //    element registry, then throw a "NotSupportedError" DOMException.
-    if (registry && !registry->is_scoped() && registry != document().custom_element_registry())
-        return WebIDL::NotSupportedError::create("'customElementRegistry' in ShadowRootInit must either be scoped or the document's custom element registry."_utf16);
-
-    // 4. Run attach a shadow root with this, init["mode"], init["clonable"], init["serializable"],
-    //    init["delegatesFocus"], init["slotAssignment"], and registry.
-    TRY(attach_a_shadow_root(init.mode, init.clonable, init.serializable, init.delegates_focus, init.slot_assignment, registry));
-
-    // 5. Return this’s shadow root.
-    return GC::Ref { *shadow_root() };
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/dom/element.rs.
 bool web_rust_dom_element_set_inner_html(Node*, FlatPtr html);
@@ -1624,35 +1553,6 @@ bool Element::is_shadow_host() const
 {
     // An element is a shadow host if its shadow root is non-null.
     return m_element_core.shadow_root != nullptr;
-}
-
-void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
-{
-    if (m_element_core.shadow_root == shadow_root)
-        return;
-    GC::Ptr<ShadowRoot> old_shadow_root = m_element_core.shadow_root;
-    bool const was_connected = is_connected();
-    if (old_shadow_root && was_connected) {
-        old_shadow_root->detach_remaining_layout_nodes_for_removal();
-        CSS::StyleEngineFFI::style_engine_record_subtree_disconnecting(old_shadow_root.ptr(), nullptr, 0);
-    }
-
-    // NB: libweb_rust links the shadow root, see Rust/src/dom/shadow_root.rs.
-    RustFFI::rust_dom_set_shadow_root(this, shadow_root.ptr());
-
-    // NB: We don't need to run the removed steps if the children have already been disconnected (or were never
-    //     connected in the first place)
-    if (old_shadow_root && was_connected) {
-        old_shadow_root->for_each_shadow_including_descendant([&](DOM::Node& descendant) {
-            descendant.removed_from(IsSubtreeRoot::No, old_shadow_root.ptr(), *old_shadow_root);
-            return TraversalDecision::Continue;
-        });
-    }
-    // A root attached to a connected host takes its StyleNodeID now rather than when a child
-    // first needs it, so that a root that stays empty is named too.
-    if (shadow_root)
-        CSS::StyleEngineFFI::style_engine_record_shadow_root_connected(shadow_root.ptr());
-    set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::ElementSetShadowRoot);
 }
 
 GC::Ptr<CSS::CSSStyleProperties> Element::inline_style()

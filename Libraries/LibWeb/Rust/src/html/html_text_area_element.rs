@@ -17,6 +17,7 @@
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::entry_node::EntryNode;
+use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::editing::history::forget_steps_for;
 use crate::html::text_control::reveal_cursor_in_control_if_pending;
 use ak::Utf16StringUnits;
@@ -714,7 +715,7 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, text_area: Nod
     if text_area.shadow_root().is_some() {
         return;
     }
-    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, text_area, false);
+    let shadow_root = create_user_agent_shadow_root(main_thread, text_area, false);
 
     // NB: unicode-bidi is not inherited, but the paragraphs of the text take the textarea's, which is plaintext with
     //     dir=auto.
