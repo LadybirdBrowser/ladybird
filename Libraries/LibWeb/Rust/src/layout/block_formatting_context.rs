@@ -1044,11 +1044,11 @@ pub(super) struct KeptLayout {
 }
 
 /// A child of a walk with a kept layout, which the walk places instead of laying it out where that layout stands.
-struct CleanFlowChild {
-    memo: in_flow_block_cache::FlowMemo,
+struct CleanFlowChild<'a> {
+    memo: &'a in_flow_block_cache::FlowMemo,
     /// The fragment and the placement the box committed it with, or none where no box committed it yet: a layout made
     /// ahead of the walk, or kept by a column from the pass that measured the contents of its multicol container.
-    committed: Option<(std::sync::Arc<fragment_tree::Fragment>, fragment_tree::LinkPlacement)>,
+    committed: Option<&'a fragment_tree::FragmentLink>,
     sizes: BlockAxisSizes,
 }
 
@@ -1112,7 +1112,6 @@ struct ChildFold {
 
 /// Where placing a clean child again put it: what the walk folds in, and what a check compares with laying the child out.
 struct PlacementOfCleanChild {
-    memo: in_flow_block_cache::FlowMemo,
     /// The fragment placed anew, where no box committed it yet.
     placed: Option<fragment_tree::PlacedFragment>,
     content_offset: FfiCssPixelPoint,
@@ -1135,6 +1134,7 @@ struct FlowState {
 /// A clean child the walk placed from its kept layout and then lays out and places again, and what the placement left
 /// of the flow and the run, which the check compares with what laying the child out leaves.
 struct CleanChildToCheck {
+    memo: in_flow_block_cache::FlowMemo,
     placed: PlacementOfCleanChild,
     link: Option<fragment_tree::PendingLink>,
     after: FlowState,
@@ -6434,21 +6434,22 @@ impl<'pass> BlockFormattingContext<'pass> {
         })
     }
 
-    /// The kept layout of `child` for which `stands` holds and whose layout its box shows, with the link the box
-    /// committed.
-    fn committed_kept_layout_of(
+    /// Borrow the memo that produced the committed fragment. The lookahead only needs to know
+    /// whether the two match. Release the borrow before laying out the child again, since that
+    /// can replace the memo.
+    fn with_committed_kept_layout_of<R>(
         &self,
         child: Node,
-        stands: impl Fn(&in_flow_block_cache::FlowMemo) -> bool,
-    ) -> Option<CleanFlowChild> {
+        block_container: Node,
+        read: impl FnOnce(&in_flow_block_cache::FlowMemo, &fragment_tree::FragmentLink) -> Option<R>,
+    ) -> Option<R> {
         let pass = &self.run.pass;
+        let stands = self.memo_stands_here(child, block_container)?;
         let store = pass.in_flow_block_cache_store()?;
         pass.arena()
             .with_current_committed_fragment_link(child, |link| {
-                Some(CleanFlowChild {
-                    memo: store.memo_shown_by(child.slot_index(), link.fragment.identity, stands)?,
-                    committed: Some((link.fragment.clone(), link.placement.clone())),
-                    sizes: BlockAxisSizes::of_link(link, pass.frame),
+                store.with_memo_shown_by(child.slot_index(), link.fragment.identity, stands, |memo| {
+                    read(memo, link)
                 })
             })
             .flatten()
@@ -6472,10 +6473,10 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn kept_layout_stands(
         &self,
         child: Node,
-        clean: &CleanFlowChild,
+        clean: &CleanFlowChild<'_>,
         containing_block_position_in_root: FfiCssPixelPoint,
     ) -> bool {
-        let memo = &clean.memo;
+        let memo = clean.memo;
         // NB: A box that may get clearance from the floats placed is laid out again.
         !self.has_float_on(FloatSides {
             left: memo.holds(FlowMemoFlags::CLEARS_LEFT_FLOATS),
@@ -6488,27 +6489,39 @@ impl<'pass> BlockFormattingContext<'pass> {
             && self.floats_read_by_contents_still_stand(child, clean, containing_block_position_in_root)
     }
 
-    /// `child`, the next child of the walk over the children of `block_container`, as a clean child the walk places
-    /// from its kept layout and the link its box committed, where that layout stands at the child's place in the flow.
-    fn clean_child_of_walk(
+    /// Place the child if its committed layout still fits here. During verification, undo the
+    /// placement so the caller can lay the child out again and compare the results.
+    fn place_clean_child_of_walk(
         &self,
         child: Node,
         block_container: Node,
         containing_block_position_in_root: FfiCssPixelPoint,
-    ) -> Option<CleanFlowChild> {
+    ) -> Option<ChildFold> {
         // NB: Placing a box notes it as an anchor by what the document anchors now, which a change of that need not
         //     mark the box for.
-        // A kept layout must be the one shown by the child's committed
-        // fragment. Skip the key and validity checks for new boxes.
         if self.run.fragmentainer.is_some()
             || !self.run.pass.has_committed_fragment_link(child)
             || self.facts(child).is_anchor_candidate()
         {
             return None;
         }
-        let clean = self.committed_kept_layout_of(child, self.memo_stands_here(child, block_container)?)?;
-        self.kept_layout_stands(child, &clean, containing_block_position_in_root)
-            .then_some(clean)
+        self.with_committed_kept_layout_of(child, block_container, |memo, link| {
+            let clean = CleanFlowChild {
+                memo,
+                committed: Some(link),
+                sizes: BlockAxisSizes::of_link(link, self.run.pass.frame),
+            };
+            if !self.kept_layout_stands(child, &clean, containing_block_position_in_root) {
+                return None;
+            }
+            let before = self.verifies_reused_layouts.then(|| self.flow_state());
+            let placement = self.place_clean_child(child, clean, containing_block_position_in_root, None);
+            let fold = placement.fold;
+            if let Some(before) = before {
+                self.take_back_placement_to_check(child, block_container, before, placement, memo.clone());
+            }
+            Some(fold)
+        })
     }
 
     /// Collapse the child's block-start margin and return the adjoining margins left by its contents
@@ -6516,7 +6529,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn block_start_of_clean_child(
         margin_state: &mut BlockMarginState,
         child: Node,
-        clean: &CleanFlowChild,
+        clean: &CleanFlowChild<'_>,
     ) -> (Option<BlockMarginState>, CssPixels) {
         let mut margins_left_by_contents = clean.memo.adjoining_margins(child);
         let block_start_margin = collapse_block_start_margin_of_reused_child(
@@ -6534,12 +6547,12 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn place_clean_child(
         &self,
         child: Node,
-        mut clean: CleanFlowChild,
+        clean: CleanFlowChild<'_>,
         containing_block_position_in_root: FfiCssPixelPoint,
         placed_anew: Option<(ChildSizedHere<'_>, BlockContainer, fragment_tree::RunRootFragment)>,
     ) -> PlacementOfCleanChild {
         self.run.pass.layout_trace().reused_in_flow_subtree(child);
-        let memo = &clean.memo;
+        let memo = clean.memo;
         let sizes = &clean.sizes;
         let clears = memo.holds(FlowMemoFlags::CLEARS_LEFT_FLOATS) || memo.holds(FlowMemoFlags::CLEARS_RIGHT_FLOATS);
         if clears {
@@ -6591,7 +6604,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         let pass = &self.run.pass;
         // NB: The placement the box committed holds what placing it again would decide, as the child and what its
         //     container hands it are the same, apart from the margin the flow leaves past its block end.
-        if let Some((fragment, mut placement)) = clean.committed.take() {
+        if let Some(link) = clean.committed {
+            let mut placement = link.placement.clone();
             placement.set_block_end_margin_collapsed_in_flow(block_end_margin_collapsed_in_flow);
             let offset = if relatively_positioned {
                 let insets = placement.insets().in_frame(geometry::Frame::PHYSICAL, pass.frame);
@@ -6609,7 +6623,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             } else {
                 content_offset
             };
-            let link = fragment_tree::PendingLink::new(fragment, offset, pass.frame, placement);
+            let link = fragment_tree::PendingLink::new(link.fragment.clone(), offset, pass.frame, placement);
             self.run
                 .fragments
                 .expect("a walk that places clean children builds fragments")
@@ -6703,7 +6717,6 @@ impl<'pass> BlockFormattingContext<'pass> {
                 gives_container_baselines: memo.holds(FlowMemoFlags::GIVES_CONTAINER_BASELINES),
                 baselines_in_containing_block: baselines,
             },
-            memo: clean.memo,
         }
     }
 
@@ -6737,12 +6750,14 @@ impl<'pass> BlockFormattingContext<'pass> {
         block_container: Node,
         before: FlowState,
         placed: PlacementOfCleanChild,
+        memo: in_flow_block_cache::FlowMemo,
     ) {
         let link = self
             .run
             .fragments
             .and_then(|fragments| fragments.detach_last_link_attached_for(child, block_container));
         let check = Box::new(CleanChildToCheck {
+            memo,
             memos_left: self
                 .run
                 .pass
@@ -6795,6 +6810,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         content_offset: Option<FfiCssPixelPoint>,
     ) {
         let CleanChildToCheck {
+            memo,
             placed,
             link,
             after,
@@ -6865,7 +6881,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let store = self.run.pass.in_flow_block_cache_store();
         match store.and_then(|store| store.kept_memos(child.slot_index())[0].take()) {
             Some(stored) => {
-                let differs = stored.differences_from(&placed.memo, child);
+                let differs = stored.differences_from(&memo, child);
                 assert!(
                     differs.is_empty(),
                     "laying out {child:?} again keeps another layout than the one placing it again takes: {differs:?}"
@@ -6985,13 +7001,13 @@ impl<'pass> BlockFormattingContext<'pass> {
         } = layout;
         let fragmentainer = self.run.fragmentainer.as_ref();
         let clean = CleanFlowChild {
-            memo: kept.memo,
+            memo: &kept.memo,
             committed: None,
             sizes: BlockAxisSizes::of_cells(&kept.cells),
         };
         if !self
             .memo_stands_here(node, block_container.node)
-            .is_some_and(|stands| stands(&clean.memo))
+            .is_some_and(|stands| stands(clean.memo))
             || !self.kept_layout_stands(node, &clean, containing_block_position_in_root)
         {
             return None;
@@ -7032,7 +7048,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             content_offset, fold, ..
         } = placement;
         if let Some(before) = before {
-            self.take_back_placement_to_check(node, block_container.node, before, placement);
+            self.take_back_placement_to_check(node, block_container.node, before, placement, kept.memo);
             return None;
         }
         if fragmentainer.is_none() {
@@ -7042,8 +7058,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             {
                 Some(placed) => self.keep_memo(
                     node,
-                    placement
-                        .memo
+                    kept.memo
                         .placed_again(placed.fragment.identity, margins_before_box, in_open_top_margin_group),
                 ),
                 None => self.forget_memo(node),
@@ -7069,10 +7084,10 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn floats_read_by_contents_still_stand(
         &self,
         node: Node,
-        clean: &CleanFlowChild,
+        clean: &CleanFlowChild<'_>,
         containing_block_position_in_root: FfiCssPixelPoint,
     ) -> bool {
-        let memo = &clean.memo;
+        let memo = clean.memo;
         if memo.holds(FlowMemoFlags::INDEPENDENT_BLOCK) {
             // An independent block checks for floats before closing the top margin group.
             // Moving it into or out of an open group changes which float reads the parent records.
@@ -7119,7 +7134,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn note_floats_read_by_reused_contents(
         &self,
         block_container: Node,
-        clean: &CleanFlowChild,
+        clean: &CleanFlowChild<'_>,
         content_offset: FfiCssPixelPoint,
         containing_block_position_in_root: FfiCssPixelPoint,
         was_in_open_top_margin_group: bool,
@@ -7539,8 +7554,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             };
             if pass.has_committed_fragment_link(child)
                 && self
-                    .memo_stands_here(child, block_container.node)
-                    .and_then(|stands| self.committed_kept_layout_of(child, stands))
+                    .with_committed_kept_layout_of(child, block_container.node, |_, _| Some(()))
                     .is_some()
             {
                 return ChildAheadPlan::ReusesStoredLayout;
@@ -7681,7 +7695,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         &self,
         adjusted_for: Node,
         child: Node,
-        clean: &CleanFlowChild,
+        clean: &CleanFlowChild<'_>,
         containing_block_position_in_root: FfiCssPixelPoint,
     ) -> CssPixels {
         let (_, block_start_margin) = Self::block_start_of_clean_child(&mut self.margin_state().clone(), child, clean);
@@ -7779,18 +7793,14 @@ impl<'pass> BlockFormattingContext<'pass> {
             }
             let mut checks_clean_child = false;
             if !ahead.has_layout_for(child)
-                && let Some(clean) =
-                    self.clean_child_of_walk(child, block_container.node, containing_block_position_in_root)
+                && let Some(fold) =
+                    self.place_clean_child_of_walk(child, block_container.node, containing_block_position_in_root)
             {
-                let before = self.verifies_reused_layouts.then(|| self.flow_state());
-                let placement = self.place_clean_child(child, clean, containing_block_position_in_root, None);
-                let Some(before) = before else {
-                    self.fold_in(&mut summary, block_container.node, child, Some(placement.fold));
+                if !self.verifies_reused_layouts {
+                    self.fold_in(&mut summary, block_container.node, child, Some(fold));
                     continue;
-                };
-                // NB: The placement is taken back, and the child laid out and placed again. What that gives is checked
-                //     against what the placement gave, and against the memo, which that layout keeps again.
-                self.take_back_placement_to_check(child, block_container.node, before, placement);
+                }
+                // NB: The placement was taken back. Lay the child out and check what that leaves against it.
                 checks_clean_child = true;
             }
             // NB: Children reached while a float hangs below the flow or a marker waits for its line would be laid out
