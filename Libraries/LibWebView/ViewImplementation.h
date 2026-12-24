@@ -1259,6 +1259,11 @@ protected:
     Optional<ClipboardWrite> m_last_clipboard_write_by_a_page;
     void finish_input_event(PendingInputEvent const&, Web::EventResult);
     void send_queued_input_events();
+    enum class FinishDroppedInput : bool {
+        No,
+        Yes,
+    };
+    void drop_input_events_if(Function<bool(PendingInputEvent const&)> const& should_drop, FinishDroppedInput);
     void send_input_event(size_t index);
     bool may_scroll_for_key_event_in_compositor(size_t index) const;
     Optional<size_t> index_of_input_in_flight_giving_user_activation_to(WebContentPage const&) const;
