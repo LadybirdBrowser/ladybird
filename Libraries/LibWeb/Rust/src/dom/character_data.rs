@@ -464,28 +464,6 @@ fn is_exclusive_text(node: NodeRef) -> bool {
     node.node_type() == NodeType::TEXT_NODE
 }
 
-/// The contiguous exclusive Text nodes of `node`, excluding itself, in tree order.
-/// https://dom.spec.whatwg.org/#contiguous-exclusive-text-nodes
-fn contiguous_exclusive_text_nodes_excluding_itself(node: NodeRef) -> impl Iterator<Item = NodeRef> {
-    // The contiguous exclusive Text nodes of a node node are node, node's previous sibling exclusive Text node, if any,
-    // and its contiguous exclusive Text nodes, and node's next sibling exclusive Text node, if any, and its contiguous
-    // exclusive Text nodes, avoiding any duplicates.
-    let mut first = node;
-    while let Some(previous) = first.previous_sibling().filter(|&previous| is_exclusive_text(previous)) {
-        first = previous;
-    }
-    let mut current = Some(first);
-    core::iter::from_fn(move || {
-        loop {
-            let candidate = current?;
-            current = candidate.next_sibling().filter(|&next| is_exclusive_text(next));
-            if candidate != node {
-                return Some(candidate);
-            }
-        }
-    })
-}
-
 /// The length of the CharacterData node `node`.
 /// https://dom.spec.whatwg.org/#concept-node-length
 #[inline(always)]
@@ -496,7 +474,8 @@ fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
 /// https://dom.spec.whatwg.org/#dom-node-normalize
 /// `nodes` is an empty list that holds the descendant exclusive Text nodes, which the steps remove from their trees.
 pub(super) fn normalize(main_thread: &mut MainThread<'_>, this: NodeRef, nodes: &mut RootedNodes<'_>) {
-    // The normalize() method steps are to run these steps for each descendant exclusive Text node node of this:
+    // The normalize() method steps are to run these steps for each descendant exclusive Text node node of this, in tree
+    // order:
     // NB: The nodes are collected first, as the steps change the tree.
     let mut current = this.first_child();
     while let Some(node) = current {
@@ -509,57 +488,44 @@ pub(super) fn normalize(main_thread: &mut MainThread<'_>, this: NodeRef, nodes: 
     for index in 0..nodes.len() {
         let node = nodes.get(index);
 
-        // NB: A node that an earlier node merged removed from its parent is no longer a descendant of this.
-        if node.parent().is_none() {
-            continue;
-        }
-
-        // 1. Let length be node's length.
-        let mut length = length_of(main_thread, node);
-
-        // 2. If length is zero, then remove node and continue with the next exclusive Text node, if any.
-        if length == 0 {
+        // 1. If node is empty, then remove node and continue.
+        if length_of(main_thread, node) == 0 {
             remove(main_thread, node, false);
             continue;
         }
 
-        // 3. Let data be the concatenation of the data of node's contiguous exclusive Text nodes (excluding itself), in
-        //    tree order.
-        let data = concatenated_data(main_thread, contiguous_exclusive_text_nodes_excluding_itself(node));
+        // 2. Let previousSibling be node's previous sibling.
+        let previous_sibling = node.previous_sibling();
 
-        // 4. Replace data with node node, offset length, count 0, and data data.
-        let data_units = data.as_units();
-        let replaced = replace_data(main_thread, node, length, 0, data_units, None);
-        debug_assert!(replaced, "the offset is the node's length");
-        drop(data);
+        // 3. If previousSibling is not an exclusive Text node, then continue.
+        let Some(previous_sibling) = previous_sibling.filter(|&sibling| is_exclusive_text(sibling)) else {
+            continue;
+        };
 
-        // 5. Let currentNode be node's next sibling.
-        let mut current_node = node.next_sibling();
+        // 4. Let length be previousSibling's length.
+        let length = length_of(main_thread, previous_sibling);
 
-        // 6. While currentNode is an exclusive Text node:
-        while let Some(text) = current_node.filter(|&current_node| is_exclusive_text(current_node)) {
-            // 1. For each live range whose start node is currentNode: add length to its start offset and set its start
-            //    node to node.
-            // 2. For each live range whose end node is currentNode: add length to its end offset and set its end node
-            //    to node.
-            // 3. For each live range whose start node is currentNode's parent and start offset is currentNode's index:
-            //    set its start node to node and its start offset to length.
-            // 4. For each live range whose end node is currentNode's parent and end offset is currentNode's index: set
-            //    its end node to node and its end offset to length.
-            adjust_live_ranges_for_normalize(main_thread, node.read(main_thread), text.read(main_thread), length);
+        // 5. Replace data of previousSibling with length, 0, and node's data.
+        let data = node.read(main_thread).data().to_utf16_string();
+        let replaced = replace_data(main_thread, previous_sibling, length, 0, data.as_units(), None);
+        debug_assert!(replaced, "the offset is the length of previousSibling");
 
-            // 5. Add currentNode's length to length.
-            length += length_of(main_thread, text);
+        // 6. For each live range whose start node is node, set its start to (previousSibling, length + its start
+        //    offset).
+        // 7. For each live range whose end node is node, set its end to (previousSibling, length + its end offset).
+        // 8. For each live range whose start node is node's parent and start offset is node's index, set its start to
+        //    (previousSibling, length).
+        // 9. For each live range whose end node is node's parent and end offset is node's index, set its end to
+        //    (previousSibling, length).
+        adjust_live_ranges_for_normalize(
+            main_thread,
+            previous_sibling.read(main_thread),
+            node.read(main_thread),
+            length,
+        );
 
-            // 6. Set currentNode to its next sibling.
-            current_node = text.next_sibling();
-        }
-
-        // 7. Remove node's contiguous exclusive Text nodes (excluding itself), in tree order.
-        // NB: Each removal changes the siblings, so the first one left is removed until none is.
-        while let Some(text) = contiguous_exclusive_text_nodes_excluding_itself(node).next() {
-            remove(main_thread, text, false);
-        }
+        // 10. Remove node.
+        remove(main_thread, node, false);
     }
 }
 
