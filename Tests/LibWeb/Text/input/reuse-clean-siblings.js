@@ -513,6 +513,14 @@ function $(id) {
     return document.getElementById(id);
 }
 
+function reusedBoxes(mutate) {
+    return layoutWork(mutate)
+        .boxes({ event: "reuse in-flow subtree" })
+        .map(box => box.replace(/^.*#/, "#"))
+        .filter(box => box !== "#out")
+        .join(" ");
+}
+
 function runReuseScenarios(label, scenarios = reuseScenarios) {
     for (const [name, html, mutate, setUp, describe] of scenarios) {
         stage.innerHTML = html;
@@ -524,12 +532,7 @@ function runReuseScenarios(label, scenarios = reuseScenarios) {
         stage.style.width = "";
         stage.offsetHeight;
         setUp?.();
-        const work = layoutWork(mutate);
-        const reused = work
-            .boxes({ event: "reuse in-flow subtree" })
-            .map(box => box.replace(/^.*#/, "#"))
-            .filter(box => box !== "#out");
-        let line = `${label} ${name}: reused [${reused.join(" ")}]`;
+        let line = `${label} ${name}: reused [${reusedBoxes(mutate)}]`;
         if (describe) line += `, ${describe()}`;
         const result = internals.compareLayoutTreeWithFullRebuild();
         println(`${line}, ${result.matches ? "matches a full rebuild" : "DIFFERS from a full rebuild"}`);
@@ -541,10 +544,18 @@ function runReuseScenarios(label, scenarios = reuseScenarios) {
     if (scenarios !== reuseScenarios) return;
     // Reads after each of several writes, as a script moving rows one by one does.
     stage.innerHTML = `<div id=a class=b></div><div id=b2 class=b></div><div id=b3 class=b></div><div id=b4 class=b></div>`;
-    const tops = [];
     for (let i = 1; i <= 5; ++i) {
-        $(i % 2 ? "a" : "b3").style.height = `${10 + i}px`;
-        tops.push($("b4").offsetTop - stage.offsetTop);
+        const reused = reusedBoxes(() => ($(i % 2 ? "a" : "b3").style.height = `${10 + i}px`));
+        println(`${label} write ${i}: reused [${reused}], b4 top ${$("b4").offsetTop - stage.offsetTop}`);
     }
-    println(`${label} reads after each write: ${tops.join(" ")}`);
+
+    // The line must move around the float even when we reuse the empty sibling and collapse its margins.
+    stage.innerHTML = `<div style="float: left; width: 40px; height: 30px"></div>
+        <div id=a style="height: 10px; margin-bottom: 8px"></div>
+        <div id=empty style="margin: 12px 0 -5px"></div><div id=p><span id=line>text</span></div>`;
+    stage.offsetHeight;
+    for (const height of [25, 10, 23, 22]) {
+        const reused = reusedBoxes(() => ($("a").style.height = `${height}px`));
+        println(`${label} height ${height}: reused [${reused}], line left ${$("line").offsetLeft - stage.offsetLeft}`);
+    }
 }
