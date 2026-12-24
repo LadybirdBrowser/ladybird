@@ -81,7 +81,6 @@ set(SOURCES
     DOM/AbstractRange.cpp
     DOM/AccessibilityTree.cpp
     DOM/ElementData.cpp
-    DOM/CharacterData.cpp
     DOM/ClassNames.cpp
     DOM/CommitMessages.cpp
     DOM/CustomEvent.cpp
@@ -115,7 +114,6 @@ set(SOURCES
     DOM/RootedNodeList.cpp
     DOM/StaticRange.cpp
     DOM/SubtreeInsertionScope.cpp
-    DOM/Text.cpp
     DOM/Utils.cpp
     DOM/XMLDocument.cpp
     DOMURL/DOMURL.cpp
@@ -555,6 +553,7 @@ generate_rust_ffi_headers(
         DOM/RustFFI.h
         DOM/Attr.h
         DOM/CDATASection.h
+        DOM/CharacterData.h
         DOM/Comment.h
         DOM/DocumentFragment.h
         DOM/DocumentType.h
@@ -562,6 +561,7 @@ generate_rust_ffi_headers(
         DOM/NodeClassesGenerated.h
         DOM/ProcessingInstruction.h
         DOM/ShadowRoot.h
+        DOM/Text.h
         HTML/FormAssociatedTextControlElement.h
         HTML/HTMLAnchorElement.h
         HTML/HTMLAreaElement.h

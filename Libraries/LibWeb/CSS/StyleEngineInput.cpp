@@ -361,12 +361,13 @@ DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const*
     return hovered_element_of(as<DOM::Document>(*document_node).hovered_node());
 }
 
-u8 StyleEngineFFI::web_css_set_style_node_id(DOM::Node const* node, u32 style_node)
+void StyleEngineFFI::web_css_text_style_node_cleared(DOM::Node const* text, u32 old_style_node)
 {
-    if (auto* text = as_if<DOM::Text>(*node)) {
-        const_cast<DOM::Text&>(*text).set_style_node_id(StyleNodeID { style_node });
-        return 0;
-    }
+    Layout::Node::dom_node_style_node_changed(const_cast<DOM::Node&>(*text), StyleNodeID { old_style_node });
+}
+
+u8 StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
+{
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
     element.set_style_node_id(StyleNodeID { style_node });
     u8 facts = 0;
@@ -526,7 +527,7 @@ void record_element_emptiness_changed(DOM::Element& element, DOM::Node const& ch
     // The engine reads an element's element children from its tree, so what it holds here is whether the element has
     // text: an element child that comes or goes beside the text leaves it as it is.
     for (GC::Ptr<DOM::Node const> child = element.first_child(); child; child = child->next_sibling()) {
-        if (GC::Ptr<DOM::Text const> text = as_if<DOM::Text>(*child); text && child.ptr() != &changing_child && !text->data().is_empty())
+        if (GC::Ptr<DOM::Text const> text = as_if<DOM::Text>(*child); text && child.ptr() != &changing_child && !DOM::data_of(*text).is_empty())
             return;
     }
     StyleEngineFFI::style_engine_record_element_emptiness(&element, !counts_after);

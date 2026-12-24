@@ -1075,7 +1075,7 @@ void Node::recompute_editable_subtree_flags_and_repaint()
         marks.produces_line_box_fragment_when_empty = produces_line_box_fragment_when_empty(node);
         node.mark_box(marks);
         // White space that renders nothing has no box, except where the caret anchors in it: an editing host's text.
-        if (auto* text = as_if<Text>(node); text && text->is_connected() && text->data().is_ascii_whitespace()) {
+        if (auto* text = as_if<Text>(node); text && text->is_connected() && data_of(*text).is_ascii_whitespace()) {
             if (marks.produces_line_box_fragment_when_empty != text->has_layout_box()) {
                 if (!text->has_layout_box())
                     text->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange);
@@ -1417,7 +1417,7 @@ void Node::inserted()
         // OPTIMIZATION: Only a parent with a style node records it, which a parent that has just connected with this
         //               node does not have yet.
         if (parent->style_node_id() != 0)
-            CSS::record_element_emptiness_changed(*parent, *this, false, text && !text->data().is_empty());
+            CSS::record_element_emptiness_changed(*parent, *this, false, text && !data_of(*text).is_empty());
 
         // A dir=auto ancestor resolves its direction from the text under it, and this text is now
         // part of that answer.
@@ -1683,7 +1683,7 @@ bool Node::is_uninteresting_whitespace_node() const
     Layout::ForcedReadScope read { document() };
     if (!is<Text>(*this))
         return false;
-    if (!static_cast<Text const&>(*this).data().is_ascii_whitespace())
+    if (!data_of(static_cast<Text const&>(*this)).is_ascii_whitespace())
         return false;
     if (!layout_node(read))
         return true;
@@ -1697,7 +1697,7 @@ IterationDecision Node::serialize_child_as_json(JsonArraySerializer<Utf16StringB
     // In a document whose layout is stale, no box says if whitespace renders, so it's left out, as the whitespace of a
     // text node without a box is.
     auto is_uninteresting_whitespace = !child.document().layout_is_up_to_date()
-        ? is<Text>(child) && static_cast<Text const&>(child).data().is_ascii_whitespace()
+        ? is<Text>(child) && data_of(static_cast<Text const&>(child)).is_ascii_whitespace()
         : child.is_uninteresting_whitespace_node();
     if (is_uninteresting_whitespace)
         return IterationDecision::Continue;
@@ -1767,10 +1767,10 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
         MUST(object.add("type"sv, "text"));
 
         auto text_node = static_cast<DOM::Text const*>(this);
-        MUST(object.add("text"sv, text_node->data().utf16_view()));
+        MUST(object.add("text"sv, data_of(*text_node).utf16_view()));
     } else if (is_comment()) {
         MUST(object.add("type"sv, "comment"sv));
-        MUST(object.add("data"sv, static_cast<CharacterData const&>(*this).data().utf16_view()));
+        MUST(object.add("data"sv, data_of(static_cast<CharacterData const&>(*this)).utf16_view()));
     } else if (is_shadow_root()) {
         MUST(object.add("type"sv, "shadow-root"));
         MUST(object.add("mode"sv, m_core.flags & RustFFI::NODE_IS_CLOSED_SHADOW_ROOT ? "closed"sv : "open"sv));

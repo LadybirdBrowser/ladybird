@@ -259,19 +259,19 @@ static void dump_tree(Web::DOM::Node const& node, size_t indent)
         break;
     case Web::DOM::NodeType::TEXT_NODE:
         dump_line_prefix(indent);
-        outln("#text \"{}\"", escape_for_dump(as<Web::DOM::CharacterData>(node).data()));
+        outln("#text \"{}\"", escape_for_dump(Web::DOM::data_of(as<Web::DOM::CharacterData>(node))));
         break;
     case Web::DOM::NodeType::COMMENT_NODE:
         dump_line_prefix(indent);
-        outln("#comment \"{}\"", escape_for_dump(as<Web::DOM::CharacterData>(node).data()));
+        outln("#comment \"{}\"", escape_for_dump(Web::DOM::data_of(as<Web::DOM::CharacterData>(node))));
         break;
     case Web::DOM::NodeType::CDATA_SECTION_NODE:
         dump_line_prefix(indent);
-        outln("#cdata-section \"{}\"", escape_for_dump(as<Web::DOM::CharacterData>(node).data()));
+        outln("#cdata-section \"{}\"", escape_for_dump(Web::DOM::data_of(as<Web::DOM::CharacterData>(node))));
         break;
     case Web::DOM::NodeType::PROCESSING_INSTRUCTION_NODE:
         dump_line_prefix(indent);
-        outln("#processing-instruction \"{}\"", escape_for_dump(as<Web::DOM::CharacterData>(node).data()));
+        outln("#processing-instruction \"{}\"", escape_for_dump(Web::DOM::data_of(as<Web::DOM::CharacterData>(node))));
         break;
     case Web::DOM::NodeType::INVALID:
     case Web::DOM::NodeType::ATTRIBUTE_NODE:

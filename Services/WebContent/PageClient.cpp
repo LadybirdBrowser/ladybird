@@ -2817,7 +2817,7 @@ void PageClient::page_did_mutate_dom(Utf16FlyString const& type, Web::DOM::Node 
         };
     } else if (type == Web::DOM::MutationType::characterData) {
         auto const& character_data = as<Web::DOM::CharacterData>(target);
-        mutation = WebView::CharacterDataMutation { character_data.data().to_utf8_but_should_be_ported_to_utf16() };
+        mutation = WebView::CharacterDataMutation { Web::DOM::data_of(character_data).to_utf8_but_should_be_ported_to_utf16() };
     } else if (type == Web::DOM::MutationType::childList) {
         Vector<Web::UniqueNodeID> added;
         added.ensure_capacity(added_nodes.length());

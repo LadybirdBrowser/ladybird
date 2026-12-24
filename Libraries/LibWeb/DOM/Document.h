@@ -654,8 +654,6 @@ public:
 
     HTML::EnvironmentSettingsObject& relevant_settings_object() const;
 
-    GC::Ref<Text> create_text_node(Utf16String data);
-
     HTML::ScriptRegistry& script_registry() { return m_script_registry; }
     HTML::ScriptRegistry const& script_registry() const { return m_script_registry; }
 

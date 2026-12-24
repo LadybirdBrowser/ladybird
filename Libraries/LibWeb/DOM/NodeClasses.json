@@ -1,13 +1,13 @@
 {
     "DOM::Node": {
         "DOM::Attr": "shell",
-        "DOM::CharacterData": {
+        "DOM::CharacterData": ["shell", "inlines", {
             "DOM::Comment": "shell",
             "DOM::ProcessingInstruction": "shell",
-            "DOM::Text": {
+            "DOM::Text": ["shell", {
                 "DOM::CDATASection": "shell"
-            }
-        },
+            }]
+        }],
         "DOM::DocumentType": "shell",
         "DOM::ParentNode": {
             "DOM::Document": {

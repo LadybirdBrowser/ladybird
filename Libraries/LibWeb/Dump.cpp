@@ -88,7 +88,7 @@ void dump_tree(StringBuilder& builder, DOM::Node const& node)
             builder.appendff("  (pseudo-element: {})\n", CSS::pseudo_element_name(element->associated_shadow_host_pseudo_element().value()));
         }
     } else if (auto const* text = as_if<DOM::Text>(node)) {
-        builder.appendff("\"{}\"\n", text->data());
+        builder.appendff("\"{}\"\n", DOM::data_of(*text));
     } else {
         builder.appendff("{}\n", node.node_name());
     }

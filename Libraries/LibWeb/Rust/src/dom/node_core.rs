@@ -126,8 +126,7 @@ impl DocumentMember {
     }
 }
 
-/// The state of a CharacterData node beyond that of every node, which C++ embeds in DOM::CharacterData as its only
-/// storage of it.
+/// The state of a CharacterData node beyond that of every node.
 /// https://dom.spec.whatwg.org/#characterdata
 #[derive(Trace)]
 #[repr(C)]
@@ -1658,7 +1657,7 @@ pub const NODE_IS_CLOSED_SHADOW_ROOT: u8 = 1 << 3;
 /// Whether the node has joined a connected tree in an insertion that has yet to run the insertion steps or the
 /// post-connection steps with it, see insert.rs. A node that leaves a connected tree loses the flag.
 pub const NODE_AWAITS_CONNECTION_STEPS: u8 = 1 << 4;
-/// Whether the node is a Text node that holds the value of a password input, which only C++ reads and writes.
+/// Whether the node is a Text node that holds the value of a password input.
 pub const NODE_IS_PASSWORD_INPUT_TEXT: u8 = 1 << 5;
 /// Whether the node is a source element that was inserted into its picture parent and hasn't been removed from it
 /// since, see source.rs.

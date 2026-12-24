@@ -730,7 +730,7 @@ pub unsafe extern "C" fn rust_html_is_supported_image_type(
     length: usize,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    is_supported_image_type(unsafe { crate::dom::character_data::units_of_view(latin1, utf16, length) })
+    is_supported_image_type(unsafe { crate::dom::strings::units_of_view(latin1, utf16, length) })
 }
 
 /// The source element that the dimension attribute source of `img`, an img element, is to be, or null where it is to
