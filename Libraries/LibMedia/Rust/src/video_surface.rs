@@ -6,7 +6,11 @@
 
 use crate::gfx::IntSize;
 use crate::subsampling::Subsampling;
+#[cfg(target_os = "macos")]
+use ak::error::Error;
 use ak::error::ErrorOr;
+#[cfg(target_os = "macos")]
+use libipc_rust::mach::{MachPort, PortRight};
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
 #[cfg(target_os = "macos")]
@@ -111,14 +115,15 @@ impl VideoSurface {
         Ok(Self { io_surface, id })
     }
 
-    pub fn create_from_mach_port(port: &libipc_rust::mach::MachPort) -> ErrorOr<Self> {
-        let io_surface = IOSurfaceHandle::from_mach_port(port)?;
+    pub fn create_from_mach_port(port: &MachPort) -> ErrorOr<Self> {
+        let io_surface = IOSurfaceHandle::look_up(port.name())
+            .ok_or(Error::from_string_literal("Port is not an IOSurface send right"))?;
         validate_video_surface(&io_surface)?;
         Self::create(io_surface)
     }
 
-    pub fn create_mach_port(&self) -> libipc_rust::mach::MachPort {
-        self.io_surface.create_mach_port()
+    pub fn create_mach_port(&self) -> MachPort {
+        MachPort::adopt(self.io_surface.create_send_right(), PortRight::Send)
     }
 
     pub fn io_surface(&self) -> &IOSurfaceHandle {
@@ -235,130 +240,12 @@ impl Decode for VideoSurface {
 #[cfg(target_os = "macos")]
 mod io_surface {
     use crate::color::coding_independent_code_points::VideoFullRangeFlag;
-    use crate::core_foundation::{CFRelease, CFRetain};
     use crate::gfx::Size;
     use crate::limits::MAX_VIDEO_FRAME_DIMENSION;
     use crate::subsampling::Subsampling;
     use ak::error::{Error, ErrorOr};
-    use libipc_rust::mach::{MachPort, PortName, PortRight};
-    use std::ffi::c_void;
-    use std::ptr::NonNull;
-
-    type IOSurfaceRef = *mut c_void;
-
-    #[link(name = "IOSurface", kind = "framework")]
-    unsafe extern "C" {
-        fn IOSurfaceLookupFromMachPort(port: PortName) -> IOSurfaceRef;
-        fn IOSurfaceCreateMachPort(surface: IOSurfaceRef) -> PortName;
-        fn IOSurfaceGetID(surface: IOSurfaceRef) -> u32;
-        fn IOSurfaceGetPixelFormat(surface: IOSurfaceRef) -> u32;
-        fn IOSurfaceGetPlaneCount(surface: IOSurfaceRef) -> usize;
-        fn IOSurfaceGetAllocSize(surface: IOSurfaceRef) -> usize;
-        fn IOSurfaceGetWidthOfPlane(surface: IOSurfaceRef, plane: usize) -> usize;
-        fn IOSurfaceGetHeightOfPlane(surface: IOSurfaceRef, plane: usize) -> usize;
-        fn IOSurfaceGetBytesPerRowOfPlane(surface: IOSurfaceRef, plane: usize) -> usize;
-        fn IOSurfaceGetBaseAddress(surface: IOSurfaceRef) -> *mut c_void;
-        fn IOSurfaceGetBaseAddressOfPlane(surface: IOSurfaceRef, plane: usize) -> *mut c_void;
-    }
-
-    // An IOSurface of which this holds one reference.
-    pub struct IOSurfaceHandle {
-        reference: NonNull<c_void>,
-    }
-
-    // SAFETY: An IOSurface may be retained, released and queried from any thread.
-    unsafe impl Send for IOSurfaceHandle {}
-    // SAFETY: An IOSurface may be queried from several threads at once.
-    unsafe impl Sync for IOSurfaceHandle {}
-
-    impl IOSurfaceHandle {
-        pub fn from_mach_port(port: &MachPort) -> ErrorOr<Self> {
-            // NOTE: This call does not destroy the port
-            // SAFETY: The lookup only reads the port, and returns null when the port does not refer to a surface.
-            let reference = unsafe { IOSurfaceLookupFromMachPort(port.name()) };
-            let Some(reference) = NonNull::new(reference) else {
-                return Err(Error::from_string_literal("Port is not an IOSurface send right"));
-            };
-            Ok(Self { reference })
-        }
-
-        // Adopts a surface owned by someone else, such as one a decoder hands back, by retaining it.
-        // The pointer must be a live IOSurfaceRef.
-        #[allow(clippy::missing_safety_doc)]
-        pub unsafe fn from_ref(io_surface_ref: *mut c_void) -> Self {
-            let reference = NonNull::new(io_surface_ref).expect("an IOSurface to adopt");
-            // SAFETY: The caller passes a live IOSurface.
-            unsafe { CFRetain(reference.as_ptr()) };
-            Self { reference }
-        }
-
-        pub fn create_mach_port(&self) -> MachPort {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            let port = unsafe { IOSurfaceCreateMachPort(self.reference.as_ptr()) };
-            MachPort::adopt(port, PortRight::Send)
-        }
-
-        pub fn id(&self) -> u32 {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetID(self.reference.as_ptr()) }
-        }
-
-        // The four character code the surface was allocated with, such as '420v' for biplanar 8-bit YCbCr.
-        pub fn pixel_format(&self) -> u32 {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetPixelFormat(self.reference.as_ptr()) }
-        }
-
-        pub fn plane_count(&self) -> usize {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetPlaneCount(self.reference.as_ptr()) }
-        }
-
-        pub fn alloc_size(&self) -> usize {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetAllocSize(self.reference.as_ptr()) }
-        }
-
-        pub fn plane_width(&self, plane: usize) -> usize {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetWidthOfPlane(self.reference.as_ptr(), plane) }
-        }
-
-        pub fn plane_height(&self, plane: usize) -> usize {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetHeightOfPlane(self.reference.as_ptr(), plane) }
-        }
-
-        pub fn bytes_per_row_of_plane(&self, plane: usize) -> usize {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetBytesPerRowOfPlane(self.reference.as_ptr(), plane) }
-        }
-
-        pub fn data(&self) -> *mut c_void {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetBaseAddress(self.reference.as_ptr()) }
-        }
-
-        pub fn data_of_plane(&self, plane: usize) -> *mut c_void {
-            // SAFETY: The surface is live for as long as this holds its reference.
-            unsafe { IOSurfaceGetBaseAddressOfPlane(self.reference.as_ptr(), plane) }
-        }
-
-        pub fn core_foundation_pointer(&self) -> *mut c_void {
-            self.reference.as_ptr()
-        }
-    }
-
-    impl Drop for IOSurfaceHandle {
-        fn drop(&mut self) {
-            // SAFETY: This gives up the one reference that it holds.
-            unsafe { CFRelease(self.reference.as_ptr()) };
-        }
-    }
-
-    const fn four_character_code(code: &[u8; 4]) -> u32 {
-        u32::from_be_bytes(*code)
-    }
+    pub use libcore_rust::io_surface::IOSurfaceHandle;
+    use libcore_rust::io_surface::four_character_code;
 
     // The formats a platform decoder hands back hold luma alone in the first plane and the two chroma components
     // interleaved in the second. An RGB picture is held in the same layout, with green as luma, then blue and red.

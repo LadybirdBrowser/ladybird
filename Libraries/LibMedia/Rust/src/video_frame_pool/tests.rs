@@ -348,6 +348,7 @@ mod surfaces {
     use super::*;
     use crate::test_support::io_surface::create_test_io_surface;
     use crate::video_surface::{IOSurfaceHandle, validate_video_surface};
+    use libipc_rust::mach::{MachPort, PortRight};
 
     fn test_surface(width: usize, height: usize, pixel_format: &[u8; 4]) -> Option<IOSurfaceHandle> {
         let surface = create_test_io_surface(width, height, pixel_format);
@@ -491,7 +492,7 @@ mod surfaces {
             "Video surface is not in a supported format"
         );
 
-        let port = io_surface.create_mach_port();
+        let port = MachPort::adopt(io_surface.create_send_right(), PortRight::Send);
         assert!(VideoSurface::create_from_mach_port(&port).is_err());
         let mut encoder = Encoder::new();
         encoder.append_attachment(libipc_rust::Attachment::from_mach_port(
