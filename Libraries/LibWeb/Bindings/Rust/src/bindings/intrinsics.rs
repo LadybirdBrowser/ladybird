@@ -740,8 +740,6 @@ pub(crate) fn define_unforgeable_members(vm: &Vm, realm: Gc<Realm>, wrapper: Gc<
 pub(crate) enum WrapperCreation {
     /// With the shape that the realm keeps for the new wrappers of the interface.
     WithKeptShape,
-    /// With a shape of its own, as the wrappers of a class that is not cacheable across realms get.
-    WithOwnShape,
     /// As the wrapper of a [Global] interface, which is created once per realm, with a shape of its own.
     Global,
 }
@@ -767,13 +765,12 @@ fn cpp_wrapper_class(_: u16) -> &'static CppWrapperClass {
 /// A new wrapper of the wrappable in the realm, of the host class of the wrappers of the interface implemented in C++
 /// that the Web::Bindings::InterfaceName `interface_name` names. Its prototype is the interface prototype object of the
 /// interface, which the table of interfaces of the realm has, or which the bindings create, and which goes in the table
-/// then. Unless the class is not cacheable across realms, or the interface is [Global], the wrapper gets the shape that
-/// new wrappers of the interface share in the realm, which the table keeps from the first of them on. The unforgeable
-/// members of the interface are then defined on the wrapper.
+/// then. Unless the interface is [Global], the wrapper gets the shape that new wrappers of the interface share in the
+/// realm, which the table keeps from the first of them on. The unforgeable members of the interface are then defined
+/// on the wrapper.
 /// OPTIMIZATION: A new wrapper does not go through the transition from the empty object shape of the realm to the
 ///               interface prototype object, which leads to the same shape for every wrapper of the interface.
-/// NB: The objects of a host class with JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS each get a shape of their own, which
-///     no realm keeps, so their wrappers do not keep a shape. A [Global] wrapper is created once per realm.
+/// NB: A [Global] wrapper is created once per realm.
 ///
 /// # Safety
 ///
