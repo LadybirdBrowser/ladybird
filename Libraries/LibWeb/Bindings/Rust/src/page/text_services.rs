@@ -25,12 +25,12 @@ use libweb_rust::editing::text_replacement::{self, TypedWord};
 use libweb_rust::editing::writing_suggestions::{self, Suggestion};
 use libweb_rust::html::key_input::{self, EventResult};
 
-use super::state::{PageState, PageStateRef, document_of, run_all};
+use super::state::{PageState, PageStateRef, run_all};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::{CppDocument, WeakCppDocument};
+use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
 use crate::internals::internals::PendingAnswer;
 
 unsafe extern "C" {

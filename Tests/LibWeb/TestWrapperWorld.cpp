@@ -11,7 +11,6 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Testing.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -223,7 +222,6 @@ TEST_CASE(extension_world_event_listener_has_principal_settings_object_as_callba
     // The callback of a listener that script of a world other than the main one adds has the settings object of the
     // principal realm as its callback context.
     EXPECT_EQ(event_target->event_listener_count(), 1u);
-    auto& listener = event_target->event_listener_at(0);
-    EXPECT(listener.type == "world-callback-test"_utf16_fly_string);
-    EXPECT(listener.inline_callback_context.ptr() == &worlds.principal_settings());
+    EXPECT(event_target->event_listener_type_at(0) == "world-callback-test"_utf16_fly_string);
+    EXPECT(&Web::Bindings::callback_context_of_event_listener_for_testing(*event_target, 0) == &worlds.principal_settings());
 }

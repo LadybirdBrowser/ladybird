@@ -11,9 +11,6 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
-use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::node::NodeCell;
-use libweb_rust::dom::node_ref::NodeRef;
 
 use super::fullscreen::Fullscreen;
 use super::geolocation::GeolocationRequests;
@@ -24,7 +21,6 @@ use super::text_services::TextServices;
 use super::translation::Translation;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
-use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::webdriver::input_commands::WebDriverInput;
 
@@ -65,17 +61,6 @@ pub(super) fn run_all(vm: &Vm, steps: &GcRefCell<Vec<OnceSteps>>) {
     for steps in (0..).map_while(|index| taken.get(index)) {
         steps.run(vm);
     }
-}
-
-/// The node document of the node.
-pub(crate) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
-    document_from(dom_bindings::node_document(on_main_thread(vm), node))
-}
-
-/// The document, a node that is one.
-pub(super) fn document_from(document: NodeRef) -> CppDocument {
-    // SAFETY: The handle keeps the document alive, as the collector scans the stack.
-    unsafe { CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast()) }
 }
 
 impl PageState {

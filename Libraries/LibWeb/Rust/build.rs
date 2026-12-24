@@ -892,7 +892,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RawEventRef", "Web::DOM::Event*"),
         ("RawEventTargetRef", "Web::DOM::EventTarget*"),
         ("RawNullableEventTargetRef", "Web::DOM::EventTarget*"),
-        ("RawEventListenerRef", "Web::DOM::DOMEventListener*"),
         ("NodeMember", "GC::Member<Web::DOM::Node>"),
         ("DocumentMember", "GC::Member<Web::DOM::Document>"),
         ("ElementMember", "GC::Member<Web::DOM::Element>"),
@@ -924,9 +923,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("EventRef", "GC::Ref<Web::DOM::Event>"),
         ("EventTargetCell", "Web::DOM::EventTarget"),
         ("EventTargetRef", "GC::Ref<Web::DOM::EventTarget>"),
-        ("EventListenerCell", "Web::DOM::DOMEventListener"),
-        ("EventListenerRef", "GC::Ref<Web::DOM::DOMEventListener>"),
-        ("EventListenerMember", "GC::Member<Web::DOM::DOMEventListener>"),
         ("MutationObserverCell", "Web::DOM::MutationObserver"),
         ("MutationObserverMember", "GC::Member<Web::DOM::MutationObserver>"),
         ("NullableEventTargetRef", "GC::Ptr<Web::DOM::EventTarget>"),
@@ -1017,7 +1013,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     expose_css_pixel_types_as_web_types(&mut dom_config);
     declare_style_record_groups_of_computed_values_header(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class DocumentObserver; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class AudioTrackList; class CustomElementDefinition; class CustomElementRegistry; class LocalNavigable; class MediaError; class Navigable; class TextTrackList; class VideoTrackList; class Window; }\nnamespace Web::MediaSourceExtensions { class MediaSource; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class Document; class DocumentObserver; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class AudioTrackList; class CustomElementDefinition; class CustomElementRegistry; class LocalNavigable; class MediaError; class Navigable; class TextTrackList; class VideoTrackList; class Window; }\nnamespace Web::MediaSourceExtensions { class MediaSource; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
     generate_ffi_header_strict(
         dom_config,

@@ -31,11 +31,11 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{TaskSource, pending_steps, queue_a_task, run_pending_steps, wait_for_all};
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::navigable_scrolling::wait_for_wheel_scrolls;
 use crate::internals::internals::LockedPointerMovement;
-use crate::page::state::{PageStateRef, document_of};
+use crate::page::state::PageStateRef;
 use crate::platform::timer::CppTimer;
 use crate::ui_events::platform_event::{
     KEY_MODIFIER_ALT, KEY_MODIFIER_CTRL, KEY_MODIFIER_SHIFT, KEY_MODIFIER_SUPER, PointerProperties, PointerType,

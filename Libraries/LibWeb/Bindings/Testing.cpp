@@ -28,6 +28,7 @@ void web_bindings_evaluate_script_in_realm_for_testing(GC::Cell& realm_execution
 void web_bindings_define_global_in_realm_for_testing(GC::Cell& realm_execution_context, FlatPtr name, Wrappable*);
 bool web_bindings_has_wrapper_for_testing(HTML::EnvironmentSettingsObject&, Wrappable*);
 bool web_bindings_has_wrapper_in_realm_for_testing(GC::Cell& realm_execution_context, Wrappable*);
+HTML::EnvironmentSettingsObject* web_bindings_callback_context_of_event_listener_for_testing(DOM::EventTarget&, size_t index);
 void web_bindings_define_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, Wrappable*);
 void web_bindings_define_rust_interface_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, u16 interface_name, RustInterfaceCell*);
 void web_bindings_define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, ReadonlyBytes payload, u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number);
@@ -80,6 +81,11 @@ bool has_wrapper_for_testing(HTML::EnvironmentSettingsObject& settings_object, W
 bool has_wrapper_in_realm_for_testing(GC::Cell& realm_execution_context, Wrappable& wrappable)
 {
     return web_bindings_has_wrapper_in_realm_for_testing(realm_execution_context, &wrappable);
+}
+
+HTML::EnvironmentSettingsObject& callback_context_of_event_listener_for_testing(DOM::EventTarget& event_target, size_t index)
+{
+    return *web_bindings_callback_context_of_event_listener_for_testing(event_target, index);
 }
 
 void define_global_in_realm_for_testing(GC::Cell& realm_execution_context, Utf16FlyString const& name, Wrappable& wrappable)

@@ -23,22 +23,25 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
-    EcmascriptFunctionObject, Environment, ErrorKind, FunctionKind, Gc, Object, Realm, ScriptOrModule, Value, Vm,
+    EcmascriptFunctionObject, Environment, ErrorKind, FunctionKind, Gc, Object, ScriptOrModule, Value, Vm,
     compile_dynamic_function, new_object_environment,
 };
 
+use libweb_rust::dom::bindings::{self as dom_bindings, EventListenerRef, EventTargetCell};
 use libweb_rust::dom::event_handlers::{self, CurrentEventHandlerValue, UncompiledEventHandler};
 
-use crate::bindings::callback::{CallbackFunction, create_callback_type};
+use crate::bindings::callback::CallbackFunction;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::realm_data::wrapper_world_of;
-use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{BrandedCallContext, on_main_thread, with_call_context};
+use crate::dom::document::{CppDocument, document_of};
 use crate::dom::event_handler_processing::{
     create_event_handler_listener_function, create_other_world_event_handler_listener_function,
 };
+use crate::dom::event_target::{FlattenedOptions, add_an_event_listener};
 use crate::html::environments::realm_execution_context;
 
 unsafe extern "C" {
@@ -272,31 +275,21 @@ fn new_object_environment_of(
     new_object_environment(cx.vm(), object, true, Some(scope)).upcast()
 }
 
-/// The callback of the listener that step 4 of activating an event handler creates, for C++: a WebIDL::CallbackType of
-/// a new function in the associated realm of the event handler's value if that is a callback, and otherwise in the
-/// realm of the settings object. For an event handler of `other_world`, a wrapper world other than the main one, whose
-/// value is a callback of that world, the function runs the event handler processing algorithm with the event handler
-/// of that world.
+/// Steps 4 to 6 of activating an event handler, whose `value` is null if it is uncompiled.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_create_event_handler_listener_callback(
-    event_handler_value: *mut c_void,
-    settings_object: *mut c_void,
-    other_world: *mut c_void,
-) -> *mut c_void {
+pub(crate) fn add_event_handler_listener(
+    event_target: &EventTargetCell,
+    name: Utf16FlyString,
+    value: Option<NonNull<c_void>>,
+    other_world: Option<NonNull<c_void>>,
+) -> EventListenerRef {
     let vm = Vm::of_this_thread();
-    if !other_world.is_null() {
-        // SAFETY: LibWeb passes a live WebIDL::CallbackType for an event handler of a world other than the main one.
-        let realm = unsafe { CallbackFunction::from_raw(event_handler_value) }.associated_realm();
-        let function = create_other_world_event_handler_listener_function(vm, realm);
-        return create_callback_type(vm, function.upcast(), &settings_object_of_realm(vm, realm));
-    }
-    let realm: Gc<Realm> = if event_handler_value.is_null() {
-        // SAFETY: LibWeb passes a live settings object where the value is not a callback.
-        unsafe { CppEnvironmentSettingsObject::from_raw(settings_object) }.realm()
-    } else {
-        // SAFETY: LibWeb passes a live WebIDL::CallbackType.
-        unsafe { CallbackFunction::from_raw(event_handler_value) }.associated_realm()
+    let realm = match value {
+        // SAFETY: libweb_rust passes a live WebIDL::CallbackType.
+        Some(value) => unsafe { CallbackFunction::from_raw(value.as_ptr()) }.associated_realm(),
+        None => document_of_event_target(vm, event_target)
+            .relevant_settings_object()
+            .realm(),
     };
 
     // 4. Let callback be the result of creating a Web IDL EventListener instance representing a reference to a
@@ -304,8 +297,32 @@ pub extern "C" fn web_dom_create_event_handler_listener_callback(
     //    eventTarget, name, and its argument.
     //    The EventListener's callback context can be arbitrary; it does not impact the steps of the event handler
     //    processing algorithm. [DOM]
-    let function = create_event_handler_listener_function(vm, realm);
+    let function = if other_world.is_some() {
+        create_other_world_event_handler_listener_function(vm, realm)
+    } else {
+        create_event_handler_listener_function(vm, realm)
+    };
 
-    // NB: The callback context is the settings object of the realm.
-    create_callback_type(vm, function.upcast(), &settings_object_of_realm(vm, realm))
+    // 5. Let listener be a new event listener whose type is the event handler event type corresponding to eventHandler
+    //    and callback is callback.
+    // 6. Add an event listener with eventTarget and listener.
+    add_an_event_listener(
+        vm,
+        event_target,
+        name,
+        Some((function.upcast(), settings_object_of_realm(vm, realm))),
+        None,
+        FlattenedOptions::default(),
+    )
+    .expect("no listener has the callback that was just created")
+}
+
+fn document_of_event_target(vm: &Vm, event_target: &EventTargetCell) -> CppDocument {
+    let cx = on_main_thread(vm);
+    if let Some(window) = CppWindow::of_event_target(cx, event_target) {
+        return window.associated_document();
+    }
+    let node =
+        dom_bindings::event_target_as_node(cx, event_target).expect("only an element or a Window has a document");
+    document_of(vm, node.cell())
 }

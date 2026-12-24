@@ -73,6 +73,9 @@ WEB_API void define_global_in_realm_for_testing(GC::Cell& realm_execution_contex
 WEB_API bool has_wrapper_for_testing(HTML::EnvironmentSettingsObject&, Wrappable&);
 WEB_API bool has_wrapper_in_realm_for_testing(GC::Cell& realm_execution_context, Wrappable&);
 
+// The callback context of the callback of the listener at the index in the event listener list of the event target.
+WEB_API HTML::EnvironmentSettingsObject& callback_context_of_event_listener_for_testing(DOM::EventTarget&, size_t index);
+
 // The same as define_global_for_testing(), for an object of an interface implemented in Rust.
 WEB_API void define_global_for_testing(HTML::EnvironmentSettingsObject&, Utf16FlyString const& name, InterfaceName, RustInterfaceCell&);
 

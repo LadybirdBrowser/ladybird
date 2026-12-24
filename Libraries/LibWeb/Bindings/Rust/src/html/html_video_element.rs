@@ -31,6 +31,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{BrandedCallContext, StoredPromise, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::document::document_of;
 use crate::fetch::body::{ProcessBody, fully_read};
 use crate::fetch::infrastructure::http::requests::{
     Destination, InfrastructureRequest, InitiatorType, destination_to_record, materialize,
@@ -39,7 +40,6 @@ use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::fetch_client::FetchClient;
 use crate::html::html_media_element::has_video_track;
 use crate::html::video_playback_quality::VideoPlaybackQuality;
-use crate::page::state::document_of;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::picture_in_picture::picture_in_picture_window::PictureInPictureWindow;
 

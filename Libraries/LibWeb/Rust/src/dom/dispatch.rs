@@ -34,7 +34,6 @@ use super::event_listeners;
 use super::event_listeners::ClonedListeners;
 use super::event_listeners::EventListenerRef;
 use super::event_listeners::ListenerCallback;
-use super::event_listeners::RawEventListenerRef;
 use super::event_listeners::remove_an_event_listener;
 use super::event_listeners::with_cloned_listeners;
 use super::event_target::EVENT_TARGET_HAS_GET_THE_PARENT;
@@ -154,7 +153,17 @@ pub struct EventHooks {
     /// WindowProxy, and it is composed.
     pub create_focus_event:
         fn(target: &NodeCell, event_type: FocusEventType, related_target: Option<&NodeCell>) -> EventRef,
+    /// See [`add_event_handler_listener`].
+    pub add_event_handler_listener: AddEventHandlerListener,
 }
+
+/// See [`add_event_handler_listener`].
+pub type AddEventHandlerListener = fn(
+    event_target: &EventTargetCell,
+    name: ak::Utf16FlyString,
+    value: Option<NonNull<c_void>>,
+    other_world: Option<NonNull<c_void>>,
+) -> EventListenerRef;
 
 /// The PerformanceEventTiming of an event that is being dispatched, a cell of the bindings, held on the stack, which
 /// keeps it alive.
@@ -184,13 +193,6 @@ unsafe extern "C" {
     fn web_dom_has_activation_behavior(target: RawEventTargetRef) -> bool;
     /// See [`run_activation_behavior`].
     fn web_dom_run_activation_behavior(event: RawEventRef, activation_target: RawEventTargetRef);
-    /// See [`create_event_handler_listener`].
-    fn web_dom_create_event_handler_listener(
-        target: RawEventTargetRef,
-        name: usize,
-        value: Option<NonNull<c_void>>,
-        other_world: Option<NonNull<c_void>>,
-    ) -> RawEventListenerRef;
     /// See [`window_of_document`].
     fn web_dom_window_of_document(document: RawNodeRef, which: WindowOfDocument) -> RawNullableEventTargetRef;
     /// See [`relevant_window`].
@@ -498,7 +500,7 @@ fn listener_is_of_world_of_event(
     event: EventRef,
     listener: EventListenerRef,
 ) -> bool {
-    (hooks(main_thread).listener_is_of_world_of_event)(event.cell(), listener.fields().callback())
+    (hooks(main_thread).listener_is_of_world_of_event)(event.cell(), listener.callback())
 }
 
 /// The steps that follow from adding a listener to `target`'s event listener list, or from removing it, which C++ owns:
@@ -511,23 +513,16 @@ pub(super) fn event_listener_list_changed(_main_thread: &mut MainThread<'_>, tar
     unsafe { web_dom_event_listener_list_changed(target, steps) };
 }
 
-/// The listener of an event handler of `target` named `name`, the raw word of an interned string, whose value is the
-/// WebIDL::CallbackType `value`, or an internal raw uncompiled handler where it is null, as steps 4 and 5 of activating
-/// the event handler create it, which C++ allocates, with the callback the Rust bindings create: of the event handler
-/// of `other_world`, a wrapper world other than the main one, if given.
+/// Steps 4 to 6 of activating an event handler. Allocates. Runs no script, and leaves the tree as it is.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(super) fn create_event_handler_listener(
-    _main_thread: &mut MainThread<'_>,
+pub(super) fn add_event_handler_listener(
+    main_thread: &mut MainThread<'_>,
     target: EventTargetRef,
-    name: usize,
+    name: ak::Utf16FlyString,
     value: Option<NonNull<c_void>>,
     other_world: Option<NonNull<c_void>>,
 ) -> EventListenerRef {
-    // SAFETY: The callback is called on the main thread with a live target, a name the caller holds a reference to, and
-    //         a live callback and world, if given.
-    unsafe { web_dom_create_event_handler_listener(target, name, value, other_world) }
+    (hooks(main_thread).add_event_handler_listener)(target.cell(), name, value, other_world)
 }
 
 /// The Window of `document` that `which` asks for, if any, which C++ keeps.
@@ -1634,8 +1629,8 @@ fn inner_invoke(
 
         // 5. If listener's once is true, then remove an event listener given event's currentTarget attribute value and
         //    listener.
-        if fields.once() && remove_an_event_listener(current_target, listener) {
-            event_listeners::event_listener_list_changed(main_thread, current_target, listener, false);
+        if fields.once() {
+            remove_an_event_listener(main_thread, current_target, listener);
         }
 
         // 6. Let targetGlobal be event's currentTarget's node document's relevant global object if event's

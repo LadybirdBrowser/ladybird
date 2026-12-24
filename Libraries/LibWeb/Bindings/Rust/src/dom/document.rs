@@ -21,6 +21,7 @@ use libweb_rust::dom::bindings::{
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::{DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD};
+use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
@@ -53,8 +54,8 @@ use crate::bindings::event_target::current_high_resolution_time_of_node_document
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
-use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face_set::FontFaceSet;
@@ -107,7 +108,6 @@ use crate::x_path::x_path_result::XPathResult;
 use crate::x_path::{self, XPathNSResolver};
 
 use crate::page::fullscreen;
-use crate::page::state::document_of;
 
 unsafe extern "C" {
     fn web_dom_document_create_for_constructor(window: *mut c_void) -> *mut c_void;
@@ -221,6 +221,17 @@ pub(crate) struct DocumentLoadTimingInfo {
 pub(crate) struct DocumentUnloadTimingInfo {
     pub(crate) unload_event_start_time: f64,
     pub(crate) unload_event_end_time: f64,
+}
+
+/// The node document of the node.
+pub(crate) fn document_of(vm: &Vm, node: &NodeCell) -> CppDocument {
+    document_from(dom_bindings::node_document(on_main_thread(vm), node))
+}
+
+/// The document, a node that is one.
+pub(crate) fn document_from(document: NodeRef) -> CppDocument {
+    // SAFETY: The handle keeps the document alive, as the collector scans the stack.
+    unsafe { CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast()) }
 }
 
 impl CppDocument {

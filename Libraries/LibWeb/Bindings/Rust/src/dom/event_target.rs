@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2020-2022, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2022, Luke Wilde <lukew@serenityos.org>
+ * Copyright (c) 2024, Glenn Skrzypczak <glenn.skrzypczak@gmail.com>
+ * Copyright (c) 2025, Felipe Muñoz Mazur <felipe.munoz.mazur@protonmail.com>
+ * Copyright (c) 2025, Simon Farre <simon.farre.cx@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -9,32 +14,27 @@
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
-use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libjs_rust::api::{EmbedderCell, Gc, Object, Vm};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventListenerRef, EventTargetCell};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::callback::CallbackInterfaceObject;
+use crate::bindings::callback::{CallbackInterface, CallbackInterfaceObject, CallbackTypeData};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::dom_exception;
-use crate::bindings::interface::{ConstructedCppCell, Ref, cell_into_abi};
-use crate::bindings::world::BrandedCallContext;
-use crate::dom::abort_signal::AbortSignal;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::interface::{ConstructedCppCell, Ref};
+use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::promise::OnceSteps;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
+use crate::dom::dom_event_listener::{DomEventListener, DomEventListenerInit, event_listener_ref};
 use crate::dom::event::AnyEvent;
 use crate::html::environments::incumbent_settings_object;
 
 unsafe extern "C" {
     fn web_dom_event_target_create_for_constructor() -> *mut c_void;
-    /// Stores the callback object and context inline in a new listener and runs steps 5 and 6 of adding it.
-    /// The caller has already checked that the target has no such listener.
-    fn web_bindings_append_event_listener(
-        target: *const EventTargetCell,
-        type_: usize,
-        callback: core::ptr::NonNull<c_void>,
-        callback_context: *mut c_void,
-        capture: bool,
-        passive: bool,
-        once: bool,
-        signal: *mut c_void,
-    );
 }
 
 /// https://dom.spec.whatwg.org/#dictdef-eventlisteneroptions
@@ -72,7 +72,8 @@ fn flatten(options: &EventListenerOptionsOrBoolean) -> bool {
 }
 
 /// The capture, passive, once and signal of the options.
-struct FlattenedOptions {
+#[derive(Default)]
+pub(crate) struct FlattenedOptions {
     capture: bool,
     passive: Option<bool>,
     once: bool,
@@ -119,65 +120,104 @@ pub(crate) fn add_event_listener(
     options: AddEventListenerOptionsOrBoolean,
 ) -> WebIdlResult<()> {
     // 1. Let capture, passive, once, and signal be the result of flattening more options.
+    let options = flatten_more(options);
+
+    // 2. Add an event listener with this and an event listener whose type is type, callback is callback, capture is
+    //    capture, passive is passive, once is once, and signal is signal.
+    add_an_event_listener(
+        cx.vm(),
+        this.cell(),
+        Utf16FlyString::from_utf16_string(&type_),
+        callback.map(|callback| (callback.object(), incumbent_settings_object(cx.vm()))),
+        None,
+        options,
+    );
+    Ok(())
+}
+
+/// Returns the listener if it is appended. `callback` is the callback with its callback context.
+/// https://dom.spec.whatwg.org/#add-an-event-listener
+#[inline(always)]
+pub(crate) fn add_an_event_listener(
+    vm: &Vm,
+    event_target: &EventTargetCell,
+    r#type: Utf16FlyString,
+    callback: Option<(Gc<Object>, CppEnvironmentSettingsObject)>,
+    callback_cell: Option<Gc<EmbedderCell<CallbackTypeData>>>,
+    options: FlattenedOptions,
+) -> Option<EventListenerRef> {
+    let cx = on_main_thread(vm);
     let FlattenedOptions {
         capture,
         passive,
         once,
         signal,
-    } = flatten_more(options);
+    } = options;
 
-    // 2. Add an event listener with this and an event listener whose type is type, callback is callback, capture is
-    //    capture, passive is passive, once is once, and signal is signal.
+    // FIXME: 1. If eventTarget is a ServiceWorkerGlobalScope object, its service worker’s script resource’s has ever
+    //           been evaluated flag is set, and listener’s type matches the type attribute value of any of the service
+    //           worker events, then report a warning to the console that this might not give the expected results.
+    //           [SERVICE-WORKERS]
 
-    // https://dom.spec.whatwg.org/#add-an-event-listener
-    // 2. If listener’s signal is not null and is aborted, then return.
+    // 2. If listener’s signal is non-null and is aborted, then return.
     if signal.as_ref().is_some_and(|signal| signal.aborted()) {
-        return Ok(());
+        return None;
     }
 
     // 3. If listener’s callback is null, then return.
-    let Some(callback) = callback else {
-        return Ok(());
-    };
+    let (callback, callback_context) = callback?;
 
     // 4. If listener’s passive is null, then set it to the default passive value given listener’s type and eventTarget.
     // 5. If eventTarget’s event listener list does not contain an event listener whose type is listener’s type,
     //    callback is listener’s callback, and capture is listener’s capture, then append listener to eventTarget’s
     //    event listener list.
-    let event_type = Utf16FlyString::from_utf16_string(&type_);
-    let callback_object = callback.object();
-    let callback = callback_object.as_non_null().cast::<c_void>();
+    // OPTIMIZATION: The listener is only created if the list does not contain an event listener like it.
     // SAFETY: The callback is a live object.
-    let passive =
-        unsafe { dom_bindings::event_listener_to_append(cx, this.cell(), &event_type, callback, capture, passive) };
+    let passive = unsafe {
+        dom_bindings::event_listener_to_append(
+            cx,
+            event_target,
+            &r#type,
+            callback.as_non_null().cast::<c_void>(),
+            capture,
+            passive,
+        )
+    };
     let Some(passive) = passive else {
         // NB: Step 6 adds the abort steps to remove the listener only to a listener that step 5 appends: the steps
         //     would remove a listener that the list does not contain, which does nothing.
-        return Ok(());
+        return None;
     };
-
-    // 6. If listener’s signal is not null, then add the following abort steps to it:
-    //     1. Remove an event listener with eventTarget and listener.
-    // NB: C++ makes the listener, appends it, and adds the abort steps. Its callback is the IDL callback interface type
-    //     value of the callback, with the incumbent settings object as its callback context, which is the one that was
-    //     incumbent when the bindings converted the callback argument to it.
-    //     https://webidl.spec.whatwg.org/#js-callback-interface
-    // SAFETY: The target, the callback and the signal are live, the type is an interned string that the call borrows,
-    //         and LibWeb returns a live callback, which the listener keeps alive.
-    unsafe {
-        let callback_context = incumbent_settings_object(cx.vm());
-        web_bindings_append_event_listener(
-            this.cell(),
-            event_type.raw_identity(),
-            callback,
-            callback_context.as_ptr(),
+    let listener = DomEventListener::create(
+        vm,
+        callback,
+        &callback_context,
+        DomEventListenerInit {
+            r#type,
+            callback_cell,
             capture,
-            passive,
+            passive: Some(passive),
             once,
-            signal.map_or(core::ptr::null_mut(), cell_into_abi),
-        );
+        },
+    );
+    dom_bindings::append_event_listener(cx, event_target, event_listener_ref(listener));
+
+    // 6. If listener’s signal is non-null, then add the following abort steps to it:
+    if let Some(signal) = signal {
+        // SAFETY: The event target is live.
+        let event_target = unsafe { CppEventTarget::from_raw(core::ptr::from_ref(event_target).cast_mut().cast()) };
+        let abort_steps = OnceSteps::new(vm, (event_target, listener), |vm, (event_target, listener)| {
+            // 1. Remove an event listener with eventTarget and listener.
+            dom_bindings::remove_an_event_listener(
+                on_main_thread(vm),
+                event_target.cell(),
+                event_listener_ref(listener),
+            );
+        });
+        signal.add_abort_algorithm(vm, AbortAlgorithm::Steps(abort_steps));
     }
-    Ok(())
+
+    Some(event_listener_ref(listener))
 }
 
 /// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
@@ -194,10 +234,21 @@ pub(crate) fn remove_event_listener(
 
     // 2. If this’s event listener list contains an event listener whose type is type, callback is callback, and capture
     //    is capture, then remove an event listener with this and that event listener.
+    // NB: The callback of every listener in the list is not null.
+    let Some(callback) = callback else {
+        return Ok(());
+    };
     let event_type = Utf16FlyString::from_utf16_string(&type_);
-    let callback = callback.map(|callback| callback.object().as_non_null().cast::<c_void>());
-    // SAFETY: The callback, where there is one, is a live object.
-    unsafe { dom_bindings::remove_event_listener(cx, this.cell(), &event_type, callback, capture) };
+    // SAFETY: The callback is a live object.
+    unsafe {
+        dom_bindings::remove_event_listener(
+            cx,
+            this.cell(),
+            &event_type,
+            callback.object().as_non_null().cast::<c_void>(),
+            capture,
+        );
+    }
     Ok(())
 }
 
@@ -239,4 +290,30 @@ pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<ConstructedC
     Ok(ConstructedCppCell(
         core::ptr::NonNull::new(target).expect("LibWeb creates the event target"),
     ))
+}
+
+/// Adds an event listener with the event target and an event listener of the type and the callback, for C++.
+/// https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_event_target_add_event_listener(
+    event_target: &EventTargetCell,
+    r#type: LentUtf16FlyString<'_>,
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    capture: bool,
+    once: bool,
+) {
+    let vm = callback.vm();
+    let callback = CallbackInterface::from_lent(callback).cell();
+    add_an_event_listener(
+        vm,
+        event_target,
+        r#type.to_utf16_fly_string(),
+        Some((callback.callback_object(), callback.callback_context())),
+        Some(callback),
+        FlattenedOptions {
+            capture,
+            once,
+            ..FlattenedOptions::default()
+        },
+    );
 }

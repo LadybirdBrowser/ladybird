@@ -9,6 +9,7 @@
 use libweb_rust::dom::bindings::{EventHooks, register_event_hooks};
 
 use crate::dom::event::create_trusted_event;
+use crate::dom::event_handlers::add_event_handler_listener;
 use crate::dom::event_listener_invocation::{listener_is_of_world_of_event, run_listener};
 use crate::event_timing::event_timing::{finalize_event_timing_of_dispatch, initialize_event_timing_of_dispatch};
 use crate::ui_events::composition_event::create_composition_event;
@@ -36,5 +37,6 @@ pub(crate) fn register() {
         create_input_event,
         create_event: create_trusted_event,
         create_focus_event,
+        add_event_handler_listener,
     });
 }

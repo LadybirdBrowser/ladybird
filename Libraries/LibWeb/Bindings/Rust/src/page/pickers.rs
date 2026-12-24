@@ -18,10 +18,11 @@ use libweb_rust::dom::hooks::{InputPicker, SelectPickerItem, SelectPickerItemKin
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::pickers;
 
-use super::state::{PageState, PageStateRef, document_of};
+use super::state::{PageState, PageStateRef};
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
+use crate::dom::document::document_of;
 
 unsafe extern "C" {
     /// Has the client show the items below the element, and answers where, in CSS pixels. The client answers with the

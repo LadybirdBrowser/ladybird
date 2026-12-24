@@ -334,7 +334,6 @@ class DocumentFragment;
 class DocumentLoadEventDelayer;
 class DocumentObserver;
 class DocumentType;
-class DOMEventListener;
 class DOMTokenList;
 class Element;
 class Event;
