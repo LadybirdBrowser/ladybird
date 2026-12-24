@@ -131,7 +131,7 @@ impl RTCRtpScriptTransformer {
         //    on the parent side), so the pull is a no-op.
         // NB: Frames are enqueued into the readable side of a TransformStream whose writable side nothing writes to.
         let readable_source = create_and_set_up(cx, ReadableSourceSteps);
-        let writable = WritableStream::allocate(cx.vm(), cx.realm());
+        let writable = allocate(cx.vm(), |defer_gc| WritableStream::new(defer_gc, cx.realm()));
         let transformer = allocate(cx.vm(), |_| RTCRtpScriptTransformer {
             event_target: CppEventTarget::new(),
             realm: cx.realm(),

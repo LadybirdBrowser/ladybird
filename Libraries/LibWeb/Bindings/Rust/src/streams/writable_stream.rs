@@ -15,7 +15,7 @@ use ak::Utf16String;
 use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::FromJs;
-use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
+use crate::bindings::interface::{Ref, Wrappable, allocate, upcast, with_temporary_execution_context_and_callbacks};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
@@ -72,7 +72,7 @@ impl AnyWritableStream {
     pub(crate) fn stream(self) -> Ref<WritableStream> {
         match self {
             Self::WritableStream(stream) => stream,
-            Self::FileSystemWritableFileStream(stream) => stream.stream(),
+            Self::FileSystemWritableFileStream(stream) => upcast(stream),
         }
     }
 }
@@ -80,10 +80,6 @@ impl AnyWritableStream {
 // https://streams.spec.whatwg.org/#writablestream
 #[derive(Trace)]
 pub(crate) struct WritableStream {
-    /// The cell of the stream, which the stream hands to the abstract operations that its methods perform on it.
-    /// NB: An object of an interface that inherits from WritableStream owns a WritableStream of its own, on which a
-    ///     method of WritableStream that is called on that object runs. It has no cell to run on other than this.
-    this: Cell<Option<Ref<WritableStream>>>,
     /// The realm of the stream, which its promises and the results of its operations are created in.
     realm: Cell<Gc<Realm>>,
     // https://streams.spec.whatwg.org/#writablestream-backpressure
@@ -114,16 +110,8 @@ pub(crate) struct WritableStream {
 impl Wrappable for WritableStream {}
 
 impl WritableStream {
-    /// A new WritableStream in the realm, which InitializeWritableStream has initialized.
-    pub(crate) fn allocate(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
-        let stream = allocate(vm, |defer_gc| Self::new(defer_gc, realm));
-        stream.this.set(Some(stream));
-        stream
-    }
-
-    fn new(_: &DeferGc<'_>, realm: Gc<Realm>) -> Self {
+    pub(crate) fn new(_: &DeferGc<'_>, realm: Gc<Realm>) -> Self {
         Self {
-            this: Cell::new(None),
             realm: Cell::new(realm),
             backpressure: Cell::new(false),
             close_request: Cell::new(None),
@@ -143,8 +131,10 @@ impl WritableStream {
         self.realm.get()
     }
 
-    fn this(&self) -> Ref<Self> {
-        self.this.get().expect("a stream knows its cell once it is allocated")
+    pub(crate) fn this(&self) -> Ref<Self> {
+        self.controller()
+            .expect("a stream exposed to script has a controller")
+            .stream()
     }
 
     /// Runs the steps with a context of the realm of the stream.
@@ -208,7 +198,7 @@ impl WritableStream {
         }
 
         // 4. Perform ! InitializeWritableStream(this).
-        let this = Self::allocate(cx.vm(), cx.realm());
+        let this = allocate(cx.vm(), |defer_gc| Self::new(defer_gc, cx.realm()));
 
         // 5. Let sizeAlgorithm be ! ExtractSizeAlgorithm(strategy).
         let size_algorithm = extract_size_algorithm(&strategy);
@@ -373,7 +363,7 @@ impl Transferable for WritableStream {
         data_holder: &mut TransferDataReader,
     ) -> WebIdlResult<Ref<Self>> {
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
-            let value = Self::allocate(cx.vm(), cx.realm());
+            let value = allocate(cx.vm(), |defer_gc| Self::new(defer_gc, cx.realm()));
 
             // 1. Let deserializedRecord be ! StructuredDeserializeWithTransfer(dataHolder.[[port]], the current
             //    Realm).
@@ -417,7 +407,7 @@ pub(crate) fn create_writable_stream(
     assert!(is_non_negative_number(Value::from_f64(high_water_mark)));
 
     // 2. Let stream be a new WritableStream.
-    let stream = WritableStream::allocate(cx.vm(), cx.realm());
+    let stream = allocate(cx.vm(), |defer_gc| WritableStream::new(defer_gc, cx.realm()));
 
     // 3. Perform ! InitializeWritableStream(stream).
     initialize_writable_stream(cx.vm(), stream);
