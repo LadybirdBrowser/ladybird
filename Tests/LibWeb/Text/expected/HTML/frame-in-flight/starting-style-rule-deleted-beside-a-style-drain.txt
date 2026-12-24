@@ -1,0 +1,3 @@
+state in the next task: in-flight
+opacity: 0.2
+transitions: 1

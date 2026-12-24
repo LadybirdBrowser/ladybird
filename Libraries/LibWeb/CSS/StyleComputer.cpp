@@ -952,7 +952,7 @@ InstalledStyle StyleComputer::starting_style(Layout::BegunRead const& read, DOM:
     // An element that is not rendered after the change has no starting style.
     if (has_flag(abstract_element.installed_style().dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
         return {};
-    if (!m_style_engine.has_starting_style_rules())
+    if (!m_style_engine.last_style_update_has_starting_style_rules())
         return {};
 
     auto const node = abstract_element.element().style_node_id();

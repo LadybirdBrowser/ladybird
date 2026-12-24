@@ -615,6 +615,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         publish_scope(document.style_scope());
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) { publish_scope(shadow_root.style_scope()); });
     }
+    m_last_style_update_has_starting_style_rules = has_starting_style_rules();
     lent.inputs = {
         .in_quirks_mode = m_style_computer->document().in_quirks_mode(),
         .viewport_width = viewport_rect.width().to_double(),
@@ -637,7 +638,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         .media_features = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_environment.features),
         .custom_functions = lent.custom_functions ? reinterpret_cast<StyleEngineFFI::FfiHostHandle>(StyleEngineFFI::style_engine_lent_custom_functions_entries(lent.custom_functions)) : StyleEngineFFI::FfiHostHandle {},
         .custom_function_count = lent.custom_functions ? StyleEngineFFI::style_engine_lent_custom_functions_count(lent.custom_functions) : 0,
-        .has_starting_style_rules = has_starting_style_rules(),
+        .has_starting_style_rules = m_last_style_update_has_starting_style_rules,
     };
     if (auto supported = m_style_computer->document().supported_color_schemes(); supported.has_value()) {
         lent.inputs.has_document_supported_schemes = true;
