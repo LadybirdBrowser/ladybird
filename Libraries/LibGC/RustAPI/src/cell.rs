@@ -88,6 +88,81 @@ pub const fn type_info_of<T: RustCell>(finalize: Option<unsafe extern "C" fn(cel
     }
 }
 
+/// The heap counters and offsets needed to allocate directly from an allocator's local free cells.
+/// See gc_heap_allocator_local_free_list() for the allocation protocol.
+#[derive(Clone, Copy, Debug)]
+pub struct InlineAllocationInfo {
+    pub allocated_bytes_since_last_gc: NonNull<usize>,
+    pub gc_bytes_threshold: NonNull<usize>,
+    pub total_allocated_bytes: NonNull<usize>,
+    pub local_cursor_offset: usize,
+    pub local_end_offset: usize,
+    pub local_stride_offset: usize,
+}
+
+impl InlineAllocationInfo {
+    pub fn new(raw: NonNull<GCHeap>, layout: &capi::GCLayout) -> Self {
+        // NB: LibGC reports offsets of fields of its heap.
+        let counter = |offset: u32| {
+            NonNull::new(raw.as_ptr().wrapping_byte_add(offset as usize).cast::<usize>())
+                .expect("the fields of LibGC's heap are not at null")
+        };
+        Self {
+            allocated_bytes_since_last_gc: counter(layout.heap_allocated_bytes_since_last_gc_offset),
+            gc_bytes_threshold: counter(layout.heap_gc_bytes_threshold_offset),
+            total_allocated_bytes: counter(layout.heap_total_allocated_bytes_offset),
+            local_cursor_offset: layout.local_cursor_offset as usize,
+            local_end_offset: layout.local_end_offset as usize,
+            local_stride_offset: layout.local_stride_offset as usize,
+        }
+    }
+
+    /// Take a local free cell unless LibGC must collect garbage first or refill the allocator.
+    /// These cells are in blocks that are swept already, so they never need marking.
+    ///
+    /// # Safety
+    ///
+    /// This must describe the live heap of the calling thread, with its layout as reported by LibGC.
+    /// `local_free_list` must be the result of gc_heap_allocator_local_free_list() on that heap for
+    /// an allocator of `cell_size` bytes. Only storage allocations may clear `triggers_collection`.
+    /// The caller must initialize the cell before anything can collect garbage.
+    #[inline(always)]
+    pub unsafe fn take_from_local_free_list(
+        &self,
+        local_free_list: NonNull<c_void>,
+        cell_size: usize,
+        triggers_collection: bool,
+    ) -> Option<NonNull<c_void>> {
+        // SAFETY: The cursor, end, stride and counters are fields of the live heap. A word stride
+        //         means the cursor points into the allocator's array of free cell addresses.
+        unsafe {
+            let cursor = local_free_list.byte_add(self.local_cursor_offset).cast::<usize>();
+            let current = cursor.read();
+            if current >= local_free_list.byte_add(self.local_end_offset).cast::<usize>().read() {
+                return None;
+            }
+            let allocated_bytes = self.allocated_bytes_since_last_gc.read() + cell_size;
+            if triggers_collection && allocated_bytes > self.gc_bytes_threshold.read() {
+                return None;
+            }
+            self.allocated_bytes_since_last_gc.write(allocated_bytes);
+            self.total_allocated_bytes
+                .write(self.total_allocated_bytes.read() + cell_size);
+            let stride = local_free_list
+                .byte_add(self.local_stride_offset)
+                .cast::<usize>()
+                .read();
+            cursor.write(current + stride);
+            let address = if stride == size_of::<usize>() {
+                core::ptr::with_exposed_provenance::<usize>(current).read()
+            } else {
+                current
+            };
+            Some(NonNull::new_unchecked(core::ptr::with_exposed_provenance_mut(address)))
+        }
+    }
+}
+
 /// A LibGC allocator, which hands out the cells of one type info from the heaps it allocates from.
 pub struct Allocator(NonNull<GCAllocator>);
 
