@@ -2546,22 +2546,6 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                 blur_edge = blur_edge.intersected(target_to_effect.map_rect(frame_in_target));
             }
         }
-        let mut clip = node.output_clip;
-        while !clip.is_none() {
-            let clip_node = &tree.clip_nodes[clip.0 as usize];
-            let clip_rect = match &clip_node.data {
-                ClipNodeData::Rect(data) if data.mode == ClipMode::Intersect => Some(data.rect),
-                ClipNodeData::Path(path) => Some(path.bounding_rect.to_float()),
-                _ => None,
-            };
-            if let Some(clip_rect) = clip_rect.and_then(|rect| {
-                self.world
-                    .map_rect_between_spaces(rect, clip_node.spatial, node.spatial)
-            }) {
-                blur_edge = blur_edge.intersected(clip_rect);
-            }
-            clip = clip_node.parent;
-        }
         OptionalFloatRect::from(Some(blur_edge))
     }
 
