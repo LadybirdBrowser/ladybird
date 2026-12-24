@@ -14,6 +14,7 @@ use std::ptr::NonNull;
 pub enum BitmapFormat {
     BGRx8888,
     BGRA8888,
+    RGBx8888,
 }
 
 #[repr(u8)]
