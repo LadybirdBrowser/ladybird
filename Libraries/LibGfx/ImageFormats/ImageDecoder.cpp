@@ -8,7 +8,6 @@
 #include <AK/BuiltinWrappers.h>
 #include <AK/Span.h>
 #include <AK/Vector.h>
-#include <LibGfx/ImageFormats/AVIFLoader.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibGfx/ImageFormats/RustImageDecoderPlugin.h>
 
@@ -85,29 +84,6 @@ ErrorOr<NonnullRefPtr<Bitmap>> reduced_bitmap(NonnullRefPtr<Bitmap> bitmap, u8 d
     return reduced;
 }
 
-static ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriate_plugin(ReadonlyBytes bytes)
-{
-    if (auto plugin = TRY(RustImageDecoderPlugin::try_create(bytes)); plugin)
-        return plugin.release_nonnull();
-
-    struct ImagePluginInitializer {
-        bool (*sniff)(ReadonlyBytes) = nullptr;
-        ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> (*create)(ReadonlyBytes) = nullptr;
-    };
-
-    static constexpr ImagePluginInitializer s_initializers[] = {
-        { AVIFImageDecoderPlugin::sniff, AVIFImageDecoderPlugin::create }
-    };
-
-    for (auto& plugin : s_initializers) {
-        auto sniff_result = plugin.sniff(bytes);
-        if (!sniff_result)
-            continue;
-        return TRY(plugin.create(bytes));
-    }
-    return Error::from_string_literal("Could not find suitable image decoder plugin for data");
-}
-
 ErrorOr<ColorSpace> ImageDecoder::color_space()
 {
     auto maybe_cicp = TRY(m_plugin->cicp());
@@ -131,7 +107,10 @@ ErrorOr<ColorSpace> ImageDecoder::color_space()
 
 ErrorOr<NonnullRefPtr<ImageDecoder>> ImageDecoder::create(ReadonlyBytes bytes)
 {
-    return adopt_ref(*new ImageDecoder(TRY(probe_and_sniff_for_appropriate_plugin(bytes))));
+    auto plugin = TRY(RustImageDecoderPlugin::try_create(bytes));
+    if (!plugin)
+        return Error::from_string_literal("Could not find suitable image decoder plugin for data");
+    return adopt_ref(*new ImageDecoder(plugin.release_nonnull()));
 }
 
 ImageDecoder::ImageDecoder(NonnullOwnPtr<ImageDecoderPlugin> plugin)

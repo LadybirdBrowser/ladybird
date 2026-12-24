@@ -15,12 +15,13 @@ mod rust_panic;
 
 mod ffi;
 
+pub mod avif;
+
 pub mod bitmap;
 
 mod bmp;
 
-pub mod exif;
-pub use exif::*;
+mod exif;
 
 mod gain_map;
 

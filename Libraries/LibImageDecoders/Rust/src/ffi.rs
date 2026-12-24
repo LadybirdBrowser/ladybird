@@ -29,21 +29,6 @@ pub(crate) fn catch_panic_or<F: FnOnce() -> R, R>(fallback: R, f: F) -> R {
     }
 }
 
-/// # Safety
-/// `bytes` must be null or valid for `len` bytes.
-pub(crate) unsafe fn bytes_from_raw<'a>(bytes: *const u8, len: usize) -> Option<&'a [u8]> {
-    if len == 0 {
-        return Some(&[]);
-    }
-    if bytes.is_null() {
-        ak::warnln!("bytes_from_raw: null pointer with non-zero length {len}");
-        return None;
-    }
-
-    // SAFETY: The caller guarantees that `bytes` is valid for `len` bytes.
-    Some(unsafe { ak::slice_from_raw_parts(bytes, len) })
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub struct ImageDescription<'a> {
