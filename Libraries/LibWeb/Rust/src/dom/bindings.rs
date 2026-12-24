@@ -203,6 +203,7 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+pub use crate::dom::hooks::MediaStep;
 pub use crate::dom::trace::InterfaceObjectRef;
 use crate::html::accessibility_testing;
 use crate::html::accessible_name::{self, ShouldComputeRole};
@@ -280,9 +281,10 @@ pub use crate::html::key_input::produces_keypress;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
-pub use crate::html::media::{HAVE_ENOUGH_DATA, HAVE_NOTHING, MediaException, MediaProviderKind};
+pub use crate::html::media::{HAVE_ENOUGH_DATA, HAVE_NOTHING, MediaException, MediaProviderKind, MediaStreamPlayback};
 pub use crate::html::media_data::{
-    MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, RemoteFetchData, register_media_element_ops,
+    MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, RemoteFetchData, TimeMarchesOnReason,
+    register_media_element_ops,
 };
 use crate::html::named_properties;
 use crate::html::navigable::{self as html_navigable, NavigableRef, NavigateParams, SecurityError};
@@ -5633,19 +5635,36 @@ pub enum MediaFlag {
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
     Muted,
     IsPlayingAudio,
+    HasEnabledPreferredAudioTrack,
+    HasSelectedPreferredVideoTrack,
+    PlaysMediaStream,
+    /// https://html.spec.whatwg.org/multipage/media.html#show-poster-flag
+    ShowPoster,
 }
 
-/// Whether the flag `flag` of `this`, a media element, is set.
+impl MediaFlag {
+    fn bit(self) -> u32 {
+        match self {
+            MediaFlag::Seeking => crate::html::media::MEDIA_SEEKING,
+            MediaFlag::Paused => crate::html::media::MEDIA_PAUSED,
+            MediaFlag::Ended => crate::html::media::MEDIA_ENDED,
+            MediaFlag::Muted => crate::html::media::MEDIA_MUTED,
+            MediaFlag::IsPlayingAudio => crate::html::media::MEDIA_IS_PLAYING_AUDIO,
+            MediaFlag::HasEnabledPreferredAudioTrack => crate::html::media::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK,
+            MediaFlag::HasSelectedPreferredVideoTrack => crate::html::media::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK,
+            MediaFlag::PlaysMediaStream => crate::html::media::MEDIA_PLAYS_MEDIA_STREAM,
+            MediaFlag::ShowPoster => crate::html::media::MEDIA_SHOW_POSTER,
+        }
+    }
+}
+
 #[inline(always)]
 pub fn media_flag(cx: impl OnMainThread, this: &NodeCell, flag: MediaFlag) -> bool {
-    let flag = match flag {
-        MediaFlag::Seeking => crate::html::media::MEDIA_SEEKING,
-        MediaFlag::Paused => crate::html::media::MEDIA_PAUSED,
-        MediaFlag::Ended => crate::html::media::MEDIA_ENDED,
-        MediaFlag::Muted => crate::html::media::MEDIA_MUTED,
-        MediaFlag::IsPlayingAudio => crate::html::media::MEDIA_IS_PLAYING_AUDIO,
-    };
-    media_core_of(cx, this).has(flag)
+    media_core_of(cx, this).has(flag.bit())
+}
+
+pub fn set_media_flag(cx: impl OnMainThread, this: &NodeCell, flag: MediaFlag, value: bool) {
+    media_core_of(cx, this).set(flag.bit(), value);
 }
 
 /// The objects of a media element.
@@ -5673,6 +5692,19 @@ pub fn media_object(cx: impl OnMainThread, this: &NodeCell, object: MediaObject)
         MediaObject::VideoTracks => core.video_tracks.get(),
         MediaObject::TextTracks => core.text_tracks.get(),
         MediaObject::AttachedMediaSource => core.attached_media_source.get(),
+    }
+}
+
+/// The live cell of the video track that the playback of `this`, a media element, shows, if any.
+pub fn media_selected_video_track(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
+    media_core_of(cx, this).state.get()?.selected_video_track.get()
+}
+
+pub fn set_media_selected_video_track(cx: impl OnMainThread, this: &NodeCell, video_track: Option<InterfaceObjectRef>) {
+    let selected_video_track = &media_core_of(cx, this).state.ensure().selected_video_track;
+    match video_track {
+        Some(video_track) => selected_video_track.set(video_track.cell()),
+        None => selected_video_track.clear(),
     }
 }
 
@@ -5766,10 +5798,66 @@ pub fn queue_media_time_update_event_if_due(cx: impl OnMainThread, this: &NodeCe
     crate::html::media::queue_time_update_event_if_due(&mut main_thread, element);
 }
 
-/// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
-pub fn media_is_allowed_to_play(cx: impl OnMainThread, this: &NodeCell) -> bool {
+/// Runs the step `step` of `this`, a media element, and answers what it asks, or false.
+pub fn media_step(cx: impl OnMainThread, this: &NodeCell, step: MediaStep) -> bool {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    crate::html::media::step(&mut main_thread, element, crate::dom::hooks::MediaStep::IsAllowedToPlay)
+    crate::html::media::step(&mut main_thread, element, step)
+}
+
+/// Runs the steps for a change of the enabled audio tracks or the selected video track of `this`, a media element.
+pub fn stop_suspending_media_download_after_a_track_change(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::stop_suspending_the_download_after_a_track_change(&mut main_thread, element);
+}
+
+pub fn on_media_stream_active_change(cx: impl OnMainThread, this: &NodeCell, active: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::on_media_stream_active_change(&mut main_thread, element, active);
+}
+
+/// https://w3c.github.io/media-source/#buffer-monitoring
+pub fn update_media_ready_state(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::update_ready_state(&mut main_thread, element);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#durationChange
+pub fn set_media_duration(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    duration: f64,
+    playback_position_before_the_change: f64,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::set_duration(
+        &mut main_thread,
+        element,
+        duration,
+        Some(playback_position_before_the_change),
+    );
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+pub fn update_media_stream_ready_state(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_data::update_media_stream_ready_state(&mut main_thread, element);
+}
+
+/// Queues a media element task given `this` to run `steps`, which is kept until its document can run it.
+/// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
+pub fn queue_a_media_element_task_kept_until_runnable(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    steps: impl FnOnce(&NodeCell) + 'static,
+) {
+    use crate::html::event_loop::task::{TaskRetention, queue_a_media_element_task};
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    queue_a_media_element_task(
+        &mut main_thread,
+        element,
+        TaskRetention::KeptUntilRunnable,
+        move |_, element| steps(element.cell()),
+    );
 }
 
 /// Appends `promise` to the list of pending play promises of `this`, a media element.
@@ -5787,6 +5875,10 @@ pub unsafe fn append_media_pending_play_promise(cx: impl OnMainThread, this: &No
 pub enum MediaSteps {
     /// https://html.spec.whatwg.org/multipage/media.html#internal-play-steps
     InternalPlaySteps,
+    /// https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps
+    InternalPauseSteps,
+    /// https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
+    TextTrackModeChanged,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
     Load,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
@@ -5811,6 +5903,8 @@ pub fn media_steps(cx: impl OnMainThread, this: &NodeCell, steps: MediaSteps, va
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     match steps {
         MediaSteps::InternalPlaySteps => media::play_element(&mut main_thread, element),
+        MediaSteps::InternalPauseSteps => media::pause_element(&mut main_thread, element),
+        MediaSteps::TextTrackModeChanged => media::text_track_mode_changed(&mut main_thread, element),
         MediaSteps::Load => return media::load(&mut main_thread, element, true),
         MediaSteps::SetCurrentTime => media::set_current_time(&mut main_thread, element, value),
         MediaSteps::FastSeek => media::fast_seek(&mut main_thread, element, value),

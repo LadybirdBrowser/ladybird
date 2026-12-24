@@ -169,21 +169,9 @@ public:
     GC::Ref<VideoTrackList> video_tracks() const { return m_media_core.video_tracks.as_nonnull(); }
 
     GC::Ref<TextTrackList> text_tracks() const { return m_media_core.text_tracks.as_nonnull(); }
-    enum class TimeMarchesOnReason : u8 {
-        NormalPlayback,
-        Other,
-    };
-    void time_marches_on(TimeMarchesOnReason = TimeMarchesOnReason::NormalPlayback);
 
-    void set_audio_track_enabled(AudioTrack&, bool);
-
-    void set_selected_video_track(GC::Ptr<HTML::VideoTrack> video_track);
-
-    // Playback follows the state of the tracks in the element's lists. Callers fire the lists' events.
-    void add_audio_track(AudioTrack&);
-    void remove_audio_track(AudioTrack&);
-    void add_video_track(VideoTrack&);
-    void remove_video_track(VideoTrack&);
+    void attach_selected_video_track_sink(u64 track_identifier);
+    void release_active_video_sink();
 
     void add_current_video_sink();
     enum class DocumentWasLaidOut {
@@ -193,13 +181,6 @@ public:
     void sync_video_sink_ticking(DocumentWasLaidOut = DocumentWasLaidOut::Yes) const;
     void video_sink_ticking_inputs_changed();
     void detach_video_sink_edge();
-
-    void update_ready_state();
-
-    void on_audio_track_added(MediaClient::Track const&);
-    void on_video_track_added(MediaClient::Track const&);
-
-    void media_source_duration_changed(double duration, double playback_position_before_the_change) { set_duration(duration, playback_position_before_the_change); }
 
     bool has_playback_manager() const { return m_media_core.playback_manager.playback_manager() != nullptr; }
     MediaClient::RemotePlaybackManager playback_manager() const;
@@ -281,33 +262,18 @@ private:
 
     WebIDL::ExceptionOr<void> load_element();
     MediaProvider assigned_media_provider_object() const;
-    void play_media_stream(MediaCapture::MediaStream&);
 
     void add_current_video_sink(Compositing::VideoSinkHandle);
-    void release_active_video_sink();
 
     bool should_hold_screen_wake_lock() const;
 
-    void forget_media_resource_specific_tracks();
-    void set_ready_state(ReadyState);
-
-    void on_media_stream_track_added(MediaClient::Track const&, Utf16String const& media_stream_track_id);
-    void on_media_stream_track_removed(u64 track_identifier);
-    void on_media_stream_active_change(bool active);
-    void update_media_stream_ready_state();
     void play_element();
     void pause_element();
     void seek_element(double playback_position);
     void finish_seeking_element();
     void update_audio_play_state();
     void set_show_poster(bool);
-    void set_duration(double, Optional<double> playback_position_before_the_change = {});
     void update_ended_attribute();
-
-    void update_volume();
-    void attach_selected_video_track_sink(u64 track_identifier);
-    void update_playback_of_audio_track(AudioTrack const&, bool enabled);
-    void select_video_track(GC::Ptr<VideoTrack>);
 
     bool video_sink_should_tick(DocumentWasLaidOut) const;
     virtual bool is_shown_elsewhere() const { return false; }
@@ -321,7 +287,6 @@ private:
     bool is_eligible_for_autoplay() const;
     bool is_allowed_to_play() const;
 
-    void set_network_state(NetworkState);
     void update_pending_activity();
 
     void upon_has_ended_playback_possibly_changed();
@@ -339,10 +304,7 @@ private:
 
     bool m_is_showing_statistics { false };
 
-    OwnPtr<MediaStreamPlayback> m_media_stream_playback;
-
     RefPtr<Core::Timer> m_playback_position_update_timer;
-    GC::Ptr<VideoTrack> m_selected_video_track;
     OwnPtr<ActiveVideoSink> m_active_video_sink;
     VideoFrameCounts m_frame_counts_of_released_video_sinks;
     VideoFrameCounts m_video_frame_counts_at_last_load;

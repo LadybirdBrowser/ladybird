@@ -282,6 +282,8 @@ pub(crate) mod location_internal_methods;
 #[cfg(not(test))]
 pub(crate) mod media_error;
 #[cfg(not(test))]
+pub(crate) mod media_stream_playback;
+#[cfg(not(test))]
 pub(crate) mod media_track;
 #[cfg(not(test))]
 pub(crate) mod message_channel;

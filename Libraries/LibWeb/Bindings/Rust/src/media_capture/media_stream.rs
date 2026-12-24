@@ -9,7 +9,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
@@ -22,22 +22,7 @@ use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInit;
-
-unsafe extern "C" {
-    fn web_media_stream_observer_notify(observer: *mut c_void);
-    fn web_media_stream_observer_is_gone_or(observer: *mut c_void, target: *mut c_void) -> bool;
-    fn web_media_stream_observer_destroy(observer: *mut c_void);
-}
-
-/// A weak reference to an observer that C++ told the stream about, which C++ allocated and the stream owns.
-struct CppObserver(NonNull<c_void>);
-
-impl Drop for CppObserver {
-    fn drop(&mut self) {
-        // SAFETY: The stream owns the reference, which C++ allocated.
-        unsafe { web_media_stream_observer_destroy(self.0.as_ptr()) };
-    }
-}
+use crate::html::media_stream_playback::MediaStreamPlayback;
 
 // https://w3c.github.io/mediacapture-main/#mediastream
 #[derive(Trace)]
@@ -50,7 +35,7 @@ pub(crate) struct MediaStream {
     tracks: GcRefCell<Vec<AnyMediaStreamTrack>>,
     /// What renders the stream, which is told when tracks join or leave it.
     #[gc(untraced)]
-    observers: RefCell<Vec<Rc<CppObserver>>>,
+    observers: RefCell<Vec<Weak<MediaStreamPlayback>>>,
 }
 
 impl Wrappable for MediaStream {
@@ -285,17 +270,27 @@ impl MediaStream {
         Ok(self.is_active())
     }
 
-    fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         self.tracks.borrow().iter().any(|track| track.is_live())
     }
 
     fn notify_observers(&self) {
         // NB: An observer may stop observing while it is told.
         let observers = self.observers.borrow().clone();
-        for observer in &observers {
-            // SAFETY: The reference to the observer is live.
-            unsafe { web_media_stream_observer_notify(observer.0.as_ptr()) };
+        for observer in observers.iter().filter_map(Weak::upgrade) {
+            observer.media_stream_tracks_changed();
         }
+    }
+
+    pub(crate) fn add_observer(&self, observer: &Rc<MediaStreamPlayback>) {
+        self.observers.borrow_mut().push(Rc::downgrade(observer));
+    }
+
+    /// Also drops the references to playbacks that are gone.
+    pub(crate) fn remove_observer(&self, observer: &MediaStreamPlayback) {
+        self.observers
+            .borrow_mut()
+            .retain(|existing| existing.strong_count() != 0 && !core::ptr::eq(existing.as_ptr(), observer));
     }
 }
 
@@ -305,65 +300,10 @@ pub extern "C" fn web_rust_media_stream_create() -> *mut c_void {
     cell_into_abi(MediaStream::create(Vm::of_this_thread()))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_stream_id(stream: &InterfaceCell) -> usize {
-    stream.implementation::<MediaStream>().id.clone().into_raw()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_stream_active(stream: &InterfaceCell) -> bool {
-    stream.implementation::<MediaStream>().is_active()
-}
-
-/// Calls `callback` with each track in the track set of the stream.
-///
-/// # Safety
-///
-/// `context` must be valid for `callback`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_for_each_track(
-    stream: &InterfaceCell,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, *mut c_void),
-) {
-    let vm = Vm::of_this_thread();
-    let tracks = stream.implementation::<MediaStream>().tracks_of_kind(vm, None);
-    for track in tracks.values().iter() {
-        // SAFETY: The caller passes a context that is valid for the callback, and the track is live.
-        unsafe { callback(context, track.as_abi()) };
-    }
-}
-
 /// Runs the steps of addTrack() with the track.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_stream_add_track(stream: &InterfaceCell, track: &InterfaceCell) {
     stream
         .implementation::<MediaStream>()
         .add_track_steps(Vm::of_this_thread(), AnyMediaStreamTrack::from_abi(track));
-}
-
-/// Has the stream tell the observer when tracks join or leave it, through the weak reference that the stream takes
-/// over.
-///
-/// # Safety
-///
-/// `observer` must be a weak reference to an observer that C++ allocated for the stream.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_add_observer(stream: &InterfaceCell, observer: NonNull<c_void>) {
-    stream
-        .implementation::<MediaStream>()
-        .observers
-        .borrow_mut()
-        .push(Rc::new(CppObserver(observer)));
-}
-
-/// Stops telling the observer, and lets go of the references to observers that are gone.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_stream_remove_observer(stream: &InterfaceCell, observer: *mut c_void) {
-    stream
-        .implementation::<MediaStream>()
-        .observers
-        .borrow_mut()
-        // SAFETY: The reference to each observer is live.
-        .retain(|existing| !unsafe { web_media_stream_observer_is_gone_or(existing.0.as_ptr(), observer) });
 }

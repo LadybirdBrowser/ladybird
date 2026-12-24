@@ -14,7 +14,6 @@ use crate::live_audio_feed::LiveAudioFeed;
 use crate::remote_audio_encoder::RemoteAudioEncoder;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_live_picture_source::RemoteLivePictureSource;
-use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use crate::remote_video_encoder::RemoteVideoEncoder;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
@@ -24,7 +23,7 @@ use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_handle_from_ffi};
-use libipc_rust::wire::{Decoder, Utf16String};
+use libipc_rust::wire::Decoder;
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::audio_decoder::AudioDecoder;
 use libmedia_rust::codec_id::CodecID;
@@ -37,9 +36,6 @@ use libmedia_rust::demuxer_registry::is_supported_file_container;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::gfx::IntSize;
 use libmedia_rust::playback_mode::PlaybackMode;
-use libmedia_rust::playback_states::playback_state::PlaybackState;
-use libmedia_rust::track::{Kind, Track, VideoData};
-use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
@@ -62,41 +58,6 @@ impl<'a> FfiDecoderError<'a> {
     }
 }
 
-// A track of a playback, described for C++, with its strings lent for a call.
-#[repr(C)]
-pub struct FfiTrack<'a> {
-    pub identifier: u64,
-    pub r#type: TrackType,
-    pub kind: Kind,
-    pub label: ak::Span<'a, u16>,
-    pub language: ak::Span<'a, u16>,
-    // Zero unless the track is a video track.
-    pub video_pixel_width: u64,
-    pub video_pixel_height: u64,
-}
-
-impl<'a> FfiTrack<'a> {
-    pub fn lend(track: &'a Track) -> Self {
-        let mut video_data = VideoData::default();
-        if track.r#type() == TrackType::Video {
-            video_data = *track.video_data();
-        }
-        Self {
-            identifier: track.identifier() as u64,
-            r#type: track.r#type(),
-            kind: track.kind(),
-            label: ak::Span::new(&track.label().0),
-            language: ak::Span::new(&track.language().0),
-            video_pixel_width: video_data.pixel_width,
-            video_pixel_height: video_data.pixel_height,
-        }
-    }
-}
-
-fn lend_tracks(tracks: &[Track]) -> Vec<FfiTrack<'_>> {
-    tracks.iter().map(FfiTrack::lend).collect()
-}
-
 // What C++ hands a callback that it keeps state for: the state, how to call it, and how to destroy it once Rust lets go
 // of the callback.
 struct CppCallbackContext {
@@ -116,10 +77,6 @@ impl Drop for CppCallbackContext {
         // SAFETY: C++ handed over the context, which only this destroys.
         unsafe { (self.destroy)(self.context) };
     }
-}
-
-fn utf16_string_from(units: ak::Span<'_, u16>) -> Utf16String {
-    Utf16String(units.as_slice().to_vec())
 }
 
 unsafe fn adopt_rc<T>(pointer: *const T) -> Rc<T> {
@@ -378,51 +335,6 @@ pub unsafe extern "C" fn media_client_playback_manager_destroy(playback_manager:
     release_playback_manager_of_facade(unsafe { adopt_rc(playback_manager) });
 }
 
-// Writes the time to the location given, since C++ cannot return its representation from an extern "C" function.
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_current_time(
-    playback_manager: &RemotePlaybackManager,
-    current_time: &mut DurationRepresentation,
-) {
-    *current_time = playback_manager.current_time().to_shared_memory_representation();
-}
-
-// Describes the playback's audio or video tracks to the receiver, which must not keep the descriptions.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_describe_tracks(
-    playback_manager: &RemotePlaybackManager,
-    r#type: TrackType,
-    context: *mut c_void,
-    receive: unsafe extern "C" fn(*mut c_void, ak::Span<'_, FfiTrack<'_>>),
-) {
-    let tracks = match r#type {
-        TrackType::Video => playback_manager.video_tracks(),
-        TrackType::Audio => playback_manager.audio_tracks(),
-        TrackType::Subtitles | TrackType::Unknown => Vec::new(),
-    };
-    // SAFETY: The caller passes a receiver for its context, and the tracks outlive the call.
-    unsafe { receive(context, ak::Span::new(&lend_tracks(&tracks))) };
-}
-
-// Describes the playback's preferred audio or video track to the receiver, if it has one.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_describe_preferred_track(
-    playback_manager: &RemotePlaybackManager,
-    r#type: TrackType,
-    context: *mut c_void,
-    receive: unsafe extern "C" fn(*mut c_void, &FfiTrack<'_>),
-) {
-    let track = match r#type {
-        TrackType::Video => playback_manager.preferred_video_track(),
-        TrackType::Audio => playback_manager.preferred_audio_track(),
-        TrackType::Subtitles | TrackType::Unknown => None,
-    };
-    if let Some(track) = track {
-        // SAFETY: The caller passes a receiver for its context, and the track outlives the call.
-        unsafe { receive(context, &FfiTrack::lend(&track)) };
-    }
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_reserve_video_sink_handle(
     playback_manager: &RemotePlaybackManager,
@@ -468,171 +380,11 @@ pub unsafe extern "C" fn media_client_playback_manager_set_video_resize_handler(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_enable_an_audio_track(
-    playback_manager: &RemotePlaybackManager,
-    track_identifier: u64,
-) {
-    playback_manager.enable_an_audio_track(track_identifier);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_disable_an_audio_track(
-    playback_manager: &RemotePlaybackManager,
-    track_identifier: u64,
-) {
-    playback_manager.disable_an_audio_track(track_identifier);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_remove_live_source(
-    playback_manager: &RemotePlaybackManager,
-    source: &RemoteLiveSource,
-) {
-    playback_manager.remove_live_source(source);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_start(playback_manager: &RemotePlaybackManager) {
-    playback_manager.start();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_is_playing(playback_manager: &RemotePlaybackManager) -> bool {
-    playback_manager.is_playing()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_state(playback_manager: &RemotePlaybackManager) -> PlaybackState {
-    playback_manager.state()
-}
-
-// Hands each buffered range to add_range, and answers whether the resource is complete.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_buffered_time_ranges(
-    playback_manager: &RemotePlaybackManager,
-    ranges_sink: *mut c_void,
-    add_range: unsafe extern "C" fn(*mut c_void, DurationRepresentation, DurationRepresentation),
-) -> bool {
-    let buffered = playback_manager.buffered_time_ranges();
-    for range in &buffered.time_ranges {
-        // SAFETY: The caller passes the sink that add_range takes.
-        unsafe {
-            add_range(
-                ranges_sink,
-                range.start.to_shared_memory_representation(),
-                range.end.to_shared_memory_representation(),
-            );
-        }
-    }
-    buffered.resource_is_complete
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_set_volume(playback_manager: &RemotePlaybackManager, volume: f64) {
-    playback_manager.set_volume(volume);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_set_playback_rate(playback_manager: &RemotePlaybackManager, rate: f32) {
-    playback_manager.set_playback_rate(rate);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn media_client_playback_manager_set_audio_group(
     playback_manager: &RemotePlaybackManager,
     audio_group: u64,
 ) {
     playback_manager.set_audio_group(PlaybackGroupId::new(audio_group));
-}
-
-// The context lives until destroy is called, after the source lets go of the callbacks.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_live_source_set_callbacks(
-    source: &RemoteLiveSource,
-    context: *mut c_void,
-    keyframe_needed: unsafe extern "C" fn(*mut c_void),
-    added: unsafe extern "C" fn(*mut c_void, &FfiTrack<'_>),
-    failed: unsafe extern "C" fn(*mut c_void, FfiDecoderError<'_>),
-    destroy: unsafe extern "C" fn(*mut c_void),
-) {
-    let context = Rc::new(CppCallbackContext { context, destroy });
-    let keyframe_context = Rc::clone(&context);
-    source.set_on_keyframe_needed(Some(Rc::new(move || {
-        // SAFETY: The context lives until it is dropped.
-        unsafe { keyframe_needed(keyframe_context.get()) };
-    })));
-    let added_context = Rc::clone(&context);
-    source.added().when_resolved(move |track| {
-        // SAFETY: The context lives until it is dropped, and the track outlives the call.
-        unsafe { added(added_context.get(), &FfiTrack::lend(track)) };
-    });
-    source.added().when_rejected(move |error| {
-        // SAFETY: The context lives until it is dropped, and the error outlives the call.
-        unsafe { failed(context.get(), FfiDecoderError::lend(error)) };
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_create_for_audio(
-    playback_manager: &RemotePlaybackManager,
-) -> *const RemoteLiveSource {
-    Rc::into_raw(RemoteLiveSource::create(playback_manager))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_create_for_video(
-    playback_manager: &RemotePlaybackManager,
-    label: ak::Span<'_, u16>,
-) -> *const RemoteLiveSource {
-    Rc::into_raw(RemoteLiveSource::create_for_video(
-        playback_manager,
-        utf16_string_from(label),
-    ))
-}
-
-// The facade lets go of the source.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_live_source_destroy(source: *const RemoteLiveSource) {
-    // SAFETY: The facade gives up its reference.
-    let source = unsafe { adopt_rc(source) };
-    source.set_on_keyframe_needed(None);
-    drop(source);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_id(source: &RemoteLiveSource) -> u64 {
-    source.id()
-}
-
-// Drops a frame whose codec ID is not one of CodecID's values.
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_push_video_frame(
-    source: &RemoteLiveSource,
-    codec_id: u8,
-    is_keyframe: bool,
-    captured_at_in_nanoseconds: i64,
-    data: ak::Span<'_, u8>,
-) {
-    let Some(codec_id) = codec_id_of(codec_id) else {
-        return;
-    };
-    source.push_video_frame(
-        codec_id,
-        is_keyframe,
-        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
-        data.as_slice(),
-    );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_play_audio_source(
-    source: &RemoteLiveSource,
-    audio_source: &RemoteLiveAudioSource,
-    sample_rate: u32,
-    channel_count: u8,
-    label: ak::Span<'_, u16>,
-) {
-    source.play_audio_source(audio_source, sample_rate, channel_count, utf16_string_from(label));
 }
 
 // Null if there is no channel for the samples of the source.
@@ -696,14 +448,6 @@ pub extern "C" fn media_client_live_audio_feed_add_samples(
         channel_count,
         interleaved_samples.as_slice(),
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_play_picture_source(
-    source: &RemoteLiveSource,
-    picture_source: &RemoteLivePictureSource,
-) {
-    source.play_picture_source(picture_source);
 }
 
 #[unsafe(no_mangle)]
@@ -858,14 +602,4 @@ pub unsafe extern "C" fn media_client_video_encoder_destroy(encoder: *const Remo
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_video_encoder_request_keyframe(encoder: &RemoteVideoEncoder) {
     encoder.request_keyframe();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_end(source: &RemoteLiveSource) {
-    source.end();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_set_enabled(source: &RemoteLiveSource, enabled: bool) {
-    source.set_enabled(enabled);
 }

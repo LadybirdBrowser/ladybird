@@ -28,7 +28,6 @@
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/VideoTrack.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -76,7 +75,7 @@ bool web_html_video_element_running_video_frame_request_callback(HTMLVideoElemen
 
 // NB: The video element is not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLVideoElement) == 784);
+static_assert(sizeof(HTMLVideoElement) == 768);
 #endif
 
 HTMLVideoElement::HTMLVideoElement(DOM::RustMadePrefix prefix)

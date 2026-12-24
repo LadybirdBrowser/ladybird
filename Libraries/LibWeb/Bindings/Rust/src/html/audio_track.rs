@@ -9,28 +9,23 @@
 //! AudioTrack, https://html.spec.whatwg.org/multipage/media.html#audiotrack
 
 use core::cell::Cell;
-use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libmedia_rust::track::Track;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16String;
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::audio_track_list::AudioTrackList;
-use crate::html::media_track::{MediaTrackBase, TrackInPlaybackManager};
-
-unsafe extern "C" {
-    fn web_html_media_element_audio_track_enabled_changed(element: *mut c_void, track: *mut c_void, enabled: bool);
-}
+use crate::html::html_media_element;
+use crate::html::media_track::MediaTrackBase;
 
 // https://html.spec.whatwg.org/multipage/media.html#audiotrack
 #[derive(Trace)]
 pub(crate) struct AudioTrack {
     base: MediaTrackBase,
-    this: Cell<Option<Ref<AudioTrack>>>,
     #[gc(untraced = "a flag holds no cells")]
     enabled: Cell<bool>,
     audio_track_lists: GcRefCell<Vec<Ref<AudioTrackList>>>,
@@ -39,12 +34,17 @@ pub(crate) struct AudioTrack {
 impl Wrappable for AudioTrack {}
 
 impl AudioTrack {
-    pub(crate) fn base(&self) -> &MediaTrackBase {
-        &self.base
+    pub(crate) fn create(vm: &Vm, media_element: &DomNode, track: &Track) -> Ref<Self> {
+        let base = MediaTrackBase::new(media_element, track);
+        allocate(vm, |_| Self {
+            base,
+            enabled: Cell::new(false),
+            audio_track_lists: GcRefCell::new(Vec::new()),
+        })
     }
 
-    fn this(&self) -> Ref<AudioTrack> {
-        self.this.get().expect("a track knows itself once created")
+    pub(crate) fn base(&self) -> &MediaTrackBase {
+        &self.base
     }
 
     pub(crate) fn enabled_value(&self) -> bool {
@@ -86,14 +86,7 @@ impl AudioTrack {
             return;
         }
 
-        // SAFETY: The media element and the track are live.
-        unsafe {
-            web_html_media_element_audio_track_enabled_changed(
-                self.base.media_element_ptr(),
-                cell_into_abi(self.this()),
-                enabled,
-            );
-        }
+        html_media_element::update_playback_of_audio_track(&self.base.media_element_node(), self, enabled);
 
         // https://w3c.github.io/media-source/#active-source-buffer-changes
         if let Some(source_buffer) = self.base.source_buffer_in_attached_media_source() {
@@ -133,45 +126,4 @@ impl AudioTrack {
         self.set_enabled_value(cx.vm(), value);
         Ok(())
     }
-}
-
-/// A new AudioTrack of the media element, which stands for the track of the playback manager, with the id, the
-/// Media::Track::Kind, the label and the language.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_create(
-    media_element: &LentCppCell<cpp_class::Cell>,
-    track_in_playback_manager: TrackInPlaybackManager,
-    id: LentUtf16String<'_>,
-    kind: u8,
-    label: LentUtf16String<'_>,
-    language: LentUtf16String<'_>,
-) -> *mut c_void {
-    let vm = media_element.vm();
-    let base = MediaTrackBase::new(
-        CppCell::from_lent(media_element),
-        track_in_playback_manager,
-        id.to_utf16_string(),
-        kind,
-        label.to_utf16_string(),
-        language.to_utf16_string(),
-    );
-    let track = allocate(vm, |_| AudioTrack {
-        base,
-        this: Cell::new(None),
-        enabled: Cell::new(false),
-        audio_track_lists: GcRefCell::new(Vec::new()),
-    });
-    track.this.set(Some(track));
-    cell_into_abi(track)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_enabled(track: &InterfaceCell) -> bool {
-    track.implementation::<AudioTrack>().enabled.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_set_enabled(track: &InterfaceCell, enabled: bool) {
-    let vm = track.vm();
-    track.implementation::<AudioTrack>().set_enabled_value(vm, enabled);
 }

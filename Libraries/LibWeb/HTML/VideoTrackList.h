@@ -21,12 +21,7 @@ public:
 
     GC::Ref<DOM::EventTarget> event_target() const;
 
-    void add_track(GC::Ref<VideoTrack>);
-    bool remove_track(VideoTrack&);
-    void remove_all_tracks();
-
     size_t length() const;
-    GC::Ref<VideoTrack> item(size_t index) const;
     i32 selected_index() const;
 };
 

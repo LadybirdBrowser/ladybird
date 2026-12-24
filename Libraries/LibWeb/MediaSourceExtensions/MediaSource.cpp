@@ -29,12 +29,6 @@ enum class TrackListKind : u8 {
 extern "C" {
 // Declared in Bindings/Rust/src/media_source_extensions/media_source.rs.
 void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement*, GC::Cell*, void (*steps)(void*));
-void web_media_source_media_element_duration_changed(HTML::HTMLMediaElement&, double new_duration, double playback_position_before_the_change);
-bool web_media_source_media_element_has_error(HTML::HTMLMediaElement&);
-void web_media_source_media_element_update_ready_state(HTML::HTMLMediaElement&);
-bool web_media_source_media_element_ready_state_is_have_nothing(HTML::HTMLMediaElement&);
-void web_media_source_media_element_add_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
-void web_media_source_media_element_remove_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
 void web_media_source_queue_media_element_track_event(HTML::HTMLMediaElement&, TrackListKind, bool added, void* track);
 }
 
@@ -48,42 +42,6 @@ void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement* media_el
     HTML::queue_a_task(HTML::Task::Source::Unspecified, HTML::current_event_loop(), document, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps) {
         steps(cell.ptr());
     }));
-}
-
-void web_media_source_media_element_duration_changed(HTML::HTMLMediaElement& media_element, double new_duration, double playback_position_before_the_change)
-{
-    media_element.media_source_duration_changed(new_duration, playback_position_before_the_change);
-}
-
-bool web_media_source_media_element_has_error(HTML::HTMLMediaElement& media_element)
-{
-    return media_element.error() != nullptr;
-}
-
-void web_media_source_media_element_update_ready_state(HTML::HTMLMediaElement& media_element)
-{
-    media_element.update_ready_state();
-}
-
-bool web_media_source_media_element_ready_state_is_have_nothing(HTML::HTMLMediaElement& media_element)
-{
-    return media_element.ready_state() == HTML::HTMLMediaElement::ReadyState::HaveNothing;
-}
-
-void web_media_source_media_element_add_track(HTML::HTMLMediaElement& media_element, TrackListKind kind, void* track)
-{
-    if (kind == TrackListKind::Audio)
-        media_element.add_audio_track(*static_cast<HTML::AudioTrack*>(track));
-    else
-        media_element.add_video_track(*static_cast<HTML::VideoTrack*>(track));
-}
-
-void web_media_source_media_element_remove_track(HTML::HTMLMediaElement& media_element, TrackListKind kind, void* track)
-{
-    if (kind == TrackListKind::Audio)
-        media_element.remove_audio_track(*static_cast<HTML::AudioTrack*>(track));
-    else
-        media_element.remove_video_track(*static_cast<HTML::VideoTrack*>(track));
 }
 
 template<TrackListKind kind, typename Track>

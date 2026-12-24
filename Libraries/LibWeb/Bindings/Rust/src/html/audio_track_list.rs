@@ -94,7 +94,7 @@ impl AudioTrackList {
         true
     }
 
-    fn remove_all_tracks(&self, vm: &Vm) {
+    pub(crate) fn remove_all_tracks(&self, vm: &Vm) {
         for track in self.audio_tracks.borrow().iter() {
             track.set_enabled_value(vm, false);
             track.remove_audio_track_list(vm, self.this());
@@ -157,35 +157,8 @@ pub extern "C" fn web_rust_audio_track_list_event_target(list: &InterfaceCell) -
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_list_add_track(list: &InterfaceCell, track: &InterfaceCell) {
-    let vm = list.vm();
-    list.implementation::<AudioTrackList>()
-        .add_track(vm, track.object::<AudioTrack>());
-}
-
-/// Removes the track from the list, and answers whether the list had it.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_list_remove_track(list: &InterfaceCell, track: &InterfaceCell) -> bool {
-    let vm = list.vm();
-    list.implementation::<AudioTrackList>()
-        .remove_track(vm, track.object::<AudioTrack>())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_list_remove_all_tracks(list: &InterfaceCell) {
-    let vm = list.vm();
-    list.implementation::<AudioTrackList>().remove_all_tracks(vm);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_audio_track_list_length(list: &InterfaceCell) -> usize {
     list.implementation::<AudioTrackList>().audio_tracks.borrow().len()
-}
-
-/// The cell of the track at the index of the list, which is less than its length.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_list_item(list: &InterfaceCell, index: usize) -> *mut c_void {
-    cell_into_abi(list.implementation::<AudioTrackList>().audio_tracks.borrow()[index])
 }
 
 #[unsafe(no_mangle)]

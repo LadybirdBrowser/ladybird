@@ -30,6 +30,7 @@ use libmedia_rust::limits::{MAX_DECODED_AUDIO_BYTE_COUNT, MAX_DEMUXED_VIDEO_FRAM
 use libmedia_rust::media_support::MediaSupportInfo;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
+use libmedia_rust::track::Track;
 use libmedia_rust::track_type::TrackType;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -699,6 +700,13 @@ impl Client {
     }
 }
 
+fn check_track_types(tracks: &[Track], r#type: TrackType) -> Result<(), Misbehavior> {
+    if tracks.iter().any(|track| track.r#type() != r#type) {
+        return Err(Misbehavior("The server listed a track of the wrong type"));
+    }
+    Ok(())
+}
+
 // What the server sends the client.
 struct MessagesFromServer {
     client: Rc<Client>,
@@ -734,6 +742,8 @@ impl media_client::Handler for MessagesFromServer {
         &mut self,
         message: media_client::messages::PlaybackSessionMediaSourceAdded,
     ) -> Result<(), Misbehavior> {
+        check_track_types(&message.audio_tracks, TrackType::Audio)?;
+        check_track_types(&message.video_tracks, TrackType::Video)?;
         if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
             playback_manager.media_source_added(message);
         }
@@ -744,6 +754,8 @@ impl media_client::Handler for MessagesFromServer {
         &mut self,
         message: media_client::messages::PlaybackSessionSourceBufferMediaSourceAdded,
     ) -> Result<(), Misbehavior> {
+        check_track_types(&message.audio_tracks, TrackType::Audio)?;
+        check_track_types(&message.video_tracks, TrackType::Video)?;
         if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
             playback_manager.source_buffer_media_source_added(message);
         }
@@ -914,6 +926,8 @@ impl media_client::Handler for MessagesFromServer {
         &mut self,
         message: media_client::messages::SourceBufferFirstInitializationSegmentReceived,
     ) -> Result<(), Misbehavior> {
+        check_track_types(&message.audio_tracks, TrackType::Audio)?;
+        check_track_types(&message.video_tracks, TrackType::Video)?;
         if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
             playback_manager.source_buffer_first_initialization_segment_received(
                 message.source_buffer_id,

@@ -2007,7 +2007,7 @@ pub(crate) fn top_layer_step(main_thread: &mut MainThread<'_>, node: NodeRef, st
     (hooks(main_thread).element_steps.top_layer_step)(node, step)
 }
 
-/// A step that C++ takes for a media element, whose media resource, playback and tracks it keeps, see [`media_step`].
+/// A step that C++ takes for a media element, see [`media_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaStep {
@@ -2046,16 +2046,6 @@ pub enum MediaStep {
     InvalidateStyleAfterReadyStateChange,
     /// Whether the node document of the element is fully active.
     NodeDocumentIsFullyActive,
-    /// Fires an event named error at the candidate of the resource selection algorithm of the element. Runs script.
-    FireErrorAtSourceCandidate,
-    /// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
-    TimeMarchesOn,
-    /// The time marches on steps, for a time that was not reached through the usual monotonic increase of the
-    /// current playback position during normal playback.
-    TimeMarchesOnForOtherReason,
-    /// Unsets the text track cue active flag of the cues of the text tracks of the element.
-    /// https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
-    UnsetActiveFlagOfCues,
     /// Updates the ended attribute of the element when the event loop next reaches step 1.
     UponHasEndedPlaybackPossiblyChanged,
     /// Tells the page of the element that its duration changed.
@@ -2067,25 +2057,16 @@ pub enum MediaStep {
     RemovePendingTasks,
     /// Creates the playback manager of the element, which plays a live source where the argument is not zero.
     CreatePlaybackManager,
-    /// Plays the MediaStream that is the assigned media provider object of the element.
-    PlayAssignedMediaStream,
-    /// https://html.spec.whatwg.org/multipage/media.html#forget-the-media-element's-media-resource-specific-tracks
-    ForgetMediaResourceSpecificTracks,
+    /// Lets go of the video sink that the element shows, if any.
+    ReleaseActiveVideoSink,
+    /// For a video element, clears its videoWidth and videoHeight attributes.
+    ClearVideoDimensions,
     /// Fires an event named change at the TextTrackList of the element. Runs script.
     FireChangeAtTextTracks,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
-    /// For a video element, sets its videoWidth and videoHeight attributes from its selected video track, where it has
-    /// one.
-    SetVideoDimensionsFromSelectedVideoTrack,
-    /// Enables the first audio track of the element, where none of its audio tracks is enabled. Runs script.
-    EnableAnAudioTrackIfNoneIsEnabled,
-    /// Selects the first video track of the element, where none of its video tracks is selected. Runs script.
-    SelectAVideoTrackIfNoneIsSelected,
     /// Whether the node document of the element is fully active, and its observers have not yet been told otherwise.
     NodeDocumentIsFullyActiveForItsObservers,
-    /// Whether the element's playback is still adding tracks of the MediaStream that the element plays.
-    IsAddingMediaStreamTracks,
 }
 
 /// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or

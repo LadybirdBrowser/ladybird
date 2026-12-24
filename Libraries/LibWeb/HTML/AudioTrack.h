@@ -8,19 +8,14 @@
 
 #pragma once
 
-#include <LibWeb/HTML/MediaTrackBase.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/media.html#audiotrack
-class AudioTrack final : public MediaTrackBase {
+// AudioTrack is implemented in Bindings/Rust/src/html/audio_track.rs.
+class AudioTrack final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(AudioTrack, audio_track)
-
-public:
-    [[nodiscard]] static GC::Ref<AudioTrack> create(GC::Ref<HTMLMediaElement>, MediaClient::Track const&);
-
-    bool enabled() const;
-    void set_enabled(bool);
 };
 
 }

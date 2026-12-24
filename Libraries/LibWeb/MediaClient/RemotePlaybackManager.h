@@ -7,42 +7,16 @@
 #pragma once
 
 #include <AK/Function.h>
-#include <AK/NonnullRefPtr.h>
-#include <AK/Optional.h>
-#include <AK/RefCounted.h>
 #include <AK/SharedMemoryValue.h>
 #include <AK/Time.h>
-#include <AK/Vector.h>
 #include <LibAudio/PlaybackGroupId.h>
 #include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibGfx/Size.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/MediaClient/RustFFI.h>
-#include <LibWeb/MediaClient/Track.h>
 
 namespace MediaClient {
-
-struct TimeRange {
-    AK::Duration start;
-    AK::Duration end;
-};
-
-class TimeRanges {
-public:
-    void append(TimeRange range) { m_ranges.append(range); }
-    size_t size() const { return m_ranges.size(); }
-    auto begin() const { return m_ranges.begin(); }
-    auto end() const { return m_ranges.end(); }
-
-private:
-    Vector<TimeRange> m_ranges;
-};
-
-struct BufferedRanges {
-    TimeRanges time_ranges;
-    bool resource_is_complete { false };
-};
 
 // A reference to a playback manager, which is let go of as this is destroyed unless it is leaked first.
 class WEB_API OwnedRemotePlaybackManager {
@@ -78,33 +52,10 @@ public:
     {
     }
 
-    RustFFI::RemotePlaybackManager const& rust_playback_manager() const { return *m_playback_manager; }
-
-    AK::Duration current_time() const;
-
-    Vector<Track> video_tracks() const;
-    Vector<Track> audio_tracks() const;
-    Optional<Track> preferred_video_track() const;
-    Optional<Track> preferred_audio_track() const;
-
     Compositing::VideoSinkHandle reserve_video_sink_handle(u64 video_track_identifier) const;
     void disable_video_sink_by_handle(Compositing::VideoSinkHandle) const;
     void set_video_sink_ticking(Compositing::VideoSinkHandle, bool) const;
     void set_video_resize_handler(Compositing::VideoSinkHandle, Function<void(Gfx::Size<u32>)>) const;
-
-    void enable_an_audio_track(u64 track_identifier) const;
-    void disable_an_audio_track(u64 track_identifier) const;
-
-    void remove_media_source(RemoteLiveSource const&) const;
-
-    void start() const;
-
-    bool is_playing() const;
-    PlaybackState state() const;
-    BufferedRanges buffered_time_ranges() const;
-
-    void set_volume(double) const;
-    void set_playback_rate(float) const;
 
     void set_audio_group(Audio::PlaybackGroupId) const;
 
