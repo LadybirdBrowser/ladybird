@@ -75,6 +75,8 @@ const reuseScenarios = [
         "a percentage block inset",
         `<div style="height: 100px"><div id=a class=b></div><div id=r class=b style="position: relative; top: 10%"></div><div id=b3 class=b></div></div>`,
         () => ($("a").style.height = "20px"),
+        undefined,
+        () => `r top ${$("r").getBoundingClientRect().top - stage.getBoundingClientRect().top}`,
     ],
     [
         "an abspos box after the changed box",
