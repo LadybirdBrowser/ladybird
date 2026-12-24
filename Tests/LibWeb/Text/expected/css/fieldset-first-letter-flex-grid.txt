@@ -1,0 +1,7 @@
+flex: 10
+grid: 10
+inline-flex: 10
+inline-grid: 10
+block: 40
+inline-block: 40
+flex: 10
