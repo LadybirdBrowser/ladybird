@@ -1,0 +1,43 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="../work-test.js"></script>
+<script src="resources/full-rebuild-comparison.js"></script>
+<style>
+    #fixture { counter-reset: list-item 9; }
+    #following::before { content: counter(list-item); }
+    .increment::before { content: "x"; counter-increment: list-item; }
+</style>
+<div id="fixture"></div>
+<script>
+    test(() => {
+        const fixture = document.getElementById("fixture");
+        function check(label, markup, mutate, expectKept = false) {
+            fixture.innerHTML = markup + '<div id="following">after</div>';
+            const first = fixture.firstElementChild;
+            const work = layoutTreeBuildWork(() => mutate(first), { tracked: [fixture.lastElementChild] });
+            if (expectKept)
+                println(`${label} sibling ${work.transitions()[0]}`);
+            printFullUpdateOverLiveTreeComparison(label);
+        }
+
+        const hide = element => {
+            element.style.display = "none";
+        };
+        const list = "<ul><li>a<ol><li>b</li></ol></li><li>c</li></ul>";
+        check("hide nested lists", `<nav>${list}</nav>`, hide, true);
+        check("remove nested lists", `<div>${list}</div>`, element => element.remove());
+        const table = `<table><tr><td>${list}</td></tr></table>`;
+        check("float a table", table, element => {
+            element.style.float = "right";
+        }, true);
+        check("hide a list at the subtree root", list, hide);
+        check("hide a list item outside the reset", `<div><li>a</li>${list}</div>`, hide);
+        check("hide a box with a generated increment", `<div class="increment">${list}</div>`, hide);
+        check("hide a list without a reset", '<div><ol style="counter-reset:none"><li>a</li></ol></div>', hide);
+        check("float a table while adding an increment", table, element => {
+            element.style.float = "left";
+            element.querySelector("td").style.counterIncrement = "list-item";
+        });
+        check("hide a counter on display contents", `<div><span style="display:contents;counter-increment:list-item">x</span>${list}</div>`, hide);
+    });
+</script>

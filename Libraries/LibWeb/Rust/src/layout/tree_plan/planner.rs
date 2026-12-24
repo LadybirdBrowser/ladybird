@@ -58,6 +58,8 @@ pub(crate) enum StaleSubtreeScope {
 /// What the walk after the commit does, in tree order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlanEvent {
+    /// The plan resolved counters for a display: contents element that can change them.
+    CounterWithoutBox,
     /// Resolve the counters of an element of the top layer or of SVG resource content, which the walk plans away from
     /// its place in tree order (see `counter_walk.rs`), now that its box, if it has one, is in the tree, and whether its
     /// style may change a counter.
@@ -2874,6 +2876,9 @@ impl<'a> Planner<'a> {
     }
 
     fn plan_display_contents(&mut self, element: StyleNodeID, content_visibility: u8, may_change_counters: bool) {
+        if may_change_counters {
+            self.events.push(PlanEvent::CounterWithoutBox);
+        }
         let engine = self.engine;
         let (shadow_root, assigned_nodes) = engine.shadow_root_and_assigned_nodes(element);
         let has_assigned_nodes = !assigned_nodes.is_empty();

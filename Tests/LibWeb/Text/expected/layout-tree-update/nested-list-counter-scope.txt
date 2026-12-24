@@ -1,0 +1,11 @@
+hide nested lists sibling PRESERVED
+PASS: hide nested lists
+PASS: remove nested lists
+float a table sibling PRESERVED
+PASS: float a table
+PASS: hide a list at the subtree root
+PASS: hide a list item outside the reset
+PASS: hide a box with a generated increment
+PASS: hide a list without a reset
+PASS: float a table while adding an increment
+PASS: hide a counter on display contents
