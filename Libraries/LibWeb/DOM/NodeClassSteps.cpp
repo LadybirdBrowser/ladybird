@@ -20,8 +20,7 @@ static constexpr bool is_listed_under_its_base()
         return NodeClassTraits<T>::parent == NodeClassTraits<typename T::Base>::id;
 }
 
-static constexpr u16 tree_steps = RustFFI::NODE_CLASS_HAS_INSERTION_STEPS | RustFFI::NODE_CLASS_HAS_REMOVING_STEPS
-    | RustFFI::NODE_CLASS_HAS_MOVING_STEPS | RustFFI::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
+static constexpr u16 tree_steps = RustFFI::NODE_CLASS_HAS_MOVING_STEPS | RustFFI::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 
 // NB: Every class DOM/NodeClasses.json lists is checked here, including those no node is ever constructed as, and
 //     GC::CellConstructionHook in DOM/Node.h checks that it lists every class a node is constructed as. libweb_rust

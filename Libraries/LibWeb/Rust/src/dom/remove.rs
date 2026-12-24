@@ -8,6 +8,7 @@
 //! https://dom.spec.whatwg.org/#concept-node-remove
 
 use super::element::is_custom;
+use super::element_steps::run_removing_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
@@ -19,6 +20,7 @@ use super::mutation_observers::may_add_transient_registered_observers;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
 use super::range::live_range_pre_remove_steps;
 use super::range::live_range_pre_remove_steps_for_all_children;
 use super::slots::assign_slots_after_unlinking;
@@ -36,6 +38,10 @@ use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_rea
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::named_properties;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    fn web_dom_element_cancel_css_animations_and_transitions(element: RawNodeRef);
+}
 
 /// https://dom.spec.whatwg.org/#concept-node-remove
 pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_observers: bool) {
@@ -340,7 +346,7 @@ fn run_removing_steps_for_subtree(
         && (!parent_root.is_connected()
             || !try_finish_element_removing_steps(main_thread, node, parent, IsSubtreeRoot::Yes))
     {
-        hooks::run_removing_steps(
+        cancel_animations_and_run_removing_steps(
             main_thread,
             node,
             IsSubtreeRoot::Yes,
@@ -367,7 +373,7 @@ fn run_removing_steps_for_subtree(
         {
             return;
         }
-        hooks::run_removing_steps(
+        cancel_animations_and_run_removing_steps(
             main_thread,
             descendant,
             IsSubtreeRoot::No,
@@ -377,6 +383,28 @@ fn run_removing_steps_for_subtree(
         );
         enqueue_disconnected_callback_reaction(main_thread, descendant, is_parent_connected);
     });
+}
+
+/// Runs the removing steps with `node`, after cancelling the CSS animations and transitions of a tracked element.
+///
+/// Can run script, allocate and change the tree.
+fn cancel_animations_and_run_removing_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    parent: NodeRef,
+    parent_root: NodeRef,
+    was_tracked_by_style_engine: bool,
+) {
+    // OPTIMIZATION: An element whose animations were never created has none to cancel.
+    if was_tracked_by_style_engine
+        // SAFETY: The node is live, and its prefix does not change during the call.
+        && node.element_prefix().is_some_and(|prefix| unsafe { prefix.has_animations() })
+    {
+        // SAFETY: The element is live.
+        unsafe { web_dom_element_cancel_css_animations_and_transitions(node) };
+    }
+    run_removing_steps(main_thread, node, is_subtree_root, parent, parent_root);
 }
 
 /// Enqueues a custom element callback reaction with `node`, callback name "disconnectedCallback", and « », if `node` is

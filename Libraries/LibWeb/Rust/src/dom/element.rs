@@ -27,7 +27,6 @@ use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_FAILED;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
@@ -49,7 +48,6 @@ use crate::css::style::pipeline::Record;
 use crate::css::style::scope_sheets::note_counter_style_scope_to_settle;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use crate::editing::spelling;
 use crate::html::html_element;
 use crate::html::html_element::input_method_context_changed;
@@ -472,7 +470,7 @@ pub(super) fn run_attribute_change_steps(
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
-fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
     // NB: Keep in sync with connecting_element_insertion_steps_do_nothing().
     let core = inserted_node.element_core().expect("the node is an element");
 
@@ -547,11 +545,11 @@ fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, element: Nod
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
-fn removing_steps(
+pub(super) fn removing_steps(
     main_thread: &mut MainThread<'_>,
     removed_node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
-    old_ancestor: Option<NodeRef>,
+    old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
     let document = removed_node.document();
@@ -604,41 +602,14 @@ fn removing_steps(
     }
 
     if removed_node.class_id().is_a(NodeClassId::HTMLElement) {
-        html_element::removing_steps(main_thread, removed_node, old_ancestor);
+        html_element::removing_steps(main_thread, removed_node, Some(old_ancestor));
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_insertion_steps(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    insertion_steps(&mut main_thread, element);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_element_check_awaiting_style_attribute(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
     check_awaiting_style_attribute(&mut main_thread, element);
-}
-
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_removing_steps(
-    element: EntryNode<'_>,
-    is_subtree_root: IsSubtreeRoot,
-    old_ancestor: RawNullableNodeRef,
-    old_root: &LentNode,
-) {
-    let (mut main_thread, element) = element.enter();
-    let old_root = old_root.hold(&main_thread);
-    removing_steps(
-        &mut main_thread,
-        element,
-        is_subtree_root,
-        old_ancestor.into(),
-        old_root,
-    );
 }
 
 #[cfg(test)]

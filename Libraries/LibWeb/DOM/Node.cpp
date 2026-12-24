@@ -664,7 +664,7 @@ void Node::report_removal_to_style_engine()
             visit(*node);
     });
 
-    // NB: Recorded here rather than in removed_from(), because StyleEngine's tree delta carries
+    // NB: Recorded here rather than in the removing steps, because StyleEngine's tree delta carries
     //     the old relations and this is the last point at which they are still readable. A text or
     //     comment node leaving can leave its parent empty, which the recording also records.
     CSS::StyleEngineFFI::style_engine_record_subtree_disconnecting(this, nodes.data(), nodes.size());
@@ -1080,145 +1080,6 @@ u8 Node::layout_tree_update_reuse_reason(SetNeedsLayoutTreeUpdateReason reason)
 
 void Node::post_connection()
 {
-}
-
-void Node::inserted()
-{
-    // NB: libweb_rust sets the connected flag of a whole subtree before its insertion steps run, see
-    //     Rust/src/dom/insert.rs. Where a SubtreeInsertionScope serves the insertion steps, it leaves out this call
-    //     for text nodes, comments and plain HTML elements for which these steps have nothing to do, including the
-    //     root. Keep connecting_character_data_insertion_steps_do_nothing() and connecting_element_insertion_steps_do_nothing()
-    //     in Rust/src/dom/steps.rs in sync with these steps.
-    // OPTIMIZATION: The DOM's insertions into a connected parent run the insertion steps of the subtree they connect in
-    //               a SubtreeInsertionScope that names its root, and the page hears of the change from the root alone,
-    //               which RustDOMHooks::inserted_into_connected_children() tells it of before these steps run.
-    //               What the page checks for a node below the root, it has checked for the root already:
-    //               - Its scroll target is below the node only if it is below the root.
-    //               - The node is not in the event path it took, which holds only nodes that were connected then, and
-    //                 the shadow-including ancestors of each. The node has left the document since, and so has an
-    //                 ancestor of it that was in the path, which the page heard of as it happened.
-    //               - Its event target follows from the focused area and the body, and the page hears of any change
-    //                 to either from the steps that make it.
-    auto const* subtree_insertion_scope = is_connected() ? document().subtree_insertion_scope() : nullptr;
-    auto is_subtree_insertion_root = subtree_insertion_scope && &subtree_insertion_scope->node() == this;
-    if (is_connected() && !subtree_insertion_scope)
-        document().page().keyboard_scroll_dom_tree_changed(*this);
-    // OPTIMIZATION: A node that is not in an editable subtree stays out of one where its parent is not in one either,
-    //               unless it is an HTML element whose contenteditable state can make it editable on its own. So the
-    //               flag only needs computing where one of these says it can change.
-    if (in_editable_subtree() || (parent() && parent()->in_editable_subtree())
-        || (is_html_element() && HTML::content_editable_state(static_cast<HTML::HTMLElement const&>(*this)) != HTML::ContentEditableState::Inherit))
-        RustFFI::rust_dom_recompute_editable_subtree_flag(this);
-    RustFFI::rust_dom_derive_blocking_wheel_event_handler_state_after_tree_change(this);
-
-    // OPTIMIZATION: The root of a subtree whose insertion steps a SubtreeInsertionScope serves was recorded as waiting
-    //               to arrive as it connected, see RustDOMHooks::inserted_into_connected_children(). Recording it again
-    //               would note an arrival again, list the root again, and mark the path to it again, which changes
-    //               nothing while it still waits to arrive, the style engine still notes arrivals and has no deferred
-    //               geometry transaction to flush, and no children wait in a display:none subtree, which the root could
-    //               release. Only a take-in clears the marks, and one since then has either taken the root in, which
-    //               clears its own, or left children waiting.
-    //               Under the same conditions of the style engine, recording a node whose parent is an element without
-    //               an identity only notes an arrival again, as the node waits to arrive with its parent, and would
-    //               only look further up for children waiting in a display:none subtree.
-    auto arrival_is_recorded = [&] {
-        auto const* parent_element = as_if<Element>(parent_node());
-        auto waits_with_parent = parent_element && parent_element->style_node_id() == 0;
-        if (!waits_with_parent && !(is_subtree_insertion_root && style_arrival_pending()))
-            return false;
-        auto* style_computer = document().style_computer_if_created();
-        if (!style_computer)
-            return false;
-        return document().style_engine_notes_arrivals_without_waiting_children() && !style_computer->style_engine().may_have_deferred_geometry_transaction();
-    };
-
-    // Text an element clones into its shadow tree from its own insertion steps is not covered by a
-    // subtree arrival either, so it waits to arrive from here.
-    auto* text = as_if<Text>(*this);
-    if (text && text->style_node_id() == 0 && !arrival_is_recorded())
-        CSS::StyleEngineFFI::style_engine_record_node_connected(text);
-
-    if (auto* element = as_if<Element>(*this)) {
-        // The content an element clones into its shadow tree from its own insertion steps lands under
-        // a root that connects only when this walk reaches it, so no subtree arrival covered it.
-        if (element->style_node_id() == 0 && !arrival_is_recorded())
-            CSS::StyleEngineFFI::style_engine_record_node_connected(element);
-        if (is<HTML::HTMLSlotElement>(*element) && document().has_element_with_auto_directionality()) {
-            if (auto parent = element->parent_element())
-                CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent.ptr(), CSS::StyleEngineFFI::ElementInputChange::TextUnder);
-        }
-    } else if (auto* shadow_root = as_if<ShadowRoot>(*this)) {
-        // The root gave up its place in the style tree when it disconnected, and the insertion steps
-        // reach it after its host, so this is where it can retake it.
-        CSS::StyleEngineFFI::style_engine_record_shadow_root_connected(shadow_root);
-    } else if (auto* parent = as_if<Element>(parent_node())) {
-        // A text or comment node connects no element, so no tree delta carries it. It still decides
-        // whether its parent is empty, and `:empty` is about the parent.
-        // OPTIMIZATION: Only a parent with a style node records it, which a parent that has just connected with this
-        //               node does not have yet.
-        if (parent->style_node_id() != 0)
-            CSS::record_element_emptiness_changed(*parent, *this, false, text && !data_of(*text).is_empty());
-
-        // A dir=auto ancestor resolves its direction from the text under it, and this text is now
-        // part of that answer.
-        // OPTIMIZATION: The call does nothing in a document that has never connected an element with auto
-        //               directionality, which most are, so that is checked before the call.
-        if (text && document().has_element_with_auto_directionality())
-            CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
-    }
-
-    // Inertness, editability and the wheel handler state are all inherited, so a node that arrives somewhere new
-    // holds what its new place gives it.
-    // NB: An element or text node takes its identity only as it arrives in the style engine, which publishes this and
-    //     the focused text control state below again under that identity.
-    if (style_node_id() == 0 && !is_document())
-        return;
-    publish_dom_paint_facts();
-
-    // A node can also arrive in the shadow tree of a text control that is already focused, which is the one other
-    // inherited state a row is built with. Only the nodes of the focused control's own shadow tree hold it.
-    // OPTIMIZATION: Most nodes are in no shadow tree, which their root tells before the focused area is asked about.
-    if (auto* shadow_root = as_if<ShadowRoot>(root())) {
-        if (auto focused_area = document().focused_area(); focused_area && host_of(*shadow_root) == focused_area.ptr() && is<HTML::FormAssociatedTextControlElement>(*focused_area))
-            RustFFI::rust_html_publish_is_in_focused_text_control(this, true);
-    }
-}
-
-void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
-{
-    // The text is out of the tree now, so a dir=auto ancestor that was reading it resolves to
-    // something else. This has to happen after the removal, unlike the emptiness the removal steps
-    // publish, because what a direction resolves to cannot be stated without walking the text.
-    // NB: The removal of a slot invalidates the same, and a Text node is never a slot.
-    if (is<Text>(*this) || is<HTML::HTMLSlotElement>(*this)) {
-        // NB: The node may have been adopted into another document during the removal, so the flag is read from the
-        //     document of its old parent.
-        if (auto* parent = as_if<Element>(old_parent); parent && parent->is_connected() && parent->document().has_element_with_auto_directionality())
-            CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
-    }
-
-    set_is_connected(false);
-    set_core_flag(RustFFI::NODE_IN_EDITABLE_SUBTREE, false);
-
-    // The nodes of a shadow tree count the versions of their tree on the document while they are connected, and on
-    // their shadow root otherwise. The shadow root has missed every change made in the meantime, so it starts over.
-    if (is_shadow_root())
-        RustFFI::rust_dom_restart_tree_versions(this);
-
-    // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-remove-ext
-    // 1. Let document be removedNode's node document.
-    auto& document = this->document();
-
-    // 2. If document's focused area is removedNode, then set document's focused area to document's viewport, and set
-    //    document's relevant global object's navigation API's focus changed during ongoing navigation to false.
-    if (document.focused_area().ptr() == this) {
-        // NB: The shadow hosts that had the focus as removedNode was in their shadow trees no longer have it, which the
-        //     focused area no longer tells as it has left their trees.
-        if (auto* shadow_root = as_if<ShadowRoot>(old_root); shadow_root && host_of(*shadow_root))
-            CSS::StyleEngineFFI::style_engine_invalidate_after_pseudo_class_state_change(CSS::StyleEngineFFI::FfiStateFact::Focus, host_of(*shadow_root), nullptr);
-        document.set_focused_area(nullptr);
-        HTML::relevant_window(document).navigation()->set_focus_changed_during_ongoing_navigation(false);
-    }
 }
 
 // https://dom.spec.whatwg.org/#concept-node-move-ext
@@ -1899,8 +1760,9 @@ public:
         CSS::StyleEngineFFI::style_engine_record_subtree_connecting(node);
 
         // NB: The page hears of the change from the root of the subtree alone, here rather than from its insertion
-        //     steps, which libweb_rust can leave out, see Node::inserted(). Nothing the page reads changes before they
-        //     would run. A node that the document does not allow as its child joins no tree.
+        //     steps, which libweb_rust can leave out, see node::insertion_steps() in Rust/src/dom/node.rs. Nothing the
+        //     page reads changes before they would run. A node that the document does not allow as its child joins no
+        //     tree.
         if (node->parent() == parent)
             document.page().keyboard_scroll_dom_tree_changed(*node);
 
@@ -1910,17 +1772,11 @@ public:
 
         // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
         // NB: libweb_rust can leave out the insertion steps of a plain HTML element at the root where there is
-        //     no style engine or its arrival was recorded above. See Node::inserted() and
+        //     no style engine or its arrival was recorded above. See node::insertion_steps() and
         //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
         RustFFI::rust_dom_run_insertion_steps(node, content_blocker_has_cosmetic_rules, node->style_arrival_pending(), any_node_has_post_connection_steps);
 
         subtree_insertion_scope.leave();
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-insert-ext
-    static void run_insertion_steps(Node* inclusive_descendant)
-    {
-        inclusive_descendant->inserted();
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
@@ -2089,17 +1945,6 @@ public:
         // 17. Run the children changed steps for parent.
         Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Removal, *node, old_previous_sibling };
         parent->children_changed(metadata);
-    }
-
-    static void run_removing_steps(Node* node, Node::IsSubtreeRoot is_subtree_root, Node* parent, Node* parent_root, bool was_tracked_by_style_engine)
-    {
-        // NB: libweb_rust handles some HTML elements directly, including the removed root.
-        //     See try_finish_element_removing_steps() in Rust/src/dom/steps.rs.
-        auto* element = as_if<Element>(*node);
-        // OPTIMIZATION: An element whose animations were never created has none to cancel.
-        if (element && was_tracked_by_style_engine && element->element_animations_if_created())
-            element->cancel_css_animations_and_transitions();
-        node->removed_from(is_subtree_root, parent, *parent_root);
     }
 
     // https://dom.spec.whatwg.org/#move
@@ -3017,7 +2862,6 @@ public:
 
 template<RustFFI::InsertionKind kind>
 static constexpr RustFFI::InsertionHooks s_rust_insertion_hooks {
-    .run_insertion_steps = RustDOMHooks::run_insertion_steps,
     .end_insertion = RustDOMHooks::end_insertion<kind>,
 };
 
@@ -3147,7 +2991,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .prepare_removal = RustDOMHooks::prepare_removal,
     .after_removal_unlink = RustDOMHooks::after_removal_unlink,
     .finish_removal = RustDOMHooks::finish_removal,
-    .run_removing_steps = RustDOMHooks::run_removing_steps,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
     .moving = {
         .begin_move = RustDOMHooks::begin_move,

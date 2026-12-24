@@ -12,6 +12,7 @@ use super::element::CustomElementState;
 use super::element::custom_element_state;
 use super::element::is_custom;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
+use super::element_steps::run_insertion_steps;
 use super::hooks;
 use super::hooks::DomInserter;
 use super::hooks::Inserter;
@@ -475,20 +476,21 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     //     run, since those can ask about nodes that come later in the subtree.
     let connects = node.parent().is_some_and(|parent| parent.is_connected());
     // What the tests for nodes that connect inside the scope read in common, refreshed
-    // after each call into C++, which can change it.
+    // after the insertion steps of each node, which can change it.
     let in_scope = connects && in_subtree_insertion_scope;
+    let subtree_insertion_root = in_scope.then_some(node);
     let mut facts = in_scope
         .then(|| ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules, subtree_root_waits_to_arrive));
     if connects {
         // OPTIMIZATION: A text or comment node has already taken its new root. There are no
         //               descendants to connect before its steps, custom element reactions or
-        //               post-connection steps, so finish the insertion here even if it needs C++.
+        //               post-connection steps, so finish the insertion here even if it has steps to run.
         if matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::COMMENT_NODE) {
             node.core().set_is_connected(true);
             if facts.as_ref().is_none_or(|facts| {
                 !connecting_character_data_insertion_steps_do_nothing(node, facts, ConnectionMode::General)
             }) {
-                hooks::run_insertion_steps::<I>(main_thread, node);
+                run_insertion_steps(main_thread, node, subtree_insertion_root);
             }
             return;
         }
@@ -558,13 +560,13 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         //               the insertion steps have nothing to do for, see steps.rs. Such a node has no post-connection
         //               steps. The same goes for plain HTML elements, the root among them, with what the scope knows of
         //               the content blocker. Such an element has no post-connection steps either. The root is the first
-        //               node of the walk, so the facts say whether it waits to arrive before anything calls into C++.
+        //               node of the walk, so the facts say whether it waits to arrive before any steps run.
         if let Some(facts) = &facts
             && connecting_steps_do_nothing(inclusive_descendant, facts, ConnectionMode::General, node)
         {
             return;
         }
-        hooks::run_insertion_steps::<I>(main_thread, inclusive_descendant);
+        run_insertion_steps(main_thread, inclusive_descendant, subtree_insertion_root);
         // NB: The parser's insertions leave out the custom element steps, see InsertionKind::Parser.
         if matches!(I::KIND, InsertionKind::Dom) && inclusive_descendant.is_connected() {
             run_custom_element_steps_of_insertion(main_thread, inclusive_descendant);

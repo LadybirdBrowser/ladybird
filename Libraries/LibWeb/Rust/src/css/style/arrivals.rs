@@ -94,7 +94,7 @@ pub(crate) struct Arrivals {
 
 impl Arrivals {
     /// libweb_rust reads from the document whether a connecting node that waits to arrive with its parent element needs
-    /// an arrival of its own recorded, see Node::inserted().
+    /// an arrival of its own recorded, see dom::node::insertion_steps().
     fn publish(&self, document: NodeRef) {
         document.document_core().set_rust_style_flag(
             DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN,
@@ -875,13 +875,11 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
 }
 
 /// Notes that `node`, a connected element or Text node without an identity, waits to arrive.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_node_connected(node: EntryNode<'_>) {
-    let (main_thread, node) = node.enter();
+pub(crate) fn record_connected_node_waits_to_arrive(main_thread: &MainThread<'_>, node: NodeRef) {
     if let Some(host) = tracking_host(&node)
         && node.style_node_id().is_none()
     {
-        record_node_connected(&main_thread, host, node);
+        record_node_connected(main_thread, host, node);
     }
 }
 
@@ -917,7 +915,7 @@ fn record_waiting_element_change(element: NodeRef, reaches_anchor: impl FnOnce(&
 ///
 /// # Safety
 ///
-/// As for [`style_engine_record_node_connected`], and `name` must be the raw identity of a live `AK::Utf16FlyString`.
+/// `name` must be the raw identity of a live `AK::Utf16FlyString`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_record_waiting_element_name_changed(
     element: EntryNode<'_>,
@@ -952,13 +950,6 @@ pub(super) fn record_waiting_element_state_changed(element: NodeRef, fact: u8) {
     record_waiting_element_change(element, |keys| {
         keys.reached_by_any_arrival || keys.states.contains(&fact)
     });
-}
-
-/// Records that `element` is now `:empty` as `is_empty` says.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_emptiness(element: EntryNode<'_>, is_empty: bool) {
-    let (_main_thread, element) = element.enter();
-    super::dom_inputs::record_element_emptiness(element, is_empty);
 }
 
 /// What changed of an element that the style engine publishes facts from.

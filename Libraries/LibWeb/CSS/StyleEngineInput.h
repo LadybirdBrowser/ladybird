@@ -70,12 +70,6 @@ WEB_API void republish_presentational_hints(DOM::Element&);
 // Called where an effect takes keyframes or a target: ahead of the read that samples it, as an attr() in the keyframes
 // needs the attributes it names handed over before then.
 
-// Report that a text or comment child of an element arrived or changed in a way that can move whether the element is
-// empty. `counted_before` and `counts_after` say whether that child is one `:empty` counts: a text child counts while
-// its data is not empty, and anything else never does. The element's other children decide the rest, so a change that
-// moves nothing says nothing.
-WEB_API void record_element_emptiness_changed(DOM::Element&, DOM::Node const& changing_child, bool counted_before, bool counts_after);
-
 // Called for each element whose pseudo-class state actually changed, with the value it changed to.
 // Only the states StyleEngine models as facts are recorded; the rest arrive when it models them.
 WEB_API bool can_record_element_state_change(DOM::Element&);

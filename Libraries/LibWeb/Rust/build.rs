@@ -204,11 +204,9 @@ struct NodeClass {
 /// A step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
 /// function that runs the step, after that of its base class, or for activation behavior, which the dispatch in
 /// libweb_rust runs itself, which the shell says it has. DOM/NodeClasses.json names those of a shell after its kind, as
-/// in ["shell", "insertion steps"].
+/// in ["shell", "post-connection steps"].
 #[derive(Clone, Copy, PartialEq)]
 enum ForwardedStep {
-    Insertion,
-    Removing,
     Moving,
     PostConnection,
     ChildrenChanged,
@@ -219,8 +217,6 @@ enum ForwardedStep {
 impl ForwardedStep {
     fn from_name(name: &str) -> Option<Self> {
         match name {
-            "insertion steps" => Some(Self::Insertion),
-            "removing steps" => Some(Self::Removing),
             "moving steps" => Some(Self::Moving),
             "post-connection steps" => Some(Self::PostConnection),
             "children changed steps" => Some(Self::ChildrenChanged),
@@ -233,8 +229,6 @@ impl ForwardedStep {
     /// The name of the step's NODE_CLASS_HAS_* bit in libweb_rust.
     fn bit(self) -> &'static str {
         match self {
-            Self::Insertion => "NODE_CLASS_HAS_INSERTION_STEPS",
-            Self::Removing => "NODE_CLASS_HAS_REMOVING_STEPS",
             Self::Moving => "NODE_CLASS_HAS_MOVING_STEPS",
             Self::PostConnection => "NODE_CLASS_HAS_POST_CONNECTION_STEPS",
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
@@ -246,20 +240,6 @@ impl ForwardedStep {
     /// The override of the step's C++ virtual function in a shell, which forwards to the step in Rust.
     fn forwarder(self) -> &'static str {
         match self {
-            Self::Insertion => {
-                "    virtual void inserted() override\n    \
-                 {\n        \
-                 Base::inserted();\n        \
-                 DOM::RustFFI::rust_dom_run_class_insertion_steps(this);\n    \
-                 }\n"
-            }
-            Self::Removing => {
-                "    virtual void removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root) override\n    \
-                 {\n        \
-                 Base::removed_from(is_subtree_root, old_ancestor, old_root);\n        \
-                 DOM::RustFFI::rust_dom_run_class_removing_steps(this, is_subtree_root, old_ancestor, &old_root);\n    \
-                 }\n"
-            }
             Self::Moving => {
                 "    virtual void moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor) override\n    \
                  {\n        \

@@ -1657,7 +1657,11 @@ pub extern "C" fn rust_html_flush_autofocus_candidates(top_document: EntryNode<'
     flush_autofocus_candidates(&mut main_thread, top_document);
 }
 
-fn set_focus_changed_during_ongoing_navigation(main_thread: &mut MainThread<'_>, node: NodeRef, value: bool) {
+pub(crate) fn set_focus_changed_during_ongoing_navigation(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    value: bool,
+) {
     hooks::focus_action(
         main_thread,
         node,
@@ -3166,7 +3170,11 @@ pub extern "C" fn rust_html_publish_is_in_focused_text_control(node: EntryNode<'
 }
 
 /// See [`rust_html_publish_is_in_focused_text_control`].
-fn publish_is_in_focused_text_control(main_thread: &MainThread<'_>, node: NodeRef, is_in_focused_text_control: bool) {
+pub(crate) fn publish_is_in_focused_text_control(
+    main_thread: &MainThread<'_>,
+    node: NodeRef,
+    is_in_focused_text_control: bool,
+) {
     let read = node.read(main_thread);
     let (Some(style_node), Some(host)) = (read.core().style_node_id(), read.document_core().style_engine_host()) else {
         return;
