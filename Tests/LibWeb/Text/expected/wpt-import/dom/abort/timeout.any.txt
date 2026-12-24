@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	AbortSignal.timeout() returns a non-aborted signal
+Pass	Signal returned by AbortSignal.timeout() times out
+Pass	AbortSignal timeouts fire in order

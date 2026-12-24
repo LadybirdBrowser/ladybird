@@ -1,0 +1,70 @@
+pipeTo():
+  signal event
+  pipe abort TimeoutError
+  pipe cancel TimeoutError
+  signal event microtask
+  pipe abort microtask
+  pipe cancel microtask
+  pipe rejected, with the reason of the signal: true
+pipeThrough():
+  cancel
+  read rejected TimeoutError
+navigator.locks.request():
+  signal event
+  lock rejected, with the reason of the signal: true
+  signal event microtask
+CloseWatcher:
+  signal event
+  signal event microtask
+two pipes and two listeners:
+  signal 1 event
+  pipe 1 abort TimeoutError
+  pipe 1 cancel TimeoutError
+  pipe 2 abort TimeoutError
+  pipe 2 cancel TimeoutError
+  signal 1 event microtask
+  pipe 1 abort microtask
+  pipe 1 cancel microtask
+  pipe 2 abort microtask
+  pipe 2 cancel microtask
+  pipe 1 rejected, with the reason of the signal: true
+  pipe 2 rejected, with the reason of the signal: true
+  signal 2 event
+  signal 2 event microtask
+AbortSignal.any():
+  source event
+  source pipe abort TimeoutError
+  source pipe cancel TimeoutError
+  source event microtask
+  source pipe abort microtask
+  source pipe cancel microtask
+  source pipe rejected, with the reason of the signal: true
+  dependent event
+  dependent pipe abort TimeoutError
+  dependent pipe cancel TimeoutError
+  dependent event microtask
+  dependent pipe abort microtask
+  dependent pipe cancel microtask
+  dependent pipe rejected, with the reason of the signal: true
+signal of a request:
+  signal event
+  pipe abort TimeoutError
+  pipe cancel TimeoutError
+  signal event microtask
+  pipe abort microtask
+  pipe cancel microtask
+  pipe rejected, with the reason of the signal: true
+signal of a frame:
+  signal event
+  pipe abort TimeoutError
+  pipe cancel TimeoutError
+  signal event microtask
+  pipe abort microtask
+  pipe cancel microtask
+  pipe rejected, with the reason of the signal: true
+  reason of the frame: true
+signal of a removed frame:
+  aborted: false
+streams of a removed frame:
+  signal event
+  signal event microtask

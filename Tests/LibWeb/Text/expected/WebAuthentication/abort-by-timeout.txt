@@ -1,0 +1,2 @@
+event
+rejected TimeoutError, with the reason of the signal: true
