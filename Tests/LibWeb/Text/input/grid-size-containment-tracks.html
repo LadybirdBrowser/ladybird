@@ -16,5 +16,11 @@
             const element = document.getElementById(id);
             println(`${id}: ${element.offsetWidth}x${element.offsetHeight}`);
         }
+
+        const grid = document.getElementById("vertical-in-horizontal");
+        grid.style.containIntrinsicWidth = "80px";
+        println(`size containment with intrinsic width: ${grid.offsetWidth}`);
+        grid.style.contain = "inline-size";
+        println(`inline size containment with intrinsic width: ${grid.offsetWidth}`);
     });
 </script>
