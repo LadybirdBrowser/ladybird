@@ -918,13 +918,14 @@ static bool video_sink_should_tick(HTMLMediaElement const& element, DocumentWasL
     Layout::ForcedReadScope read { element.document() };
     if (presentation(element).video_frame_was_recently_captured)
         return true;
-    if (auto const* video_element = as_if<HTMLVideoElement>(element); video_element && has_video_frame_request_callbacks(*video_element))
-        return true;
     // Another element, such as one in a Picture-in-Picture window, shows the frames whatever happens to this one's box.
     if (auto const* video_element = as_if<HTMLVideoElement>(element); video_element && is_video_shown_elsewhere(*video_element))
         return true;
     if (element.document().visibility_state() != VisibilityState::Visible)
         return false;
+    // NB: The rendering update runs the callbacks, which a hidden document does not get.
+    if (auto const* video_element = as_if<HTMLVideoElement>(element); video_element && has_video_frame_request_callbacks(*video_element))
+        return true;
     // A document that the rendering update didn't lay out isn't rendered (one in a display: none iframe, e.g.), so
     // nothing of it is painted. Its layout isn't read either: A style update may be flying for it, which can make that
     // layout stale at any moment.

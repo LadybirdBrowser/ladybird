@@ -1,0 +1,48 @@
+<!doctype html>
+<script src="../include.js"></script>
+<video id="video" muted loop></video>
+<script>
+    const video = document.getElementById("video");
+
+    asyncTest(async done => {
+        video.src = "../../../Assets/test-webm.webm";
+        await new Promise(resolve => video.addEventListener("loadedmetadata", resolve, { once: true }));
+        await video.play();
+
+        let resolveCallback;
+        const callbackRan = new Promise(resolve => (resolveCallback = resolve));
+        let callbackCount = 0;
+        const requestCallbacks = () =>
+            video.requestVideoFrameCallback(() => {
+                ++callbackCount;
+                resolveCallback();
+                requestCallbacks();
+            });
+        requestCallbacks();
+        await callbackRan;
+        println(`ticking while visible: ${internals.mediaElementVideoSinkIsTicking(video)}`);
+
+        // The page always has a callback pending, which cannot run while it is hidden.
+        await setSystemVisibilityState("hidden");
+        println(`ticking while hidden: ${internals.mediaElementVideoSinkIsTicking(video)}`);
+
+        const videoOutsideDocument = document.createElement("video");
+        videoOutsideDocument.muted = true;
+        videoOutsideDocument.src = "../../../Assets/test-webm.webm";
+        await new Promise(resolve => videoOutsideDocument.addEventListener("loadedmetadata", resolve, { once: true }));
+        const otherCallbackRan = new Promise(resolve => videoOutsideDocument.requestVideoFrameCallback(resolve));
+        println(`ticking after a request while hidden: ${internals.mediaElementVideoSinkIsTicking(videoOutsideDocument)}`);
+
+        const callbackCountWhileHidden = callbackCount;
+        const callbackRanAgain = new Promise(resolve => (resolveCallback = resolve));
+        await setSystemVisibilityState("visible");
+        await callbackRanAgain;
+        println(`callbacks run again once visible: ${callbackCount > callbackCountWhileHidden}`);
+        await videoOutsideDocument.play();
+        await otherCallbackRan;
+        println("callback requested while hidden ran");
+        video.pause();
+        videoOutsideDocument.pause();
+        done();
+    });
+</script>

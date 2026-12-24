@@ -1,0 +1,5 @@
+ticking while visible: true
+ticking while hidden: false
+ticking after a request while hidden: false
+callbacks run again once visible: true
+callback requested while hidden ran
