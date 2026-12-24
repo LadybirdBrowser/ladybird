@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #scroller { width: 100px; height: 100px; overflow: hidden; }
+    #child { width: 40px; height: 40px; margin-left: 10px; border: 5px solid; }
+    #grandchild { width: 20px; height: 20px; }
+</style>
+<div id="scroller"><div id="child"><div id="grandchild"></div></div></div>
+<script>
+    test(() => {
+        const scroller = document.getElementById("scroller");
+        const child = document.getElementById("child");
+        const grandchild = document.getElementById("grandchild");
+
+        function check(label) {
+            println(`${label}: ${scroller.scrollWidth} x ${scroller.scrollHeight}`);
+        }
+
+        check("All boxes fit");
+        child.style.marginBottom = "70px";
+        check("Only the margin extends past the edge");
+        child.style.marginBottom = "";
+
+        grandchild.style.width = "120px";
+        grandchild.style.height = "130px";
+        check("Visible descendant overflow");
+        child.style.overflow = "clip";
+        check("Clipped descendant overflow");
+
+        grandchild.style.width = "";
+        grandchild.style.height = "";
+        child.style.position = "relative";
+        child.style.left = "45px";
+        check("Only the border extends past the edge");
+        child.style.left = "";
+        child.style.transform = "translate(80px, 100px)";
+        check("Transformed child");
+    });
+</script>

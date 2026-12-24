@@ -510,6 +510,20 @@ pub(crate) fn scrollable_overflow_of<'link>(
             in_flow_and_floated_content_bounds.unite_horizontally(content_box);
             in_flow_and_floated_content_bounds.unite_vertically(content_box);
         }
+
+        // OPTIMIZATION: With normal-flow bounds accounted for, only the border box and scrollable overflow
+        //               can extend the bounds. Clipping can only shrink them, but a transform can move them.
+        let untransformed_child_scrollable_overflow = child
+            .scrollable_overflow
+            .rect_relative_to_padding_box
+            .translated_by(contained.padding_box.location());
+        if !child_has_css_transform
+            && scrollable_overflow_rect.contains_rect(untransformed_child_border_box)
+            && scrollable_overflow_rect.contains_rect(untransformed_child_scrollable_overflow)
+        {
+            continue;
+        }
+
         let transform = child_has_css_transform
             .then(|| {
                 node_values::compute_transform_against(
@@ -557,10 +571,6 @@ pub(crate) fn scrollable_overflow_of<'link>(
         let child_overflow_x = child_style.map_or(overflow::VISIBLE, |style| style.overflow_x());
         let child_overflow_y = child_style.map_or(overflow::VISIBLE, |style| style.overflow_y());
         if child_overflow_x == overflow::VISIBLE || child_overflow_y == overflow::VISIBLE {
-            let untransformed_child_scrollable_overflow = child
-                .scrollable_overflow
-                .rect_relative_to_padding_box
-                .translated_by(contained.padding_box.location());
             let mut child_scrollable_overflow = through_transform(untransformed_child_scrollable_overflow);
             if !child_is_absolutely_positioned {
                 child_scrollable_overflow = clip_in_flow(child_scrollable_overflow);

@@ -1,0 +1,6 @@
+All boxes fit: 100 x 100
+Only the margin extends past the edge: 100 x 120
+Visible descendant overflow: 135 x 135
+Clipped descendant overflow: 100 x 100
+Only the border extends past the edge: 105 x 100
+Transformed child: 140 x 150
