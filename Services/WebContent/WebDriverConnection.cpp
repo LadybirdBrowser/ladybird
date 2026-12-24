@@ -664,7 +664,7 @@ Web::WebDriver::Response WebDriverConnection::switch_to_frame(JsonValue payload)
 
             // 5. Set the current browsing context with session and element's content navigable's active browsing context.
             auto& navigable_container = static_cast<Web::HTML::NavigableContainer&>(*element);
-            auto content_navigable = navigable_container.content_navigable();
+            auto content_navigable = Web::HTML::content_navigable(navigable_container);
             if (!content_navigable) {
                 connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, "element has no content navigable"sv));
                 return;

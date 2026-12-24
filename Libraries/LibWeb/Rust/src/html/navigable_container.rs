@@ -710,12 +710,12 @@ pub extern "C" fn rust_html_navigable_container_content_navigable(container: Ent
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_navigable_container_set_content_navigable(
     container: EntryNode<'_>,
-    navigable: RawNullableNavigableRef,
+    navigable: RawNavigableRef,
 ) {
     let (mut main_thread, container) = container.enter();
     ensure_state(&mut main_thread, container)
         .content_navigable
-        .set(navigable.into());
+        .set(Some(navigable));
 }
 
 /// Forgets what `container` reported to the UI process about its content navigable, so that it reports it again.

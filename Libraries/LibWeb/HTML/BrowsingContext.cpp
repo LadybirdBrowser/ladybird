@@ -123,7 +123,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
         : determine_the_origin(URL::about_blank(), sandbox_flags, creator_origin, sandboxed_origin_nonce);
 
     // 8. Let permissionsPolicy be the result of creating a permissions policy given embedder and origin. [PERMISSIONSPOLICY]
-    auto permissions_policy = NavigableContainer::create_a_permissions_policy(as_if<NavigableContainer>(embedder.ptr()), origin);
+    auto permissions_policy = create_a_permissions_policy(as_if<NavigableContainer>(embedder.ptr()), origin);
 
     // 9. Let agent be the result of obtaining a similar-origin window agent given origin, group, and false.
     // NB: The UI process obtains the agent. For creator's origin, that is creator's agent. Any other origin is a new

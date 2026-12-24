@@ -4027,7 +4027,7 @@ void Document::completely_finish_loading()
     // NB: The container runs steps 4 and 5 where its document is: here, or in the process hosting the parent's
     //     document, reached through the UI process, which mirrors that the document is completely loaded.
     if (container)
-        container->content_navigable_completely_finished_loading();
+        RustFFI::rust_html_navigable_container_content_navigable_completely_finished_loading(container.ptr());
     web_page_did_completely_load_document(*this);
     navigable->page().client().page_did_completely_finish_loading(navigable->id(), *this);
 }
@@ -4440,7 +4440,7 @@ bool Document::has_focus() const
         //      then set candidate to the active document of that navigable container's content navigable.
         auto focused_area = candidate->focused_area();
         if (auto* navigable_container = as_if<HTML::NavigableContainer>(focused_area.ptr())) {
-            if (auto content_navigable = navigable_container->content_navigable()) {
+            if (auto content_navigable = HTML::content_navigable(*navigable_container)) {
                 auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable);
                 if (!local_navigable)
                     return walk_reaches_target_below(*content_navigable);
@@ -4760,11 +4760,12 @@ Vector<GC::Root<HTML::Navigable>> Document::descendant_navigables()
         if (is<HTML::NavigableContainer>(node)) {
             auto& navigable_container = static_cast<HTML::NavigableContainer&>(node);
             // 1. If navigableContainer's content navigable is null, then continue.
-            if (!navigable_container.content_navigable())
+            auto content_navigable = HTML::content_navigable(navigable_container);
+            if (!content_navigable)
                 return TraversalDecision::Continue;
 
             // 2. Extend navigables with navigableContainer's content navigable's active document's inclusive descendant navigables.
-            navigables.extend(navigable_container.content_navigable()->active_document_inclusive_descendant_navigables());
+            navigables.extend(content_navigable->active_document_inclusive_descendant_navigables());
         }
         return TraversalDecision::Continue;
     });
@@ -4870,8 +4871,8 @@ Vector<GC::Root<HTML::Navigable>> Document::document_tree_child_navigables()
     //     1. If navigableContainer's content navigable is null, then continue.
     //     2. Append navigableContainer's content navigable to navigables.
     // OPTIMIZATION: Iterate all navigable containers to avoid a full tree traversal.
-    for (auto container : HTML::NavigableContainer::all_instances()) {
-        auto content_navigable = container->content_navigable();
+    for (auto container : HTML::all_navigable_containers()) {
+        auto content_navigable = HTML::content_navigable(*container);
         if (!content_navigable || !is_ancestor_of(*container))
             continue;
         navigables.insert_before_matching(*content_navigable, [&](auto const& existing_navigable) {
@@ -5024,9 +5025,9 @@ void Document::destroy()
     m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
 
     // Not in the spec:
-    for (auto navigable_container : HTML::NavigableContainer::all_instances()) {
-        if (&navigable_container->document() == this && navigable_container->content_navigable()) {
-            auto& child_navigable = *navigable_container->content_navigable();
+    for (auto navigable_container : HTML::all_navigable_containers()) {
+        if (&navigable_container->document() == this && HTML::content_navigable(*navigable_container)) {
+            auto& child_navigable = *HTML::content_navigable(*navigable_container);
             // The document's nested histories are kept for a later traversal back to it.
             page().client().page_did_destroy_child_frame(child_navigable.id(), {});
             child_navigable.set_has_been_destroyed();
@@ -5183,8 +5184,10 @@ void Document::report_container_state_of_child_navigables()
 {
     // NB: Navigable containers in shadow trees have child navigables too.
     for_each_shadow_including_descendant([&](Node& node) {
-        if (auto* container = as_if<HTML::NavigableContainer>(node); container && container->content_navigable())
-            page().client().page_did_change_navigable_container_state(container->content_navigable()->id(), container->replicated_container_state());
+        if (auto* container = as_if<HTML::NavigableContainer>(node)) {
+            if (auto content_navigable = HTML::content_navigable(*container))
+                page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(*container));
+        }
         return TraversalDecision::Continue;
     });
 }

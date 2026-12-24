@@ -140,7 +140,7 @@ bool web_html_window_named_navigable(Web::HTML::Window& window, FlatPtr name, vo
     // 1. Let container be the first navigable container in window's associated Document's descendants whose content navigable is in objects.
     GC::Ptr<HTML::NavigableContainer> container = nullptr;
     document.for_each_in_subtree_of_type<HTML::NavigableContainer>([&](HTML::NavigableContainer& navigable_container) {
-        auto content_navigable = navigable_container.content_navigable();
+        auto content_navigable = HTML::content_navigable(navigable_container);
         if (!content_navigable)
             return TraversalDecision::Continue;
         if (navigables.contains_slow(GC::Ref { *content_navigable })) {
@@ -151,7 +151,7 @@ bool web_html_window_named_navigable(Web::HTML::Window& window, FlatPtr name, vo
     });
     // 2. Return container's content navigable's active WindowProxy.
     VERIFY(container);
-    *out_window_proxy = container->content_navigable()->active_window_proxy().ptr();
+    *out_window_proxy = content_navigable(*container)->active_window_proxy().ptr();
     return true;
 }
 }

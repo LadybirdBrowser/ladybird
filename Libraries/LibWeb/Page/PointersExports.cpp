@@ -44,7 +44,7 @@ void web_page_for_each_pointers(DOM::Document* document, void* context, void (*c
 void web_page_content_pointers(DOM::Node* node, ContentPointers& content)
 {
     auto* container = as_if<HTML::NavigableContainer>(*node);
-    auto content_navigable = container ? container->content_navigable() : nullptr;
+    auto content_navigable = container ? HTML::content_navigable(*container) : nullptr;
     if (!content_navigable)
         return;
     if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable)) {
@@ -164,7 +164,7 @@ void web_page_set_caret_hit_test_debug_rect(DOM::Document* document, CSSPixelRec
 
 void web_page_forward_hover_to_remote_content(DOM::Node* container, CSSPixelPoint const* position, CSSPixelPoint screen_position, u32 buttons, u32 modifiers)
 {
-    auto content_navigable = as<HTML::NavigableContainer>(*container).content_navigable();
+    auto content_navigable = HTML::content_navigable(as<HTML::NavigableContainer>(*container));
     container->document().page().client().forward_hover_to_remote_navigable(content_navigable->id(), position ? Optional<CSSPixelPoint> { *position } : OptionalNone {}, screen_position, buttons, modifiers);
 }
 }

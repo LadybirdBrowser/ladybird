@@ -40,7 +40,7 @@ u8 Node::dom_paint_facts_of(DOM::Node const* node)
         facts |= static_cast<u8>(RustFFI::DomPaintFact::EditableOrEditingHost);
     if (node->inside_blocking_wheel_event_handler())
         facts |= static_cast<u8>(RustFFI::DomPaintFact::InsideBlockingWheelEventHandler);
-    if (auto const* navigable_container = as_if<HTML::NavigableContainer>(*node); navigable_container && navigable_container->content_navigable())
+    if (auto const* navigable_container = as_if<HTML::NavigableContainer>(*node); navigable_container && HTML::content_navigable(*navigable_container))
         facts |= static_cast<u8>(RustFFI::DomPaintFact::NestedNavigableContainer);
     if (auto const* html_element = as_if<HTML::HTMLElement>(*node)) {
         if (HTML::is_devolvable_widget(*html_element))

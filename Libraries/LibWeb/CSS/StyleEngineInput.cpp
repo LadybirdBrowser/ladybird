@@ -248,7 +248,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     }
     if (is<HTML::HTMLEmbedElement>(element) || is<HTML::HTMLObjectElement>(element)) {
         // An embed or object representing its content navigable is sized from the SVG document it shows.
-        if (auto natural_size = as<HTML::NavigableContainer>(element).natural_size_of_shown_content_document(); natural_size.has_value())
+        if (auto natural_size = HTML::natural_size_of_shown_content_document(as<HTML::NavigableContainer>(element)); natural_size.has_value())
             set_natural_size_input(style_engine, node, *natural_size);
         else
             set_image_natural_size_input(style_engine, node, element);

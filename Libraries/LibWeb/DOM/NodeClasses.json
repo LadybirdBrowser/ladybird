@@ -90,12 +90,12 @@
                         "HTML::HTMLInputElement": ["shell", "inlines", "insertion steps", "removing steps", "moving steps", "adopting steps", "activation behavior", "focusability", "focus change steps"],
                         "HTML::HTMLTextAreaElement": ["shell", "insertion steps", "children changed steps", "focusability", "focus change steps"]
                     }],
-                    "HTML::NavigableContainer": {
+                    "HTML::NavigableContainer": ["non-IDL shell", "inlines", {
                         "HTML::HTMLEmbedElement": ["shell", "post-connection steps", "removing steps", "adopting steps"],
                         "HTML::HTMLFrameElement": ["shell", "post-connection steps", "removing steps", "focusability"],
                         "HTML::HTMLIFrameElement": ["shell", "inlines", "post-connection steps", "removing steps", "focusability"],
                         "HTML::HTMLObjectElement": ["shell", "removing steps", "adopting steps", "focusability"]
-                    }
+                    }]
                 }],
                 "MathML::MathMLElement": ["shell", "insertion steps", {
                     "MathML::MathMLAnchorElement": ["shell", "activation behavior", "focusability"],

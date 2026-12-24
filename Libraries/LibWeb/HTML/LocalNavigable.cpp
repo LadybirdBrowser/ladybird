@@ -242,7 +242,7 @@ Vector<GC::Root<LocalNavigable>> LocalNavigable::hosted_inclusive_descendant_nav
         return navigables;
     document->for_each_shadow_including_descendant([&](DOM::Node& node) {
         if (auto* container = as_if<NavigableContainer>(node)) {
-            if (auto content_navigable = container->content_navigable()) {
+            if (auto content_navigable = HTML::content_navigable(*container)) {
                 // AD-HOC: If the descendant navigable doesn't have an active document, just skip over it.
                 if (auto* local_content_navigable = as_if<LocalNavigable>(*content_navigable); local_content_navigable && local_content_navigable->active_document())
                     navigables.extend(local_content_navigable->hosted_inclusive_descendant_navigables());
@@ -1042,13 +1042,13 @@ ReplicatedContainerState LocalNavigable::container_state() const
     auto container = this->container();
     if (!container)
         return m_root_container_state;
-    return container->replicated_container_state();
+    return replicated_container_state(*container);
 }
 
 bool LocalNavigable::container_suppresses_viewport_scrolling() const
 {
     if (auto container = this->container())
-        return container->suppresses_viewport_scrolling();
+        return DOM::RustFFI::rust_html_navigable_container_suppresses_viewport_scrolling(container.ptr());
     return m_root_container_state.element.suppresses_viewport_scrolling;
 }
 
@@ -2949,7 +2949,7 @@ GC::Ref<LocalNavigable> LocalNavigable::local_root()
 //         when the parent is local, and in another process otherwise, in which case the browsing context is created
 //         without a creator or embedder.
 // FIXME: A remote parent's document is the creator document. The UI process holds the canonical browsing context.
-GC::Ref<LocalNavigable> LocalNavigable::create_stand_in(Badge<Page> badge, RemoteNavigable& remote_navigable, SessionHistoryEntryDescriptor const& current_history_entry)
+GC::Ref<LocalNavigable> LocalNavigable::create_stand_in(Badge<Page>, RemoteNavigable& remote_navigable, SessionHistoryEntryDescriptor const& current_history_entry)
 {
     auto parent_navigable = remote_navigable.parent();
     VERIFY(parent_navigable);
@@ -2981,7 +2981,7 @@ GC::Ref<LocalNavigable> LocalNavigable::create_stand_in(Badge<Page> badge, Remot
         navigable->inherit_page_state_from(*local_parent);
         // The navigable's container is this element although it is not the content navigable yet: its document is
         // fully active from its activation, and its navigations read the container's facts here.
-        navigable->set_container(badge, container);
+        navigable->set_container(container);
     } else {
         navigable->m_root_container_state = remote_navigable.replicated_state().container;
         navigable->set_parent_compositor_context(as<RemoteNavigable>(*parent_navigable).compositor_context_id());
@@ -3571,9 +3571,9 @@ GC::Ptr<DOM::Node> LocalNavigable::focused_area_regardless_of_system_focus()
     //    set candidate to the active document of that navigable container's content navigable.
     while (candidate->focused_area()
         && is<NavigableContainer>(candidate->focused_area().ptr())
-        && as<NavigableContainer>(*candidate->focused_area()).content_navigable()) {
+        && content_navigable(as<NavigableContainer>(*candidate->focused_area()))) {
         auto& container = as<NavigableContainer>(*candidate->focused_area());
-        auto content_navigable = container.content_navigable();
+        auto content_navigable = HTML::content_navigable(container);
         // NB: The active document of a navigable another process hosts is there. The walk goes on from it as the tab's
         //     focused navigable shows, and the container is as far as focus is seen here otherwise.
         if (!is<LocalNavigable>(*content_navigable)) {

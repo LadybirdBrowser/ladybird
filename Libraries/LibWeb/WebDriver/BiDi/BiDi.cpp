@@ -264,7 +264,7 @@ HTML::EnvironmentSettingsObject* web_bidi_active_document_settings(HTML::Navigab
 bool web_bidi_content_navigable_id(DOM::Node& node, void* context, StringSteps steps)
 {
     auto* navigable_container = as_if<HTML::NavigableContainer>(node);
-    auto content_navigable = navigable_container ? navigable_container->content_navigable() : nullptr;
+    auto content_navigable = navigable_container ? HTML::content_navigable(*navigable_container) : nullptr;
     if (!content_navigable)
         return false;
     auto id = navigable_id(*content_navigable);

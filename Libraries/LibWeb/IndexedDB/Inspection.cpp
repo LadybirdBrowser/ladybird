@@ -72,7 +72,7 @@ static GC::RootVector<IndexedDatabaseDocument> indexed_database_documents_for_in
 
     append_document(root_document);
     root_document.for_each_in_subtree_of_type<HTML::NavigableContainer>([&](HTML::NavigableContainer& navigable_container) {
-        auto content_navigable = navigable_container.content_navigable();
+        auto content_navigable = HTML::content_navigable(navigable_container);
         if (!content_navigable)
             return TraversalDecision::Continue;
 

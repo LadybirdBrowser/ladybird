@@ -160,7 +160,7 @@ static bool layout_read_by_serialization_is_up_to_date(Web::DOM::Node const& tar
         auto* element = as_if<Web::DOM::Element>(node);
         if (!element || !element->is_navigable_container())
             return Web::TraversalDecision::Continue;
-        auto const* content_document = static_cast<Web::HTML::NavigableContainer const*>(element)->content_document_without_origin_check();
+        auto const* content_document = Web::HTML::content_document_without_origin_check(static_cast<Web::HTML::NavigableContainer const&>(*element));
         if (content_document && !layout_read_by_serialization_is_up_to_date(*content_document)) {
             up_to_date = false;
             return Web::TraversalDecision::Break;

@@ -114,7 +114,7 @@ void Detail::rendering_pending_document_changed(DOM::Document const& document)
     auto& page_stats = pages.ensure(page);
     stats.pending_page = page;
     page_stats.documents.set(document);
-    stats.displayed = navigable->is_local_root() || (navigable->container() && navigable->container()->stats_displayed());
+    stats.displayed = navigable->is_local_root() || (navigable->container() && DOM::RustFFI::rust_html_navigable_container_stats_displayed(navigable->container().ptr()));
     pending_changed(page);
     Detail::set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
     Detail::set_rendering_pending(document, RenderingPendingReason::DocumentLoads, document.readiness() != HTML::DocumentReadyState::Complete);

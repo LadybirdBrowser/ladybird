@@ -41,7 +41,7 @@ GC::Ptr<NavigableContainer> Navigable::container() const
     return static_cast<NavigableContainer*>(m_core.container.ptr());
 }
 
-void Navigable::set_container(Badge<NavigableContainer, Page>, GC::Ptr<NavigableContainer> container)
+void Navigable::set_container(GC::Ptr<NavigableContainer> container)
 {
     m_core.container = container;
 }
@@ -139,8 +139,8 @@ GC::Ptr<Navigable> Navigable::find(CrossProcessId id)
     if (this->id() == id)
         return this;
 
-    for (auto container : NavigableContainer::all_instances()) {
-        auto child = container->content_navigable();
+    for (auto container : all_navigable_containers()) {
+        auto child = content_navigable(*container);
         if (!child || !active_document_is(container->document()))
             continue;
         if (auto navigable = child->find(id))

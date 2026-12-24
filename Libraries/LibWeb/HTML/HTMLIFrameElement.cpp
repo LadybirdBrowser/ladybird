@@ -90,7 +90,7 @@ void web_html_iframe_element_dimensions_changed(Node* iframe)
 
 void web_html_iframe_element_margins_changed(Node* iframe)
 {
-    auto* document = as<HTML::HTMLIFrameElement>(*iframe).content_document_without_origin_check();
+    auto* document = HTML::content_document_without_origin_check(as<HTML::HTMLIFrameElement>(*iframe));
     if (!document)
         return;
     // The body's margins are hints mapped from these.

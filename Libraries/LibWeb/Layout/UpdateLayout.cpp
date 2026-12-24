@@ -300,7 +300,7 @@ void Document::hand_svg_root_natural_size_to_container(Layout::BegunRead const& 
             if (!container)
                 navigable->set_natural_size_of_active_document_for_remote_container(size);
             else
-                container->set_natural_size_of_content_document(size);
+                HTML::set_natural_size_of_content_document(*container, size);
         }
     }
 }
