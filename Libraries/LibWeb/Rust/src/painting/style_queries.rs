@@ -144,6 +144,12 @@ pub(crate) fn will_change_promotes_effects_node(style: ComputedValuesView<'_>) -
     will_change_has_any_property(style, &[b"opacity".as_slice(), b"filter".as_slice()])
 }
 
+/// Whether this box can make an enclosing group need isolation from the backdrop.
+pub(crate) fn may_isolate_ancestors(style: ComputedValuesView<'_>) -> bool {
+    let effects = style.effects();
+    effects.mix_blend_mode != mix_blend_mode::NORMAL || filter_has_filters(&effects.backdrop_filter)
+}
+
 // https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
 // Whether the element is a Backdrop Root, which the backdrop of a backdrop-filter below it does not read past.
 pub(crate) fn is_backdrop_root(style: ComputedValuesView<'_>) -> bool {

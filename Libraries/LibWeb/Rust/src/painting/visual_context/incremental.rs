@@ -183,53 +183,7 @@ fn expand_dirty_entries(
             revalidate_children_of.insert(removed.former_paint_parent);
         }
     }
-    // Only style and tree changes can change a stacking context's blending descendants.
-    // A dirty box is already rebuilt. Start at its parent since the box's own blend, or a change in whether it
-    // establishes a stacking context, can change its enclosing group's isolation too.
-    let changed: Vec<_> = work
-        .iter()
-        .filter_map(|(slot, bits)| {
-            (bits.contains(VisualContextBoxDirtyKind::NewRow)
-                || bits.contains(VisualContextBoxDirtyKind::RecommittedInPlace)
-                || bits.contains(VisualContextBoxDirtyKind::ReattachedInLayoutTree)
-                || bits.contains(VisualContextBoxDirtyKind::StyleValueChange)
-                || bits.contains(VisualContextBoxDirtyKind::StyleStructuralChange))
-            .then(|| layout_arena.node_parent_if_live(*slot))
-            .flatten()
-        })
-        .chain(revalidate_children_of.iter().copied())
-        .collect();
-    let mut visited = HashSet::default();
-    let mut visited_for_backdrop_root = HashSet::default();
-    for slot in changed {
-        let mut ancestor = Some(slot);
-        while let Some(parent) = ancestor {
-            if !visited.insert(parent) {
-                break;
-            }
-            if crate::painting::style_queries::establishes_stacking_context(layout_arena, parent) {
-                work.entry(parent)
-                    .or_default()
-                    .insert(VisualContextBoxDirtyKind::StyleValueChange);
-                // A backdrop-filter reads the backdrop up to the nearest Backdrop Root, which isolates itself while it
-                // has one below. That root can lie past this stacking context.
-                mark_enclosing_backdrop_root(layout_arena, &mut work, &mut visited_for_backdrop_root, parent);
-                break;
-            }
-            // A blended box that isn't a stacking context (an SVG group, e.g.) can be isolated under force-dark for
-            // the blending inside it.
-            if force_dark
-                && layout_arena.node_style_if_live(parent).is_some_and(|style| {
-                    style.effects().mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL
-                })
-            {
-                work.entry(parent)
-                    .or_default()
-                    .insert(VisualContextBoxDirtyKind::StyleValueChange);
-            }
-            ancestor = layout_arena.node_parent_if_live(parent);
-        }
-    }
+    mark_ancestors_for_isolation(layout_arena, &mut work, &revalidate_children_of, force_dark);
     // The offset transform of a box with an offset path depends on the geometry and style of its containing block,
     // so the box is rebuilt whenever its containing block is.
     let offset_path_boxes_to_rebuild: Vec<_> = state
@@ -347,6 +301,64 @@ impl WorkPlan {
             if !added_any {
                 break;
             }
+        }
+    }
+}
+
+fn mark_ancestors_for_isolation(
+    layout_arena: &impl PaintableRowsRead,
+    work: &mut HashMap<NodeSlotId, BoxDirtyBits>,
+    revalidate_children_of: &HashSet<NodeSlotId>,
+    force_dark: bool,
+) {
+    if !layout_arena.may_have_blending_or_backdrop_filters() {
+        return;
+    }
+    // Only style and tree changes can change a stacking context's blending descendants.
+    // A dirty box is already rebuilt. Start at its parent since the box's own blend, or a change in whether it
+    // establishes a stacking context, can change its enclosing group's isolation too.
+    let changed: Vec<_> = work
+        .iter()
+        .filter_map(|(slot, bits)| {
+            (bits.contains(VisualContextBoxDirtyKind::NewRow)
+                || bits.contains(VisualContextBoxDirtyKind::RecommittedInPlace)
+                || bits.contains(VisualContextBoxDirtyKind::ReattachedInLayoutTree)
+                || bits.contains(VisualContextBoxDirtyKind::StyleValueChange)
+                || bits.contains(VisualContextBoxDirtyKind::StyleStructuralChange))
+            .then(|| layout_arena.node_parent_if_live(*slot))
+            .flatten()
+        })
+        .chain(revalidate_children_of.iter().copied())
+        .collect();
+    let mut visited = HashSet::default();
+    let mut visited_for_backdrop_root = HashSet::default();
+    for slot in changed {
+        let mut ancestor = Some(slot);
+        while let Some(parent) = ancestor {
+            if !visited.insert(parent) {
+                break;
+            }
+            if crate::painting::style_queries::establishes_stacking_context(layout_arena, parent) {
+                work.entry(parent)
+                    .or_default()
+                    .insert(VisualContextBoxDirtyKind::StyleValueChange);
+                // A backdrop-filter reads the backdrop up to the nearest Backdrop Root, which isolates itself while it
+                // has one below. That root can lie past this stacking context.
+                mark_enclosing_backdrop_root(layout_arena, work, &mut visited_for_backdrop_root, parent);
+                break;
+            }
+            // A blended box that isn't a stacking context (an SVG group, e.g.) can be isolated under force-dark for
+            // the blending inside it.
+            if force_dark
+                && layout_arena.node_style_if_live(parent).is_some_and(|style| {
+                    style.effects().mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL
+                })
+            {
+                work.entry(parent)
+                    .or_default()
+                    .insert(VisualContextBoxDirtyKind::StyleValueChange);
+            }
+            ancestor = layout_arena.node_parent_if_live(parent);
         }
     }
 }

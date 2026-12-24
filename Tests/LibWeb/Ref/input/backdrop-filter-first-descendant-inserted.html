@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/backdrop-filter-will-change-is-a-backdrop-root-ref.html">
+<style>
+    div {
+        position: absolute;
+        top: 0;
+        width: 100px;
+        height: 100px;
+        z-index: 0;
+    }
+    #root { left: 150px; clip-path: inset(0); }
+</style>
+<div style="background: black"></div>
+<div id="root"><div id="parent"></div></div>
+<script>
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        // The first backdrop filter should only see the backdrop inside the clipped root.
+        const child = document.createElement("div");
+        child.style.backdropFilter = "invert(1)";
+        document.getElementById("parent").appendChild(child);
+        document.documentElement.classList.remove("reftest-wait");
+    }));
+</script>
