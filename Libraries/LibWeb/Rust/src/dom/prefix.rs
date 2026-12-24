@@ -50,11 +50,13 @@ use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::cell::{CELL_KIND_OTHER, CELL_STATE_LIVE};
 use libgc_api::layout::CELL_IDENTITY_HASH_STATE_OFFSET;
+use libgc_api::visitor::EdgeStores;
 
 use super::element_core::ElementCore;
 use super::event_target::EventTargetCore;
 use super::event_target::EventTargetDataField;
 use super::event_target::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE;
+use super::event_target::WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED;
 use super::mutation_observers::RareDataField;
 use super::node_class::NodeClassId;
 use super::node_core::CharacterDataCore;
@@ -90,6 +92,13 @@ pub struct OpaqueCxx<T, const N: usize>(UnsafeCell<MaybeUninit<[T; N]>>);
 unsafe impl<T, const N: usize> Trace for OpaqueCxx<T, N> {
     #[inline(always)]
     fn trace(&self, _: &mut libgc_api::Visitor<'_>) {}
+
+    // NB: Three slots can reach cells. The wrapper records its stores in set_main_world_wrapper() and
+    //     set_preservation_flag(), the inline style is a GC::Member, and an element with animations stays remembered,
+    //     see trace_cxx_members() in element_objects.rs.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 impl<T, const N: usize> OpaqueCxx<T, N> {
@@ -218,6 +227,10 @@ impl WrappablePrefix {
         //         its address, which this hands to a WeakImpl to drop once the member holds the new one.
         unsafe {
             let old_weak_impl = self.main_world_wrapper.read()[0];
+            // NB: A preserved wrapper is an edge of the wrappable, unlike one it only holds weakly.
+            if self.preservation_flags.read()[0] & WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED != 0 {
+                libgc_api::member::remember(self);
+            }
             self.main_world_wrapper.write([new_weak_impl]);
             drop(libgc_api::WeakImpl::from_raw(NonNull::new_unchecked(
                 core::ptr::with_exposed_provenance_mut(old_weak_impl as usize),
@@ -270,6 +283,8 @@ impl WrappablePrefix {
         // SAFETY: Guaranteed by the caller. The embedder flags of a cell are plain bits that only its thread touches.
         unsafe {
             let flags = self.preservation_flags.read()[0];
+            // NB: The wrappable visits its wrapper from now on, which may be younger than it is.
+            libgc_api::member::remember(self);
             self.preservation_flags.write([flags | flag]);
         }
     }

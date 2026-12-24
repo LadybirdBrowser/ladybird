@@ -515,10 +515,9 @@ fn activate_event_handler(
 
     // 7. Set eventHandler's listener to listener.
     // NB: Adding a listener runs no script, so the event handler is still in its map.
-    find()
-        .expect("adding a listener leaves the event handler in its map")
-        .listener
-        .set(Some(listener));
+    let event_handler = find().expect("adding a listener leaves the event handler in its map");
+    event_target.prefix().data.record_change();
+    event_handler.listener.set(Some(listener));
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#deactivate-an-event-handler
@@ -533,6 +532,7 @@ fn deactivate_event_handler(main_thread: &mut MainThread<'_>, event_target: Even
     // 3. Set eventHandler's value to null.
     // NB: Our equivalent of setting value to null is removing the event handler from the map, which is done here, out
     //     of order, as the listener is all that the next steps need of it.
+    event_target.prefix().data.record_change();
     let Some(event_handler) = maps.main.take(name) else {
         return;
     };
@@ -622,6 +622,7 @@ fn set_other_world_event_handler_attribute(
         let Some(maps) = event_handler_maps(&event_target) else {
             return;
         };
+        event_target.prefix().data.record_change();
         let Some(event_handler) = maps.other_world(world).and_then(|map| map.take(name)) else {
             return;
         };
@@ -884,6 +885,7 @@ pub(super) fn erase_all_event_listeners_and_handlers(main_thread: &mut MainThrea
             deactivate_event_handler(main_thread, event_target, name);
         }
         // NB: The event handlers of the other wrapper worlds go too, whose listeners the next step removes.
+        event_target.prefix().data.record_change();
         maps.clear_other_worlds();
     }
 
@@ -1009,6 +1011,7 @@ pub unsafe fn set_uncompiled_event_handler_value(handler: &UncompiledEventHandle
         return;
     };
     if event_handler.is_uncompiled() {
+        handler.event_target.prefix().data.record_change();
         event_handler.set_value(EventHandlerValue::Callback(CellMember::new(value)));
     }
 }

@@ -33,6 +33,7 @@ use core::ffi::c_void;
 
 use libgc_api::Trace;
 use libgc_api::member::store_member;
+use libgc_api::visitor::EdgeStores;
 
 use super::hooks;
 use super::node::NodeCell;
@@ -353,6 +354,13 @@ pub struct RareDataField(Cell<*mut u8>);
 unsafe impl Trace for RareDataField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        if self.is_null() {
+            return;
+        }
+        // NB: C++ and Rust store into the rare data all over, which is outside the heap, so a node that has some stays
+        //     remembered. Whatever gives a node its rare data dirties it for the first time.
+        // SAFETY: The field is in a live node, which is traced on the thread that owns its heap once it has rare data.
+        unsafe { libgc_api::member::remember(self) };
         if let Some(list) = self.registered_observer_list() {
             // SAFETY: See above.
             unsafe { visitor.visit_owned_slots(list) };
@@ -360,6 +368,10 @@ unsafe impl Trace for RareDataField {
         if let Some(extras) = self.extras_field() {
             extras.trace(visitor);
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
     }
 }
 

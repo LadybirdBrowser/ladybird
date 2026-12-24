@@ -32,6 +32,8 @@ interface Internals {
     DOMString setTimeZone(DOMString timeZone);
 
     undefined gc();
+    // Collects young garbage only, which leaves the objects that survived an earlier collection alone.
+    undefined gcYoung();
     undefined releaseMemory();
 
     // How many worker agents are alive in this process. One that a worker's owner let go of still counts until its

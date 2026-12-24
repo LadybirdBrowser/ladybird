@@ -41,8 +41,11 @@ void Animatable::finalize_animations()
 
 RustFFI::ElementAnimations& Animatable::ensure_animations()
 {
-    if (!m_animations)
+    if (!m_animations) {
+        // NB: From here on, the element dirties itself whenever it is traced, see trace_cxx_members() in libweb_rust.
+        GC::remember(&m_animations);
         m_animations = RustFFI::animations_element_animations_create();
+    }
     return *m_animations;
 }
 

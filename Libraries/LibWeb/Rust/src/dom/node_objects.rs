@@ -29,6 +29,7 @@ use core::ptr::NonNull;
 
 use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
 use libgc_api::cell::{self, Allocator, RustCell};
+use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
 
 use super::attr::AttrCore;
@@ -62,6 +63,8 @@ use super::prefix::prefix_of;
 use super::qualified_name::QualifiedNameImpl;
 use super::shadow_root;
 use super::slots::ShadowRootCore;
+use super::trace::configure_write_barriers;
+use super::trace::edge_stores_of_field;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -158,6 +161,8 @@ unsafe fn allocator_of<T: NodeObject>() -> Allocator {
     unsafe {
         let allocator = Allocator::new(T::TYPE_INFO, T::NAME, core::ptr::from_ref(T::TYPE_INFO).cast());
         capi::gc_allocator_set_traced_on_owner_thread_only(allocator.as_raw());
+        // NB: The fields of a node dirty it as the memory they hold outside the heap changes.
+        configure_write_barriers(&allocator, T::edge_stores());
         allocator
     }
 }
@@ -479,6 +484,10 @@ macro_rules! node_object {
             fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
                 $(self.$field.trace(visitor);)+
                 visit_slot_edges(self.node(), visitor);
+            }
+
+            fn edge_stores() -> EdgeStores {
+                EdgeStores::of_parts([$(edge_stores_of_field(|object: &Self| &object.$field)),+])
             }
         }
 

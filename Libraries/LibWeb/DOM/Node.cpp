@@ -228,8 +228,11 @@ OwnPtr<Node::RareData> Node::create_rare_data() const
 
 Node::RareData& Node::ensure_rare_data() const
 {
-    if (!m_rare_data)
+    if (!m_rare_data) {
+        // NB: From here on, the node dirties itself whenever it is traced, see RareDataField in libweb_rust.
+        GC::remember(&m_rare_data);
         m_rare_data = create_rare_data();
+    }
     return *m_rare_data;
 }
 

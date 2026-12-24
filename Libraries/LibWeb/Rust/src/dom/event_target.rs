@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use libgc_api::member::store_member;
+use libgc_api::visitor::EdgeStores;
 
 use super::event_handlers::EventHandlerMaps;
 use super::event_listeners::EventListenerList;
@@ -64,6 +65,11 @@ unsafe impl Trace for EventTargetDataField {
             }
         }
     }
+
+    // NB: The data is outside the heap. ensure() and record_change() dirty the target for what changes in it.
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::Recorded
+    }
 }
 
 impl EventTargetDataField {
@@ -89,12 +95,22 @@ impl EventTargetDataField {
         unsafe { self.data() }.map(|data| &data.listener_list)
     }
 
-    /// The target's data, which this allocates if the target never needed it before.
+    /// Has the next minor collection visit the target, for code that changes what its data holds, or the size of it.
+    /// Nothing may collect garbage between this and the change.
+    #[inline(always)]
+    pub(super) fn record_change(&self) {
+        // SAFETY: The field is in a live event target, which only this thread uses.
+        unsafe { libgc_api::member::remember(self) };
+    }
+
+    /// The target's data, for code that may change it, which must not collect garbage before it does. This allocates
+    /// the data if the target never needed it before.
     ///
     /// # Safety
     ///
     /// The field must be that of a live event target, used on the main thread.
     pub(super) unsafe fn ensure(&self) -> &EventTargetData {
+        self.record_change();
         // SAFETY: Guaranteed by the caller.
         unsafe {
             if (*self.0.get()).is_null() {

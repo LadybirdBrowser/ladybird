@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<div id="host"></div>
+<script src="../include.js"></script>
+<script>
+    // Minor collections skip old nodes that did not change, so each store into one has to make the next collection visit
+    // it. Every case stores new objects that only old nodes hold, collects young garbage, and looks for them again.
+    const COUNT = 200;
+    const host = document.getElementById("host");
+
+    // Takes the place of the objects that a collection freed by mistake.
+    function churn() {
+        const garbage = [];
+        for (let i = 0; i < 2000; ++i) {
+            garbage.push({ marker: -1 }, () => i, document.createElement("p"), document.createTextNode("garbage"));
+        }
+        return garbage.length;
+    }
+
+    function storeIntoOldNodes(make, store) {
+        host.replaceChildren();
+        const state = make() ?? {};
+        internals.gc();
+        // NB: The first collection may still see the wrappers of the old nodes on the stack.
+        internals.gc();
+        store(state);
+        internals.gcYoung();
+        churn();
+        internals.gcYoung();
+        churn();
+        return state;
+    }
+
+    function report(name, check) {
+        let survivors = 0;
+        for (let i = 0; i < COUNT; ++i) {
+            if (check(i)) ++survivors;
+        }
+        println(`${name}: ${survivors === COUNT ? "PASS" : `FAIL, ${survivors} of ${COUNT} survived`}`);
+    }
+
+    function runCase(name, make, store, check) {
+        const state = storeIntoOldNodes(make, store);
+        report(name, i => check(i, state));
+    }
+
+    function makeElements(tag = "div") {
+        for (let i = 0; i < COUNT; ++i) host.appendChild(document.createElement(tag));
+    }
+
+    function forEachChild(callback) {
+        let i = 0;
+        for (let child = host.firstChild; child; child = child.nextSibling) callback(child, i++);
+    }
+
+    // Stores an object in an expando of what `get` finds on each old node, which has it keep its wrapper alive.
+    function expandoCase(name, get, make = makeElements) {
+        runCase(
+            name,
+            make,
+            () => forEachChild((child, i) => (get(child).expando = { marker: i })),
+            i => get(host.childNodes[i]).expando?.marker === i
+        );
+    }
+
+    promiseTest(async () => {
+        expandoCase("expandos of elements", element => element);
+        expandoCase("expandos of text nodes", text => text, () => {
+            for (let i = 0; i < COUNT; ++i) host.appendChild(document.createTextNode("old"));
+        });
+        expandoCase("expandos of comments", comment => comment, () => {
+            for (let i = 0; i < COUNT; ++i) host.appendChild(document.createComment("old"));
+        });
+        expandoCase("inline styles", element => element.style);
+        expandoCase("attribute maps", element => element.attributes);
+        expandoCase("child node lists", element => element.childNodes);
+        expandoCase("child collections", element => element.children);
+        expandoCase("class lists", element => element.classList);
+
+        runCase(
+            "children",
+            makeElements,
+            () =>
+                forEachChild((child, i) => {
+                    child.appendChild(document.createElement("span")).id = `child${i}`;
+                    child.appendChild(document.createTextNode(`text${i}`));
+                }),
+            i => {
+                const child = host.childNodes[i];
+                return child.firstChild?.id === `child${i}` && child.lastChild?.data === `text${i}`;
+            }
+        );
+
+        runCase(
+            "siblings of text nodes",
+            () => {
+                for (let i = 0; i < COUNT; ++i) {
+                    host.appendChild(document.createElement("div")).appendChild(document.createTextNode("old"));
+                }
+            },
+            () => forEachChild((child, i) => (child.appendChild(document.createElement("b")).id = `sibling${i}`)),
+            i => host.childNodes[i].firstChild.nextSibling?.id === `sibling${i}`
+        );
+
+        runCase(
+            "attribute nodes",
+            () => {
+                for (let i = 0; i < COUNT; ++i) host.appendChild(document.createElement("div")).setAttribute("a", i);
+            },
+            () => forEachChild((child, i) => (child.getAttributeNode("a").expando = { marker: i })),
+            i => host.childNodes[i].getAttributeNode("a").expando?.marker === i
+        );
+
+        runCase(
+            "documents of adopted attribute nodes",
+            () => {
+                const attributes = [];
+                for (let i = 0; i < COUNT; ++i) attributes.push(document.createAttribute("a"));
+                return { attributes };
+            },
+            ({ attributes }) => {
+                for (let i = 0; i < COUNT; ++i) {
+                    const newDocument = document.implementation.createHTMLDocument(`title${i}`);
+                    newDocument.adoptNode(attributes[i]);
+                }
+            },
+            (i, { attributes }) => attributes[i].ownerDocument.title === `title${i}`
+        );
+
+        runCase(
+            "shadow roots",
+            makeElements,
+            () => forEachChild((child, i) => (child.attachShadow({ mode: "open" }).innerHTML = `<i id=s${i}></i>`)),
+            i => host.childNodes[i].shadowRoot?.firstChild.id === `s${i}`
+        );
+
+        const calls = new Set();
+        const receivesEvent = i => {
+            calls.clear();
+            host.childNodes[i].dispatchEvent(new Event("click"));
+            return calls.has(i);
+        };
+        runCase(
+            "event listeners",
+            makeElements,
+            () => forEachChild((child, i) => child.addEventListener("click", () => calls.add(i))),
+            receivesEvent
+        );
+        runCase(
+            "event listeners of elements that had some",
+            () => {
+                makeElements();
+                forEachChild(child => child.addEventListener("click", () => {}));
+            },
+            () => forEachChild((child, i) => child.addEventListener("click", () => calls.add(i))),
+            receivesEvent
+        );
+        runCase(
+            "event handlers",
+            makeElements,
+            () => forEachChild((child, i) => (child.onclick = () => calls.add(i))),
+            receivesEvent
+        );
+        runCase(
+            "event handlers of elements that had some",
+            () => {
+                makeElements();
+                forEachChild(child => (child.onclick = () => {}));
+            },
+            () => forEachChild((child, i) => (child.onclick = () => calls.add(i))),
+            receivesEvent
+        );
+
+        // Only the nodes keep the observers alive, which hear of the mutations in a microtask.
+        const notified = new Set();
+        storeIntoOldNodes(makeElements, () =>
+            forEachChild((child, i) =>
+                new MutationObserver(() => notified.add(i)).observe(child, { attributes: true })
+            )
+        );
+        forEachChild((child, i) => child.setAttribute("a", i));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        report("mutation observers", i => notified.has(i));
+
+        runCase(
+            "animations",
+            makeElements,
+            () => forEachChild((child, i) => (child.animate({ opacity: [0, 1] }, 1000000).id = `animation${i}`)),
+            i => host.childNodes[i].getAnimations()[0]?.id === `animation${i}`
+        );
+
+        host.replaceChildren();
+    });
+</script>

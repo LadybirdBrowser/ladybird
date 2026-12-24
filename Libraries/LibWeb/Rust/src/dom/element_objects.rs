@@ -36,6 +36,7 @@ use core::ptr::NonNull;
 
 use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
 use libgc_api::cell::{self, Allocator, RustCell};
+use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
 
 use super::attributes;
@@ -62,6 +63,8 @@ use super::prefix::MathMLElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ParentNodePrefix;
 use super::qualified_name::QualifiedNameImpl;
+use super::trace::configure_write_barriers;
+use super::trace::edge_stores_of_field;
 use crate::stage::MainThread;
 use crate::svg::svg_element::SvgElementState;
 
@@ -180,6 +183,10 @@ macro_rules! element_object {
                 self.$field.trace(visitor);
                 trace_cxx_members(self, visitor);
             }
+
+            fn edge_stores() -> EdgeStores {
+                edge_stores_of_field(|object: &Self| &object.$field)
+            }
         }
 
         // SAFETY: The object is #[repr(C)], starts with the header of its cell, which its WrappablePrefix lays out, and
@@ -249,6 +256,10 @@ unsafe impl Trace for SVGElementObject {
         self.state.trace(visitor);
         trace_cxx_members(self, visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([ElementPrefix::edge_stores(), SvgElementState::edge_stores()])
+    }
 }
 
 // SAFETY: The object is #[repr(C)], and starts with the header of its cell, which its WrappablePrefix lays out.
@@ -313,6 +324,10 @@ unsafe impl<P: RustPayload> Trace for HTMLElementObjectWithPayload<P> {
         self.payload.trace(visitor);
         trace_cxx_members(self, visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_parts([HTMLElementPrefix::edge_stores(), P::edge_stores()])
+    }
 }
 
 // SAFETY: The object is #[repr(C)], starts with the header of its cell, which its WrappablePrefix lays out, and its
@@ -348,6 +363,7 @@ impl<P: RustPayload> HTMLElementObjectWithPayload<P> {
 /// A class of HTML elements whose payload Rust defines: the type info of its elements, and how to allocate one.
 pub(crate) struct PayloadClass {
     type_info: CellTypeInfo,
+    edge_stores: fn() -> EdgeStores,
     allocate:
         fn(&mut MainThread<'_>, NodeRef, &ElementConstructor<'_>, &dyn Fn(NodePointer) -> HTMLElementPrefix) -> NodeRef,
 }
@@ -360,6 +376,7 @@ pub(crate) const fn payload_class<P: RustPayload>() -> PayloadClass {
     );
     PayloadClass {
         type_info: type_info_of::<HTMLElementObjectWithPayload<P>>(),
+        edge_stores: <HTMLElementObjectWithPayload<P> as Trace>::edge_stores,
         allocate: allocate_with_payload::<P>,
     }
 }
@@ -394,6 +411,14 @@ fn trace_cxx_members<'c, T: ElementLayoutObject>(object: &'c T, visitor: &mut Vi
         }
         element_objects().hooks.visit_slot_edges
     };
+    // SAFETY: The element is live, and traced on the thread that owns its heap as it has animations.
+    unsafe {
+        // NB: The lists of its animations are outside the heap, and change without dirtying the element, so an element
+        //     that has them stays remembered. ensure_animations() dirties it for the first time.
+        if object.element().has_animations() {
+            libgc_api::member::remember(object);
+        }
+    }
     let Some(raw) = visitor.as_raw() else {
         return;
     };
@@ -573,6 +598,22 @@ fn type_info_of_class(class_id: NodeClassId, layout: NodeClassId) -> CellTypeInf
     }
 }
 
+/// How the stores into the elements of the class `class_id`, whose layout class is `layout`, are recorded. Those into the
+/// members of a C++ payload are not, nor are changes to the memory it holds outside the heap.
+fn edge_stores_of_class(class_id: NodeClassId, layout: NodeClassId) -> EdgeStores {
+    let flags = class_id.facts().flags;
+    if flags & (NODE_OBJECT_PAYLOAD_HAS_EDGES | NODE_OBJECT_PAYLOAD_HAS_EXTERNAL_MEMORY) != 0 {
+        return EdgeStores::Unrecorded;
+    }
+    match (element_steps::payload_class(class_id), layout) {
+        (Some(payload), _) => (payload.edge_stores)(),
+        (None, NodeClassId::HTMLElement) => HTMLElementObject::edge_stores(),
+        (None, NodeClassId::MathMLElement) => MathMLElementObject::edge_stores(),
+        (None, NodeClassId::SVGElement) => SVGElementObject::edge_stores(),
+        (None, _) => ElementObject::edge_stores(),
+    }
+}
+
 /// `type_info`, with the finalizer that Rust has for the class `class_id`, if any.
 fn with_finalizer_of_class(type_info: CellTypeInfo, class_id: NodeClassId) -> CellTypeInfo {
     match element_steps::finalizer(class_id) {
@@ -639,6 +680,8 @@ pub unsafe extern "C" fn rust_dom_register_element_objects(hooks: &'static Eleme
         }
         // SAFETY: The type info lives for the rest of the process, at an address unique to the class.
         let allocator = unsafe { allocator_of_class(&type_infos[index], name, flags) };
+        // SAFETY: No node exists yet. The fields of an element dirty it as the memory they hold outside the heap changes.
+        unsafe { configure_write_barriers(&allocator, edge_stores_of_class(class_id, layout)) };
         ElementClass {
             class_id,
             layout,
