@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function check(image, expected) {
+            if (CSS.supports("background-image", image) !== expected)
+                println(image);
+        }
+        for (const fn of ["sin", "cos", "tan"]) {
+            for (const argument of ["1%", "1deg + 1%"]) {
+                const call = `${fn}(${argument})`;
+                check(`conic-gradient(red ${call}, blue)`, false);
+                check(`conic-gradient(red calc(1deg * ${call}), blue)`, false);
+                check(`conic-gradient(from calc(1deg * ${call}), red, blue)`, false);
+                for (const type of ["linear", "radial"])
+                    check(`${type}-gradient(red calc(1px * ${call}), blue)`, false);
+            }
+            for (const argument of ["1", "45deg"])
+                check(`conic-gradient(red calc(1% * ${fn}(${argument})), blue)`, true);
+        }
+        for (const fn of ["asin", "acos", "atan"])
+            check(`conic-gradient(red ${fn}(1%), blue)`, false);
+        for (const stop of ["atan2(1%, 2%)", "mod(30%, 20%)", "calc(1% * sign(1%))"])
+            check(`conic-gradient(red ${stop}, blue)`, true);
+        println("Done");
+    });
+</script>
