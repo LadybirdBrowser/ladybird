@@ -20,26 +20,6 @@
 
 namespace Web::Selection {
 
-// The exception that a method of a selection throws, see SelectionException in Bindings/Rust/src/selection/selection.rs.
-enum class SelectionException : u8 {
-    None,
-    CollapseDocumentType,
-    CollapseOffsetOutOfRange,
-    CollapseToStartOfEmpty,
-    CollapseToEndOfEmpty,
-    ExtendEmpty,
-    AnchorOffsetOutOfRange,
-    FocusOffsetOutOfRange,
-    SelectAllChildrenDocumentType,
-    Range,
-};
-
-struct SelectionOutcome {
-    SelectionException exception;
-    DOM::RustFFI::RangeException range_exception;
-    u32 argument;
-};
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/selection/selection.rs.
@@ -51,12 +31,8 @@ u32 web_selection_anchor_offset(Selection const*);
 void* web_selection_focus_node(Selection const*);
 u32 web_selection_focus_offset(Selection const*);
 bool web_selection_is_collapsed(Selection const*);
-void web_selection_remove_all_ranges(Selection*);
-SelectionOutcome web_selection_collapse(Selection*, void* node, u32 offset);
-SelectionOutcome web_selection_set_base_and_extent(Selection*, void* anchor_node, u32 anchor_offset, void* focus_node, u32 focus_offset);
-SelectionOutcome web_selection_select_all_children(Selection*, void* node);
+void web_selection_collapse(Selection*, void* node, u32 offset);
 bool web_selection_contains_node(Selection const*, void* node, bool allow_partial_containment);
-size_t web_selection_to_string(Selection const*);
 u8 web_selection_focus_affinity(Selection const*);
 
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
@@ -147,51 +123,16 @@ GC::Ref<Selection> Selection::create(GC::Ref<DOM::Document> document)
     return GC::Ref { *static_cast<Selection*>(selection) };
 }
 
-static WebIDL::ExceptionOr<void> throw_selection_exception(SelectionOutcome outcome)
-{
-    switch (outcome.exception) {
-    case SelectionException::None:
-        return {};
-    case SelectionException::CollapseDocumentType:
-        return WebIDL::InvalidNodeTypeError::create("Selection.collapse() with DocumentType node"_utf16);
-    case SelectionException::CollapseOffsetOutOfRange:
-        return WebIDL::IndexSizeError::create("Selection.collapse() with offset longer than node's length"_utf16);
-    case SelectionException::CollapseToStartOfEmpty:
-        return WebIDL::InvalidStateError::create("Selection.collapse_to_start() on empty range"_utf16);
-    case SelectionException::CollapseToEndOfEmpty:
-        return WebIDL::InvalidStateError::create("Selection.collapse_to_end() on empty range"_utf16);
-    case SelectionException::ExtendEmpty:
-        return WebIDL::InvalidStateError::create("Selection.extend() on empty range"_utf16);
-    case SelectionException::AnchorOffsetOutOfRange:
-        return WebIDL::IndexSizeError::create("Anchor offset points outside of the anchor node"_utf16);
-    case SelectionException::FocusOffsetOutOfRange:
-        return WebIDL::IndexSizeError::create("Focus offset points outside of the focus node"_utf16);
-    case SelectionException::SelectAllChildrenDocumentType:
-        return WebIDL::InvalidNodeTypeError::create("Selection.selectAllChildren() with DocumentType node"_utf16);
-    case SelectionException::Range:
-        return DOM::throw_range_exception(outcome.range_exception, outcome.argument);
-    }
-    VERIFY_NOT_REACHED();
-}
-
 GC::Ptr<DOM::Node> Selection::anchor_node() const { return node_from_abi(web_selection_anchor_node(this)); }
 unsigned Selection::anchor_offset() const { return web_selection_anchor_offset(this); }
 GC::Ptr<DOM::Node> Selection::focus_node() const { return node_from_abi(web_selection_focus_node(this)); }
 unsigned Selection::focus_offset() const { return web_selection_focus_offset(this); }
 bool Selection::is_collapsed() const { return web_selection_is_collapsed(this); }
-void Selection::remove_all_ranges() { web_selection_remove_all_ranges(this); }
-WebIDL::ExceptionOr<void> Selection::collapse(GC::Ptr<DOM::Node> node, unsigned offset) { return throw_selection_exception(web_selection_collapse(this, node ? to_abi(*node) : nullptr, offset)); }
-WebIDL::ExceptionOr<void> Selection::select_all_children(GC::Ref<DOM::Node> node) { return throw_selection_exception(web_selection_select_all_children(this, to_abi(*node))); }
+void Selection::collapse(DOM::Node& node, unsigned offset) { web_selection_collapse(this, to_abi(node), offset); }
 bool Selection::contains_node(GC::Ref<DOM::Node> node, bool allow_partial_containment) const { return web_selection_contains_node(this, to_abi(*node), allow_partial_containment); }
-Utf16String Selection::to_string() const { return Utf16String::adopt_raw(web_selection_to_string(this)); }
 GC::Ptr<DOM::Range> Selection::range() const { return range_from_abi(web_selection_range(this)); }
 GC::Ref<DOM::Document> Selection::document() const { return document_from_abi(web_selection_document(this)); }
 TextAffinity Selection::focus_affinity() const { return static_cast<TextAffinity>(web_selection_focus_affinity(this)); }
-
-WebIDL::ExceptionOr<void> Selection::set_base_and_extent(GC::Ref<DOM::Node> anchor_node, unsigned anchor_offset, GC::Ref<DOM::Node> focus_node, unsigned focus_offset)
-{
-    return throw_selection_exception(web_selection_set_base_and_extent(this, to_abi(*anchor_node), anchor_offset, to_abi(*focus_node), focus_offset));
-}
 
 GC::Ptr<DOM::Position> Selection::cursor_position() const
 {

@@ -14,7 +14,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TextAffinity.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Selection {
@@ -37,25 +36,14 @@ class WEB_API Selection final : public Bindings::RustInterfaceCell {
 public:
     [[nodiscard]] static GC::Ref<Selection> create(GC::Ref<DOM::Document>);
 
-    // https://w3c.github.io/selection-api/#dfn-direction
-    enum class Direction : u8 {
-        Forwards,
-        Backwards,
-        Directionless,
-    };
-
     GC::Ptr<DOM::Node> anchor_node() const;
     unsigned anchor_offset() const;
     GC::Ptr<DOM::Node> focus_node() const;
     unsigned focus_offset() const;
     bool is_collapsed() const;
-    void remove_all_ranges();
-    WebIDL::ExceptionOr<void> collapse(GC::Ptr<DOM::Node>, unsigned offset);
-    WebIDL::ExceptionOr<void> set_base_and_extent(GC::Ref<DOM::Node> anchor_node, unsigned anchor_offset, GC::Ref<DOM::Node> focus_node, unsigned focus_offset);
-    WebIDL::ExceptionOr<void> select_all_children(GC::Ref<DOM::Node>);
+    // The offset must be in the node.
+    void collapse(DOM::Node&, unsigned offset);
     bool contains_node(GC::Ref<DOM::Node>, bool allow_partial_containment) const;
-
-    Utf16String to_string() const;
 
     // Non-standard convenience accessor for the selection's range.
     GC::Ptr<DOM::Range> range() const;

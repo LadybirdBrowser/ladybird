@@ -75,7 +75,6 @@ public:
     // hover nor the pointer.
     void set_handling_outdated_input(bool handling_outdated_input) { m_handling_outdated_input = handling_outdated_input; }
     void set_handling_input_event_id(u64 input_event_id) { m_handling_input_event_id = input_event_id; }
-    u64 handling_input_event_id() const { return m_handling_input_event_id; }
     // The operation follows the scroll that the compositor starts for the input, for tests.
     EventResult handle_mousewheel(WheelInput const&, AsyncScrollOperation*, Optional<RemoteInputEventTarget>* remote_target);
     static GC::Ptr<HTML::LocalNavigable> local_navigable_with_compositor_context(Page&, Web::CompositorContextId);

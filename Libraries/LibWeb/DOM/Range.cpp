@@ -81,60 +81,6 @@ void RustRangeHooks::selected_range_changed(Node* document_node)
         RustFFI::rust_editing_history_selection_changed(&document);
 }
 
-WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException exception, u32 argument)
-{
-    switch (exception) {
-    case RustFFI::RangeException::None:
-        return {};
-    case RustFFI::RangeException::InvalidNodeTypeError:
-        return WebIDL::InvalidNodeTypeError::create("Node cannot be a DocumentType."_utf16);
-    case RustFFI::RangeException::IndexSizeError:
-        return WebIDL::IndexSizeError::create(Utf16String::formatted("Node does not contain a child at offset {}", argument));
-    case RustFFI::RangeException::NotSupportedError:
-        return WebIDL::NotSupportedError::create(Utf16String::formatted("Expected 'how' to be one of START_TO_START (0), START_TO_END (1), END_TO_END (2) or END_TO_START (3), got {}", argument));
-    case RustFFI::RangeException::WrongDocumentError:
-        return WebIDL::WrongDocumentError::create("Given node is not in the same tree as the range."_utf16);
-    case RustFFI::RangeException::NodeHasNoParent:
-        return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
-    case RustFFI::RangeException::ContainedChildIsADoctype:
-        return WebIDL::HierarchyRequestError::create("Contained child is a DocumentType"_utf16);
-    case RustFFI::RangeException::InappropriateStartNodeForInsertion:
-        return WebIDL::HierarchyRequestError::create("Range has inappropriate start node for insertion"_utf16);
-    case RustFFI::RangeException::NonTextNodeIsPartiallyContained:
-        return WebIDL::InvalidStateError::create("Non-Text node is partially contained in range."_utf16);
-    case RustFFI::RangeException::InvalidNewParentType:
-        return WebIDL::InvalidNodeTypeError::create("Invalid parent node type"_utf16);
-    case RustFFI::RangeException::SubstringOffsetOutOfRange:
-        return WebIDL::IndexSizeError::create("Substring offset out of range."_utf16);
-    case RustFFI::RangeException::ReplacementOffsetOutOfRange:
-        return WebIDL::IndexSizeError::create("Replacement offset out of range."_utf16);
-    case RustFFI::RangeException::SplitOffsetOutOfRange:
-        return WebIDL::IndexSizeError::create("Split offset is greater than length"_utf16);
-    case RustFFI::RangeException::PreInsertValidity:
-        return throw_if_not_valid(static_cast<RustFFI::PreInsertValidity>(argument));
-    case RustFFI::RangeException::CloneThrew:
-        // NB: The clone scope holds the exception, which the caller throws.
-        break;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// https://dom.spec.whatwg.org/#dom-range-setstart
-WebIDL::ExceptionOr<void> Range::set_start(GC::Ref<Node> node, WebIDL::UnsignedLong offset)
-{
-    // The setStart(node, offset) method steps are to set the start of this to boundary point (node, offset).
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    return throw_range_exception(RustFFI::rust_dom_range_set_start_or_end(this, node.ptr(), offset, RustFFI::StartOrEnd::Start), offset);
-}
-
-// https://dom.spec.whatwg.org/#dom-range-setend
-WebIDL::ExceptionOr<void> Range::set_end(GC::Ref<Node> node, WebIDL::UnsignedLong offset)
-{
-    // The setEnd(node, offset) method steps are to set the end of this to boundary point (node, offset).
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    return throw_range_exception(RustFFI::rust_dom_range_set_start_or_end(this, node.ptr(), offset, RustFFI::StartOrEnd::End), offset);
-}
-
 GC::Ref<Range> Range::clone_range() const
 {
     return Range::create(start_container(), start_offset(), end_container(), end_offset());
@@ -145,13 +91,6 @@ bool Range::intersects_node(GC::Ref<Node> node) const
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
     return RustFFI::rust_dom_range_intersects_node(this, node.ptr());
-}
-
-// https://dom.spec.whatwg.org/#dom-range-stringifier
-Utf16String Range::to_string() const
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    return Utf16String::adopt_raw(RustFFI::rust_dom_range_stringify(this));
 }
 
 Gfx::DoubleRect Range::bounding_client_rect()
