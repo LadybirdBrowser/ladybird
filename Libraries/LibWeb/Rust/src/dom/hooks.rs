@@ -3811,6 +3811,8 @@ pub enum GeometryRead {
     /// Brings the whole layout of the node's document up to date, as the rendering requirements of a focusable area, whose
     /// style depends on the size of a query container, read it.
     FocusableAreaRendering,
+    /// Brings layout up to date for the element, as checkVisibility() reads it.
+    CheckVisibility,
     /// Brings the whole layout of the node's document up to date, as whether a scroll container is a focusable area reads
     /// it.
     FocusableScrollContainer,

@@ -33,15 +33,6 @@ enum class ElementObject : u8 {
     ClassList,
 };
 
-// The members of CheckVisibilityOptions as the bits that web_dom_element_check_visibility() takes.
-enum class CheckVisibilityFlag : u8 {
-    CheckOpacity = 1 << 0,
-    CheckVisibilityCSS = 1 << 1,
-    ContentVisibilityAuto = 1 << 2,
-    OpacityProperty = 1 << 3,
-    VisibilityProperty = 1 << 4,
-};
-
 // The objects of an HTML, SVG or MathML element that web_html_or_svg_element_object() reads.
 enum class HTMLOrSVGObject : u8 {
     Style,
@@ -55,7 +46,6 @@ double web_dom_element_metric(Element*, ElementMetric);
 Element* web_html_element_scroll_parent(HTML::HTMLElement*);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
-bool web_dom_element_check_visibility(Element*, u8 flags);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
@@ -88,18 +78,6 @@ void* web_dom_element_object(Element* element, ElementObject which)
         return element->class_list().ptr();
     }
     VERIFY_NOT_REACHED();
-}
-
-bool web_dom_element_check_visibility(Element* element, u8 flags)
-{
-    auto has = [&](CheckVisibilityFlag flag) { return (flags & to_underlying(flag)) != 0; };
-    return element->check_visibility({
-        .check_opacity = has(CheckVisibilityFlag::CheckOpacity),
-        .check_visibility_css = has(CheckVisibilityFlag::CheckVisibilityCSS),
-        .content_visibility_auto = has(CheckVisibilityFlag::ContentVisibilityAuto),
-        .opacity_property = has(CheckVisibilityFlag::OpacityProperty),
-        .visibility_property = has(CheckVisibilityFlag::VisibilityProperty),
-    });
 }
 
 void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)

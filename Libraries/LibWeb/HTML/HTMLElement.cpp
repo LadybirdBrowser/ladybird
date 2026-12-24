@@ -323,11 +323,11 @@ bool show_validation_message(HTMLElement& element)
 {
     auto* validation_anchor = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_face_validation_anchor(&element));
     auto& anchor = validation_anchor ? as<HTMLElement>(*validation_anchor) : element;
-    if (!anchor.check_visibility({}))
+    if (!DOM::RustFFI::rust_dom_check_visibility(&anchor))
         return false;
     DOM::RustFFI::rust_html_run_focusing_steps(&anchor, nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
     // A focus handler can hide the anchor. Keep the focus decision, and omit the prompt for the hidden field.
-    if (!anchor.check_visibility({}))
+    if (!DOM::RustFFI::rust_dom_check_visibility(&anchor))
         return true;
     DOM::web_dom_scroll_into_view(&anchor, nullptr, Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
 

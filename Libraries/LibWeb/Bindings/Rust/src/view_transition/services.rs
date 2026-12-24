@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16FlyString;
+use libweb_rust::dom::element_visibility;
 
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
@@ -34,9 +35,7 @@ unsafe extern "C" {
         classes: *mut c_void,
         append: unsafe extern "C" fn(*mut c_void, usize),
     );
-    fn web_view_transition_element_skips_its_contents(element: *mut c_void) -> bool;
     fn web_view_transition_element_flat_tree_parent_element(element: *mut c_void) -> *mut c_void;
-    fn web_view_transition_element_set_captured_in_a_view_transition(element: *mut c_void, value: bool);
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -140,8 +139,7 @@ impl CppElement {
 
     /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
     pub(super) fn skips_its_contents(&self) -> bool {
-        // SAFETY: The element is live.
-        unsafe { web_view_transition_element_skips_its_contents(self.as_ptr()) }
+        element_visibility::skips_its_contents(self.on_main_thread(), self.cell())
     }
 
     /// https://drafts.csswg.org/css-scoping-1/#flat-tree
@@ -154,7 +152,6 @@ impl CppElement {
 
     /// https://drafts.csswg.org/css-view-transitions-1/#captured-in-a-view-transition
     pub(super) fn set_captured_in_a_view_transition(&self, value: bool) {
-        // SAFETY: The element is live.
-        unsafe { web_view_transition_element_set_captured_in_a_view_transition(self.as_ptr(), value) };
+        element_visibility::set_captured_in_a_view_transition(self.on_main_thread(), self.cell(), value);
     }
 }
