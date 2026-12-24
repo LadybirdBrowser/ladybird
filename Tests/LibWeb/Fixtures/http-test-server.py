@@ -42,6 +42,7 @@ Endpoints:
       With "not_modified_headers": {...}, the echo adds those headers to a 304 that it answers a revalidation with.
       With "authorization": "...", a request without exactly that Authorization header gets a 401 with the body
       "denied" and the WWW-Authenticate header "challenge", by default 'Basic realm="test"'.
+      With "wait_for_request_count": <n>, the echo holds its responses until the server has seen n requests at its path.
     - Echo responses accept chunks=<byte-counts> and chunk_unblock_tokens=<tokens> query parameters.
     - Echo responses accept request_body_read_size=<bytes> and request_body_read_delay_ms=<ms> query parameters,
       which read the request's body that many bytes at a time, waiting that long before each read.
@@ -88,6 +89,7 @@ class Echo:
     close_connection: bool
     ignore_range: bool
     wait_for_unblock: Optional[str]
+    wait_for_request_count: int
     not_modified_headers: Dict[str, str]
     authorization: Optional[str]
     challenge: str
@@ -109,6 +111,7 @@ class Echo:
             and self.close_connection == other.close_connection
             and self.ignore_range == other.ignore_range
             and self.wait_for_unblock == other.wait_for_unblock
+            and self.wait_for_request_count == other.wait_for_request_count
             and self.not_modified_headers == other.not_modified_headers
             and self.authorization == other.authorization
             and self.challenge == other.challenge
@@ -128,7 +131,7 @@ MAX_RECORDED_REQUEST_BODY_SIZE = 64 * 1024
 
 # Number of requests seen at each echo path, query excluded, queryable via GET /recorded-request-count<echo-path>.
 recorded_request_counts: Dict[str, int] = {}
-recorded_request_counts_lock = threading.Lock()
+recorded_request_counts_condition = threading.Condition()
 
 # Named events used by tests that need deterministic delayed responses.
 unblock_events: Dict[str, threading.Event] = {}
@@ -636,6 +639,7 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         echo.close_connection = data.get("close_connection", False)
         echo.ignore_range = data.get("ignore_range", False)
         echo.wait_for_unblock = data.get("wait_for_unblock", None)
+        echo.wait_for_request_count = data.get("wait_for_request_count", 0)
         echo.not_modified_headers = data.get("not_modified_headers", {})
         # A request without this Authorization header gets a 401 with the WWW-Authenticate header "challenge" instead.
         echo.authorization = data.get("authorization", None)
@@ -808,8 +812,9 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         for header, value in self.headers.items():
             headers_for_path.setdefault(header, []).append(value)
         recorded_request_headers[self.path] = headers_for_path
-        with recorded_request_counts_lock:
+        with recorded_request_counts_condition:
             recorded_request_counts[parsed_url.path] = recorded_request_counts.get(parsed_url.path, 0) + 1
+            recorded_request_counts_condition.notify_all()
 
         if parsed_url.path != self.path:
             recorded_request_headers[parsed_url.path] = recorded_request_headers[self.path]
@@ -859,6 +864,12 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         if echo.wait_for_unblock is not None:
             event = unblock_events.setdefault(echo.wait_for_unblock, threading.Event())
             event.wait()
+
+        with recorded_request_counts_condition:
+            while recorded_request_counts[parsed_url.path] < echo.wait_for_request_count:
+                if self._client_is_gone():
+                    return
+                recorded_request_counts_condition.wait(timeout=1)
 
         response_headers = echo.headers.copy()
 

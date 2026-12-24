@@ -43,14 +43,62 @@ unsafe extern "C" {
     /// cancelAlgorithm aborts, or null.
     fn web_fetch_body_stream_pull_source_cancel(pull_source: *mut c_void) -> *mut c_void;
 
-    /// Returns the fetch controller. The cell is that of a ProcessResponseConsumeBodySteps, or null.
+    /// Returns the fetch controller. The cells are those of a ProcessResponseSteps and of a
+    /// ProcessResponseConsumeBodySteps, or null.
     fn web_fetch_fetch(
         settings_object: *mut c_void,
         request: *mut c_void,
         body_intent: BodyIntent,
+        process_response: *mut c_void,
         process_response_consume_body: *mut c_void,
         use_parallel_queue: bool,
     ) -> *mut c_void;
+}
+
+/// https://fetch.spec.whatwg.org/#process-response
+pub(crate) trait ProcessResponse: Trace + 'static {
+    /// Runs once the headers of the response have arrived. Its body may still be on its way.
+    fn process_response(&self, vm: &Vm, response: &CppResponseView);
+}
+
+struct ProcessResponseCell(Box<dyn ProcessResponse>);
+
+// SAFETY: The algorithm is all this holds.
+unsafe impl Trace for ProcessResponseCell {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.0.trace(visitor);
+    }
+}
+
+static PROCESS_RESPONSE_CLASS: EmbedderClass<ProcessResponseCell> = EmbedderClass::new("FetchProcessResponse");
+
+impl EmbedderValue for ProcessResponseCell {
+    const CLASS: &'static EmbedderClass<Self> = &PROCESS_RESPONSE_CLASS;
+}
+
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct ProcessResponseSteps(Gc<EmbedderCell<ProcessResponseCell>>);
+
+impl ProcessResponseSteps {
+    pub(crate) fn new(vm: &Vm, steps: impl ProcessResponse) -> Self {
+        Self(PROCESS_RESPONSE_CLASS.allocate(vm, |_| ProcessResponseCell(Box::new(steps))))
+    }
+
+    fn as_ptr(self) -> *mut c_void {
+        self.0.as_ptr().cast()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_fetch_process_response(
+    process_response: NonNull<c_void>,
+    response: &LentCppCell<cpp_class::ResponseView>,
+) {
+    // SAFETY: LibWeb passes the cell of a ProcessResponseSteps, which the fetch keeps alive.
+    let steps = unsafe { Gc::from_non_null(process_response.cast::<EmbedderCell<ProcessResponseCell>>()) };
+    steps
+        .0
+        .process_response(response.vm(), &CppResponseView::from_lent(response));
 }
 
 /// https://fetch.spec.whatwg.org/#process-response-consume-body
@@ -161,6 +209,7 @@ pub(crate) enum BodyIntent {
 /// The algorithms that a fetch is given.
 pub(crate) struct FetchAlgorithms {
     pub(crate) body_intent: BodyIntent,
+    pub(crate) process_response: Option<ProcessResponseSteps>,
     pub(crate) process_response_consume_body: Option<ProcessResponseConsumeBodySteps>,
 }
 
@@ -177,12 +226,15 @@ pub(crate) fn fetch(
     algorithms: &FetchAlgorithms,
     use_parallel_queue: UseParallelQueue,
 ) -> CppFetchController {
-    // SAFETY: The settings object, the request and the cell are live, and LibWeb returns a live fetch controller.
+    // SAFETY: The settings object, the request and the cells are live, and LibWeb returns a live fetch controller.
     unsafe {
         CppFetchController::from_raw(web_fetch_fetch(
             settings_object.as_ptr(),
             request.as_ptr(),
             algorithms.body_intent,
+            algorithms
+                .process_response
+                .map_or(core::ptr::null_mut(), ProcessResponseSteps::as_ptr),
             algorithms
                 .process_response_consume_body
                 .map_or(core::ptr::null_mut(), ProcessResponseConsumeBodySteps::as_ptr),

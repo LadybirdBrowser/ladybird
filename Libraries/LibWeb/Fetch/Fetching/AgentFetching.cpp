@@ -82,10 +82,11 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/fetch/fetching.rs.
 void* web_fetch_response_body_stream_for_consumer(Streams::ReadableStream* stream, GC::Function<void()>* process_response_end_of_body);
+void web_fetch_process_response(GC::Cell& process_response, Infrastructure::ResponseView&);
 void web_fetch_process_response_consume_body(GC::Cell& process_response_consume_body, Infrastructure::ResponseView&, bool is_failure, Core::ImmutableBytes const* body_bytes);
 
 // Called by Bindings/Rust/src/fetch/fetching.rs.
-Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Engine::BodyIntent, GC::Cell* process_response_consume_body, bool use_parallel_queue);
+Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Engine::BodyIntent, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue);
 
 // Defined in Bindings/Rust/src/html/preload_entry.rs.
 bool web_html_consume_a_preloaded_resource(DOM::Document&, Infrastructure::Request*, GC::Cell& on_response_available, bool consumer_is_sync_xhr, bool& preload_reports_timing);
@@ -139,9 +140,14 @@ GC::Ref<ProcessResponseConsumeBodyFunction> create_process_response_consume_body
     });
 }
 
-Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Engine::BodyIntent body_intent, GC::Cell* process_response_consume_body, bool use_parallel_queue)
+Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Engine::BodyIntent body_intent, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue)
 {
     Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { body_intent };
+    if (process_response) {
+        fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *process_response }), [](GC::Ref<GC::Cell>& steps, GC::Ref<Infrastructure::ResponseView> response) {
+            web_fetch_process_response(steps, response);
+        });
+    }
     if (process_response_consume_body)
         fetch_algorithms_input.process_response_consume_body = create_process_response_consume_body(*process_response_consume_body);
     return fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), use_parallel_queue ? UseParallelQueue::Yes : UseParallelQueue::No).ptr();
@@ -252,6 +258,8 @@ static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::En
         // 2. Let onPreloadedResponseAvailable be an algorithm that runs the following step given a response
         //    response: set fetchParams’s preloaded response candidate to response.
         auto on_preloaded_response_available = GC::create_function(GC::Heap::the(), GC::captures(fetch_params, controller), [](auto& fetch_params, auto& controller, RefPtr<Infrastructure::Response> response) {
+            controller->set_waits_for_preloaded_response(false);
+
             // AD-HOC: A fetch whose preload was cancelled reports its own timing, as one that found no preload does.
             if (!response)
                 controller->set_preload_reports_timing(false);
@@ -281,8 +289,10 @@ static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::En
 
         // 4. If foundPreloadedResource is true and fetchParams’s preloaded response candidate is null, then set
         //    fetchParams’s preloaded response candidate to "pending".
-        if (found_preloaded_resource && fetch_params->preloaded_response_candidate().has<Empty>())
+        if (found_preloaded_resource && fetch_params->preloaded_response_candidate().has<Empty>()) {
             fetch_params->set_preloaded_response_candidate(Infrastructure::FetchParams::PreloadedResponseCandidatePendingTag {});
+            controller->set_waits_for_preloaded_response(true);
+        }
     }
 
     // 12. If request’s header list does not contain `Accept`, then:
@@ -617,10 +627,15 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
 
     // 5. If fetchParams’s process response is non-null, then queue a fetch task to run fetchParams’s process response
     //    given response, with fetchParams’s task destination.
-    if (controller->algorithms()->process_response()) {
-        controller->queue_fetch_task(GC::create_function(GC::Heap::the(), GC::captures(controller, response_view), [](auto& controller, auto& response_view) {
-            controller->algorithms()->process_response()->function()(response_view);
-        }));
+    if (auto process_response = controller->algorithms()->process_response()) {
+        // AD-HOC: For a sync XHR's body, run processResponse directly (see read_body_in_parallel below).
+        if (controller->control_block().body_intent() == Engine::BodyIntent::SyncAccumulate) {
+            process_response->function()(response_view);
+        } else {
+            controller->queue_fetch_task(GC::create_function(GC::Heap::the(), GC::captures(controller, response_view), [](auto& controller, auto& response_view) {
+                controller->algorithms()->process_response()->function()(response_view);
+            }));
+        }
     }
 
     // 6. Let internalResponse be response, if response is a network error; otherwise response’s internal response.
@@ -671,14 +686,13 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
     //         in the order the parallel queue would have run them.
     bool read_body_in_parallel = body_intent == Engine::BodyIntent::SyncAccumulate;
 
-    // AD-HOC: That direct read runs processResponseEndOfBody and processBody itself. processResponse (step 4 above)
-    //         and processResponseEndOfBody's task (step 3) are queued either way — onto a parallel queue backed by the
-    //         event loop's task queue (ParallelQueue::enqueue) — so they'd stay frozen til send() unpauses the loop,
-    //         and run after the body they precede was consumed. No caller sets either; assert it, so that adding one
-    //         fails here instead of silently reordering the algorithms.
+    // AD-HOC: That direct read runs processResponseEndOfBody and processBody itself. processResponseEndOfBody's task
+    //         (step 3 above) is queued either way — onto a parallel queue backed by the event loop's task queue
+    //         (ParallelQueue::enqueue) — so it'd stay frozen til send() unpauses the loop, and run after the body it
+    //         precedes was consumed. No caller sets it; assert it, so that adding one fails here instead of silently
+    //         reordering the algorithms.
     if (read_body_in_parallel) {
         VERIFY(algorithms->process_response_consume_body());
-        VERIFY(!algorithms->process_response());
         VERIFY(!algorithms->process_response_end_of_body());
     }
 

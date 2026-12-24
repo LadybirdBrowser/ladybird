@@ -8,28 +8,26 @@
 //! The fetches of the speculative HTML parser,
 //! https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parser
 
-use libhttp_rust::cache::{contains_cache_control_directive, vary_field_names};
-use libhttp_rust::header_list::HeaderListView;
 use libjs_rust::api::{Trace, Vm};
 use liburl_rust::Url;
 use libweb_html_tokenizer::preload_scanner::{
     PreloadScannerAction, PreloadScannerCorsSetting, PreloadScannerDestination, PreloadScannerEntry,
 };
-use libweb_rust::dom::bindings::{document_active_parser, document_parser_generation};
 use libweb_rust::dom::hooks::SpeculativeFetch;
 
 use libfetch_rust::infrastructure::http::request::Mode;
+use libhttp_rust::cache::vary_field_names;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::fetch::fetching::{
-    BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
+    BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps,
+    ProcessResponseSteps, UseParallelQueue, fetch,
 };
 use crate::fetch::infrastructure::http::requests::{
-    CppRequest, Destination, InfrastructureRequest, ParserMetadata, describe, destination_to_record, materialize,
+    Destination, InfrastructureRequest, ParserMetadata, destination_to_record, materialize,
 };
-use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::fetch::infrastructure::http::response_view::{CppResponseView, ResponseFields};
 use crate::fetch::infrastructure::http::responses::{BodyBytes, CppResponse};
 use crate::fetch::response::is_ok_status;
 use crate::html::cors_setting_attribute::{CORSSettingAttribute, cors_settings_attribute_credentials_mode};
@@ -38,7 +36,9 @@ use crate::html::fetching::{
     create_a_potential_cors_request, resolve_a_module_integrity_metadata, set_up_the_module_script_request,
 };
 use crate::html::html_link_element::{fetch_priority_state, referrer_policy_state};
-use crate::html::preload_entry::{PreloadEntry, PreloadKey, has_preloaded_resource, set_preloaded_resource};
+use crate::html::preload_entry::{
+    PreloadEntry, PreloadEntryRef, PreloadKey, has_preloaded_resource, set_preloaded_resource,
+};
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::loader::resource_loader;
 
@@ -68,13 +68,9 @@ fn cors_setting_from_preload_scanner(cors_setting: PreloadScannerCorsSetting) ->
     }
 }
 
-#[derive(Trace)]
+#[derive(Clone, Copy, Trace)]
 struct SpeculativeResourceFetch {
-    document: CppDocument,
-    #[gc(untraced)]
-    parser_generation: u64,
-    #[gc(untraced)]
-    request: CppRequest,
+    entry: PreloadEntryRef,
 }
 
 fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &PreloadScannerEntry<'_>) {
@@ -85,81 +81,94 @@ fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &P
     );
     let settings_object = document.relevant_settings_object();
     request.client = Some(FetchClient::SettingsObject(settings_object.clone()));
+    let key = PreloadKey::create(&request);
+
+    // NB: A preload with the same key already is this document's request for the resource, and its entry is there for
+    //     the normal parser's fetch. This fetch would consume that entry like any other fetch, and then the normal
+    //     parser's fetch would get the response of the preload only if a speculative fetch's response may be used.
+    if has_preloaded_resource(document, &key) {
+        return;
+    }
     let request = materialize(&request);
 
     // AD-HOC: The spec expects caching rules, which are not yet fully specified, to stop the normal parser from fetching
-    //         the same resource again. A response the HTTP cache can't store would be fetched twice, so once the
-    //         speculative fetch succeeds, offer its response to the normal parser's fetch the way a preload is, through
-    //         the document's map of preloaded resources. That fetch still runs main fetch's checks before using it.
-    let steps = SpeculativeResourceFetch {
-        document: document.clone(),
-        parser_generation: document_parser_generation(on_main_thread(vm), document.cell()),
-        request: request.clone(),
-    };
+    //         the same resource again. The HTTP cache can't do that for a response it may not store, nor for one that
+    //         is still on its way when the normal parser asks for it. So offer the response to the normal parser's fetch
+    //         the way a preload is, through the document's map of preloaded resources, from the moment the speculative
+    //         fetch starts: the normal parser's fetch then waits for this one instead of starting its own. That fetch
+    //         still runs main fetch's checks before using the response.
+    let preload_entry = PreloadEntry::create_speculative(vm);
+    let steps = SpeculativeResourceFetch { entry: preload_entry };
 
     // The fetch stays alive via ResourceLoader's GC::Root callbacks for the duration of the
     // network request, so we don't need to retain the FetchController.
-    fetch(
+    let controller = fetch(
         &settings_object,
         &request,
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
+            process_response: Some(ProcessResponseSteps::new(vm, steps)),
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, steps)),
         },
         UseParallelQueue::No,
     );
+    preload_entry.set_controller(controller.clone());
+
+    // A stopped speculative fetch cancels its entry, so no consumer waits for a response that may never come.
+    controller.set_stop_steps(vm, preload_entry, |_, entry| entry.cancel());
+
+    set_preloaded_resource(vm, document, key, preload_entry);
+}
+
+/// Whether the normal parser's fetch may use `response`, the response of a speculative fetch.
+fn normal_parser_may_use(response: &ResponseFields) -> bool {
+    // NB: A failed response may differ the next time, for example when a script before the element is what makes the
+    //     resource available.
+    if response.is_network_error() {
+        return false;
+    }
+    let response = response.unsafe_response();
+    if !is_ok_status(response.status) {
+        return false;
+    }
+
+    // NB: The preload key doesn't hold the request headers a response varies on, and the normal parser's request
+    //     may send others (e.g. a script may have set a cookie since). Accept-Encoding doesn't change in between.
+    vary_field_names(&*response.header_list.borrow())
+        .is_some_and(|names| names.iter().all(|name| name == b"accept-encoding"))
+}
+
+impl ProcessResponse for SpeculativeResourceFetch {
+    fn process_response(&self, _vm: &Vm, response: &CppResponseView) {
+        // NB: The normal parser's fetch gets no response it may not use, and fetches on its own. The headers tell, so it
+        //     doesn't wait for the body. The speculative fetch goes on, as the HTTP cache may store its response.
+        if !normal_parser_may_use(&response.describe_without_body()) {
+            self.entry.cancel();
+        }
+    }
 }
 
 impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
-    fn process_response(&self, vm: &Vm, response: &CppResponseView, body_bytes: BodyBytes<'_>) {
-        let document = &self.document;
+    fn process_response(&self, _vm: &Vm, response: &CppResponseView, body_bytes: BodyBytes<'_>) {
+        // NB: A response that the HTTP cache may not store is still the response to this document's one request for the
+        //     resource, as it is for a preload link, so it is handed over like any other.
         let BodyBytes::ByteSequence(byte_sequence) = body_bytes else {
+            self.entry.cancel();
             return;
         };
-        let described = response.describe();
-        if described.is_network_error() {
-            return;
-        }
-
-        // NB: Only the parser that fetched it may still use the response.
-        let cx = on_main_thread(vm);
-        // SAFETY: The parser is only compared to null.
-        let has_active_parser = unsafe { document_active_parser(cx, document.cell()) }.is_some();
-        if !has_active_parser || document_parser_generation(cx, document.cell()) != self.parser_generation {
-            return;
-        }
-
-        // SAFETY: The request is live.
-        let key = PreloadKey::create(&unsafe { describe(self.request.as_ptr(), None) });
-        if has_preloaded_resource(document, &key) {
-            return;
-        }
-
-        // NB: The server may have changed a failed or no-store response since, so fetch it again.
-        let internal_response = described.unsafe_response();
-        if !is_ok_status(internal_response.status) {
-            return;
-        }
-        let header_list = internal_response.header_list.borrow();
-        if header_list
-            .get(b"Cache-Control")
-            .is_some_and(|cache_control| contains_cache_control_directive(&cache_control, b"no-store"))
-        {
-            return;
-        }
-
-        // NB: The preload key doesn't hold the request headers a response varies on, and the normal parser's request
-        //     may send others (e.g. a script may have set a cookie since). Accept-Encoding doesn't change in between.
-        if vary_field_names(&*header_list).is_none_or(|names| names.iter().any(|name| name != b"accept-encoding")) {
-            return;
-        }
 
         // NB: Keep the filtered response, which main fetch uses as is. Unfiltered, it would be treated as same-origin.
         let preloaded_response = CppResponse::clone_of(response);
         preloaded_response.set_unsafe_body(byte_sequence);
 
-        let entry = PreloadEntry::create_speculative(vm, preloaded_response);
-        set_preloaded_resource(vm, document, key, entry);
+        // NB: As for a preload: a fetch that waits for the entry gets the response now, and otherwise the entry keeps
+        //     it for the fetch that consumes it. A cancelled entry takes no response, and an entry gives its response
+        //     once. An entry that the parser has discarded in the meantime is in no map, so nothing consumes it.
+        if let Some(on_response_available) = self.entry.take_on_response_available() {
+            on_response_available.call(Some(&preloaded_response));
+        } else if !self.entry.cancelled() {
+            self.entry.set_response(preloaded_response);
+        }
     }
 }
 
@@ -216,6 +225,7 @@ fn issue_speculative_module_fetch(
         &materialize(&request),
         &FetchAlgorithms {
             body_intent: BodyIntent::DrainAndDiscard,
+            process_response: None,
             process_response_consume_body: None,
         },
         UseParallelQueue::No,

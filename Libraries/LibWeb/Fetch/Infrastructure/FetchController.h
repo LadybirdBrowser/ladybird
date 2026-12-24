@@ -93,6 +93,11 @@ public:
     [[nodiscard]] bool preload_reports_timing() const { return m_preload_reports_timing; }
     void set_preload_reports_timing(bool preload_reports_timing) { m_preload_reports_timing = preload_reports_timing; }
 
+    // AD-HOC: Whether the fetch waits for the response of a preload whose entry it consumed. That response comes from
+    //         the fetch of the preload, which this controller does not control.
+    [[nodiscard]] bool waits_for_preloaded_response() const { return m_waits_for_preloaded_response; }
+    void set_waits_for_preloaded_response(bool waits_for_preloaded_response) { m_waits_for_preloaded_response = waits_for_preloaded_response; }
+
     // The network observation of the request the controller's fetch params were created with.
     [[nodiscard]] RefPtr<NetworkObservation> const& network_observation() const { return m_network_observation; }
 
@@ -192,6 +197,7 @@ private:
 
     bool m_is_keepalive { false };
     bool m_preload_reports_timing { false };
+    bool m_waits_for_preloaded_response { false };
 
     struct StartedFetch {
         Engine::FetchId fetch_id;

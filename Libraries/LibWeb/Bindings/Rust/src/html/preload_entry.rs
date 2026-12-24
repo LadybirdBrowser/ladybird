@@ -98,8 +98,8 @@ pub(crate) struct PreloadEntry {
     /// AD-HOC: It is called with null only for a cancelled entry.
     on_response_available: GcRefCell<Option<OnResponseAvailable>>,
 
-    /// AD-HOC: Whether the preload's fetch was stopped before the entry had a response. A cancelled entry takes no
-    ///         response, and a consumer fetches on its own instead.
+    /// AD-HOC: Whether the preload's fetch was stopped before the entry had a response, or got one that no consumer may
+    ///         use. A cancelled entry takes no response, and a consumer fetches on its own instead.
     cancelled: Cell<bool>,
 
     /// AD-HOC: The controller of the fetch loading this entry. A sync XHR consumer, whose event loop is paused while it's
@@ -122,23 +122,18 @@ impl EmbedderValue for PreloadEntry {
 impl PreloadEntry {
     /// A new preload entry whose integrity metadata is `integrity_metadata`.
     pub(crate) fn create(vm: &Vm, integrity_metadata: Utf16String) -> PreloadEntryRef {
-        Self::allocate(vm, integrity_metadata, None, false)
+        Self::allocate(vm, integrity_metadata, false)
     }
 
-    /// A new preload entry that offers `response`, a speculative fetch's response, to the normal parser's fetch.
-    pub(crate) fn create_speculative(vm: &Vm, response: CppResponse) -> PreloadEntryRef {
-        Self::allocate(vm, Utf16String::default(), Some(response), true)
+    /// A new preload entry that offers the response of a speculative fetch to the normal parser's fetch.
+    pub(crate) fn create_speculative(vm: &Vm) -> PreloadEntryRef {
+        Self::allocate(vm, Utf16String::default(), true)
     }
 
-    fn allocate(
-        vm: &Vm,
-        integrity_metadata: Utf16String,
-        response: Option<CppResponse>,
-        is_speculative: bool,
-    ) -> PreloadEntryRef {
+    fn allocate(vm: &Vm, integrity_metadata: Utf16String, is_speculative: bool) -> PreloadEntryRef {
         PRELOAD_ENTRY_CLASS.allocate(vm, |_| Self {
             integrity_metadata,
-            response: RefCell::new(response),
+            response: RefCell::new(None),
             on_response_available: GcRefCell::default(),
             cancelled: Cell::new(false),
             controller: GcRefCell::default(),
@@ -270,11 +265,14 @@ fn consume_a_preloaded_resource(
     //         beyond the reach of step 7's re-targeting, so it could not hand the response over. Return false, so
     //         the consumer fetches on its own (as Blink/WebKit have every sync request do; see step 7), and leave the
     //         entry in the map: The preload completes once the loop resumes.
+    // AD-HOC: The same goes for an entry whose fetch itself waits for the response of a preload, as the fetch of a
+    //         preload link does that has consumed the entry of a speculative fetch. That response comes from a fetch
+    //         that step 7 does not re-target, so only the event loop can hand it over.
     if !entry.has_response()
         && consumer_is_sync_xhr
         && entry
             .controller()
-            .is_some_and(|controller| controller.response_arrived())
+            .is_some_and(|controller| controller.response_arrived() || controller.waits_for_preloaded_response())
     {
         return false;
     }

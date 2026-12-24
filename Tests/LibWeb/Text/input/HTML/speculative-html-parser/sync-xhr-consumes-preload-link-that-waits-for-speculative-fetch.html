@@ -1,0 +1,59 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const parserGate = `${crypto.randomUUID()}-parser`;
+        const path = name => `/speculative-html-parser-sync-xhr-chain-${name}`;
+
+        // The speculative parser fetches the resource of the preload link while this script blocks the parser.
+        const parserBlockerURL = await server.createEcho("GET", path("parser-blocker.js"), {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
+            body: "",
+            wait_for_unblock: parserGate,
+        });
+        // The server answers the speculative fetch only once it has the request of the synchronous XHR too, so the
+        // speculative fetch is still waiting for its response when the script calls send().
+        const dataURL = await server.createEcho("GET", path("data.txt"), {
+            status: 200,
+            headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+            body: "preloaded",
+            wait_for_request_count: 2,
+        });
+
+        // The fetch of the preload link waits for the speculative fetch, and the synchronous XHR finds the entry of
+        // the link. The event loop is paused while send() waits, so send() must not wait for a response that only an
+        // event loop task can hand over.
+        const scriptStartTag = "<scr" + "ipt";
+        const scriptEndTag = "</scr" + "ipt>";
+        const pageBody = `<!DOCTYPE html>
+            ${scriptStartTag} src="${parserBlockerURL}">${scriptEndTag}
+            <link rel="preload" as="fetch" crossorigin="anonymous" href="${dataURL}">
+            ${scriptStartTag}>
+                const xhr = new XMLHttpRequest();
+                xhr.open("GET", "${dataURL}", false);
+                xhr.send();
+                parent.postMessage({ status: xhr.status, body: xhr.responseText }, "*");
+            ${scriptEndTag}
+            <body>text</body>`;
+        const pageURL = await server.createEcho("GET", path("page.html"), {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: pageBody,
+        });
+
+        const frame = document.createElement("iframe");
+        // The page is cross-origin to this test, so it reports through a message.
+        const sent = new Promise(resolve => (window.onmessage = event => resolve(event.data)));
+        frame.src = pageURL;
+        document.body.appendChild(frame);
+
+        await server.waitForRequest(dataURL);
+        await fetch(`${server.baseURL}/unblock/${parserGate}`);
+        const result = await sent;
+        println(`status=${result.status} body=${result.body}`);
+        frame.remove();
+        done();
+    });
+</script>

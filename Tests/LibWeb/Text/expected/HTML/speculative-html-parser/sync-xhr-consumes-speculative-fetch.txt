@@ -1,0 +1,2 @@
+bodies: usable varying
+requests for the response that varies on Cookie: 2

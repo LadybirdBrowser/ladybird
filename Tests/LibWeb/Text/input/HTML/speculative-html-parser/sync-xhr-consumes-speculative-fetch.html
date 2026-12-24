@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const run = crypto.randomUUID();
+        const parserGate = `${run}-parser`;
+        const path = name => `/speculative-html-parser-sync-xhr-${name}`;
+
+        const parserBlockerURL = await server.createEcho("GET", path("parser-blocker.js"), {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
+            body: "",
+            wait_for_unblock: parserGate,
+        });
+        const createData = (name, headers) =>
+            server.createEcho("GET", path(name), {
+                status: 200,
+                headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", ...headers },
+                body: name,
+                wait_for_unblock: `${run}-${name}`,
+            });
+        const usableURL = await createData("usable", {});
+        const varyingURL = await createData("varying", { Vary: "Cookie" });
+
+        // The parser gets to the script before the preload links, so each synchronous XHR finds the entry of the
+        // speculative fetch itself. The script lets the server answer that fetch right before it calls send(), whose
+        // event loop is paused while it waits.
+        const scriptStartTag = "<scr" + "ipt";
+        const scriptEndTag = "</scr" + "ipt>";
+        const pageBody = `<!DOCTYPE html>
+            ${scriptStartTag} src="${parserBlockerURL}">${scriptEndTag}
+            ${scriptStartTag}>
+                const bodies = [];
+                for (const [url, gate] of [
+                    ["${usableURL}", "${run}-usable"],
+                    ["${varyingURL}", "${run}-varying"],
+                ]) {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open("GET", url, false);
+                    fetch("${server.baseURL}/unblock/" + gate);
+                    xhr.send();
+                    bodies.push(xhr.responseText);
+                }
+                const countXHR = new XMLHttpRequest();
+                countXHR.open("GET", "${server.recordedRequestCountURL(varyingURL)}", false);
+                countXHR.send();
+                parent.postMessage({ bodies: bodies.join(" "), varyingCount: countXHR.responseText }, "*");
+            ${scriptEndTag}
+            <link rel="preload" as="fetch" crossorigin="anonymous" href="${usableURL}">
+            <link rel="preload" as="fetch" crossorigin="anonymous" href="${varyingURL}">
+            <body>text</body>`;
+        const pageURL = await server.createEcho("GET", path("page.html"), {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: pageBody,
+        });
+
+        const frame = document.createElement("iframe");
+        // The page is cross-origin to this test, so it reports through a message.
+        const sent = new Promise(resolve => (window.onmessage = event => resolve(event.data)));
+        frame.src = pageURL;
+        document.body.appendChild(frame);
+
+        await server.waitForRequest(usableURL);
+        await server.waitForRequest(varyingURL);
+        await fetch(`${server.baseURL}/unblock/${parserGate}`);
+        const { bodies, varyingCount } = await sent;
+        println(`bodies: ${bodies}`);
+        println(`requests for the response that varies on Cookie: ${varyingCount}`);
+        frame.remove();
+        done();
+    });
+</script>

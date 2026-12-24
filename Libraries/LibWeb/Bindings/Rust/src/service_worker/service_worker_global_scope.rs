@@ -327,6 +327,7 @@ impl ServiceWorkerGlobalScope {
         // 9. Let response be the result of fetching request.
         let algorithms = FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
+            process_response: None,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(
                 vm,
                 ProcessImportedScriptResponse {

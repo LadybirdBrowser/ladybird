@@ -638,6 +638,7 @@ impl Navigator {
             &materialize(&req),
             &FetchAlgorithms {
                 body_intent: BodyIntent::DrainAndDiscard,
+                process_response: None,
                 process_response_consume_body: None,
             },
             UseParallelQueue::No,
