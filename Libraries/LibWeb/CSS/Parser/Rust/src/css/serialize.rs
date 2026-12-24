@@ -1360,11 +1360,26 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             let mut size_sink = TextSink::new();
             serialize_style_value(&mut size_sink, size.data(), mode);
             let has_size = !sink_is_ascii_str(&size_sink, "farthest-corner");
+            // NB: A circle is only written out when its size is an extent keyword, as one length already implies it.
+            let size_is_extent = match size.data() {
+                StyleValueData::RadialSize(size_payload) => {
+                    size_payload.component_count == 1 && size_payload.is_extent_0
+                }
+                _ => true,
+            };
+            let has_shape = *ending_shape == 0 && size_is_extent;
             let position = position.data();
             let has_at_position = !position_is_center(position, mode);
+            if has_shape {
+                sink.push_ascii("circle");
+                if has_size {
+                    sink.push_ascii(" ");
+                }
+            }
             if has_size {
                 sink.push_sink(&size_sink);
             }
+            let has_size = has_shape || has_size;
             if has_at_position {
                 if has_size {
                     sink.push_ascii(" ");
