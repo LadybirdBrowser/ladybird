@@ -25,8 +25,8 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::navigable::{
-    NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url, is_in_a_destroyed_subtree,
-    navigate, set_container,
+    LocalNavigableRef, NavigableMember, NavigableRef, NavigateParams, NavigationHistoryBehavior, RawLocalNavigableRef,
+    RawNullableNavigableRef, inclusive_ancestor_navigables_with_url, navigate,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
@@ -38,20 +38,15 @@ use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
-use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::trace::WrappableMember;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::{MainThread, OnMainThread};
 
 unsafe extern "C" {
-    /// The node navigable of `document`, an HTML::Navigable, or null.
-    fn web_html_node_navigable(document: RawNodeRef) -> *mut c_void;
-    /// The active document of `navigable`, or null where it has none or another process hosts it.
-    fn web_html_content_navigable_active_document(navigable: NonNull<c_void>) -> RawNullableNodeRef;
-    /// The active HTML::WindowProxy of `navigable`, or null.
-    fn web_html_content_navigable_active_window_proxy(navigable: NonNull<c_void>) -> *mut c_void;
-    fn web_html_content_navigable_delays_the_load_event_of_its_container(navigable: NonNull<c_void>) -> bool;
+    /// The node navigable of `document`, or null.
+    fn web_html_node_navigable(document: RawNodeRef) -> RawNullableNavigableRef;
     /// Lays the content document of `container` out again, and reports the state of `container` to the UI process.
     fn web_html_navigable_container_viewport_scrolling_changed(container: RawNodeRef);
     /// Whether the origins of the documents are same origin-domain.
@@ -65,19 +60,19 @@ unsafe extern "C" {
     /// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
     /// top-level browsing context, and returns the document, which keeps the browsing context.
     fn web_html_create_a_new_browsing_context_and_document(embedder: RawNodeRef) -> RawNodeRef;
-    /// Returns a new HTML::LocalNavigable, initialized given a new document state and `parent`. `target_name` is the raw
+    /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
     /// word of the navigable target name, or 0 for null.
     fn web_html_create_and_initialize_a_child_navigable(
         document: RawNodeRef,
         target_name: usize,
-        parent: NonNull<c_void>,
-    ) -> NonNull<c_void>;
+        parent: RawLocalNavigableRef,
+    ) -> RawLocalNavigableRef;
     fn web_html_document_is_loading_for_a_history_traversal(document: RawNodeRef) -> bool;
     /// Updates what `container` paints, for a change of its content navigable.
     fn web_html_navigable_container_content_navigable_changed(container: RawNodeRef);
     /// Has the UI process append the session history traversal steps for the creation of `navigable`, the content
     /// navigable of `container`.
-    fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: NonNull<c_void>);
+    fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: RawLocalNavigableRef);
     fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
     /// Returns a new DOM::DocumentObserver that calls rust_html_embed_or_object_document_activity_changed().
     fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
@@ -112,7 +107,7 @@ pub struct ReportedContentNavigableViewport {
 
 pub(crate) struct NavigableContainerState {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
-    content_navigable: WrappableMember,
+    content_navigable: NavigableMember,
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
     potentially_delays_the_load_event: Cell<bool>,
     content_navigable_may_be_restored: Cell<bool>,
@@ -125,7 +120,7 @@ pub(crate) struct NavigableContainerState {
 impl Default for NavigableContainerState {
     fn default() -> Self {
         Self {
-            content_navigable: WrappableMember::null(),
+            content_navigable: NavigableMember::null(),
             // NB: All of embed, frame, iframe and object elements potentially delay the load event.
             potentially_delays_the_load_event: Cell::new(true),
             content_navigable_may_be_restored: Cell::new(false),
@@ -200,14 +195,14 @@ pub unsafe extern "C" fn rust_html_for_each_navigable_container(
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
-pub(super) fn content_navigable(container: NodeRef) -> Option<NonNull<c_void>> {
+pub(super) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
     state(container)?.content_navigable.get()
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
-pub(super) fn node_navigable(node: NodeRef) -> Option<NonNull<c_void>> {
+pub(super) fn node_navigable(node: NodeRef) -> Option<LocalNavigableRef> {
     // SAFETY: The document is live.
-    NonNull::new(unsafe { web_html_node_navigable(node.document()) })
+    Option::<NavigableRef>::from(unsafe { web_html_node_navigable(node.document()) })?.as_local()
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
@@ -251,9 +246,9 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
 
     // 9. Set element's content navigable to navigable.
     let state = ensure_state(main_thread, element);
-    state.content_navigable.set(navigable);
+    state.content_navigable.set(Some(*navigable));
     forget_reports(element);
-    set_container(navigable, element);
+    navigable.set_container(element);
     // SAFETY: The element is live.
     unsafe { web_html_navigable_container_content_navigable_changed(element) };
 
@@ -557,8 +552,7 @@ pub(super) fn url_matches_about_srcdoc(url: &Url) -> bool {
 
 /// The active document of the content navigable of `container`, where it has one and this process hosts it.
 pub(super) fn active_document_of_content_navigable(container: NodeRef) -> Option<NodeRef> {
-    // SAFETY: The container keeps its content navigable alive, which keeps its active document alive.
-    unsafe { web_html_content_navigable_active_document(content_navigable(container)?) }.into()
+    content_navigable(container)?.as_local()?.active_document()
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document
@@ -618,45 +612,36 @@ pub fn content_window(cx: impl OnMainThread, container: &NodeCell) -> *mut c_voi
 
     // INTEROP: Browsers discard the navigables of a removed navigable container right away, while the spec only
     //          destroys their documents in a later task. So a navigable in a destroyed subtree has no WindowProxy here.
-    if is_in_a_destroyed_subtree(content_navigable) {
+    if content_navigable.is_in_a_destroyed_subtree() {
         return core::ptr::null_mut();
     }
 
-    // SAFETY: The container keeps its content navigable alive.
-    unsafe { web_html_content_navigable_active_window_proxy(content_navigable) }
+    content_navigable.active_window_proxy()
 }
 
 /// The active HTML::WindowProxy of the content navigable of `container`, a navigable container, if it has a content
 /// navigable.
 pub fn active_window_proxy_of_content_navigable(cx: impl OnMainThread, container: &NodeCell) -> Option<*mut c_void> {
     let (_, container) = main_thread_and_node_of_call(cx, container);
-    // SAFETY: The container keeps its content navigable alive.
-    content_navigable(container)
-        .map(|content_navigable| unsafe { web_html_content_navigable_active_window_proxy(content_navigable) })
+    content_navigable(container).map(NavigableRef::active_window_proxy)
 }
 
-/// The HTML::Navigable that is the content navigable of `container`, or null.
+/// The content navigable of `container`, or null.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_navigable_container_content_navigable(container: EntryNode<'_>) -> *mut c_void {
+pub extern "C" fn rust_html_navigable_container_content_navigable(container: EntryNode<'_>) -> RawNullableNavigableRef {
     let (_, container) = container.enter();
-    content_navigable(container).map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    content_navigable(container).into()
 }
 
-/// # Safety
-///
-/// As for [`rust_html_navigable_container_content_navigable`], and `navigable` must be null or the start of a live
-/// HTML::Navigable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigable_container_set_content_navigable(
+pub extern "C" fn rust_html_navigable_container_set_content_navigable(
     container: EntryNode<'_>,
-    navigable: *mut c_void,
+    navigable: RawNullableNavigableRef,
 ) {
     let (mut main_thread, container) = container.enter();
-    let member = &ensure_state(&mut main_thread, container).content_navigable;
-    match NonNull::new(navigable) {
-        Some(navigable) => member.set(navigable),
-        None => member.clear(),
-    }
+    ensure_state(&mut main_thread, container)
+        .content_navigable
+        .set(navigable.into());
 }
 
 /// Forgets what `container` reported to the UI process about its content navigable, so that it reports it again.
@@ -702,8 +687,7 @@ pub(crate) fn currently_delays_the_load_event(container: NodeRef) -> bool {
         return true;
     }
 
-    // SAFETY: The container keeps its content navigable alive.
-    unsafe { web_html_content_navigable_delays_the_load_event_of_its_container(content_navigable) }
+    content_navigable.delays_the_load_event_of_its_container()
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event

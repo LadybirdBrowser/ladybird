@@ -59,12 +59,12 @@ NavigableContainer::~NavigableContainer() = default;
 
 GC::Ptr<Navigable> NavigableContainer::content_navigable()
 {
-    return static_cast<Navigable*>(DOM::RustFFI::rust_html_navigable_container_content_navigable(this));
+    return DOM::RustFFI::rust_html_navigable_container_content_navigable(this);
 }
 
 GC::Ptr<Navigable const> NavigableContainer::content_navigable() const
 {
-    return static_cast<Navigable const*>(DOM::RustFFI::rust_html_navigable_container_content_navigable(this));
+    return DOM::RustFFI::rust_html_navigable_container_content_navigable(this);
 }
 
 void NavigableContainer::set_content_navigable(GC::Ptr<Navigable> navigable)
@@ -494,22 +494,6 @@ void NavigableContainer::set_natural_size_of_content_document(CSS::SizeWithAspec
 // NB: What Rust/src/html/navigable_container.rs asks of C++.
 namespace Web::DOM::RustFFI {
 
-Node* web_html_content_navigable_active_document(void* navigable)
-{
-    auto* local_navigable = as_if<HTML::LocalNavigable>(*static_cast<HTML::Navigable*>(navigable));
-    return local_navigable ? local_navigable->active_document().ptr() : nullptr;
-}
-
-void* web_html_content_navigable_active_window_proxy(void* navigable)
-{
-    return static_cast<HTML::Navigable*>(navigable)->active_window_proxy().ptr();
-}
-
-bool web_html_content_navigable_delays_the_load_event_of_its_container(void* navigable)
-{
-    return static_cast<HTML::Navigable*>(navigable)->delays_the_load_event_of_its_container();
-}
-
 void web_html_navigable_container_viewport_scrolling_changed(Node* node)
 {
     auto& container = as<HTML::NavigableContainer>(*node);
@@ -535,9 +519,9 @@ void web_html_navigable_container_report_state(Node* node)
     container.document().page().client().page_did_change_navigable_container_state(container.content_navigable()->id(), container.replicated_container_state());
 }
 
-void* web_html_node_navigable(Node* document)
+HTML::Navigable* web_html_node_navigable(Node* document)
 {
-    return static_cast<HTML::Navigable*>(document->navigable().ptr());
+    return document->navigable().ptr();
 }
 
 void web_html_navigable_container_perform_url_and_history_update_steps(Node* container, void const* raw_url)
@@ -555,10 +539,9 @@ Node* web_html_create_a_new_browsing_context_and_document(Node* embedder)
     return HTML::BrowsingContext::create_a_new_browsing_context_and_document(document.page(), document, as<Element>(*embedder)).document.ptr();
 }
 
-void* web_html_create_and_initialize_a_child_navigable(Node* node, size_t target_name, void* raw_parent)
+HTML::LocalNavigable* web_html_create_and_initialize_a_child_navigable(Node* node, size_t target_name, HTML::LocalNavigable* parent)
 {
     auto& document = as<Document>(*node);
-    auto& parent = as<HTML::LocalNavigable>(*static_cast<HTML::Navigable*>(raw_parent));
 
     auto document_state = HTML::DocumentState::create(document.page().client().allocate_cross_process_id());
     document_state->set_initiator_origin(document.origin());
@@ -568,9 +551,9 @@ void* web_html_create_and_initialize_a_child_navigable(Node* node, size_t target
     document_state->set_about_base_url(document.about_base_url());
 
     GC::Ref<HTML::LocalNavigable> navigable = *GC::Heap::the().allocate<HTML::LocalNavigable>(document.page(), false);
-    navigable->initialize_navigable(document_state, document.page().client().allocate_cross_process_id(), parent, document, parent.active_document()->visibility_state());
-    navigable->inherit_page_state_from(parent);
-    return static_cast<HTML::Navigable*>(navigable.ptr());
+    navigable->initialize_navigable(document_state, document.page().client().allocate_cross_process_id(), *parent, document, parent->active_document()->visibility_state());
+    navigable->inherit_page_state_from(*parent);
+    return navigable.ptr();
 }
 
 bool web_html_document_is_loading_for_a_history_traversal(Node* document)
@@ -584,10 +567,10 @@ void web_html_navigable_container_content_navigable_changed(Node* container)
     container->set_needs_repaint();
 }
 
-void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, void* raw_navigable)
+void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, HTML::LocalNavigable* raw_navigable)
 {
     auto& container = as<HTML::NavigableContainer>(*node);
-    auto& navigable = as<HTML::LocalNavigable>(*static_cast<HTML::Navigable*>(raw_navigable));
+    auto& navigable = *raw_navigable;
     auto& container_document = container.document();
     auto& page = container_document.page();
     auto& document = *navigable.active_document();

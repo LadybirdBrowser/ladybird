@@ -38,7 +38,7 @@ void fire_formdata_event(HTMLFormElement& form, XHR::FormData& form_data)
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
-DOM::RustFFI::ChosenNavigable choose_a_navigable_for_form(HTMLFormElement& form, DOM::Document& form_document, size_t form_target, void const* rust_url)
+GC::Ptr<Navigable> choose_a_navigable_for_form(HTMLFormElement& form, DOM::Document& form_document, size_t form_target, void const* rust_url)
 {
     URL::URL parsed_action;
     URL::URL::set_from_rust_callback(&parsed_action, static_cast<URL::FFI::RustUrl const*>(rust_url));
@@ -54,10 +54,7 @@ DOM::RustFFI::ChosenNavigable choose_a_navigable_for_form(HTMLFormElement& form,
 
     // 22. Let targetNavigable be the first return value of applying the rules for choosing a navigable given target,
     //     form's node navigable, and noopener.
-    auto target_navigable = form_document.navigable()->choose_a_navigable(target, no_opener).navigable;
-    if (!target_navigable)
-        return { .navigable = nullptr, .active_document_is_form_document = false };
-    return { .navigable = target_navigable.ptr(), .active_document_is_form_document = target_navigable->active_document_is(form_document) };
+    return form_document.navigable()->choose_a_navigable(target, no_opener).navigable;
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#plan-to-navigate
@@ -66,7 +63,7 @@ u64 plan_form_navigation(HTMLFormElement& form, DOM::RustFFI::FormNavigation con
 {
     URL::URL url;
     URL::URL::set_from_rust_callback(&url, static_cast<URL::FFI::RustUrl const*>(navigation.url));
-    GC::Ref target_navigable = *static_cast<Navigable*>(navigation.target_navigable);
+    auto target_navigable = navigation.target_navigable;
     GC::Ref submitter = submitter_element;
     auto history_handling = navigation.replace ? NavigationHistoryBehavior::Replace : NavigationHistoryBehavior::Auto;
     auto referrer_policy = navigation.no_referrer ? ReferrerPolicy::ReferrerPolicy::NoReferrer : ReferrerPolicy::ReferrerPolicy::EmptyString;

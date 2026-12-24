@@ -56,7 +56,6 @@ use crate::html::image::IMAGE_SHOWS_AT_NATURAL_SIZE;
 use crate::html::image::current_image_data;
 use crate::html::image::image_core;
 use crate::html::image::update_the_image_data_for_relevant_mutation;
-use crate::html::navigable::is_top_level_traversable;
 use crate::html::navigable_container::node_navigable;
 use crate::html::navigable_container::retarget_document_observer;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -397,7 +396,7 @@ fn image_document_zoom_factor(main_thread: &mut MainThread<'_>, img: NodeRef) ->
     let core = image_core(&img);
     let zoom_level = core.image_document_zoom_level.get();
     if zoom_level == 0.0
-        || !node_navigable(img).is_some_and(is_top_level_traversable)
+        || !node_navigable(img).is_some_and(|navigable| navigable.is_top_level_traversable())
         || !core.current_request_is_available()
     {
         return 1.0;
