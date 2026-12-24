@@ -3852,21 +3852,22 @@ impl<'pass> GridFormattingContext<'pass> {
         )
     }
 
-    /// Whether the grid container's maximum size in an axis is an intrinsic sizing keyword, or a calc-size() of one,
-    /// that cannot resolve while the grid measures its intrinsic size, which that keyword would measure again.
     fn maximum_size_is_unresolvable_during_measurement(&self, axis: Axis) -> bool {
         let style = self.container_style;
         let maximum = axis.select(style.max_width(), style.max_height());
         if !maximum.is_intrinsic_sizing_constraint() {
             return false;
         }
-        if !axis.is_column() && self.own_block_size_is_being_measured() {
-            return true;
-        }
-        self.container_available_space()
+        // Sizing the columns can require sizing the rows, whose intrinsic maximum needs the columns again.
+        // Only an inline maximum the caller has already measured can limit that intrinsic inline size.
+        if self
+            .container_available_space()
             .inline_size
             .is_intrinsic_sizing_constraint()
-            && maximum.calc_size().is_some()
+        {
+            return !axis.is_column() || self.maximum_inline_size_resolved_by_caller.is_none();
+        }
+        !axis.is_column() && self.own_block_size_is_being_measured()
     }
 
     fn own_block_size_is_being_measured(&self) -> bool {
