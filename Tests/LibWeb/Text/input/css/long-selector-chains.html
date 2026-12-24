@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<style id="sheet"></style>
+<div id="root"><span id="target"></span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const combinator of [" ", ">", "+", "~"]) {
+            const chain = ("div" + combinator).repeat(19999) + "span";
+            for (const selector of [chain, `:is(${chain})`, `:not(${chain})`, `:has(${chain})`]) {
+                sheet.textContent = `${selector} { --hit: yes; }`;
+                const rule = sheet.sheet.cssRules[0];
+                const matches = selector.startsWith(":not");
+                if (rule.selectorText.replaceAll(" ", "").length !== selector.replaceAll(" ", "").length ||
+                    target.matches(selector) !== matches ||
+                    (document.querySelector(selector) !== null) !== matches ||
+                    (target.closest(selector) !== null) !== matches ||
+                    (getComputedStyle(target).getPropertyValue("--hit").trim() === "yes") !== matches)
+                    println(`Failed ${combinator} ${selector.slice(0, 8)}`);
+            }
+            sheet.textContent = `#root { & ${chain} { --nested: yes; } }`;
+            println(sheet.sheet.cssRules[0].cssRules.length);
+            println(getComputedStyle(target).getPropertyValue("--nested") === "");
+        }
+        sheet.textContent = ":is(:host, div) > ".repeat(19999) + "span { --hit: yes; }";
+        println(getComputedStyle(target).getPropertyValue("--hit") === "");
+    });
+</script>

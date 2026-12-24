@@ -2071,17 +2071,25 @@ impl<'a> PartBuilder<'a> {
     /// Collect `selector`, a compound of the selector being collected from which leftwards a chain
     /// of its own starts, which leads on to `end`.
     fn collect_chain_ending_in(&mut self, entry: u32, selector: Selector<'_>, end: ChainEnd) {
+        let outer = self.start_chain_ending_in(selector, end);
+        self.collect_chain(entry, selector, false);
+        (self.collecting_selector, self.collecting_end) = outer;
+    }
+
+    /// Make `selector` the one being collected, up to `end`, and answer what was being collected before.
+    fn start_chain_ending_in(
+        &mut self,
+        selector: Selector<'_>,
+        end: ChainEnd,
+    ) -> (Option<(crate::css::selector::SelectorRef, bool)>, Option<ChainEnd>) {
         let (root, scoped) = self
             .collecting_selector
             .clone()
             .expect("a chain is taken while its selector is collected");
-        let outer_selector = self
+        let selector = self
             .collecting_selector
             .replace((root.at_compound(selector.offset()), scoped));
-        let outer_end = self.collecting_end.replace(end);
-        self.collect_chain(entry, selector, false);
-        self.collecting_selector = outer_selector;
-        self.collecting_end = outer_end;
+        (selector, self.collecting_end.replace(end))
     }
 
     fn next_compound_number(&self) -> u32 {
@@ -2156,26 +2164,27 @@ impl<'a> PartBuilder<'a> {
 
     /// Number the chain to the left of `local`. An unshareable step prevents sharing
     /// the whole chain. The absence of a further step simply ends it.
-    fn number_chain(&mut self, local: u32) -> u32 {
-        let held = &self.part.compounds[local as usize];
-        if held.chain != HeldCompound::CHAIN_PENDING {
-            return held.chain;
+    fn number_chain(&mut self, mut local: u32) {
+        let mut pending = SmallVec::<[u32; 8]>::new();
+        while self.part.compounds[local as usize].chain == HeldCompound::CHAIN_PENDING {
+            pending.push(local);
+            local = self.part.compounds[local as usize].left;
         }
-        let combinator = held.combinator;
-        let left = held.left;
-        let first = &self.part.compounds[left as usize];
-        let shape = first.shape;
-        let rest = (first.left != NO_COMPOUND).then(|| self.number_chain(left));
-        let chain = if shape == HeldCompound::NO_SHAPE || rest == Some(HeldCompound::NO_SHAPE) {
-            HeldCompound::NO_SHAPE
-        } else {
-            *self.chains.entry((combinator, shape, rest)).or_insert_with(|| {
-                self.part.chain_count += 1;
-                self.part.chain_count - 1
-            })
-        };
-        self.part.compounds[local as usize].chain = chain;
-        chain
+        while let Some(local) = pending.pop() {
+            let held = &self.part.compounds[local as usize];
+            let first = &self.part.compounds[held.left as usize];
+            let shape = first.shape;
+            let rest = (first.left != NO_COMPOUND).then_some(first.chain);
+            let chain = if shape == HeldCompound::NO_SHAPE || rest == Some(HeldCompound::NO_SHAPE) {
+                HeldCompound::NO_SHAPE
+            } else {
+                *self.chains.entry((held.combinator, shape, rest)).or_insert_with(|| {
+                    self.part.chain_count += 1;
+                    self.part.chain_count - 1
+                })
+            };
+            self.part.compounds[local as usize].chain = chain;
+        }
     }
 
     /// The number of the compound of the selector being collected starting at `offset`, which the
@@ -2184,6 +2193,38 @@ impl<'a> PartBuilder<'a> {
         if let Some(&local) = self.interned.get(&offset) {
             return CompoundID(local);
         }
+        let mut pending = SmallVec::<[ComponentOffset; 8]>::new();
+        let mut links = SmallVec::<[_; 8]>::new();
+        pending.push(offset);
+        while let Some(at) = pending.pop() {
+            if self.interned.contains_key(&at) {
+                continue;
+            }
+            let (local, next, left) = self.add_compound(at);
+            pending.extend(left);
+            pending.extend(next);
+            links.push((local, next, left));
+        }
+        // The compound left of another stands behind it in the arena, so its flags are complete by then.
+        links.sort_unstable_by_key(|&(local, ..)| core::cmp::Reverse(self.part.compounds[local as usize].offset));
+        for (local, next, left) in links {
+            let next = match next {
+                Some(at) => self.interned[&at],
+                None => self.compound_of_collecting_end(self.part.compounds[local as usize].offset),
+            };
+            let left = left.map_or(NO_COMPOUND, |at| self.interned[&at]);
+            let left_reads_relative = match left {
+                NO_COMPOUND => 0,
+                left => self.part.compounds[left as usize].flags & HeldCompound::READS_RELATIVE,
+            };
+            let held = &mut self.part.compounds[local as usize];
+            (held.next, held.left) = (next, left);
+            held.flags |= left_reads_relative;
+        }
+        CompoundID(self.interned[&offset])
+    }
+
+    fn add_compound(&mut self, offset: ComponentOffset) -> (u32, Option<ComponentOffset>, Option<ComponentOffset>) {
         let (root, scoped) = self
             .collecting_selector
             .clone()
@@ -2200,7 +2241,15 @@ impl<'a> PartBuilder<'a> {
         if self.collecting_bound.is_some() {
             flags |= HeldCompound::IN_BOUND;
         }
-        if reads_relative(compound) {
+        // Where a chain is cut short of its leftmost compound, no held compound says what the rest reads.
+        let reads_relative = match (left, compound.left()) {
+            (None, Some(_)) => reads_relative(compound),
+            _ => first
+                .simple_selectors
+                .iter()
+                .any(|simple| super::super::component_matching::mentions_relative(&simple)),
+        };
+        if reads_relative {
             flags |= HeldCompound::READS_RELATIVE;
         }
         if scoped {
@@ -2262,27 +2311,23 @@ impl<'a> PartBuilder<'a> {
             flags,
         });
         self.interned.insert(offset, local);
-        let next = match next {
-            Some(next) => self.intern(next).0,
-            None => self.compound_of_collecting_end(offset),
-        };
-        let left = left.map_or(NO_COMPOUND, |(_, left)| self.intern(left).0);
-        let held = &mut self.part.compounds[local as usize];
-        (held.next, held.left) = (next, left);
-        CompoundID(local)
+        (local, next, left.map(|(_, at)| at))
     }
 
     /// Collect the compounds of `selector`, of `entry`, from its subject leftwards, the subject's
     /// leading on to a sibling combinator where `subject_follows_siblings`.
     fn collect_chain(&mut self, entry: u32, selector: Selector<'_>, subject_follows_siblings: bool) {
+        let mut ancestors = super::bloom::AncestorHashes::for_chain(selector);
         let mut compound = selector;
         let mut follows_siblings = subject_follows_siblings;
         // Whether a compound right of the one being collected is one an element stands for.
         let mut has_right = false;
+        let mut outer = None;
         loop {
             if compound.is_relative_anchor() {
                 break;
             }
+            let ancestor_hashes = ancestors.pop().unwrap();
             let first = compound.first_compound();
             if !is_transparent(&first) {
                 let collecting = Collecting {
@@ -2290,7 +2335,7 @@ impl<'a> PartBuilder<'a> {
                         entry,
                         compound: self.intern(compound.offset()),
                     },
-                    ancestor_hashes: super::bloom::AncestorHashes::required_left_of(compound),
+                    ancestor_hashes,
                     compound_bloom: HeldDependency::pack_bloom(compound.required_dispatch_bloom()),
                     follows_siblings,
                     position_key: match required_key(&first) {
@@ -2316,8 +2361,12 @@ impl<'a> PartBuilder<'a> {
                 // shadow tree to it or not: a change to a fact it tests restyles the subtree of the
                 // element carrying it, which holds the children of the host in its shadow tree.
                 Combinator::ImmediateChild | Combinator::Descendant if host_step(left).is_none() => {
-                    self.collect_chain_ending_in(entry, left, ChainEnd::Subtree);
-                    break;
+                    let previous = self.start_chain_ending_in(left, ChainEnd::Subtree);
+                    outer.get_or_insert(previous);
+                    follows_siblings = false;
+                    has_right = false;
+                    compound = left;
+                    continue;
                 }
                 // FIXME: A column combinator matches nothing yet, whatever its compounds test.
                 Combinator::Column => break,
@@ -2325,6 +2374,9 @@ impl<'a> PartBuilder<'a> {
             }
             follows_siblings = matches!(relation, Combinator::NextSibling | Combinator::SubsequentSibling);
             compound = left;
+        }
+        if let Some(outer) = outer {
+            (self.collecting_selector, self.collecting_end) = outer;
         }
     }
 

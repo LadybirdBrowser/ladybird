@@ -252,7 +252,8 @@ fn serialize_simple_selector(sink: &mut TextSink, selector: &SimpleSelector, con
 }
 
 fn serialize_selector(sink: &mut TextSink, selector: Selector<'_>, context: &NamespaceContext<'_>) {
-    if let Some(first) = selector.compound_selectors().first() {
+    let compounds = selector.compound_selectors();
+    if let Some(first) = compounds.first() {
         sink.push_ascii(match first.combinator {
             Combinator::ImmediateChild => "> ",
             Combinator::NextSibling => "+ ",
@@ -261,12 +262,11 @@ fn serialize_selector(sink: &mut TextSink, selector: Selector<'_>, context: &Nam
             Combinator::None | Combinator::Descendant | Combinator::PseudoElement => "",
         });
     }
-    for (index, compound) in selector.compound_selectors().iter().enumerate() {
+    for (index, compound) in compounds.iter().enumerate() {
         if compound.simple_selectors.len() == 1
             && let Some(SimpleSelector::Universal(qualified_name)) = compound.simple_selectors.first()
         {
-            let followed_by_pseudo = selector
-                .compound_selectors()
+            let followed_by_pseudo = compounds
                 .get(index + 1)
                 .is_some_and(|next| next.combinator == Combinator::PseudoElement);
             if !(compound.is_implicit_universal_anchor
@@ -289,7 +289,7 @@ fn serialize_selector(sink: &mut TextSink, selector: Selector<'_>, context: &Nam
                 serialize_simple_selector(sink, simple, context);
             }
         }
-        if let Some(next) = selector.compound_selectors().get(index + 1) {
+        if let Some(next) = compounds.get(index + 1) {
             sink.push_ascii(match next.combinator {
                 Combinator::Descendant => " ",
                 Combinator::ImmediateChild => " > ",
