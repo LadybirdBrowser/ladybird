@@ -11,13 +11,13 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Date, Object, Value, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HookException, MediaException, MediaFlag, MediaNumber, MediaObject, MediaSteps,
+    self as dom_bindings, MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaSteps,
 };
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::dom_node::{DomNode, hook_exception};
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi, interface_object_ref};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
@@ -45,27 +45,10 @@ pub(crate) enum CanPlayTypeResult {
     Probably,
 }
 
-/// What the assigned media provider object of a media element is, as web_html_media_element_src_object() returns it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum MediaProviderKind {
-    None = 0,
-    MediaStream = 1,
-    MediaSource = 2,
-    Blob = 3,
-}
-
 unsafe extern "C" {
     fn web_html_media_element_can_play_type(element: *mut c_void, r#type: usize) -> u8;
     fn web_html_media_element_timeline_offset(element: *mut c_void) -> f64;
     fn web_html_media_element_play(element: *mut c_void, promise: *mut c_void);
-    fn web_html_media_element_src_object(element: *mut c_void, provider: *mut *mut c_void) -> MediaProviderKind;
-    fn web_html_media_element_set_src_object(
-        exception: *mut HookException,
-        element: *mut c_void,
-        kind: MediaProviderKind,
-        provider: *mut c_void,
-    ) -> bool;
 }
 
 fn flag(this: &DomNode, flag: MediaFlag) -> bool {
@@ -77,7 +60,16 @@ fn number(this: &DomNode, number: MediaNumber) -> f64 {
 }
 
 fn steps(this: &DomNode, steps: MediaSteps, value: f64) -> WebIdlResult<()> {
-    match dom_bindings::media_steps(this.on_main_thread(), this.cell(), steps, value) {
+    media_result(dom_bindings::media_steps(
+        this.on_main_thread(),
+        this.cell(),
+        steps,
+        value,
+    ))
+}
+
+fn media_result(exception: MediaException) -> WebIdlResult<()> {
+    match exception {
         MediaException::None => Ok(()),
         MediaException::IndexSizeError => Err(Exception::Dom(
             "IndexSizeError",
@@ -101,11 +93,11 @@ pub(crate) fn error(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
 pub(crate) fn src_object(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<MediaProvider>> {
     // The srcObject IDL attribute, on getting, must return the element's assigned media provider object, if any, or
     // null otherwise.
-    let mut provider = core::ptr::null_mut();
-    // SAFETY: The node is a live media element.
-    let kind = unsafe { web_html_media_element_src_object(this.as_ptr(), &raw mut provider) };
-    // SAFETY: LibWeb returns the live cell of the assigned media provider object, of the kind it returns, which the
-    //         element keeps alive.
+    let Some((kind, provider)) = dom_bindings::media_src_object(this.on_main_thread(), this.cell()) else {
+        return Ok(None);
+    };
+    let provider = provider.as_ptr();
+    // SAFETY: The provider is the live cell of an object of its kind.
     Ok(unsafe {
         match kind {
             MediaProviderKind::None => None,
@@ -119,22 +111,29 @@ pub(crate) fn src_object(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRe
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
 pub(crate) fn set_src_object(
     this: &DomNode,
-    cx: &BrandedCallContext<'_>,
+    _: &BrandedCallContext<'_>,
     value: Option<MediaProvider>,
 ) -> WebIdlResult<()> {
     let (kind, provider) = match value {
-        None => (MediaProviderKind::None, core::ptr::null_mut()),
-        Some(MediaProvider::MediaStream(stream)) => (MediaProviderKind::MediaStream, cell_into_abi(stream)),
-        Some(MediaProvider::MediaSource(source)) => (MediaProviderKind::MediaSource, source.cell_into_abi()),
-        Some(MediaProvider::Blob(blob)) => (MediaProviderKind::Blob, blob.cell_into_abi()),
+        None => (MediaProviderKind::None, None),
+        Some(MediaProvider::MediaStream(stream)) => {
+            (MediaProviderKind::MediaStream, Some(interface_object_ref(stream)))
+        }
+        Some(MediaProvider::MediaSource(AnyMediaSource::MediaSource(source))) => {
+            (MediaProviderKind::MediaSource, Some(interface_object_ref(source)))
+        }
+        Some(MediaProvider::MediaSource(AnyMediaSource::ManagedMediaSource(source))) => {
+            (MediaProviderKind::MediaSource, Some(interface_object_ref(source)))
+        }
+        Some(MediaProvider::Blob(AnyBlob::Blob(blob))) => (MediaProviderKind::Blob, Some(interface_object_ref(blob))),
+        Some(MediaProvider::Blob(AnyBlob::File(file))) => (MediaProviderKind::Blob, Some(interface_object_ref(file))),
     };
-    let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, the node is a live media element, and the provider is null or the live cell
-    //         of an object of its kind.
-    if !unsafe { web_html_media_element_set_src_object(&raw mut exception, this.as_ptr(), kind, provider) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(())
+    media_result(dom_bindings::set_media_src_object(
+        this.on_main_thread(),
+        this.cell(),
+        kind,
+        provider,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc

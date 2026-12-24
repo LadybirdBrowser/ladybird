@@ -76,8 +76,8 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 600);
-static_assert(sizeof(HTMLAudioElement) == 600);
+static_assert(sizeof(HTMLMediaElement) == 592);
+static_assert(sizeof(HTMLAudioElement) == 592);
 static_assert(sizeof(HTMLSourceElement) == 184);
 #endif
 
@@ -417,8 +417,6 @@ void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
     for (auto const& promises : m_play_promises_held_for_kept_tasks)
         visitor.visit(promises.value);
     visitor.visit(m_selected_video_track);
-    visitor.visit(m_attached_media_source);
-    visitor.visit(m_assigned_media_provider_object);
     visitor.visit(m_playback_manager_failure_callback);
     if (m_remote_fetch_data)
         visitor.visit(m_remote_fetch_data->failure_callback);
@@ -457,23 +455,21 @@ void HTMLMediaElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     }
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
-MediaProvider HTMLMediaElement::src_object() const
+// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
+MediaProvider HTMLMediaElement::assigned_media_provider_object() const
 {
-    // The srcObject IDL attribute, on getting, must return the element's assigned media provider
-    // object, if any, or null otherwise.
-    return m_assigned_media_provider_object;
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
-WebIDL::ExceptionOr<void> HTMLMediaElement::set_src_object(MediaProvider src_object)
-{
-    // On setting, it must set the element's assigned media provider object to the new value,
-    m_assigned_media_provider_object = move(src_object);
-    set_media_flag(DOM::RustFFI::MEDIA_HAS_MEDIA_STREAM_PROVIDER, m_assigned_media_provider_object.has<GC::Ref<MediaCapture::MediaStream>>());
-
-    // and then invoke the element's media element load algorithm.
-    return load_element();
+    auto const& object = m_media_core.assigned_media_provider_object;
+    switch (m_media_core.assigned_media_provider_object_kind) {
+    case DOM::RustFFI::MediaProviderKind::None:
+        return Empty {};
+    case DOM::RustFFI::MediaProviderKind::MediaStream:
+        return GC::Ref { static_cast<MediaCapture::MediaStream&>(*object) };
+    case DOM::RustFFI::MediaProviderKind::MediaSource:
+        return GC::Ref { static_cast<MediaSourceExtensions::MediaSource&>(*object) };
+    case DOM::RustFFI::MediaProviderKind::Blob:
+        return GC::Ref { static_cast<FileAPI::Blob&>(*object) };
+    }
+    VERIFY_NOT_REACHED();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-83
@@ -641,8 +637,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::StopSuspendingTheDownloadAfterFirstFrame:
         self.stop_suspending_the_download_after_first_frame();
         return false;
-    case Step::HasAssignedMediaProviderObject:
-        return !self.m_assigned_media_provider_object.has<Empty>();
     case Step::LoadAssignedMediaProviderObject:
         self.load_assigned_media_provider_object();
         return false;
@@ -770,8 +764,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return self.document().is_fully_active() && self.document().observers_consider_fully_active();
     case Step::IsDelayingTheLoadEvent:
         return self.m_delaying_the_load_event.has_value();
-    case Step::HasAttachedMediaSource:
-        return self.m_attached_media_source != nullptr;
     case Step::IsAddingMediaStreamTracks:
         return self.m_media_stream_playback && self.m_media_stream_playback->is_adding_tracks();
     }
@@ -1154,9 +1146,9 @@ void HTMLMediaElement::load_assigned_media_provider_object()
 
     // 3. Run the resource fetch algorithm with the assigned media provider object. If that algorithm returns without aborting this one,
     //    then the load failed.
-    VERIFY(!m_assigned_media_provider_object.has<Empty>());
+    VERIFY(m_media_core.assigned_media_provider_object);
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failed_with_media_provider), [](auto& failed_with_media_provider, HTMLMediaElement& self) {
-        self.load_local_resource(self.m_assigned_media_provider_object, failed_with_media_provider);
+        self.load_local_resource(self.assigned_media_provider_object(), failed_with_media_provider);
     }),
         Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
@@ -1684,7 +1676,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
                 //        3. Set [[port to main]] null.
 
                 media_source->set_assigned_to_media_element(*this);
-                m_attached_media_source = media_source;
+                m_media_core.attached_media_source = media_source;
                 update_pending_activity();
                 set_up_playback_manager_for_local(failure_callback);
 
@@ -2539,10 +2531,10 @@ void HTMLMediaElement::handle_media_source_failure(Utf16String const& error_mess
 // https://w3c.github.io/media-source/#mediasource-detach
 void HTMLMediaElement::detach_attached_media_source()
 {
-    if (!m_attached_media_source)
+    if (!m_media_core.attached_media_source)
         return;
-    m_attached_media_source->detach_from_media_element();
-    m_attached_media_source = nullptr;
+    m_media_core.attached_media_source->detach_from_media_element();
+    m_media_core.attached_media_source = nullptr;
     update_pending_activity();
 }
 
@@ -2974,19 +2966,10 @@ void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use
 //     Libraries/LibWeb/Bindings/Rust/src/html/html_media_element.rs.
 namespace Web::HTML {
 
-enum class MediaProviderKind : u8 {
-    None,
-    MediaStream,
-    MediaSource,
-    Blob,
-};
-
 extern "C" {
 u8 web_html_media_element_can_play_type(HTMLMediaElement*, FlatPtr type);
 double web_html_media_element_timeline_offset(HTMLMediaElement*);
 void web_html_media_element_play(HTMLMediaElement*, WebIDL::Promise*);
-MediaProviderKind web_html_media_element_src_object(HTMLMediaElement*, void** provider);
-bool web_html_media_element_set_src_object(DOM::RustFFI::HookException*, HTMLMediaElement*, MediaProviderKind, void* provider);
 }
 
 u8 web_html_media_element_can_play_type(HTMLMediaElement* element, FlatPtr type)
@@ -3011,46 +2994,6 @@ double web_html_media_element_timeline_offset(HTMLMediaElement* element)
 void web_html_media_element_play(HTMLMediaElement* element, WebIDL::Promise* promise)
 {
     element->play(*promise);
-}
-
-MediaProviderKind web_html_media_element_src_object(HTMLMediaElement* element, void** provider)
-{
-    *provider = nullptr;
-    return element->src_object().visit(
-        [](Empty) { return MediaProviderKind::None; },
-        [&](GC::Ref<MediaCapture::MediaStream> stream) {
-            *provider = static_cast<Bindings::RustInterfaceCell*>(stream.ptr());
-            return MediaProviderKind::MediaStream;
-        },
-        [&](GC::Ref<MediaSourceExtensions::MediaSource> source) {
-            *provider = static_cast<Bindings::RustInterfaceCell*>(source.ptr());
-            return MediaProviderKind::MediaSource;
-        },
-        [&](GC::Ref<FileAPI::Blob> blob) {
-            *provider = static_cast<Bindings::RustInterfaceCell*>(blob.ptr());
-            return MediaProviderKind::Blob;
-        });
-}
-
-bool web_html_media_element_set_src_object(DOM::RustFFI::HookException* exception, HTMLMediaElement* element, MediaProviderKind kind, void* provider)
-{
-    auto* cell = static_cast<Bindings::RustInterfaceCell*>(provider);
-    MediaProvider media_provider;
-    switch (kind) {
-    case MediaProviderKind::None:
-        break;
-    case MediaProviderKind::MediaStream:
-        media_provider = GC::Ref { static_cast<MediaCapture::MediaStream&>(*cell) };
-        break;
-    case MediaProviderKind::MediaSource:
-        media_provider = GC::Ref { static_cast<MediaSourceExtensions::MediaSource&>(*cell) };
-        break;
-    case MediaProviderKind::Blob:
-        media_provider = GC::Ref { static_cast<FileAPI::Blob&>(*cell) };
-        break;
-    }
-    auto result = element->set_src_object(move(media_provider));
-    return DOM::completed_normally(*exception, result);
 }
 
 }

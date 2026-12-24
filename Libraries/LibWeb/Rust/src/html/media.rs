@@ -40,6 +40,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
+use crate::dom::trace::InterfaceObjectRef;
 use crate::dom::trace::WrappableMember;
 use crate::dom::trace::fields_without_cells;
 use crate::html::presentational_hints::attribute;
@@ -55,8 +56,10 @@ type MediaErrorMember = WrappableMember;
 type AudioTrackListMember = WrappableMember;
 type VideoTrackListMember = WrappableMember;
 type TextTrackListMember = WrappableMember;
+type MediaProviderMember = WrappableMember;
+type MediaSourceMember = WrappableMember;
 
-fields_without_cells!(PlaybackManagerField);
+fields_without_cells!(PlaybackManagerField, MediaProviderKind);
 
 /// The state of a media element that libweb_rust keeps, which C++ embeds in HTMLMediaElement.
 #[derive(Trace)]
@@ -117,6 +120,23 @@ pub struct MediaCore {
     pub(crate) video_tracks: VideoTrackListMember,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
     pub(crate) text_tracks: TextTrackListMember,
+    /// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
+    pub(crate) assigned_media_provider_object: MediaProviderMember,
+    /// https://w3c.github.io/media-source/#mediasource-attach
+    // NB: Unlike the assigned media provider object, this is also set when a MediaSource is attached through a blob
+    //     URL — so that the media element load algorithm can detach it.
+    pub(crate) attached_media_source: MediaSourceMember,
+    pub(crate) assigned_media_provider_object_kind: Cell<MediaProviderKind>,
+}
+
+/// The types of https://html.spec.whatwg.org/multipage/media.html#mediaprovider, and None for null.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaProviderKind {
+    None,
+    MediaStream,
+    MediaSource,
+    Blob,
 }
 
 /// Whether the loadeddata event has been fired since the media element load algorithm last ran.
@@ -158,9 +178,6 @@ pub const MEDIA_STREAM_HAS_BEEN_ACTIVE: u32 = 1 << 15;
 pub const MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK: u32 = 1 << 17;
 /// Whether the video track that the playback manager prefers has been selected for the current media resource.
 pub const MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK: u32 = 1 << 18;
-/// Whether the assigned media provider object of the element is a MediaStream.
-/// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
-pub const MEDIA_HAS_MEDIA_STREAM_PROVIDER: u32 = 1 << 19;
 /// Whether the element plays a MediaStream.
 pub const MEDIA_PLAYS_MEDIA_STREAM: u32 = 1 << 20;
 /// Whether a run of the resource selection algorithm in its children mode goes on for the element, which
@@ -197,7 +214,6 @@ const _: () = {
         MEDIA_STREAM_HAS_BEEN_ACTIVE,
         MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK,
         MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK,
-        MEDIA_HAS_MEDIA_STREAM_PROVIDER,
         MEDIA_PLAYS_MEDIA_STREAM,
         MEDIA_HAS_SOURCE_SELECTION,
         MEDIA_SOURCE_SELECTION_IS_WAITING,
@@ -326,11 +342,19 @@ impl MediaCore {
         self.has(MEDIA_PAUSED)
     }
 
+    // NB: What the element's attributes do while a MediaStream is its provider applies from when it is assigned, before
+    //     the resource selection algorithm gets to it.
+    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    #[inline(always)]
+    pub(crate) fn has_media_stream_provider(&self) -> bool {
+        self.assigned_media_provider_object_kind.get() == MediaProviderKind::MediaStream
+    }
+
     /// The rate that the element plays at, which its playbackRate IDL attribute returns.
     pub(crate) fn effective_playback_rate(&self) -> f64 {
         // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
         //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-        if self.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+        if self.has_media_stream_provider() {
             return 1.0;
         }
         self.playback_rate.get()
@@ -1237,7 +1261,7 @@ pub(crate) fn set_current_time(main_thread: &mut MainThread<'_>, element: NodeRe
     // NB: For a MediaStream, any attempt to alter it MUST be ignored.
     //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     let core = media_core(&element);
-    if core.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+    if core.has_media_stream_provider() {
         return;
     }
     if core.ready_state.get() == HAVE_NOTHING {
@@ -1355,7 +1379,7 @@ pub(crate) fn set_default_playback_rate(main_thread: &mut MainThread<'_>, elemen
     // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
     //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     let core = media_core(&element);
-    if core.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+    if core.has_media_stream_provider() {
         return;
     }
 
@@ -1375,7 +1399,7 @@ pub(crate) fn set_playback_rate(main_thread: &mut MainThread<'_>, element: NodeR
     // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
     //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     let core = media_core(&element);
-    if core.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+    if core.has_media_stream_provider() {
         return MediaException::None;
     }
 
@@ -1690,7 +1714,7 @@ fn select_resource_in_stable_state(main_thread: &mut MainThread<'_>, element: No
     }
 
     // 6. ⌛ If the media element has an assigned media provider object, then let mode be object.
-    let mode = if step(main_thread, element, MediaStep::HasAssignedMediaProviderObject) {
+    let mode = if media_core(&element).assigned_media_provider_object_kind.get() != MediaProviderKind::None {
         Mode::Object
     }
     // ⌛ Otherwise, if the media element has no assigned media provider object but has a src attribute, then let mode
@@ -2389,7 +2413,7 @@ pub extern "C" fn rust_html_media_set_current_time(element: EntryNode<'_>, curre
 pub(crate) fn fast_seek(main_thread: &mut MainThread<'_>, element: NodeRef, time: f64) {
     // NB: Any calls to the fastSeek() method on a HTMLMediaElement whose provider is a MediaStream must be ignored.
     //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if media_core(&element).has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+    if media_core(&element).has_media_stream_provider() {
         return;
     }
 
@@ -2478,6 +2502,25 @@ pub(crate) fn load(main_thread: &mut MainThread<'_>, element: NodeRef, explicit_
     //          pending resource selection start fetching even if preload=none.
     media_core(&element).set(MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT, true);
     MediaException::None
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
+pub(crate) fn set_src_object(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    kind: MediaProviderKind,
+    object: Option<InterfaceObjectRef>,
+) -> MediaException {
+    // On setting, it must set the element's assigned media provider object to the new value,
+    let core = media_core(&element);
+    match object {
+        Some(object) => core.assigned_media_provider_object.set(object.cell()),
+        None => core.assigned_media_provider_object.clear(),
+    }
+    core.assigned_media_provider_object_kind.set(kind);
+
+    // and then invoke the element's media element load algorithm.
+    load_element(main_thread, element)
 }
 
 /// See [`load`], for C++.

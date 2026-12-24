@@ -45,7 +45,6 @@ void web_media_source_queue_media_element_failure_steps(HTML::HTMLMediaElement&,
 void web_media_source_media_element_add_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
 void web_media_source_media_element_remove_track(HTML::HTMLMediaElement&, TrackListKind, void* track);
 void web_media_source_queue_media_element_track_event(HTML::HTMLMediaElement&, TrackListKind, bool added, void* track);
-MediaSource* web_media_source_attached_media_source(HTML::HTMLMediaElement&);
 }
 
 bool MediaSource::ready_state_is_closed() const
@@ -165,11 +164,6 @@ void web_media_source_queue_media_element_track_event(HTML::HTMLMediaElement& me
         queue_media_element_track_event<TrackListKind::Text>(media_element, added, *static_cast<HTML::TextTrack*>(track));
         return;
     }
-}
-
-MediaSource* web_media_source_attached_media_source(HTML::HTMLMediaElement& media_element)
-{
-    return media_element.attached_media_source().ptr();
 }
 
 }
