@@ -3248,7 +3248,7 @@ impl Vm {
         }
 
         let module_type = module_request
-            .attributes
+            .attributes()
             .iter()
             .find(|attribute| Utf16View::of_string(&attribute.key).to_utf8() == "type")
             .map(|attribute| Utf16View::of_string(&attribute.value).to_utf8())

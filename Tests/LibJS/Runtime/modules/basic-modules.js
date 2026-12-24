@@ -262,6 +262,18 @@ describe("in- and exports", () => {
         expectModulePassed("./import-with-attributes.mjs");
     });
 
+    test("import and re-export with the same attributes in different orders", () => {
+        const module = expectModulePassed("./reordered-import-attributes.mjs");
+        expect(module.liveValue).toBe("updated");
+        expect(module.defaultValue).toBe(module.other);
+        runAfterMovingCollection(() => {
+            test("indirect exports survive a moving collection", () => {
+                expect(module.liveValue).toBe("updated");
+                expect(module.defaultValue).toBe("Well hello importer :^)");
+            });
+        });
+    });
+
     test("import attribute keys must be unique", () => {
         expectedModuleToThrowSyntaxError("./duplicate-import-attribute-key.mjs", "Duplicate import attribute key");
     });
