@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="aspect-ratio: 1; height: 100px; width: calc-size(max-content, size)"></div>
+<script>
+    test(() => {
+        const box = document.querySelector("div");
+        println(`${box.offsetWidth} x ${box.offsetHeight}`);
+        for (const basis of ["min-content", "max-content", "fit-content"]) {
+            for (const style of ["display: block", "float: left", "display: inline-block", "position: absolute"]) {
+                box.style.cssText = `${style}; aspect-ratio: 2; height: 50px; width: calc-size(${basis}, size + 5px)`;
+                println(`${basis}, ${style}: ${box.offsetWidth}`);
+            }
+            box.style.cssText = `aspect-ratio: 2; height: 50px; min-width: calc-size(${basis}, size + 10px)`;
+            println(`min-width: ${box.offsetWidth}`);
+            box.style.cssText = `aspect-ratio: 2; height: 50px; max-width: calc-size(${basis}, size - 10px)`;
+            println(`max-width: ${box.offsetWidth}`);
+        }
+        box.style.cssText = "aspect-ratio: 1; width: 100px; height: calc-size(max-content, size + 5px)";
+        println(`height: ${box.offsetHeight}`);
+        box.style.cssText = "aspect-ratio: 1; writing-mode: vertical-rl; height: 100px; width: calc-size(min-content, size + 5px)";
+        println(`vertical: ${box.offsetWidth}`);
+
+        const parent = document.createElement("div");
+        document.body.append(parent);
+        const canvas = document.createElement("canvas");
+        for (const item of [box, canvas]) {
+            parent.replaceChildren(item);
+            item.style.cssText = "aspect-ratio: 1; height: 100px; width: calc-size(max-content, size + 5px)";
+            for (const display of ["flex", "grid"]) {
+                parent.style.display = display;
+                println(`${display} ${item.localName}: ${item.offsetWidth}`);
+            }
+        }
+    });
+</script>

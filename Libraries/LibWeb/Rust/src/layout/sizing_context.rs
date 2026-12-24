@@ -1113,22 +1113,12 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                 .solve_replaced_size_constraint(sized, used, block, available_space, constraints)
                 .0;
         }
-        // NB: When the width is automatic and the box's min-content and max-content inline sizes are both transferred
-        //     from its block size, an intrinsic size keyword minimum or maximum resolves to the size computed here and
-        //     cannot change it. Resolving one would compute this size again.
-        let is_transferred_intrinsic_limit = |size: &ComputedSize| {
-            computed_inline.is_auto()
-                && size.is_intrinsic_sizing_constraint()
-                && self.intrinsic_inline_sizes_are_transferred(sized, constraints)
-        };
         let intrinsic_limit = |size: &ComputedSize| {
             self.intrinsic_inline_limit_for_replaced_box(sized, size, available_space, constraints)
         };
         // 2. If the tentative used width is greater than 'max-width', the rules above are applied again,
         //    but this time using the computed value of 'max-width' as the computed value for 'width'.
-        if !self.should_treat_max_inline_size_as_none(node, available_space.inline_size, constraints)
-            && !is_transferred_intrinsic_limit(style.max_width())
-        {
+        if !self.should_treat_max_inline_size_as_none(node, available_space.inline_size, constraints) {
             if let Some(max) = intrinsic_limit(style.max_width()) {
                 used = used.min(max);
             } else {
@@ -1150,7 +1140,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         }
         // 3. If the resulting width is smaller than 'min-width', the rules above are applied again,
         //    but this time using the value of 'min-width' as the computed value for 'width'.
-        if !is_plain_auto(style.min_width()) && !is_transferred_intrinsic_limit(style.min_width()) {
+        if !is_plain_auto(style.min_width()) {
             if let Some(min) = intrinsic_limit(style.min_width()) {
                 used = used.max(min);
             } else {
@@ -3106,37 +3096,25 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-automatic
         // When a box has a preferred aspect ratio, its automatic sizes are calculated the same as for a replaced element
         // with a natural aspect ratio and no natural size in that axis.
-        // NB: A replaced box's width that is an intrinsic size keyword or a calc-size() resolves through these very
-        //     intrinsic sizes, so they can't come from it.
-        if !facts.has_preferred_aspect_ratio()
-            || style.height().is_auto()
-            || style.height().is_intrinsic_sizing_constraint()
-            || (facts.is_replaced_box()
-                && (style.width().is_intrinsic_sizing_constraint() || style.width().calc_size().is_some()))
+        if !facts.has_preferred_aspect_ratio() {
+            return false;
+        }
+        let block_size = self.preferred_block_size(node, constraints);
+        let available_space = self.transferred_intrinsic_inline_sizing_space(sized, constraints);
+        if block_size.is_auto()
+            || block_size.is_intrinsic_sizing_constraint()
+            || (block_size.is_stretch() && !matches!(available_space.block_size, AvailableSize::Definite(_)))
+            || self.should_treat_block_size_as_auto(sized, available_space, constraints)
         {
             return false;
         }
-        let available_space = self.transferred_intrinsic_inline_sizing_space(sized, constraints);
         // NB: A replaced box's intrinsic widths come from its natural sizes and its block axis constraints, whatever its
         //     own width. A cyclic percentage width of a non-replaced box behaves as auto for its intrinsic sizes.
-        (facts.is_replaced_box() || self.should_treat_inline_size_as_auto(sized, available_space))
-            && !self.should_treat_block_size_as_auto(sized, available_space, constraints)
-    }
-
-    /// The inline size that a replaced box whose width doesn't behave as auto would have if it did: its block size
-    /// through its aspect ratio.
-    // https://drafts.csswg.org/css-sizing-3/#intrinsic-sizes
-    // When the box has a preferred aspect ratio, size constraints in the opposite dimension will transfer through and
-    // can affect the auto size in the considered one.
-    // NB: The box's own minimum and maximum widths limit its intrinsic size contributions, not its intrinsic sizes.
-    fn transferred_inline_size_ignoring_width(
-        &self,
-        sized: SizedBox<'_>,
-        available_space: AvailableSpace,
-        constraints: ContainingBlockConstraints,
-    ) -> CssPixels {
-        let block_size = self.compute_block_size_for_replaced_element(sized, available_space, constraints);
-        self.content_inline_size_from_aspect_ratio(sized, block_size)
+        if facts.is_replaced_box() {
+            let width = style.width();
+            return width.calc_size().is_none() && (width.is_auto() || width.is_length_percentage());
+        }
+        self.should_treat_inline_size_as_auto(sized, available_space)
     }
 
     fn calculate_transferred_inline_size(
@@ -3180,23 +3158,11 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             return None;
         }
         let available_space = self.transferred_intrinsic_inline_sizing_space(sized, constraints);
-        // https://drafts.csswg.org/css2/#inline-replaced-width
-        // "(used height) * (intrinsic ratio)"
-        let inline_size = if self.should_treat_inline_size_as_auto(sized, available_space) {
-            self.compute_inline_size_for_replaced_element(sized, available_space, constraints)
-        } else {
-            // NB: A block size that behaves as auto here, such as a stretch block size against an auto height, has no
-            //     size to transfer, so the box's natural sizes give its intrinsic widths. And a width that isn't a
-            //     length or percentage, such as a calc-size() of an intrinsic size, resolves through those very widths.
-            let (_, computed_block) = self.computed_sizes_for_replaced_element(sized, available_space, constraints);
-            let width = self.style(sized.node).width();
-            if computed_block.is_auto() || !width.is_length_percentage() || width.calc_size().is_some() {
-                return None;
-            }
-            self.transferred_inline_size_ignoring_width(sized, available_space, constraints)
-        };
-        // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-minimum
+        // NB: The preferred inline size and its limits can all ask for this intrinsic size, even as a calc-size() basis.
+        //     So, this transfers only the block size, and leaves resolving them to the caller.
         let block_size = self.compute_block_size_for_replaced_element(sized, available_space, constraints);
+        let inline_size = self.content_inline_size_from_aspect_ratio(sized, block_size);
+        // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-minimum
         let minimum = self.automatic_minimum_size_from_aspect_ratio(
             sized,
             SizingAxis::Inline,
