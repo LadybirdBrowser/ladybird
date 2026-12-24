@@ -168,13 +168,15 @@ fn property_values_are_transitionable(
         return true;
     }
 
-    let result = crate::css::animation::interpolate_value(
-        Some(context),
-        property_id,
-        unsafe { &*old_value },
-        unsafe { &*new_value },
-        0.5,
-    );
+    // SAFETY: The transition step keeps both computed values alive for the comparison.
+    let (old_value, new_value) = unsafe { (&*old_value, &*new_value) };
+    if property_id == crate::css::property_metadata::property_id::TRANSFORM
+        && crate::css::animation::can_interpolate_matching_transforms(old_value, new_value)
+    {
+        return true;
+    }
+
+    let result = crate::css::animation::interpolate_value(Some(context), property_id, old_value, new_value, 0.5);
     assert!(result.handled);
     result.value.is_some()
 }

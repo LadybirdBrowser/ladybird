@@ -6191,6 +6191,47 @@ fn padded_transform_lists<'a>(
     Some((from_values, to_values))
 }
 
+/// Whether the transform lists can interpolate argument by argument without a reference box.
+/// Leave list padding, conversion between functions and matrix decomposition to the full interpolator.
+pub(crate) fn can_interpolate_matching_transforms(from: &StyleValueData, to: &StyleValueData) -> bool {
+    let (Some((from, from_separator, from_collapsible)), Some((to, to_separator, to_collapsible))) =
+        (transform_list_values(from), transform_list_values(to))
+    else {
+        return false;
+    };
+    if from.len() != to.len() || from_separator != to_separator || from_collapsible != to_collapsible {
+        return false;
+    }
+
+    from.iter().zip(to).all(|(from, to)| {
+        let (StyleValueData::Transformation(from), StyleValueData::Transformation(to)) = (from.data(), to.data())
+        else {
+            return false;
+        };
+        let function = from.transform_function;
+        if function != to.transform_function || !is_2d_transform(function) {
+            return false;
+        }
+
+        let (from, to) = (from.values.as_slice(), to.values.as_slice());
+        if from.len() != to.len() {
+            return false;
+        }
+        match from.len() {
+            1 => {}
+            2 if matches!(function, TRANSFORM_FUNCTION_SCALE | TRANSFORM_FUNCTION_TRANSLATE) => {}
+            _ => return false,
+        }
+        from.iter().zip(to).all(|(from, to)| match (from.data(), to.data()) {
+            (StyleValueData::Angle { unit: 0, .. }, StyleValueData::Angle { unit: 0, .. })
+            | (StyleValueData::Number { .. }, StyleValueData::Number { .. })
+            | (StyleValueData::Percentage { .. }, StyleValueData::Percentage { .. }) => true,
+            (StyleValueData::Length { unit: from, .. }, StyleValueData::Length { unit: to, .. }) => from == to,
+            _ => false,
+        })
+    })
+}
+
 fn interpolate_transform_list(
     context: Option<&FfiAnimationContext>,
     property_id: u16,
@@ -10675,6 +10716,43 @@ mod tests {
             .zip(identity_matrix().into_iter().flatten())
         {
             assert!((actual - expected).abs() < 1e-6, "{matrix:?}");
+        }
+    }
+
+    #[test]
+    fn matching_transform_checks_agree_with_interpolation() {
+        use crate::css::property_metadata::property_id::TRANSFORM;
+        for (start, end, simple) in [
+            ("translate(9px) rotate(25deg)", "translate(9px) rotate(-25deg)", true),
+            ("scale(1, 2) translateX(40%)", "scale(0, 3) translateX(10%)", true),
+            ("translate(10px, 30%) scaleY(1)", "translate(0px, 60%) scaleY(2)", true),
+            ("none", "rotate(25deg)", false),
+            ("translateX(5px)", "translateX(10%)", false),
+            ("translateX(calc(10% + 5px))", "translateX(20%)", false),
+            ("scale(1) rotate(30deg)", "scale(2) translateX(5px)", false),
+            ("translateZ(1px)", "translateZ(2px)", false),
+            ("translate(5px)", "translate(5px, 0px)", false),
+            ("rotate(30deg)", "scale(1)", false),
+            ("matrix(0,0,0,0,0,0)", "matrix(1,0,0,1,0,0)", false),
+        ] {
+            let from = computed_transform_value(TRANSFORM, start);
+            let to = computed_transform_value(TRANSFORM, end);
+            assert_eq!(
+                can_interpolate_matching_transforms(from.data(), to.data()),
+                simple,
+                "{start} to {end}"
+            );
+            if simple {
+                let context = FfiAnimationContext {
+                    has_transform_reference_box: true,
+                    transform_reference_box_width: 120.0,
+                    transform_reference_box_height: 80.0,
+                    ..animation_context(false)
+                };
+                let midpoint = |context| serialized(interpolate_value(context, TRANSFORM, from.data(), to.data(), 0.5));
+                let direct = midpoint(None).expect("matching transforms interpolate without a reference box");
+                assert_eq!(Some(direct), midpoint(Some(&context)), "{start} to {end}");
+            }
         }
     }
 
