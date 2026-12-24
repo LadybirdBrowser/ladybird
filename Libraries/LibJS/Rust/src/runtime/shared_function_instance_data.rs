@@ -426,6 +426,18 @@ impl SharedFunctionInstanceData {
         self.metadata_bit(asm_call_metadata::CAN_INLINE_CALL)
     }
 
+    /// The compiled code of an ordinary function that can run with just its enclosing environment
+    /// and no this binding. Test all three requirements together before setting up its frame.
+    pub(crate) fn direct_call_executable(&self) -> Option<Gc<Executable>> {
+        let mask = asm_call_metadata::CAN_INLINE_CALL
+            | asm_call_metadata::FUNCTION_ENVIRONMENT_NEEDED
+            | asm_call_metadata::USES_THIS;
+        if self.asm_call_metadata.get() & mask != asm_call_metadata::CAN_INLINE_CALL {
+            return None;
+        }
+        self.executable()
+    }
+
     /// Whether a call of the function, an async function, can run its bytecode in an inline frame, which returns the
     /// function's promise to its caller (see `ExecutionContext::returns_promise_to_caller`).
     pub fn can_inline_async_call(&self) -> bool {

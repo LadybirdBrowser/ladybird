@@ -237,17 +237,21 @@ pub fn call_function_object(
     // OPTIMIZATION: For an already compiled ordinary function that needs neither a new environment nor a
     //               this binding, the same executable sizes the frame and runs it. Nothing between those
     //               steps can collect and flush its code. Keep the native caller's execution context boundary.
-    let direct = function
-        .downcast::<EcmascriptFunctionObject>()
-        .filter(|callee| callee.can_inline_call() && !callee.function_environment_needed() && !callee.uses_this())
-        .map(|callee| (callee, callee.inline_call_executable()));
+    let direct = function.downcast::<EcmascriptFunctionObject>().and_then(|callee| {
+        let executable = callee.shared_data().direct_call_executable()?;
+        Some((callee, executable))
+    });
     let info = match direct {
         Some((callee, executable)) => callee.frame_info_for_executable(&executable, arguments_list.len()),
         None => frame_info_for_call(vm, &function, arguments_list)?,
     };
     with_callee_context(vm, &function, arguments_list, info, |context| {
         if let Some((callee, executable)) = direct {
-            callee.prepare_for_ordinary_call(vm, context, None);
+            // NB: The fresh frame already has undefined as new.target. With no new function
+            //     environment, the context gets its variable environment from the function.
+            context.function.set(Some(callee.upcast()));
+            context.lexical_environment.set(callee.environment());
+            vm.push_execution_context_in_realm(NonNull::from(context), Some(callee.shape().realm()));
             let result = vm.run_executable(NonNull::from(context), executable, 0);
             vm.pop_execution_context();
             return result.map_err(Throw::new);
