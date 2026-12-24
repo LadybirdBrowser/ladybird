@@ -21,7 +21,9 @@ use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
 use super::ffi::{
     invalidate, perform_host_effects, run_procedure, run_procedure_on, web_animation_perform_host_effect,
 };
-use super::keyframes::{KeyframeProperty, KeyframeSet, ProcessedKeyframe, key_of_offset};
+use super::keyframes::{
+    KeyframeProperty, KeyframeSet, NamedRangeKeyframeOffset, NamedRangeKeyframes, ProcessedKeyframe, key_of_offset,
+};
 use super::procedures::{self, AnimationError};
 use super::timeline::{TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimelineInsetEdge};
 use super::timing::{AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
@@ -189,6 +191,10 @@ pub fn serialize_property_value(value: &StyleValue) -> ak::Utf16String {
 /// the properties it declares.
 pub struct KeyframeSetInput<'a> {
     pub computed_offset: f64,
+    /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+    /// The named timeline range, the host's `TimelineRangeName`, and the percentage of it the keyframe is attached to,
+    /// in place of its computed offset, if any.
+    pub named_range_offset: Option<(u8, f64)>,
     pub composite: CompositeOperationOrAuto,
     pub easing: &'a ParsedEasing,
     pub properties: &'a [(KeyframePropertyName, StyleValue)],
@@ -225,8 +231,14 @@ impl From<super::keyframe_reflection::CssKeyframe> for CssKeyframeValues {
     }
 }
 
-/// The keyframe set the style engine runs of keyframes script gave a KeyframeEffect.
-pub struct KeyframeSetRef(Arc<KeyframeSet>);
+/// The keyframe set the style engine runs of keyframes script gave a KeyframeEffect, or the keyframes it is made of
+/// once a timeline places those attached to named timeline ranges.
+pub struct KeyframeSetRef(KeyframeSetSource);
+
+enum KeyframeSetSource {
+    Set(Arc<KeyframeSet>),
+    NamedRanges(NamedRangeKeyframes),
+}
 
 impl KeyframeSetRef {
     pub fn from_keyframes(keyframes: &[KeyframeSetInput<'_>]) -> Self {
@@ -246,10 +258,13 @@ impl KeyframeSetRef {
         keyframes: &[KeyframeSetInput<'_>],
         resource_context: Option<super::keyframes::ResourceContext>,
     ) -> Self {
-        let keyframes = keyframes
+        let keyframes: Vec<_> = keyframes
             .iter()
             .map(|keyframe| ProcessedKeyframe {
                 key: key_of_offset(keyframe.computed_offset),
+                named_range_offset: keyframe
+                    .named_range_offset
+                    .map(|(name, percentage)| NamedRangeKeyframeOffset { name, percentage }),
                 composite: keyframe.composite,
                 easing: Some(keyframe.easing.easing.clone()),
                 declarations: keyframe
@@ -267,10 +282,16 @@ impl KeyframeSetRef {
                     .collect(),
             })
             .collect();
-        Self(Arc::new(KeyframeSet::from_processed_keyframes(
+        if keyframes.iter().any(|keyframe| keyframe.named_range_offset.is_some()) {
+            return Self(KeyframeSetSource::NamedRanges(NamedRangeKeyframes {
+                keyframes,
+                resource_context,
+            }));
+        }
+        Self(KeyframeSetSource::Set(Arc::new(KeyframeSet::from_processed_keyframes(
             keyframes,
             resource_context,
-        )))
+        ))))
     }
 }
 
@@ -301,7 +322,9 @@ pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<N
 
 /// Notes what the `attr()`s of the keyframes `effect` runs can read of `target`, the element it targets.
 fn note_attr_names_read_by_keyframes(effect: &AnimationEffectCell, target: NonNull<c_void>) {
-    let Some(keyframe_set) = effect.borrow().keyframes().cloned() else {
+    // NB: Keyframes attached to named timeline ranges that the timeline does not place yet are noted too, as a timeline
+    //     can place them without the keyframes being set again.
+    let Some(keyframe_set) = effect.borrow().keyframes_as_if_all_placed() else {
         return;
     };
     // SAFETY: The effect keeps the element it targets alive.
@@ -373,15 +396,26 @@ impl EffectRecordRef {
 
     /// Sets the keyframes the effect runs, invalidating the style it produces where they change.
     pub fn set_keyframe_set(&self, keyframe_set: KeyframeSetRef) {
-        if self
-            .0
-            .borrow()
-            .keyframes()
-            .is_some_and(|keyframes| Arc::ptr_eq(keyframes, &keyframe_set.0))
-        {
-            return;
+        match keyframe_set.0 {
+            KeyframeSetSource::Set(keyframe_set) => {
+                if self
+                    .0
+                    .borrow()
+                    .keyframes()
+                    .is_some_and(|keyframes| Arc::ptr_eq(keyframes, &keyframe_set))
+                {
+                    return;
+                }
+                self.0.borrow_mut().set_keyframes(Some(keyframe_set));
+            }
+            KeyframeSetSource::NamedRanges(keyframes) => {
+                let animation = self.0.borrow().associated_animation();
+                let timeline = animation.and_then(|animation| animation.borrow().timeline_state());
+                self.0
+                    .borrow_mut()
+                    .set_named_range_keyframes(keyframes, timeline.as_ref());
+            }
         }
-        self.0.borrow_mut().set_keyframes(Some(keyframe_set.0));
         if let Some(target) = self.target_element() {
             note_attr_names_read_by_keyframes(&self.0, target);
         }
@@ -392,6 +426,17 @@ impl EffectRecordRef {
     /// through.
     pub fn set_object_cell(&self, object_cell: Option<NonNull<c_void>>) {
         self.0.set_object_cell(object_cell);
+    }
+
+    /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+    /// The computed keyframe offset of the keyframe at `index` of those script gave the effect, where it is attached
+    /// to a named timeline range: none where the timeline has no such range.
+    #[must_use]
+    pub fn named_range_keyframe_offset(&self, index: usize) -> Option<f64> {
+        self.0
+            .borrow()
+            .named_range_keyframe_offsets()
+            .and_then(|offsets| offsets.get(index).copied().flatten())
     }
 
     #[must_use]
@@ -1362,6 +1407,13 @@ pub fn timeline_range_name_to_string(name: u8) -> Option<&'static str> {
         7 => "scroll",
         _ => unreachable!("the host names a timeline range it knows"),
     })
+}
+
+/// https://drafts.csswg.org/scroll-animations-1/#typedef-timeline-range-name
+/// The host's `TimelineRangeName` that `name` names, if it names one.
+#[must_use]
+pub fn timeline_range_name_from_string(name: &str) -> Option<u8> {
+    (1..=7).find(|&range| timeline_range_name_to_string(range) == Some(name))
 }
 
 pub use super::css_events::FfiCssEventType as CssEventType;

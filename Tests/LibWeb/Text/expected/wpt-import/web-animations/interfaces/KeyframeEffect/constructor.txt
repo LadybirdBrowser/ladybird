@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 175 tests
 
-172 Pass
-3 Fail
+174 Pass
+1 Fail
 Pass	A KeyframeEffect can be constructed with no frames
 Pass	easing values are parsed correctly when passed to the KeyframeEffect constructor in KeyframeEffectOptions
 Pass	Invalid easing values are correctly rejected when passed to the KeyframeEffect constructor in KeyframeEffectOptions
@@ -122,8 +122,8 @@ Pass	A KeyframeEffect can be constructed with a single keyframe sequence with nu
 Pass	A KeyframeEffect constructed with a single keyframe sequence with null offset roundtrips
 Pass	A KeyframeEffect can be constructed with a single keyframe sequence with string offset
 Pass	A KeyframeEffect constructed with a single keyframe sequence with string offset roundtrips
-Fail	A KeyframeEffect can be constructed with a single keyframe sequence with a single calc() offset
-Fail	A KeyframeEffect constructed with a single keyframe sequence with a single calc() offset roundtrips
+Pass	A KeyframeEffect can be constructed with a single keyframe sequence with a single calc() offset
+Pass	A KeyframeEffect constructed with a single keyframe sequence with a single calc() offset roundtrips
 Pass	A KeyframeEffect can be constructed with a one property keyframe sequence with some omitted offsets
 Pass	A KeyframeEffect constructed with a one property keyframe sequence with some omitted offsets roundtrips
 Pass	A KeyframeEffect can be constructed with a one property keyframe sequence with some null offsets

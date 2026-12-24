@@ -725,6 +725,13 @@ impl ViewTimelineMetrics {
         }
     }
 
+    /// The timeline time at `percentage` of the named timeline range `name`, the host's `TimelineRangeName`, where the
+    /// cover range is not empty.
+    pub(crate) fn time_at_range_offset(&self, name: u8, percentage: f64) -> Option<TimeValue> {
+        let range = self.interval_for_range_name(TimelineRangeName::from_host(name));
+        self.time_at(range.start + (range.end - range.start) * percentage / 100.0)
+    }
+
     /// The timeline time at the scroll offset `position`, as a proportion of the cover range, which spans the entire
     /// timeline, where the cover range is not empty.
     fn time_at(&self, position: f64) -> Option<TimeValue> {
@@ -1338,6 +1345,10 @@ impl TimelineCell {
             attachment_interval: record
                 .scroll()
                 .map(|scroll| scroll.interval_for_attachment_range(range)),
+            view_metrics: record
+                .scroll()
+                .and_then(|scroll| scroll.view.as_ref()?.last_metrics)
+                .filter(|metrics| metrics.time_at(0.0).is_some()),
             is_progress_based: record.is_progress_based(),
         }
     }

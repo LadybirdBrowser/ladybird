@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Timeline offsets in programmatic keyframes
+Pass	String offsets in programmatic keyframes
+Pass	Invalid timeline offset in programmatic keyframe throws
+Pass	Timeline offsets in programmatic keyframes adjust for change in timeline
+Pass	Timeline offsets in programmatic keyframes resolved when updating the animation effect

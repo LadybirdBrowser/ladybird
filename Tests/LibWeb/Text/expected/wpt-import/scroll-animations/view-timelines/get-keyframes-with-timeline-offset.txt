@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Report specified timeline offsets
+Pass	Computed offsets can be outside [0,1] for keyframes with timeline offsets
+Pass	Offsets can be outside [0%,100%] for keyframes with timeline range names
+Pass	Retain specified ordering of keyframes with timeline offsets
+Pass	Include unreachable keyframes
+Pass	Mix of computed and timeline offsets.

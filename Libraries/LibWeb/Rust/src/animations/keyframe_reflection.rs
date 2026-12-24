@@ -84,7 +84,7 @@ fn declared_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
 
     let default_easing = &effect.default_easing;
     let mut append_frame =
-        |key: u64,
+        |key: i64,
          easing: Option<&RetainedStyleValueData>,
          composite: CompositeOperationOrAuto,
          declarations: &mut dyn Iterator<Item = (KeyframeProperty, &RetainedStyleValueData)>| {
