@@ -372,7 +372,7 @@ pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
     unsafe { &*core::ptr::from_ref(node).cast() }
 }
 
-/// Dispatches `event`, which triggers no activation, to `target`, and answers false if its canceled flag is set.
+/// Dispatches `event` to `target`, and answers false if its canceled flag is set.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 ///
 /// Runs script.
@@ -380,6 +380,29 @@ pub fn dispatch_event(cx: impl OnMainThread, event: &EventCell, target: &EventTa
     let mut main_thread = main_thread(cx);
     let event = EventRef::from_cell(event, &main_thread);
     super::dispatch::dispatch_event_at(&mut main_thread, event, event_target(cx, target)).not_canceled
+}
+
+/// Dispatches `event` to `target`, and returns the legacyOutputDidListenersThrowFlag.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+///
+/// Runs script.
+pub fn dispatch_event_with_legacy_output_did_listeners_throw_flag(
+    cx: impl OnMainThread,
+    event: &EventCell,
+    target: &EventTargetCell,
+) -> bool {
+    let mut main_thread = main_thread(cx);
+    let event = EventRef::from_cell(event, &main_thread);
+    let target = event_target(cx, target);
+    let mut legacy_output_did_listeners_throw = false;
+    super::dispatch::dispatch_event(
+        &mut main_thread,
+        event,
+        target,
+        target,
+        &mut legacy_output_did_listeners_throw,
+    );
+    legacy_output_did_listeners_throw
 }
 
 /// Whether a target on the path `event`, which is not being dispatched, would take from the node `target` has a listener

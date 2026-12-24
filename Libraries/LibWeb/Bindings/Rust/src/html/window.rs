@@ -654,7 +654,11 @@ impl Window {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
-    fn run_activation_notification_steps(vm: &Vm, document: &CppDocument, notify_page_client: NotifyPageClient) {
+    pub(crate) fn run_activation_notification_steps(
+        vm: &Vm,
+        document: &CppDocument,
+        notify_page_client: NotifyPageClient,
+    ) {
         // 1. Assert: document is fully active.
         // AD-HOC: The spec asserts this, but we return instead — so input reaching a document as it's being torn down
         //         can't crash.

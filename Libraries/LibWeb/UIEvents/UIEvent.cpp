@@ -10,7 +10,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/EventNames.h>
@@ -26,7 +25,7 @@ struct UserInputEventData {
 };
 
 // Called by Bindings/Rust/src/ui_events/ui_event.rs.
-extern "C" void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType, DOM::RustFFI::InputType, bool is_activation_triggering_input_event, UserInputEventData*);
+extern "C" void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType, DOM::RustFFI::InputType, UserInputEventData*);
 
 UIEventData ui_event_data(Utf16FlyString const& type, UIEventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
@@ -67,7 +66,7 @@ static Utf16FlyString const& user_input_event_type(DOM::RustFFI::UserInputEventT
     VERIFY_NOT_REACHED();
 }
 
-void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType type, DOM::RustFFI::InputType input_type, bool is_activation_triggering_input_event, UserInputEventData* data)
+void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType type, DOM::RustFFI::InputType input_type, UserInputEventData* data)
 {
     using Type = DOM::RustFFI::UserInputEventType;
     auto& document = target->document();
@@ -89,12 +88,6 @@ void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::Use
         .ui_event = ui_event_data(user_input_event_type(type), event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document))),
         .input_type_name = type == DOM::RustFFI::UserInputEventType::BeforeInput ? InputTypes::input_type_name(input_type) : 0,
     };
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-processing-model
-    // When a user interaction causes firing of an activation triggering input event in a Document document, the user
-    // agent must perform the following activation notification steps before dispatching the event:
-    if (is_activation_triggering_input_event)
-        HTML::Window::run_activation_notification_steps(document);
 }
 
 }

@@ -162,12 +162,6 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
 
 Window::~Window() = default;
 
-bool Window::dispatch_event(DOM::Event& event)
-{
-    bool legacy_output_did_listeners_throw = false;
-    return DOM::RustFFI::rust_dom_dispatch(&event, this, this, &legacy_output_did_listeners_throw);
-}
-
 // https://dom.spec.whatwg.org/#concept-event-dispatch
 bool Window::dispatch_event_with_legacy_target_override(DOM::Event& event)
 {

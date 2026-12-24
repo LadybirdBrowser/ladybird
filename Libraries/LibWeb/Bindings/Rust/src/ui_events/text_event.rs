@@ -83,7 +83,7 @@ impl TextEvent {
 /// fired at `target`, and which the dispatch in libweb_rust calls through its event hooks.
 pub(crate) fn create_text_input_event(target: &NodeCell, data: &Utf16String) -> EventRef {
     let (ui_event, _) =
-        UIEvent::new_for_user_input::<TextEvent>(target, UserInputEventType::TextInput, InputType::InsertText, false);
+        UIEvent::new_for_user_input::<TextEvent>(target, UserInputEventType::TextInput, InputType::InsertText);
     let object = allocate(Vm::of_this_thread(), |_| TextEvent {
         ui_event,
         data: RefCell::new(data.clone()),

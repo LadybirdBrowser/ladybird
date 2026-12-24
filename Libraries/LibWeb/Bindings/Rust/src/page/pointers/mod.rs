@@ -43,11 +43,11 @@ use self::press::{MousePosition, MousePress, WeakNodeSlot};
 use self::slider_drag::SliderDrag;
 use self::wheel::WheelLatch;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::web_bindings_dispatch_event;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
+use crate::dom::event_target;
 use crate::html::drag_and_drop::DragAndDropOperationRef;
 use crate::ui_events::platform_event::{PRIMARY_BUTTON, PlatformPointerInput, PointerProperties, PointerType};
 use crate::ui_events::pointer_event::MOUSE_POINTER_ID;
@@ -403,8 +403,11 @@ unsafe fn dom_node(node: NonNull<NodeCell>) -> DomNode {
 
 /// Dispatches `event` to `target`, and answers whether it was not canceled. Runs script.
 fn dispatch(target: DomNode, event: &AnyEvent) -> bool {
-    // SAFETY: The node is a live EventTarget, and the event is live.
-    unsafe { web_bindings_dispatch_event(target.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
+    event_target::dispatch(
+        Vm::of_this_thread(),
+        dom_bindings::event_target_of_node(target.cell()),
+        *event,
+    )
 }
 
 /// Dispatches `event` to the window of `document`, and answers whether it was not canceled. Runs script.
@@ -413,6 +416,5 @@ fn dispatch_to_window(document: DomNode, event: &AnyEvent) -> bool {
     let Some(window) = unsafe { CppDocument::from_raw(document.as_ptr()) }.window() else {
         return true;
     };
-    // SAFETY: The window is a live EventTarget, and the event is live.
-    unsafe { web_bindings_dispatch_event(window.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
+    window.as_event_target().dispatch_event(*event)
 }

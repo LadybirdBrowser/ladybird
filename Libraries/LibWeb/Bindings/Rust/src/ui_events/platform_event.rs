@@ -25,14 +25,13 @@ use super::touch_event::{TouchEvent, TouchEventModifiers};
 use super::ui_event::{UIEvent, UIEventData};
 use super::wheel_event::WheelEvent;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{
-    CppEventTarget, current_high_resolution_time_of_node_document, web_bindings_dispatch_event,
-};
+use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time_of_node_document};
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::window_proxy_of_document;
 use crate::dom::event::{AnyEvent, EventInterface, dispatch_an_event_of_the_user_agent};
+use crate::dom::event_target;
 
 /// The UIEvents::KeyModifier flags of PlatformPointerInput::modifiers.
 pub(crate) const KEY_MODIFIER_ALT: u32 = 1 << 0;
@@ -495,10 +494,7 @@ pub(crate) fn create_platform_wheel_event(
 /// Fires the events of a click of the mouse at `node`. Answers whether the click may run its activation behavior.
 pub(crate) fn fire_click_events(vm: &Vm, node: DomNode, input: &PlatformPointerInput) -> bool {
     let document = DomNode::from(dom_bindings::node_document(on_main_thread(vm), node.cell()));
-    let fire = |event: AnyEvent| {
-        // SAFETY: The node is a live EventTarget, and the event is live.
-        unsafe { web_bindings_dispatch_event(node.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
-    };
+    let fire = |event: AnyEvent| event_target::dispatch(vm, dom_bindings::event_target_of_node(node.cell()), event);
     let fire_pointer_event = |r#type| fire(create_platform_pointer_event(vm, document, r#type, input, None));
     if input.button != PRIMARY_BUTTON {
         // https://w3c.github.io/pointerevents/#auxclick
@@ -614,6 +610,5 @@ pub(crate) fn fire_touch_event(
             dom_bindings::event_path_has_non_passive_listener(on_main_thread(vm), event.cell(), target.cell());
         event.core().set_cancelable(has_non_passive_listener);
     }
-    // SAFETY: The target and the event are live.
-    unsafe { web_bindings_dispatch_event(target.as_ptr(), core::ptr::from_ref(event.cell()).cast_mut().cast()) }
+    event_target::dispatch(vm, dom_bindings::event_target_of_node(target.cell()), event)
 }

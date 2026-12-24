@@ -64,7 +64,6 @@ public:
     void set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject&);
 
     // ^DOM::EventTarget
-    virtual bool dispatch_event(DOM::Event&) override;
     bool dispatch_event_with_legacy_target_override(DOM::Event&);
 
     virtual Optional<URL::Origin> extract_an_origin() const override;

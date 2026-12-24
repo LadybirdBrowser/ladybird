@@ -65,8 +65,6 @@ extern "C" {
 RustEventTarget* web_bindings_create_event_target();
 void web_bindings_set_event_target_owner(RustEventTarget*, RustInterfaceCell* owner, RustEventTarget::OwnerSteps const*);
 void web_bindings_set_event_listener_list_changed_steps(RustEventTarget*, RustEventTarget::OwnerSteps const*);
-bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
-bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget*, DOM::Event*);
 }
 
 RustEventTarget* web_bindings_create_event_target()
@@ -82,18 +80,6 @@ void web_bindings_set_event_target_owner(RustEventTarget* event_target, RustInte
 void web_bindings_set_event_listener_list_changed_steps(RustEventTarget* event_target, RustEventTarget::OwnerSteps const* steps)
 {
     event_target->set_event_listener_list_changed_steps(*steps);
-}
-
-bool web_bindings_dispatch_event(DOM::EventTarget* target, DOM::Event* event)
-{
-    return target->dispatch_event(*event);
-}
-
-bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget* target, DOM::Event* event)
-{
-    bool legacy_output_did_listeners_throw_flag = false;
-    DOM::RustFFI::rust_dom_dispatch(event, target, target, &legacy_output_did_listeners_throw_flag);
-    return legacy_output_did_listeners_throw_flag;
 }
 
 // Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/dom_event_target.rs.

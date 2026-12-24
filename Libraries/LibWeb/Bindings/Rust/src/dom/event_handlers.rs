@@ -104,7 +104,7 @@ pub(crate) fn compile_event_handler(vm: &Vm, uncompiled_handler: &UncompiledEven
     //       Otherwise, eventTarget is a Window object, let element be null, and document be eventTarget's associated
     //       Document.
     let element = dom_bindings::event_target_as_node(cx, event_target);
-    let document = document_of(vm, event_target);
+    let document = document_of_event_target(vm, event_target);
 
     //    2. If scripting is disabled for document, then return null.
     if dom_bindings::is_scripting_disabled(cx, document.cell()) {

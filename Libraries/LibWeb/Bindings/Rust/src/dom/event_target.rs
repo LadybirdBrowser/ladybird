@@ -14,8 +14,10 @@
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
+use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libjs_rust::api::{EmbedderCell, Gc, Object, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventListenerRef, EventTargetCell};
+use libweb_rust::dom::event::EventCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::{CallbackInterface, CallbackInterfaceObject, CallbackTypeData};
@@ -29,9 +31,13 @@ use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::promise::OnceSteps;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
+use crate::dom::document::document_of;
 use crate::dom::dom_event_listener::{DomEventListener, DomEventListenerInit, event_listener_ref};
 use crate::dom::event::AnyEvent;
 use crate::html::environments::incumbent_settings_object;
+use crate::html::window::{NotifyPageClient, Window};
+use crate::ui_events::keyboard_event::KeyboardEvent;
+use crate::ui_events::pointer_event::{PointerEvent, is_mouse_pointer_event};
 
 unsafe extern "C" {
     fn web_dom_event_target_create_for_constructor() -> *mut c_void;
@@ -252,6 +258,59 @@ pub(crate) fn remove_event_listener(
     Ok(())
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event
+fn is_activation_triggering_input_event(event: AnyEvent) -> bool {
+    // An activation triggering input event is any event whose isTrusted attribute is true and whose type is one of:
+    if !event.core().is_trusted() {
+        return false;
+    }
+
+    match event.core().r#type().raw_identity() {
+        // "keydown", provided the key is neither the Esc key nor a shortcut key reserved by the user agent;
+        ak::fly_string_raw!("keydown") => event
+            .downcast::<KeyboardEvent>()
+            .is_none_or(|event| event.key_code_value() != KeyCode::Key_Escape as u32),
+
+        // "mousedown";
+        ak::fly_string_raw!("mousedown") => true,
+
+        // "pointerdown", provided the event's pointerType is "mouse";
+        ak::fly_string_raw!("pointerdown") => is_mouse_pointer_event(event.cell()),
+
+        // "pointerup", provided the event's pointerType is not "mouse"; or
+        ak::fly_string_raw!("pointerup") => {
+            event.downcast::<PointerEvent>().is_some() && !is_mouse_pointer_event(event.cell())
+        }
+
+        // "touchend".
+        ak::fly_string_raw!("touchend") => true,
+
+        _ => false,
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/interaction.html#user-activation-processing-model
+pub(crate) fn run_activation_notification_steps_before_dispatching(
+    vm: &Vm,
+    event_target: &EventTargetCell,
+    event: AnyEvent,
+) {
+    // When a user interaction causes firing of an activation triggering input event in a Document document, the user
+    // agent must perform the following activation notification steps before dispatching the event:
+    if is_activation_triggering_input_event(event)
+        && let Some(node) = dom_bindings::event_target_as_node(on_main_thread(vm), event_target)
+    {
+        Window::run_activation_notification_steps(vm, &document_of(vm, node.cell()), NotifyPageClient::Yes);
+    }
+}
+
+/// Dispatches the event to the event target, and returns false if its canceled flag is set. Runs script.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+pub(crate) fn dispatch(vm: &Vm, event_target: &EventTargetCell, event: AnyEvent) -> bool {
+    run_activation_notification_steps_before_dispatching(vm, event_target, event);
+    dom_bindings::dispatch_event(on_main_thread(vm), event.cell(), event_target)
+}
+
 /// https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
 pub(crate) fn dispatch_event(
     this: &DomEventTarget,
@@ -277,8 +336,6 @@ pub(crate) fn dispatch_event(
     event.core().set_is_trusted(false);
 
     // 3. Return the result of dispatching event to this.
-    // NB: The event is not trusted, so EventTarget::dispatch_event() has no activation notification steps to run
-    //     before it dispatches it, and libweb_rust dispatches it without C++.
     Ok(dom_bindings::dispatch_untrusted_event(cx, event.cell(), this.cell()))
 }
 
@@ -316,4 +373,10 @@ pub extern "C" fn web_dom_event_target_add_event_listener(
             ..FlattenedOptions::default()
         },
     );
+}
+
+/// Dispatches the event to the event target, for C++. https://dom.spec.whatwg.org/#concept-event-dispatch
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_event_target_dispatch_event(event_target: &EventTargetCell, event: &EventCell) -> bool {
+    dispatch(Vm::of_this_thread(), event_target, AnyEvent::of_cell(event))
 }

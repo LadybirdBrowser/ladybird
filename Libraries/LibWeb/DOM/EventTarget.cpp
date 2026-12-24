@@ -26,12 +26,7 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/KeyboardEvent.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWebCommon/UIEvents/KeyCode.h>
 
 namespace Web::DOM {
 
@@ -39,6 +34,7 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/dom/event_target.rs.
 void web_dom_event_target_add_event_listener(EventTarget*, FlatPtr type, WebIDL::CallbackType*, bool capture, bool once);
+bool web_dom_event_target_dispatch_event(EventTarget*, Event*);
 }
 
 GC_DEFINE_ALLOCATOR(EventTarget);
@@ -231,57 +227,7 @@ void EventTarget::erase_all_event_listeners_and_handlers()
 
 bool EventTarget::dispatch_event(Event& event)
 {
-    // https://html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event
-    auto is_activation_triggering_input_event = [&]() -> bool {
-        // An activation triggering input event is any event whose isTrusted attribute is true and whose type is one of:
-        if (!event.is_trusted())
-            return false;
-
-        // keydown, provided the key is neither the Esc key nor a shortcut key reserved by the user agent.
-        if (event.type() == UIEvents::EventNames::keydown)
-            return UIEvents::keyboard_event_key_code(event) != static_cast<u32>(UIEvents::KeyCode::Key_Escape);
-
-        // mousedown.
-        if (event.type() == UIEvents::EventNames::mousedown)
-            return true;
-
-        // pointerdown, provided the event's pointerType is "mouse".
-        if (event.type() == UIEvents::EventNames::pointerdown) {
-            if (auto pointer_type = UIEvents::pointer_event_pointer_type(event); pointer_type.has_value())
-                return *pointer_type == u"mouse"sv;
-        }
-
-        // pointerup, provided the event's pointerType is not "mouse".
-        if (event.type() == UIEvents::EventNames::pointerup) {
-            if (auto pointer_type = UIEvents::pointer_event_pointer_type(event); pointer_type.has_value())
-                return *pointer_type != u"mouse"sv;
-        }
-
-        // touchend.
-        if (event.type() == UIEvents::EventNames::touchend)
-            return true;
-
-        return false;
-    };
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-processing-model
-    // When a user interaction causes firing of an activation triggering input event in a Document document,
-    // the user agent must perform the following activation notification steps before dispatching the event:
-    if (is_activation_triggering_input_event()) {
-        GC::Ptr<Document> document = [&]() -> GC::Ptr<Document> {
-            if (auto* window = as_if<HTML::Window>(*this))
-                return window->associated_document();
-            if (auto* node = as_if<Node>(*this))
-                return node->document();
-            return nullptr;
-        }();
-
-        if (document)
-            HTML::Window::run_activation_notification_steps(*document);
-    }
-
-    bool legacy_output_did_listeners_throw = false;
-    return RustFFI::rust_dom_dispatch(&event, this, this, &legacy_output_did_listeners_throw);
+    return web_dom_event_target_dispatch_event(this, &event);
 }
 
 bool EventTarget::has_event_listener(Utf16FlyString const& type) const
