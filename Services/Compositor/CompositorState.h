@@ -14,7 +14,6 @@
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
-#include <Compositor/AnimatedImage.h>
 #include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/ContextRasterTargets.h>
 #include <Compositor/Direct3DCompletionFence.h>
@@ -74,8 +73,7 @@ public:
     void connect_video_presentation(WebContentClientId, IPC::ChannelEnd<VideoPresentationClientEndpoint> const&);
     void register_animated_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
     void unregister_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
-    void set_image_animation_start_time(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Optional<MonotonicTime>);
-    void animated_image_frames_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Vector<Gfx::DecodedImageFrame>);
+    void animated_image_frames_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, ReadonlySpan<Gfx::DecodedImageFrame>);
     // The client's image decoder is gone, or another one took its place.
     void image_decoder_changed(ConnectionFromWebContent&, bool last_one_had_answered);
 
@@ -83,7 +81,6 @@ public:
     void register_still_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&, Optional<u8> reduction_denominator_of_pixels);
     void unregister_still_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     void still_image_was_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Compositing::RegisteredImageFrame&, Optional<Gfx::DecodedImageFrame>);
-    AnimatedImage const* animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId) const;
     // The messages of WebContent and of a presentation that the scroll and input logic takes undecoded.
     IPC::RawMessage::OutcomeInRust handle_message_from_web_content(WebContentClientId, IPC::RawMessage&);
     // Hands a message that is prepared on another thread over to that thread as it arrives, payload and all.
@@ -237,16 +234,8 @@ private:
     bool m_screenshot_check_is_scheduled { false };
     u64 m_next_pending_screenshot_id { 1 };
 
-    AnimatedImage* animated_image_mutable(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     template<typename Callback>
-    void for_each_context_drawing_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Callback);
-    // The reduction of the image that has a pixel for each it is drawn on, if something draws it where a viewer sees it.
-    Optional<u8> reduction_denominator_of_animated_image_in_view(ConnectionFromWebContent*, Compositing::ImageFrameResourceId);
-    void show_animated_image_frame(ConnectionFromWebContent*, Compositing::ImageFrameResourceId, Gfx::DecodedImageFrame const&);
-    void update_animated_images();
-    void schedule_animated_image_update(AK::Duration delay);
-    HashMap<ConnectionFromWebContent*, HashMap<u64, NonnullOwnPtr<AnimatedImage>>> m_animated_images;
-    RefPtr<Core::Timer> m_animated_image_update_timer;
+    void for_each_context_drawing_image(ConnectionFromWebContent const&, Compositing::ImageFrameResourceId, Callback);
 
     RefPtr<Compositing::RegisteredImageFrame> registered_image_frame_of(WebContentClientId, Compositing::ImageFrameResourceId) const;
 

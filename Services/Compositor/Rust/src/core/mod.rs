@@ -6,6 +6,7 @@
 
 //! Context lifecycle, frame scheduling, and input routing for the compositor.
 
+mod animated_image;
 mod animated_images;
 mod canvas_captures;
 mod canvas_stillness;
@@ -822,16 +823,11 @@ impl CompositorCore {
 
     // Ends the fling of a context that is hidden, whether or not it was visible. Answers whether the context became
     // visible.
-    pub fn set_visibility(
-        &self,
-        context_id: CompositorContextId,
-        visibility: ContextVisibility,
-        now: MonotonicTime,
-    ) -> bool {
+    pub fn set_visibility(&self, context_id: CompositorContextId, visibility: ContextVisibility, now: MonotonicTime) {
         let _entered = self.enter();
 
         let Some(context) = self.context_if_present(context_id) else {
-            return false;
+            return;
         };
         if visibility == ContextVisibility::Hidden {
             let event = context.borrow_mut().end_scroll_fling();
@@ -847,9 +843,9 @@ impl CompositorCore {
         }
         if became_visible {
             self.resume_presentation_after_becoming_visible(context_id, now);
+            self.update_animated_images_later();
         }
         self.finish_entry(now);
-        became_visible
     }
 
     pub fn timer_fired(&self, number: u64, now: MonotonicTime) {
@@ -866,6 +862,7 @@ impl CompositorCore {
             Some(Timer::CanvasFrameIsDueForCapture) => self.capture_due_canvas_frames(now),
             Some(Timer::UnpaintedVideoSinksAreDueForUpdate) => self.unpainted_video_sinks_are_due_for_update(now),
             Some(Timer::StillImagesAreDue) => self.still_images_are_due(),
+            Some(Timer::AnimatedImagesAreDue) => self.update_animated_images(now),
             None => {}
         }
         self.finish_entry(now);

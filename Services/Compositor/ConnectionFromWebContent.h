@@ -45,7 +45,7 @@ public:
     void resume_after_preparing_message() { resume_handling_messages(); }
     void post_message_to_render_clock(IPC::MessageBuffer&);
     // These answer whether there is an image decoder to ask. Without one, WebContent is asked for a channel to it.
-    [[nodiscard]] bool decode_frames_of_animated_image(Compositing::ImageFrameResourceId, u32 start_frame_index, u8 reduction_denominator);
+    [[nodiscard]] bool decode_frames_of_animated_image(Compositing::ImageFrameResourceId, u32 start_frame_index, u32 count, u8 reduction_denominator);
     [[nodiscard]] bool decode_still_image(Compositing::ImageFrameResourceId, u8 reduction_denominator);
     void close_animation(Compositing::ImageFrameResourceId);
     void cancel_decode_of_still_image(Compositing::ImageFrameResourceId);
@@ -61,8 +61,6 @@ private:
 
     virtual void connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint>) override;
     virtual void image_decoder_is_in_use(IPC::Reply<bool>) override;
-    virtual void set_image_animation_start_time(Compositing::ImageFrameResourceId, Optional<MonotonicTime> start_time) override;
-    virtual Messages::CompositorWebContentServer::AnimatedImageStateForTestingResponse animated_image_state_for_testing(Compositing::ImageFrameResourceId) override;
     virtual void destroy_context(Web::CompositorContextId) override;
     virtual void register_typeface(Compositing::TypefaceRegistration) override;
     virtual void unregister_typeface(u64 typeface_id) override;

@@ -23,9 +23,11 @@ use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
     compositor_web_content_server, render_clock_server,
 };
+use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatRect, IntPoint, IntSize};
 use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
+use std::ffi::c_void;
 use std::rc::Rc;
 
 fn time(nanoseconds: i64) -> MonotonicTime {
@@ -419,7 +421,7 @@ pub extern "C" fn compositor_core_set_visibility(
     context_id: u64,
     is_visible: bool,
     now_nanoseconds: i64,
-) -> bool {
+) {
     let visibility = if is_visible {
         ContextVisibility::Visible
     } else {
@@ -429,7 +431,7 @@ pub extern "C" fn compositor_core_set_visibility(
         CompositorContextId(context_id),
         visibility,
         MonotonicTime::from_nanoseconds(now_nanoseconds),
-    )
+    );
 }
 
 #[unsafe(no_mangle)]
@@ -592,15 +594,37 @@ pub extern "C" fn compositor_core_still_image_was_decoded(
     core.still_image_was_decoded(WebContentClientId(web_content_client_id), image_id, is_decoded)
 }
 
-/// Has the core look for where contexts of the client draw the animated image.
+/// Has the core move an animated image through its frames.
+///
+/// # Safety
+///
+/// `first_frame` must point to a live `Gfx::DecodedImageFrame` of the size of the image, and `start_time_nanoseconds` must be
+/// null or valid.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_register_animated_image(
+pub unsafe extern "C" fn compositor_core_register_animated_image(
     core: &CompositorCore,
     web_content_client_id: u64,
     image_id: u64,
-    natural_size: IntSize,
+    first_frame: *const c_void,
+    frame_durations_in_milliseconds: ak::Span<'_, u32>,
+    loop_count: u32,
+    start_time_nanoseconds: *const i64,
 ) {
-    core.register_animated_image(WebContentClientId(web_content_client_id), image_id, natural_size);
+    // SAFETY: Guaranteed by the caller.
+    let (first_frame, start_time) = unsafe {
+        (
+            ImageFrameHandle::retain(first_frame),
+            start_time_nanoseconds.as_ref().copied(),
+        )
+    };
+    core.register_animated_image(
+        WebContentClientId(web_content_client_id),
+        image_id,
+        first_frame,
+        frame_durations_in_milliseconds.as_slice().to_vec(),
+        loop_count,
+        start_time.map(MonotonicTime::from_nanoseconds),
+    );
 }
 
 #[unsafe(no_mangle)]
@@ -612,16 +636,24 @@ pub extern "C" fn compositor_core_unregister_animated_image(
     core.unregister_animated_image(WebContentClientId(web_content_client_id), image_id);
 }
 
-/// The reduction at which the animated image has a pixel for each device pixel that the context draws it on, or 0 for one that
-/// it does not draw in view.
+/// Hands the core the frames that an animated image was to have decoded.
+///
+/// # Safety
+///
+/// Each frame must point to a live `Gfx::DecodedImageFrame`.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_reduction_denominator_of_animated_image_in_view(
+pub unsafe extern "C" fn compositor_core_animated_image_frames_decoded(
     core: &CompositorCore,
-    context_id: u64,
+    web_content_client_id: u64,
     image_id: u64,
-) -> u8 {
-    core.reduction_denominator_of_animated_image_in_view(CompositorContextId(context_id), image_id)
-        .unwrap_or(0)
+    frames: ak::Span<'_, *const c_void>,
+) {
+    let frames = frames.as_slice().iter();
+    // SAFETY: Guaranteed by the caller.
+    let frames = frames
+        .map(|&frame| unsafe { ImageFrameHandle::retain(frame) })
+        .collect();
+    core.animated_image_frames_decoded(WebContentClientId(web_content_client_id), image_id, frames);
 }
 
 #[unsafe(no_mangle)]
