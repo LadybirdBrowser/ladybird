@@ -6,17 +6,16 @@
 
 //! AnimationPlaybackEvent, https://drafts.csswg.org/web-animations-2/#animationplaybackevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libcompositing_rust::animation_timing::{TimeValue, TimeValueType};
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_numeric_value::{AnyCSSNumericValue, CSSNumberish};
 use crate::css::css_unit_value::CSSUnitValue;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary AnimationPlaybackEventInit of Animations/AnimationPlaybackEvent.idl.
@@ -37,13 +36,7 @@ pub(crate) struct AnimationPlaybackEvent {
     timeline_time: Option<CSSNumberish>,
 }
 
-impl Inherits<Event> for AnimationPlaybackEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(AnimationPlaybackEvent, Event, event);
 
 impl Wrappable for AnimationPlaybackEvent {}
 

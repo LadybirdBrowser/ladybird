@@ -7,15 +7,15 @@
 //! TimeEvent, https://svgwg.org/specs/animations/#InterfaceTimeEvent
 
 use core::cell::Cell;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 // https://svgwg.org/specs/animations/#InterfaceTimeEvent
@@ -27,13 +27,7 @@ pub(crate) struct TimeEvent {
     detail: Cell<i32>,
 }
 
-impl Inherits<Event> for TimeEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(TimeEvent, Event, event);
 
 impl Wrappable for TimeEvent {}
 

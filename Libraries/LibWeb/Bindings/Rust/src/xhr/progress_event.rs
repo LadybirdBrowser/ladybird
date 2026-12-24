@@ -8,14 +8,13 @@
 
 //! ProgressEvent, https://xhr.spec.whatwg.org/#interface-progressevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 // https://xhr.spec.whatwg.org/#dictdef-progresseventinit
@@ -36,13 +35,7 @@ pub(crate) struct ProgressEvent {
     total: f64,
 }
 
-impl Inherits<Event> for ProgressEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(ProgressEvent, Event, event);
 
 impl Wrappable for ProgressEvent {}
 

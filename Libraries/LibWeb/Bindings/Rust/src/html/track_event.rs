@@ -9,16 +9,16 @@
 //! TrackEvent, https://html.spec.whatwg.org/multipage/media.html#trackevent
 
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::html::audio_track::AudioTrack;
 use crate::html::text_track::TextTrack;
@@ -47,13 +47,7 @@ pub(crate) struct TrackEvent {
     track: Option<VideoTrackOrAudioTrackOrTextTrack>,
 }
 
-impl Inherits<Event> for TrackEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(TrackEvent, Event, event);
 
 impl Wrappable for TrackEvent {}
 

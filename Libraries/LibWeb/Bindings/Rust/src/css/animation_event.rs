@@ -7,7 +7,6 @@
 //! AnimationEvent, https://drafts.csswg.org/css-animations-2/#interface-animationevent
 
 use core::cell::RefCell;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
@@ -18,6 +17,7 @@ use crate::animations::animation::{Animation, AnyAnimation, animation_object};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The animation an event names, as its record. The event visits what keeps the record's object, or the elements the
@@ -86,13 +86,7 @@ pub(crate) struct AnimationEvent {
     animation: Option<EventAnimation>,
 }
 
-impl Inherits<Event> for AnimationEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(AnimationEvent, Event, event);
 
 impl Wrappable for AnimationEvent {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;

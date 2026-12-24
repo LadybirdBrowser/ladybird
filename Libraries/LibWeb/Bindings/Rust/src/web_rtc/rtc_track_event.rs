@@ -6,14 +6,13 @@
 
 //! RTCTrackEvent, https://w3c.github.io/webrtc-pc/#rtctrackevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
@@ -40,13 +39,7 @@ pub(crate) struct RTCTrackEvent {
     transceiver: Ref<RTCRtpTransceiver>,
 }
 
-impl Inherits<Event> for RTCTrackEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(RTCTrackEvent, Event, event);
 
 impl Wrappable for RTCTrackEvent {}
 

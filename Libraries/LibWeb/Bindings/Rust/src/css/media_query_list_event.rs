@@ -6,14 +6,13 @@
 
 //! MediaQueryListEvent, https://drafts.csswg.org/cssom-view/#mediaquerylistevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary MediaQueryListEventInit of CSS/MediaQueryListEvent.idl.
@@ -33,13 +32,7 @@ pub(crate) struct MediaQueryListEvent {
     matches: bool,
 }
 
-impl Inherits<Event> for MediaQueryListEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(MediaQueryListEvent, Event, event);
 
 impl Wrappable for MediaQueryListEvent {}
 

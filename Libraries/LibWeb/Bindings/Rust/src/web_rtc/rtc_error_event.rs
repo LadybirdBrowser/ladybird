@@ -6,12 +6,11 @@
 
 //! RTCErrorEvent, https://w3c.github.io/webrtc-pc/#rtcerrorevent-interface
 
-use core::mem::offset_of;
-
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use ak::Utf16String;
 use libjs_rust::api::Trace;
@@ -34,13 +33,7 @@ pub(crate) struct RTCErrorEvent {
     event: Event,
 }
 
-impl Inherits<Event> for RTCErrorEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(RTCErrorEvent, Event, event);
 
 impl Wrappable for RTCErrorEvent {}
 

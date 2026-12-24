@@ -6,12 +6,11 @@
 
 //! RTCPeerConnectionIceErrorEvent, https://w3c.github.io/webrtc-pc/#rtcpeerconnectioniceerrorevent
 
-use core::mem::offset_of;
-
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use ak::Utf16String;
 use libjs_rust::api::Trace;
@@ -38,13 +37,7 @@ pub(crate) struct RTCPeerConnectionIceErrorEvent {
     event: Event,
 }
 
-impl Inherits<Event> for RTCPeerConnectionIceErrorEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(RTCPeerConnectionIceErrorEvent, Event, event);
 
 impl Wrappable for RTCPeerConnectionIceErrorEvent {}
 

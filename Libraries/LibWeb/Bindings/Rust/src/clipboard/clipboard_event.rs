@@ -7,15 +7,14 @@
 
 //! ClipboardEvent, https://w3c.github.io/clipboard-apis/#clipboardevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::html::data_transfer::DataTransfer;
 
@@ -33,13 +32,7 @@ pub(crate) struct ClipboardEvent {
     clipboard_data: Option<Ref<DataTransfer>>,
 }
 
-impl Inherits<Event> for ClipboardEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(ClipboardEvent, Event, event);
 
 impl Wrappable for ClipboardEvent {}
 

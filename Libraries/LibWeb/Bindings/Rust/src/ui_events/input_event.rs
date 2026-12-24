@@ -23,9 +23,10 @@ use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
 
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::static_range::StaticRange;
 use crate::html::data_transfer::DataTransfer;
 
@@ -52,13 +53,7 @@ pub(crate) struct InputEvent {
     target_ranges: Vec<Ref<StaticRange>>,
 }
 
-impl Inherits<UIEvent> for InputEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
-
-    fn parent(&self) -> &UIEvent {
-        &self.ui_event
-    }
-}
+inherits_event!(InputEvent, UIEvent, ui_event);
 
 impl Wrappable for InputEvent {}
 

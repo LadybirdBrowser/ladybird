@@ -9,14 +9,14 @@
 //! PromiseRejectionEvent, https://html.spec.whatwg.org/multipage/webappapis.html#promiserejectionevent
 
 use core::cell::Cell;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary PromiseRejectionEventInit of HTML/PromiseRejectionEvent.idl.
@@ -37,13 +37,7 @@ pub(crate) struct PromiseRejectionEvent {
     world_realm: Cell<Option<Gc<Realm>>>,
 }
 
-impl Inherits<Event> for PromiseRejectionEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(PromiseRejectionEvent, Event, event);
 
 impl Wrappable for PromiseRejectionEvent {}
 

@@ -8,15 +8,14 @@
 
 //! CloseEvent, https://websockets.spec.whatwg.org/#the-closeevent-interface
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 // https://websockets.spec.whatwg.org/#dictdef-closeeventinit
@@ -39,13 +38,7 @@ pub(crate) struct CloseEvent {
     reason: UsvString,
 }
 
-impl Inherits<Event> for CloseEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(CloseEvent, Event, event);
 
 impl Wrappable for CloseEvent {}
 

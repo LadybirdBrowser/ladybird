@@ -7,14 +7,13 @@
 
 //! GamepadEvent, https://w3c.github.io/gamepad/#dom-gamepadevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::gamepad::gamepad::Gamepad;
 
@@ -32,13 +31,7 @@ pub(crate) struct GamepadEvent {
     gamepad: Option<Ref<Gamepad>>,
 }
 
-impl Inherits<Event> for GamepadEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(GamepadEvent, Event, event);
 
 impl Wrappable for GamepadEvent {}
 

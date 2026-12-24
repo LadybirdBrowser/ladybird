@@ -10,8 +10,6 @@
 
 //! MessageEvent, https://html.spec.whatwg.org/multipage/comms.html#messageevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Must, Object, Realm, Trace, Value, Vm};
 use liburl_rust::origin::Origin;
@@ -19,9 +17,10 @@ use liburl_rust::origin::Origin;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, frozen_array_to_js, rooted_sequence_to_js};
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::html::message_port::MessagePort;
 use crate::service_worker::service_worker::ServiceWorker;
@@ -86,13 +85,7 @@ pub(crate) struct MessageEvent {
     ports_arrays: WorldEntries<Object>,
 }
 
-impl Inherits<Event> for MessageEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(MessageEvent, Event, event);
 
 impl Wrappable for MessageEvent {}
 

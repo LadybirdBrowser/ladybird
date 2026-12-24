@@ -10,7 +10,6 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
@@ -20,10 +19,11 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::wrapper::wrap_rust_interface_object;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary CustomEventInit of DOM/CustomEvent.idl.
@@ -41,13 +41,7 @@ pub(crate) struct CustomEvent {
     detail: Cell<StoredValue>,
 }
 
-impl Inherits<Event> for CustomEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(CustomEvent, Event, event);
 
 impl Wrappable for CustomEvent {}
 

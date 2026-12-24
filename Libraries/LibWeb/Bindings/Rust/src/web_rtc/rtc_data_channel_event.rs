@@ -6,14 +6,13 @@
 
 //! RTCDataChannelEvent, https://w3c.github.io/webrtc-pc/#rtcdatachannelevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::web_rtc::rtc_data_channel::RTCDataChannel;
 
@@ -31,13 +30,7 @@ pub(crate) struct RTCDataChannelEvent {
     channel: Ref<RTCDataChannel>,
 }
 
-impl Inherits<Event> for RTCDataChannelEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(RTCDataChannelEvent, Event, event);
 
 impl Wrappable for RTCDataChannelEvent {}
 
