@@ -6338,11 +6338,7 @@ impl<'pass> GridFormattingContext<'pass> {
             self.run
                 .percentage_block_insets_of_root_children_have_definite_basis(&self.container_cells),
         );
-        formatting_context::ChildRunShape {
-            node: item.box_,
-            key: fc_run_cache::LayoutRequest::new(&self.run.pass, plan.fc_type, plan.input, cells),
-            root_containing_block: plan.root_containing_block,
-        }
+        plan.into_shape(&self.run.pass, item.box_, cells)
     }
 
     fn layout_items(&mut self, run: &FormattingContextRun<'pass>) {
