@@ -31,6 +31,7 @@ use crate::html::window::{Window, WindowRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::html::worker_global_scope::{WorkerGlobalScope, WorkerGlobalScopeRef};
 use crate::media_capture::media_devices::MediaDevices;
+use crate::page::page::CppPage;
 use crate::page::page_client::CppPageClient;
 use crate::service_worker::service_worker_global_scope::{ServiceWorkerGlobalScope, ServiceWorkerGlobalScopeRef};
 use libweb_rust::dom::bindings::OnMainThread;
@@ -38,14 +39,10 @@ use libweb_rust::dom::bindings::OnMainThread;
 unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
     pub(crate) fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
-    fn web_bindings_window_page_client(window: *mut c_void) -> *mut c_void;
+    fn web_bindings_window_page(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_browsing_context(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
     fn web_bindings_window_is_webdriver_active(window: *mut c_void) -> bool;
-    fn web_bindings_window_has_sticky_activation(window: *mut c_void) -> bool;
-    fn web_bindings_window_has_transient_activation(window: *mut c_void) -> bool;
-    fn web_bindings_window_consume_user_activation(window: *mut c_void);
-    fn web_bindings_window_give_transient_activation(window: *mut c_void);
     fn web_bindings_wrappable_is_dedicated_worker_global_scope(wrappable: *mut c_void) -> bool;
     fn web_bindings_wrappable_is_service_worker_global_scope(wrappable: *mut c_void) -> bool;
     fn web_bindings_wrappable_as_worker_global_scope(wrappable: *mut c_void) -> *mut c_void;
@@ -232,9 +229,13 @@ impl CppWindow {
         }
     }
 
+    pub(crate) fn page(&self) -> CppPage {
+        // SAFETY: The Window is live, and LibWeb returns its live page.
+        unsafe { CppPage::from_raw(web_bindings_window_page(self.0.as_ptr())) }
+    }
+
     pub(crate) fn page_client(&self) -> CppPageClient {
-        // SAFETY: The Window is live, and LibWeb returns the live client of its page.
-        unsafe { CppPageClient::from_raw(web_bindings_window_page_client(self.0.as_ptr())) }
+        self.page().client()
     }
 
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-supported
@@ -256,26 +257,22 @@ impl CppWindow {
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
     pub(crate) fn has_sticky_activation(&self) -> bool {
-        // SAFETY: The Window is live.
-        unsafe { web_bindings_window_has_sticky_activation(self.0.as_ptr()) }
+        self.state().has_sticky_activation()
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
     pub(crate) fn has_transient_activation(&self) -> bool {
-        // SAFETY: The Window is live.
-        unsafe { web_bindings_window_has_transient_activation(self.0.as_ptr()) }
+        self.state().has_transient_activation()
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
     pub(crate) fn consume_user_activation(&self) {
-        // SAFETY: The Window is live.
-        unsafe { web_bindings_window_consume_user_activation(self.0.as_ptr()) };
+        self.state().consume_user_activation(Vm::of_this_thread());
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
     pub(crate) fn give_transient_activation(&self) {
-        // SAFETY: The Window is live.
-        unsafe { web_bindings_window_give_transient_activation(self.0.as_ptr()) };
+        self.state().give_transient_activation();
     }
 
     /// The Window, as the event target that it is.

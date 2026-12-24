@@ -166,6 +166,14 @@ MediaCapture::MediaDevices* web_html_window_media_devices_if_created(GC::Foreign
 DOM::RustFFI::CloseWatcherManager* web_html_window_close_watcher_manager(GC::ForeignCell&);
 Navigation* web_html_window_navigation(GC::ForeignCell&);
 void web_html_window_did_dispatch_scroll_event(GC::ForeignCell&);
+bool web_html_window_has_sticky_activation(GC::ForeignCell&);
+bool web_html_window_has_transient_activation(GC::ForeignCell&);
+bool web_html_window_has_history_action_activation(GC::ForeignCell&);
+void web_html_consume_user_activation_of_windows_hosted_by(Page&, UserActivationConsumption);
+void web_html_window_consume_history_action_user_activation(GC::ForeignCell&);
+void web_html_window_notify_about_user_activation(GC::ForeignCell&);
+void web_html_run_activation_notification_steps(DOM::Document&, Window::NotifyPageClient);
+void web_html_window_consume_user_activation(GC::ForeignCell&);
 }
 
 GC_DEFINE_ALLOCATOR(Window);
@@ -535,173 +543,44 @@ WebIDL::ExceptionOr<GC::Ref<Storage>> Window::session_storage()
     return GC::Ref { *storage };
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
 bool Window::has_sticky_activation() const
 {
-    // When W's has sticky activation is true, then W is said to have sticky activation.
-    return m_has_sticky_activation;
+    return web_html_window_has_sticky_activation(m_state);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
 bool Window::has_transient_activation() const
 {
-    // The transient activation duration is expected be at most a few seconds, so that the user can possibly
-    // perceive the link between an interaction with the page and the page calling the activation-gated API.
-    static constexpr HighResolutionTime::DOMHighResTimeStamp transient_activation_duration_ms = 5000;
-
-    // When the current high resolution time given W
-    auto current_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
-
-    // is greater than or equal to the last activation timestamp in W
-    if (current_time >= m_last_activation_timestamp) {
-        // and less than the last activation timestamp in W plus the transient activation duration
-        if (current_time < m_last_activation_timestamp + transient_activation_duration_ms) {
-            // then W is said to have transient activation.
-            return true;
-        }
-    }
-
-    return false;
+    return web_html_window_has_transient_activation(m_state);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#history-action-activation
 bool Window::has_history_action_activation() const
 {
-    // When W's has history-action activation is true, then W is said to have history-action activation.
-    return m_has_history_action_activation;
+    return web_html_window_has_history_action_activation(m_state);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
-// https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
 void Window::consume_user_activation_of_windows_hosted_by(Page& page, UserActivationConsumption consumption)
 {
-    // 4. Let windows be the list of Window objects constructed by taking the active window of each item in navigables.
-    // NB: Those of the navigables whose documents this page hosts.
-    GC::RootVector<GC::Ptr<Window>> windows;
-    for (auto const& navigable : page.hosted_navigables()) {
-        if (auto window = navigable->active_window())
-            windows.append(window);
-    }
-
-    for (auto& window : windows) {
-        switch (consumption) {
-        case UserActivationConsumption::Transient:
-            // 5. For each window of windows, if window's last activation timestamp is not positive infinity, then set window's last activation timestamp to negative infinity.
-            if (window->last_activation_timestamp() != AK::Infinity<HighResolutionTime::DOMHighResTimeStamp>)
-                window->set_last_activation_timestamp(-AK::Infinity<HighResolutionTime::DOMHighResTimeStamp>);
-            break;
-        case UserActivationConsumption::HistoryAction:
-            // 5. For each window of windows, set window's has history-action activation to false.
-            window->set_has_history_action_activation(false);
-            break;
-        }
-    }
+    web_html_consume_user_activation_of_windows_hosted_by(page, consumption);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
 void Window::consume_history_action_user_activation()
 {
-    auto navigable = this->navigable();
-
-    // 1. If W's navigable is null, then return.
-    if (navigable == nullptr)
-        return;
-
-    // 2. Let top be W's navigable's top-level traversable.
-    // 3. Let navigables be the inclusive descendant navigables of top's active document.
-    // NB: The windows this page hosts are consumed here, and the UI process has every other page of the tab consume
-    //     those it hosts.
-    consume_user_activation_of_windows_hosted_by(page(), UserActivationConsumption::HistoryAction);
-    page().client().page_did_consume_user_activation(UserActivationConsumption::HistoryAction);
+    web_html_window_consume_history_action_user_activation(m_state);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
-// Steps 5.1 to 5.4 for one of the windows.
 void Window::notify_about_user_activation()
 {
-    // 5.1. Set window's last activation timestamp to the current high resolution time.
-    m_last_activation_timestamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
-
-    // 5.2. Set window's has history-action activation to true.
-    m_has_history_action_activation = true;
-
-    // 5.3. Set window's has sticky activation to true.
-    m_has_sticky_activation = true;
-
-    // 5.4. Notify the close watcher manager about user activation given window.
-    DOM::RustFFI::rust_html_notify_the_close_watcher_manager_about_user_activation(&close_watcher_manager());
+    web_html_window_notify_about_user_activation(m_state);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
 void Window::run_activation_notification_steps(DOM::Document& document, NotifyPageClient notify_page_client)
 {
-    // 1. Assert: document is fully active.
-    // AD-HOC: The spec asserts this, but we return instead — so input reaching a document as it's being torn down
-    //         can't crash.
-    if (!document.is_fully_active())
-        return;
-
-    // 2. Let windows be « document's relevant global object ».
-    // NB: That's the window of a fully active document.
-    GC::RootVector<GC::Ref<Window>> windows;
-    windows.append(*document.window());
-
-    // NB: Only the windows of the navigables this page hosts are notified here, and the UI process notifies those that
-    //     other pages host.
-    auto reaches_navigables_other_pages_host = false;
-    auto active_window_of_hosted_navigable = [&](HTML::Navigable& navigable) -> GC::Ptr<Window> {
-        if (auto* local_navigable = as_if<LocalNavigable>(navigable))
-            return local_navigable->active_window();
-        reaches_navigables_other_pages_host = true;
-        return nullptr;
-    };
-
-    // 3. Extend windows with the active window of each of document's ancestor navigables.
-    for (auto& ancestor : document.ancestor_navigables()) {
-        if (auto window = active_window_of_hosted_navigable(ancestor))
-            windows.append(*window);
-    }
-
-    // 4. Extend windows with the active window of each of document's descendant navigables, filtered to include only
-    //    those navigables whose active document's origin is same origin with document's origin.
-    for (auto& descendant : document.descendant_navigables()) {
-        auto window = active_window_of_hosted_navigable(*descendant);
-        if (window && window->associated_document().origin().is_same_origin(document.origin()))
-            windows.append(*window);
-    }
-
-    // NB: The UI process keeps each window's sticky activation for documents in other processes. It must learn of a
-    //     window's first activation even if the activation reaches no other process.
-    auto gives_a_window_sticky_activation = any_of(windows, [](auto const& window) { return !window->has_sticky_activation(); });
-
-    // 5. For each window of windows:
-    for (auto& window : windows) {
-        // 1. Set window's last activation timestamp to the current high resolution time.
-        // 2. Set window's has history-action activation to true.
-        // 3. Set window's has sticky activation to true.
-        // 4. Notify the close watcher manager about user activation given window.
-        window->notify_about_user_activation();
-    }
-
-    if (notify_page_client == NotifyPageClient::Yes && (reaches_navigables_other_pages_host || gives_a_window_sticky_activation))
-        document.page().client().page_did_notify_about_user_activation(document.id());
+    web_html_run_activation_notification_steps(document, notify_page_client);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
 void Window::consume_user_activation()
 {
-    auto navigable = this->navigable();
-
-    // 1. If W's navigable is null, then return.
-    if (navigable == nullptr)
-        return;
-
-    // 2. Let top be W's navigable's top-level traversable.
-    // 3. Let navigables be the inclusive descendant navigables of top's active document.
-    // NB: The windows this page hosts are consumed here, and the UI process has every other page of the tab consume
-    //     those it hosts.
-    consume_user_activation_of_windows_hosted_by(page(), UserActivationConsumption::Transient);
-    page().client().page_did_consume_user_activation(UserActivationConsumption::Transient);
+    web_html_window_consume_user_activation(m_state);
 }
 
 void Window::set_associated_document(DOM::Document& document)

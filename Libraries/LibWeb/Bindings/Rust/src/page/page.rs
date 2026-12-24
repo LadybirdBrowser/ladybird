@@ -6,14 +6,20 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::Trace;
+use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::html::navigable::{CppNavigable, append_navigable};
 use crate::page::page_client::CppPageClient;
 
 unsafe extern "C" {
     fn web_page_client(page: *mut c_void) -> *mut c_void;
     fn web_page_prepare_canvas_contexts_for_compositing(page: *mut c_void);
+    fn web_page_hosted_navigables(
+        page: *mut c_void,
+        navigables: *mut c_void,
+        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
 }
 
 #[derive(Clone, Trace)]
@@ -22,6 +28,14 @@ pub(crate) struct CppPage(CppCell);
 impl CppPage {
     pub(crate) fn from_lent(page: &LentCppCell<cpp_class::Page>) -> Self {
         Self(CppCell::from_lent(page))
+    }
+
+    /// # Safety
+    ///
+    /// `page` must be a live Page.
+    pub(crate) unsafe fn from_raw(page: *mut c_void) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        Self(unsafe { CppCell::from_raw(page) })
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {
@@ -36,5 +50,19 @@ impl CppPage {
     pub(crate) fn prepare_canvas_contexts_for_compositing(&self) {
         // SAFETY: The page is live.
         unsafe { web_page_prepare_canvas_contexts_for_compositing(self.as_ptr()) };
+    }
+
+    /// The navigables whose documents the page hosts.
+    pub(crate) fn hosted_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        let navigables = MarkedVec::new(vm);
+        // SAFETY: The page is live, and the list outlives the call.
+        unsafe {
+            web_page_hosted_navigables(
+                self.as_ptr(),
+                (&raw const navigables).cast_mut().cast(),
+                append_navigable,
+            );
+        }
+        navigables
     }
 }

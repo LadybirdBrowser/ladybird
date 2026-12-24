@@ -28,6 +28,7 @@ bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
 void web_html_navigable_reload(LocalNavigable&);
 void web_html_navigable_id(LocalNavigable const&, CrossProcessId&);
 BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable&);
+Window* web_html_navigable_active_window(LocalNavigable&);
 DOM::Document* web_html_browsing_context_active_document(BrowsingContext const&);
 }
 
@@ -86,6 +87,11 @@ BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable& navi
     if (navigable.has_been_destroyed())
         return nullptr;
     return navigable.active_browsing_context().ptr();
+}
+
+Window* web_html_navigable_active_window(LocalNavigable& navigable)
+{
+    return navigable.active_window().ptr();
 }
 
 DOM::Document* web_html_browsing_context_active_document(BrowsingContext const& browsing_context)

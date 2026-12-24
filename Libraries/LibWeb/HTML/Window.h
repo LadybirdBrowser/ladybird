@@ -163,19 +163,13 @@ public:
 
     [[nodiscard]] GC::Ref<CustomElementRegistry> custom_elements();
 
-    HighResolutionTime::DOMHighResTimeStamp last_activation_timestamp() const { return m_last_activation_timestamp; }
-    void set_last_activation_timestamp(HighResolutionTime::DOMHighResTimeStamp timestamp) { m_last_activation_timestamp = timestamp; }
-
     void notify_about_user_activation();
-    enum class NotifyPageClient {
+    enum class NotifyPageClient : u8 {
         No,
         Yes,
     };
     static void run_activation_notification_steps(DOM::Document&, NotifyPageClient = NotifyPageClient::Yes);
     void consume_user_activation();
-
-    void set_has_history_action_activation(bool value) { m_has_history_action_activation = value; }
-    void set_has_sticky_activation(bool value) { m_has_sticky_activation = value; }
 
     void consume_history_action_user_activation();
 
@@ -206,15 +200,6 @@ private:
 
     // The Window of Bindings/Rust/src/html/window.rs.
     GC::Ref<GC::ForeignCell> m_state;
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-data-model
-    HighResolutionTime::DOMHighResTimeStamp m_last_activation_timestamp { AK::Infinity<double> };
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#has-history-action-activation
-    bool m_has_history_action_activation { false };
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#has-sticky-activation
-    bool m_has_sticky_activation { false };
 };
 
 }

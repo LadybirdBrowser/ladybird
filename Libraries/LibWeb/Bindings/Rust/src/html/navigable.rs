@@ -6,10 +6,11 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::Trace;
+use libjs_rust::api::{MarkedVec, Trace};
 use libweb_rust::html::navigable::NavigableRef;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::global_object::CppWindow;
 use crate::dom::document::CppDocument;
 use crate::page::fullscreen::CrossProcessId;
 
@@ -20,6 +21,8 @@ unsafe extern "C" {
     fn web_html_navigable_id(navigable: *mut c_void, id: &mut CrossProcessId);
     /// The active browsing context of the navigable, or null if the navigable has been destroyed.
     fn web_html_navigable_active_browsing_context(navigable: *mut c_void) -> *mut c_void;
+    fn web_html_navigable_is_local(navigable: *mut c_void) -> bool;
+    fn web_html_navigable_active_window(navigable: *mut c_void) -> *mut c_void;
     /// The active document of the browsing context, or null if it has none.
     fn web_html_browsing_context_active_document(browsing_context: *mut c_void) -> *mut c_void;
 }
@@ -27,6 +30,16 @@ unsafe extern "C" {
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
 #[derive(Clone, Trace)]
 pub(crate) struct CppNavigable(CppCell);
+
+/// Appends the navigable to `navigables`.
+///
+/// # Safety
+///
+/// `navigables` must be a `MarkedVec<CppNavigable>`, and `navigable` a live Navigable.
+pub(crate) unsafe extern "C" fn append_navigable(navigables: *mut c_void, navigable: *mut c_void) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { (*navigables.cast::<MarkedVec<'_, CppNavigable>>()).push(CppNavigable::from_raw(navigable)) };
+}
 
 impl CppNavigable {
     /// # Safety
@@ -63,6 +76,22 @@ impl CppNavigable {
         let browsing_context = unsafe { web_html_navigable_active_browsing_context(self.0.as_ptr()) };
         // SAFETY: The browsing context is live.
         (!browsing_context.is_null()).then(|| unsafe { CppBrowsingContext::from_raw(browsing_context) })
+    }
+
+    /// Whether this process hosts the active document of the navigable.
+    pub(crate) fn is_local(&self) -> bool {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_is_local(self.0.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-window
+    // NB: The navigable must be local.
+    pub(crate) fn active_window(&self) -> Option<CppWindow> {
+        // SAFETY: The navigable is live, and LibWeb returns null or a live Window.
+        unsafe {
+            let window = web_html_navigable_active_window(self.0.as_ptr());
+            (!window.is_null()).then(|| CppWindow::from_raw(window))
+        }
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
