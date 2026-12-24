@@ -82,7 +82,6 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Loader/ResourceLoader.h>
-#include <LibWeb/Loader/SourceHighlighter.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaClient/Client.h>
@@ -1019,11 +1018,6 @@ static void set_preferred_color_scheme(HTML::Window& window, Utf16String const& 
     window.page().invalidate_style_for_preference_change();
 }
 
-static String highlighted_source(DOM::Document const& document)
-{
-    return highlight_source(document.url(), document.base_url(), document.source().to_utf8(), Syntax::Language::HTML);
-}
-
 static Vector<Utf16String> debugger_sources(DOM::Document const& document)
 {
     Vector<Utf16String> sources;
@@ -1363,7 +1357,6 @@ void web_internals_documents_in_this_process(void* urls, void (*append)(void*, F
 WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window&);
 void web_internals_exhaust_navigation_rate_limit(HTML::Window&);
 FlatPtr web_internals_document_source(GC::Cell& document);
-FlatPtr web_internals_highlighted_source(GC::Cell& document);
 void web_internals_debugger_sources(GC::Cell& document, void* sources, void (*append)(void*, FlatPtr));
 void web_internals_pump_gamepad_events(HTML::Window&);
 void web_internals_begin_rendering_trace();
@@ -1887,11 +1880,6 @@ void web_internals_exhaust_navigation_rate_limit(HTML::Window& window)
 FlatPtr web_internals_document_source(GC::Cell& document)
 {
     return as<DOM::Document>(document).source().into_raw();
-}
-
-FlatPtr web_internals_highlighted_source(GC::Cell& document)
-{
-    return Utf16String::from_utf8(highlighted_source(as<DOM::Document>(document))).into_raw();
 }
 
 void web_internals_debugger_sources(GC::Cell& document, void* sources, void (*append)(void*, FlatPtr))

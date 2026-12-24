@@ -1,0 +1,73 @@
+Script with braces:
+  <div class="line">&lt;<span class="tag">script</span>&gt;</div>
+  <div class="line"><span class="keyword">function</span><span class="comment"> </span><span class="identifier">foo</span><span class="punctuation">(</span><span class="punctuation">)</span><span class="comment"> </span><span class="punctuation">{</span></div>
+  <div class="line"><span class="comment">    </span><span class="control-keyword">return</span><span class="comment"> </span><span class="number">1</span><span class="punctuation">;</span></div>
+  <div class="line"><span class="punctuation">}</span></div>
+  <div class="line">&lt;/<span class="tag">script</span>&gt;</div>
+Tokens of a script:
+  <div class="line">&lt;<span class="tag">script</span>&gt;<span class="comment">/* a */ </span><span class="keyword">let</span><span class="comment"> </span><span class="identifier">b</span><span class="comment"> </span><span class="operator">=</span><span class="comment"> </span><span class="string">`</span><span class="string">c</span><span class="punctuation">${</span><span class="number">1</span><span class="comment"> </span><span class="operator">+</span><span class="comment"> </span><span class="identifier">d</span><span class="punctuation">}</span><span class="string">`</span><span class="punctuation">;</span><span class="comment"> // e</span></div>
+  <div class="line"><span class="control-keyword">if</span><span class="comment"> </span><span class="punctuation">(</span><span class="string">/f/</span><span class="string">g</span><span class="operator">.</span><span class="identifier">test</span><span class="punctuation">(</span><span class="string">'h'</span><span class="punctuation">)</span><span class="punctuation">)</span><span class="comment"> </span><span class="invalid">#</span></div>
+  <div class="line">&lt;/<span class="tag">script</span>&gt;</div>
+Script without an end tag:
+  <div class="line">&lt;<span class="tag">script</span>&gt;let a = 1;</div>
+Tokens of a style sheet:
+  <div class="line">&lt;<span class="tag">style</span>&gt;<span class="comment">/* a */</span><span class="whitespace"> </span><span class="at-keyword">@media</span><span class="whitespace"> </span><span class="identifier">all</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="hash">#b</span><span class="delimiter">,</span><span class="whitespace"> </span><span class="delimiter">.</span><span class="identifier">c</span><span class="delimiter">:</span><span class="identifier">hover</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">width</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="function">calc</span><span class="delimiter">(</span><span class="number">1px</span><span class="whitespace"> </span><span class="delimiter">+</span><span class="whitespace"> </span><span class="number">2%</span><span class="delimiter">)</span><span class="whitespace"> </span><span class="delimiter">!</span><span class="identifier">important</span><span class="delimiter">;</span><span class="whitespace"> </span><span class="identifier">d</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="string">'e'</span><span class="delimiter">;</span><span class="whitespace"> </span><span class="delimiter">}</span><span class="whitespace"> </span><span class="delimiter">}</span></div>
+  <div class="line"><span class="comment">&lt;!--</span><span class="whitespace"> </span><span class="identifier">f</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">background</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="url">url</span><span class="delimiter">(</span><span class="string">g.png</span><span class="delimiter">)</span><span class="whitespace"> </span><span class="function">url</span><span class="delimiter">(</span><span class="string">'h'</span><span class="delimiter">)</span><span class="whitespace"> </span><span class="invalid">url(i j)</span><span class="delimiter">;</span><span class="whitespace"> </span><span class="delimiter">}</span><span class="whitespace"> </span><span class="comment">--&gt;</span><span class="whitespace"> </span><span class="invalid">'k</span></div>
+  <div class="line">&lt;/<span class="tag">style</span>&gt;</div>
+Style sheet that ends inside of a URL:
+  <div class="line">&lt;<span class="tag">style</span>&gt;<span class="identifier">a</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">b</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="url">url</span><span class="delimiter">(</span>&lt;/<span class="tag">style</span>&gt;&lt;<span class="tag">style</span>&gt;<span class="identifier">a</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">b</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="url">url</span><span class="delimiter">(</span><span class="string">c</span>&lt;/<span class="tag">style</span>&gt;</div>
+Style sheet that ends with an escaped parenthesis:
+  <div class="line">&lt;<span class="tag">style</span>&gt;<span class="identifier">a</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">b</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="url">url</span><span class="delimiter">(</span><span class="string">c\)</span>&lt;/<span class="tag">style</span>&gt;</div>
+Style sheet that ends with an escaped backslash and a parenthesis:
+  <div class="line">&lt;<span class="tag">style</span>&gt;<span class="identifier">a</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">b</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="url">url</span><span class="delimiter">(</span><span class="string">c\\</span><span class="delimiter">)</span>&lt;/<span class="tag">style</span>&gt;</div>
+Escaped name of a URL:
+  <div class="line">&lt;<span class="tag">style</span>&gt;<span class="identifier">a</span><span class="whitespace"> </span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">b</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="url">\75</span></div>
+  <div class="line"><span class="url">rl</span><span class="delimiter">(</span><span class="string">c.png</span><span class="delimiter">)</span><span class="whitespace"> </span><span class="delimiter">}</span>&lt;/<span class="tag">style</span>&gt;</div>
+Form feed in a style sheet:
+  <div class="line">&lt;<span class="tag">style</span>&gt;<span class="identifier">a</span><span class="whitespace"></span><span class="delimiter">{</span><span class="whitespace"> </span><span class="identifier">b</span><span class="delimiter">:</span><span class="whitespace"> </span><span class="identifier">c</span><span class="whitespace"> </span><span class="delimiter">}</span>&lt;/<span class="tag">style</span>&gt;</div>
+  <div class="line">&lt;<span class="tag">p</span>&gt;</div>
+Elements with text instead of markup:
+  <div class="line">&lt;<span class="tag">title</span>&gt;&lt;b&gt;&lt;/<span class="tag">title</span>&gt;&lt;<span class="tag">textarea</span>&gt;&lt;i&gt;&lt;/<span class="tag">textarea</span>&gt;&lt;<span class="tag">xmp</span>&gt;&lt;p&gt;&lt;/<span class="tag">xmp</span>&gt;&lt;<span class="tag">plaintext</span>&gt;&lt;s&gt;</div>
+Comments and a doctype:
+  <div class="line">&lt;!DOCTYPE html&gt;<span class="comment">&lt;!-- a --&gt;</span>&lt;!<span class="comment">b&gt;</span><span class="comment">&lt;?c?&gt;</span></div>
+Comment across an empty line:
+  <div class="line">before<span class="comment">&lt;!--café</span></div>
+  <div class="line"></div>
+  <div class="line"><span class="comment">😀--&gt;</span>&lt;<span class="tag">b</span>&gt;after&lt;/<span class="tag">b</span>&gt;!</div>
+Attributes:
+  <div class="line">&lt;<span class="tag">p</span> <span class="attribute-name">a</span> <span class="attribute-name">b</span>=<span class="attribute-value">c</span> <span class="attribute-name">d</span>=<span class="attribute-value">'e'</span> <span class="attribute-name">f</span>=<span class="attribute-value">"&amp;quot;"</span> a=g&gt;&lt;/<span class="tag">p</span> <span class="attribute-name">h</span>=<span class="attribute-value">i</span>&gt;&amp;amp;&nbsp;</div>
+Newlines:
+  <div class="line">a</div>
+  <div class="line">b</div>
+  <div class="line">c</div>
+  <div class="line"></div>
+  <div class="line">d</div>
+  <div class="line">e</div>
+  <div class="line">f</div>
+  <div class="line"></div>
+Null and an unpaired surrogate:
+  <div class="line">&lt;<span class="tag">a\0</span> <span class="attribute-name">b\0</span>=<span class="attribute-value">\0</span>&gt;\0&lt;<span class="tag">script</span>&gt;<span class="invalid">\0</span>&lt;/<span class="tag">script</span>&gt;&lt;<span class="tag">style</span>&gt;<span class="identifier">\0</span>&lt;/<span class="tag">style</span>&gt;�</div>
+Non-ASCII tag and attribute names:
+  <div class="line">&lt;<span class="tag">a😀</span>&gt;b&lt;/<span class="tag">a😀</span></div>
+  <div class="line">&gt;&lt;<span class="tag">p</span> <span class="attribute-name">😀é</span>=<span class="attribute-value">😀</span>&gt;</div>
+Links:
+  <div class="line">&lt;<span class="tag">base</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/"><span class="attribute-value">'https://example.com/base/'</span></a>&gt;</div>
+  <div class="line">&lt;<span class="tag">A</span> <span class="attribute-name">HREF</span>=<a href="https://example.com/base/a.html"><span class="attribute-value">a.html</span></a>&gt;&lt;<span class="tag">area</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/b.html"><span class="attribute-value">'b.html'</span></a>&gt;&lt;<span class="tag">link</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/c.html"><span class="attribute-value">"c.html"</span></a>&gt;</div>
+  <div class="line">&lt;<span class="tag">img</span> <span class="attribute-name">src</span>=<a href="https://example.com/base/d.png"><span class="attribute-value">d.png</span></a>&gt;&lt;<span class="tag">script</span> <span class="attribute-name">src</span>=<a href="https://example.com/base/e.js"><span class="attribute-value">e.js</span></a>&gt;&lt;/<span class="tag">script</span>&gt;&lt;<span class="tag">p</span> <span class="attribute-name">href</span>=<span class="attribute-value">f</span> <span class="attribute-name">src</span>=<span class="attribute-value">g</span>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">src</span>=<span class="attribute-value">h</span>&gt;&lt;<span class="tag">img</span> <span class="attribute-name">href</span>=<span class="attribute-value">i</span>&gt;&lt;/<span class="tag">a</span> <span class="attribute-name">href</span>=<span class="attribute-value">j</span>&gt;</div>
+Links with non-ASCII text:
+  <div class="line">&lt;<span class="tag">base</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/"><span class="attribute-value">'https://example.com/base/'</span></a>&gt;</div>
+  <div class="line">&lt;<span class="tag">p</span> <span class="attribute-name">title</span>=<span class="attribute-value">"😀"</span>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/caf%C3%A9.html"><span class="attribute-value">"café.html"</span></a>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<a href="https://example.com/%F0%9F%98%80"><span class="attribute-value">"https://example.com/😀"</span></a>&gt;</div>
+Links that are not made:
+  <div class="line">&lt;<span class="tag">base</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/"><span class="attribute-value">'https://example.com/base/'</span></a>&gt;</div>
+  <div class="line">&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<span class="attribute-value">"javascript:a()"</span>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<span class="attribute-value">'data:,b'</span>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<span class="attribute-value">'blob:c'</span>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<span class="attribute-value">"d</span></div>
+  <div class="line"><span class="attribute-value">e"</span>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/"><span class="attribute-value">""</span></a>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>&gt;</div>
+Link with character references:
+  <div class="line">&lt;<span class="tag">base</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/"><span class="attribute-value">'https://example.com/base/'</span></a>&gt;</div>
+  <div class="line">&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/?a=1&amp;b=2"><span class="attribute-value">"?a=1&amp;amp;b=2"</span></a>&gt;&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/?%22c"><span class="attribute-value">'?&amp;quot;c'</span></a>&gt;</div>
+Link with quotes in an unquoted value:
+  <div class="line">&lt;<span class="tag">base</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/"><span class="attribute-value">'https://example.com/base/'</span></a>&gt;</div>
+  <div class="line">&lt;<span class="tag">a</span> <span class="attribute-name">href</span>=<a href="https://example.com/base/a%22b'"><span class="attribute-value">a"b'</span></a>&gt;</div>
+Style of the text applies: true
+Declares UTF-8: true
+Lines without text: 4097
+Long line: true

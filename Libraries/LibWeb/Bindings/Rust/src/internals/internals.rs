@@ -81,6 +81,7 @@ use crate::internals::byte_stream::stream_of_bytes;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 use crate::internals::internal_gamepad::InternalGamepad;
 use crate::internals::session_history;
+use crate::loader::source_highlighter::highlight_source;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
@@ -439,7 +440,6 @@ unsafe extern "C" {
     fn web_internals_flush_session_history_traversal_queue(window: *mut c_void) -> *mut c_void;
     fn web_internals_exhaust_navigation_rate_limit(window: *mut c_void);
     fn web_internals_document_source(document: *mut c_void) -> usize;
-    fn web_internals_highlighted_source(document: *mut c_void) -> usize;
     fn web_internals_debugger_sources(
         document: *mut c_void,
         sources: *mut c_void,
@@ -3515,9 +3515,15 @@ impl Internals {
         _: &BrandedCallContext<'_>,
         document: CppInterface,
     ) -> WebIdlResult<UsvString> {
-        // SAFETY: The document is live, and the callee gives up the source.
-        let source = unsafe { Utf16String::from_raw_owned(web_internals_highlighted_source(document.cell().as_ptr())) };
-        Ok(UsvString::from_utf16_string(&source))
+        // SAFETY: The document is live, and the callee gives up the string.
+        let source = unsafe { Utf16String::from_raw_owned(web_internals_document_source(document.cell().as_ptr())) };
+        // SAFETY: The document is live.
+        let document = unsafe { CppDocument::from_raw(document.cell().as_ptr()) };
+        Ok(highlight_source(
+            source.as_units().into(),
+            &document.url(),
+            &document.base_url(),
+        ))
     }
 
     pub(crate) fn debugger_sources(

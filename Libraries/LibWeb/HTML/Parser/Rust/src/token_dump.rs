@@ -5,7 +5,7 @@
  */
 
 //! Tokens with the lines and columns where they are in the input, for the tools that look at the tokens of markup
-//! rather than build a tree from them: the syntax highlighter and the token dump.
+//! rather than build a tree from them.
 
 use crate::code_units::CodeUnits;
 use crate::code_units::RustFfiHtmlUtf16View;

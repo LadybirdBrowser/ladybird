@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function highlight(source) {
+        const parsedDocument = new DOMParser().parseFromString(source, "text/html");
+        return internals.highlightedSource(parsedDocument);
+    }
+
+    function show(label, source) {
+        println(`${label}:`);
+        const html = highlight(source);
+        const lines = html.slice(html.indexOf("<div"), html.lastIndexOf("\n</pre>")).split(/(?<=<\/div>)(?=<div)/);
+        for (const line of lines)
+            println(`  ${line.replaceAll("\0", "\\0")}`);
+    }
+
+    test(() => {
+        show("Script with braces", "<script>\nfunction foo() {\n    return 1;\n}\n<\/script>");
+        show("Tokens of a script", "<script>/* a */ let b = `c${1 + d}`; // e\nif (/f/g.test('h')) #\n<\/script>");
+        show("Script without an end tag", "<script>let a = 1;");
+        show(
+            "Tokens of a style sheet",
+            "<style>/* a */ @media all { #b, .c:hover { width: calc(1px + 2%) !important; d: 'e'; } }\n" +
+                "<!-- f { background: url(g.png) url('h') url(i j); } --> 'k\n</style>"
+        );
+        show("Style sheet that ends inside of a URL", "<style>a { b: url(</style><style>a { b: url(c</style>");
+        show("Style sheet that ends with an escaped parenthesis", "<style>a { b: url(c\\)</style>");
+        show("Style sheet that ends with an escaped backslash and a parenthesis", "<style>a { b: url(c\\\\)</style>");
+        show("Escaped name of a URL", "<style>a { b: \\75\nrl(c.png) }</style>");
+        show("Form feed in a style sheet", "<style>a\f{ b: c }</style>\n<p>");
+        show("Elements with text instead of markup", "<title><b></title><textarea><i></textarea><xmp><p></xmp><plaintext><s>");
+        show("Comments and a doctype", "<!DOCTYPE html><!-- a --><!b><?c?>");
+        show("Comment across an empty line", "before<!--caf\u00e9\n\n\u{1f600}--><b>after</b>!");
+        show("Attributes", "<p a b=c d='e' f=\"&quot;\" a=g></p h=i>&amp;\u00a0");
+        show("Newlines", "a\r\nb\rc\n\rd\u2028e\u2029f\r");
+        show("Null and an unpaired surrogate", "<a\0 b\0=\0>\0<script>\0<\/script><style>\0</style>\ud800");
+        show("Non-ASCII tag and attribute names", "<a\u{1f600}>b</a\u{1f600}\n><p \u{1f600}\u00e9=\u{1f600}>");
+
+        const base = "<base href='https://example.com/base/'>";
+        show(
+            "Links",
+            `${base}\n<A HREF=a.html><area href='b.html'><link href="c.html">\n` +
+                "<img src=d.png><script src=e.js><\/script><p href=f src=g><a src=h><img href=i></a href=j>"
+        );
+        show("Links with non-ASCII text", `${base}\n<p title="\u{1f600}"><a href="caf\u00e9.html"><a href="https://example.com/\u{1f600}">`);
+        show("Links that are not made", `${base}\n<a href="javascript:a()"><a href='data:,b'><a href='blob:c'><a href="d\ne"><a href=""><a href>`);
+        show("Link with character references", `${base}\n<a href="?a=1&amp;b=2"><a href='?&quot;c'>`);
+        show("Link with quotes in an unquoted value", `${base}\n<a href=a"b'>`);
+
+        println(`Style of the text applies: ${highlight("").includes('<pre class="html">')}`);
+        println(`Declares UTF-8: ${highlight("").includes('<meta charset="utf-8">')}`);
+        const emptyLine = '<div class="line"></div>';
+        println(`Lines without text: ${highlight("\nabc\r\n".repeat(4096)).split(emptyLine).length - 1}`);
+        const longLine = highlight("<i title=\"caf\u00e9\">\u{1f600}&</i>".repeat(4096));
+        const highlighted =
+            '&lt;<span class="tag">i</span> <span class="attribute-name">title</span>=' +
+            '<span class="attribute-value">"caf\u00e9"</span>&gt;\u{1f600}&amp;&lt;/<span class="tag">i</span>&gt;';
+        println(`Long line: ${longLine.includes(`<div class="line">${highlighted.repeat(4096)}</div>`)}`);
+    });
+</script>

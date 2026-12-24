@@ -2461,6 +2461,7 @@ dependencies = [
  "libunicode_rust",
  "liburl_rust",
  "libwasm_engine",
+ "libweb_css_syntax",
  "libweb_html_tokenizer",
  "libweb_rust",
  "libweb_webaudio",
