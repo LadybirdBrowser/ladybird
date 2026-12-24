@@ -235,11 +235,7 @@ bool is_element_pointer_interactable(Web::HTML::BrowsingContext const& browsing_
         return false;
     auto center_point = center_point_or_error.release_value();
 
-    auto result = const_cast<DOM::Document&>(*document).hit_test(read, center_point);
-    if (!result.has_value())
-        return false;
-
-    return result->dom_node() == &element;
+    return Web::DOM::RustFFI::rust_dom_node_at_point(document, center_point) == &element;
 }
 
 // https://w3c.github.io/webdriver/#dfn-keyboard-interactable

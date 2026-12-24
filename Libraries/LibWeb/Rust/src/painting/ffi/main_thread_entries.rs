@@ -1428,28 +1428,6 @@ fn image_map_area_at(
     rows.image_map_area_for_point(paintable, x, y)
 }
 
-/// Writes the topmost thing under `point` to `out` and answers whether there is one.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_hit_test_topmost_hit(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    query: crate::painting::host::FfiHitTestQuery,
-    point: FfiCssPixelPoint,
-    out: &mut crate::painting::host::FfiPointHit,
-) -> bool {
-    match topmost_point_hit(host, read, &query, point) {
-        Some(hit) => {
-            *out = hit;
-            true
-        }
-        None => false,
-    }
-}
-
 /// The topmost hit under `point`, as `query` reads the rows of `host`, spending `read`.
 pub(crate) fn topmost_point_hit(
     host: &crate::render_state::DocumentHost,

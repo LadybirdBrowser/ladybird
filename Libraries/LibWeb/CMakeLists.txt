@@ -347,8 +347,6 @@ set(SOURCES
     Painting/BoxViews.cpp
     Painting/PaintFacts.cpp
     Painting/DocumentPaintState.cpp
-    Painting/HitTestQuery.cpp
-    Painting/HitTestResult.cpp
     Painting/PaintingRustBridge.cpp
     Painting/Scrolling.cpp
     Painting/ScrollSnap.cpp
