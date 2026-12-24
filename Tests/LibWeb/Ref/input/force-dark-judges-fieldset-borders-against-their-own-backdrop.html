@@ -11,10 +11,6 @@
 </style>
 <fieldset><legend></legend></fieldset>
 <script>
-    // A fieldset with a legend paints its border through its own path rather than the shared one. The page stays black
-    // and the fieldset's light gray sits under the background threshold, so neither moves; the border is judged for
-    // glare against the fieldset's own light backdrop, which white doesn't outshine, so it stays white. Judged against
-    // the dark surface instead, it would step down to gray.
     if (window.internals)
         internals.setForceDarkEnabled(true);
     requestAnimationFrame(() => {

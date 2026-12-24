@@ -168,7 +168,8 @@ impl FfiRecordingInputs {
             force_dark_enabled: self.force_dark_enabled,
             force_dark_settings: ForceDarkSettings {
                 foreground_brightness_threshold: self.force_dark_foreground_threshold,
-                background_brightness_threshold: self.force_dark_background_threshold,
+                background_brightness_threshold: (self.force_dark_background_threshold >= 0)
+                    .then_some(self.force_dark_background_threshold),
             },
             should_paint_overlay: self.should_paint_overlay,
             records_in_finest_runs: self.records_in_finest_runs,

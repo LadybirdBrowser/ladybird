@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-darkens-background-strips-ref.html">
+<style>
+    body { background: white; }
+    div { width: 200px; height: 40px; image-rendering: pixelated; }
+    #solid { background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAECAIAAADAusJtAAAAD0lEQVR4nGP4f0OEAQkDAEEcB63kTR+yAAAAAElFTkSuQmCC); }
+    #mixed { background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAECAIAAADAusJtAAAAEklEQVR4nGNoaGhgOHPmDAwDAEAYCK1MsgIWAAAAAElFTkSuQmCC); background-size: 1px 40px; }
+</style>
+<div id="solid"></div>
+<div id="mixed"></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>
+</html>

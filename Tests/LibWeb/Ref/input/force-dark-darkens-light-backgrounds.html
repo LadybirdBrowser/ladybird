@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-darkens-light-backgrounds-ref.html">
+<style>
+    body { background: white; color: black; }
+    #gray { background: #cccccc; }
+    #yellow { background: #ffd814; }
+</style>
+<div id="gray">Gray background</div>
+<div id="yellow">Yellow background</div>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>
+</html>
