@@ -61,6 +61,7 @@ pub(super) use live::SettlingComposition;
 pub(super) use records::PseudoElementStyles;
 pub(super) use records::PseudoElementTarget;
 pub(crate) use records::Record;
+pub(super) use records::are_displayed;
 pub(crate) use records::{CustomDeclarations, RareSetFacts, RareStyleFacts};
 pub(super) use records::{RecordFacts, Sample};
 

@@ -549,7 +549,7 @@ public:
 
     bool is_inert() const;
 
-    bool has_inclusive_ancestor_with_display_none_ignoring_animations() const;
+    bool has_inclusive_ancestor_hidden_by_display_none() const;
     GC::Ptr<ShadowRoot> containing_shadow_root();
     GC::Ptr<ShadowRoot const> containing_shadow_root() const
     {

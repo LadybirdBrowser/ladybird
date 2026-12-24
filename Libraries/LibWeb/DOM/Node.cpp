@@ -2129,7 +2129,7 @@ ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldCompu
     return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this, &context, should_compute_role == ShouldComputeRole::Yes));
 }
 
-bool Node::has_inclusive_ancestor_with_display_none_ignoring_animations() const
+bool Node::has_inclusive_ancestor_hidden_by_display_none() const
 {
     // NB: Only each ancestor's display matters here, so read it out of the record's box group
     //     payload instead of materializing a full style record view.
@@ -2140,7 +2140,9 @@ bool Node::has_inclusive_ancestor_with_display_none_ignoring_animations() const
             ancestor = ancestor->parent_or_shadow_host();
             continue;
         }
-        if (ancestor_element->installed_style().display_is_none_ignoring_animations())
+        // NB: An element that a transition of display still displays hides nothing.
+        if (ancestor_element->installed_style().display_is_none_ignoring_animations()
+            && CSS::display_from_ffi_display(ancestor_element->style_group<CSS::ComputedValues::BoxValues>()->display).is_none())
             return true;
         // NB: A child of a shadow host that no slot takes is not in the flat tree, so it generates no box, as if it
         //     were below a display:none element.

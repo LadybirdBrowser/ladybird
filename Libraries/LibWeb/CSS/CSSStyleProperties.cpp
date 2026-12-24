@@ -134,7 +134,7 @@ static void update_style_for_computed_style_read(DOM::AbstractElement const& abs
         if (has_flag(current_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
             return true;
         return !abstract_element.document().layout_is_up_to_date()
-            && abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+            && abstract_element.element().has_inclusive_ancestor_hidden_by_display_none();
     };
     if (needs_display_none_style_update()) {
         abstract_element.document().update_style_for_element(abstract_element);
@@ -636,7 +636,7 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
         if (!current_layout_node && has_flag(current_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
             return true;
         return (!current_layout_node || !abstract_element.document().layout_is_up_to_date())
-            && abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+            && abstract_element.element().has_inclusive_ancestor_hidden_by_display_none();
     };
     if (needs_display_none_style_update(layout_node)) {
         abstract_element.document().update_style_for_element(abstract_element);

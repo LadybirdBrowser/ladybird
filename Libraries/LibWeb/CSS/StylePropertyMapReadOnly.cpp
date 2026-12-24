@@ -92,7 +92,7 @@ static void update_style_for_computed_style_map(DOM::AbstractElement const& elem
         if (has_flag(current_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
             return true;
         return !element.document().layout_is_up_to_date()
-            && element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+            && element.element().has_inclusive_ancestor_hidden_by_display_none();
     };
     if (needs_display_none_style_update()) {
         element.document().update_style_for_element(element);

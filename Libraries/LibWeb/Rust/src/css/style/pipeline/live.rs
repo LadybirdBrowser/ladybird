@@ -25,14 +25,16 @@ use super::invalidation::{
 };
 use super::projection::ProjectionEvaluator;
 use super::projection::{ElementChange, FactListsIdentity, Projection, ProjectionRow, StructuralFlags};
-use super::records::{BoxlessPseudoReads, ChildImpact, Record, RecordCells, Records, Replaced, RetainedRecords};
+use super::records::{
+    BoxlessPseudoReads, ChildImpact, Record, RecordCells, Records, Replaced, RetainedRecords, are_displayed,
+};
 use super::rule_changes::Restyled;
 use super::rule_store::RuleChanges;
 use super::rules::{IndexChanges, RuleIndex};
 use super::traversal::{
-    self, CONTAINERS_MOVED, DIRTY_DESCENDANTS, HintBits, InitialStyle, MATCH_SELF, PARENT_CHANGED, PassContext,
-    RECOMPUTE_SELF, REMATCH_SUBTREE, RESTYLE_DESCENDANTS, RESTYLE_PSEUDO_ELEMENTS, RESTYLE_SELF, RESTYLES_SELF,
-    STYLES_SOMETHING,
+    self, CONTAINERS_MOVED, DIRTY_DESCENDANTS, HintBits, InitialStyle, MATCH_DESCENDANTS, MATCH_SELF, PARENT_CHANGED,
+    PassContext, RECOMPUTE_SELF, REMATCH_SUBTREE, RESTYLE_DESCENDANTS, RESTYLE_PSEUDO_ELEMENTS, RESTYLE_SELF,
+    RESTYLES_SELF, STYLES_SOMETHING,
 };
 use crate::cow_column::CowColumn;
 use crate::css::style::custom_property_cascade::{
@@ -134,6 +136,9 @@ pub(in super::super) struct Live {
     /// what its composition moved from that view, not from the uncomposed record installed
     /// between.
     released_compositions: ForkReset<Vec<(StyleNodeID, HeldComposition)>>,
+    /// The elements whose record is not displayed, and which the composition of their animations displays no more: the
+    /// next installation clears the styles of their descendants.
+    pub(super) hidden_by_composition: Vec<StyleNodeID>,
     /// How many passes in a row left children for the next, to inherit the composition of the
     /// animations of their parents: one per level of elements composing below one another.
     deferring_passes: u32,
@@ -526,6 +531,7 @@ impl Live {
             vec_bytes(&self.uninstalled)
                 + vec_bytes(&self.plans_owed)
                 + vec_bytes(&self.compositions_owed)
+                + vec_bytes(&self.hidden_by_composition)
                 + vec_bytes(&self.kept_hidden),
         );
         self.scratch.matched_declarations.report_memory(report);
@@ -2430,7 +2436,11 @@ impl Live {
                 let styled = parent.is_none_or(|parent| self.records.get(parent).is_some())
                     && (state.held_style_records.contains(root)
                         || std::iter::successors(parent, |&ancestor| state.projection.inheritance_parent(ancestor))
-                            .all(|ancestor| self.records.get(ancestor).is_some_and(|record| record.is_displayed())));
+                            .all(|ancestor| {
+                                self.records
+                                    .get(ancestor)
+                                    .is_some_and(|record| state.displays_descendants(ancestor, record))
+                            }));
                 if !styled {
                     for node in state.projection.style_preorder(root) {
                         self.records.forget(node);
@@ -2635,13 +2645,12 @@ impl Live {
             .note_moved(statistics.children_moved.iter().copied());
         // NB: A pass tells nothing of the children of an element that is not displayed, as it walks none of them.
         let records = &self.records;
-        self.kept_hidden_records.note_moved(
-            statistics
-                .styled
-                .iter()
-                .copied()
-                .filter(|&node| records.get(node).is_none_or(|record| !record.is_displayed())),
-        );
+        self.kept_hidden_records
+            .note_moved(statistics.styled.iter().copied().filter(|&node| {
+                records
+                    .get(node)
+                    .is_none_or(|record| !state.displays_descendants(node, record))
+            }));
         self.kept_hidden_records
             .note_moved(statistics.moved_custom_properties.iter().copied());
         self.bump(LiveField::Passes, 1);
@@ -4591,6 +4600,7 @@ impl StyleEngine {
             compositions_owed: Vec::new(),
             installation: Default::default(),
             released_compositions: Default::default(),
+            hidden_by_composition: Vec::new(),
             deferring_passes: 0,
             generation: 0,
             demanded: Default::default(),
@@ -4669,6 +4679,15 @@ impl StyleEngine {
         }
     }
 
+    /// Note that the host kept `record` as the style of `node`, which the installation told it to clear: `node` is
+    /// below an element whose record is not displayed, and which the animations composed over that record display.
+    pub(in super::super) fn keep_descendant_style(&mut self, node: StyleNodeID, record: Option<Arc<Record>>) {
+        // NB: One the host has yet to swap in is noted already.
+        if !self.retained.held_style_records.contains(node) {
+            self.retained.set_held_style_record(node, record);
+        }
+    }
+
     /// Restyle the children of `node` that compute from what the composition of its animations
     /// moved since `held`, in the next pass of the engine.
     pub(in super::super) fn note_composition_moved(&mut self, node: StyleNodeID, held: HeldComposition) {
@@ -4694,6 +4713,9 @@ impl StyleEngine {
         let display = |payloads: &crate::css::computed_values::StyleGroups| {
             crate::css::computed_value_views::ComputedValuesView::of(payloads).display()
         };
+        // An element whose record is not displayed has styled descendants just while a composition displays it.
+        let is_displayed = are_displayed(view.payloads);
+        let display_flips = !are_displayed(view.base_payloads) && is_displayed != are_displayed(&held.payloads);
         let font_size_animated = HeldComposition::animates_font_size(&view);
         let impact =
             match custom_properties == held.custom_properties && display(view.payloads) == display(&held.payloads) {
@@ -4712,7 +4734,19 @@ impl StyleEngine {
                 .is_some_and(|kept| kept != root_font);
         if let Some(mut live) = self.retained.live_style.take() {
             live.generation += 1;
-            live.note_composition_moved(&self.retained, node, impact);
+            match display_flips && !is_displayed {
+                true => {
+                    live.hints.reserve(self.retained.projection.element_slot_count());
+                    live.hints.mark(node, RESTYLE_SELF);
+                    live.hidden_by_composition.push(node);
+                    live.uninstalled.push(node);
+                }
+                false => live.note_composition_moved(&self.retained, node, impact),
+            }
+            if display_flips && is_displayed {
+                live.hints
+                    .mark(node, RESTYLE_PSEUDO_ELEMENTS | RESTYLE_DESCENDANTS | MATCH_DESCENDANTS);
+            }
             if font_size_animated != held.font_size_animated {
                 live.note_animated_font_size_came_or_went(&self.retained, node);
             }
@@ -4782,6 +4816,7 @@ impl StyleEngine {
         recycle(&mut live.uninstalled);
         recycle(&mut live.plans_owed);
         recycle(&mut live.compositions_owed);
+        recycle(&mut live.hidden_by_composition);
         // NB: An installation no one took, such as one a hover on a fork of the render state made,
         //     lets go of the records it pinned as the next takes its place.
         for record in std::mem::replace(&mut *live.installation, installation).pinned_records {

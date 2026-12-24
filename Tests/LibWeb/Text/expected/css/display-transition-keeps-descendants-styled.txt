@@ -1,0 +1,23 @@
+hidden: offsetParent child, visible true, width 20, computed width 20px
+hidden two frames ago: offsetParent child, visible true, width 20, computed width 20px
+restyled while hiding: offsetParent child, visible true, width 70, computed width 70px; offsetParent child, visible true, width 90, computed width 90px
+restyled as it is hidden: offsetParent child, visible true, width 5, computed width 5px
+added while hiding: offsetParent child, visible true, width 20, computed width 20px
+shown again while hiding: offsetParent child, visible true, width 20, computed width 20px
+removed while hiding: offsetParent null; offsetParent null, visible false, width 0, computed width 20px
+below another element hiding: offsetParent child, visible true, width 20, computed width 20px; inner done: offsetParent null, visible false, width 0, computed width 20px
+hidden at once below an element hiding: offsetParent null, visible false, width 0, computed width 20px, transitions none; shown again: offsetParent child, visible false, width 20, computed width 20px, transitions opacity
+finished as an ancestor begins to hide: offsetParent null, visible false, width 0, computed width 20px, transitions none; shown again: offsetParent child, visible false, width 20, computed width 20px, transitions opacity
+slotted: offsetParent child, visible true, width 20, computed width 20px
+own ::before: height 7, while hiding 7
+finished: offsetParent null, visible false, width 0, computed width 20px; shown again: offsetParent child, visible true, width 20, computed width 20px
+canceled: offsetParent null, visible false, width 0, computed width 20px
+canceled by a style change: offsetParent null, visible false, width 0, computed width 20px, animations 1, then 0; shown again: animations 2
+displayed by a script's animation: offsetParent child, visible true, width 20, computed width 20px; canceled: offsetParent null, visible false, width 0, computed width 20px
+descendant's transition: width, kept true
+descendant's CSS animation: kept true, after the end 0 idle
+descendant's CSS animation begun while hiding: animations 1
+descendant hiding before an ancestor: offsetParent child, visible true, width 20, computed width 20px, display, kept true
+descendant's transition begun while hiding: width
+descendant with a starting style: shown opacity, hiding none, shown again opacity
+descendant changed after the end: width 60, transitions none
