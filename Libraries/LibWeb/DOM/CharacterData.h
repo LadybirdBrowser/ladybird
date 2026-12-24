@@ -8,7 +8,6 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
-#include <LibUnicode/Forward.h>
 #include <LibWeb/DOM/ChildNode.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/NonDocumentTypeChildNode.h>
@@ -38,27 +37,10 @@ public:
     WebIDL::ExceptionOr<void> append_data(Utf16View const&);
     WebIDL::ExceptionOr<void> replace_data(size_t offset_in_utf16_code_units, size_t count_in_utf16_code_units, Utf16View const&);
 
-    Unicode::Segmenter& grapheme_segmenter() const;
-    Unicode::Segmenter& word_segmenter() const;
-
 protected:
-    struct RareData : Node::RareData {
-        AK_ALLOC_WITH_KMALLOC;
-
-        virtual ~RareData() override;
-
-        OwnPtr<Unicode::Segmenter> grapheme_segmenter;
-        OwnPtr<Unicode::Segmenter> word_segmenter;
-    };
-
     // NB: libweb_rust defines, allocates and destroys every CharacterData node, see Rust/src/dom/node_objects.rs.
     explicit CharacterData(VtableProbe);
     virtual ~CharacterData() override = default;
-
-    virtual OwnPtr<Node::RareData> create_rare_data() const override;
-    RareData& ensure_character_data_rare_data() const;
-    RareData* character_data_rare_data();
-    RareData const* character_data_rare_data() const;
 
 private:
     friend struct RustCharacterDataHooks;

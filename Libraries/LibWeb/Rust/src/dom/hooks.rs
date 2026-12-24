@@ -826,9 +826,6 @@ pub struct ElementStepHooks {
     pub scripting_is_disabled: extern "C" fn(node: RawNodeRef) -> bool,
     /// See [`directionality_step`].
     pub directionality_step: extern "C" fn(node: RawNodeRef, step: DirectionalityStep) -> u8,
-    /// See [`cached_text_segmenter`].
-    pub cached_text_segmenter:
-        unsafe extern "C" fn(text: RawNodeRef, granularity: TextSegmenterGranularity) -> NonNull<c_void>,
     // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
     /// See [`clear_adopted_style_sheets`].
     pub clear_adopted_style_sheets: extern "C" fn(adopted_style_sheets: NonNull<c_void>),
@@ -4475,29 +4472,6 @@ pub(crate) fn materialized_legacy_font_color(
     let materializes = unsafe { (hooks(main_thread).editing.materialized_legacy_font_color)(font, &mut color) };
     // SAFETY: The callback wrote a string whose reference passes to the caller.
     materializes.then(|| unsafe { ak::Utf16String::from_raw_owned(color) })
-}
-
-/// The units into which a text node's cached segmenter splits its data.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextSegmenterGranularity {
-    Grapheme,
-    Word,
-}
-
-/// The Unicode::Segmenter of `granularity` that the CharacterData node `text` keeps of its data, which it makes the
-/// first time it is asked for, see DOM::CharacterData::grapheme_segmenter(). The node segments its new data with it
-/// whenever its data changes, and keeps it until it dies.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn cached_text_segmenter(
-    main_thread: &mut MainThread<'_>,
-    text: NodeRef,
-    granularity: TextSegmenterGranularity,
-) -> NonNull<c_void> {
-    // SAFETY: The callback is called on the main thread with a live CharacterData node.
-    unsafe { (hooks(main_thread).element_steps.cached_text_segmenter)(text, granularity) }
 }
 
 /// What handles the input events of the navigable whose active document is `document`, or null if none has it. Runs no

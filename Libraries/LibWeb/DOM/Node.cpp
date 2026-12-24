@@ -2621,18 +2621,6 @@ public:
         return Range::create(*start_node, start_offset, *end_node, end_offset).ptr();
     }
 
-    static void* cached_text_segmenter(Node* text, RustFFI::TextSegmenterGranularity granularity)
-    {
-        auto& character_data = as<CharacterData>(*text);
-        switch (granularity) {
-        case RustFFI::TextSegmenterGranularity::Grapheme:
-            return &character_data.grapheme_segmenter();
-        case RustFFI::TextSegmenterGranularity::Word:
-            return &character_data.word_segmenter();
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static u8 directionality_step(Node* node, RustFFI::DirectionalityStep step)
     {
         auto raw = [](Optional<Element::Directionality> directionality) -> u8 {
@@ -3718,7 +3706,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .does_not_snap = Element::rust_does_not_snap,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
         .directionality_step = RustDOMHooks::directionality_step,
-        .cached_text_segmenter = RustDOMHooks::cached_text_segmenter,
         .clear_adopted_style_sheets = web_dom_clear_adopted_style_sheets,
         .scroll_into_view = web_dom_scroll_into_view,
         .perform_a_scroll = web_dom_element_perform_a_scroll,

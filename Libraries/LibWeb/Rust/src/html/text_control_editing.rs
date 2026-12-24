@@ -13,12 +13,12 @@
 
 use crate::css::css_pixels::CssPixels;
 use crate::dom::bindings::OnMainThreadByContract;
+use crate::dom::character_data::word_segmenter;
 use crate::dom::cssom_view::{self, LayoutMetric, ScrollBox, host_of};
 use crate::dom::dispatch;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
-use crate::dom::hooks::TextSegmenterGranularity;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
 use crate::dom::node_ref::NodeRef;
@@ -54,7 +54,6 @@ use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::painting::ffi::{TextCaretMovement, text_caret_move};
-use crate::selection::caret_navigation::CachedSegmenter;
 use crate::selection::caret_navigation::SelectionAlteration;
 use crate::selection::caret_navigation::SelectionGranularity;
 use crate::selection::caret_navigation::grapheme_boundary;
@@ -253,9 +252,7 @@ pub(crate) fn deletion_target_range(
         } else if is_input_type(ak::fly_string_raw!("deleteContentForward")) {
             end = grapheme_boundary(main_thread, text, end, true).unwrap_or(end);
         } else if is_input_type(ak::fly_string_raw!("deleteWordBackward")) {
-            let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Word);
-            // SAFETY: The segmenter is the one the text node keeps, which is live.
-            let segmenter = unsafe { CachedSegmenter::new(segmenter, main_thread) };
+            let segmenter = word_segmenter(main_thread, text);
             let data = text.read(main_thread).data();
             while let Some(boundary) = segmenter.previous_boundary(start, false) {
                 let word = units_slice(data.units(), boundary, start);
@@ -265,9 +262,7 @@ pub(crate) fn deletion_target_range(
                 }
             }
         } else if is_input_type(ak::fly_string_raw!("deleteWordForward")) {
-            let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Word);
-            // SAFETY: The segmenter is the one the text node keeps, which is live.
-            let segmenter = unsafe { CachedSegmenter::new(segmenter, main_thread) };
+            let segmenter = word_segmenter(main_thread, text);
             let data = text.read(main_thread).data();
             while let Some(boundary) = segmenter.next_boundary(end, false) {
                 let word = units_slice(data.units(), end, boundary);
@@ -564,9 +559,7 @@ fn move_cursor(
             loop {
                 let end = core.selection_end.get() as usize;
                 let boundary = {
-                    let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Word);
-                    // SAFETY: The segmenter is the one the text node keeps, which is live.
-                    let segmenter = unsafe { CachedSegmenter::new(segmenter, main_thread) };
+                    let segmenter = word_segmenter(main_thread, text);
                     if forward {
                         segmenter.next_boundary(end, false)
                     } else {

@@ -17,17 +17,14 @@
 //!     starts from, which its caller keeps alive, or is connected to the document, so the layout updates it asks for
 //!     on the way, which can allocate, keep every node it holds alive.
 
-use core::ffi::c_void;
-use core::marker::PhantomData;
-use core::ptr::NonNull;
-
 use ak::Utf16StringUnits;
 
 use crate::css::css_enums::{keyword, white_space_collapse};
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
+use crate::dom::character_data::{grapheme_segmenter, word_segmenter};
 use crate::dom::editability;
-use crate::dom::hooks::{self, TextSegmenterGranularity};
+use crate::dom::hooks;
 
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -55,22 +52,10 @@ use crate::painting::ffi::{
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::unicode::Segmenter;
 use ak::character_types::is_ascii_space;
 
 unsafe extern "C" {
-    fn unicode_segmenter_previous_boundary(
-        segmenter: *mut c_void,
-        index: usize,
-        inclusive: bool,
-        boundary: *mut usize,
-    ) -> bool;
-    fn unicode_segmenter_next_boundary(
-        segmenter: *mut c_void,
-        index: usize,
-        inclusive: bool,
-        boundary: *mut usize,
-    ) -> bool;
-    fn unicode_segmenter_is_current_boundary_word_like(segmenter: *const c_void) -> bool;
     safe fn unicode_code_point_has_punctuation_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_has_separator_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_has_symbol_general_category(code_point: u32) -> bool;
@@ -206,57 +191,12 @@ fn word_segment_kind(segment: Utf16StringUnits<'_>) -> WordSegmentKind {
     }
 }
 
-/// A segmenter that a text node keeps of its data, see hooks::cached_text_segmenter(), which nothing can change while
-/// the main thread token is borrowed.
-pub(crate) struct CachedSegmenter<'a> {
-    segmenter: NonNull<c_void>,
-    _main_thread: PhantomData<&'a MainThread<'a>>,
-}
-
-impl<'a> CachedSegmenter<'a> {
-    /// # Safety
-    ///
-    /// `segmenter` must be a segmenter that hooks::cached_text_segmenter() gave for a node that is live for `'a`.
-    pub(crate) unsafe fn new(segmenter: NonNull<c_void>, _main_thread: &'a MainThread<'_>) -> Self {
-        Self {
-            segmenter,
-            _main_thread: PhantomData,
-        }
-    }
-
-    /// The boundary after `offset` (`forward`), or before it.
-    fn boundary(&self, offset: usize, forward: bool) -> Option<usize> {
-        if forward {
-            self.next_boundary(offset, false)
-        } else {
-            self.previous_boundary(offset, false)
-        }
-    }
-
-    /// The boundary before `offset`, or at it where `inclusive` is set.
-    pub(crate) fn previous_boundary(&self, offset: usize, inclusive: bool) -> Option<usize> {
-        let mut boundary = 0;
-        // SAFETY: The node keeps the segmenter, and segments its data with it, while it lives. Nothing changes the node
-        //         or its data while the main thread token is borrowed, and only the main thread uses the segmenter.
-        let found = unsafe {
-            unicode_segmenter_previous_boundary(self.segmenter.as_ptr(), offset, inclusive, &raw mut boundary)
-        };
-        found.then_some(boundary)
-    }
-
-    /// The boundary after `offset`, or at it where `inclusive` is set.
-    pub(crate) fn next_boundary(&self, offset: usize, inclusive: bool) -> Option<usize> {
-        let mut boundary = 0;
-        // SAFETY: As for previous_boundary().
-        let found =
-            unsafe { unicode_segmenter_next_boundary(self.segmenter.as_ptr(), offset, inclusive, &raw mut boundary) };
-        found.then_some(boundary)
-    }
-
-    /// Whether the segment that ends at the boundary the segmenter found last is word-like.
-    pub(crate) fn is_current_boundary_word_like(&self) -> bool {
-        // SAFETY: As for previous_boundary().
-        unsafe { unicode_segmenter_is_current_boundary_word_like(self.segmenter.as_ptr()) }
+/// The boundary after `offset` that `segmenter` finds (`forward`), or the one before it.
+fn segment_boundary(segmenter: &Segmenter, offset: usize, forward: bool) -> Option<usize> {
+    if forward {
+        segmenter.next_boundary(offset, false)
+    } else {
+        segmenter.previous_boundary(offset, false)
     }
 }
 
@@ -269,11 +209,7 @@ pub(crate) fn grapheme_boundary(
 ) -> Option<usize> {
     match grapheme_boundary_without_segmenter(&text.read(main_thread).data().units(), offset, forward) {
         Ok(boundary) => boundary,
-        Err(()) => {
-            let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Grapheme);
-            // SAFETY: The segmenter is the one the text node keeps, which is live.
-            unsafe { CachedSegmenter::new(segmenter, main_thread) }.boundary(offset, forward)
-        }
+        Err(()) => segment_boundary(grapheme_segmenter(main_thread, text), offset, forward),
     }
 }
 
@@ -1154,11 +1090,9 @@ impl<'m> Navigator<'_, 'm> {
         let mut moved = false;
         let mut punctuation_end: Option<Location> = None;
         loop {
-            let segmenter = hooks::cached_text_segmenter(self.main_thread, text, TextSegmenterGranularity::Word);
-            // SAFETY: The segmenter is the one the text node keeps, which is live.
-            let segmenter = unsafe { CachedSegmenter::new(segmenter, self.main_thread()) };
+            let segmenter = word_segmenter(self.main_thread, text);
             let units = text.read(self.main_thread()).data().units();
-            while let Some(next_offset) = segmenter.boundary(location.offset, forward) {
+            while let Some(next_offset) = segment_boundary(segmenter, location.offset, forward) {
                 let segment = if forward {
                     units_slice(units, location.offset, next_offset)
                 } else {

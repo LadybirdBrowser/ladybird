@@ -37,7 +37,6 @@
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
-#include <LibUnicode/Segmenter.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -7577,20 +7576,6 @@ void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
     set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
     page().client().request_frame_for(*this);
-}
-
-Unicode::Segmenter& Document::grapheme_segmenter() const
-{
-    if (!m_grapheme_segmenter)
-        m_grapheme_segmenter = Unicode::Segmenter::create(Unicode::SegmenterGranularity::Grapheme);
-    return *m_grapheme_segmenter;
-}
-
-Unicode::Segmenter& Document::word_segmenter() const
-{
-    if (!m_word_segmenter)
-        m_word_segmenter = Unicode::Segmenter::create(Unicode::SegmenterGranularity::Word);
-    return *m_word_segmenter;
 }
 
 bool Document::showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const
