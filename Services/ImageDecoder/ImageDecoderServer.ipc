@@ -9,7 +9,6 @@ struct ImageDecoder::ImageData {
     u32 loop_count;
     Gfx::BitmapSequence bitmaps;
     Vector<u32> durations;
-    Gfx::FloatPoint scale;
     Gfx::ColorSpace color_profile;
     Optional<Gfx::GainMap> gain_map;
     Gfx::IntSize natural_size;

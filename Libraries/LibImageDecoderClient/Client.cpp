@@ -90,7 +90,7 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::Anonym
 void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::ImageData data, MayLeaveOutFrame may_leave_out_frame)
 {
     verify_event_loop();
-    auto& [is_animated, loop_count, bitmap_sequence, durations, scale, color_space, gain_map, natural_size, can_decode_at_reduced_sizes] = data;
+    auto& [is_animated, loop_count, bitmap_sequence, durations, color_space, gain_map, natural_size, can_decode_at_reduced_sizes] = data;
     auto& bitmaps = bitmap_sequence.bitmaps;
     auto reject = [&](StringView message) {
         promise.reject(Error::from_string_view(message));
@@ -119,7 +119,6 @@ void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::I
     DecodedImage image;
     image.is_animated = is_animated;
     image.loop_count = loop_count;
-    image.scale = scale;
     image.frames.ensure_capacity(bitmaps.size());
     image.color_space = move(color_space);
     if (!is_animated && bitmaps.size() == 1)

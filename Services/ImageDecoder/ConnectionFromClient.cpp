@@ -14,7 +14,6 @@
 #include <LibCore/Process.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
-#include <LibGfx/ImageFormats/TIFFMetadata.h>
 #include <LibThreading/ThreadPool.h>
 
 namespace ImageDecoder {
@@ -110,7 +109,6 @@ static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_
         return Error::from_string_literal("Could not decode image from encoded data");
 
     ImageData result {};
-    result.scale = { 1, 1 };
     if (leaves_out_frame(*decoder, still_frame_byte_limit)) {
         result.natural_size = decoder->size();
         result.can_decode_at_reduced_sizes = decoder->can_decode_at_reduced_sizes();
@@ -121,26 +119,14 @@ static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_
     result.is_animated = decoder->is_animated() && frame_count > 1;
     result.loop_count = decoder->loop_count();
 
-    // NB: An image that can be decoded at reduced sizes tells its color space and metadata from its header alone, so
-    //     asking for them here leaves the frames to be decoded at the ideal size below.
+    // NB: An image that can be decoded at reduced sizes tells its color space from its header alone, so asking for it here
+    //     leaves the frames to be decoded at the ideal size below.
     if (auto maybe_icc_data = decoder->color_space(); !maybe_icc_data.is_error())
         result.color_profile = maybe_icc_data.value();
     else
         dbgln("Invalid color profile: {}", maybe_icc_data.error());
 
     Vector<RefPtr<Gfx::Bitmap>> bitmaps;
-
-    if (auto maybe_metadata = decoder->metadata(); maybe_metadata.has_value() && is<Gfx::ExifMetadata>(*maybe_metadata)) {
-        auto const& exif = static_cast<Gfx::ExifMetadata const&>(maybe_metadata.value());
-        if (exif.x_resolution().has_value() && exif.y_resolution().has_value()) {
-            auto const x_resolution = exif.x_resolution()->as_double();
-            auto const y_resolution = exif.y_resolution()->as_double();
-            if (x_resolution < y_resolution)
-                result.scale.set_y(x_resolution / y_resolution);
-            else
-                result.scale.set_x(y_resolution / x_resolution);
-        }
-    }
 
     if (result.is_animated) {
         // NB: A client that plays the animation opens it for the other frames.
