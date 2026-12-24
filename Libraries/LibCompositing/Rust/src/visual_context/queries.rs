@@ -310,18 +310,24 @@ impl VisualContextTree {
         }
     }
 
-    /// The sum of the resolved offsets of the sticky nodes on the spatial chain from `index` up to the viewport, in
-    /// device pixels.
-    pub fn accumulated_sticky_offset(&self, index: SpatialNodeIndex, resolved_offsets: &[FloatPoint]) -> FloatPoint {
+    /// The sum of the resolved offsets of the sticky nodes and the anchor scroll shifts on the spatial chain from
+    /// `index` up to the viewport, in device pixels.
+    pub fn accumulated_sticky_and_anchor_scroll_offset(
+        &self,
+        index: SpatialNodeIndex,
+        resolved_offsets: &[FloatPoint],
+    ) -> FloatPoint {
         let mut offset = FloatPoint::default();
         let mut current = index;
         while current != VISUAL_VIEWPORT_NODE_INDEX && (current.0 as usize) < self.spatial_nodes.len() {
             let node = &self.spatial_nodes[current.0 as usize];
-            if matches!(node.data, SpatialData::Sticky(_)) {
-                let entry = device_offset_for_index(resolved_offsets, current);
-                offset.x += entry.x;
-                offset.y += entry.y;
-            }
+            let entry = match &node.data {
+                SpatialData::Sticky(_) => device_offset_for_index(resolved_offsets, current),
+                SpatialData::AnchorScrollShift(shift) => shift.masked_offset(resolved_offsets),
+                _ => FloatPoint::default(),
+            };
+            offset.x += entry.x;
+            offset.y += entry.y;
             current = node.parent;
         }
         offset

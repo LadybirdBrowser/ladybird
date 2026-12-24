@@ -328,13 +328,13 @@ impl<'a> ViewportMapping<'a> {
         }
     }
 
-    /// The offset by which sticky positioning moves `node`, as the sum of the offsets of the sticky positioned box and
-    /// its sticky positioned ancestors.
-    pub(crate) fn sticky_offset(&self, arena: &impl PaintRead, node: NodeSlotId) -> CssPixelPoint {
+    /// The offset by which sticky positioning and anchor scroll shifts move `node`, as the sum of the offsets of the box
+    /// and its ancestors that are sticky positioned or shifted with the scroll of their default anchor.
+    pub(crate) fn sticky_and_anchor_scroll_offset(&self, arena: &impl PaintRead, node: NodeSlotId) -> CssPixelPoint {
         self.offset_along_spatial_chain(arena, node, |transforms, spatial| {
             transforms
                 .tree
-                .accumulated_sticky_offset(spatial, transforms.scroll_offsets)
+                .accumulated_sticky_and_anchor_scroll_offset(spatial, transforms.scroll_offsets)
         })
     }
 

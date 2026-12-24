@@ -38,7 +38,8 @@ use crate::html::input_shadow_tree;
 pub use crate::html::key_input::KeyScroll;
 use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
-use crate::layout::node_data::{NodeKind, NodeSlotId};
+use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_facts::NodeShape as _;
 use crate::layout::script_entries::{TextRange, text_range_rects};
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::render_state_has_paintable_row;
@@ -151,12 +152,14 @@ pub(crate) fn principal_box(rows: &impl PaintRead, slot: NodeSlotId) -> NodeSlot
     }
 }
 
-/// Whether the box in `slot` or one of its ancestors is sticky positioned, which moves the box by an offset that depends
-/// on the scroll position.
-fn has_sticky_positioned_inclusive_ancestor(rows: &impl PaintRead, slot: NodeSlotId) -> bool {
+/// Whether the box in `slot` or one of its ancestors is sticky positioned or shifted with the scroll of its default
+/// anchor, either of which moves the box by an offset that depends on the scroll position.
+fn has_sticky_or_anchor_scroll_shifted_inclusive_ancestor(rows: &impl PaintRead, slot: NodeSlotId) -> bool {
+    let compensates_for_scroll =
+        NodeFlag::CompensatesForHorizontalScroll as u32 | NodeFlag::CompensatesForVerticalScroll as u32;
     let mut node = slot;
     while let Some(row) = rows.node(node) {
-        if row.style().is_some_and(style_queries::is_sticky_position) {
+        if row.flags() & compensates_for_scroll != 0 || row.style().is_some_and(style_queries::is_sticky_position) {
             return true;
         }
         node = row.parent();
@@ -492,15 +495,16 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
     let offset_parent_layout_node =
         offset_parent.and_then(|offset_parent| layout_node(main_thread, host, offset_parent));
 
-    // NB: Sticky positioning moves a box by an offset that depends on the scroll position and is resolved after layout,
-    //     so it is added to the box's position separately, through the mapping of the viewport.
-    let needs_sticky_offsets = host.read_rows(forced_read(), false, |rows| {
-        has_sticky_positioned_inclusive_ancestor(rows, principal)
+    // NB: Sticky positioning and anchor scroll shifts move a box by an offset that depends on the scroll position and is
+    //     resolved after layout, so it is added to the box's position separately, through the mapping of the viewport.
+    let needs_scroll_dependent_offsets = host.read_rows(forced_read(), false, |rows| {
+        has_sticky_or_anchor_scroll_shifted_inclusive_ancestor(rows, principal)
             || offset_parent_layout_node.is_some_and(|slot| {
-                rows.paintable_row_is_populated(slot) && has_sticky_positioned_inclusive_ancestor(rows, slot)
+                rows.paintable_row_is_populated(slot)
+                    && has_sticky_or_anchor_scroll_shifted_inclusive_ancestor(rows, slot)
             })
     });
-    let viewport_mapping = needs_sticky_offsets.then(|| {
+    let viewport_mapping = needs_scroll_dependent_offsets.then(|| {
         if !facts.is_rendered {
             return ResolvedViewportMapping::unmapped();
         }
@@ -509,14 +513,14 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
     });
 
     host.read_rows(forced_read(), false, |rows| {
-        let sticky_offset_of = |slot| {
-            if !needs_sticky_offsets || !has_sticky_positioned_inclusive_ancestor(rows, slot) {
+        let scroll_dependent_offset_of = |slot| {
+            if !needs_scroll_dependent_offsets || !has_sticky_or_anchor_scroll_shifted_inclusive_ancestor(rows, slot) {
                 return CssPixels::default();
             }
             let offset = viewport_mapping
                 .as_ref()
                 .map_or_else(CssPixelPoint::default, |mapping| {
-                    mapping.mapping().sticky_offset(rows, slot)
+                    mapping.mapping().sticky_and_anchor_scroll_offset(rows, slot)
                 });
             coordinate_of(offset)
         };
@@ -525,7 +529,7 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
         // INTEROP: The result is rounded to the nearest integer rather than truncated, as browsers do.
         let border_edge_of_element =
             coordinate_of(paintable_geometry::first_fragment_border_box_rect(rows, principal).location())
-                + sticky_offset_of(principal);
+                + scroll_dependent_offset_of(principal);
 
         let Some(offset_parent_slot) = offset_parent_layout_node.filter(|&slot| rows.paintable_row_is_populated(slot))
         else {
@@ -544,7 +548,7 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
                 CssPixels::default()
             } else {
                 coordinate_of(paintable_geometry::first_fragment_padding_box_rect(rows, offset_parent_slot).location())
-                    + sticky_offset_of(offset_parent_slot)
+                    + scroll_dependent_offset_of(offset_parent_slot)
             };
         unscaled(border_edge_of_element - padding_edge_of_offset_parent, effective_zoom)
             .round()

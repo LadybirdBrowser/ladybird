@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Element.getBoundingClientRect() returns the actual rendered location
+Pass	Range.getBoundingClientRect() returns the actual rendered location
+Pass	Element.offset* return adjusted offsets
+Pass	IntersectionObserver should fire when anchored element is moved into visible area
