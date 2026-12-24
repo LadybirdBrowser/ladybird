@@ -7,7 +7,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibUnicode/CharacterTypes.h>
-#include <LibUnicode/Segmenter.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Layout/Node.h>
@@ -19,13 +18,13 @@ static_assert(sizeof(Text) == 104);
 #endif
 
 struct Text::RareData final
-    : CharacterData::RareData
+    : Node::RareData
     , SlottableMixin::RareData {
     AK_ALLOC_WITH_KMALLOC;
 
     virtual void visit_edges(Cell::Visitor& visitor) override
     {
-        CharacterData::RareData::visit_edges(visitor);
+        Node::RareData::visit_edges(visitor);
         SlottableMixin::RareData::visit_edges(visitor);
     }
 

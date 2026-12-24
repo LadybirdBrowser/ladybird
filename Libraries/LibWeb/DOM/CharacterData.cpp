@@ -7,7 +7,6 @@
 
 #include <AK/CharacterTypes.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibUnicode/Segmenter.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -21,28 +20,6 @@
 #include <LibWeb/Selection/Selection.h>
 
 namespace Web::DOM {
-
-CharacterData::RareData::~RareData() = default;
-
-OwnPtr<Node::RareData> CharacterData::create_rare_data() const
-{
-    return make<RareData>();
-}
-
-CharacterData::RareData& CharacterData::ensure_character_data_rare_data() const
-{
-    return static_cast<RareData&>(ensure_rare_data());
-}
-
-CharacterData::RareData* CharacterData::character_data_rare_data()
-{
-    return static_cast<RareData*>(rare_data());
-}
-
-CharacterData::RareData const* CharacterData::character_data_rare_data() const
-{
-    return static_cast<RareData const*>(rare_data());
-}
 
 static bool ends_in_ascii_whitespace(Utf16String const& data)
 {
@@ -144,15 +121,6 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
         character_data.did_replace_data(old_data);
 }
 
-static Utf16String text_for_word_segmentation(CharacterData const& character_data)
-{
-    // INTEROP: Like in other browsers, a password is a single word. Moving, selecting or deleting by word would
-    //          otherwise give away where it has spaces and punctuation.
-    if (auto const* text = as_if<Text>(character_data); text && text->is_password_input())
-        return Utf16String::repeated('x', text->length_in_utf16_code_units());
-    return character_data.data();
-}
-
 // What replacing the data of the node does to its style and its layout, where the new data is not the old data.
 void CharacterData::did_replace_data(Utf16String const& old_data)
 {
@@ -186,13 +154,6 @@ void CharacterData::did_replace_data(Utf16String const& old_data)
 
     bump_character_data_version();
 
-    if (auto* rare_data = character_data_rare_data()) {
-        if (rare_data->grapheme_segmenter)
-            rare_data->grapheme_segmenter->set_segmented_text(m_character_data_core.data);
-        if (rare_data->word_segmenter)
-            rare_data->word_segmenter->set_segmented_text(text_for_word_segmentation(*this));
-    }
-
     if (is<Text>(*this) && document().has_element_with_auto_directionality()) {
         if (auto parent = parent_element())
             CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent.ptr(), CSS::StyleEngineFFI::ElementInputChange::TextUnder);
@@ -204,28 +165,6 @@ WebIDL::ExceptionOr<void> CharacterData::append_data(Utf16View const& data)
 {
     // The appendData(data) method steps are to replace data with node this, offset this’s length, count 0, and data data.
     return replace_data(this->length_in_utf16_code_units(), 0, data);
-}
-
-Unicode::Segmenter& CharacterData::grapheme_segmenter() const
-{
-    auto& segmenter = ensure_character_data_rare_data().grapheme_segmenter;
-    if (!segmenter) {
-        segmenter = document().grapheme_segmenter().clone();
-        segmenter->set_segmented_text(m_character_data_core.data);
-    }
-
-    return *segmenter;
-}
-
-Unicode::Segmenter& CharacterData::word_segmenter() const
-{
-    auto& segmenter = ensure_character_data_rare_data().word_segmenter;
-    if (!segmenter) {
-        segmenter = document().word_segmenter().clone();
-        segmenter->set_segmented_text(text_for_word_segmentation(*this));
-    }
-
-    return *segmenter;
 }
 
 }

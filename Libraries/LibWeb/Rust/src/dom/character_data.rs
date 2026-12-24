@@ -28,6 +28,9 @@ use super::queries::concatenated_data;
 use super::range::adjust_live_ranges_for_normalize;
 use super::range::adjust_live_ranges_for_replaced_data;
 use super::range::adjust_live_ranges_for_split_text;
+use super::rare_extras::RareExtras;
+use super::rare_extras::ensure_rare_extras;
+use super::rare_extras::rare_extras;
 use super::remove::remove;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
@@ -38,7 +41,10 @@ use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
 use crate::editing::history;
 use crate::stage::MainThread;
+use crate::unicode::Segmenter;
+use crate::unicode::SegmenterGranularity;
 use ak::Utf16StringUnits;
+use core::cell::OnceCell;
 
 /// The data `data` with `count` code units from `offset` on replaced by `replacement`.
 pub(crate) fn replaced_data(
@@ -190,12 +196,77 @@ pub(crate) fn replace_data(
     if steps != 0 {
         hooks::character_data_replaced(main_thread, node, old_data.raw_identity(), steps);
     }
+    if data_changed {
+        update_segmenters(main_thread, node);
+    }
     // NB: The style engine hears of the new data of a text node once the steps above have run, which leaves it at the
     //     point of the change it heard of it at when C++ told it, after the children changed steps.
     if data_changed && is_text(node) {
         dom_inputs::record_text_data_change(node.read(main_thread));
     }
     true
+}
+
+/// The segmenters of the data of a Text node, each made the first time it is asked for.
+#[derive(Default)]
+pub(super) struct SegmentersField {
+    grapheme: OnceCell<Segmenter>,
+    word: OnceCell<Segmenter>,
+}
+
+/// The segmenters of `node`, a Text node or a document.
+fn segmenters_of<'a>(main_thread: &mut MainThread<'_>, node: NodeRef) -> &'a SegmentersField {
+    &ensure_rare_extras(main_thread, node).ensure_rarer().segmenters
+}
+
+/// The segmenter of the data of the Text node `text` into grapheme clusters.
+pub(crate) fn grapheme_segmenter<'a>(main_thread: &mut MainThread<'_>, text: NodeRef) -> &'a Segmenter {
+    segmenters_of(main_thread, text).grapheme.get_or_init(|| {
+        // OPTIMIZATION: Cloning a segmenter is much cheaper than making one, so the document keeps one to clone.
+        let segmenter = segmenters_of(main_thread, text.document())
+            .grapheme
+            .get_or_init(|| Segmenter::new(&[], SegmenterGranularity::Grapheme))
+            .clone();
+        segmenter.set_text(&text.read(main_thread).data().units());
+        segmenter
+    })
+}
+
+/// The segmenter of the data of the Text node `text` into words.
+pub(crate) fn word_segmenter<'a>(main_thread: &mut MainThread<'_>, text: NodeRef) -> &'a Segmenter {
+    segmenters_of(main_thread, text).word.get_or_init(|| {
+        // OPTIMIZATION: As in grapheme_segmenter().
+        let segmenter = segmenters_of(main_thread, text.document())
+            .word
+            .get_or_init(|| Segmenter::new(&[], SegmenterGranularity::Word))
+            .clone();
+        set_text_of_word_segmenter(main_thread, text, &segmenter);
+        segmenter
+    })
+}
+
+fn set_text_of_word_segmenter(main_thread: &MainThread<'_>, text: NodeRef, segmenter: &Segmenter) {
+    let units = text.read(main_thread).data().units();
+    // INTEROP: Like in other browsers, a password is a single word. Moving, selecting or deleting by word would
+    //          otherwise give away where it has spaces and punctuation.
+    if text.core().is_password_input_text() {
+        segmenter.set_text(&Utf16StringUnits::Ascii(&vec![b'x'; units.len()]));
+        return;
+    }
+    segmenter.set_text(&units);
+}
+
+/// Has the segmenters `text` keeps segment its new data.
+fn update_segmenters(main_thread: &MainThread<'_>, text: NodeRef) {
+    let Some(rarer) = rare_extras(text).and_then(RareExtras::rarer) else {
+        return;
+    };
+    if let Some(segmenter) = rarer.segmenters.grapheme.get() {
+        segmenter.set_text(&text.read(main_thread).data().units());
+    }
+    if let Some(segmenter) = rarer.segmenters.word.get() {
+        set_text_of_word_segmenter(main_thread, text, segmenter);
+    }
 }
 
 /// The code units of the view C++ passes for `latin1`, `utf16` and `length`: `length` Latin-1 code units at `latin1`

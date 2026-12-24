@@ -19,8 +19,8 @@
 //! reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the objects that nodes keep once
 //! they made them, such as those of [SameObject] attributes (see svg/reflected_objects.rs), the scripts that
 //! documents are going to execute (see html/script.rs), the lists of speculative fetch URLs of documents (see
-//! html/speculative_html_parser.rs), the state of navigable containers (see html/navigable_container.rs), and the
-//! nonces of elements (see html/html_or_svg_element.rs). Most
+//! html/speculative_html_parser.rs), the state of navigable containers (see html/navigable_container.rs), the
+//! nonces of elements (see html/html_or_svg_element.rs), and the segmenters of Text nodes (see character_data.rs). Most
 //! nodes have none of these, so a node spends no more than the one pointer of its rare data on them.
 //!
 //! SVG elements and documents keep SvgExtras instead: the state of use and animation elements (see svg/use_element.rs
@@ -35,6 +35,7 @@ use core::ffi::c_void;
 
 use libgc_api::Trace;
 
+use super::character_data::SegmentersField;
 use super::collection::CachedCollections;
 use super::collection::CollectionsByTagName;
 use super::cssom_view::ElementScrollState;
@@ -191,6 +192,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_translator: DocumentTranslatorField,
     /// The content navigable of a navigable container, and what it keeps about it.
     pub(crate) navigable_container: NavigableContainerField,
+    /// The segmenters of the data of a Text node, or those a document clones for its Text nodes.
+    pub(super) segmenters: SegmentersField,
 }
 
 impl RareExtras {
