@@ -398,10 +398,9 @@ set(SOURCES
     WebDriver/BiDi/BrowsingContext.cpp
     WebDriver/BiDi/Network.cpp
     WebDriver/BiDi/RemoteValue.cpp
+    WebDriver/Commands.cpp
     WebDriver/Contexts.cpp
-    WebDriver/ElementLocationStrategies.cpp
     WebDriver/ElementReference.cpp
-    WebDriver/ExecuteScript.cpp
     WebDriver/JSON.cpp
     WebDriver/Screenshot.cpp
     WebDriver/UserPrompt.cpp

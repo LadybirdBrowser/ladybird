@@ -9,6 +9,8 @@
 pub(crate) mod action_dispatch;
 pub(crate) mod action_objects;
 pub(crate) mod bidi;
+pub(crate) mod commands;
+pub(crate) mod element_interaction;
 pub(crate) mod element_location_strategies;
 pub(crate) mod element_references;
 pub(crate) mod execute_script;

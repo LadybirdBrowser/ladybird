@@ -11,7 +11,6 @@
 #include <AK/JsonValue.h>
 #include <AK/Variant.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -94,6 +93,8 @@ public:
         else
             container.as_object().set(slot.get<String>(), move(value));
     }
+
+    bool has_result() const { return m_result.has_value(); }
 
     JsonValue take_result()
     {
@@ -206,19 +207,20 @@ static constexpr Array rust_error_codes {
     ErrorCode::NoSuchWindow,
     ErrorCode::ElementNotInteractable,
     ErrorCode::MoveTargetOutOfBounds,
+    ErrorCode::UnknownCommand,
+    ErrorCode::ElementClickIntercepted,
+    ErrorCode::InvalidElementState,
+    ErrorCode::ScriptTimeoutError,
 };
 
 extern "C" {
 
 // Defined in Bindings/Rust/src/webdriver/json.rs.
-GC::Cell* web_webdriver_json_deserialize_script_arguments(Optional<Error>&, HTML::BrowsingContext const&, HTML::EnvironmentSettingsObject&, ReadonlySpan<JSONNode>);
 DOM::Event* web_webdriver_json_deserialize_into_custom_event(Optional<Error>&, HTML::BrowsingContext const&, HTML::EnvironmentSettingsObject&, FlatPtr type, ReadonlySpan<JSONNode>);
-bool web_webdriver_get_element_property(JSONBuilder&, Optional<Error>&, HTML::BrowsingContext const&, HTML::EnvironmentSettingsObject&, DOM::Node& element, ReadonlyBytes name);
 
 void web_webdriver_json_append(JSONBuilder&, JSONPart, bool boolean, double number, u32 length, ReadonlyBytes string);
 void web_webdriver_set_error(Optional<Error>&, u8 code, ReadonlyBytes message);
-bool web_webdriver_json_append_window_proxy_reference(JSONBuilder&, Optional<Error>&, HTML::WindowProxy&);
-HTML::WindowProxy* web_webdriver_deserialize_web_frame_or_window(Optional<Error>&, ReadonlyBytes reference, bool is_window);
+bool web_webdriver_json_append_window_proxy_reference(JSONBuilder&, HTML::WindowProxy&);
 }
 
 void web_webdriver_json_append(JSONBuilder& builder, JSONPart part, bool boolean, double number, u32 length, ReadonlyBytes string)
@@ -231,32 +233,13 @@ void web_webdriver_set_error(Optional<Error>& error, u8 code, ReadonlyBytes mess
     error = Error::from_code(rust_error_codes[code], StringView { message });
 }
 
-// NB: Part of internal JSON clone, matching on a WindowProxy object.
-bool web_webdriver_json_append_window_proxy_reference(JSONBuilder& builder, Optional<Error>& error, HTML::WindowProxy& window_proxy)
+bool web_webdriver_json_append_window_proxy_reference(JSONBuilder& builder, HTML::WindowProxy& window_proxy)
 {
-    // If the associated browsing context of the WindowProxy object in value has been destroyed, return error with
-    // error code stale element reference.
     auto browsing_context = window_proxy.associated_browsing_context();
-    if (!browsing_context || browsing_context->has_navigable_been_destroyed()) {
-        error = Error::from_code(ErrorCode::StaleElementReference, "Browsing context has been discarded"sv);
+    if (!browsing_context || browsing_context->has_navigable_been_destroyed())
         return false;
-    }
-
-    // Otherwise:
-    // 1. Let reference be the WindowProxy reference object for value.
-    // 2. Return success with data reference.
     builder.append_value(window_proxy_reference_object(window_proxy));
     return true;
-}
-
-HTML::WindowProxy* web_webdriver_deserialize_web_frame_or_window(Optional<Error>& error, ReadonlyBytes reference, bool is_window)
-{
-    auto window_proxy = is_window ? deserialize_web_window(StringView { reference }) : deserialize_web_frame(StringView { reference });
-    if (window_proxy.is_error()) {
-        error = window_proxy.release_error();
-        return nullptr;
-    }
-    return window_proxy.release_value().ptr();
 }
 
 JsonValue build_json_value(Function<void(JSONBuilder&)> const& callback)
@@ -270,25 +253,13 @@ Response json_clone(void* context, JSONCloneSteps steps)
 {
     JSONBuilder builder;
     Optional<Error> error;
-    if (!steps(context, builder, error))
+    if (!steps(context, builder, error)) {
+        // NB: The steps of a script that threw an error append the clone of it before they fail.
+        if (builder.has_result())
+            error->data = builder.take_result();
         return error.release_value();
+    }
     return builder.take_result();
-}
-
-ErrorOr<GC::Ref<GC::Cell>, Error> json_deserialize_script_arguments(HTML::BrowsingContext const& browsing_context, JsonArray const& arguments)
-{
-    // NB: The nodes borrow the strings of the arguments, so the arguments are not copied into a JsonValue.
-    Vector<JSONNode> nodes;
-    nodes.append({ .kind = JSONNode::Kind::Array, .boolean = false, .length = static_cast<u32>(arguments.size()), .number = 0, .key = {}, .string = {} });
-    arguments.for_each([&](auto const& argument) {
-        append_json_nodes(nodes, argument, {});
-    });
-
-    Optional<Error> error;
-    auto* cell = web_webdriver_json_deserialize_script_arguments(error, browsing_context, browsing_context.active_document()->relevant_settings_object(), nodes);
-    if (!cell)
-        return error.release_value();
-    return *cell;
 }
 
 ErrorOr<GC::Ref<DOM::Event>, Error> json_deserialize_into_custom_event(HTML::BrowsingContext const& browsing_context, Utf16FlyString const& type, JsonValue const& detail)
@@ -301,15 +272,6 @@ ErrorOr<GC::Ref<DOM::Event>, Error> json_deserialize_into_custom_event(HTML::Bro
     if (!event)
         return error.release_value();
     return *event;
-}
-
-Response get_element_property(HTML::BrowsingContext const& browsing_context, DOM::Element& element, String const& name)
-{
-    JSONBuilder builder;
-    Optional<Error> error;
-    if (!web_webdriver_get_element_property(builder, error, browsing_context, browsing_context.active_document()->relevant_settings_object(), element, name.bytes()))
-        return error.release_value();
-    return builder.take_result();
 }
 
 }

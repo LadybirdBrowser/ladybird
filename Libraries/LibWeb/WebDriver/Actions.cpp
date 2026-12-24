@@ -41,9 +41,6 @@ struct KeyInput {
 extern "C" {
 
 // Defined in Bindings/Rust/src/webdriver/input_commands.rs.
-void web_webdriver_run_actions_command(GC::Ref<GC::ForeignCell> page, HTML::BrowsingContext&, ReadonlySpan<JSONNode> const* parameters, GC::Cell& on_complete);
-void web_webdriver_click_element(GC::Ref<GC::ForeignCell> page, HTML::BrowsingContext&, DOM::Node& element, GC::Cell& on_complete);
-void web_webdriver_type_text(GC::Ref<GC::ForeignCell> page, HTML::BrowsingContext&, ReadonlyBytes text, GC::Cell& on_complete);
 void web_webdriver_serialize_input_state(GC::Ref<GC::ForeignCell> page, JSONBuilder&);
 bool web_webdriver_restore_input_state(Optional<Error>&, GC::Ref<GC::ForeignCell> page, ReadonlySpan<JSONNode> snapshot);
 void web_webdriver_reset_input(GC::Ref<GC::ForeignCell> page);
@@ -91,28 +88,6 @@ void web_webdriver_send_key_input(DOM::Document& document, KeyInput const& input
     else
         document.page().handle_keyup(move(event));
 }
-}
-
-void perform_actions(HTML::BrowsingContext& browsing_context, JsonValue const& parameters, OnActionsComplete on_complete)
-{
-    lend_json_nodes(parameters, [&](ReadonlySpan<JSONNode> nodes) {
-        web_webdriver_run_actions_command(browsing_context.page().state(), browsing_context, &nodes, on_complete);
-    });
-}
-
-void release_actions(HTML::BrowsingContext& browsing_context, OnActionsComplete on_complete)
-{
-    web_webdriver_run_actions_command(browsing_context.page().state(), browsing_context, nullptr, on_complete);
-}
-
-void click_element(HTML::BrowsingContext& browsing_context, DOM::Element& element, OnActionsComplete on_complete)
-{
-    web_webdriver_click_element(browsing_context.page().state(), browsing_context, element, on_complete);
-}
-
-void type_text(HTML::BrowsingContext& browsing_context, StringView text, OnActionsComplete on_complete)
-{
-    web_webdriver_type_text(browsing_context.page().state(), browsing_context, text.bytes(), on_complete);
 }
 
 JsonValue serialize_input_state(Page& page)

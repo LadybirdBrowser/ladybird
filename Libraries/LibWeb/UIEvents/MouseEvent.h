@@ -82,7 +82,6 @@ struct MouseEventData {
 };
 
 // A MouseEvent whose attributes but the type have their default values.
-WEB_API GC::Ref<DOM::Event> create_mouse_event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
 
 // A MouseEvent with the type, view, detail, related target and state of the event, which is a mouse event.
 GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const&, HighResolutionTime::DOMHighResTimeStamp);

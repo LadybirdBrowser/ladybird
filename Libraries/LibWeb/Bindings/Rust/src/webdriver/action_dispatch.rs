@@ -170,7 +170,7 @@ fn get_parent_offset(vm: &Vm, document: CppDocument) -> (CssPixelPoint, CppDocum
 }
 
 /// https://w3c.github.io/webdriver/#dfn-center-point
-fn in_view_center_point(vm: &Vm, element: DomNode) -> Result<CssPixelPoint, WebDriverError> {
+pub(super) fn in_view_center_point(vm: &Vm, element: DomNode) -> Result<CssPixelPoint, WebDriverError> {
     let cx = on_main_thread(vm);
     let document = document_of(vm, element.cell());
     let (viewport_width, viewport_height) = viewport_size(cx, document.cell()).unwrap_or_default();

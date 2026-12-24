@@ -42,6 +42,12 @@ unsafe extern "C" {
     pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
+pub(crate) fn active_element_of(this: &DomNode) -> Option<DomNode> {
+    // SAFETY: The node is a live document or shadow root, and LibWeb returns null or a live element.
+    unsafe { DomNode::from_ptr(web_dom_active_element(this.as_ptr())) }
+}
+
 /// The collection `which` of the node, which the node keeps. `T` must be the interface of the collection.
 pub(crate) fn child_collection<T: Interface>(
     this: &DomNode,
@@ -127,8 +133,7 @@ pub(crate) fn set_adopted_style_sheets<'w>(
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
 pub(crate) fn active_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document or shadow root, and LibWeb returns null or a live element.
-    Ok(unsafe { DomNode::from_ptr(web_dom_active_element(this.as_ptr())) })
+    Ok(active_element_of(this))
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement

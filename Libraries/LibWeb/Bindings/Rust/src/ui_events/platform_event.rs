@@ -28,7 +28,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{
     CppEventTarget, current_high_resolution_time_of_node_document, web_bindings_dispatch_event,
 };
-use crate::bindings::interface::{Ref, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::window_proxy_of_document;
@@ -233,11 +233,7 @@ const DEFAULT_POINTER_EVENT_DATA: PointerEventData = PointerEventData {
 };
 
 /// A mouse event whose attributes but the type have their default values, for WebDriver.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_create_mouse_event(
-    r#type: LentUtf16FlyString<'_>,
-    time_stamp: f64,
-) -> *mut c_void {
+pub(crate) fn create_mouse_event(vm: &Vm, r#type: &Utf16FlyString, time_stamp: f64) -> Ref<MouseEvent> {
     let event = UIEventData {
         r#type: r#type.raw_identity(),
         time_stamp,
@@ -249,9 +245,7 @@ pub(crate) extern "C" fn web_ui_events_create_mouse_event(
     };
     // SAFETY: The caller lends the type for the call, and there is no view.
     let ui_event = unsafe { UIEvent::from_data::<MouseEvent>(EventKind::MouseEvent, &event) };
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
-        MouseEvent::new(ui_event, MouseEventData::default())
-    }))
+    allocate(vm, |_| MouseEvent::new(ui_event, MouseEventData::default()))
 }
 
 /// Fires a synthetic pointer event of the type at `target`, an element, while the UIEvents::KeyModifier keys `modifiers`

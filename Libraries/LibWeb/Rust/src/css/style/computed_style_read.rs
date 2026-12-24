@@ -1032,6 +1032,30 @@ pub mod computed_style_map {
         Some((main_thread, element))
     }
 
+    /// The serialization of the computed value of a property, or of the custom property `name`, of the element. A
+    /// shorthand has no computed value of its own.
+    /// https://w3c.github.io/webdriver/#dfn-get-element-css-value
+    pub fn serialized_computed_value(
+        cx: impl OnMainThread,
+        element: &NodeCell,
+        property: u16,
+        name: &Utf16String,
+    ) -> Option<Utf16String> {
+        let (main_thread, element) = element_with_computed_style(cx, element)?;
+        let serialize = |value: &StyleValueData| {
+            Utf16String::from_utf16(&crate::css::serialize::serialize_style_value_to_utf16(value))
+        };
+        if property == property_id::CUSTOM {
+            let value = element.custom_property(&main_thread, &fly_string(name))?;
+            return Some(serialize(value.data()));
+        }
+        if property_is_shorthand(property) {
+            return None;
+        }
+        let record = element.installed_style(&main_thread)?;
+        computed_style_value(record, property).map(|value| serialize(&value))
+    }
+
     fn value_for_property(record: &Record, property: u16) -> Option<RetainedStyleValueData> {
         // NB: The computed longhands of all cannot be expressed as a value of all.
         // FIXME: Expose overflow-clip-margin shorthands once their four-sided grammar is interoperable.

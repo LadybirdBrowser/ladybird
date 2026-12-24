@@ -15,7 +15,6 @@ use ak::Span;
 use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::crypto::crypto::generate_random_uuid;
 use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::node_directory::{live_node_from_unique_id, unique_id_of};
 
@@ -26,7 +25,7 @@ use crate::html::navigable::{CppBrowsingContext, CppNavigable};
 use crate::page::fullscreen::CrossProcessId;
 use crate::webdriver::action_dispatch::window_not_found;
 use crate::webdriver::bidi::is_a;
-use crate::webdriver::json::{ErrorCode, ErrorSlot, Json, JsonBuilder, JsonObject, WebDriverError};
+use crate::webdriver::json::{ErrorCode, ErrorSlot, Json, JsonObject, WebDriverError};
 
 /// https://w3c.github.io/webdriver/#dfn-web-element-identifier
 pub(crate) const WEB_ELEMENT_IDENTIFIER: &str = "element-6066-11e4-a52e-4f735466cecf";
@@ -267,44 +266,19 @@ pub(super) fn get_a_known_shadow_root(
         .ok_or_else(|| error(ErrorCode::DetachedShadowRoot, "Element reference", " is stale"))
 }
 
-/// The element or the shadow root that the reference names, or null and the error in the slot.
+/// The element that the reference names, or null and the error in the slot.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webdriver_get_known_node(
+pub extern "C" fn web_webdriver_get_known_element(
     error: &ErrorSlot,
     browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
     reference: Span<'_, u8>,
-    is_shadow_root: bool,
 ) -> *mut c_void {
-    let get_a_known_node = if is_shadow_root {
-        get_a_known_shadow_root
-    } else {
-        get_a_known_element
-    };
     let browsing_context = CppBrowsingContext::from_lent(browsing_context);
-    match get_a_known_node(Vm::of_this_thread(), &browsing_context, reference.as_slice()) {
-        Ok(node) => node.as_ptr(),
+    match get_a_known_element(Vm::of_this_thread(), &browsing_context, reference.as_slice()) {
+        Ok(element) => element.as_ptr(),
         Err(failure) => {
             failure.set_in(error);
             core::ptr::null_mut()
         }
     }
-}
-
-/// Appends the reference object of the node, an element or a shadow root, to the builder, or puts the error in the slot.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webdriver_append_reference_object(
-    error: &ErrorSlot,
-    builder: &JsonBuilder,
-    browsing_context: &LentCppCell<cpp_class::BrowsingContext>,
-    node: &NodeCell,
-) -> bool {
-    let browsing_context = CppBrowsingContext::from_lent(browsing_context);
-    match reference_object(Vm::of_this_thread(), &browsing_context, node.into()) {
-        Ok(reference) => reference.append_to(builder),
-        Err(failure) => {
-            failure.set_in(error);
-            return false;
-        }
-    }
-    true
 }
