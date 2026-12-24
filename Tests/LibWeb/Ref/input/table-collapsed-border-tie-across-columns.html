@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/table-collapsed-border-tie-across-columns-ref.html">
+<style>
+    table {
+        border-collapse: collapse;
+        table-layout: fixed;
+        width: 100px;
+    }
+    td { padding: 0; }
+    td::before {
+        content: "";
+        display: block;
+        height: 40px;
+    }
+    td + td { border-bottom: 6px solid red; }
+    td[colspan] { border-top: 6px solid green; }
+</style>
+<!-- The lower cell starts in the first column and wins the tie with the upper cell in the second column. -->
+<table>
+    <tr><td></td><td></td></tr>
+    <tr><td colspan="2"></td></tr>
+</table>
+<table dir="rtl">
+    <tr><td></td><td></td></tr>
+    <tr><td colspan="2"></td></tr>
+</table>
