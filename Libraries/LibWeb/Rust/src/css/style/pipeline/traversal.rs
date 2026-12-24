@@ -1071,6 +1071,7 @@ impl<'a> Scratch<'a> {
                         );
                     }
                     let matches = context.keeps_matches.then(|| self.interned_matches());
+                    let reads_container_units = record.rare().reads.container_units != 0;
                     context.records.insert(node, record, matches);
                     // The document element's font is what the root-relative lengths of every
                     // element after it resolve against.
@@ -1084,7 +1085,10 @@ impl<'a> Scratch<'a> {
                     if let (true, Some(key), false) = (
                         facts.is_some(),
                         key,
-                        computed.element_dependent || pseudo_elements_element_dependent || self.gated,
+                        computed.element_dependent
+                            || reads_container_units
+                            || pseudo_elements_element_dependent
+                            || self.gated,
                     ) {
                         let revalidation = super::sharing::revalidation_of(context.index, &self.matches).collect();
                         self.sharing.insert(context.records, key, node, revalidation);
@@ -1427,15 +1431,22 @@ impl<'a> Scratch<'a> {
         if let Some(record) = matched_key.as_ref().and_then(|key| {
             context
                 .matched_declarations()
-                .find(state, node, Declared::Matched(matches, &[]), key, context.root_font())
+                .find(
+                    state,
+                    node,
+                    Declared::Matched(matches, &[]),
+                    key,
+                    context.root_font(),
+                    &PassContainerRecords(context),
+                )
                 .map(|(record, _)| record)
         }) {
             if self.cache_audit.is_some() {
                 self.pseudo_element_cache_hits.push(target);
             }
             return PseudoElementOutcome::Computed {
+                element_dependent: record.rare().reads.container_units != 0,
                 record,
-                element_dependent: false,
             };
         }
         let matched_hash = matched_key.as_ref().map(MatchedKey::hash);
@@ -1657,7 +1668,7 @@ impl<'a> Scratch<'a> {
                 self.recascades_monospace_font_size(&computed),
             );
             return PseudoElementOutcome::GeneratesNoBox {
-                element_dependent: computed.element_dependent,
+                element_dependent: computed.element_dependent || computed.reads.container_units != 0,
             };
         }
         let storable = !asked_own_style
@@ -1714,13 +1725,13 @@ impl<'a> Scratch<'a> {
                 node,
                 Declared::Matched(matches, &self.cascade.winners),
                 matched_key,
-                matched_conditions(context, computed.reads),
+                matched_conditions(context, node, &matched_key, computed.reads),
                 record.clone(),
             );
         }
         PseudoElementOutcome::Computed {
             record,
-            element_dependent: computed.element_dependent,
+            element_dependent: computed.element_dependent || computed.reads.container_units != 0,
         }
     }
 
@@ -1924,11 +1935,14 @@ impl<'a> Scratch<'a> {
                 animation_name_scope: self.cascade.animation_name_scope,
                 position_try_fallbacks_scope: self.cascade.position_try_fallbacks_scope,
             };
-            if let Some((record, conditions)) =
-                context
-                    .matched_declarations()
-                    .find(state, node, declared, picked_key, context.root_font())
-            {
+            if let Some((record, conditions)) = context.matched_declarations().find(
+                state,
+                node,
+                declared,
+                picked_key,
+                context.root_font(),
+                &PassContainerRecords(context),
+            ) {
                 let matches = match self.gated {
                     true => &self.applied,
                     false => &self.matches,
@@ -2222,7 +2236,7 @@ impl<'a> Scratch<'a> {
         if let Some(key) = key
             && storable
         {
-            let conditions = matched_conditions(context, computed.reads);
+            let conditions = matched_conditions(context, node, &key, computed.reads);
             let matches = match self.gated {
                 true => &self.applied,
                 false => &self.matches,
@@ -2487,7 +2501,6 @@ impl<'a> Scratch<'a> {
         !computed.element_dependent
             && !computed.reads.reads_sibling_position
             && !computed.reads.reads_attributes
-            && computed.reads.container_units == 0
             && !computed.reads.display_none_is_animated
     }
 
@@ -2510,6 +2523,7 @@ impl<'a> Scratch<'a> {
                 Declared::Matched(matches, &[]),
                 key,
                 context.root_font(),
+                &PassContainerRecords(context),
             )
             .map(|(record, _)| record)
     }
@@ -2522,9 +2536,16 @@ fn custom_store_identity(store: Option<&std::sync::Arc<crate::css::custom_proper
 
 /// What a computation that read `reads` needs to hold still for an entry of the matched declarations
 /// cache to answer for another element.
-fn matched_conditions(context: &PassContext<'_>, reads: super::records::ComputationReads) -> MatchedConditions {
+fn matched_conditions(
+    context: &PassContext<'_>,
+    node: StyleNodeID,
+    key: &MatchedKey<'_>,
+    reads: super::records::ComputationReads,
+) -> MatchedConditions {
     MatchedConditions {
         root_font: (reads.reads_root_font != RootFontReads::None).then(|| context.root_font()),
+        container_sizes: (reads.container_units != 0)
+            .then(|| key.container_sizes(context.state, &PassContainerRecords(context), node)),
         reads_parent_reset_values: reads.parent_reset_groups != 0,
     }
 }

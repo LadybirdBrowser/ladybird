@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    main { container-type: size; width: 500px; height: 360px; }
+    section { container-type: size; width: 400px; height: 120px; }
+    section::before { content: ""; display: block; width: 10cqw; }
+    div { width: 50cqi; height: var(--height, 25cqh); }
+</style>
+<main>
+    <section><div></div></section>
+    <section><div></div></section>
+    <section style="width: 200px"><div></div></section>
+    <section style="height: 240px"><div></div></section>
+</main>
+<script>
+    test(() => {
+        const sections = [...document.querySelectorAll("section")];
+        function report() {
+            println(sections.map(section => {
+                const box = section.firstElementChild;
+                const before = getComputedStyle(section, "::before");
+                return `${box.offsetWidth}x${box.offsetHeight} ${before.width}`;
+            }).join(", "));
+        }
+
+        report();
+
+        // Two equal containers must still invalidate their own descendants and pseudo-elements.
+        sections[1].style.width = "200px";
+        sections[1].style.height = "240px";
+        report();
+
+        // Only the height now comes from the outer container.
+        sections[0].style.containerType = "inline-size";
+        report();
+        document.querySelector("main").style.height = "400px";
+        report();
+    });
+</script>

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe width="400" height="200" srcdoc="
+    <!DOCTYPE html>
+    <style>
+        body { margin: 0 }
+        section { width: 400px; height: 20px; }
+        section:first-child { container-type: inline-size; }
+        div { width: 50cqw; }
+    </style>
+    <section><div></div></section>
+    <section><div></div></section>
+"></iframe>
+<script>
+    promiseTest(async () => {
+        const frame = document.querySelector("iframe");
+        await new Promise(resolve => frame.onload = resolve);
+        const boxes = frame.contentDocument.querySelectorAll("div");
+        const report = () => println([...boxes].map(box => box.offsetWidth).join(" "));
+
+        // The size container and the viewport initially have the same width.
+        report();
+        frame.width = "600";
+        document.body.offsetWidth;
+        await new Promise(requestAnimationFrame);
+        report();
+        boxes[0].parentNode.style.width = "100px";
+        report();
+    });
+</script>

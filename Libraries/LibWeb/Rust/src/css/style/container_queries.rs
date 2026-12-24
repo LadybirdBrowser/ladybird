@@ -88,6 +88,13 @@ impl ContainerUnitBases {
         self.0
     }
 
+    /// The inputs a computed length needs to match, independent of which containers supplied
+    /// them. A viewport fallback must stay a fallback even at the same size, since the dependency
+    /// on the viewport is part of the computed style.
+    pub(super) fn length_inputs(&self) -> [Option<f64>; 2] {
+        self.0.map(|axis| axis.container.map(|_| axis.basis))
+    }
+
     /// Resolve a context's container-relative lengths against these bases; one read from the
     /// viewport is a viewport dependency, and is the viewport of the context.
     pub(crate) fn apply_to(&self, length: &mut crate::css::style_compute::FfiLengthResolutionContext) {

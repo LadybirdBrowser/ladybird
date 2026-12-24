@@ -27,6 +27,7 @@
 //! neither the key nor the conditions name is not stored at all.
 
 use super::super::animations::DeclarationScope;
+use super::super::container_queries::ContainerRecords;
 use super::super::*;
 use super::cascade::Winner;
 use super::compute::RootFontInputs;
@@ -119,6 +120,9 @@ pub(super) struct MatchedKey<'a> {
 pub(super) struct MatchedConditions {
     /// The font of the document element, where the computation resolved a length against it.
     pub(super) root_font: Option<Option<RootFontInputs>>,
+    /// The container sizes used to resolve lengths, if any. Changes to the viewport already
+    /// clear the cache. Installation tracks each subject's own containers, even for a hit.
+    pub(super) container_sizes: Option<[Option<f64>; 2]>,
     /// Whether the computation read the parent's value of a property that does not inherit, which
     /// only the same parent's record tells.
     pub(super) reads_parent_reset_values: bool,
@@ -256,6 +260,17 @@ fn custom_declared_by(
 }
 
 impl<'a> MatchedKey<'a> {
+    pub(super) fn container_sizes(
+        &self,
+        state: &RetainedState,
+        records: &impl ContainerRecords,
+        node: StyleNodeID,
+    ) -> [Option<f64>; 2] {
+        state
+            .container_unit_bases_with(records, node, self.context.pseudo_kind != u8::MAX)
+            .length_inputs()
+    }
+
     /// The key of `node`, which matched `matches`, under the parent whose record is `parent`.
     pub(super) fn new(
         state: &RetainedState,
@@ -461,11 +476,15 @@ impl MatchedDeclarationsCache {
         declared: Declared<'_>,
         key: &MatchedKey<'_>,
         root_font: Option<RootFontInputs>,
+        records: &impl ContainerRecords,
     ) -> Option<(Arc<Record>, MatchedConditions)> {
         let buckets = self.buckets.get()?;
+        let mut container_sizes = None;
         for bucket in probe(buckets, key.hash) {
             for entry in bucket.tagged(key.tag()) {
-                if let Some(record) = entry.answer(state, node, declared, key, root_font) {
+                if let Some(record) = entry.answer(state, node, declared, key, root_font, || {
+                    *container_sizes.get_or_insert_with(|| key.container_sizes(state, records, node))
+                }) {
                     return Some((record, entry.conditions));
                 }
             }
@@ -737,10 +756,15 @@ impl Entry {
         declared: Declared<'_>,
         key: &MatchedKey<'_>,
         root_font: Option<RootFontInputs>,
+        container_sizes: impl FnOnce() -> [Option<f64>; 2],
     ) -> Option<Arc<Record>> {
         if !self.is_of(declared, key)
             || self.conditions.root_font.is_some_and(|read| read != root_font)
             || (self.conditions.reads_parent_reset_values && !Arc::ptr_eq(&self.parent, key.parent))
+            || self
+                .conditions
+                .container_sizes
+                .is_some_and(|sizes| sizes != container_sizes())
         {
             return None;
         }
@@ -1042,6 +1066,42 @@ mod tests {
     }
 
     #[test]
+    fn container_units_reuse_a_record_until_one_container_resizes() {
+        use crate::css::css_pixels::CssPixels;
+        use crate::layout::style_snapshot::CommittedGeometry;
+
+        let (mut engine, nodes) =
+            two_parents(".container { display: block; container-type: inline-size; } .child { width: 50cqw; }");
+        let geometry = |node, width| CommittedGeometry {
+            node,
+            content_width_raw: CssPixels::from_integer(width).raw_value(),
+            content_height_raw: 0,
+            has_committed_box: true,
+        };
+        add_class(&mut engine, nodes[1], "container");
+        add_class(&mut engine, nodes[2], "container");
+        engine.apply_layout_style_snapshot_commit(&[geometry(nodes[1], 200), geometry(nodes[2], 200)]);
+        add_class(&mut engine, nodes[3], "child");
+        start_live(&mut engine, nodes[0]);
+        add_class(&mut engine, nodes[4], "child");
+        run_style_update(&mut engine, nodes[0]);
+        assert!(Arc::ptr_eq(
+            &live_record(&engine, nodes[3]),
+            &live_record(&engine, nodes[4])
+        ));
+
+        engine.apply_layout_style_snapshot_commit(&[geometry(nodes[2], 300)]);
+        // This test runs the style pass without the host that notifies the container's dependents.
+        engine.record_container_query_input(nodes[4]);
+        run_style_update(&mut engine, nodes[0]);
+        assert!(!Arc::ptr_eq(
+            &live_record(&engine, nodes[3]),
+            &live_record(&engine, nodes[4])
+        ));
+        assert_live_matches_cold(&mut engine, nodes[0]);
+    }
+
+    #[test]
     fn an_explicit_inherit_of_a_reset_property_reads_the_very_parent() {
         let (mut engine, nodes) =
             two_parents(".narrow { width: 1px; } .wide { width: 2px; } .child { width: inherit; }");
@@ -1241,6 +1301,7 @@ mod tests {
                                 key,
                                 MatchedConditions {
                                     root_font: None,
+                                    container_sizes: None,
                                     reads_parent_reset_values: false,
                                 },
                                 record_of(index).clone(),
@@ -1265,7 +1326,7 @@ mod tests {
                                 index = (index + 1) % KEYS;
                                 let (node, key) = key_of(index);
                                 if let Some((record, _)) =
-                                    table.find(state, node, Declared::Matched(&[], &[]), &key, None)
+                                    table.find(state, node, Declared::Matched(&[], &[]), &key, None, state)
                                 {
                                     assert!(
                                         Arc::ptr_eq(&record, record_of(index)),
@@ -1334,6 +1395,7 @@ mod tests {
         let declared = Declared::Matched(&[], &[]);
         let conditions = MatchedConditions {
             root_font: None,
+            container_sizes: None,
             reads_parent_reset_values: false,
         };
         let keys = (0..=WAYS)
@@ -1351,7 +1413,7 @@ mod tests {
         for elements in [0, 1000] {
             cache.prepare(elements);
             for key in &keys {
-                assert!(cache.find(state, nodes[1], declared, key, None).is_some());
+                assert!(cache.find(state, nodes[1], declared, key, None, state).is_some());
             }
         }
     }
@@ -1378,6 +1440,7 @@ mod tests {
             );
             let conditions = MatchedConditions {
                 root_font,
+                container_sizes: None,
                 reads_parent_reset_values: false,
             };
             cache.insert(
