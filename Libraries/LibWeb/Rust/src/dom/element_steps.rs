@@ -108,8 +108,6 @@ use crate::stage::MainThread;
 use crate::svg;
 use crate::svg::conditional_processing::conditional_processing_attributes_evaluate_to_true;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// Whether an attribute of an element, whose qualified name is given as the raw word of the interned string, is a
 /// presentational hint for the element.
 pub(crate) type IsPresentationalHintStep = fn(Element<'_>, usize) -> bool;
@@ -1451,24 +1449,16 @@ pub extern "C" fn rust_dom_run_class_insertion_steps(node: EntryNode<'_>) {
 
 /// Runs the removing steps that Rust has for the class of `node`, with `is_subtree_root`, `old_ancestor` and
 /// `old_root`, for the override of DOM::Node::removed_from() in its C++ class, after those of its base class.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_removing_steps(
-    node: &NodeCell,
+pub extern "C" fn rust_dom_run_class_removing_steps(
+    node: EntryNode<'_>,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: &NodeCell,
     old_root: &NodeCell,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let (node, old_ancestor, old_root) = (
-        NodeRef::from_cell(node, &main_thread),
-        NodeRef::from_cell(old_ancestor, &main_thread),
-        NodeRef::from_cell(old_root, &main_thread),
-    );
+    let (mut main_thread, node) = node.enter();
+    let old_ancestor = NodeRef::from_cell(old_ancestor, &main_thread);
+    let old_root = NodeRef::from_cell(old_root, &main_thread);
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::removing_steps(&mut main_thread, node, is_subtree_root, old_ancestor, old_root);
     }
@@ -1479,22 +1469,14 @@ pub unsafe extern "C" fn rust_dom_run_class_removing_steps(
 
 /// Runs the moving steps that Rust has for the class of `node`, with `is_subtree_root` and `old_ancestor`, for the
 /// override of DOM::Node::moved_from() in its C++ class, after those of its base class.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_moving_steps(
-    node: &NodeCell,
+pub extern "C" fn rust_dom_run_class_moving_steps(
+    node: EntryNode<'_>,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: &NodeCell,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let (node, old_ancestor) = (
-        NodeRef::from_cell(node, &main_thread),
-        NodeRef::from_cell(old_ancestor, &main_thread),
-    );
+    let (mut main_thread, node) = node.enter();
+    let old_ancestor = NodeRef::from_cell(old_ancestor, &main_thread);
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::moving_steps(&mut main_thread, node, is_subtree_root, old_ancestor);
     }
@@ -1535,18 +1517,10 @@ pub extern "C" fn rust_dom_run_class_children_changed_steps(
 
 /// Runs the adopting steps that Rust has for the class of `node`, with `old_document`, for the override of
 /// DOM::Node::adopted_from() in its C++ class, after those of its base class.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_adopting_steps(node: &NodeCell, old_document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let (node, old_document) = (
-        NodeRef::from_cell(node, &main_thread),
-        NodeRef::from_cell(old_document, &main_thread),
-    );
+pub extern "C" fn rust_dom_run_class_adopting_steps(node: EntryNode<'_>, old_document: &NodeCell) {
+    let (mut main_thread, node) = node.enter();
+    let old_document = NodeRef::from_cell(old_document, &main_thread);
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::adopting_steps(&mut main_thread, node, old_document);
     }

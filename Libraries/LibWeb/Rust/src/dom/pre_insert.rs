@@ -15,9 +15,8 @@ use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
+use crate::dom::entry_node::EntryNode;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The nodes among the parent's children that the checks leave out, as the spec's childrenToExclude list names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,20 +259,14 @@ pub(super) fn is_character_data(node: Node<'_>) -> bool {
 
 /// Pre-inserts `node` into `parent` before `child`, for DOM::Node, and answers which DOMException to throw if it throws
 /// one.
-///
-/// # Safety
-///
-/// The nodes must be live and rooted for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_pre_insert(
-    parent: &NodeCell,
+pub extern "C" fn rust_dom_pre_insert(
+    parent: EntryNode<'_>,
     node: &NodeCell,
     child: RawNullableNodeRef,
 ) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
-    let (parent, node) = (reference(parent), reference(node));
+    let (mut main_thread, parent) = parent.enter();
+    let node = NodeRef::from_cell(node, &main_thread);
     // NB: The validity checks run no script, so the nodes are the same before and after them.
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
         pre_insert(main_thread, node, parent, child.into(), nodes)

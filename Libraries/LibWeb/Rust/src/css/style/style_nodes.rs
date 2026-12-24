@@ -11,6 +11,7 @@
 //! Tree scopes are numbered per document, with zero naming the document's own scope. A scope is never numbered twice, so
 //! a sheet detached with an identity that has been retired detaches nothing rather than something else.
 
+use crate::dom::entry_node::EntryHost;
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -25,8 +26,6 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
 use crate::editing::document_editing::WeakNode;
 use crate::render_state::DocumentHost;
-
-crate::stage::main_thread_ffi_entries!();
 
 unsafe extern "C" {
     /// Publishes what the attributes of `element`, an SVG or MathML element, say beyond its style, which its
@@ -271,15 +270,9 @@ pub extern "C" fn style_engine_forget_style_nodes_retired_beside_lanes(host: &Do
 
 /// The scope the tree whose root is `document_or_shadow_root` stands in, numbered in the document of `host`, which is
 /// the root's node document, as it first needs one.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `document_or_shadow_root` a live node of its
-/// document.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_tree_scope_of(host: &DocumentHost, document_or_shadow_root: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+pub extern "C" fn style_engine_tree_scope_of(host: EntryHost<'_>, document_or_shadow_root: &NodeCell) -> u32 {
+    let (main_thread, host) = host.enter();
     let node = NodeRef::from_cell(document_or_shadow_root, &main_thread);
     host.engine_memo().style_nodes.tree_scope_of(node).0
 }
@@ -293,19 +286,15 @@ pub extern "C" fn style_engine_last_tree_scope(host: &DocumentHost) -> u32 {
 /// The first shadow root numbered in `document`, the document of `host`, after `*tree_scope` and no later than `last`,
 /// while it lives and still belongs to it, whose scope it leaves in `*tree_scope`, or null once there is none.
 ///
-/// # Safety
-///
-/// As for [`style_engine_tree_scope_of`], and the caller roots the shadow root before it next calls into anything that
-/// may collect.
+/// The caller roots the shadow root before it next calls into anything that may collect.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_next_numbered_shadow_root(
-    host: &DocumentHost,
+pub extern "C" fn style_engine_next_numbered_shadow_root(
+    host: EntryHost<'_>,
     document: &NodeCell,
     tree_scope: &mut u32,
     last: u32,
 ) -> RawNullableNodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let (main_thread, host) = host.enter();
     let document = NodeRef::from_cell(document, &main_thread);
     host.engine_memo()
         .style_nodes

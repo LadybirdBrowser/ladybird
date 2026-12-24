@@ -14,6 +14,7 @@
 //!
 //! The requests of the fetches are made in Bindings/Rust/src/html/html_link_element.rs.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -81,8 +82,6 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::url::percent_decode_bytes;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
     /// Has the bindings run `steps` for `link`.
@@ -1729,16 +1728,9 @@ pub fn did_stop_fetch(cx: impl OnMainThread, link: &NodeCell) {
     stop_blocking_on_style_sheet(link, UnblockRendering::Yes);
 }
 
-/// # Safety
-///
-/// The link must be live, and the call made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_element_finished_loading_critical_subresources(
-    link: &NodeCell,
-    any_failed: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, link) = unsafe { main_thread_and_node(link) };
+pub extern "C" fn rust_html_link_element_finished_loading_critical_subresources(link: EntryNode<'_>, any_failed: bool) {
+    let (mut main_thread, link) = link.enter();
     finished_loading_critical_subresources(&mut main_thread, link, any_failed);
 }
 
@@ -1751,13 +1743,12 @@ pub unsafe extern "C" fn rust_html_link_element_finished_loading_critical_subres
 /// was given.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_link_element_style_sheet_parsed(
-    link: &NodeCell,
+    link: EntryNode<'_>,
     loaded_document: RawNodeRef,
     parse: *const c_void,
     steps: *mut c_void,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, link) = unsafe { main_thread_and_node(link) };
+    let (mut main_thread, link) = link.enter();
     // SAFETY: Guaranteed by the caller.
     let (parse, steps) = unsafe {
         (
@@ -1782,16 +1773,14 @@ pub unsafe extern "C" fn rust_html_link_element_drop_parsed_style_sheet_steps(st
 ///
 /// # Safety
 ///
-/// As for [`rust_html_link_element_finished_loading_critical_subresources`], and `favicon` must be a live
-/// HTML::Favicon.
+/// `favicon` must be a live HTML::Favicon.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_link_element_icon_decoded(
-    link: &NodeCell,
+    link: EntryNode<'_>,
     favicon: Option<NonNull<c_void>>,
     fetch_generation: u64,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, link) = unsafe { main_thread_and_node(link) };
+    let (mut main_thread, link) = link.enter();
     let core = link_core(&link);
     if core.current_fetch_generation.get() != fetch_generation
         || !hooks::is_fully_active(&mut main_thread, link.document())
@@ -1806,14 +1795,9 @@ pub unsafe extern "C" fn rust_html_link_element_icon_decoded(
 }
 
 /// The HTML::Favicon that `link`, a link element, loaded, or null where it has none or lacks the icon link type.
-///
-/// # Safety
-///
-/// As for [`rust_html_link_element_finished_loading_critical_subresources`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_element_favicon(link: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (_, link) = unsafe { main_thread_and_node(link) };
+pub extern "C" fn rust_html_link_element_favicon(link: EntryNode<'_>) -> *mut c_void {
+    let (_, link) = link.enter();
     let core = link_core(&link);
     core.favicon
         .get()
@@ -1821,25 +1805,16 @@ pub unsafe extern "C" fn rust_html_link_element_favicon(link: &NodeCell) -> *mut
         .map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }
 
-/// # Safety
-///
-/// As for [`rust_html_link_element_finished_loading_critical_subresources`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_element_has_icon_link_type(link: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, link) = unsafe { main_thread_and_node(link) };
+pub extern "C" fn rust_html_link_element_has_icon_link_type(link: EntryNode<'_>) -> bool {
+    let (_, link) = link.enter();
     link_core(&link).has_link_type(LINK_TYPE_ICON)
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking
-///
-/// # Safety
-///
-/// As for [`rust_html_link_element_finished_loading_critical_subresources`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_is_implicitly_potentially_render_blocking(link: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, link) = unsafe { main_thread_and_node(link) };
+pub extern "C" fn rust_html_link_is_implicitly_potentially_render_blocking(link: EntryNode<'_>) -> bool {
+    let (_, link) = link.enter();
     // A link element of this type is implicitly potentially render-blocking if the element was created by its node
     // document's parser.
     link_core(&link).parser_document() == Some(link.document())

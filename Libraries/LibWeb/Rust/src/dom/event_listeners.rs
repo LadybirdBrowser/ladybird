@@ -17,6 +17,7 @@
 //! conservative stack scan recognizes, so the listeners it holds stay alive and in place while their callbacks run
 //! script, also where script removes them from the list.
 
+use crate::dom::entry_node::EntryEventTarget;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
@@ -34,7 +35,6 @@ use smallvec::SmallVec;
 use super::dispatch;
 use super::event_target::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
-use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
 use super::node::NodeCell;
 use super::node::compress;
@@ -45,8 +45,6 @@ use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Byte offsets in WebIDL::CallbackType. The bindings check these against the cell that they allocate.
 /// The callback data starts with its context, followed by its JavaScript object.
@@ -760,18 +758,9 @@ pub(super) fn add_an_event_listener(
 /// Steps 3 to 5 of adding the event listener `listener` to `target`, for DOM::EventTarget, which runs the others where
 /// this answers true, as step 3 does not return.
 /// https://dom.spec.whatwg.org/#add-an-event-listener
-///
-/// # Safety
-///
-/// The target and the listener must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_add_an_event_listener(
-    target: &EventTargetCell,
-    listener: &EventListenerCell,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let target = EventTargetRef::from_cell(target, &main_thread);
+pub extern "C" fn rust_dom_add_an_event_listener(target: EntryEventTarget<'_>, listener: &EventListenerCell) -> bool {
+    let (mut main_thread, target) = target.enter();
     add_an_event_listener(&mut main_thread, target, EventListenerRef::from_cell(listener))
 }
 
@@ -779,15 +768,9 @@ pub unsafe extern "C" fn rust_dom_add_an_event_listener(
 /// for DOM::EventTarget, where the bindings found that the list contains no event listener whose type, callback and
 /// capture are those of `listener`, and already ran steps 2 to 4.
 /// https://dom.spec.whatwg.org/#add-an-event-listener
-///
-/// # Safety
-///
-/// The target and the listener must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_append_event_listener(target: &EventTargetCell, listener: &EventListenerCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let target = EventTargetRef::from_cell(target, &main_thread);
+pub extern "C" fn rust_dom_append_event_listener(target: EntryEventTarget<'_>, listener: &EventListenerCell) {
+    let (mut main_thread, target) = target.enter();
     let listener = EventListenerRef::from_cell(listener);
     let list = ensure_listener_list(&target);
     debug_assert!({
@@ -810,14 +793,12 @@ pub unsafe extern "C" fn rust_dom_append_event_listener(target: &EventTargetCell
 /// The target, and the callback where it is not null, must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_remove_matching_event_listener(
-    target: &EventTargetCell,
+    target: EntryEventTarget<'_>,
     type_raw: usize,
     callback: Option<NonNull<c_void>>,
     capture: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let target = EventTargetRef::from_cell(target, &main_thread);
+    let (mut main_thread, target) = target.enter();
     // SAFETY: The callback is live.
     let callback = callback.map(|callback| unsafe { callback_identity(callback) });
     remove_matching_event_listener(&mut main_thread, target, type_raw, callback, capture);
@@ -825,15 +806,9 @@ pub unsafe extern "C" fn rust_dom_remove_matching_event_listener(
 
 /// Removes an event listener with `target` and `listener`, for DOM::EventTarget.
 /// https://dom.spec.whatwg.org/#remove-an-event-listener
-///
-/// # Safety
-///
-/// The target and the listener must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_an_event_listener(target: &EventTargetCell, listener: &EventListenerCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let target = EventTargetRef::from_cell(target, &main_thread);
+pub extern "C" fn rust_dom_remove_an_event_listener(target: EntryEventTarget<'_>, listener: &EventListenerCell) {
+    let (mut main_thread, target) = target.enter();
     let listener = EventListenerRef::from_cell(listener);
     if remove_an_event_listener(target, listener) {
         event_listener_list_changed(&mut main_thread, target, listener, false);
@@ -881,19 +856,13 @@ pub enum EventListenerQuery {
 
 /// Whether the event listener list of `target` has a listener that `query` asks for, given the type that is the
 /// interned string whose raw word is `type_raw` where the query names one.
-///
-/// # Safety
-///
-/// The target must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_event_listener_list_has(
-    target: &EventTargetCell,
+pub extern "C" fn rust_dom_event_listener_list_has(
+    target: EntryEventTarget<'_>,
     query: EventListenerQuery,
     type_raw: usize,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let target = EventTargetRef::from_cell(target, &main_thread);
+    let (_, target) = target.enter();
     let Some(list) = listener_list(&target) else {
         return false;
     };
@@ -921,28 +890,16 @@ pub unsafe extern "C" fn rust_dom_event_listener_list_has(
 }
 
 /// The number of listeners in the event listener list of `target`.
-///
-/// # Safety
-///
-/// The target must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_event_listener_count(target: &EventTargetCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let target = EventTargetRef::from_cell(target, &main_thread);
+pub extern "C" fn rust_dom_event_listener_count(target: EntryEventTarget<'_>) -> usize {
+    let (_, target) = target.enter();
     listener_list(&target).map_or(0, EventListenerList::len)
 }
 
 /// The listener at `index` in the event listener list of `target`, which has more than `index` listeners.
-///
-/// # Safety
-///
-/// The target must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_event_listener_at(target: &EventTargetCell, index: usize) -> RawEventListenerRef {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let target = EventTargetRef::from_cell(target, &main_thread);
+pub extern "C" fn rust_dom_event_listener_at(target: EntryEventTarget<'_>, index: usize) -> RawEventListenerRef {
+    let (_, target) = target.enter();
     let list = listener_list(&target).expect("the target has listeners");
     list.get(index)
 }

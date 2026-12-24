@@ -9,6 +9,7 @@
 //! live ranges where they were.
 //! https://dom.spec.whatwg.org/#ranges
 
+use crate::dom::entry_node::EntryRange;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -41,8 +42,6 @@ use super::slots::is_slot;
 use super::strings::units_slice;
 use super::weak_cells::WeakCoreListField;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// How many bytes into the cell of a range object of the Rust bindings its core starts, which the bindings assert.
 pub const RANGE_CORE_OFFSET: usize = 24;
@@ -1362,9 +1361,8 @@ pub unsafe extern "C" fn rust_dom_range_set_associated_with_selection(range: &Ra
 ///
 /// The range must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_common_ancestor(range: &RangeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe extern "C" fn rust_dom_range_common_ancestor(range: EntryRange<'_>) -> &NodeCell {
+    let (main_thread, range) = range.enter();
     let common_ancestor = get_the_common_ancestor(&main_thread, range.core());
     // SAFETY: The range keeps its start node, and so its ancestors, alive for as long as the range is borrowed.
     unsafe { &*(common_ancestor.cell() as *const NodeCell) }
@@ -1376,9 +1374,8 @@ pub unsafe extern "C" fn rust_dom_range_common_ancestor(range: &RangeCell) -> &N
 ///
 /// The range and node must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_intersects_node(range: &RangeCell, node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe extern "C" fn rust_dom_range_intersects_node(range: EntryRange<'_>, node: &NodeCell) -> bool {
+    let (main_thread, range) = range.enter();
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     intersects_node(&main_thread, range.core(), node)
@@ -1566,14 +1563,9 @@ fn contains_node(main_thread: &MainThread<'_>, range: &RangeCore, node: Node<'_>
 }
 
 /// The string `range` stringifies to, as a reference that passes to the caller, for DOM::Range.
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_stringify(range: &RangeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub extern "C" fn rust_dom_range_stringify(range: EntryRange<'_>) -> usize {
+    let (main_thread, range) = range.enter();
     stringify(&main_thread, range.core()).into_raw()
 }
 

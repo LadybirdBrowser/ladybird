@@ -12,6 +12,7 @@
 //! form_submission.rs constructs the entry list and takes the remaining steps.
 
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, INVALID, RESET, fire_an_event};
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -55,7 +56,6 @@ use crate::dom::hooks::FormStep;
 use crate::dom::hooks::FormString;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::TokenListAttribute;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -88,8 +88,6 @@ use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
 use crate::html::text_control;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The states of the method attribute, as FormControlInfrastructure.h numbers them.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#attr-fs-method
@@ -1284,30 +1282,18 @@ pub(crate) fn default_button_state_maybe_changed(
     set_default_button_for_style(core, new_default_button);
 }
 
-/// The form element `form` as a NodeRef, for the entry points below.
-///
-/// # Safety
-///
-/// `form` must be a live form element, and the call must be made on the main thread.
-unsafe fn form_ref(form: &NodeCell, main_thread: &MainThread<'_>) -> NodeRef {
-    let form = NodeRef::from_cell(form, main_thread);
+/// `form`, which an entry point below is called with, as the form element it must be.
+fn as_form(form: NodeRef) -> NodeRef {
     assert!(form.class_id() == NodeClassId::HTMLFormElement);
     form
 }
 
 /// Sets the planned navigation of `form` to the task whose id is `task_id`, or to null where it is 0, for C++.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#planned-navigation
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_set_planned_navigation(form: &NodeCell, task_id: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    set_planned_navigation(form, task_id);
+pub extern "C" fn rust_html_form_set_planned_navigation(form: EntryNode<'_>, task_id: u64) {
+    let (_, form) = form.enter();
+    set_planned_navigation(as_form(form), task_id);
 }
 
 /// Whether the fly string whose raw word is `name` is a supported property name of `node`, a node of a shell class with
@@ -1317,11 +1303,10 @@ pub unsafe extern "C" fn rust_html_form_set_planned_navigation(form: &NodeCell, 
 ///
 /// The node and the string must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_supported_property_name(node: &NodeCell, name: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is a live form element, the only shell class with named properties.
-    let form = unsafe { form_ref(node, &main_thread) };
+pub unsafe extern "C" fn rust_dom_is_supported_property_name(node: EntryNode<'_>, name: usize) -> bool {
+    let (main_thread, node) = node.enter();
+    // NB: The form element is the only shell class with named properties.
+    let form = as_form(node);
     // SAFETY: The caller lends the string for the call.
     let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(name) };
     is_supported_property_name(&main_thread, form, name.as_units())
@@ -1335,14 +1320,13 @@ pub unsafe extern "C" fn rust_dom_is_supported_property_name(node: &NodeCell, na
 /// The node must be live, `append` must be callable with `names`, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_supported_property_names(
-    node: &NodeCell,
+    node: EntryNode<'_>,
     names: *mut c_void,
     append: unsafe extern "C" fn(names: *mut c_void, name: usize),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is a live form element, the only shell class with named properties.
-    let form = unsafe { form_ref(node, &main_thread) };
+    let (main_thread, node) = node.enter();
+    // NB: The form element is the only shell class with named properties.
+    let form = as_form(node);
     for name in supported_property_names(&main_thread, form) {
         // SAFETY: Guaranteed by the caller, and the string lives for the call.
         unsafe { append(names, name.raw_identity()) };

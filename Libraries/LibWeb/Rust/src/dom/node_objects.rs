@@ -1106,16 +1106,10 @@ unsafe fn create_document(
 /// `document` must be a live document, `data` the raw word of an AK::Utf16String whose reference the caller hands
 /// over, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_create_text(document: &NodeCell, data: usize) -> NonNull<NodeCell> {
+pub unsafe extern "C" fn rust_dom_create_text(document: EntryNode<'_>, data: usize) -> NonNull<NodeCell> {
+    let (mut main_thread, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let (document, data) = unsafe {
-        (
-            NodeRef::from_cell(document, &main_thread),
-            ak::Utf16String::from_raw_owned(data),
-        )
-    };
+    let data = unsafe { ak::Utf16String::from_raw_owned(data) };
     let node = create_text(&mut main_thread, document, data);
     NonNull::from(node.cell())
 }
@@ -1131,21 +1125,15 @@ pub extern "C" fn rust_dom_create_document_fragment(document: EntryNode<'_>) -> 
 /// The prefix of a new shadow root with the node document `document` and the host `host`, which is closed if `closed`,
 /// for DOM::ShadowRoot::create(), which then constructs the payload of DOM::ShadowRoot over it.
 ///
-/// # Safety
-///
-/// `document` must be a live document, `host` a live element, and the call must be made on the main thread.
+/// `document` is a document, and `host` an element.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_create_shadow_root(
-    document: &NodeCell,
+pub extern "C" fn rust_dom_create_shadow_root(
+    document: EntryNode<'_>,
     host: &NodeCell,
     closed: bool,
 ) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let (document, host) = (
-        NodeRef::from_cell(document, &main_thread),
-        NodeRef::from_cell(host, &main_thread),
-    );
+    let (mut main_thread, document) = document.enter();
+    let host = NodeRef::from_cell(host, &main_thread);
     let node = create_shadow_root(&mut main_thread, document, host, closed);
     NonNull::from(node.cell())
 }

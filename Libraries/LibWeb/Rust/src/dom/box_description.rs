@@ -11,6 +11,7 @@ use super::bindings::html_uppercased_qualified_name;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use crate::dom::entry_node::EntryHost;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
 use crate::painting::paint_read::PaintRow;
@@ -18,8 +19,6 @@ use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use libcompositing_rust::scrolling::{AsyncScrollNodeKind, AsyncScrollNodeStableID};
 use std::ffi::c_void;
-
-crate::stage::main_thread_ffi_entries!();
 
 /// The DOM node of `document` the row `row` of its layout stands for, if any. Runs no script.
 pub(crate) fn dom_node_of_row(
@@ -99,14 +98,13 @@ pub(crate) fn describe_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_layout_row_describe(
     document: &NodeCell,
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     read: &BegunRead,
     id: NodeSlotId,
     sink: *mut c_void,
     append: unsafe extern "C" fn(*mut c_void, *const u8, usize),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
+    let (mut main_thread, host) = host.enter();
     let document = NodeRef::from_cell(document, &main_thread);
     let rows = host.fresh_rows(read);
     let description = describe_row(&mut main_thread, document, &rows, id);
@@ -164,21 +162,15 @@ impl From<FfiAsyncScrollNodeStableId> for AsyncScrollNodeStableID {
 
 /// Writes what names the scroll node of the box of the row `id` of the layout of `document` to `out`, and answers
 /// whether it has one: a box of no element, document or generating element has none. Runs no script.
-///
-/// # Safety
-///
-/// `host` must be the host of the live document `document`, the row must be one a layout node the caller holds stands
-/// for, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_layout_row_async_scroll_node_stable_id(
+pub extern "C" fn rust_layout_row_async_scroll_node_stable_id(
     document: &NodeCell,
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     read: &BegunRead,
     id: NodeSlotId,
     out: &mut FfiAsyncScrollNodeStableId,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
+    let (mut main_thread, host) = host.enter();
     let document = NodeRef::from_cell(document, &main_thread);
     let Some(id) = async_scroll_node_stable_id(&mut main_thread, document, host, read, id) else {
         return false;

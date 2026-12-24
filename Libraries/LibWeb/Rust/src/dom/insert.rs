@@ -50,8 +50,6 @@ use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::named_properties;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// https://dom.spec.whatwg.org/#concept-node-insert
 ///
 /// `nodes` are the nodes of step 1, which the caller collects with with_nodes_to_insert().
@@ -643,21 +641,16 @@ fn run_custom_element_steps_of_insertion(main_thread: &mut MainThread<'_>, inclu
 
 /// Inserts `node` into `parent` before `child`, for DOM::Node.
 ///
-/// # Safety
-///
-/// The nodes must be live and rooted for the call, `child` a child of `parent`, and the call must be made on the
-/// main thread.
+/// `child` is null or a child of `parent`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_insert(
-    parent: &NodeCell,
+pub extern "C" fn rust_dom_insert(
+    parent: EntryNode<'_>,
     node: &NodeCell,
     child: RawNullableNodeRef,
     suppress_observers: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
-    let (parent, node) = (reference(parent), reference(node));
+    let (mut main_thread, parent) = parent.enter();
+    let node = NodeRef::from_cell(node, &main_thread);
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
         insert(main_thread, node, nodes, parent, child.into(), suppress_observers);
     });
@@ -666,16 +659,11 @@ pub unsafe extern "C" fn rust_dom_insert(
 /// Inserts `node`, which the HTML or XML parser has just created, into `parent` before `child`, for DOM::Node, where
 /// the style engine does not track `parent`'s tree.
 ///
-/// # Safety
-///
-/// The nodes must be live, `node` must be no DocumentFragment, `child` must be a child of `parent`, and the call must
-/// be made on the main thread.
+/// `node` is no DocumentFragment, and `child` is null or a child of `parent`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_parser_insert(parent: &NodeCell, node: &NodeCell, child: RawNullableNodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
-    let (parent, node) = (reference(parent), reference(node));
+pub extern "C" fn rust_dom_parser_insert(parent: EntryNode<'_>, node: &NodeCell, child: RawNullableNodeRef) {
+    let (mut main_thread, parent) = parent.enter();
+    let node = NodeRef::from_cell(node, &main_thread);
     parser_insert(&mut main_thread, node, parent, child.into());
 }
 

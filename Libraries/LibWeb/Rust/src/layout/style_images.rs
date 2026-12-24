@@ -11,6 +11,7 @@
 //! css::image_resources, list by list in the order of [`StyleImageList`], with an entry for each item of a list whether
 //! or not it names an image resource.
 
+use crate::dom::entry_node::EntryHost;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -347,7 +348,7 @@ unsafe extern "C" fn style_image_did_update(
 /// CSS image resources of the document, and `style` null or the live style of the box.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn layout_attach_style_images(
-    host: &DocumentHost,
+    host: EntryHost<'_>,
     slot: NodeSlotId,
     style: Option<&StyleRecordGroups>,
     document: &NodeCell,
@@ -355,6 +356,7 @@ pub unsafe extern "C" fn layout_attach_style_images(
     device_pixels_per_css_pixel: f64,
     background_image_element: Option<&NodeCell>,
 ) {
+    let (mut main_thread, host) = host.enter();
     let host_tables = host.host_tables();
     let Some(style) = style.map(ComputedValuesView::of_record_groups) else {
         host_tables.drop_style_images(slot);
@@ -440,8 +442,6 @@ pub unsafe extern "C" fn layout_attach_style_images(
             0
         };
         let mut image_data: SmallVec<[_; INLINE_IMAGES]> = smallvec![core::ptr::null_mut(); urls.len()];
-        // SAFETY: Guaranteed by the caller.
-        let mut main_thread = unsafe { main_thread(host) };
         let owner = NonNull::from(&*style_images).cast();
         // SAFETY: Guaranteed by the caller. The images drop the client set before they go, and the host tables keep them
         //         where they are.

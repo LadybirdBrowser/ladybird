@@ -37,8 +37,6 @@ use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::named_properties;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// https://dom.spec.whatwg.org/#concept-node-remove
 pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_observers: bool) {
     // To remove a node node, with an optional boolean suppressObservers (default false):
@@ -399,15 +397,9 @@ pub extern "C" fn rust_dom_remove_all_children(parent: EntryNode<'_>, suppress_o
 
 /// Pre-removes `child` from `parent`, for DOM::Node, and answers false where that throws a "NotFoundError"
 /// DOMException.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_pre_remove(parent: &NodeCell, child: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
-    let (parent, child) = (reference(parent), reference(child));
+pub extern "C" fn rust_dom_pre_remove(parent: EntryNode<'_>, child: &NodeCell) -> bool {
+    let (mut main_thread, parent) = parent.enter();
+    let child = NodeRef::from_cell(child, &main_thread);
     pre_remove(&mut main_thread, child, parent)
 }

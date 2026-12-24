@@ -29,8 +29,6 @@ use super::rooted_nodes::RootedNodes;
 use crate::dom::entry_node::EntryNode;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// https://dom.spec.whatwg.org/#concept-node-replace
 ///
 /// `nodes` are the nodes of step 8, which the caller collects with with_nodes_to_insert(). Answers which DOMException to
@@ -206,16 +204,11 @@ pub(crate) fn replace_all_with_nodes(
 
 /// Replaces `child` with `node` within `parent`, for DOM::Node, and answers which DOMException to throw if it throws
 /// one.
-///
-/// # Safety
-///
-/// The nodes must be live and rooted for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_replace(parent: &NodeCell, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let reference = |cell| NodeRef::from_cell(cell, &main_thread);
-    let (parent, node, child) = (reference(parent), reference(node), reference(child));
+pub extern "C" fn rust_dom_replace(parent: EntryNode<'_>, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
+    let (mut main_thread, parent) = parent.enter();
+    let node = NodeRef::from_cell(node, &main_thread);
+    let child = NodeRef::from_cell(child, &main_thread);
     // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
     // NB: Collected before step 1, see replace().
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {

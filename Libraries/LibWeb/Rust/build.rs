@@ -870,6 +870,10 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     for (rust_name, cpp_name) in [
         ("NodeCell", "Web::DOM::Node"),
         ("EntryNode", "Web::DOM::Node const*"),
+        ("EntryEventTarget", "Web::DOM::EventTarget const*"),
+        ("EntryRange", "Web::DOM::AbstractRange const*"),
+        ("EntryCollection", "Web::Bindings::RustInterfaceCell const*"),
+        ("EntryHost", "Web::Layout::RustFFI::DocumentHost const*"),
         ("LentNode", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("NullableNodeRef", "GC::Ptr<Web::DOM::Node>"),
@@ -1435,6 +1439,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // crosses opaque, and a string the host lends as itself.
         ("NodeCell", "Web::DOM::Node"),
         ("EntryNode", "Web::DOM::Node const*"),
+        ("EntryHost", "Web::Layout::RustFFI::DocumentHost const*"),
         ("LentNode", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("RawNullableNodeRef", "Web::DOM::Node*"),
@@ -2066,6 +2071,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     for (name, cpp_name) in [
         ("NodeCell", "Web::DOM::Node"),
         ("EntryNode", "Web::DOM::Node const*"),
+        ("EntryHost", "Web::Layout::RustFFI::DocumentHost const*"),
         ("LentNode", "Web::DOM::Node"),
     ] {
         layout_config.export.exclude.push(name.to_string());

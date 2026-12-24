@@ -7,6 +7,7 @@
 //! The image an element shows in its image box: the image of the current request of an img element, or the image of
 //! the shared resource request of an image button, an SVG image element, or an object or embed element.
 
+use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -355,15 +356,10 @@ pub(crate) unsafe fn shown_image_of(element: &NodeCell) -> Option<(Option<NonNul
 
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or null, without the natural size
 /// it shows it at, which can take a style update of the document of an SVG image to find.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_element_shown_image_data(element: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    shown_image_data(NodeRef::from_cell(element, &main_thread))
+pub extern "C" fn rust_html_element_shown_image_data(element: EntryNode<'_>) -> *mut c_void {
+    let (_, element) = element.enter();
+    shown_image_data(element)
         .and_then(|(image_data, _)| image_data)
         .map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }
