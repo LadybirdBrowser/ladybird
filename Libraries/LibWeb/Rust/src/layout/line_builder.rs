@@ -2258,26 +2258,6 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         };
         drop(line);
         let fitted_height = current_line_block_size.max(self.float_fit_height());
-        if self.float_fit_trial && has_fragments {
-            let line_before_alignment = self.line(line_index).clone();
-            let alignment = self.align_fragments_of_line(line_index, CssPixels::default(), CssPixels::default());
-            *self.line_mut(line_index) = line_before_alignment;
-            let height = alignment.latest - alignment.earliest;
-            let available = self
-                .context()
-                .available_space_for_line(self.current_block_offset, height);
-            if height > self.float_fit_height()
-                && (available != self.available_inline_size_for_current_line
-                    || self
-                        .context()
-                        .leftmost_inline_offset_at(self.current_block_offset, height)
-                        != self
-                            .context()
-                            .leftmost_inline_offset_at(self.current_block_offset, fitted_height))
-            {
-                self.float_refit.get_or_insert((self.float_fit_line_index, height));
-            }
-        }
         let start_inline_offset = self
             .context()
             .leftmost_inline_offset_at(self.current_block_offset, fitted_height);
@@ -2315,6 +2295,22 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             mut aligned_subtrees,
             first_unshifted_text_baseline,
         } = self.align_fragments_of_line(line_index, inline_offset, block_offset);
+        if self.float_fit_trial && has_fragments {
+            // The inline offset doesn't affect the block extent, even if the line needs another fit.
+            let height = latest - earliest;
+            let available = self
+                .context()
+                .available_space_for_line(self.current_block_offset, height);
+            if height > self.float_fit_height()
+                && (available != self.available_inline_size_for_current_line
+                    || self
+                        .context()
+                        .leftmost_inline_offset_at(self.current_block_offset, height)
+                        != start_inline_offset)
+            {
+                self.float_refit.get_or_insert((self.float_fit_line_index, height));
+            }
+        }
         let fragment_count = self.line(line_index).fragments.len();
         let current_block_offset = self.current_block_offset;
         let (text_box_trim_start, text_box_trim_end) =
