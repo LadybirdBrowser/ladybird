@@ -43,6 +43,9 @@ public:
 
     Function<void(bool)> on_visibility_change;
 
+    // Moves the popover to where its card has its top left corner at the position.
+    void move_card_to(QPoint global_position);
+
     // The point the popover hangs from, which it grows out of as it opens.
     void set_anchor_point(Optional<QPoint> point) { m_anchor_point = point; }
 
