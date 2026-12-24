@@ -14,9 +14,9 @@
         function positions() {
             const origin = box.getBoundingClientRect();
             const words = [];
-            for (let offset = 0; offset < text.length; offset += 3) {
-                range.setStart(text, offset);
-                range.setEnd(text, offset + 2);
+            for (const match of text.data.matchAll(/\S+/g)) {
+                range.setStart(text, match.index);
+                range.setEnd(text, match.index + match[0].length);
                 const rect = range.getBoundingClientRect();
                 const line = Math.round((rect.top - origin.top) / 16);
                 words.push(`${line}:${rect.left - origin.left}`);
@@ -54,6 +54,27 @@
         range.setEnd(text, 6);
         println(`unbroken: ${range.getBoundingClientRect().width}`);
 
+        // There is room for the first letter of the next word, but the whole word fits on a fresh line.
+        box.style.width = "49px";
+        text.data = "ab cd ef";
+        for (const wrap of ["anywhere", "break-word"]) {
+            box.style.overflowWrap = wrap;
+            positions();
+        }
+
+        // Only the overflowing word's own soft wraps can keep a prefix on the line.
+        box.style.overflowWrap = "";
+        box.style.wordBreak = "break-all";
+        box.style.width = "40px";
+        text.data = "abc d ef";
+        positions();
+        text.data = "ab cd";
+        range.setStart(text, 3);
+        range.setEnd(text, text.length);
+        println(`break-all: ${Array.from(range.getClientRects(), rect => rect.width).join(" ")}`);
+
+        box.style.wordBreak = "";
+        box.style.width = "50px";
         box.style.overflowWrap = "anywhere";
         text.data = "ab cd efghij";
         range.setStart(text, 6);
