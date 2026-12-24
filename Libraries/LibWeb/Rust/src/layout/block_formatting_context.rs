@@ -404,32 +404,6 @@ pub(crate) struct LastInFlowChild {
     pub(crate) collapsed_margin_after_clearance: Option<CssPixels>,
 }
 
-/// A child of the run's root that its flow laid out, as the automatic block size of the root reads it.
-#[derive(Clone, Copy)]
-pub(crate) struct RootFlowChild {
-    pub(crate) node: Node,
-    /// The block end of the child's border box, in the root's content box.
-    pub(crate) border_box_block_end: CssPixels,
-    pub(crate) margin_bottom: CssPixels,
-    pub(crate) collapses_through: bool,
-    pub(crate) is_invisible_for_line_clamp: bool,
-    /// See [`BlockLevelBoxOutcome::collapsed_margin_after_clearance`].
-    pub(crate) collapsed_margin_after_clearance: Option<CssPixels>,
-}
-
-impl RootFlowChild {
-    fn of(node: Node, outcome: &BlockLevelBoxOutcome) -> Self {
-        Self {
-            node,
-            border_box_block_end: outcome.border_box_block_end(),
-            margin_bottom: outcome.margin_bottom(),
-            collapses_through: outcome.collapses_through,
-            is_invisible_for_line_clamp: outcome.is_invisible_for_line_clamp,
-            collapsed_margin_after_clearance: outcome.collapsed_margin_after_clearance,
-        }
-    }
-}
-
 impl ChildrenSummary {
     // Sizing reads the last line before placement takes the lines from the summary.
     fn last_line(&self) -> Option<&line_box::LineBoxData> {
@@ -1611,9 +1585,10 @@ pub(crate) struct BlockFormattingContext<'pass> {
     /// they laid them out again.
     clean_children_to_check: RefCell<Vec<(Node, Box<CleanChildToCheck>)>>,
     derived_baselines_of_root_box: Cell<DerivedBaselines>,
-    /// The collapsed margin that the run's in-flow children leave at its end, and the last of them that margins don't
-    /// collapse through, where there's one.
-    trailing_collapsed_margin: Cell<Option<(Option<usize>, CssPixels)>>,
+    /// The last visible in-flow child of the root whose margins do not collapse through it.
+    last_in_flow_child_of_root: Cell<Option<LastInFlowChild>>,
+    /// The collapsed margin that the run's in-flow children leave at its end.
+    trailing_collapsed_margin: Cell<Option<CssPixels>>,
     table_box_in_wrapper_border_box_inline_size: Cell<Option<CssPixels>>,
     table_box_in_wrapper_border_box_block_size: Cell<Option<CssPixels>>,
     /// The inline layout of the table box inside a table wrapper child, as sizing the wrapper last found it, which the
@@ -1633,8 +1608,6 @@ pub(crate) struct BlockFormattingContext<'pass> {
     column_box_layouts: OnceCell<std::rc::Rc<fragmentation::ColumnBoxLayouts>>,
     /// The lowest block end in the root, among the contents laid out so far, that a column tests against its own end.
     lowest_column_content_block_end_in_root: Cell<Option<CssPixels>>,
-    /// The children of the run's root that its flow laid out, in tree order.
-    root_flow_children: RefCell<Vec<RootFlowChild>>,
     /// The lines laid out in the run's root, which the run finishes once it has sized the root.
     root_lines: RefCell<used_values::LineDataState>,
     column_early_breaks: RefCell<ColumnEarlyBreaks>,
@@ -1859,6 +1832,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             verifies_reused_layouts: cfg!(debug_assertions) || run.pass.arena().verifies_reused_layouts(),
             clean_children_to_check: RefCell::new(Vec::new()),
             derived_baselines_of_root_box: Cell::new(DerivedBaselines::default()),
+            last_in_flow_child_of_root: Cell::new(None),
             trailing_collapsed_margin: Cell::new(None),
             table_box_in_wrapper_border_box_inline_size: Cell::new(None),
             table_box_in_wrapper_border_box_block_size: Cell::new(None),
@@ -1885,7 +1859,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             column_inline_items: OnceCell::new(),
             column_box_layouts: OnceCell::new(),
             lowest_column_content_block_end_in_root: Cell::new(None),
-            root_flow_children: RefCell::new(Vec::new()),
             root_lines: RefCell::new(used_values::LineDataState::Empty),
             column_early_breaks: RefCell::new(ColumnEarlyBreaks::default()),
             multicol_automatic_content_block_size: Cell::new(None),
@@ -2183,16 +2156,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         let Some(fold) = fold else {
             return;
         };
-        if block_container == self.run.box_ {
-            self.root_flow_children.borrow_mut().push(RootFlowChild {
-                node: child,
-                border_box_block_end: fold.border_box_block_end,
-                margin_bottom: fold.margin_bottom,
-                collapses_through: fold.collapses_through,
-                is_invisible_for_line_clamp: fold.is_invisible_for_line_clamp,
-                collapsed_margin_after_clearance: fold.collapsed_margin_after_clearance,
-            });
-        }
         if fold.gives_container_baselines {
             summary
                 .baselines
@@ -7765,9 +7728,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             .as_ref()
             .and_then(|state| state.resume.as_ref()?.resume_child())
             .unwrap_or(first_child);
-        if block_container.node == self.run.box_ {
-            self.root_flow_children.borrow_mut().clear();
-        }
         let mut lays_out_children_ahead = fragmentainer.is_none();
         let mut ahead = ChildrenLaidOutAhead::default();
         let mut summary = ChildrenSummary::default();
@@ -9054,7 +9014,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         let saved = self
             .block_offset_of_current_block_container
             .replace(Some(CssPixels::default()));
-        self.root_flow_children.borrow_mut().clear();
         let mut summary = ChildrenSummary::default();
         for child in table_wrapper_flow_children(self.run.pass, wrapper) {
             let child_input = if self.style(child).display().is_table_inside() {
@@ -9138,22 +9097,43 @@ impl<'pass> BlockFormattingContext<'pass> {
         let legend_cells = legend_outcome.cells;
         let extra_top = effective_border - self.style(fieldset).border_top_width();
 
+        // The element is expected to be positioned in the block-flow direction such that its border box is centered over
+        // the border on the block-start side of the fieldset element.
+        // FIXME: Take writing modes into consideration.
+        let legend_border_box_centering_offset = (effective_border - legend_cells.border_box_block_size(false)) / 2;
+        let fieldset_border_box_block_start_in_content =
+            -(fieldset_block_container.cells.border_top + fieldset_block_container.cells.padding_top);
+        let legend_content_block_offset = fieldset_border_box_block_start_in_content
+            + legend_border_box_centering_offset
+            + legend_cells.border_box_top(false);
+
         // Lay out non-legend children below the legend accommodation.
         self.margin_state_mut().reset();
         let mut summary = ChildrenSummary::default();
         let fieldset_is_root = fieldset == self.run.box_;
-        if fieldset_is_root {
-            self.root_flow_children.borrow_mut().clear();
-        }
-        let mut index_of_legend_in_root_flow_children = None;
         {
             let saved = self.block_offset_of_current_block_container.replace(Some(extra_top));
             for child in self.children(fieldset) {
-                // NB: The legend keeps its place among the root's children, and its offset once it is placed.
-                if child == legend && fieldset_is_root {
-                    let mut root_flow_children = self.root_flow_children.borrow_mut();
-                    index_of_legend_in_root_flow_children = Some(root_flow_children.len());
-                    root_flow_children.push(RootFlowChild::of(legend, &legend_outcome));
+                // A root fieldset counts the legend at its final position in tree order.
+                if child == legend
+                    && fieldset_is_root
+                    && self.facts(legend).is_flow_layout_participant()
+                    && !self.facts(legend).is_floating()
+                    && !legend_outcome.is_invisible_for_line_clamp
+                    && !legend_outcome.collapses_through
+                {
+                    let border_box_block_end = if legend_outcome.deferred_legend.is_some() {
+                        legend_content_block_offset
+                            + legend_outcome.content_block_size()
+                            + legend_outcome.border_box_bottom()
+                    } else {
+                        legend_outcome.border_box_block_end()
+                    };
+                    summary.last_in_flow_child = Some(LastInFlowChild {
+                        border_box_block_end,
+                        margin_bottom: legend_outcome.margin_bottom(),
+                        collapsed_margin_after_clearance: legend_outcome.collapsed_margin_after_clearance,
+                    });
                 }
                 if child != legend {
                     let invisible = self.line_clamp_reached() && !self.facts(child).is_absolutely_positioned();
@@ -9177,15 +9157,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.block_offset_of_current_block_container.set(saved);
         }
 
-        // The element is expected to be positioned in the block-flow direction such that its border box is centered over
-        // the border on the block-start side of the fieldset element.
-        // FIXME: Take writing modes into consideration.
-        let legend_border_box_centering_offset = (effective_border - legend_cells.border_box_block_size(false)) / 2;
-        let fieldset_border_box_block_start_in_content =
-            -(fieldset_block_container.cells.border_top + fieldset_block_container.cells.padding_top);
-        let legend_content_block_offset = fieldset_border_box_block_start_in_content
-            + legend_border_box_centering_offset
-            + legend_cells.border_box_top(false);
         if let Some(DeferredLegend {
             flow_position: legend_flow_position,
             placed_child: placed_legend,
@@ -9206,11 +9177,6 @@ impl<'pass> BlockFormattingContext<'pass> {
                 None,
                 legend_fragment_arrival,
             );
-            if let Some(index) = index_of_legend_in_root_flow_children {
-                self.root_flow_children.borrow_mut()[index].border_box_block_end = legend_content_block_offset
-                    + legend_outcome.content_block_size()
-                    + legend_outcome.border_box_bottom();
-            }
             self.translate_floats_in_subtree(
                 legend,
                 FfiCssPixelPoint {
@@ -9268,10 +9234,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let root_input = input;
         let root_facts = self.facts(self.run.box_);
         if root_facts.is_fieldset_box() && !root_facts.rendered_legend().is_invalid() {
-            let baselines = self
-                .layout_fieldset_with_rendered_legend(run, self.root_block_container(), root_input)
-                .baselines;
-            self.record_derived_baselines_of_root_box(baselines);
+            let summary = self.layout_fieldset_with_rendered_legend(run, self.root_block_container(), root_input);
+            self.last_in_flow_child_of_root.set(summary.last_in_flow_child);
+            self.record_derived_baselines_of_root_box(summary.baselines);
             return;
         }
         // NB: A fieldset places no outside marker.
@@ -9300,6 +9265,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 available_space,
             )
         };
+        self.last_in_flow_child_of_root.set(children_summary.last_in_flow_child);
         if let Some(lines) = children_summary.lines.take() {
             *self.root_lines.borrow_mut() = used_values::LineDataState::Building(Box::new(lines));
         }
@@ -9345,14 +9311,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let collapsed_margin = self.margin_state().collapsed_margin_at_block_end_of(&root_facts);
         // NB: Only the automatic block size of a root with block-level children reads the trailing collapsed margin.
         if !root_facts.children_are_inline() {
-            let index_of_last_child_margins_do_not_collapse_through =
-                self.root_flow_children.borrow().iter().rposition(|child| {
-                    !self.facts(child.node).is_floating_or_absolutely_positioned() && !child.collapses_through
-                });
-            self.trailing_collapsed_margin.set(Some((
-                index_of_last_child_margins_do_not_collapse_through,
-                collapsed_margin,
-            )));
+            self.trailing_collapsed_margin.set(Some(collapsed_margin));
         }
 
         if let Some((Some(outside_marker), _)) = outside_marker_laid_out_before_contents {
@@ -10269,7 +10228,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.root_lines.borrow().last_line(),
             self.run.pass,
             self.run.box_,
-            &self.root_flow_children.borrow(),
+            self.last_in_flow_child_of_root.get(),
             honors_size_containment,
             (!line_clamp_reached)
                 .then_some(self.lowest_floating_descendant_bottom_margin_edge.get())
@@ -10466,10 +10425,10 @@ pub(crate) fn automatic_block_size_for_bfc_root(
     root_last_line: Option<inline_content::LineRecord>,
     pass: LayoutPass<'_>,
     root: Node,
-    flow_children: &[RootFlowChild],
+    last_in_flow_child: Option<LastInFlowChild>,
     honors_size_containment: bool,
     lowest_floating_descendant_bottom_margin_edge: Option<CssPixels>,
-    trailing_collapsed_margin: Option<(Option<usize>, CssPixels)>,
+    trailing_collapsed_margin: Option<CssPixels>,
 ) -> CssPixels {
     let facts = NodeFacts::new(&pass, root);
     // https://drafts.csswg.org/css-contain-2/#containment-size
@@ -10496,10 +10455,6 @@ pub(crate) fn automatic_block_size_for_bfc_root(
         // NOTE: The top margin edge of the topmost block-level child box is the same as the top content edge of the root box.
         // NB: Captions flow in a table wrapper's formatting context while remaining tree children of the table box, so
         //     the flow children of a wrapper are its captions and its table box.
-        let participates = |child: &RootFlowChild| {
-            let child_facts = NodeFacts::new(&pass, child.node);
-            child_facts.is_flow_layout_participant() && !child_facts.is_floating()
-        };
         // AD-HOC: The spec ends the root at "the bottom margin-edge of the bottommost block-level child box". The
         //         root ends at the bottom margin edge of its last in-flow child instead, which is where its flow
         //         ends — and what pages are written to: A negative margin that pulls the last child up, over the
@@ -10508,26 +10463,18 @@ pub(crate) fn automatic_block_size_for_bfc_root(
         // NB: The margins of a box that margins collapse through collapse with those of the boxes around it, so the
         //     box reaches no further than the collapsed margin they all end with, which the box before it accounts
         //     for, or the run's start where there's no such box.
-        let last_child =
-            flow_children.iter().enumerate().rev().find(|(_, child)| {
-                participates(child) && !child.is_invisible_for_line_clamp && !child.collapses_through
-            });
-        if let Some((index, child)) = last_child {
+        if let Some(child) = last_in_flow_child {
             // Margins cannot collapse out of a BFC root: below the last real in-flow
             // child, the run's trailing collapsed margin (which folds in any trailing
             // collapse-through siblings) replaces that child's own bottom margin.
-            let margin_bottom = match trailing_collapsed_margin {
-                Some((Some(index_of_last_real_child), aggregate)) if index_of_last_real_child == index => aggregate,
-                _ => child.margin_bottom,
-            };
+            let margin_bottom = trailing_collapsed_margin.unwrap_or(child.margin_bottom);
             // NB: The margins that collapse through a box with clearance start before the box, past the clearance.
             bottom = Some(
                 child.border_box_block_end - child.collapsed_margin_after_clearance.unwrap_or_default() + margin_bottom,
             );
-        }
-        // Where margins collapse through every in-flow child, their collapsed margin starts at the top content edge.
-        if let Some((None, aggregate)) = trailing_collapsed_margin {
-            bottom = Some(bottom.map_or(aggregate, |value| value.max(aggregate)));
+        } else {
+            // Where margins collapse through every in-flow child, their collapsed margin starts at the top content edge.
+            bottom = trailing_collapsed_margin;
         }
     }
     // In addition, if the element has any floating descendants
