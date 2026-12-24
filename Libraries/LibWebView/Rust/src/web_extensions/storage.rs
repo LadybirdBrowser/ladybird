@@ -293,6 +293,13 @@ fn file_stamp(path: &Path) -> std::io::Result<Option<FileStamp>> {
     }))
 }
 
+/// The message of an error with a file, for the extension and its content scripts. The path of the file, which can have
+/// the name of the user, only goes to the log of the browser.
+fn file_error(message: &str, file: &Path, error: impl std::fmt::Display) -> String {
+    eprintln!("{message}: {}: {error}", file.display());
+    message.to_owned()
+}
+
 struct Area {
     name: AreaName,
     quotas: Quotas,
@@ -318,7 +325,12 @@ impl Area {
 
     /// Takes the lock of the area's file, if it has one.
     fn lock(&self) -> Result<Option<FileLock>, String> {
-        self.file.as_deref().map(lock_storage_file).transpose()
+        let Some(file) = &self.file else {
+            return Ok(None);
+        };
+        lock_storage_file(file)
+            .map(Some)
+            .map_err(|error| file_error("The storage could not be locked", file, error))
     }
 
     /// The items, under the lock of the area, which are read from the file if it was replaced since they last were. A
@@ -330,7 +342,7 @@ impl Area {
         let Some(file) = self.file.clone() else {
             return Ok(&mut self.items.get_or_insert_with(|| (Items::default(), None)).0);
         };
-        let read_error = |error: std::io::Error| format!("{} could not be read: {error}", file.display());
+        let read_error = |error: std::io::Error| file_error("The storage could not be read", &file, error);
         let stamp = file_stamp(&file).map_err(read_error)?;
         if self.items.as_ref().is_none_or(|(_, read_stamp)| *read_stamp != stamp) {
             self.items = None;
@@ -352,7 +364,13 @@ impl Area {
                         Items::default()
                     }
                     Err(ResourcePathError::NotFound) if !file.exists() => Items::default(),
-                    Err(_) => return Err(format!("{} could not be read", file.display())),
+                    Err(error) => {
+                        return Err(file_error(
+                            "The storage could not be read",
+                            &file,
+                            format_args!("{error:?}"),
+                        ));
+                    }
                 },
             };
             let stamp = file_stamp(&file).map_err(read_error)?;
@@ -367,7 +385,7 @@ impl Area {
         };
         let text = self.items()?.serialize();
         profile_files::replace(&file, text.as_bytes(), MissingDirectory::Fail)
-            .map_err(|error| format!("Could not write {}: {error}", file.display()))?;
+            .map_err(|error| file_error("The storage could not be written", &file, error))?;
         // NB: The items are read again if the file cannot be told apart from another, which is never the case on a
         //     platform where each write makes a new file.
         match (file_stamp(&file), &mut self.items) {
@@ -542,6 +560,7 @@ pub fn delete_directory(directory: &Path) -> Result<(), String> {
 
 /// Renames the file that is not valid to one that no other has, next to it.
 fn keep_aside(file: &Path) -> Result<(), String> {
+    const NOT_KEPT_ASIDE: &str = "The storage is not valid, and could not be kept aside";
     for number in 1..1000 {
         let mut name = file.file_name().unwrap_or_default().to_os_string();
         name.push(format!(".corrupt-{number}"));
@@ -549,10 +568,9 @@ fn keep_aside(file: &Path) -> Result<(), String> {
         if aside.exists() {
             continue;
         }
-        return std::fs::rename(file, &aside)
-            .map_err(|error| format!("{} is not valid, and could not be kept aside: {error}", file.display()));
+        return std::fs::rename(file, &aside).map_err(|error| file_error(NOT_KEPT_ASIDE, file, error));
     }
-    Err(format!("{} is not valid, and could not be kept aside", file.display()))
+    Err(file_error(NOT_KEPT_ASIDE, file, "every name is taken"))
 }
 
 fn undo(items: &mut Items, made: Vec<Change>) {
@@ -592,7 +610,7 @@ fn read_access_levels(file: &Path) -> ([Option<AccessLevel>; 3], Option<FileStam
 /// The access levels in the file, and its stamp, as `read_access_levels()` reads them, or an error if the file exists
 /// but cannot be read.
 fn try_read_access_levels(file: &Path) -> Result<([Option<AccessLevel>; 3], Option<FileStamp>), String> {
-    let read_error = |error: std::io::Error| format!("{} could not be read: {error}", file.display());
+    let read_error = |error: std::io::Error| file_error("The access levels could not be read", file, error);
     let stamp = file_stamp(file).map_err(read_error)?;
     if stamp.is_none() {
         return Ok(([None; 3], None));
@@ -607,7 +625,13 @@ fn try_read_access_levels(file: &Path) -> Result<([Option<AccessLevel>; 3], Opti
         {
             return Ok(([None; 3], None));
         }
-        Err(_) => return Err(format!("{} could not be read", file.display())),
+        Err(error) => {
+            return Err(file_error(
+                "The access levels could not be read",
+                file,
+                format_args!("{error:?}"),
+            ));
+        }
     };
     let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(&text) else {
         return Ok((CLOSED_ACCESS_LEVELS, None));
@@ -689,7 +713,8 @@ impl ExtensionStorage {
         };
         // NB: Other processes of the profile may set the levels of other areas, so the file is read again under its
         //     lock, and written with the one level changed.
-        let _lock = lock_storage_file(&file)?;
+        let _lock = lock_storage_file(&file)
+            .map_err(|error| file_error("The access levels could not be locked", &file, error))?;
         // NB: A file that cannot be read stays as it is, so that its levels come back once it can be read again. One that
         //     is not valid is replaced, with every other area kept from content scripts.
         let (mut levels, _) = try_read_access_levels(&file)?;
@@ -705,7 +730,7 @@ impl ExtensionStorage {
             Value::Object(object).to_string().as_bytes(),
             MissingDirectory::Fail,
         )
-        .map_err(|error| format!("Could not write {}: {error}", file.display()))?;
+        .map_err(|error| file_error("The access levels could not be written", &file, error))?;
         *self.access_levels.get_mut() = read_access_levels(&file);
         Ok(())
     }
@@ -1099,5 +1124,36 @@ mod tests {
         assert!(call(&mut storage, AreaName::Sync, "get", "[null]").is_err());
         assert!(!storage_directory.exists());
         delete_directory(&storage_directory).unwrap();
+    }
+
+    #[test]
+    fn errors_do_not_tell_where_the_profile_is() {
+        let directory = TemporaryDirectory::new("storage-error-paths");
+        let storage_directory = directory.path.join("Storage");
+        let mut storage = ExtensionStorage::new(Some(storage_directory.clone()), false);
+        let error = |result: Result<Outcome, String>| result.err().expect("the call fails");
+
+        // A directory in the place of a file cannot be read.
+        std::fs::create_dir(file_of(&storage_directory, AreaName::Local)).unwrap();
+        std::fs::create_dir(storage_directory.join(ACCESS_LEVELS_FILE)).unwrap();
+        let unreadable = "The storage could not be read";
+        assert_eq!(error(call(&mut storage, AreaName::Local, "get", "[null]")), unreadable);
+        assert_eq!(
+            error(call(&mut storage, AreaName::Local, "set", r#"[{"a":1}]"#)),
+            unreadable
+        );
+        assert_eq!(
+            storage.set_access_level(AreaName::Local, AccessLevel::TrustedContexts),
+            Err("The access levels could not be read".to_owned())
+        );
+
+        // Nothing can be locked in a directory that is gone.
+        std::fs::remove_dir_all(&storage_directory).unwrap();
+        let unlocked = "The storage could not be locked";
+        assert_eq!(error(call(&mut storage, AreaName::Local, "get", "[null]")), unlocked);
+        assert_eq!(
+            storage.set_access_level(AreaName::Local, AccessLevel::TrustedContexts),
+            Err("The access levels could not be locked".to_owned())
+        );
     }
 }
