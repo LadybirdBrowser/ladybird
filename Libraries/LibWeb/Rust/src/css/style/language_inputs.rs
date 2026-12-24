@@ -196,7 +196,7 @@ pub(super) fn invalidate_style_after_slot_assignment_change(main_thread: &mut Ma
 /// dir=auto resolves an element's effective directionality from the text under it, so text arriving, leaving, or
 /// changing its data can flip it. Every ancestor holding dir=auto republishes what it now resolves to, for its whole
 /// subtree, because a directionality inherits.
-pub(super) fn invalidate_style_after_text_change_under(main_thread: &mut MainThread<'_>, parent_of_text: NodeRef) {
+pub(crate) fn invalidate_style_after_text_change_under(main_thread: &mut MainThread<'_>, parent_of_text: NodeRef) {
     if !parent_of_text.document_core().has_element_with_auto_directionality() {
         return;
     }

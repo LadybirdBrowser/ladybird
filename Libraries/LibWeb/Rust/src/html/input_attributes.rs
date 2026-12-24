@@ -35,6 +35,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
+use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::layout_invalidation::set_needs_layout_update;
@@ -454,7 +455,7 @@ fn update_rendering_and_behavior_to_type_state(
         .expect("an input element is an element")
         .set_class_state(new_state);
     // NB: Which box the element gets depends on its state.
-    set_needs_layout_tree_update(main_thread, input);
+    set_needs_layout_tree_update(main_thread, input, LayoutTreeUpdateReason::StyleChange);
     // NB: Only the Image Button state maps align, border, width, height, hspace and vspace to hints, so entering or
     //     leaving it changes the element's hints without any attribute changing.
     let presentational_hints_changed =

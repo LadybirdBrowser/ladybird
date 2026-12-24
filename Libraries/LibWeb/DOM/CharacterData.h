@@ -15,11 +15,6 @@
 
 namespace Web::DOM {
 
-// The callbacks libweb_rust makes as it replaces the data of a CharacterData node (see Rust/src/dom/character_data.rs).
-struct RustCharacterDataHooks {
-    static void character_data_replaced(Node*, size_t old_data, u8 steps);
-};
-
 // https://dom.spec.whatwg.org/#characterdata
 class WEB_API AK_COMPACT_EMPTY_BASES CharacterData
     : public Node
@@ -43,12 +38,9 @@ protected:
     virtual ~CharacterData() override = default;
 
 private:
-    friend struct RustCharacterDataHooks;
-
     virtual size_t external_memory_size() const override;
 
     WebIDL::ExceptionOr<void> replace_data(size_t offset, size_t count, Utf16View const&, Utf16String const* data_string);
-    void did_replace_data(Utf16String const& old_data);
 
     RustFFI::CharacterDataCore m_character_data_core;
 };

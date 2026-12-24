@@ -13,6 +13,7 @@ use crate::css::style::element_facts::ELEMENT_FACTS_CONSTRUCTION;
 use crate::css::style::element_facts::record_element_facts;
 use crate::dom::cssom_view;
 use crate::dom::element_steps::ChildrenChangeKind;
+use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeFlag;
@@ -40,7 +41,7 @@ pub(super) fn publish_whether_element_is_body(main_thread: &mut MainThread<'_>, 
     if box_is_of_body_element(main_thread, element)
         .is_some_and(|box_is_of_body| box_is_of_body != (body_element(element.document()) == Some(element)))
     {
-        set_needs_layout_tree_update(main_thread, element);
+        set_needs_layout_tree_update(main_thread, element, LayoutTreeUpdateReason::StyleChange);
     }
 }
 

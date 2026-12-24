@@ -19,6 +19,7 @@ use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootList;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
+use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::set_needs_layout_tree_update;
 use super::links::change_associated_animation_count;
 use super::node::NodeCell;
@@ -527,5 +528,5 @@ fn set_shadow_root(main_thread: &mut MainThread<'_>, element: NodeRef, shadow_ro
     if let Some(shadow_root) = shadow_root {
         record_shadow_root_connected(shadow_root);
     }
-    set_needs_layout_tree_update(main_thread, element);
+    set_needs_layout_tree_update(main_thread, element, LayoutTreeUpdateReason::StyleChange);
 }

@@ -34,6 +34,7 @@ use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, GeometryRead, InputStep};
+use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::stage::MainThread;
@@ -215,7 +216,7 @@ pub extern "C" fn rust_html_input_image_fetch_ended(input: EntryNode<'_>, fetch_
 
     // NB: The element renders as blank space while the load is pending, and as its alt text once the load failed.
     update_image_button_alt_text_shadow_tree(main_thread, input);
-    set_needs_layout_tree_update(main_thread, input);
+    set_needs_layout_tree_update(main_thread, input, LayoutTreeUpdateReason::StyleChange);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#input-img-dimensions
