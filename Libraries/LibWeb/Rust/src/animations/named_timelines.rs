@@ -250,6 +250,8 @@ fn inactive_timeline_for(
             view: None,
         })),
     );
+    // INTEROP: Like other browsers, the timeline of such an animation is null to script until a timeline attaches.
+    timeline.set_exposed_to_script(false);
     state
         .borrow_mut()
         .inactive_timelines

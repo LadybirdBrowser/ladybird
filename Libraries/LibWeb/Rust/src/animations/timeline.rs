@@ -1151,6 +1151,9 @@ pub struct TimelineCell {
     /// and clears this as it does, if script has asked for it yet. Each holder of the record keeps it alive, or the
     /// cells the record names where it has none.
     object_cell: Cell<Option<NonNull<c_void>>>,
+    /// Whether script sees the timeline as the timeline of its animations. The inactive timeline of a timeline name an
+    /// element scopes with no timeline of that name among its descendants stands in for one that has yet to attach.
+    exposed_to_script: Cell<bool>,
 }
 
 /// How a timeline came to have its current time.
@@ -1208,6 +1211,15 @@ impl TimelineCell {
     /// The host's `DOM::Document` the timeline is associated with.
     pub(crate) fn document(&self) -> NonNull<c_void> {
         self.borrow().document
+    }
+
+    /// Whether script sees the timeline as the timeline of its animations.
+    pub(crate) fn is_exposed_to_script(&self) -> bool {
+        self.exposed_to_script.get()
+    }
+
+    pub(crate) fn set_exposed_to_script(&self, exposed: bool) {
+        self.exposed_to_script.set(exposed);
     }
 
     pub(crate) fn associated_animations(&self) -> &RefCell<WeakAnimationSet> {
@@ -1617,6 +1629,7 @@ impl TimelineHandle {
             associated_animations: RefCell::default(),
             animations_needing_update: RefCell::default(),
             object_cell: Cell::new(None),
+            exposed_to_script: Cell::new(true),
         }))
     }
 
