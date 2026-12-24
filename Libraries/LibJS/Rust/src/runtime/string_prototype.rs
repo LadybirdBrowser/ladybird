@@ -11,7 +11,7 @@ use libjs_abi::Builtin;
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
-use crate::interpreter::vm::Vm;
+use crate::interpreter::vm::{StringReplacementSlot, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
@@ -1382,12 +1382,15 @@ impl StringPrototype {
             && string.length_in_utf16_code_units() >= 32
         {
             let slots = vm.string_replacement_slots(string, search_string, replacement);
+            let key = StringReplacementSlot::compressed_key([string, search_string, replacement]);
             for slot in slots {
-                let Some([source, needle, substitute, result]) = slot.0.get() else {
+                if slot.result.is_null() {
                     break;
-                };
-                if source == string && needle == search_string && substitute == replacement {
-                    return Ok(Value::from_string(result));
+                }
+                if slot.key.get() == key {
+                    return Ok(Value::from_string(
+                        slot.result.get().expect("a filled slot has a result"),
+                    ));
                 }
             }
             Some(slots)
@@ -1471,12 +1474,14 @@ impl StringPrototype {
             if let Some(slots) = slots {
                 // Keep the most recent substitutions first. Losing one result in a chain
                 // of replacements can otherwise make every later substitution miss too.
-                let mut entry = Some([string, search_string, replace_primitive_string, result]);
+                let mut key = StringReplacementSlot::compressed_key([string, search_string, replace_primitive_string]);
+                let mut value = result;
                 for slot in slots {
-                    entry = slot.0.replace(entry);
-                    if entry.is_none() {
-                        break;
-                    }
+                    key = slot.key.replace(key);
+                    let old = slot.result.get();
+                    slot.result.set(Some(value));
+                    let Some(old) = old else { break };
+                    value = old;
                 }
             }
             return Ok(Value::from_string(result));
