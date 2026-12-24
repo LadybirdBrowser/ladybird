@@ -20,12 +20,13 @@ use crate::layout::node_data::NodeFlag;
 use crate::layout::tree_mutation::HostCalls;
 use crate::layout::tree_update_marks::{FfiLayoutTreeUpdateMark, layout_tree_update_reuse_reason};
 use smallvec::SmallVec;
+use std::cell::Cell;
 
 /// A box the render side styled with a style record, which the host adopts without publishing it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct StyledBox {
-    pub(crate) slot: NodeSlotId,
-    pub(crate) style_record: u64,
+struct StyledBox {
+    slot: NodeSlotId,
+    style_record: u64,
 }
 
 /// An element whose rows the render side installed in all the boxes they style, with the record it installed for the
@@ -42,8 +43,27 @@ pub(crate) struct StyledElement {
 #[derive(Default)]
 pub(crate) struct StyledRows {
     pub(crate) elements: Vec<StyledElement>,
-    pub(crate) boxes: Vec<StyledBox>,
+    boxes: Vec<StyledBox>,
+    next_box: Cell<usize>,
     pub(crate) pinned_records: Vec<u64>,
+}
+
+impl StyledRows {
+    pub(crate) fn record_for_box(&self, slot: NodeSlotId) -> Option<u64> {
+        // The host adopts records in tree order, which often matches the order of the slots.
+        let boxes = &self.boxes;
+        let mut index = self.next_box.get();
+        if boxes.get(index).is_none_or(|styled| styled.slot != slot) {
+            index = boxes
+                .binary_search_by_key(&slot.slot_index(), |styled| styled.slot.slot_index())
+                .ok()?;
+            if boxes[index].slot != slot {
+                return None;
+            }
+        }
+        self.next_box.set(index + 1);
+        Some(boxes[index].style_record)
+    }
 }
 
 #[derive(Default)]
@@ -482,8 +502,26 @@ fn group_repaint(group: &[FfiStyleDelta]) -> Repaint {
 
 #[cfg(test)]
 mod tests {
-    use super::{Repaint, group_repaint};
+    use super::{NodeSlotId, Repaint, StyledBox, StyledRows, group_repaint};
     use crate::css::style::bridge::{FfiStyleDelta, FfiStyleInvalidationField};
+
+    #[test]
+    fn styled_box_lookups_check_the_slot_generation_in_any_order() {
+        let first = NodeSlotId::new(1, 1);
+        let last = NodeSlotId::new(5, 2);
+        let stale = NodeSlotId::new(5, 1);
+        let styled = |slot, style_record| StyledBox { slot, style_record };
+        let rows = StyledRows {
+            boxes: vec![styled(first, 10), styled(last, 20)],
+            ..Default::default()
+        };
+        assert_eq!(rows.record_for_box(first), Some(10));
+        assert_eq!(rows.record_for_box(stale), None);
+        assert_eq!(rows.record_for_box(last), Some(20));
+        assert_eq!(rows.record_for_box(stale), None);
+        assert_eq!(rows.record_for_box(NodeSlotId::new(3, 1)), None);
+        assert_eq!(rows.record_for_box(first), Some(10));
+    }
 
     fn row(pseudo_kind: u8, record_damage: u32) -> FfiStyleDelta {
         FfiStyleDelta {
