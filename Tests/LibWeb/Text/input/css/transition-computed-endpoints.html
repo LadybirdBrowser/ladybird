@@ -9,6 +9,12 @@
     #color { transition-property: color; }
     #background { transition-property: background-color; }
     #opacity { transition-property: opacity; }
+    #transform {
+        width: 80px;
+        transition-property: transform;
+        transform: translate(0%) scale(1);
+    }
+    #transform.changed { transform: translate(100%) scale(3); }
     .changed {
         color: rgb(200, 100, 0) !important;
         background-color: rgb(0, 100, 200);
@@ -18,6 +24,7 @@
 <div id="color"></div>
 <div id="background"></div>
 <div id="opacity"></div>
+<div id="transform"></div>
 <script src="../include.js"></script>
 <script>
     test(() => {
@@ -27,10 +34,11 @@
 
         for (const element of document.querySelectorAll("div")) {
             const [transition] = element.getAnimations();
+            transition.pause();
+            transition.currentTime = 0;
             const style = getComputedStyle(element);
             const property = transition.transitionProperty;
             println(property + " at 25%: " + style.getPropertyValue(property));
-            transition.pause();
             transition.currentTime = 500;
             println(property + " at 75%: " + style.getPropertyValue(property));
         }
@@ -39,5 +47,15 @@
         const [transition] = element.getAnimations();
         transition.effect.setKeyframes([{ color: "red" }, { color: "blue", offset: 0.75 }, { color: "green" }]);
         println("After setKeyframes: " + getComputedStyle(element).color);
+
+        const transformed = document.getElementById("transform");
+        transformed.style.width = "160px";
+        println("After resize: " + getComputedStyle(transformed).transform);
+        const [transformTransition] = transformed.getAnimations();
+        transformTransition.effect.setKeyframes([
+            { transform: "translate(0px)", easing: "steps(2, end)" },
+            { transform: "translate(20px)" },
+        ]);
+        println("After changing easing: " + getComputedStyle(transformed).transform);
     });
 </script>

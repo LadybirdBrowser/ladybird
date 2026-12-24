@@ -4,4 +4,8 @@ background-color at 25%: rgb(0, 25, 50)
 background-color at 75%: rgb(0, 75, 150)
 opacity at 25%: 0.25
 opacity at 75%: 0.75
+transform at 25%: matrix(1.5, 0, 0, 1.5, 20, 0)
+transform at 75%: matrix(2.5, 0, 0, 2.5, 60, 0)
 After setKeyframes: rgb(0, 0, 255)
+After resize: matrix(2.5, 0, 0, 2.5, 120, 0)
+After changing easing: matrix(1, 0, 0, 1, 10, 0)
