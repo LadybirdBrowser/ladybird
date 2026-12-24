@@ -61,7 +61,7 @@ if (NOT WIN32)
 endif()
 
 target_sources(TestLibWeb PRIVATE ${TEST_SOURCES})
-target_link_libraries(TestLibWeb PRIVATE LibCompositing LibCrypto LibFileSystem LibGC LibGfx LibHTTP LibIPC LibJS LibRequests LibThreading LibURL LibWeb LibWebCommon LibWebView)
+target_link_libraries(TestLibWeb PRIVATE LibCompositing LibCrypto LibFileSystem LibGC LibGfx LibHTTP LibImageDecoderClient LibIPC LibJS LibRequests LibThreading LibURL LibWeb LibWebCommon LibWebView)
 
 set_property(SOURCE TestFontPluginWithoutInstalledFonts.cpp APPEND PROPERTY COMPILE_DEFINITIONS LADYBIRD_SOURCE_DIR="${LADYBIRD_SOURCE_DIR}")
 

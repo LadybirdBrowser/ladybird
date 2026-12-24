@@ -25,7 +25,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::HTML {
@@ -181,30 +181,20 @@ Fetch::Infrastructure::FetchController* web_html_video_element_fetch_poster_fram
 void web_html_video_element_decode_poster_frame(HTMLVideoElement* video, u8 const* image_data, size_t image_data_length, size_t raw_poster_url)
 {
     // 7. If an image is thus obtained, the poster frame is that image. Otherwise, there is no poster frame.
-    (void)Platform::ImageCodecPlugin::the().decode_image(
-        ImageDecoderClient::share_encoded_data({ image_data, image_data_length }),
-        {},
-        [weak_video = GC::Weak { *video }, poster_url = Utf16String::adopt_raw(raw_poster_url)](Platform::DecodedImage& image) -> ErrorOr<void> {
-            if (!weak_video)
-                return {};
-            Gfx::DecodedImageFrame* poster_frame = nullptr;
-            // FIXME: Show the poster frame in its color space.
-            if (image.first_frame.has_value())
-                poster_frame = new Gfx::DecodedImageFrame(image.first_frame->without_gain_map().with_pixels_reinterpreted_in({}));
-            DOM::RustFFI::rust_html_video_element_set_poster_frame(weak_video.ptr().ptr(), poster_frame);
+    Platform::decode_first_frame({ image_data, image_data_length }, [weak_video = GC::Weak { *video }, poster_url = Utf16String::adopt_raw(raw_poster_url)](Gfx::DecodedImageFrame const* frame) {
+        if (!weak_video)
+            return;
+        // FIXME: Show the poster frame in its color space.
+        auto* poster_frame = frame ? new Gfx::DecodedImageFrame(frame->without_gain_map().with_pixels_reinterpreted_in({})) : nullptr;
+        DOM::RustFFI::rust_html_video_element_set_poster_frame(weak_video.ptr().ptr(), poster_frame);
+        if (!frame)
+            return;
 
-            // https://w3c.github.io/paint-timing/#sec-modifications-dom
-            // When an Element element's associated image request has become completely available, run the
-            // algorithm to process an image that finished loading passing in element and its associated image
-            // request as inputs.
-            if (image.first_frame.has_value())
-                web_rust_paint_timing_process_an_image_that_finished_loading(*weak_video, Utf16String { poster_url }.into_raw(), nullptr, true, image.first_frame->width(), image.first_frame->height());
-            return {};
-        },
-        [weak_video = GC::Weak { *video }](auto&) {
-            if (weak_video)
-                DOM::RustFFI::rust_html_video_element_set_poster_frame(weak_video.ptr().ptr(), nullptr);
-        });
+        // https://w3c.github.io/paint-timing/#sec-modifications-dom
+        // When an Element element's associated image request has become completely available, run the algorithm to process an
+        // image that finished loading passing in element and its associated image request as inputs.
+        web_rust_paint_timing_process_an_image_that_finished_loading(*weak_video, Utf16String { poster_url }.into_raw(), nullptr, true, frame->width(), frame->height());
+    });
 }
 
 }

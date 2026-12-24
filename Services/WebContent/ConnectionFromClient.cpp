@@ -91,7 +91,7 @@
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/Platform/RemoteImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
@@ -604,11 +604,8 @@ void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::ChannelEn
 
 void ConnectionFromClient::disconnect_from_image_decoder()
 {
-    auto disconnect = [] {
-        static_cast<Web::Platform::RemoteImageCodecPlugin&>(Web::Platform::ImageCodecPlugin::the()).disconnect_client();
-    };
-    disconnect();
-    WebWorker::post_to_worker_threads(disconnect);
+    Web::Platform::disconnect_image_decoder();
+    WebWorker::post_to_worker_threads(Web::Platform::disconnect_image_decoder);
 }
 
 void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id)
@@ -656,13 +653,6 @@ void ConnectionFromClient::connect_to_request_server(IPC::ChannelEnd<RequestClie
 {
     if (on_request_server_connection)
         on_request_server_connection(end, client_id, top_level_site);
-}
-
-ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> ConnectionFromClient::connect_to_image_decoder()
-{
-    auto channel = TRY(IPC::open_channel<ImageDecoderClient::Client>());
-    async_request_image_decoder_connection(channel.peer_end);
-    return channel.connection;
 }
 
 TestConnection* ConnectionFromClient::test_connection()

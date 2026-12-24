@@ -33,7 +33,7 @@
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 
 // The Paint stage presents frames, and only the connection hands it the poster it presents them through, and the
 // screenshots it asks for after them.
@@ -360,8 +360,7 @@ void CompositorConnection::hand_poster_to_paint_thread()
 // the main thread is busy.
 void CompositorConnection::ensure_image_decoder_channel()
 {
-    auto& image_codec = Platform::ImageCodecPlugin::the();
-    if (m_image_decoder_channel_client_generation == image_codec.client_generation())
+    if (m_image_decoder_channel_generation == Platform::image_decoder_generation())
         return;
 
     auto channel_or_error = IPC::create_channel<ImageDecoderServerEndpoint, ImageDecoderClientEndpoint>();
@@ -370,9 +369,9 @@ void CompositorConnection::ensure_image_decoder_channel()
         return;
     }
     auto channel = channel_or_error.release_value();
-    image_codec.connect_frame_client(move(channel.first));
+    Platform::connect_frame_client_to_image_decoder(channel.first);
     async_connect_to_image_decoder(channel.second);
-    m_image_decoder_channel_client_generation = image_codec.client_generation();
+    m_image_decoder_channel_generation = Platform::image_decoder_generation();
 }
 
 AnimatedImageState CompositorConnection::animated_image_state_for_testing(EncodedImage const& image)
@@ -803,7 +802,7 @@ void CompositorConnection::animated_content_moved_under_pointer(Web::CompositorC
 void CompositorConnection::request_image_decoder_channel()
 {
     // NB: The channel the compositor had, if any, is gone.
-    m_image_decoder_channel_client_generation = {};
+    m_image_decoder_channel_generation = {};
     ensure_image_decoder_channel();
 }
 
@@ -1046,6 +1045,7 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
 
 extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id);
 extern "C" WEB_API void web_encoded_image_destroy(Web::Compositor::EncodedImage*);
+extern "C" WEB_API Core::Handle::NativeType web_encoded_image_encoded_data(Web::Compositor::EncodedImage const*);
 extern "C" WEB_API void web_encoded_image_set_pixels(Web::Compositor::EncodedImage*, Gfx::DecodedImageFrame const*);
 extern "C" WEB_API void web_encoded_image_set_is_animating(Web::Compositor::EncodedImage*, bool);
 
@@ -1059,6 +1059,11 @@ extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 n
 extern "C" WEB_API void web_encoded_image_destroy(Web::Compositor::EncodedImage* image)
 {
     delete image;
+}
+
+extern "C" WEB_API Core::Handle::NativeType web_encoded_image_encoded_data(Web::Compositor::EncodedImage const* image)
+{
+    return image->encoded_data().handle().native();
 }
 
 extern "C" WEB_API void web_encoded_image_set_pixels(Web::Compositor::EncodedImage* image, Gfx::DecodedImageFrame const* frame)

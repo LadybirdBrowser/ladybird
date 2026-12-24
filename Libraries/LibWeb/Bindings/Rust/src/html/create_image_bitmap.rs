@@ -6,23 +6,25 @@
 
 //! createImageBitmap(), https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
 
-use core::cell::Cell;
+use core::cell::OnceCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libimagedecoderclient_rust::client::share_encoded_data;
+use libimagedecoderclient_rust::frame::DecodedImageFrame;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::image_decoder;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::promise::{TaskSource, deferred_invoke, pending_steps, queue_a_global_task, run_pending_steps};
+use crate::bindings::promise::{OnceSteps, TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
@@ -62,44 +64,10 @@ unsafe extern "C" {
     /// frame is a Gfx::DecodedImageFrame allocated with new.
     fn web_html_image_frame_reinterpreted_in_srgb(frame: *const c_void) -> *mut c_void;
 
-    /// Begins the pending image decode of the rendering stats of the window of the settings object, if it is one,
-    /// which the decode that web_html_decode_image_for_image_bitmap() runs with the token ends.
+    /// Begins the pending image decode of the rendering stats of the window of the settings object, if it is one, which
+    /// stands for the token.
     fn web_html_begin_image_decode_for_image_bitmap(settings: *mut c_void, token: *mut c_void);
-
-    /// Decodes the image data, and then runs the steps with the cell, after ending the pending image decode of the
-    /// token and writing to the slot what came of it.
-    fn web_html_decode_image_for_image_bitmap(
-        data: *const u8,
-        size: usize,
-        token: *mut c_void,
-        slot: *const DecodedFrameSlot,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    );
-}
-
-/// What decoding the data of a Blob gives: a frame of its default image or its first frame, a Gfx::DecodedImageFrame
-/// allocated with new that the slot owns, or null if there is none. `decoded` tells whether the data was a supported
-/// image, as the frame can also be missing if there was no memory for it.
-#[repr(C)]
-struct DecodedFrameSlot {
-    frame: Cell<*mut c_void>,
-    decoded: Cell<bool>,
-}
-
-impl DecodedFrameSlot {
-    /// The frame that the decoding wrote, which the caller takes over.
-    fn take_frame(&self) -> Option<ImageFrameHandle> {
-        let frame = NonNull::new(self.frame.replace(core::ptr::null_mut()))?;
-        // SAFETY: The decoding hands over the frame, which the slot no longer owns.
-        Some(unsafe { ImageFrameHandle::adopt(frame.as_ptr()) })
-    }
-}
-
-impl Drop for DecodedFrameSlot {
-    fn drop(&mut self) {
-        drop(self.take_frame());
-    }
+    fn web_html_end_image_decode_for_image_bitmap(token: *mut c_void);
 }
 
 /// The four integers sx, sy, sw and sh, if they are given.
@@ -314,10 +282,7 @@ fn create_image_bitmap_steps(
                 blob,
                 source_rectangle,
                 options,
-                slot: Rc::new(DecodedFrameSlot {
-                    frame: Cell::new(core::ptr::null_mut()),
-                    decoded: Cell::new(false),
-                }),
+                frame: Rc::new(OnceCell::new()),
             };
             // NB: The pending image decode of the rendering stats begins before the decode is deferred, so that the
             //     stats of the task that calls createImageBitmap() count it. The promise stands for the decode.
@@ -329,21 +294,27 @@ fn create_image_bitmap_steps(
                 //    object, then queue a global task, using the bitmap task source, to reject promise with an
                 //    "InvalidStateError" DOMException and abort these steps.
                 // FIXME: I guess this is always fine for us as the data is already read.
-                let (data, size) = {
-                    let image_data = decode.blob.raw_bytes();
-                    (image_data.as_ptr(), image_data.len())
-                };
+                let encoded_data = share_encoded_data(&decode.blob.raw_bytes());
 
                 // FIXME: 2. Apply the image sniffing rules to determine the file format of imageData, with MIME type
                 //           of image (as given by image's type attribute) giving the official type.
 
+                let decoded_frame = decode.frame.clone();
                 let token = decode.p.as_ptr().cast();
-                let slot = Rc::as_ptr(&decode.slot);
-                let cell = pending_steps(vm, decode, decoded_blob);
-                // SAFETY: The cell is live and keeps the promise, which is the token, and the blob and so its data
-                //         alive, which the call copies, and the slot lives as long as the cell, which keeps what the
-                //         steps capture.
-                unsafe { web_html_decode_image_for_image_bitmap(data, size, token, slot, cell, run_pending_steps) };
+                let steps = OnceSteps::new(vm, decode, decoded_blob).rooted();
+                image_decoder::decode_image(encoded_data, None, None, move |image| {
+                    // SAFETY: The steps keep the promise, which is the token, alive.
+                    unsafe { web_html_end_image_decode_for_image_bitmap(token) };
+                    if let Ok(image) = image {
+                        // NB: Nothing shows the gain map of a bitmap.
+                        let frame = image.first_frame.map(|frame| DecodedImageFrame {
+                            gain_map: None,
+                            ..frame
+                        });
+                        let _ = decoded_frame.set(frame.and_then(ImageFrameHandle::receive));
+                    }
+                    steps.run();
+                });
             });
             return;
         }
@@ -501,9 +472,10 @@ struct BlobDecode {
     source_rectangle: SourceRectangle,
     #[gc(untraced)]
     options: ImageBitmapOptions,
-    /// The slot that the decoding writes what came of it to.
+    /// The frame of the default image or the first frame, once the data is decoded, or none if there was no memory for it. It is
+    /// not set for data that is not a supported image.
     #[gc(untraced)]
-    slot: Rc<DecodedFrameSlot>,
+    frame: Rc<OnceCell<Option<ImageFrameHandle>>>,
 }
 
 /// The steps for a Blob once its data is decoded.
@@ -512,13 +484,13 @@ fn decoded_blob(vm: &Vm, decode: BlobDecode) {
     //    corrupted in some fatal way such that the image dimensions cannot be obtained (e.g., a vector graphic with no
     //    natural size), then queue a global task, using the bitmap task source, to reject promise with an
     //    "InvalidStateError" DOMException and abort these steps.
-    if !decode.slot.decoded.get() {
+    let Some(frame) = decode.frame.get() else {
         queue_rejection(vm, decode.p, "Image does not contain a supported image format");
         return;
-    }
+    };
     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
     //         Spec issue: https://github.com/whatwg/html/issues/3323
-    let Some(frame) = decode.slot.take_frame() else {
+    let Some(frame) = frame else {
         queue_rejection(vm, decode.p, "Image size is invalid");
         return;
     };
@@ -530,7 +502,7 @@ fn decoded_blob(vm: &Vm, decode: BlobDecode) {
     let bitmap_data = crop_to_the_source_rectangle_with_formatting(
         vm,
         decode.p,
-        &PixelView::of_frame(&frame),
+        &PixelView::of_frame(frame),
         decode.source_rectangle,
         &decode.options,
         true,

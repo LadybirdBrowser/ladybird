@@ -18,10 +18,11 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn ladybird_gfx_decoded_image_frame_release(frame: *mut c_void);
     /// Decodes a `Gfx::DecodedImageFrame` from what it goes as over IPC, taking the attachments over. Gives one allocated with
-    /// `new`, or null.
+    /// `new`, with the id unless that is 0, or null.
     fn ladybird_gfx_decoded_image_frame_receive(
         bytes: ak::Span<'_, u8>,
         attachments: ak::Span<'_, RawAttachment>,
+        id: u64,
     ) -> *mut c_void;
 }
 
@@ -107,10 +108,15 @@ impl ImageFrameHandle {
     /// Maps the pixels of a frame that another process sent, whose type goes over IPC as `Gfx::DecodedImageFrame` does. None for
     /// a frame that does not hold what it says.
     pub fn receive(frame: impl Encode) -> Option<Self> {
+        Self::receive_with_id(frame, 0)
+    }
+
+    /// receive() for a frame with the pixels of one that had the id, or 0 for a new one.
+    pub fn receive_with_id(frame: impl Encode, id: u64) -> Option<Self> {
         let (bytes, attachments) = encode_for_cpp(frame).ok()?;
         // SAFETY: C++ copies the bytes and takes every attachment over.
         let frame =
-            unsafe { ladybird_gfx_decoded_image_frame_receive(ak::Span::new(&bytes), ak::Span::new(&attachments)) };
+            unsafe { ladybird_gfx_decoded_image_frame_receive(ak::Span::new(&bytes), ak::Span::new(&attachments), id) };
         // SAFETY: C++ hands over the frame that it allocated.
         (!frame.is_null()).then(|| unsafe { Self::adopt(frame) })
     }

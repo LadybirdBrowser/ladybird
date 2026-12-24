@@ -277,6 +277,10 @@ impl Timer {
         TimerShared::restart_while_locked(&self.shared, &mut state, interval);
     }
 
+    pub fn is_active(&self) -> bool {
+        self.shared.state.lock().unwrap().active
+    }
+
     pub fn stop(&self) {
         self.shared.state.lock().unwrap().active = false;
     }

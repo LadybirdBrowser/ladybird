@@ -59,12 +59,6 @@ class WebContentTestServerEndpoint;
 class WebUIServerEndpoint;
 class WebWorkerServerEndpoint;
 
-namespace ImageDecoderClient {
-
-class Client;
-
-}
-
 namespace WebContent {
 
 class ConnectionFromClient final
@@ -87,11 +81,6 @@ public:
     void did_destroy_compositor_context(Web::CompositorContextId);
 
     Function<void(IPC::ChannelEnd<RequestClientEndpoint> const&, int client_id, Optional<Utf16String> const& top_level_site)> on_request_server_connection;
-
-    // Asks the Browser to spawn this process's MediaServer if it has none, and to connect a client to it.
-    // The transport to this process's ScreenCaptureServer, which the client of display capture sessions talks to it over.
-    // A server hands it out once, so the client keeps it for as long as the server lives.
-    ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> connect_to_image_decoder();
 
     // Null outside test mode: the UI process connects the test endpoint only when it runs tests.
     TestConnection* test_connection();

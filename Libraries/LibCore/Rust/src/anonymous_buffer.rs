@@ -85,6 +85,14 @@ impl AnonymousBuffer {
         })
     }
 
+    // Memory with a copy of the bytes, which C++ can map.
+    pub fn create_with_bytes(bytes: &[u8]) -> io::Result<Self> {
+        let buffer = Self::create(bytes.len())?;
+        let copied = buffer.map_read_write()?.copy_from(0, bytes);
+        copied.expect("the mapping has room for the bytes");
+        Ok(buffer)
+    }
+
     // Memory with these bytes that no process with a handle to it can change, except on Windows.
     pub fn create_immutable(bytes: &[u8]) -> io::Result<Self> {
         Ok(Self {
@@ -412,11 +420,7 @@ mod platform {
     }
 
     pub fn create_immutable_shared_memory(bytes: &[u8]) -> io::Result<OwnedHandle> {
-        let buffer = super::AnonymousBuffer::create(bytes.len())?;
-        buffer
-            .map_read_write()?
-            .copy_from(0, bytes)
-            .expect("the mapping has room for the bytes");
+        let buffer = super::AnonymousBuffer::create_with_bytes(bytes)?;
         let (_, section) = buffer.shared_memory.expect("a created buffer has memory");
         Ok(section)
     }

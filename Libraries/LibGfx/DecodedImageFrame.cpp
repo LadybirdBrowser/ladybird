@@ -18,7 +18,7 @@
 extern "C" {
 void* ladybird_gfx_decoded_image_frame_retain(void const*, Gfx::FFI::FfiImageFrameSnapshot*);
 void ladybird_gfx_decoded_image_frame_release(void*);
-void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>);
+void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>, u64 id);
 }
 
 static_assert(to_underlying(Gfx::BitmapFormat::RGBA8888) == 4);
@@ -46,7 +46,7 @@ extern "C" void ladybird_gfx_decoded_image_frame_release(void* frame)
     delete static_cast<Gfx::DecodedImageFrame*>(frame);
 }
 
-extern "C" void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments)
+extern "C" void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments, u64 id)
 {
     FixedMemoryStream stream { bytes };
     Queue<IPC::Attachment> attachments;
@@ -58,7 +58,7 @@ extern "C" void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes bytes, R
         dbgln("Could not map a decoded image: {}", frame.error());
         return nullptr;
     }
-    return new Gfx::DecodedImageFrame(frame.release_value());
+    return new Gfx::DecodedImageFrame(id != 0 ? frame.value().with_id(id) : frame.release_value());
 }
 
 namespace Gfx {

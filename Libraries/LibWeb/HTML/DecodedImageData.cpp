@@ -24,7 +24,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 
 namespace Web::HTML {
@@ -284,17 +284,17 @@ static void connect_compositor_to_image_decoder(Page& page)
         compositor->ensure_image_decoder_channel();
 }
 
-GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document& document, ImageDecoder::ImageData& result, Gfx::DecodedImageFrame const& first_frame, Core::AnonymousBuffer const& encoded_data)
+GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document& document, Platform::DecodedImage const& result, Core::AnonymousBuffer const& encoded_data)
 {
     VERIFY(!document.is_decoded_svg());
     connect_compositor_to_image_decoder(document.page());
     Compositing::ImageAnimation animation {
-        .frame_durations_in_milliseconds = move(result.frame_durations),
+        .frame_durations_in_milliseconds = Vector<u32> { result.frame_durations },
         .loop_count = result.loop_count,
         .start_time = {},
     };
-    auto* image = new Compositor::EncodedImage(first_frame, move(animation), encoded_data);
-    return *web_rust_decoded_image_data_create_animated_bitmap(document, image, image->id(), encoded_data.size(), new Gfx::DecodedImageFrame { first_frame });
+    auto* image = new Compositor::EncodedImage(*result.first_frame, move(animation), encoded_data);
+    return *web_rust_decoded_image_data_create_animated_bitmap(document, image, image->id(), encoded_data.size(), new Gfx::DecodedImageFrame { *result.first_frame });
 }
 
 GC::Ref<DecodedImageData> create_undecoded_bitmap_image_data(DOM::Document& document, Core::AnonymousBuffer const& encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Optional<Gfx::IntSize> ideal_size)
@@ -359,23 +359,6 @@ bool web_html_decoded_image_data_have_clients_that_may_render(void* const* slots
 void web_html_decoded_image_data_deferred_invoke(void* context, void (*steps)(void*))
 {
     Core::deferred_invoke([context, steps] { steps(context); });
-}
-
-void* web_html_bitmap_image_decode_synchronously(void const* still_image, u64 id)
-{
-    auto const& image = *static_cast<Compositor::EncodedImage const*>(still_image);
-    auto frame = [&] -> ErrorOr<Gfx::DecodedImageFrame> {
-        auto frame = TRY(Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(image.encoded_data()));
-        // NB: The decoder parses untrusted data, so a frame of another size than the image's is not trusted.
-        if (frame.size() != image.natural_size())
-            return Error::from_string_literal("Not of the size of the image");
-        return id != 0 ? frame.with_id(id) : frame;
-    }();
-    if (frame.is_error()) {
-        dbgln("DecodedImageData: Could not decode an image again: {}", frame.error());
-        return nullptr;
-    }
-    return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
 void web_html_still_image_decode(void* element, void const* still_image, u8 reduction_denominator, void* decoded, void* failed, void (*steps)(void*))

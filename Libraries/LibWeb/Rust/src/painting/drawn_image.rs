@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libcore_rust::anonymous_buffer::{AnonymousBuffer, RawSharedMemoryHandle};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -20,6 +21,8 @@ unsafe extern "C" {
         id: &mut u64,
     ) -> NonNull<c_void>;
     fn web_encoded_image_destroy(image: *mut c_void);
+    /// The memory of the encoded data, which the image keeps.
+    fn web_encoded_image_encoded_data(image: *const c_void) -> RawSharedMemoryHandle;
     fn web_encoded_image_set_pixels(image: *mut c_void, frame: *const c_void);
     /// Has the animated image start over from now, or stop.
     fn web_encoded_image_set_is_animating(image: *mut c_void, is_animating: bool);
@@ -102,6 +105,14 @@ impl EncodedImageHandle {
 
     pub(crate) fn as_raw(&self) -> *const c_void {
         self.0.raw.as_ptr()
+    }
+
+    pub(crate) fn encoded_data(&self) -> AnonymousBuffer {
+        // SAFETY: The handle keeps the image live, and the image its encoded data.
+        unsafe {
+            let encoded_data = web_encoded_image_encoded_data(self.as_raw());
+            AnonymousBuffer::share_lent(encoded_data, self.encoded_data_size() as u64)
+        }
     }
 
     pub(crate) fn encoded_data_size(&self) -> usize {
@@ -204,6 +215,11 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_encoded_image_destroy(_: *mut c_void) {}
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_encoded_image_encoded_data(_: *const c_void) -> super::RawSharedMemoryHandle {
+        unreachable!("no test decodes an image")
+    }
 
     #[unsafe(no_mangle)]
     extern "C" fn web_encoded_image_set_pixels(_: *mut c_void, _: *const c_void) {}

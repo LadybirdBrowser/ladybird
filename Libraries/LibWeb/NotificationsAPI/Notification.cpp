@@ -18,7 +18,7 @@
 #include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWebCommon/NotificationsAPI/NotificationData.h>
 
 namespace Web::NotificationsAPI {
@@ -130,13 +130,13 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
         // 3. If the image format is supported, then run processResource given the decoded image.
         // NB: The decoder answers from outside the heap's view, so the icon, which holds the notification, is rooted
         //     for the wait. An answer for a notification that's gone in the meantime is dropped.
-        auto on_decoded = [icon = GC::Root(icon), page = GC::Root(page)](Platform::DecodedImage& decoded_image) -> ErrorOr<void> {
+        Platform::decode_first_frame(bytes.get<Core::ImmutableBytes>().bytes(), [icon = GC::Root(icon), page = GC::Root(page)](auto const* first_frame) {
             if (!web_rust_notifications_api_is_pending(icon->m_notification.ptr()))
-                return {};
+                return;
             auto* m_page = page.ptr();
             RefPtr<Gfx::Bitmap const> bitmap;
-            if (decoded_image.first_frame.has_value()) {
-                bitmap = decoded_image.first_frame->bitmap_sharing_pixels();
+            if (first_frame) {
+                bitmap = first_frame->bitmap_sharing_pixels();
                 auto size = bitmap->size();
                 if (size.width() > icon_maximum_side || size.height() > icon_maximum_side) {
                     auto scale = static_cast<float>(icon_maximum_side) / static_cast<float>(max(size.width(), size.height()));
@@ -154,14 +154,7 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
             }
             icon->m_resource = move(bitmap);
             web_rust_notifications_api_icon_fetched(icon->m_notification.ptr());
-            return {};
-        };
-        auto on_decode_failed = [icon = GC::Root(icon)](Error&) {
-            if (!web_rust_notifications_api_is_pending(icon->m_notification.ptr()))
-                return;
-            web_rust_notifications_api_icon_fetched(icon->m_notification.ptr());
-        };
-        (void)Platform::ImageCodecPlugin::the().decode_image(ImageDecoderClient::share_encoded_data(bytes.get<Core::ImmutableBytes>().bytes()), {}, move(on_decoded), move(on_decode_failed));
+        });
     });
     icon->m_fetch_controller = Fetch::Fetching::fetch(*settings, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes);
     return icon.ptr();

@@ -8,7 +8,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>
-#include <LibImageDecoderClient/Client.h>
 #include <LibRequests/RequestClient.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -32,8 +31,7 @@
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/Platform/ImageCodecPlugin.h>
-#include <LibWeb/Platform/RemoteImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 #include <LibWeb/WebRTC/RTCTransformEvent.h>
@@ -70,13 +68,6 @@ void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect
         m_request_server_died_callback_for_testing = move(disconnected_client->on_request_server_died);
 
     connect_to_request_server(move(replacement_end), client_id, move(top_level_site));
-}
-
-ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> ConnectionFromClient::connect_to_image_decoder()
-{
-    auto channel = TRY(IPC::open_channel<ImageDecoderClient::Client>());
-    async_request_image_decoder_connection(channel.peer_end);
-    return channel.connection;
 }
 
 void ConnectionFromClient::connect_to_compositor()
@@ -207,10 +198,10 @@ void ConnectionFromClient::set_up_agent_services()
         async_request_media_server_connection(client);
     });
 
-    // Many workers never decode an image, so the Browser connects this one to a decoder when it first has one to decode.
-    Web::Platform::ImageCodecPlugin::install(*new Web::Platform::RemoteImageCodecPlugin(
-        [this] { return connect_to_image_decoder(); },
-        [this] { async_did_release_image_decoder(); }));
+    Web::Platform::set_image_decoder_host({
+        .connect = [this](auto end) { async_request_image_decoder_connection(end); },
+        .release = [this] { async_did_release_image_decoder(); },
+    });
 }
 
 void ConnectionFromClient::shut_down_agent()

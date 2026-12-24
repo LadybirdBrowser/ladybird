@@ -96,7 +96,7 @@
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
-#include <LibWeb/Platform/RemoteImageCodecPlugin.h>
+#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/Streams/ReadableStream.h>
@@ -1928,7 +1928,7 @@ void web_internals_inject_rendering_opportunity(HTML::Window& window, double fra
 
 void web_internals_disconnect_image_decoder()
 {
-    static_cast<Platform::RemoteImageCodecPlugin&>(Platform::ImageCodecPlugin::the()).disconnect_client();
+    Platform::disconnect_image_decoder();
 }
 
 void web_internals_note_animated_content_moved_under_pointer(HTML::Window& window, double frame_time_ms)

@@ -30,12 +30,6 @@
 class RequestClientEndpoint;
 class ServiceWorkerFetchServerEndpoint;
 
-namespace ImageDecoderClient {
-
-class Client;
-
-}
-
 namespace WebWorker {
 
 class ConnectionFromClient final
@@ -69,10 +63,6 @@ public:
     PageHost const& page_host() const { return *m_page_host; }
 
     Web::Compositor::CompositorConnection* compositor_process_connection();
-
-    // Asks the Browser to spawn this worker's MediaServer if it has none, and to connect a client to it.
-    // Asks the Browser to connect this worker to the ImageDecoder of its process.
-    ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> connect_to_image_decoder();
 
     void rtc_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record);
     void rtc_transform_teardown(u64 transform_id);

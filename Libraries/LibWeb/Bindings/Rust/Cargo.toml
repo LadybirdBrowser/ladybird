@@ -31,6 +31,7 @@ libfetch_rust = { path = "../../../LibFetch/Rust" }
 libgfx_rust = { path = "../../../LibGfx/Rust", default-features = false }
 libhttp_rust = { path = "../../../LibHTTP/Rust", features = ["link-header"] }
 libcore_rust = { path = "../../../LibCore/Rust" }
+libimagedecoderclient_rust = { path = "../../../LibImageDecoderClient/Rust" }
 libipc_rust = { path = "../../../LibIPC/Rust" }
 libjs_rust = { path = "../../../LibJS/Rust", default-features = false }
 libaudio_rust = { path = "../../../LibAudio/Rust" }

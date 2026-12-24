@@ -179,7 +179,7 @@ private:
     bool m_has_lost_compositor { false };
     // The media server whose presentation channel the Compositor holds; a replacement server needs a new channel.
     Optional<u64> m_video_presentation_channel_media_client_generation;
-    Optional<u64> m_image_decoder_channel_client_generation;
+    Optional<u64> m_image_decoder_channel_generation;
 };
 
 }
