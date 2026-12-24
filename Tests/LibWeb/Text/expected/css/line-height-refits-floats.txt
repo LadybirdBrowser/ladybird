@@ -14,6 +14,7 @@ left-inline-float: float=0,30,100,50 line-height=100 text=100,13,48,24;100,63,48
 left-interrupted: float=0,30,100,50 line-height=160 text=100,13,48,24;100,73,48,24;0,123,48,24 atoms=
 left-root-nowrap: float=0,30,100,50 line-height=50 text=100,13,48,24;172,13,48,24 atoms=
 left-nested-wide-late-float: float=0,49,100,50 line-height=149 text=0,112,144,24 atoms=
+left-centered: float=0,30,100,50 line-height=100 text=126,13,48,24;126,63,48,24 atoms=
 left-atomic-beyond: float=0,42,100,50 line-height=69 text=100,45,48,24 atoms=100,0,60,40
 right-plain: float=100,30,100,50 line-height=24 text=0,0,48,24;72,0,48,24 atoms=
 right-nested: float=100,30,100,50 line-height=100 text=0,13,48,24;0,63,48,24 atoms=
@@ -31,4 +32,5 @@ right-inline-float: float=100,30,100,50 line-height=100 text=0,13,48,24;0,63,48,
 right-interrupted: float=100,30,100,50 line-height=160 text=0,13,48,24;0,73,48,24;0,123,48,24 atoms=
 right-root-nowrap: float=100,30,100,50 line-height=50 text=0,13,48,24;72,13,48,24 atoms=
 right-nested-wide-late-float: float=100,49,100,50 line-height=149 text=0,112,144,24 atoms=
+right-centered: float=100,30,100,50 line-height=100 text=26,13,48,24;26,63,48,24 atoms=
 right-atomic-beyond: float=100,42,100,50 line-height=69 text=0,45,48,24 atoms=0,0,60,40
