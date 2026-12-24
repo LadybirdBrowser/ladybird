@@ -19,6 +19,8 @@ static Gfx::BitmapFormat to_gfx(BitmapFormat format)
         return Gfx::BitmapFormat::BGRA8888;
     case BitmapFormat::RGBx8888:
         return Gfx::BitmapFormat::RGBx8888;
+    case BitmapFormat::RGBA8888:
+        return Gfx::BitmapFormat::RGBA8888;
     }
     VERIFY_NOT_REACHED();
 }

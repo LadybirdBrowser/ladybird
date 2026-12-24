@@ -15,6 +15,7 @@ pub enum BitmapFormat {
     BGRx8888,
     BGRA8888,
     RGBx8888,
+    RGBA8888,
 }
 
 #[repr(u8)]

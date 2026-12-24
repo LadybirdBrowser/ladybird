@@ -1483,14 +1483,11 @@ TEST_CASE(test_jxl_modular_simple_tree_upsample2_10bits)
     auto frame = TRY_OR_FAIL(decoder->frame(0));
 }
 
-TEST_CASE(test_jxl_truncated_frame_is_not_counted)
+TEST_CASE(test_jxl_truncated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/modular_simple_tree_upsample2_10bits_rct.jxl"sv)));
     auto truncated_file = file->bytes().slice(0, file->bytes().size() - 1);
-    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(truncated_file));
-
-    EXPECT_EQ(decoder->frame_count(), 0u);
-    EXPECT(decoder->frame(0).is_error());
+    EXPECT(Gfx::ImageDecoder::create(truncated_file).is_error());
 }
 
 TEST_CASE(test_avif_simple_lossy)

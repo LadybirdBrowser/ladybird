@@ -30,8 +30,7 @@ pub mod image_decoder;
 
 mod jpeg;
 
-pub mod jpeg_xl;
-pub use jpeg_xl::*;
+mod jpeg_xl;
 
 mod png;
 
