@@ -28,6 +28,17 @@ describe("normal behavior", () => {
         expect(array2.flatMap(double)).toEqual([1, 2, [3], 6]);
     });
 
+    test("callbacks sharing code use their own enclosing environment", () => {
+        function add(offset) {
+            return value => value + offset;
+        }
+        const addOne = add(1);
+        const addTen = add(10);
+        expect([1, 2].flatMap(addOne)).toEqual([2, 3]);
+        expect([1, 2].flatMap(addTen)).toEqual([11, 12]);
+        expect([1, 2].flatMap(addOne)).toEqual([2, 3]);
+    });
+
     test("binds this value", () => {
         let this_ = undefined;
         function callable() {
