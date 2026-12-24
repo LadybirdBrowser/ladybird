@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #outer, #inner {
+        width: 200px;
+        height: 100px;
+        overflow: auto;
+        scrollbar-width: none;
+    }
+    #inner { position: relative; }
+    #box {
+        position: absolute;
+        top: -100px;
+        left: 0;
+        width: 800px;
+        height: 50px;
+    }
+</style>
+<div id="outer">
+    <div id="inner"><div id="box"></div></div>
+</div>
+<script>
+    test(() => {
+        const outer = document.getElementById("outer");
+        const inner = document.getElementById("inner");
+        const box = document.getElementById("box");
+        function check(label) {
+            inner.scrollLeft = 500;
+            println(`${label}: ${inner.scrollWidth}, scrollLeft ${inner.scrollLeft}, outer width ${outer.scrollWidth}`);
+        }
+
+        check("Above");
+        box.style.top = "-49px";
+        check("One pixel inside");
+        const animation = box.animate(
+            { transform: ["translateY(0)", "translateY(-1px)"] },
+            { duration: 1000, fill: "both" }
+        );
+        animation.pause();
+        animation.currentTime = 1000;
+        check("Touching");
+        animation.currentTime = 0;
+        check("Back inside");
+        animation.cancel();
+
+        inner.style.columns = "2";
+        box.style.top = "-100px";
+        check("Above columns");
+        box.style.top = "0";
+        check("Inside columns");
+
+        const root = document.documentElement;
+        box.style.width = "150vw";
+        box.style.top = "-50px";
+        document.body.append(box);
+        println(`Above viewport: ${root.scrollWidth === root.clientWidth}`);
+        box.style.top = "-49px";
+        println(`Inside viewport: ${root.scrollWidth > root.clientWidth}`);
+        box.style.position = "fixed";
+        println(`Fixed to viewport: ${root.scrollWidth === root.clientWidth}`);
+    });
+</script>

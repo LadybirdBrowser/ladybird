@@ -1,0 +1,9 @@
+Above: 200, scrollLeft 0, outer width 200
+One pixel inside: 800, scrollLeft 500, outer width 200
+Touching: 200, scrollLeft 0, outer width 200
+Back inside: 800, scrollLeft 500, outer width 200
+Above columns: 200, scrollLeft 0, outer width 200
+Inside columns: 800, scrollLeft 500, outer width 200
+Above viewport: true
+Inside viewport: true
+Fixed to viewport: true
