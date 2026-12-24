@@ -20,6 +20,7 @@ use crate::css::style::effect_descriptions::{EffectAnimation, EffectDescription}
 use crate::painting::visual_animation_builder::CompositorAnimationEffectState;
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::ffi::c_void;
+use std::num::NonZeroU64;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -180,8 +181,8 @@ pub(crate) struct AnimationEffectRecord {
     /// Whether a frame can skip the style update of the effect, as the host last found it, and what from.
     per_frame_style_update_skip_decision: Option<RememberedPerFrameStyleUpdateSkipDecision>,
     /// The generation of the task in which the host last asked for an observation sample of the effect on behalf of a
-    /// read of an element.
-    observation_sample_task_generation: Option<u64>,
+    /// read of an element, plus one, which keeps the field the size of a generation.
+    observation_sample_task_generation: Option<NonZeroU64>,
     /// What the host built of the effect for the compositor, made when it first builds anything.
     compositor_animation_state: Option<Box<CompositorAnimationEffectState>>,
 }
@@ -448,10 +449,11 @@ impl AnimationEffectRecord {
     /// Asks the next style update for an observation sample of the effect on behalf of a read of an element in the
     /// task of generation `task_generation`, unless the effect was already asked for one in that task.
     pub(crate) fn request_observation_sample_in_task(&mut self, task_generation: u64) -> ObservationSampleRequest {
-        if self.observation_sample_task_generation == Some(task_generation) {
+        let task_generation = NonZeroU64::new(task_generation.wrapping_add(1));
+        if task_generation.is_some() && self.observation_sample_task_generation == task_generation {
             return ObservationSampleRequest::AlreadyRequestedInTask;
         }
-        self.observation_sample_task_generation = Some(task_generation);
+        self.observation_sample_task_generation = task_generation;
         if self.set_flag(EffectFlag::NeedsObservationSample, true) {
             ObservationSampleRequest::NewlyRequested
         } else {
