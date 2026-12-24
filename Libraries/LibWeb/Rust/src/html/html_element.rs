@@ -16,9 +16,6 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
-use crate::css::element_states::element_matches_state;
-use crate::css::state_invalidation::invalidate_after_read_write_state_change;
-use crate::css::style::input_types::StateFact;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::document_element;
@@ -42,7 +39,6 @@ use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_TRUE;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::rare_extras;
-use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::form_controls::is_disabled_form_control;
@@ -69,7 +65,6 @@ use crate::html::style_element::unblock_rendering;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    fn web_dom_node_recompute_editable_subtree_flags_and_repaint(node: RawNodeRef);
     /// Tells the UI that the input method state of the focused area of `document` changed.
     fn web_html_document_input_method_context_changed(document: RawNodeRef);
 }
@@ -1003,14 +998,8 @@ fn content_editable_attribute_changed(
     element: NodeRef,
     value: Option<Utf16StringUnits<'_>>,
 ) {
-    with_rooted_nodes(main_thread, |main_thread, elements| {
-        let mut previous_read_write_states = Vec::new();
-        for node in element.inclusive_descendants().filter(|node| node.is_element()) {
-            elements.push(node);
-            previous_read_write_states.push(element_matches_state(main_thread, node, StateFact::ReadWrite));
-        }
-
-        let state = content_editable_state(value);
+    let state = content_editable_state(value);
+    editability::change_editability(main_thread, element, |_| {
         element
             .html_element_prefix()
             .expect("the node is an HTML element")
@@ -1019,12 +1008,6 @@ fn content_editable_attribute_changed(
             ELEMENT_HAS_CONTENT_EDITABLE_STATE,
             state != CONTENT_EDITABLE_STATE_INHERIT,
         );
-        // SAFETY: The element is live.
-        unsafe { web_dom_node_recompute_editable_subtree_flags_and_repaint(element) };
-
-        for (&element, &was_read_write) in elements.as_slice().iter().zip(&previous_read_write_states) {
-            invalidate_after_read_write_state_change(main_thread, element, was_read_write);
-        }
     });
 }
 

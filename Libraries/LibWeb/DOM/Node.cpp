@@ -76,8 +76,6 @@
 #include <LibWeb/HTML/HTMLLegendElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
-#include <LibWeb/HTML/HTMLOptGroupElement.h>
-#include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
@@ -106,7 +104,6 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
-#include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -115,7 +112,6 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -940,179 +936,9 @@ void RustFFI::web_dom_node_adopted_from(Node* node, Node* old_document)
     node->adopted_from(as<Document>(*old_document));
 }
 
-bool Node::recompute_editable_subtree_flag()
+bool Node::is_editable_or_editing_host() const
 {
-    bool new_value;
-    if (is_document()) {
-        new_value = as<Document>(*this).design_mode_enabled_state();
-    } else if (auto const* html_element = as_if<HTML::HTMLElement>(*this)) {
-        auto state = HTML::content_editable_state(*html_element);
-        if (state == HTML::ContentEditableState::True || state == HTML::ContentEditableState::PlaintextOnly)
-            new_value = true;
-        else if (state == HTML::ContentEditableState::False)
-            new_value = false;
-        else
-            new_value = parent() && parent()->in_editable_subtree();
-
-        // INTEROP: Browsers do not let editing modify the content of select, optgroup and option elements, even if
-        //          they are in an editing host or have a contenteditable attribute. Their descendants are not editable.
-        if (new_value && (is<HTML::HTMLSelectElement>(*this) || is<HTML::HTMLOptGroupElement>(*this) || is<HTML::HTMLOptionElement>(*this)))
-            new_value = false;
-    } else {
-        new_value = parent() && parent()->in_editable_subtree();
-    }
-    bool const changed = new_value != in_editable_subtree();
-    set_core_flag(RustFFI::NODE_IN_EDITABLE_SUBTREE, new_value);
-    return changed;
-}
-
-// Whether the text node's box produces a zero-width fragment even when the text is empty: text controls and editing
-// hosts rely on it to keep the line box alive with real font metrics, giving the caret an anchor to paint at and the
-// control its baseline.
-static bool produces_line_box_fragment_when_empty(Node const& node)
-{
-    if (!node.is_text())
-        return false;
-    if (auto const* shadow_root = as_if<ShadowRoot>(node.root()); shadow_root && as_if<HTML::FormAssociatedTextControlElement>(host_of(*shadow_root)))
-        return true;
-    return node.parent() && node.parent()->is_editing_host();
-}
-
-void RustFFI::web_dom_node_recompute_editable_subtree_flags_and_repaint(Node* node)
-{
-    node->recompute_editable_subtree_flags_and_repaint();
-}
-
-void Node::recompute_editable_subtree_flags_and_repaint()
-{
-    for_each_in_inclusive_subtree([](Node& node) {
-        // Editability determines each node's empty-editable caret target in the hit-test
-        // display list, so a flip must invalidate the recorded output.
-        if (node.recompute_editable_subtree_flag())
-            node.set_needs_repaint();
-        // Whether an element is an editing host is one of the facts a layout row is built with, which the style
-        // mirror holds for the tree build. Only contenteditable and designMode move it, and both reach here.
-        if (auto* element = as_if<Element>(node))
-            CSS::StyleEngineFFI::style_engine_record_element_facts(element, CSS::StyleEngineFFI::ELEMENT_FACTS_CONSTRUCTION);
-        node.publish_dom_paint_facts();
-        // The build stamps the boxes with these, and contenteditable and designMode move them without a rebuild. A
-        // node's stamps can flip even where its own editable-subtree flag did not, so every node's are marked.
-        Layout::RustFFI::FfiBoxMarks marks {};
-        marks.has_editing_facts = true;
-        marks.is_editing_host = node.is_editing_host();
-        marks.produces_line_box_fragment_when_empty = produces_line_box_fragment_when_empty(node);
-        node.mark_box(marks);
-        // White space that renders nothing has no box, except where the caret anchors in it: an editing host's text.
-        if (auto* text = as_if<Text>(node); text && text->is_connected() && data_of(*text).is_ascii_whitespace()) {
-            if (marks.produces_line_box_fragment_when_empty != text->has_layout_box()) {
-                if (!text->has_layout_box())
-                    text->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange);
-                if (auto* parent = text->parent())
-                    parent->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange);
-            }
-        }
-        return TraversalDecision::Continue;
-    });
-    document().page().keyboard_scroll_editability_changed(document());
-    CSS::StyleEngineFFI::style_engine_invalidate_after_focused_element_keyboard_input_change(&document());
-}
-
-bool Node::may_be_editable_or_editing_host() const
-{
-    if (in_editable_subtree())
-        return true;
-    auto const* parent = this->parent();
-    return parent && (parent->in_editable_subtree() || parent->is_document());
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#editable
-bool Node::is_editable() const
-{
-    // OPTIMIZATION: Nothing below an unedited parent is editable, which answers for nearly every node without asking
-    //               what kind of node it is.
-    if (!parent() || !parent()->in_editable_subtree())
-        return false;
-
-    // Something is editable if it is a node; it is not an editing host;
-    if (is_editing_host())
-        return false;
-
-    // it does not have a contenteditable attribute set to the false state;
-    auto const* html_element = as_if<HTML::HTMLElement>(*this);
-    if (html_element && HTML::content_editable_state(*html_element) == HTML::ContentEditableState::False)
-        return false;
-
-    // its parent is an editing host or editable;
-    // NB: Checked first, above.
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
-    // When a node is inert:
-    // - If it is editable, the node behaves as if it were non-editable.
-    if (is_inert())
-        return false;
-
-    // and either it is an HTML element,
-    if (html_element)
-        return true;
-
-    // or it is an svg or math element,
-    if (is<SVG::SVGElement>(this) || is<MathML::MathMLElement>(this))
-        return true;
-
-    // or it is not an Element and its parent is an HTML element.
-    return !is<Element>(this) && is<HTML::HTMLElement>(parent());
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#editing-host
-bool Node::is_editing_host() const
-{
-    // NOTE: Both conditions below require this to be an HTML element.
-    auto const* html_element = as_if<HTML::HTMLElement>(*this);
-    if (!html_element)
-        return false;
-
-    // An editing host is either an HTML element with its contenteditable attribute in the true state or
-    // plaintext-only state,
-    // AD-HOC: Only return true here if this node is not the child of another editable node or an editing host,
-    //         effectively merging this potential editing host with its editing host ancestor. This causes a call to
-    //         `::editing_host()` to automatically traverse to the top-most editing host.
-    auto state = HTML::content_editable_state(*html_element);
-    bool const hosts_by_attribute = (state == HTML::ContentEditableState::True || state == HTML::ContentEditableState::PlaintextOnly)
-        && (!parent() || !parent()->in_editable_subtree());
-
-    // or a child HTML element of a Document whose design mode enabled is true.
-    auto* doc = as_if<Document>(parent());
-    if (!hosts_by_attribute && !(doc && doc->design_mode_enabled_state()))
-        return false;
-
-    // INTEROP: See recompute_editable_subtree_flag(). Select, optgroup and option elements are not editing hosts
-    //          either.
-    return !is<HTML::HTMLSelectElement>(*this) && !is<HTML::HTMLOptGroupElement>(*this) && !is<HTML::HTMLOptionElement>(*this);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#editing-host-of
-GC::Ptr<Node> Node::editing_host()
-{
-    // node itself, if node is an editing host;
-    if (is_editing_host())
-        return *this;
-
-    // or the nearest ancestor of node that is an editing host, if node is editable.
-    if (is_editable()) {
-        GC::Ptr<Node> result;
-        for_each_ancestor([&result](GC::Ref<Node> ancestor) {
-            if (ancestor->is_editing_host()) {
-                result = ancestor;
-                return IterationDecision::Break;
-            }
-            return IterationDecision::Continue;
-        });
-        VERIFY(result);
-        return result;
-    }
-
-    // The editing host of node is null if node is neither editable nor an editing host;
-    return {};
+    return RustFFI::rust_dom_is_editable_or_editing_host(this);
 }
 
 // A document that has made no layout arena has made no layout tree update mark either.
@@ -1296,7 +1122,7 @@ void Node::inserted()
     //               flag only needs computing where one of these says it can change.
     if (in_editable_subtree() || (parent() && parent()->in_editable_subtree())
         || (is_html_element() && HTML::content_editable_state(static_cast<HTML::HTMLElement const&>(*this)) != HTML::ContentEditableState::Inherit))
-        recompute_editable_subtree_flag();
+        RustFFI::rust_dom_recompute_editable_subtree_flag(this);
     derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
 
     // OPTIMIZATION: The root of a subtree whose insertion steps a SubtreeInsertionScope serves was recorded as waiting
@@ -1412,7 +1238,7 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
 // https://dom.spec.whatwg.org/#concept-node-move-ext
 void Node::moved_from(IsSubtreeRoot, GC::Ptr<Node>)
 {
-    recompute_editable_subtree_flag();
+    RustFFI::rust_dom_recompute_editable_subtree_flag(this);
     derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
     publish_dom_paint_facts();
 }
@@ -2004,9 +1830,23 @@ void RustFFI::web_dom_mark_box_of_changed_text(Node* text)
     text->mark_box(marks);
 }
 
+void RustFFI::web_dom_mark_box_editing_facts(Node* node, bool is_editing_host, bool produces_line_box_fragment_when_empty)
+{
+    Layout::RustFFI::FfiBoxMarks marks {};
+    marks.has_editing_facts = true;
+    marks.is_editing_host = is_editing_host;
+    marks.produces_line_box_fragment_when_empty = produces_line_box_fragment_when_empty;
+    node->mark_box(marks);
+}
+
 void RustFFI::web_dom_set_needs_repaint(Node* node)
 {
     node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+}
+
+void RustFFI::web_dom_set_needs_repaint_and_hit_test(Node* node)
+{
+    node->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
 }
 
 void RustFFI::web_svg_request_layout_tree_rebuild(Node* element, LayoutTreeRebuild reason)

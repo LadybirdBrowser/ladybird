@@ -91,11 +91,11 @@ void RustSelectionHooks::selection_range_changed(DOM::Node* document_node, DOM::
 
     // https://developer.mozilla.org/en-US/docs/Web/API/Selection#behavior_of_selection_api_in_terms_of_editing_host_focus_changes
     // AD-HOC: Focus editing host if the previous selection was outside of it. There seems to be no spec for this.
-    if (range && range->start_container()->is_editable_or_editing_host()) {
-        GC::Ref new_editing_host = *range->start_container()->editing_host();
-        if (document.focused_area() != new_editing_host) {
+    if (range) {
+        auto* new_editing_host = const_cast<DOM::Node*>(DOM::RustFFI::rust_dom_editing_host(range->start_container().ptr()));
+        if (new_editing_host && document.focused_area().ptr() != new_editing_host) {
             // FIXME: Determine and propagate the right focus trigger.
-            DOM::RustFFI::rust_html_run_focusing_steps(new_editing_host.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
+            DOM::RustFFI::rust_html_run_focusing_steps(new_editing_host, nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
         }
     }
 }
