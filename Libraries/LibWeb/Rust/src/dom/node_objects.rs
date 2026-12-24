@@ -1166,5 +1166,5 @@ const _: () =
 const _: () = assert!(size_of::<DocumentTypeObject>() == 120 && align_of::<DocumentTypeObject>() == 8);
 const _: () = assert!(size_of::<AttrObject>() == 120 && align_of::<AttrObject>() == 8);
 const _: () = assert!(size_of::<DocumentFragmentObject>() == 120 && align_of::<DocumentFragmentObject>() == 8);
-const _: () = assert!(size_of::<ShadowRootObject>() == 176 && align_of::<ShadowRootObject>() == 8);
+const _: () = assert!(size_of::<ShadowRootObject>() == 184 && align_of::<ShadowRootObject>() == 8);
 const _: () = assert!(size_of::<DocumentObject>() == size_of::<DocumentPrefix>() && align_of::<DocumentObject>() == 8);

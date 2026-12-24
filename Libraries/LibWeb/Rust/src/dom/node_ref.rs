@@ -70,6 +70,7 @@ use super::prefix::HTMLElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::prefix_of;
+use super::slots::SHADOW_ROOT_IS_USER_AGENT_INTERNAL;
 use super::slots::ShadowRootCore;
 use super::slots::SlotCore;
 use super::slots::is_slot;
@@ -657,22 +658,11 @@ impl NodeRef {
         Some(&unsafe { prefix_of::<ShadowRootPrefix, _>(self.pinned_cell()) }.core)
     }
 
-    /// Whether the node is a shadow root that is user-agent internal, which DOM::ShadowRoot keeps right after the
-    /// ShadowRootPrefix it starts with.
+    /// Whether the node is a shadow root that is user-agent internal.
     #[inline(always)]
     pub(crate) fn is_user_agent_internal_shadow_root(&self) -> bool {
-        if !self.is_shadow_root() {
-            return false;
-        }
-        // SAFETY: Every shadow root starts with a ShadowRootPrefix, right after which DOM::ShadowRoot keeps the bool
-        //         m_user_agent_internal, which ShadowRoot.cpp asserts.
-        unsafe {
-            self.pinned_cell()
-                .cast::<u8>()
-                .add(size_of::<ShadowRootPrefix>())
-                .cast::<bool>()
-                .read()
-        }
+        self.shadow_root_core()
+            .is_some_and(|core| core.flags() & SHADOW_ROOT_IS_USER_AGENT_INTERNAL != 0)
     }
 
     /// The CPP_NODE_* flags of the node.

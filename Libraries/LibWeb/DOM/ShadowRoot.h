@@ -44,8 +44,8 @@ public:
     bool available_to_element_internals() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS); }
     void set_available_to_element_internals(bool available_to_element_internals) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS, available_to_element_internals); }
 
-    [[nodiscard]] bool is_user_agent_internal() const { return m_user_agent_internal; }
-    void set_user_agent_internal(bool user_agent_internal) { m_user_agent_internal = user_agent_internal; }
+    [[nodiscard]] bool is_user_agent_internal() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_IS_USER_AGENT_INTERNAL); }
+    void set_user_agent_internal(bool user_agent_internal) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_IS_USER_AGENT_INTERNAL, user_agent_internal); }
 
     [[nodiscard]] bool uses_document_style_sheets() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS); }
 
@@ -105,18 +105,16 @@ private:
     };
 
     // NB: The delegates focus, available to element internals, declarative, clonable, serializable, keep custom
-    //     element registry null and uses document style sheets of the shadow root are SHADOW_ROOT_* flags of its core,
-    //     see Rust/src/dom/shadow_root.rs.
-    bool has_shadow_root_flag(u8 flag) const { return m_shadow_root_core.flags & flag; }
-    void set_shadow_root_flag(u8 flag, bool value)
+    //     element registry null, uses document style sheets and user-agent internal of the shadow root are
+    //     SHADOW_ROOT_* flags of its core, see Rust/src/dom/shadow_root.rs.
+    bool has_shadow_root_flag(u16 flag) const { return m_shadow_root_core.flags & flag; }
+    void set_shadow_root_flag(u16 flag, bool value)
     {
         if (value)
             m_shadow_root_core.flags |= flag;
         else
             m_shadow_root_core.flags &= ~flag;
     }
-
-    bool m_user_agent_internal { false };
 
     AnchorNameMap m_anchor_name_map;
 
