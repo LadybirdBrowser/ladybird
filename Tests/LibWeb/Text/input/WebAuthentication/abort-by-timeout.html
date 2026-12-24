@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const signal = AbortSignal.timeout(10);
+        signal.onabort = () => println("event");
+        try {
+            await navigator.credentials.get({
+                mediation: "conditional",
+                signal,
+                publicKey: { challenge: new Uint8Array(16) },
+            });
+            println("FAIL: The request resolved");
+        } catch (error) {
+            println(`rejected ${error.name}, with the reason of the signal: ${error === signal.reason}`);
+        }
+        done();
+    });
+</script>

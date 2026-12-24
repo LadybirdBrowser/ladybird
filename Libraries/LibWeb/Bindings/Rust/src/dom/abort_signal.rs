@@ -11,7 +11,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, MarkedVec, NativeFunction, Realm, Throw, Trace, Value, Vm, call};
+use libjs_rust::api::{
+    Gc, GcRefCell, MarkedVec, NativeFunction, OwnedExecutionContext, Realm, Throw, Trace, Value, Vm, call,
+};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -200,6 +202,12 @@ impl AbortSignal {
     // https://dom.spec.whatwg.org/#run-the-abort-steps
     fn run_the_abort_steps(&self, vm: &Vm, realm: Gc<Realm>) {
         // 1. For each algorithm of signal’s abort algorithms: run algorithm.
+        // NB: An algorithm can reject a promise, which needs an execution context to run in, and a timeout's task has
+        //     none. Popping this one runs no microtask checkpoint, so the event fires before the promise's reactions.
+        let context = OwnedExecutionContext::create(0, 0, 0);
+        context.set_realm(Some(realm));
+        vm.push_execution_context(context.as_non_null());
+
         // NB: An algorithm can remove algorithms, including itself, so this looks up the next one after each runs.
         let mut previous = None;
         loop {
@@ -214,6 +222,7 @@ impl AbortSignal {
             algorithm.run(vm);
             previous = Some(id);
         }
+        assert_eq!(vm.pop_execution_context(), context.as_non_null());
 
         // 2. Empty signal’s abort algorithms.
         self.abort_algorithms.borrow_mut(vm).clear();
