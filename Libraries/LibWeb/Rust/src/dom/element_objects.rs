@@ -113,10 +113,11 @@ pub struct ElementObjectHooks {
     pub destroy: unsafe extern "C" fn(element: &NodeCell),
 }
 
-/// A class of elements whose objects Rust defines: its vtable pointers, its allocator, the payload Rust defines for it,
-/// if any, and its creation steps, if any.
+/// The layout, initial words, allocator and steps for making an element of this class.
 struct ElementClass {
-    vtables: ElementClassVtables,
+    class_id: NodeClassId,
+    layout: NodeClassId,
+    words: CxxWords,
     allocator: Allocator,
     payload: Option<&'static PayloadClass>,
     creation_steps: Option<CreationStep>,
@@ -637,7 +638,12 @@ pub unsafe extern "C" fn rust_dom_register_element_objects(hooks: &'static Eleme
         // SAFETY: The type info lives for the rest of the process, at an address unique to the class.
         let allocator = unsafe { allocator_of_class(&type_infos[index], name, flags) };
         ElementClass {
-            vtables,
+            class_id,
+            layout,
+            words: CxxWords {
+                vtable: vtables.vtable.addr() as u64,
+                null_weak_impl,
+            },
             allocator,
             payload: element_steps::payload_class(class_id),
             creation_steps: element_steps::creation_steps(class_id),
@@ -688,11 +694,11 @@ unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClass
     }
 }
 
-/// A class to instantiate, with a local free list when making many of its
-/// elements for one parse. The index selects both the list and the initializer.
+/// Resolve the class once per tag when the parser prepares its constructors.
+/// The class and its allocator live for the process, the local list for the parse.
 #[derive(Clone, Copy)]
 pub(crate) struct ElementConstructor<'a> {
-    index: usize,
+    class: &'static ElementClass,
     local: Option<(&'a ParserAllocations<'a>, NonNull<c_void>)>,
 }
 
@@ -701,7 +707,7 @@ impl From<NodeClassId> for ElementConstructor<'_> {
         let index = RUST_OWNED_ELEMENT_CLASS_INDICES[class_id.index()];
         assert!(index != u8::MAX, "Rust defines the objects of every class of elements");
         Self {
-            index: usize::from(index),
+            class: &element_objects().classes[usize::from(index)],
             local: None,
         }
     }
@@ -710,7 +716,7 @@ impl From<NodeClassId> for ElementConstructor<'_> {
 impl<'a> ElementConstructor<'a> {
     pub(crate) fn for_parser(class_id: NodeClassId, allocations: &'a ParserAllocations<'a>) -> Self {
         let mut constructor = Self::from(class_id);
-        let class = &element_objects().classes[constructor.index];
+        let class = constructor.class;
         // Elements with a Rust payload have their own allocation routine and cell size.
         if class.payload.is_none() {
             constructor.local = allocations
@@ -721,7 +727,7 @@ impl<'a> ElementConstructor<'a> {
     }
 }
 
-/// A new element of the class at `index` in RUST_OWNED_ELEMENT_CLASSES, with the node document `document`, named
+/// A new element of the class of `constructor`, with the node document `document`, named
 /// `name`, whose reference passes to it, with the ELEMENT_* flags `flags` and the custom element state
 /// `custom_element_state`, and otherwise as the constructors of the class make it, once the creation steps of the class
 /// ran, if it has any. For a class with a C++ payload, that is only the prefix, over which C++ then constructs the
@@ -734,20 +740,13 @@ pub(super) fn create_element(
     flags: u8,
     custom_element_state: u8,
 ) -> NodeRef {
-    let objects = element_objects();
-    let index = constructor.index;
-    let class = &objects.classes[index];
-    let vtables = &class.vtables;
-    let (class_id, layout, _) = RUST_OWNED_ELEMENT_CLASSES[index];
-    let words = CxxWords {
-        vtable: vtables.vtable.addr() as u64,
-        null_weak_impl: objects.null_weak_impl,
-    };
+    let class = constructor.class;
+    let class_id = class.class_id;
     let document_pointer = document.core().document();
     let element = move |node| {
         let element = ElementPrefix::new(
             ParentNodePrefix::new(NodePrefix::new(
-                words,
+                class.words,
                 class_id,
                 NodeType::ELEMENT_NODE,
                 node,
@@ -759,7 +758,7 @@ pub(super) fn create_element(
         element
     };
     let html_element = |node| HTMLElementPrefix::new(element(node));
-    let new_element = match (layout, class.payload) {
+    let new_element = match (class.layout, class.payload) {
         (_, Some(payload)) => (payload.allocate)(main_thread, document, &class.allocator, &html_element),
         (NodeClassId::HTMLElement, None) => {
             let make = |node| HTMLElementObject {
@@ -816,7 +815,7 @@ pub(super) fn create_element_of_class(
     flags: u8,
     custom_element_state: u8,
 ) -> NodeRef {
-    let class_id = RUST_OWNED_ELEMENT_CLASSES[constructor.index].0;
+    let class_id = constructor.class.class_id;
     let name = attributes::hold_qualified_name(name);
     let element = create_element(main_thread, document, constructor, name, flags, custom_element_state);
     if class_id.facts().flags & NODE_OBJECT_HAS_PAYLOAD != 0 {
