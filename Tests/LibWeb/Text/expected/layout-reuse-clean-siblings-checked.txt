@@ -11,7 +11,7 @@ checked: a float after the moved boxes: reused [#b2.b #b4], matches a full rebui
 checked: a box with clearance: reused [#c.b #b3.b], matches a full rebuild
 checked: a percentage height: reused [#pc #b3.b], matches a full rebuild
 checked: a relatively positioned box: reused [#r.b #b3.b], matches a full rebuild
-checked: a percentage block inset: reused [#r.b #b3.b], matches a full rebuild
+checked: a percentage block inset: reused [#r.b #b3.b], r top 30, matches a full rebuild
 checked: an abspos box after the changed box: reused [#b3.b], matches a full rebuild
 checked: an abspos box held by the moved box: reused [#h.b #b3.b], matches a full rebuild
 checked: an abspos box positioned by the container: reused [#b3.b], matches a full rebuild

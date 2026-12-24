@@ -219,6 +219,7 @@ impl FlowMemoFlags {
     const HAS_FLOAT_READ_START: u32 = 1 << 20;
     pub(super) const READ_BEFORE_TOP_MARGINS_SETTLED: u32 = 1 << 21;
     pub(super) const STORED_IN_OPEN_TOP_MARGIN_GROUP: u32 = 1 << 22;
+    pub(super) const RELATIVELY_POSITIONED: u32 = 1 << 23;
     const FLOAT_READS: u32 =
         Self::HAS_FLOAT_READ_START | Self::READ_BEFORE_TOP_MARGINS_SETTLED | Self::STORED_IN_OPEN_TOP_MARGIN_GROUP;
 

@@ -2257,6 +2257,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             ),
             (FlowMemoFlags::CLEARS_LEFT_FLOATS, cleared_sides.left),
             (FlowMemoFlags::CLEARS_RIGHT_FLOATS, cleared_sides.right),
+            (FlowMemoFlags::RELATIVELY_POSITIONED, facts.is_relatively_positioned()),
             (
                 FlowMemoFlags::GIVES_CONTAINER_BASELINES,
                 formatting_context::child_gives_container_baselines(&self.run.pass, self.containing_block(node), node),
@@ -6598,35 +6599,39 @@ impl<'pass> BlockFormattingContext<'pass> {
             memo.holds(FlowMemoFlags::HAS_QUIRKY_BLOCK_END_MARGIN),
         );
         let border_box_block_end = content_offset.y + sizes.content_block_size + sizes.border_box_bottom;
+        // Relative insets can depend on the containing block's height even when the box's size does not.
+        let relatively_positioned = memo.holds(FlowMemoFlags::RELATIVELY_POSITIONED);
         let depends_on_percentage_block_size = memo.holds(FlowMemoFlags::DEPENDS_ON_PERCENTAGE_BLOCK_SIZE);
-        formatting_context::propagate_percentage_block_size_dependency_to_containing_block(
-            self.run.state,
-            &self.run.pass,
-            child,
-            depends_on_percentage_block_size,
-        );
+        if depends_on_percentage_block_size || relatively_positioned {
+            formatting_context::propagate_percentage_block_size_dependency_to_containing_block(
+                self.run.state,
+                &self.run.pass,
+                child,
+                depends_on_percentage_block_size,
+            );
+        }
         let pass = &self.run.pass;
         // NB: The placement the box committed holds what placing it again would decide, as the child and what its
         //     container hands it are the same, apart from the margin the flow leaves past its block end.
         if let Some((fragment, mut placement)) = clean.committed.take() {
             placement.set_block_end_margin_collapsed_in_flow(block_end_margin_collapsed_in_flow);
-            let insets = placement.insets().in_frame(geometry::Frame::PHYSICAL, pass.frame);
-            let used_insets = run_state::UsedInsets {
-                left: insets.left,
-                top: insets.top,
-                ..Default::default()
+            let offset = if relatively_positioned {
+                let insets = placement.insets().in_frame(geometry::Frame::PHYSICAL, pass.frame);
+                let used_insets = run_state::UsedInsets {
+                    left: insets.left,
+                    top: insets.top,
+                    ..Default::default()
+                };
+                let delta = formatting_context::committed_offset_delta_at_placement(
+                    &NodeFacts::new(pass, child),
+                    used_insets,
+                    FfiCssPixelPoint::default(),
+                );
+                formatting_context::point_add(content_offset, delta)
+            } else {
+                content_offset
             };
-            let delta = formatting_context::committed_offset_delta_at_placement(
-                &NodeFacts::new(pass, child),
-                used_insets,
-                FfiCssPixelPoint::default(),
-            );
-            let link = fragment_tree::PendingLink::new(
-                fragment,
-                formatting_context::point_add(content_offset, delta),
-                pass.frame,
-                placement,
-            );
+            let link = fragment_tree::PendingLink::new(fragment, offset, pass.frame, placement);
             self.run
                 .fragments
                 .expect("a walk that places clean children builds fragments")
