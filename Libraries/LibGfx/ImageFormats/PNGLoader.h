@@ -28,7 +28,6 @@ public:
     virtual ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) override;
     virtual bool header_tells_still_image() override;
     virtual int frame_duration(size_t index) override;
-    virtual Optional<Metadata const&> metadata() override;
     virtual ErrorOr<Optional<Media::CodingIndependentCodePoints>> cicp() override;
     virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() override;
 

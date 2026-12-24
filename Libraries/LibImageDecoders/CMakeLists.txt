@@ -3,7 +3,6 @@ set(LIBGFX_IMAGE_FORMATS_DIR "${LADYBIRD_SOURCE_DIR}/Libraries/LibGfx/ImageForma
 set(SOURCES
     ${LIBGFX_IMAGE_FORMATS_DIR}/AVIFLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/BMPLoader.cpp
-    ${LIBGFX_IMAGE_FORMATS_DIR}/ExifReader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/GIFLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ICOLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ImageDecoder.cpp
@@ -43,23 +42,5 @@ target_link_libraries(LibImageDecoders PRIVATE
 )
 
 target_include_directories(LibImageDecoders PRIVATE ${WUFFS_INCLUDE_DIR})
-
-set(generated_sources TIFFMetadata.h TIFFTagHandler.cpp)
-list(TRANSFORM generated_sources PREPEND "${CMAKE_BINARY_DIR}/Libraries/LibGfx/ImageFormats/")
-
-add_custom_command(
-        OUTPUT  ${generated_sources}
-        COMMAND ${Python3_EXECUTABLE} "${LADYBIRD_SOURCE_DIR}/Libraries/LibGfx/TIFFGenerator.py" -o "${CMAKE_BINARY_DIR}/Libraries/LibGfx/ImageFormats"
-        DEPENDS "${LADYBIRD_SOURCE_DIR}/Libraries/LibGfx/TIFFGenerator.py"
-        VERBATIM
-)
-target_sources(LibImageDecoders PRIVATE ${generated_sources})
-add_custom_target(generate_tiff_files_handler DEPENDS ${generated_sources})
-add_dependencies(ladybird_codegen_accumulator generate_tiff_files_handler)
-add_dependencies(LibImageDecoders generate_tiff_files_handler)
-
-if (ENABLE_INSTALL_HEADERS)
-    install(FILES ${generated_sources} DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/LibGfx/ImageFormats")
-endif()
 
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libimagedecoders_rust)

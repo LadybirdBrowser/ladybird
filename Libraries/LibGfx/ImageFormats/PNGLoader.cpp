@@ -8,9 +8,7 @@
 #include <AK/NumericLimits.h>
 #include <AK/Vector.h>
 #include <LibGfx/ImageFormats/ExifOrientedBitmap.h>
-#include <LibGfx/ImageFormats/ExifReader.h>
 #include <LibGfx/ImageFormats/PNGLoader.h>
-#include <LibGfx/ImageFormats/TIFFMetadata.h>
 #include <LibImageDecoders/RustFFI.h>
 
 namespace Gfx {
@@ -27,7 +25,7 @@ struct PNGLoadingContext {
     Vector<ImageFrameDescriptor> frame_descriptors;
     Optional<Media::CodingIndependentCodePoints> cicp;
     Optional<ByteBuffer> icc_profile;
-    OwnPtr<ExifMetadata> exif_metadata;
+    Orientation orientation { Orientation::Default };
 
     RefPtr<Bitmap> pending_bitmap;
     int pending_frame_duration { 0 };
@@ -95,10 +93,8 @@ ErrorOr<void> PNGLoadingContext::read_image_info(ImageDecoders::FFI::PNGImageInf
         icc_profile = TRY(ByteBuffer::copy(info.icc_profile, info.icc_profile_len));
     }
 
-    if (info.exif) {
-        exif_metadata = TRY(TIFF::read_exif_metadata({ info.exif, info.exif_len }));
-        size = ExifOrientedBitmap::oriented_size(stored_size, exif_metadata->orientation().value_or(TIFF::Orientation::Default));
-    }
+    orientation = ImageDecoders::FFI::exif_rust_read_orientation(info.exif, info.exif_len);
+    size = ExifOrientedBitmap::oriented_size(stored_size, orientation);
 
     return {};
 }
@@ -134,9 +130,7 @@ ErrorOr<void> PNGLoadingContext::ensure_frames()
         return {};
     }
 
-    if (exif_metadata)
-        TRY(apply_exif_orientation());
-    return {};
+    return apply_exif_orientation();
 }
 
 PNGImageDecoderPlugin::PNGImageDecoderPlugin(ReadonlyBytes data)
@@ -206,8 +200,7 @@ ErrorOr<Optional<ReadonlyBytes>> PNGImageDecoderPlugin::icc_data()
 
 ErrorOr<void> PNGLoadingContext::apply_exif_orientation()
 {
-    auto orientation = exif_metadata->orientation().value_or(TIFF::Orientation::Default);
-    if (orientation == TIFF::Orientation::Default)
+    if (orientation == Orientation::Default)
         return {};
 
     for (auto& img_frame_descriptor : frame_descriptors) {
@@ -232,13 +225,6 @@ PNGImageDecoderPlugin::~PNGImageDecoderPlugin() = default;
 bool PNGImageDecoderPlugin::sniff(ReadonlyBytes data)
 {
     return ImageDecoders::FFI::png_rust_sniff(data.data(), data.size());
-}
-
-Optional<Metadata const&> PNGImageDecoderPlugin::metadata()
-{
-    if (m_context->exif_metadata)
-        return *m_context->exif_metadata;
-    return OptionalNone {};
 }
 
 }

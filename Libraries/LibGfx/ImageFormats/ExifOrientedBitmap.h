@@ -8,13 +8,15 @@
 
 #include <AK/NonnullOwnPtr.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/ImageFormats/TIFFMetadata.h>
+#include <LibImageDecoders/RustFFI.h>
 
 namespace Gfx {
 
+using ImageDecoders::FFI::Orientation;
+
 class ExifOrientedBitmap {
 public:
-    static ErrorOr<ExifOrientedBitmap> create(TIFF::Orientation orientation, IntSize size, BitmapFormat format, AlphaType alpha_type)
+    static ErrorOr<ExifOrientedBitmap> create(Orientation orientation, IntSize size, BitmapFormat format, AlphaType alpha_type)
     {
         auto bitmap = TRY(Bitmap::create_shareable_with_gpu_access(format, alpha_type, oriented_size(size, orientation)));
         return ExifOrientedBitmap(move(bitmap), size, orientation);
@@ -31,7 +33,7 @@ public:
         return m_bitmap;
     }
 
-    static IntSize oriented_size(IntSize size, TIFF::Orientation orientation)
+    static IntSize oriented_size(IntSize size, Orientation orientation)
     {
         switch (orientation) {
         case Orientation::Default:
@@ -48,7 +50,7 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static IntPoint oriented_position(IntPoint point, IntSize size, TIFF::Orientation orientation)
+    static IntPoint oriented_position(IntPoint point, IntSize size, Orientation orientation)
     {
         auto const width = size.width();
         auto const height = size.height();
@@ -61,29 +63,27 @@ public:
         };
 
         switch (orientation) {
-        case TIFF::Orientation::Default:
+        case Orientation::Default:
             return point;
-        case TIFF::Orientation::FlipHorizontally:
+        case Orientation::FlipHorizontally:
             return flip_horizontally(point);
-        case TIFF::Orientation::Rotate180:
+        case Orientation::Rotate180:
             return IntPoint(width - point.x() - 1, height - point.y() - 1);
-        case TIFF::Orientation::FlipVertically:
+        case Orientation::FlipVertically:
             return IntPoint(point.x(), height - point.y() - 1);
-        case TIFF::Orientation::Rotate90ClockwiseThenFlipHorizontally:
+        case Orientation::Rotate90ClockwiseThenFlipHorizontally:
             return IntPoint(point.y(), point.x());
-        case TIFF::Orientation::Rotate90Clockwise:
+        case Orientation::Rotate90Clockwise:
             return rotate_90_clockwise(point);
-        case TIFF::Orientation::FlipHorizontallyThenRotate90Clockwise:
+        case Orientation::FlipHorizontallyThenRotate90Clockwise:
             return rotate_90_clockwise(flip_horizontally(point));
-        case TIFF::Orientation::Rotate90CounterClockwise:
+        case Orientation::Rotate90CounterClockwise:
             return IntPoint(point.y(), width - point.x() - 1);
         }
         VERIFY_NOT_REACHED();
     }
 
 private:
-    using Orientation = TIFF::Orientation;
-
     ExifOrientedBitmap(NonnullRefPtr<Bitmap> bitmap, IntSize size, Orientation orientation)
         : m_bitmap(move(bitmap))
         , m_orientation(orientation)
