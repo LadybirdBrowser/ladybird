@@ -48,6 +48,7 @@ use crate::html::audio_track_list::AudioTrackList;
 use crate::html::cors_setting_attribute::cors_setting_attribute_from_keyword;
 use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
+use crate::html::html_video_element::{fetch_poster_frame, invoke_video_frame_request_callbacks};
 use crate::html::media_error::MediaError;
 use crate::html::media_stream_playback::{ActivityOf, MediaStreamPlayback};
 use crate::html::media_track::MediaTrackBase;
@@ -92,9 +93,6 @@ unsafe extern "C" {
 
     /// Lets go of the video sink that the element shows, and answers whether there was one.
     fn web_html_media_element_release_active_video_sink(element: *mut c_void) -> bool;
-
-    /// Does nothing for an element that is not a video element.
-    fn web_html_media_element_set_intrinsic_video_dimensions(element: *mut c_void, width: u32, height: u32);
 }
 
 /// Registers what these bindings do for media elements, which each agent does as it starts.
@@ -112,12 +110,15 @@ pub(crate) fn register() {
         set_video_dimensions_from_selected_video_track,
         enable_an_audio_track_if_none_is_enabled,
         select_a_video_track_if_none_is_selected,
+        has_video_track,
         remove_all_audio_and_video_tracks,
         time_marches_on: |element, reason| text_track_list(element).time_marches_on(Vm::of_this_thread(), reason),
         unset_active_flag_of_cues: |element| text_track_list(element).unset_active_flag_of_cues(),
         text_track_tasks_removed: |element| {
             TextTrackList::media_element_tasks_removed(Vm::of_this_thread(), text_track_list(element));
         },
+        fetch_poster_frame,
+        invoke_video_frame_request_callbacks,
     });
 }
 
@@ -445,7 +446,7 @@ fn media_step(this: &DomNode, step: MediaStep) -> bool {
 pub(crate) fn update_representation(media_element: &CppCell) {
     // SAFETY: The cell is that of a live media element.
     let this = unsafe { DomNode::from_ptr(media_element.as_ptr()) }.expect("a CppCell holds a cell");
-    media_step(&this, MediaStep::UpdateRepresentation);
+    dom_bindings::update_video_representation(this.on_main_thread(), this.cell());
 }
 
 fn playback_manager(this: &DomNode) -> Option<Rc<RemotePlaybackManager>> {
@@ -460,6 +461,10 @@ fn audio_track_list(this: &DomNode) -> Ref<AudioTrackList> {
 fn video_track_list(this: &DomNode) -> Ref<VideoTrackList> {
     // SAFETY: LibWeb returns the live cell of the VideoTrackList of the element, which the element keeps alive.
     unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Video)) }
+}
+
+pub(super) fn has_video_track(element: &NodeCell) -> bool {
+    !video_track_list(&DomNode::from(element)).is_empty()
 }
 
 pub(crate) fn add_audio_track(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
@@ -552,7 +557,7 @@ pub(crate) fn select_video_track(this: &DomNode, video_track: Option<Ref<VideoTr
         // SAFETY: The element is live.
         let had_video_sink = unsafe { web_html_media_element_release_active_video_sink(this.as_ptr()) };
         if had_video_sink {
-            media_step(this, MediaStep::ClearVideoDimensions);
+            dom_bindings::set_intrinsic_video_dimensions(this.on_main_thread(), this.cell(), None);
         }
     }
 
@@ -562,14 +567,11 @@ pub(crate) fn select_video_track(this: &DomNode, video_track: Option<Ref<VideoTr
 #[allow(clippy::cast_possible_truncation)]
 fn set_intrinsic_video_dimensions(this: &DomNode, track: &Track) {
     let video_data = track.video_data();
-    // SAFETY: The element is live.
-    unsafe {
-        web_html_media_element_set_intrinsic_video_dimensions(
-            this.as_ptr(),
-            video_data.pixel_width as u32,
-            video_data.pixel_height as u32,
-        );
-    }
+    dom_bindings::set_intrinsic_video_dimensions(
+        this.on_main_thread(),
+        this.cell(),
+        Some((video_data.pixel_width as u32, video_data.pixel_height as u32)),
+    );
 }
 
 fn set_video_dimensions_from_selected_video_track(element: &NodeCell) {

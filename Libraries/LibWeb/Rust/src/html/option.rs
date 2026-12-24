@@ -658,6 +658,7 @@ pub(crate) fn children_changed_steps(
     option: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     update_selection_label(main_thread, option);
 }

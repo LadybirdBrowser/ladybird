@@ -9,8 +9,6 @@
 
 //! The state of media elements, and the algorithms of the HTML spec that run over it,
 //! https://html.spec.whatwg.org/multipage/media.html#media-elements
-//!
-//! C++ embeds MediaCore in HTMLMediaElement right after its HTMLElement base.
 
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::LentNode;
@@ -27,7 +25,6 @@ use libgc_api::ForeignCellRoot;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::WeakImpl;
-use libgc_api::capi::GCVisitor;
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekDecision;
@@ -39,16 +36,25 @@ use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
+use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::element_objects::PayloadClass;
+use crate::dom::element_objects::RustPayload;
+use crate::dom::element_objects::payload_class;
+use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::MediaStep;
 use crate::dom::hooks::MediaTask;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::InterfaceObjectRef;
@@ -56,6 +62,7 @@ use crate::dom::trace::WrappableMember;
 use crate::dom::trace::fields_without_cells;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
+use crate::html::html_video_element;
 use crate::html::link::code_points;
 use crate::html::media_data::FailureSteps;
 use crate::html::media_data::RemoteFetchData;
@@ -66,6 +73,7 @@ use crate::html::media_data::handle_playback_manager_error;
 use crate::html::media_data::load_local_resource;
 use crate::html::media_data::load_url_resource;
 use crate::html::media_data::ops;
+use crate::html::media_data::preload_or_autoplay_attribute_changed;
 use crate::html::media_data::stop_suspending_the_download_after_first_frame;
 use crate::html::media_data::update_download_suspension;
 use crate::html::presentational_hints::attribute;
@@ -87,7 +95,7 @@ type DocumentObserverMember = WrappableMember;
 
 fields_without_cells!(PlaybackManagerField, MediaProviderKind, MediaPresentationField);
 
-/// The state of a media element that libweb_rust keeps, which C++ embeds in HTMLMediaElement.
+/// The state of a media element, which its payload starts with.
 #[derive(Trace)]
 #[repr(C)]
 pub struct MediaCore {
@@ -160,9 +168,73 @@ pub struct MediaCore {
     pub(crate) presentation: MediaPresentationField,
 }
 
+impl RustPayload for MediaCore {
+    const NAME: &'static str = "HTMLAudioElement";
+
+    fn new() -> Self {
+        Self {
+            current_src: StringField::from_owned(ak::Utf16String::default()),
+            official_playback_position: Cell::new(0.0),
+            official_playback_position_task_generation: Cell::new(0),
+            last_known_current_playback_position: Cell::new(f64::NAN),
+            last_time_update_event_time_ns: Cell::new(-1),
+            last_progress_event_time_ns: Cell::new(-1),
+            default_playback_start_position: Cell::new(0.0),
+            duration: Cell::new(f64::NAN),
+            default_playback_rate: Cell::new(1.0),
+            playback_rate: Cell::new(1.0),
+            volume: Cell::new(1.0),
+            timeline_offset: Cell::new(f64::NAN),
+            playback_manager: PlaybackManagerField {
+                playback_manager: Cell::new(core::ptr::null()),
+                generation: Cell::new(0),
+            },
+            flags: Cell::new(MEDIA_INITIAL_FLAGS),
+            source_selection_wait_count: Cell::new(0),
+            source_candidate: NodeMember::null(),
+            node_before_pointer: NodeMember::null(),
+            source_selection: Cell::new(0),
+            network_state: Cell::new(NETWORK_EMPTY),
+            ready_state: Cell::new(HAVE_NOTHING),
+            error_code: Cell::new(MEDIA_ERROR_NONE),
+            error: WrappableMember::null(),
+            audio_tracks: WrappableMember::null(),
+            video_tracks: WrappableMember::null(),
+            text_tracks: WrappableMember::null(),
+            assigned_media_provider_object: WrappableMember::null(),
+            attached_media_source: WrappableMember::null(),
+            assigned_media_provider_object_kind: Cell::new(MediaProviderKind::None),
+            state: MediaElementStateField(Cell::new(core::ptr::null_mut())),
+            document_observer: WrappableMember::null(),
+            presentation: MediaPresentationField(Cell::new(core::ptr::null_mut())),
+        }
+    }
+
+    fn release(&self) {
+        // SAFETY: Nothing reads the string of an element that is being destroyed.
+        drop(unsafe { self.current_src.take() });
+    }
+}
+
+pub(crate) static AUDIO_PAYLOAD: PayloadClass = payload_class::<MediaCore>();
+
+unsafe extern "C" {
+    fn web_html_media_element_creation_steps(element: RawNodeRef);
+    fn web_html_media_element_finalize(element: RawNodeRef);
+    fn web_html_media_element_adopting_steps(element: RawNodeRef, old_document: RawNodeRef);
+    fn web_html_media_element_destroy_presentation(presentation: *mut c_void);
+}
+
 /// The MediaPresentation that C++ allocates for a media element.
 #[repr(transparent)]
 pub(crate) struct MediaPresentationField(Cell<*mut c_void>);
+
+impl Drop for MediaPresentationField {
+    fn drop(&mut self) {
+        // SAFETY: Only this field holds the presentation, which nothing uses after this.
+        unsafe { web_html_media_element_destroy_presentation(self.0.get()) };
+    }
+}
 
 /// The state of a media element that only Rust reads.
 #[derive(Default)]
@@ -210,6 +282,16 @@ impl MediaElementStateField {
             self.0.set(Box::into_raw(Box::default()));
         }
         self.get().expect("the state was allocated")
+    }
+}
+
+impl Drop for MediaElementStateField {
+    fn drop(&mut self) {
+        let state = self.0.get();
+        if !state.is_null() {
+            // SAFETY: The state was allocated as a Box, and nothing reads it anymore.
+            drop(unsafe { Box::from_raw(state) });
+        }
     }
 }
 
@@ -344,8 +426,8 @@ pub const HAVE_CURRENT_DATA: u8 = 2;
 pub const HAVE_FUTURE_DATA: u8 = 3;
 pub const HAVE_ENOUGH_DATA: u8 = 4;
 
-/// Where the MediaCore of a media element starts: right after its HTMLElement base.
-const MEDIA_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
+/// Where the MediaCore of a media element starts, which is first in its payload.
+pub(super) const MEDIA_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
 
 /// An exception that setting an attribute of a media element throws.
 #[repr(u8)]
@@ -373,8 +455,8 @@ enum IgnoreLoopAttribute {
     Yes,
 }
 
-// A reference to a playback manager, laid out as C++'s MediaClient::PlaybackManagerField, which lets go of it as the
-// element is destroyed. The generation tells each playback manager the element had from the ones before it.
+// A reference to a playback manager, laid out as C++'s MediaClient::PlaybackManagerField. The generation tells each
+// playback manager the element had from the ones before it.
 #[repr(C)]
 pub struct PlaybackManagerField {
     playback_manager: Cell<*const RemotePlaybackManager>,
@@ -414,12 +496,18 @@ impl PlaybackManagerField {
     }
 }
 
+impl Drop for PlaybackManagerField {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 /// The core of `element`, a media element.
 #[inline(always)]
 pub(crate) fn media_core(element: &NodeRef) -> &MediaCore {
     assert!(element.class_id().is_a(NodeClassId::HTMLMediaElement));
-    // SAFETY: HTMLMediaElement holds a MediaCore at MEDIA_CORE_OFFSET, which HTML/HTMLMediaElement.cpp asserts, and it
-    //         lives for as long as the element does.
+    // SAFETY: The payload of every media element holds a MediaCore at MEDIA_CORE_OFFSET, which lives for as long as the
+    //         element does.
     unsafe {
         NonNull::from(element.cell())
             .cast::<u8>()
@@ -488,7 +576,7 @@ impl MediaCore {
 
     /// https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
     #[inline(always)]
-    fn blocked(&self) -> bool {
+    pub(super) fn blocked(&self) -> bool {
         // A media element is a blocked media element if its readyState attribute is in the HAVE_NOTHING state, the
         // HAVE_METADATA state, or the HAVE_CURRENT_DATA state, or if the element has paused for user interaction or
         // paused for in-band content.
@@ -500,7 +588,7 @@ impl MediaCore {
 
     /// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
     #[inline(always)]
-    fn potentially_playing(&self) -> bool {
+    pub(super) fn potentially_playing(&self) -> bool {
         // A media element is said to be potentially playing when its paused attribute is false, the element has not
         // ended playback, playback has not stopped due to errors, and the element is not a blocked media element.
         !self.paused() && !self.has(MEDIA_ENDED) && self.error_code.get() == MEDIA_ERROR_NONE && !self.blocked()
@@ -520,23 +608,102 @@ pub extern "C" fn rust_html_media_core(element: EntryNode<'_>) -> NonNull<MediaC
     NonNull::from(media_core(&element))
 }
 
-/// # Safety
-///
-/// `core` must be the core of a live media element, and `visitor` a visitor LibGC passed its visit_edges().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_trace_media_element(core: &MediaCore, visitor: *mut GCVisitor) {
-    // SAFETY: Guaranteed by the caller.
-    core.trace(&mut unsafe { Visitor::from_raw(visitor) });
+pub(crate) fn creation_steps(_: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The element is live.
+    unsafe { web_html_media_element_creation_steps(element) };
 }
 
-/// Frees the state of a media element whose destructor runs.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_destroy_state(core: &MediaCore) {
-    let state = core.state.0.replace(core::ptr::null_mut());
-    if !state.is_null() {
-        // SAFETY: The state was allocated as a Box, and nothing reads it anymore.
-        drop(unsafe { Box::from_raw(state) });
+pub(crate) fn finalize(element: NodeRef) {
+    let core = media_core(&element);
+    stop_listening_to_playback_manager(core);
+    // SAFETY: The element stays intact until the collector destroys it.
+    unsafe { web_html_media_element_finalize(element) };
+    release_playback(core);
+}
+
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    _: Option<BorrowedString>,
+    _: bool,
+) {
+    let local_name = name.local_name().raw_identity();
+    if local_name == ak::fly_string_raw!("src") {
+        // https://html.spec.whatwg.org/multipage/media.html#attr-media-src
+        // If a src attribute of a media element is set or changed, the user agent must invoke the media element's media
+        // element load algorithm. (Removing the src attribute does not do this, even if there are source elements
+        // present.)
+        if changed_attribute_value(main_thread, element, name, |_| ()).is_none() {
+            return;
+        }
+        // FIXME: Propagate the exception.
+        load_element(main_thread, element);
+    } else if local_name == ak::fly_string_raw!("controls") {
+        step(main_thread, element, MediaStep::UpdateMediaControls);
+    } else if local_name == ak::fly_string_raw!("loop") {
+        // AD-HOC: Other browsers reflect the loop attribute in the ended attribute immediately, rather than once the
+        //         event loop reaches step 1.
+        update_ended_attribute(main_thread, element);
+    } else if local_name == ak::fly_string_raw!("preload") || local_name == ak::fly_string_raw!("autoplay") {
+        preload_or_autoplay_attribute_changed(main_thread, element);
+    } else if name.namespace().is_none() && local_name == ak::fly_string_raw!("muted") {
+        muted_attribute_changed(main_thread, element);
+        step(main_thread, element, MediaStep::MutedAttributeChanged);
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-83
+pub(crate) fn removing_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    _: IsSubtreeRoot,
+    _: NodeRef,
+    _: NodeRef,
+) {
+    // When a media element is removed from a Document, the user agent must run the following steps:
+
+    // 1. Await a stable state, allowing the task that removed the media element from the Document to continue. The
+    //    synchronous section consists of all the remaining steps of this algorithm. (Steps in the synchronous section
+    //    are marked with ⌛.)
+    step(main_thread, element, MediaStep::AwaitStableStateAfterRemoval);
+}
+
+/// The synchronous section of [`removing_steps`].
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_removing_steps_in_stable_state(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+
+    // 2. ⌛ If the media element is in a document, return.
+    if element.root().is_document() {
+        return;
+    }
+
+    // 3. ⌛ Run the internal pause steps for the media element.
+    pause_element(&mut main_thread, element);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+pub(crate) fn children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    kind: ChildrenChangeKind,
+    removed_child: Option<NodeRef>,
+    old_previous_sibling: Option<NodeRef>,
+) {
+    let core = media_core(&element);
+    if !core.has(MEDIA_HAS_SOURCE_SELECTION) {
+        return;
+    }
+
+    if let Some(removed_child) = removed_child {
+        source_element_child_removed(element, removed_child, old_previous_sibling);
+        source_element_child_left(element, removed_child);
+    } else if kind == ChildrenChangeKind::AllChildrenRemoved {
+        core.node_before_pointer.set(None);
+        core.source_candidate.set(None);
+    }
+    process_next_candidate(main_thread, element);
 }
 
 pub(super) fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: usize) -> bool {
@@ -586,9 +753,10 @@ pub(crate) fn is_delaying_the_load_event(element: NodeRef) -> bool {
         .is_some_and(|state| state.delaying_the_load_event.borrow().is_some())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_adopting_steps(element: EntryNode<'_>) {
-    let (_, element) = element.enter();
+pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef, old_document: NodeRef) {
+    // SAFETY: The element and the document are live.
+    unsafe { web_html_media_element_adopting_steps(element, old_document) };
+
     // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     // While the delaying-the-load-event flag is true, the element must delay the load event of its document.
     // NB: The flag delays the load event of the element's current node document, so it follows the element when it is
@@ -603,6 +771,9 @@ pub extern "C" fn rust_html_media_adopting_steps(element: EntryNode<'_>) {
                 .replace(Some(delayer)),
         );
     }
+
+    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
@@ -809,6 +980,18 @@ fn invalidate_style(main_thread: &mut MainThread<'_>, element: NodeRef, step: Me
     hooks::media_step(main_thread, element, step, f64::from(u8::from(flag)));
 }
 
+pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if element.class_id() == NodeClassId::HTMLVideoElement {
+        html_video_element::update_representation(main_thread, element);
+    }
+}
+
+fn request_rendering_update_for_video_frame_callbacks(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if element.class_id() == NodeClassId::HTMLVideoElement {
+        html_video_element::request_rendering_update_for_video_frame_callbacks(main_thread, element);
+    }
+}
+
 pub(crate) fn set_show_poster(main_thread: &mut MainThread<'_>, element: NodeRef, show_poster: bool) {
     let core = media_core(&element);
     if core.has(MEDIA_SHOW_POSTER) == show_poster {
@@ -817,7 +1000,7 @@ pub(crate) fn set_show_poster(main_thread: &mut MainThread<'_>, element: NodeRef
 
     core.set(MEDIA_SHOW_POSTER, show_poster);
 
-    step(main_thread, element, MediaStep::UpdateRepresentation);
+    update_representation(main_thread, element);
 }
 
 pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, paused: bool) {
@@ -828,11 +1011,7 @@ pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, pau
 
     core.set(MEDIA_PAUSED, paused);
     step(main_thread, element, MediaStep::MarkMediaSessionDirty);
-    step(
-        main_thread,
-        element,
-        MediaStep::RequestRenderingUpdateForVideoFrameCallbacks,
-    );
+    request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
     if paused {
         media_core(&element).set(MEDIA_HAS_STARTED_PLAYBACK, false);
@@ -846,7 +1025,7 @@ pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, pau
 
     step(main_thread, element, MediaStep::UpdateScreenWakeLock);
 
-    step(main_thread, element, MediaStep::UpdateRepresentation);
+    update_representation(main_thread, element);
     invalidate_style(
         main_thread,
         element,
@@ -949,7 +1128,7 @@ fn has_ended_playback(
     current_position == earliest_possible_position && !media_core(&element).direction_of_playback_is_forwards()
 }
 
-fn roots_of(promises: Vec<WrappableMember>) -> Vec<ForeignCellRoot> {
+pub(super) fn roots_of(promises: Vec<WrappableMember>) -> Vec<ForeignCellRoot> {
     promises
         .iter()
         .filter_map(WrappableMember::get)
@@ -1102,11 +1281,7 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
         MediaStep::InvalidateStyleAfterReadyStateChange,
         was_buffering,
     );
-    step(
-        main_thread,
-        element,
-        MediaStep::RequestRenderingUpdateForVideoFrameCallbacks,
-    );
+    request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
     // https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
     if ready_state == HAVE_NOTHING {
@@ -1123,7 +1298,7 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
 
     upon_has_ended_playback_possibly_changed(main_thread, element);
     step(main_thread, element, MediaStep::UpdateScreenWakeLock);
-    step(main_thread, element, MediaStep::UpdateRepresentation);
+    update_representation(main_thread, element);
     update_download_suspension(main_thread, element);
     step(main_thread, element, MediaStep::UpdatePendingActivity);
 }
@@ -1424,11 +1599,7 @@ fn seek_element(main_thread: &mut MainThread<'_>, element: NodeRef, playback_pos
     // 4. Set the seeking IDL attribute to true.
     set_seeking(main_thread, element, true);
 
-    step(
-        main_thread,
-        element,
-        MediaStep::RequestRenderingUpdateForVideoFrameCallbacks,
-    );
+    request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
     // 5. If the seek was in response to a DOM method call or setting of an IDL attribute, then continue the script.
     //    The remainder of these steps must be run in parallel. With the exception of the steps marked with ⌛, they
@@ -1601,12 +1772,7 @@ pub(crate) fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, mute
     }
 }
 
-/// Follows a change to the muted content attribute of `element`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_muted_attribute_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    let main_thread = &mut main_thread;
-
+fn muted_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // https://html.spec.whatwg.org/multipage/media.html#concept-media-muted
     // NB: While the muted state of the element is "default", its muted content attribute says whether it is muted.
     //     Only the muted and volume IDL setters fire volumechange.
@@ -1964,7 +2130,9 @@ pub(super) fn forget_media_resource_specific_tracks(main_thread: &mut MainThread
     step(main_thread, element, MediaStep::UpdateScreenWakeLock);
 
     // NB: At this point, we no longer have any selected tracks to derive the video dimensions from.
-    step(main_thread, element, MediaStep::ClearVideoDimensions);
+    if element.class_id() == NodeClassId::HTMLVideoElement {
+        html_video_element::set_intrinsic_video_dimensions(main_thread, element, None);
+    }
 }
 
 pub(super) fn media_stream_playback(element: &NodeRef) -> Option<Rc<dyn MediaStreamPlayback>> {
@@ -2538,31 +2706,10 @@ fn source_element_child_left(element: NodeRef, child: NodeRef) {
     }
 }
 
-/// Reports a change of the children of `element`, a media element whose resource selection algorithm runs in its
-/// children mode: the removal of `child`, whose previous sibling was `old_previous_sibling`, where `child` is not null,
-/// the removal of all its children where `all_children_removed` says so, and an insertion otherwise.
-///
-/// # Safety
-///
-/// As for [`media_element`], and the other nodes must be live.
+/// Reports to the resource selection algorithm of `element`, which runs in its children mode, that a child moved into it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
-    element: EntryNode<'_>,
-    child: Option<&NodeCell>,
-    old_previous_sibling: Option<&LentNode>,
-    all_children_removed: bool,
-) {
+pub extern "C" fn rust_html_media_source_selection_child_moved_in(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
-    if let Some(child) = child {
-        let child = NodeRef::from_cell(child, &main_thread);
-        let old_previous_sibling = old_previous_sibling.map(|node| node.hold(&main_thread));
-        source_element_child_removed(element, child, old_previous_sibling);
-        source_element_child_left(element, child);
-    } else if all_children_removed {
-        let core = media_core(&element);
-        core.node_before_pointer.set(None);
-        core.source_candidate.set(None);
-    }
     process_next_candidate(&mut main_thread, element);
 }
 
@@ -2740,8 +2887,7 @@ pub extern "C" fn rust_html_media_clear_playback_debug_info(core: &MediaCore) {
 
 // Stops handing any changes but its duration and errors of the playback manager, if any, to the element whose core
 // `core` is, as the element is finalized.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_stop_listening_to_playback_manager(core: &MediaCore) {
+fn stop_listening_to_playback_manager(core: &MediaCore) {
     if let Some(playback_manager) = core.playback_manager.get() {
         playback_manager.set_on_playback_state_change(None);
         playback_manager.set_on_seek_decided(None);
@@ -2752,8 +2898,7 @@ pub extern "C" fn rust_html_media_stop_listening_to_playback_manager(core: &Medi
 }
 
 // Lets go of the playback of the element whose core `core` is, as the element is finalized.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_release_playback(core: &MediaCore) {
+fn release_playback(core: &MediaCore) {
     // NB: The playback manager goes after the playback of a MediaStream, which hands it media, and before the stream of
     //     a remote fetch, which feeds it.
     if let Some(state) = core.state.get() {
@@ -2885,13 +3030,11 @@ pub extern "C" fn rust_html_media_update_ended_attribute(element: EntryNode<'_>)
     update_ended_attribute(&mut main_thread, element);
 }
 
-/// Runs the media element load algorithm of `element`, as load() does where `explicit_load` says, and answers the
-/// exception it throws.
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
-pub(crate) fn load(main_thread: &mut MainThread<'_>, element: NodeRef, explicit_load: bool) -> MediaException {
+pub(crate) fn load(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaException {
     // When the load() method on a media element is invoked, the user agent must run the media element load algorithm.
     let exception = load_element(main_thread, element);
-    if exception != MediaException::None || !explicit_load {
+    if exception != MediaException::None {
         return exception;
     }
 
@@ -2918,13 +3061,6 @@ pub(crate) fn set_src_object(
 
     // and then invoke the element's media element load algorithm.
     load_element(main_thread, element)
-}
-
-/// See [`load`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_load_element(element: EntryNode<'_>, explicit_load: bool) -> MediaException {
-    let (mut main_thread, element) = element.enter();
-    load(&mut main_thread, element, explicit_load)
 }
 
 /// Runs the steps of `task`, a media element task that was queued for `element` whose steps libweb_rust runs.

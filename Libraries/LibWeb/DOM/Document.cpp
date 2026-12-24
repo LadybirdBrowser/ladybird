@@ -4258,7 +4258,7 @@ void Document::run_marquee_frames(double now)
 void Document::run_the_video_frame_request_callbacks(double now)
 {
     for (auto& video_element : page().video_elements_of(*this))
-        video_element->run_the_video_frame_request_callbacks(now);
+        HTML::run_the_video_frame_request_callbacks(*video_element, now);
 }
 
 void Document::release_video_frames_held_for_callbacks()

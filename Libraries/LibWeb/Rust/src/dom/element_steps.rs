@@ -74,6 +74,7 @@ use crate::html::html_image_element;
 use crate::html::html_input_element;
 use crate::html::html_text_area_element;
 use crate::html::html_track_element;
+use crate::html::html_video_element;
 use crate::html::hyperlink;
 use crate::html::iframe;
 use crate::html::image;
@@ -87,6 +88,7 @@ use crate::html::legend;
 use crate::html::link;
 use crate::html::map;
 use crate::html::marquee;
+use crate::html::media;
 use crate::html::meta;
 use crate::html::navigable_container;
 use crate::html::object;
@@ -138,9 +140,11 @@ pub(crate) type RemovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, N
 pub(crate) type MovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, NodeRef);
 
 /// The children changed steps of a class, which run after those of every node and every element, with the node whose
-/// children changed, the kind of the change, and the child that was removed where the change removed one child.
+/// children changed, the kind of the change, and the child that was removed and its old previous sibling where the change
+/// removed one child.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
-pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef, ChildrenChangeKind, Option<NodeRef>);
+pub(crate) type ChildrenChangedStep =
+    fn(&mut MainThread<'_>, NodeRef, ChildrenChangeKind, Option<NodeRef>, Option<NodeRef>);
 
 /// The kind of a change to the children of a node, laid out as C++'s DOM::Node::ChildrenChangedMetadata::Type, whose
 /// values Node.cpp asserts are these.
@@ -721,11 +725,27 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLAudioElement,
-        ElementSteps::box_kind(ElementBoxKind::Audio),
+        ElementSteps::box_kind(ElementBoxKind::Audio)
+            .with_payload(&media::AUDIO_PAYLOAD)
+            .with_creation_steps(media::creation_steps)
+            .with_finalizer(media::finalize)
+            .with_removing_steps(media::removing_steps)
+            .with_adopting_steps(media::adopting_steps)
+            .with_children_changed_steps(media::children_changed_steps)
+            .with_attribute_change_steps(media::attribute_change_steps)
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLVideoElement,
-        ElementSteps::box_kind(ElementBoxKind::Video),
+        ElementSteps::box_kind(ElementBoxKind::Video)
+            .with_payload(&html_video_element::PAYLOAD)
+            .with_creation_steps(media::creation_steps)
+            .with_finalizer(media::finalize)
+            .with_removing_steps(media::removing_steps)
+            .with_adopting_steps(html_video_element::adopting_steps)
+            .with_children_changed_steps(media::children_changed_steps)
+            .with_attribute_change_steps(html_video_element::attribute_change_steps)
+            .with_focusability(meets_focusable_area_rendering_requirements),
     ),
     (
         NodeClassId::HTMLMetaElement,
@@ -1498,20 +1518,23 @@ pub extern "C" fn rust_dom_run_class_post_connection_steps(node: EntryNode<'_>) 
 
 /// Runs the children changed steps that Rust has for the class of `node`, for the override of
 /// DOM::Node::children_changed() in its C++ class, after those of its base class, with `kind`, the kind of the change,
-/// and `removed_child`, the child that was removed where the change removed one child.
+/// and `removed_child` and `old_previous_sibling`, the child that was removed and the sibling that was before it, where
+/// the change removed one child.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_run_class_children_changed_steps(
     node: EntryNode<'_>,
     kind: ChildrenChangeKind,
     removed_child: Option<&LentNode>,
+    old_previous_sibling: Option<&LentNode>,
 ) {
     let (mut main_thread, node) = node.enter();
     let removed_child = removed_child.map(|child| child.hold(&main_thread));
+    let old_previous_sibling = old_previous_sibling.map(|sibling| sibling.hold(&main_thread));
     if node.class_id().is_a(NodeClassId::SVGElement) {
-        svg::svg_element::children_changed_steps(&mut main_thread, node, kind, removed_child);
+        svg::svg_element::children_changed_steps(&mut main_thread, node, kind, removed_child, old_previous_sibling);
     }
     if let Some(children_changed_steps) = element_steps(node.class_id()).children_changed_steps {
-        children_changed_steps(&mut main_thread, node, kind, removed_child);
+        children_changed_steps(&mut main_thread, node, kind, removed_child, old_previous_sibling);
     }
 }
 

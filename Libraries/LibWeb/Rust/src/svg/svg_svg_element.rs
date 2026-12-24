@@ -291,6 +291,7 @@ pub(crate) fn children_changed_steps(
     svg: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     // FIXME: Add support for the other types of SVG fragment identifier, and for the preserveAspectRatio, transform
     //        and zoomAndPan of a view specification.

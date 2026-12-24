@@ -284,7 +284,7 @@ impl ForwardedStep {
                 "    virtual void children_changed(ChildrenChangedMetadata const& metadata) override\n    \
                  {\n        \
                  Base::children_changed(metadata);\n        \
-                 DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, static_cast<DOM::RustFFI::ChildrenChangeKind>(metadata.type), metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr);\n    \
+                 DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, static_cast<DOM::RustFFI::ChildrenChangeKind>(metadata.type), metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr, metadata.old_previous_sibling.ptr());\n    \
                  }\n"
             }
             Self::Adopting => {
@@ -1151,6 +1151,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/inertness.rs"),
             manifest_dir.join("src/html/label.rs"),
             manifest_dir.join("src/html/marquee.rs"),
+            manifest_dir.join("src/html/html_video_element.rs"),
             manifest_dir.join("src/html/media.rs"),
             manifest_dir.join("src/html/media_data.rs"),
             manifest_dir.join("src/html/media_statistics.rs"),

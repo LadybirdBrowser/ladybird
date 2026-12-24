@@ -93,6 +93,7 @@
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HTMLUListElement.h>
+#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -2778,7 +2779,8 @@ bool Element::supports_dimension_attributes() const
     if (auto const* input = as_if<HTML::HTMLInputElement>(*this))
         return HTML::input_type_state(*input) == HTML::InputTypeState::ImageButton;
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
-    return is<HTML::HTMLImageElement>(*this) || is_html_iframe_element();
+    // https://html.spec.whatwg.org/multipage/media.html#the-video-element:dimension-attributes
+    return is<HTML::HTMLImageElement>(*this) || is<HTML::HTMLVideoElement>(*this) || is_html_iframe_element();
 }
 
 void Element::clear_element_reference_pseudo_elements()

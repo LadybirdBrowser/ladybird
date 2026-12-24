@@ -91,6 +91,7 @@ pub(crate) fn children_changed_steps(
     data_list: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     notify_inputs_using_this_as_suggestions_source(main_thread, data_list);
 }

@@ -127,36 +127,36 @@ bool reconcile_navigable_container_paint_facts(Layout::BegunRead const& read, DO
 static void queue_video_paint_facts(HTML::HTMLVideoElement const& element)
 {
     // An element that shows another element's frames paints whatever that element would.
-    auto const& video_element = element.visual_source() ? *element.visual_source() : element;
+    auto visual_source = HTML::video_visual_source(element);
+    auto const& video_element = visual_source ? *visual_source : element;
 
     // https://w3c.github.io/picture-in-picture/#pip
     // It is RECOMMENDED that video frames are not rendered in the page and in the Picture-in-Picture window at the
     // same time but if they are, they MUST be kept in sync.
     auto representation = element.is_picture_in_picture_element()
-        ? HTML::HTMLVideoElement::Representation::TransparentBlack
-        : video_element.current_representation();
+        ? DOM::RustFFI::VideoRepresentation::TransparentBlack
+        : HTML::current_video_representation(video_element);
 
     Layout::RustFFI::FfiVideoPaintFacts facts {};
     switch (representation) {
-    case HTML::HTMLVideoElement::Representation::FirstVideoFrame:
-    case HTML::HTMLVideoElement::Representation::VideoFrame: {
+    case DOM::RustFFI::VideoRepresentation::FirstVideoFrame:
+    case DOM::RustFFI::VideoRepresentation::VideoFrame: {
         facts.representation = Layout::RustFFI::FfiVideoRepresentation::VideoFrame;
         auto sink_handle = HTML::video_sink_handle(video_element);
-        if (sink_handle.has_value() && video_element.natural_media_size().has_value()) {
+        if (auto natural_size = HTML::natural_video_media_size(video_element); sink_handle.has_value() && natural_size.has_value()) {
             facts.has_video_frame = true;
-            auto src_size = video_element.natural_media_size()->to_type<int>();
+            auto src_size = natural_size->to_type<int>();
             facts.video_src_width = src_size.width();
             facts.video_src_height = src_size.height();
             facts.video_sink_handle = sink_handle->value();
         }
         break;
     }
-    case HTML::HTMLVideoElement::Representation::PosterFrame:
+    case DOM::RustFFI::VideoRepresentation::PosterFrame:
         facts.representation = Layout::RustFFI::FfiVideoRepresentation::PosterFrame;
-        if (auto const& poster_frame = video_element.poster_frame(); poster_frame.has_value())
-            facts.poster_frame = &poster_frame.value();
+        facts.poster_frame = HTML::video_poster_frame(video_element);
         break;
-    case HTML::HTMLVideoElement::Representation::TransparentBlack:
+    case DOM::RustFFI::VideoRepresentation::TransparentBlack:
         facts.representation = Layout::RustFFI::FfiVideoRepresentation::TransparentBlack;
         break;
     }
@@ -182,7 +182,7 @@ void push_replaced_image_paint_facts(DOM::Element const& element)
 
 void push_video_paint_facts(HTML::HTMLVideoElement const& video_element)
 {
-    video_element.for_each_visual_clone([](HTML::HTMLVideoElement& clone) {
+    HTML::for_each_visual_clone(video_element, [](HTML::HTMLVideoElement& clone) {
         push_video_paint_facts(clone);
     });
     if (!video_element.has_layout_box())

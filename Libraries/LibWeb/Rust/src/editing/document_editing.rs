@@ -169,6 +169,7 @@ pub(crate) fn update_follows_caret(document: NodeRef) {
 }
 
 /// A node that the editing state holds weakly, which dies as soon as nothing else keeps it alive.
+#[derive(Clone)]
 pub(crate) struct WeakNode(WeakImpl);
 
 impl WeakNode {

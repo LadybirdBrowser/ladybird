@@ -886,7 +886,7 @@ bool MediaControls::should_show_placeholder() const
         return false;
 
     auto const& video_element = as<HTMLVideoElement>(*m_media_element);
-    return video_element.current_representation() != HTMLVideoElement::Representation::VideoFrame;
+    return current_video_representation(video_element) != DOM::RustFFI::VideoRepresentation::VideoFrame;
 }
 
 static Utf16View visible_class()

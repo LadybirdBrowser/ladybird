@@ -66,6 +66,7 @@ pub(crate) mod html_input_element;
 pub(crate) mod html_or_svg_element;
 pub(crate) mod html_text_area_element;
 pub(crate) mod html_track_element;
+pub(crate) mod html_video_element;
 pub(crate) mod hyperlink;
 pub(crate) mod iframe;
 pub mod image;

@@ -406,6 +406,7 @@ pub(crate) fn children_changed_steps(
     element: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     // NB: A frameset that just arrived can have inherited something else. The steps do not say which child arrived, so
     //     this publishes the layout data of every nested frameset again, which gives the same result.

@@ -1326,6 +1326,7 @@ pub(crate) fn children_changed_steps(
     select: NodeRef,
     kind: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     // NB: A change to the data of a child of the select changes no option or optgroup child. The children changed steps
     //     of an option tell its select elements of a change to the text of its label.

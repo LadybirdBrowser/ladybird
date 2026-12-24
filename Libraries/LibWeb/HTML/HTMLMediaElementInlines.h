@@ -9,6 +9,8 @@
 
 #pragma once
 
+// NB: The shell HTMLMediaElement.h, which Rust/build.rs generates, ends by including this.
+
 #include <AK/Optional.h>
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
@@ -59,11 +61,8 @@ void set_media_current_time(HTMLMediaElement&, double);
 void fast_seek_media(HTMLMediaElement&, double);
 void seek_from_media_controls(HTMLMediaElement&, double);
 
-double media_current_playback_position(HTMLMediaElement const&);
-
 // FIXME: Handle unbounded media resources.
 double media_duration(HTMLMediaElement const&);
-bool media_shows_poster(HTMLMediaElement const&);
 bool is_media_paused(HTMLMediaElement const&);
 bool has_media_ended(HTMLMediaElement const&);
 bool is_media_potentially_playing(HTMLMediaElement const&);
@@ -100,14 +99,12 @@ enum class DocumentWasLaidOut {
     Yes,
 };
 void sync_video_sink_ticking(HTMLMediaElement const&, DocumentWasLaidOut = DocumentWasLaidOut::Yes);
-void video_sink_ticking_inputs_changed(HTMLMediaElement&);
 void detach_video_sink_edge(HTMLMediaElement&);
 bool video_sink_is_ticking_for_testing(HTMLMediaElement const&);
 
 bool should_expose_media_user_interface(HTMLMediaElement const&);
 void update_media_controls(HTMLMediaElement&);
 void update_screen_wake_lock(HTMLMediaElement&);
-void media_element_for_controls_changed(HTMLMediaElement&);
 void set_picture_in_picture_window_controls_in_use(HTMLMediaElement&, bool);
 
 // The statistics overlay describes how the media is decoded and played, for people diagnosing playback.

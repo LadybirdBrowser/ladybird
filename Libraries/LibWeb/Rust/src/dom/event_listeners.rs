@@ -303,9 +303,10 @@ impl EventListenerMember {
 unsafe impl libgc_api::Trace for EventListenerList {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
-        // NB: The listeners are not visited as owned slots, which no finalizer may write: HTMLMediaElement::finalize()
-        //     removes the listeners of its controls from the lists of their targets, which may be live. A slot outside
-        //     the heap that is not owned keeps its listener where it is, as listeners are C++ cells that never move.
+        // NB: The listeners are not visited as owned slots, which no finalizer may write: the finalizer of a
+        //     media element removes the listeners of its controls from the lists of their targets, which may be live. A
+        //     slot outside the heap that is not owned keeps its listener where it is, as listeners are C++ cells that
+        //     never move.
         libgc_api::Trace::trace(self.pointers(), visitor);
     }
 }

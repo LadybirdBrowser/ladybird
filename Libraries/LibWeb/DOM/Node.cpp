@@ -1965,6 +1965,8 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
             return SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange;
         case LayoutUpdateReason::DefaultPreferredSizeAttributeChange:
             return SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange;
+        case LayoutUpdateReason::HTMLVideoElementNaturalDimensionsChange:
+            return SetNeedsLayoutReason::HTMLVideoElementNaturalDimensionsChanged;
         case LayoutUpdateReason::MathMLAttributeChange:
             return SetNeedsLayoutReason::MathMLAttributeChange;
         case LayoutUpdateReason::SVGResourceElementAttributeChange:

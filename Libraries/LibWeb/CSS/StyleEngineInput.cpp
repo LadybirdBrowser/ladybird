@@ -303,7 +303,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     }
     if (auto const* video = as_if<HTML::HTMLVideoElement>(element)) {
         SizeWithAspectRatio natural_size;
-        if (auto size = video->natural_element_size(); size.has_value()) {
+        if (auto size = HTML::natural_video_element_size(*video); size.has_value()) {
             if (size->is_empty())
                 natural_size = { 0, 0, {} };
             else

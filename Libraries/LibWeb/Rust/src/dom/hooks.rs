@@ -2018,14 +2018,10 @@ pub enum MediaStep {
     NodeDocumentAllowsAutoplay,
     /// Marks the media session state of the page of the element as needing an update.
     MarkMediaSessionDirty,
-    /// Asks for a rendering update where the element runs video frame callbacks.
-    RequestRenderingUpdateForVideoFrameCallbacks,
     /// Updates whether the element counts as playing audio.
     UpdateAudioPlayState,
     /// Takes or releases the screen wake lock of the element as it now needs.
     UpdateScreenWakeLock,
-    /// Updates what the element represents: its poster or its video frame.
-    UpdateRepresentation,
     /// Updates whether the element keeps itself alive.
     UpdatePendingActivity,
     // The argument is the interval in milliseconds, or zero to stop the timer.
@@ -2059,14 +2055,37 @@ pub enum MediaStep {
     CreatePlaybackManager,
     /// Lets go of the video sink that the element shows, if any.
     ReleaseActiveVideoSink,
-    /// For a video element, clears its videoWidth and videoHeight attributes.
-    ClearVideoDimensions,
     /// Fires an event named change at the TextTrackList of the element. Runs script.
     FireChangeAtTextTracks,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
     /// Whether the node document of the element is fully active, and its observers have not yet been told otherwise.
     NodeDocumentIsFullyActiveForItsObservers,
+    /// Queues a microtask that runs the synchronous section of the removing steps of the element.
+    AwaitStableStateAfterRemoval,
+    /// Creates or removes the media controls of the element as it now needs.
+    UpdateMediaControls,
+    /// Tells the media controls of the element, if any, that its muted attribute changed.
+    MutedAttributeChanged,
+    /// Tells the media controls of the element that what they show or control changed.
+    MediaElementForControlsChanged,
+    /// Publishes what the box of the video element paints.
+    PushVideoPaintFacts,
+    /// Publishes the natural size of the video element, which its style and layout use.
+    RecordReplacedContentInput,
+    /// Decides whether the video sink of the element ticks, in the next rendering update of a visible document.
+    VideoSinkTickingInputsChanged,
+    /// Decides whether the video sink of the element ticks.
+    SyncVideoSinkTicking,
+    /// Lets go of the video frame that the element holds for its video frame request callbacks, if any.
+    ReleasePresentedVideoFrameHeldForCallbacks,
+    /// Asks for a rendering update.
+    RequestFrame,
+    /// Tells the Picture-in-Picture window that shows the video element, if any, that the size of the video changed.
+    VideoSizeDidChange,
+    /// Runs the exit Picture-in-Picture algorithm for the node document of the element.
+    /// https://w3c.github.io/picture-in-picture/#exit-pip
+    ExitPictureInPicture,
 }
 
 /// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or
