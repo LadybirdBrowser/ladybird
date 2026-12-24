@@ -111,6 +111,9 @@ pub(crate) fn used_display_of_node(data: &NodeData, display: FfiDisplay) -> FfiD
 /// The display the box of `kind`, with construction flags `flags`, uses for `display`, the computed display of its
 /// element or pseudo-element.
 pub(crate) fn used_display_of_box(kind: NodeKind, flags: u32, display: FfiDisplay) -> FfiDisplay {
+    if matches!(kind, NodeKind::BreakNode | NodeKind::WordBreakOpportunityNode) {
+        return FfiDisplay::inline();
+    }
     // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
     // ‘marker’ elements are available for referencing even when the display property on the ‘marker’ element or any of
     // its ancestors is set to none.

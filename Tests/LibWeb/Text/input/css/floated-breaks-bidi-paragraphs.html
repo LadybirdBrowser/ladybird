@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<style>
+    div { width: 200px; unicode-bidi: plaintext }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        const hebrew = "\u05d0\u05d1\u05d2";
+        for (const float of ["none", "left", "right"]) {
+            for (const [name, first, second] of [["RTL, LTR", hebrew, "abc"], ["LTR, RTL", "abc", hebrew]]) {
+                const lineBreak = document.createElement("br");
+                lineBreak.style.float = float;
+                container.replaceChildren(first, lineBreak, second);
+                const bounds = container.getBoundingClientRect();
+                const sides = [container.firstChild, container.lastChild].map(text => {
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    return range.getBoundingClientRect().left === bounds.left ? "left" : "right";
+                });
+                println(`float: ${float}, ${name}: ${sides.join(", ")}`);
+            }
+        }
+    });
+</script>
