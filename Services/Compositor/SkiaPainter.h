@@ -27,6 +27,9 @@ class SkColorSpace;
 class SkImage;
 class SkImageFilter;
 class SkPaint;
+class SkShader;
+struct SkRect;
+struct SkSamplingOptions;
 class SkPath;
 template<typename T>
 class sk_sp;
@@ -137,6 +140,8 @@ private:
     sk_sp<SkImage> make_raster(Gfx::IntSize, Compositing::RustFFI::CanvasAtStart const&, RasterContent);
     void draw_raster(SkImage&, Compositing::RustFFI::RasterDraw const&);
     OwnPtr<Gfx::DecodedImageFrame> paint_image_frame(Gfx::IntSize, Compositing::RustFFI::CanvasAtStart const&, RasterContent);
+    sk_sp<SkShader> gain_map_shader_for(Gfx::DecodedImageFrame const&, Compositing::ImageFrameResourceId, sk_sp<SkImage> const&, Gfx::FloatRect const&, SkRect const&, SkSamplingOptions const&) const;
+    sk_sp<SkShader> image_pattern_shader(SkImage&, Compositing::RustFFI::FfiPaint const&, Optional<DrawnImageFrame> const& = {});
     Optional<SkPaint> skia_paint_of(Compositing::RustFFI::FfiPaint const&);
     void fill(Compositing::RustFFI::FfiShape const&, Compositing::RustFFI::FfiPaint const&);
     void stroke(Compositing::RustFFI::FfiShape const&, Compositing::RustFFI::Stroke const&, Compositing::RustFFI::FfiPaint const&);

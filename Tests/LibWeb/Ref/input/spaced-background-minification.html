@@ -1,0 +1,16 @@
+<!doctype html>
+<link rel="match" href="../expected/spaced-background-minification-ref.html" />
+<style>
+    div {
+        width: 128px;
+        height: 64px;
+        transform: scale(0.1875);
+        transform-origin: 0 0;
+        background: url("../data/checkerboard-64x64.png") space no-repeat;
+    }
+    div + div {
+        width: 144px;
+    }
+</style>
+<div></div>
+<div></div>

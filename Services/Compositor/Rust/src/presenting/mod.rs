@@ -1671,6 +1671,12 @@ pub(crate) fn replay_with_scroll_offsets(
                 scrollbars: &frame_inputs.scrollbars,
                 time_ns: frame_inputs.painted_at.nanoseconds(),
                 composited_contexts: env.nested_contexts,
+                stable_image: &|id| {
+                    env.raster
+                        .resources()
+                        .page_of(env.context_id)
+                        .image_has_original_pixels(id.0)
+                },
                 current_video_frame: &|sink_handle| env.current_video_frame(sink_handle),
                 current_canvas_surface: &|canvas_id| env.current_canvas_surface(canvas_id),
             };
@@ -1705,6 +1711,12 @@ pub(crate) fn composite_inside_effects_of_frame(
             scrollbars: &frame_inputs.scrollbars,
             time_ns: frame_inputs.painted_at.nanoseconds(),
             composited_contexts: env.nested_contexts,
+            stable_image: &|id| {
+                env.raster
+                    .resources()
+                    .page_of(env.context_id)
+                    .image_has_original_pixels(id.0)
+            },
             current_video_frame: &|sink_handle| env.current_video_frame(sink_handle),
             current_canvas_surface: &|canvas_id| env.current_canvas_surface(canvas_id),
         };

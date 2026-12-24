@@ -845,7 +845,8 @@ impl DisplayListCommand for DrawScaledDecodedImageFrame {
 #[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawRepeatedDecodedImageFrame {
-    pub dst_rect: IntRect,
+    pub dst_rect: FloatRect,
+    pub tile_step: FloatSize,
     pub clip_rect: IntRect,
     pub frame_id: ImageFrameResourceId,
     pub scaling_mode: ScalingMode,
@@ -857,6 +858,7 @@ pub struct DrawRepeatedDecodedImageFrame {
 }
 display_list_record_fields!(DrawRepeatedDecodedImageFrame {
     dst_rect,
+    tile_step,
     clip_rect,
     frame_id,
     scaling_mode,

@@ -1,0 +1,23 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../expected/animated-spaced-background-ref.html" />
+    <style>
+        #target {
+            width: 200px;
+            height: 200px;
+            background: url("../../Screenshot/data/red-then-green.gif") space 0 0 / 3px 3px;
+        }
+    </style>
+    <div id="target"></div>
+    <script src="../../Text/input/include.js"></script>
+    <script>
+        (async () => {
+            const imageURL = "../../Screenshot/data/red-then-green.gif";
+            await waitForImageAnimationState(imageURL, state => state.isAnimating);
+            await animationFrame();
+            await animationFrame();
+            await waitForImageAnimationState(imageURL, state => state.shownFrameIndex > 0);
+            document.documentElement.classList.remove("reftest-wait");
+        })();
+    </script>
+</html>

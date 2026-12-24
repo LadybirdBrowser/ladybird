@@ -367,8 +367,11 @@ fn write_live_content_shown_by_frame(
                     .image_frame_pixel_generation(image_frame)
                     .unwrap_or(u64::MAX),
             );
-            hasher.draws_image_with_gain_map |= command_type == DisplayListCommandType::DrawScaledDecodedImageFrame
-                && live_content.image_frame_has_gain_map(image_frame);
+            hasher.draws_image_with_gain_map |= matches!(
+                command_type,
+                DisplayListCommandType::DrawScaledDecodedImageFrame
+                    | DisplayListCommandType::DrawRepeatedDecodedImageFrame
+            ) && live_content.image_frame_has_gain_map(image_frame);
         }
 
         LiveContent::CompositedContext(nested_context) => hasher.write_u64(

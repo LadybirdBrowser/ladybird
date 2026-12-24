@@ -294,7 +294,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         image: &Arc<crate::painting::vector_image_cache::VectorImage>,
         has_active_view_box: bool,
         dest_rect: libgfx_rust::FloatRect,
-        object_size: Option<crate::css::css_pixels::CssPixelSize>,
+        object_size: Option<libgfx_rust::FloatSize>,
         blend: Blend,
     ) {
         use libgfx_rust::CompositingAndBlendingOperator;

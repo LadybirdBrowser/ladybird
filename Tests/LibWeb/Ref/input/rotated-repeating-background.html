@@ -1,0 +1,23 @@
+<!doctype html>
+<link rel="match" href="../expected/rotated-repeating-background-ref.html" />
+<style>
+    section {
+        width: 4px;
+        height: 34px;
+        margin: 30px;
+        overflow: hidden;
+    }
+    div {
+        width: 80px;
+        height: 80px;
+        margin: -23px -38px;
+        transform: rotate(20deg);
+        background: url("../data/solid-red-4x4.png") 0 20px / 40px 40px space no-repeat;
+    }
+    .repeat {
+        background-repeat: repeat no-repeat;
+    }
+</style>
+<!-- Only the middle of each box shows, since the pixels along its rotated edges depend on the renderer. -->
+<section><div></div></section>
+<section><div class="repeat"></div></section>

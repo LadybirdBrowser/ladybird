@@ -383,6 +383,41 @@ static Gfx::ScalingMode scaling_mode_for_frame(DrawnImageFrame const& image, Gfx
     return Gfx::ScalingMode::Bilinear;
 }
 
+static SkSamplingOptions image_sampling(SkCanvas const& canvas, Optional<DrawnImageFrame> const& frame, Gfx::ScalingMode mode, Gfx::FloatSize source, Gfx::FloatSize destination, bool whole_image, SkMatrix const& pattern_transform = SkMatrix::I())
+{
+    if (frame.has_value())
+        mode = scaling_mode_for_frame(*frame, mode, source, destination);
+    if (whole_image && mode == Gfx::ScalingMode::Bilinear) {
+        auto transform = canvas.getLocalToDeviceAs3x3();
+        transform.preConcat(pattern_transform);
+        if (!transform.isTranslate()) {
+            transform.preScale(destination.width() / source.width(), destination.height() / source.height());
+            auto scale = transform.getMaxScale();
+            if (scale > 0 && scale < 1)
+                mode = Gfx::ScalingMode::BilinearMipmap;
+        }
+    }
+    return to_skia_sampling_options(mode);
+}
+
+sk_sp<SkShader> SkiaPainter::gain_map_shader_for(Gfx::DecodedImageFrame const& frame, ImageFrameResourceId id, sk_sp<SkImage> const& image, Gfx::FloatRect const& src_rect, SkRect const& dst_rect, SkSamplingOptions const& sampling) const
+{
+    if (!m_resources.raster_cache() || m_options.gain_map_headroom <= 1.f || surface().pixel_range() != Gfx::PixelRange::Extended)
+        return nullptr;
+    auto const* gain_map = frame.gain_map();
+    if (!gain_map || gain_map->metadata.base_hdr_headroom >= gain_map->metadata.alternate_hdr_headroom
+        || m_options.gain_map_headroom <= AK::exp2(gain_map->metadata.base_hdr_headroom))
+        return nullptr;
+    auto gain_map_image = raster_cache().image_for_image_frame(frame, id, m_resources.skia_backend_context(), DisplayListRasterCache::ImageRendition::GainMap);
+    if (!gain_map_image)
+        return nullptr;
+
+    auto gain_map_rect = src_rect.scaled(static_cast<float>(gain_map_image->width()) / image->width(), static_cast<float>(gain_map_image->height()) / image->height());
+    return SkGainmapShader::Make(image, to_skia_rect(src_rect), sampling, gain_map_image, to_skia_rect(gain_map_rect),
+        SkSamplingOptions(SkFilterMode::kLinear), Gfx::to_skia_gain_map_info(gain_map->metadata), dst_rect,
+        m_options.gain_map_headroom, surface().sk_surface().imageInfo().refColorSpace());
+}
+
 void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw const& draw)
 {
     auto const& [source, image, image_frame, visible_size_of_video] = found_image;
@@ -417,35 +452,12 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
     }
     auto dst_rect = to_skia_rect(drawn_dst_rect);
     auto& canvas = canvas_for_drawing();
-    auto scaling_mode = image_frame.has_value() ? scaling_mode_for_frame(*image_frame, draw.scaling_mode, src_rect.size(), draw.dst_rect.size()) : draw.scaling_mode;
-    auto sampling = to_skia_sampling_options(scaling_mode);
-    if (image_frame.has_value() && scaling_mode == Gfx::ScalingMode::Bilinear && !draw.src_rect.has_value()) {
-        auto transform = canvas.getLocalToDeviceAs3x3();
-        if (!transform.isTranslate()) {
-            transform.preScale(dst_rect.width() / image->width(), dst_rect.height() / image->height());
-            auto scale = transform.getMaxScale();
-            if (scale > 0 && scale < 1)
-                sampling = to_skia_sampling_options(Gfx::ScalingMode::BilinearMipmap);
-        }
-    }
+    auto whole_frame = image_frame.has_value() && !draw.src_rect.has_value();
+    auto sampling = image_sampling(canvas, image_frame, draw.scaling_mode, src_rect.size(), drawn_dst_rect.size(), whole_frame);
     auto should_force_dark = image_frame.has_value() && source.image_frame.apply_force_dark && image_frame->should_force_dark(source.image_frame.force_dark_as_fill);
-    auto gain_map_shader = [&]() -> sk_sp<SkShader> {
-        if (!image_frame.has_value() || !m_resources.raster_cache() || m_options.gain_map_headroom <= 1.f || should_force_dark || surface().pixel_range() != Gfx::PixelRange::Extended)
-            return nullptr;
-        auto const& frame = *image_frame->frame;
-        auto const* gain_map = frame.gain_map();
-        if (!gain_map || gain_map->metadata.base_hdr_headroom >= gain_map->metadata.alternate_hdr_headroom
-            || m_options.gain_map_headroom <= AK::exp2(gain_map->metadata.base_hdr_headroom))
-            return nullptr;
-        auto gain_map_image = raster_cache().image_for_image_frame(frame, source.image_frame.id, m_resources.skia_backend_context(), DisplayListRasterCache::ImageRendition::GainMap);
-        if (!gain_map_image)
-            return nullptr;
-
-        auto gain_map_rect = src_rect.scaled(static_cast<float>(gain_map_image->width()) / image->width(), static_cast<float>(gain_map_image->height()) / image->height());
-        return SkGainmapShader::Make(image, to_skia_rect(src_rect), sampling, gain_map_image, to_skia_rect(gain_map_rect),
-            SkSamplingOptions(SkFilterMode::kLinear), Gfx::to_skia_gain_map_info(gain_map->metadata), dst_rect,
-            m_options.gain_map_headroom, surface().sk_surface().imageInfo().refColorSpace());
-    }();
+    auto gain_map_shader = image_frame.has_value() && !should_force_dark
+        ? gain_map_shader_for(*image_frame->frame, source.image_frame.id, image, src_rect, dst_rect, sampling)
+        : nullptr;
 
     SkPaint paint;
     paint.setAntiAlias(draw.anti_aliased);
@@ -479,7 +491,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
         canvas.drawRect(dst_rect, paint);
     } else {
         // NB: The strict constraint turns mipmaps off, so an image frame drawn whole keeps the fast one.
-        auto constraint = image_frame.has_value() && !draw.src_rect.has_value() ? SkCanvas::kFast_SrcRectConstraint : SkCanvas::kStrict_SrcRectConstraint;
+        auto constraint = whole_frame ? SkCanvas::kFast_SrcRectConstraint : SkCanvas::kStrict_SrcRectConstraint;
         canvas.drawImageRect(image.get(), to_skia_rect(src_rect), dst_rect, sampling, &paint, constraint);
     }
 }
@@ -659,8 +671,9 @@ static sk_sp<SkShader> gradient_shader(RustFFI::Gradient const& gradient, sk_sp<
     VERIFY_NOT_REACHED();
 }
 
-static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePattern const& pattern, sk_sp<SkColorFilter> color_filter, Optional<DrawnImageFrame> const& image_frame = {})
+sk_sp<SkShader> SkiaPainter::image_pattern_shader(SkImage& image, RustFFI::FfiPaint const& paint, Optional<DrawnImageFrame> const& image_frame)
 {
+    auto const& pattern = paint.pattern;
     auto source_rect = pattern.source_rect.value_or(Gfx::FloatRect { 0, 0, static_cast<float>(image.width()), static_cast<float>(image.height()) });
     if (image_frame.has_value() && pattern.source_rect.has_value())
         source_rect = in_pixels_of_frame(*image_frame, source_rect);
@@ -671,12 +684,47 @@ static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePatter
     SkMatrix matrix;
     matrix.setTranslate(tile_rect.x(), tile_rect.y());
     matrix.preScale(scale_x, scale_y);
-    matrix.postConcat(to_skia_matrix(pattern.transform));
-    auto tile_mode_x = pattern.repeat.x ? SkTileMode::kRepeat : SkTileMode::kDecal;
-    auto tile_mode_y = pattern.repeat.y ? SkTileMode::kRepeat : SkTileMode::kDecal;
-    auto scaling_mode = image_frame.has_value() ? scaling_mode_for_frame(*image_frame, pattern.scaling_mode, source_rect.size(), tile_rect.size()) : pattern.scaling_mode;
-    auto sampling = to_skia_sampling_options(scaling_mode);
-    if (!pattern.source_rect.has_value() && tile_step == tile_rect.size()) {
+    auto transform = to_skia_matrix(pattern.transform);
+    matrix.postConcat(transform);
+    auto whole_image = !pattern.source_rect.has_value();
+    auto sampling = image_sampling(surface().canvas(), image_frame, pattern.scaling_mode, source_rect.size(), tile_rect.size(), whole_image, transform);
+    sk_sp<SkColorFilter> color_filter;
+    sk_sp<SkShader> gain_map;
+    if (image_frame.has_value()) {
+        if (pattern.apply_force_dark && image_frame->should_force_dark(pattern.force_dark_as_fill))
+            color_filter = force_dark_image_color_filter(pattern.force_dark_as_fill);
+        else if (whole_image && !pattern.tiles_at_picture_size)
+            gain_map = gain_map_shader_for(*image_frame->frame, paint.image_frame_id, sk_ref_sp(&image), source_rect, to_skia_rect(source_rect), sampling);
+    }
+    if (gain_map) {
+        static NeverDestroyed<sk_sp<SkRuntimeEffect>> effect = [] {
+            auto result = SkRuntimeEffect::MakeForShader(SkString(R"(
+                uniform shader tile;
+                uniform float2 period;
+                uniform float2 extent;
+                half4 main(float2 p) {
+                    if (period.x > 0) p.x = mod(p.x, period.x);
+                    if (period.y > 0) p.y = mod(p.y, period.y);
+                    if ((period.x > 0 && p.x >= extent.x) || (period.y > 0 && p.y >= extent.y))
+                        return half4(0);
+                    return tile.eval(p);
+                }
+            )"));
+            VERIFY(result.effect);
+            return move(result.effect);
+        }();
+        SkRuntimeShaderBuilder builder(effect.get());
+        builder.child("tile") = move(gain_map);
+        builder.uniform("period") = SkPoint { pattern.repeat.x ? tile_step.width() / scale_x : 0.f, pattern.repeat.y ? tile_step.height() / scale_y : 0.f };
+        builder.uniform("extent") = SkPoint { source_rect.width(), source_rect.height() };
+        return builder.makeShader(&matrix);
+    }
+    // A canvas pattern can fill any shape. Any other fill ends at the edges of the tile on an axis with no repeat, and
+    // filtering must not blend those edges with transparent black.
+    auto mode_without_repeat = pattern.tiles_at_picture_size ? SkTileMode::kDecal : SkTileMode::kClamp;
+    auto tile_mode_x = pattern.repeat.x ? SkTileMode::kRepeat : mode_without_repeat;
+    auto tile_mode_y = pattern.repeat.y ? SkTileMode::kRepeat : mode_without_repeat;
+    if (whole_image && tile_step == tile_rect.size()) {
         auto shader = image.makeShader(tile_mode_x, tile_mode_y, sampling, &matrix);
         return color_filter ? shader->makeWithColorFilter(move(color_filter)) : shader;
     }
@@ -687,7 +735,8 @@ static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePatter
     SkPaint tile_paint;
     tile_paint.setAntiAlias(true);
     tile_paint.setColorFilter(move(color_filter));
-    tile_recorder.beginRecording(tile_bounds)->drawImageRect(&image, to_skia_rect(source_rect), SkRect::MakeWH(source_rect.width(), source_rect.height()), sampling, &tile_paint, SkCanvas::kStrict_SrcRectConstraint);
+    auto constraint = whole_image ? SkCanvas::kFast_SrcRectConstraint : SkCanvas::kStrict_SrcRectConstraint;
+    tile_recorder.beginRecording(tile_bounds)->drawImageRect(&image, to_skia_rect(source_rect), SkRect::MakeWH(source_rect.width(), source_rect.height()), sampling, &tile_paint, constraint);
     return tile_recorder.finishRecordingAsPicture()->makeShader(tile_mode_x, tile_mode_y, sampling.filter, &matrix, &tile_bounds);
 }
 
@@ -720,12 +769,11 @@ Optional<SkPaint> SkiaPainter::skia_paint_of(RustFFI::FfiPaint const& fill_paint
         auto image = image_frame.has_value() ? m_resources.image_of_image_frame(*image_frame->frame, fill_paint.image_frame_id) : nullptr;
         if (!image)
             return {};
-        auto should_force_dark = fill_paint.pattern.apply_force_dark && image_frame->should_force_dark(fill_paint.pattern.force_dark_as_fill);
-        shader = image_pattern_shader(*image, fill_paint.pattern, should_force_dark ? force_dark_image_color_filter(fill_paint.pattern.force_dark_as_fill) : nullptr, image_frame);
+        shader = image_pattern_shader(*image, fill_paint, image_frame);
         break;
     }
     case RustFFI::PaintSourceKind::RasterPattern:
-        shader = image_pattern_shader(*static_cast<SkImage*>(fill_paint.raster), fill_paint.pattern, nullptr);
+        shader = image_pattern_shader(*static_cast<SkImage*>(fill_paint.raster), fill_paint);
         break;
     }
     paint.setAlphaf(paint.getAlphaf() * fill_paint.opacity);

@@ -28,7 +28,7 @@ use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background::{paint_drawn_image, paint_image_content, to_gfx_scaling_mode};
 use crate::painting::replaced_paint_facts::{ImagePaintFacts, ReplacedPaintFacts, VideoPaintFacts};
 use crate::painting::view_transition_image::ViewTransitionImage;
-use libgfx_rust::{Color, CornerRadii, CornerRadius, FloatRect, IntRect, ScalingMode};
+use libgfx_rust::{Color, CornerRadii, CornerRadius, FloatRect, FloatSize, IntRect, ScalingMode};
 
 /// The content box of a replaced box in device pixels: the inner edges of its border as the border painter draws them,
 /// inset by its padding. At a fractional device pixel ratio, a border width snapped to whole device pixels isn't exact
@@ -144,7 +144,7 @@ pub(crate) fn paint_replaced_image_content<O: Observer>(
     paintable: NodeSlotId,
     content: &crate::painting::image_content::ImageContent,
     dest_rect: FloatRect,
-    object_size: Option<CssPixelSize>,
+    object_size: Option<FloatSize>,
     image_rendering: u8,
 ) {
     paint_image_content(
@@ -247,7 +247,10 @@ fn paint_fitted_image<O: Observer>(
                 paintable,
                 &facts.content,
                 dest_rect,
-                (object_fit == object_fit::FILL).then_some(image_rect.size()),
+                (object_fit == object_fit::FILL).then(|| FloatSize {
+                    width: image_rect.width.to_float(),
+                    height: image_rect.height.to_float(),
+                }),
                 image_rendering,
             );
         });

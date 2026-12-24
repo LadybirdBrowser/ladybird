@@ -1,0 +1,17 @@
+<!doctype html>
+<link rel="match" href="../expected/thin-spaced-gradient-at-1.25-dpr-ref.html" />
+<script>
+    internals.setDevicePixelRatio(1.25);
+</script>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        width: 20px;
+        height: 4px;
+        padding-right: 20px;
+        background: linear-gradient(red 40%, blue 40%) 0 0.25px / 20px 1px space no-repeat padding-box content-box;
+    }
+</style>
+<div></div>

@@ -1,0 +1,14 @@
+<!doctype html>
+<link rel="match" href="../expected/oversized-spaced-background-ref.html" />
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-800" />
+<style>
+    section { width: 80px; height: 60px; overflow: hidden; }
+    div { width: 10000px; height: 20px; background-repeat: space no-repeat; background-size: 2px 20000px; }
+    #image { background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 20000'><rect width='1' height='20000' fill='green'/></svg>"); }
+    #foreign {
+        background-size: 2px 70000px;
+        background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><rect width='100%25' height='100%25' fill='green'/><foreignObject width='1' height='1'/></svg>");
+    }
+    #gradient { background-image: linear-gradient(to right, green 50%, transparent 50%); }
+</style>
+<section><div id="image"></div><div id="gradient"></div><div id="foreign"></div></section>

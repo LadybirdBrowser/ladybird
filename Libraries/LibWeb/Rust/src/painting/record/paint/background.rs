@@ -737,7 +737,7 @@ pub(crate) fn paint_image_content<O: Observer>(
     source: crate::painting::record::vector_images::VectorImageSource,
     content: &crate::painting::image_content::ImageContent,
     dest_rect: FloatRect,
-    object_size: Option<crate::css::css_pixels::CssPixelSize>,
+    object_size: Option<FloatSize>,
     image_rendering: u8,
     blend: Blend,
     force_dark_role: ForceDarkRole,
@@ -1011,9 +1011,60 @@ fn paint_image_layer<O: Observer>(
     };
     let tile_count = tile_columns * tile_rows;
 
+    // On an axis with no repeat, the tile is drawn between whole device pixels, which can be one more than its own size.
+    let raster_tile_size = {
+        let (size, snapped) = (
+            converter.rounded_device_size(image_rect.size()),
+            tile_device_rect(image_rect),
+        );
+        IntSize {
+            width: if repeat_x { size.width } else { snapped.width },
+            height: if repeat_y { size.height } else { snapped.height },
+        }
+    };
+
+    let device_scale = recorder.inputs.device_pixels_per_css_pixel;
+    let tile_role = || match &facts.content {
+        crate::painting::image_content::ImageContent::Raster(image) if repeat_x || repeat_y => {
+            let tile = converter.rounded_device_rect(image_rect);
+            crate::painting::force_dark::role_for_repeated_background(
+                ForceDarkRole::Background,
+                if repeat_x { clip_rect.width } else { tile.width } as f32,
+                if repeat_y { clip_rect.height } else { tile.height } as f32,
+                device_scale,
+                image.natural_size(),
+            )
+        }
+        _ => ForceDarkRole::Background,
+    };
+    let spaced = repeat_x_has_gap || repeat_y_has_gap;
+    let pattern_geometry = || {
+        let scale = converter.device_pixels_per_css_pixel() as f32;
+        let mut dest_rect = tile_device_rect(image_rect).to_float();
+        if repeat_x {
+            dest_rect.x = image_rect.x.to_float() * scale;
+            dest_rect.width = image_rect.width.to_float() * scale;
+        }
+        if repeat_y {
+            dest_rect.y = image_rect.y.to_float() * scale;
+            dest_rect.height = image_rect.height.to_float() * scale;
+        }
+        let tile_step = FloatSize {
+            width: if repeat_x {
+                x_step.to_float() * scale
+            } else {
+                dest_rect.width
+            },
+            height: if repeat_y {
+                y_step.to_float() * scale
+            } else {
+                dest_rect.height
+            },
+        };
+        (dest_rect, tile_step)
+    };
     if let (None, Some(single_pixel_color)) = (&gradient, facts.single_pixel_color)
-        && !repeat_x_has_gap
-        && !repeat_y_has_gap
+        && !spaced
     {
         // OPTIMIZATION: The first and last tiles bound the fill, without enumerating every tile in the scrollable area.
         // Round both tiles separately to preserve the one-device-pixel minimum size at the end of each repeated axis.
@@ -1063,30 +1114,26 @@ fn paint_image_layer<O: Observer>(
         }
     } else if facts.content != crate::painting::image_content::ImageContent::None
         && ((repeat_x || repeat_y) || blend.compositing_and_blending_operator != CompositingAndBlendingOperator::Normal)
-        && !repeat_x_has_gap
-        && !repeat_y_has_gap
+        && (!spaced
+            || matches!(
+                &facts.content,
+                crate::painting::image_content::ImageContent::Vector { .. }
+            ))
     {
         // Use a dedicated painting command for repeated images instead of recording a separate command for each
         // instance of a repeated background, so the painter has the opportunity to optimize the painting of
         // repeated images.
-        // NB: Tiles repeat in all directions at a whole device pixel size. Round the tile at the background position to
+        // NB: Gapless patterns repeat at a whole device pixel size. Round the tile at the background position to
         //     get that size, as a tile any number of steps away can round to a different one. A lone tile has to stay
         //     where it is: only the tile that tile_count found covers the clip, and it is the only one that we paint.
-        let mut dest_rect = converter.rounded_device_rect(if tile_count == 1.0 {
+        let mut dest_rect = tile_device_rect(if tile_count == 1.0 {
             image_rect
         } else {
             anchor_tile_rect
         });
-        // If the image's dimensions were rounded to zero then they need to be restored to avoid a crash.
-        if dest_rect.width == 0 {
-            dest_rect.width = 1;
-        }
-        if dest_rect.height == 0 {
-            dest_rect.height = 1;
-        }
         // NB: Whole tile steps don't change what repeats, but the painter works in floats, which can't hold the phase
         //     of a distant tile. Keep the origin next to the clip.
-        if tile_count != 1.0 {
+        if !spaced && tile_count != 1.0 {
             if repeat_x {
                 dest_rect.x = first_tile_start(dest_rect.x, clip_rect.x, dest_rect.width);
             }
@@ -1094,7 +1141,12 @@ fn paint_image_layer<O: Observer>(
                 dest_rect.y = first_tile_start(dest_rect.y, clip_rect.y, dest_rect.height);
             }
         }
-        if let crate::painting::image_content::ImageContent::Vector { image, .. } = &facts.content {
+        if let crate::painting::image_content::ImageContent::Vector {
+            image,
+            has_active_view_box,
+            ..
+        } = &facts.content
+        {
             use crate::painting::record::vector_images::{
                 VectorImageRenderGeometry, VectorImageRenderRequest, vector_image_render_geometry,
             };
@@ -1106,29 +1158,22 @@ fn paint_image_layer<O: Observer>(
                 (dest_rect.width, dest_rect.height),
                 (dest_rect.width, dest_rect.height),
             );
-            let tree = recorder.paint_state.visual_context_tree.as_ref().unwrap();
-            let mut spatial = recorder.recorder.accumulated_visual_context().spatial;
-            let mut is_untransformed = recorder.recorder.ambient_inline_transform().is_none();
-            while is_untransformed && spatial != VISUAL_VIEWPORT_NODE_INDEX {
-                let node = &tree.spatial_nodes[spatial.0 as usize];
-                is_untransformed = !matches!(node.data, SpatialData::Transform(_) | SpatialData::Perspective(_));
-                spatial = node.parent;
-            }
-            let destination_size = IntSize {
-                width: dest_rect.width,
-                height: dest_rect.height,
-            };
-            // The tile is rasterized before its transforms apply, so it is recorded at the scale they accumulate to,
-            // the way other vector images are, but never smaller than its destination. Otherwise, a transform that
-            // enlarges the tile enlarges the pixels of its raster. Nearest-neighbor scaling shows the pixels of a tile
-            // that has the size of its destination.
-            let scaled_tile_size = if is_untransformed || scaling_mode == ScalingMode::NearestNeighbor {
-                None
+            let (dest_rect, tile_step) = if spaced {
+                pattern_geometry()
             } else {
-                scaled_size_of_repeated_vector_tile(
-                    destination_size,
-                    recorder.accumulated_2d_scale_at(recorder.recorder.accumulated_visual_context().spatial),
+                (
+                    dest_rect.to_float(),
+                    FloatSize {
+                        width: dest_rect.width as f32,
+                        height: dest_rect.height as f32,
+                    },
                 )
+            };
+            let (is_untransformed, scaled_tile_size) =
+                repeated_vector_tile_size(recorder, dest_rect, scaling_mode, spaced);
+            let destination_size = IntSize {
+                width: (dest_rect.width.round() as i32).max(1),
+                height: (dest_rect.height.round() as i32).max(1),
             };
             // The image is rendered at one scale in both axes, in a viewport of the size of the destination, since a
             // viewport of other proportions can change how the image is laid out.
@@ -1137,30 +1182,36 @@ fn paint_image_layer<O: Observer>(
             let css_dest_rect = FloatRect::new(
                 0.0,
                 0.0,
-                dest_rect.width as f32 / device_scale,
-                dest_rect.height as f32 / device_scale,
+                dest_rect.width / device_scale,
+                dest_rect.height / device_scale,
             );
-            let geometry = match scaled_tile_size {
-                Some(tile_size) => {
-                    let scale = tile_size.width as f32 / dest_rect.width as f32 * device_scale;
-                    vector_image_render_geometry(
-                        css_dest_rect,
-                        FloatSize {
-                            width: scale,
-                            height: scale,
-                        },
-                        false,
-                        device_scale,
-                    )
-                }
-                None => VectorImageRenderGeometry {
+            let tile_size = scaled_tile_size.unwrap_or(destination_size);
+            let mut geometry = if spaced || scaled_tile_size.is_some() {
+                let scale =
+                    device_scale * tile_size.width.max(tile_size.height) as f32 / dest_rect.width.max(dest_rect.height);
+                vector_image_render_geometry(
+                    css_dest_rect,
+                    FloatSize {
+                        width: scale,
+                        height: scale,
+                    },
+                    spaced && *has_active_view_box,
+                    device_scale,
+                )
+            } else {
+                VectorImageRenderGeometry {
                     css_width: CssPixels::nearest_value_for_f32(css_dest_rect.width),
                     css_height: CssPixels::nearest_value_for_f32(css_dest_rect.height),
                     raster_scale: device_scale,
                     list_size: destination_size,
-                },
+                }
             };
-            let tile_size = scaled_tile_size.unwrap_or(destination_size);
+            if spaced && *has_active_view_box {
+                geometry.fit_view_box_to_object(FloatSize {
+                    width: image_rect.width.to_float(),
+                    height: image_rect.height.to_float(),
+                });
+            }
             let display_list_id = recorder.vector_image_placeholder(VectorImageRenderRequest::new(
                 vector_image_source,
                 geometry.css_width,
@@ -1174,32 +1225,25 @@ fn paint_image_layer<O: Observer>(
             if blend.compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
                 && tile_count == 1.0
                 && is_untransformed
+                && !spaced
             {
                 recorder
                     .recorder
-                    .paint_vector_image_records(display_list_id, dest_rect.to_float(), tile_size);
+                    .paint_vector_image_records(display_list_id, dest_rect, tile_size);
                 return;
             }
             let group = recorder.recorder.begin_repeated_tile();
             recorder.recorder.paint_vector_image_records(
                 display_list_id,
-                FloatRect::new(
-                    0.0,
-                    0.0,
-                    geometry.list_size.width as f32,
-                    geometry.list_size.height as f32,
-                ),
+                FloatRect::new(0.0, 0.0, tile_size.width as f32, tile_size.height as f32),
                 geometry.list_size,
             );
             recorder.recorder.finish_repeated_tile(
                 group,
-                dest_rect.to_float(),
+                dest_rect,
                 clip_rect,
                 tile_size,
-                FloatSize {
-                    width: dest_rect.width as f32,
-                    height: dest_rect.height as f32,
-                },
+                tile_step,
                 scaling_mode,
                 blend,
                 Repeat {
@@ -1275,7 +1319,11 @@ fn paint_image_layer<O: Observer>(
                     natural_size,
                 );
                 recorder.recorder.draw_repeated_decoded_image_frame(
-                    tile_device_rect,
+                    tile_device_rect.to_float(),
+                    FloatSize {
+                        width: tile_device_rect.width as f32,
+                        height: tile_device_rect.height as f32,
+                    },
                     clip_device_rect,
                     frame_id,
                     scaling_mode,
@@ -1286,47 +1334,67 @@ fn paint_image_layer<O: Observer>(
                 );
             }
         }
-    } else if let Some((style, value)) = gradient
-        && (tile_count > MAX_DIRECT_GRADIENT_TILES
-            || (repeat_x && css_clip_rect.width.to_double() >= 2.0 * image_rect.width.to_double())
-            || (repeat_y && css_clip_rect.height.to_double() >= 2.0 * image_rect.height.to_double()))
-        && let Some(tile_size) = cached_gradient_tile_size(converter.rounded_device_size(image_rect.size()), tile_count)
+    } else if (spaced
+        || (gradient.is_some()
+            && (tile_count > MAX_DIRECT_GRADIENT_TILES
+                || (repeat_x && css_clip_rect.width.to_double() >= 2.0 * image_rect.width.to_double())
+                || (repeat_y && css_clip_rect.height.to_double() >= 2.0 * image_rect.height.to_double()))))
+        && let Some(tile_size) = repeated_tile_size(raster_tile_size, tile_count, gradient.is_some() && !spaced)
     {
         if clip_rect.is_empty() {
             return;
         }
 
-        // Rasterize when at least two full tiles fit on a repeating axis. A background-sized gradient may
-        // also touch adjacent tiles at the borders, but gains nothing from an intermediate raster.
-        // Record a gradient once and let the player repeat its raster, including any space between tiles.
-        // Keep the content local to the tile so moving the background can reuse the same cached raster.
-        let scale = converter.device_pixels_per_css_pixel() as f32;
-        let dest_rect = FloatRect::new(
-            image_rect.x.to_float() * scale,
-            image_rect.y.to_float() * scale,
-            image_rect.width.to_float() * scale,
-            image_rect.height.to_float() * scale,
+        let (dest_rect, tile_step) = pattern_geometry();
+        if let crate::painting::image_content::ImageContent::Raster(image) = &facts.content {
+            let frame_id = recorder.register_image(image);
+            let scaling_mode = to_gfx_scaling_mode(
+                inputs.image_rendering,
+                image.natural_size(),
+                (tile_size.width, tile_size.height),
+            );
+            let role = crate::painting::force_dark::role_for_image(
+                tile_role(),
+                dest_rect.width,
+                dest_rect.height,
+                device_scale,
+                image.natural_size(),
+            );
+            recorder.recorder.draw_repeated_decoded_image_frame(
+                dest_rect,
+                tile_step,
+                clip_rect,
+                frame_id,
+                scaling_mode,
+                repeat_x,
+                repeat_y,
+                blend,
+                role,
+            );
+            return;
+        }
+        let Some((style, value)) = gradient else { return };
+        let scaling_mode = to_gfx_scaling_mode(
+            inputs.image_rendering,
+            (tile_size.width, tile_size.height),
+            (tile_size.width, tile_size.height),
         );
-        let tile_step = FloatSize {
-            width: if repeat_x {
-                x_step.to_float() * scale
-            } else {
-                dest_rect.width
-            },
-            height: if repeat_y {
-                y_step.to_float() * scale
-            } else {
-                dest_rect.height
-            },
-        };
-        let gradient = resolve_gradient_paint(style, value, image_rect.size());
+        let tile_size = repeated_vector_tile_size(recorder, dest_rect, scaling_mode, spaced)
+            .1
+            .unwrap_or(tile_size);
+        let group = recorder.recorder.begin_repeated_tile();
+        let snapped = snapped_size(dest_rect.width as i32, dest_rect.height as i32);
+        let size = CssPixelSize::new(
+            if repeat_x { image_rect.width } else { snapped.width },
+            if repeat_y { image_rect.height } else { snapped.height },
+        );
+        let gradient = resolve_gradient_paint(style, value, size);
         // The image pattern scales the raster back to the destination tile. Apply the inverse scale here so absolute
         // lengths in the gradient stay in place.
         let transform = AffineTransform::identity().scaled(
             tile_size.width as f32 / dest_rect.width,
             tile_size.height as f32 / dest_rect.height,
         );
-        let group = recorder.recorder.begin_repeated_tile();
         let previous_transform = recorder.recorder.set_ambient_inline_transform(Some(transform));
         recorder.trace_paint(Operation::Named(Some(paintable), "background-tile"), |recorder| {
             record_gradient_fill(
@@ -1343,11 +1411,7 @@ fn paint_image_layer<O: Observer>(
             clip_rect,
             tile_size,
             tile_step,
-            to_gfx_scaling_mode(
-                inputs.image_rendering,
-                (tile_size.width, tile_size.height),
-                (tile_size.width, tile_size.height),
-            ),
+            scaling_mode,
             blend,
             Repeat {
                 x: repeat_x,
@@ -1355,20 +1419,7 @@ fn paint_image_layer<O: Observer>(
             },
         );
     } else {
-        // Tiles spaced apart are judged like the gapless repetition of the same image.
-        let tile_role = match &facts.content {
-            crate::painting::image_content::ImageContent::Raster(image) if repeat_x || repeat_y => {
-                let tile = converter.rounded_device_rect(image_rect);
-                crate::painting::force_dark::role_for_repeated_background(
-                    ForceDarkRole::Background,
-                    if repeat_x { clip_rect.width } else { tile.width } as f32,
-                    if repeat_y { clip_rect.height } else { tile.height } as f32,
-                    recorder.inputs.device_pixels_per_css_pixel,
-                    image.natural_size(),
-                )
-            }
-            _ => ForceDarkRole::Background,
-        };
+        let tile_role = tile_role();
         for image_device_rect in device_rects(image_rect) {
             let dest_rect = image_device_rect.to_float();
             if let Some((style, value)) = gradient {
@@ -1391,22 +1442,46 @@ fn paint_image_layer<O: Observer>(
     }
 }
 
-fn cached_gradient_tile_size(size: IntSize, tile_count: f64) -> Option<IntSize> {
+fn repeated_vector_tile_size<O: Observer>(
+    recorder: &PaintRecorder<'_, O>,
+    dest_rect: FloatRect,
+    scaling_mode: ScalingMode,
+    spaced: bool,
+) -> (bool, Option<IntSize>) {
+    let mut spatial = recorder.recorder.accumulated_visual_context().spatial;
+    let mut is_untransformed = recorder.recorder.ambient_inline_transform().is_none();
+    while is_untransformed && spatial != VISUAL_VIEWPORT_NODE_INDEX {
+        let tree = recorder.paint_state.visual_context_tree.as_ref().unwrap();
+        let node = &tree.spatial_nodes[spatial.0 as usize];
+        is_untransformed = !matches!(node.data, SpatialData::Transform(_) | SpatialData::Perspective(_));
+        spatial = node.parent;
+    }
+    let scaled = if is_untransformed || (!spaced && scaling_mode == ScalingMode::NearestNeighbor) {
+        None
+    } else {
+        scaled_size_of_repeated_vector_tile(
+            FloatSize {
+                width: dest_rect.width,
+                height: dest_rect.height,
+            },
+            recorder.accumulated_2d_scale_at(recorder.recorder.accumulated_visual_context().spatial),
+            spaced,
+        )
+    };
+    (is_untransformed, scaled)
+}
+
+fn repeated_tile_size(size: IntSize, tile_count: f64, is_gradient: bool) -> Option<IntSize> {
+    const MAX_TILE_DIMENSION: i32 = 16384;
+    const MAX_GRADIENT_TILE_PIXELS: i64 = 1024 * 1024;
     let size = IntSize {
         width: size.width.max(1),
         height: size.height.max(1),
     };
-    // Preserve the fallback for enormous tile counts: recording every tile can overflow the display list.
-    if tile_count > MAX_DIRECT_GRADIENT_TILES {
-        return Some(size);
-    }
-    // Keep large gradients analytic instead of allocating a large bitmap just to repeat them a few times.
-    const MAX_TILE_DIMENSION: i32 = 16384;
-    const MAX_TILE_PIXELS: i64 = 1024 * 1024;
-    (size.width <= MAX_TILE_DIMENSION
+    let small_gradient = size.width <= MAX_TILE_DIMENSION
         && size.height <= MAX_TILE_DIMENSION
-        && i64::from(size.width) * i64::from(size.height) <= MAX_TILE_PIXELS)
-        .then_some(size)
+        && i64::from(size.width) * i64::from(size.height) <= MAX_GRADIENT_TILE_PIXELS;
+    (!is_gradient || tile_count > MAX_DIRECT_GRADIENT_TILES || small_gradient).then_some(size)
 }
 
 fn fraction_to_int(numerator: CssPixels, denominator: CssPixels) -> i32 {
@@ -1416,26 +1491,41 @@ fn fraction_to_int(numerator: CssPixels, denominator: CssPixels) -> i32 {
     numerator.div_as_fraction(denominator).to_int()
 }
 
-/// The most device pixels that the tile of a repeated vector image is recorded with, where its transforms enlarge it,
-/// and the most along one side.
+/// The most device pixels that the tile of a repeated vector image without space between its tiles is recorded with,
+/// where its transforms enlarge it, and the most along one side.
 const MAXIMUM_SCALED_VECTOR_TILE_AREA: f32 = 2048.0 * 2048.0;
 const MAXIMUM_SCALED_VECTOR_TILE_DIMENSION: f32 = 8192.0;
 
-/// The size to record the tile of a repeated vector image at, for the scale that its transforms accumulate to. The tile
-/// is scaled by the larger of the two axes, as far as the limits on its size allow. And a tile scaled to a fraction of
-/// a pixel would be cut off there, or left partly covered, so the scale is lowered to the nearest one that gives the
-/// tile a whole number of pixels on each side. None where that leaves the tile at the size of its destination, which it
-/// is never recorded smaller than.
-fn scaled_size_of_repeated_vector_tile(destination_size: IntSize, accumulated_scale: FloatSize) -> Option<IntSize> {
-    let width = destination_size.width as f32;
-    let height = destination_size.height as f32;
+/// Whole-pixel tiles without space between them keep their aspect ratio exactly. Any other tile needs a whole raster on
+/// each axis, independent of the step the pattern repeats at.
+fn scaled_size_of_repeated_vector_tile(
+    destination_size: FloatSize,
+    accumulated_scale: FloatSize,
+    spaced: bool,
+) -> Option<IntSize> {
+    let FloatSize { width, height } = destination_size;
     let scale = accumulated_scale.width.max(accumulated_scale.height);
-    if !scale.is_finite() {
+    if !scale.is_finite() || width <= 0.0 || height <= 0.0 {
         return None;
     }
-    let scale = scale
-        .min((MAXIMUM_SCALED_VECTOR_TILE_AREA / (width * height)).sqrt())
-        .min(MAXIMUM_SCALED_VECTOR_TILE_DIMENSION / width.max(height));
+    let scale = if spaced {
+        // A tile that's too large for one raster is drawn directly in each place, which keeps its detail.
+        scale
+    } else {
+        scale
+            .min((MAXIMUM_SCALED_VECTOR_TILE_AREA / (width * height)).sqrt())
+            .min(MAXIMUM_SCALED_VECTOR_TILE_DIMENSION / width.max(height))
+    };
+    if spaced || width.fract() != 0.0 || height.fract() != 0.0 {
+        return (scale > 1.0).then(|| IntSize {
+            width: ((width * scale).round() as i32).max(1),
+            height: ((height * scale).round() as i32).max(1),
+        });
+    }
+    let destination_size = IntSize {
+        width: width as i32,
+        height: height as i32,
+    };
     let mut divisor = destination_size.width;
     let mut remainder = destination_size.height;
     while remainder != 0 {
@@ -1663,14 +1753,31 @@ mod tests {
     use super::*;
 
     fn tile_size(width: i32, height: i32, scale_x: f32, scale_y: f32) -> Option<(i32, i32)> {
+        tile_size_with_space(width, height, scale_x, scale_y, false)
+    }
+
+    fn tile_size_with_space(width: i32, height: i32, scale_x: f32, scale_y: f32, spaced: bool) -> Option<(i32, i32)> {
         scaled_size_of_repeated_vector_tile(
-            IntSize { width, height },
+            FloatSize {
+                width: width as f32,
+                height: height as f32,
+            },
             FloatSize {
                 width: scale_x,
                 height: scale_y,
             },
+            spaced,
         )
         .map(|size| (size.width, size.height))
+    }
+
+    #[test]
+    fn large_repetitions_are_recorded_at_any_tile_size() {
+        for (width, height) in [(1, 1), (4096, 4097), (16385, 1), (1, 20000)] {
+            let tile = IntSize { width, height };
+            assert_eq!(repeated_tile_size(tile, 4097.0, false), Some(tile));
+            assert_eq!(repeated_tile_size(tile, 4097.0, true), Some(tile));
+        }
     }
 
     #[test]
@@ -1695,6 +1802,9 @@ mod tests {
         assert_eq!(tile_size(24, 24, 1.03, 1.0), None);
         // A scale just short of a whole size gives that size.
         assert_eq!(tile_size(24, 24, 3.9999998, 3.9999998), Some((96, 96)));
+        assert_eq!(tile_size(101, 51, 1.5, 1.5), None);
+        assert_eq!(tile_size_with_space(101, 51, 1.5, 1.5, true), Some((152, 77)));
+        assert_eq!(tile_size_with_space(101, 51, 0.5, 0.5, true), None);
     }
 
     #[test]
@@ -1706,5 +1816,8 @@ mod tests {
 
         assert_eq!(tile_size(4096, 4096, 4.0, 4.0), None);
         assert_eq!(tile_size(10000, 16, 4.0, 4.0), None);
+
+        assert_eq!(tile_size_with_space(1500, 1500, 4.0, 4.0, true), Some((6000, 6000)));
+        assert_eq!(tile_size_with_space(10000, 16, 4.0, 4.0, true), Some((40000, 64)));
     }
 }

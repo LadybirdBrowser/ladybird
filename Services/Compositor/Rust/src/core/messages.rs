@@ -394,6 +394,7 @@ impl MessagesFromWebContent<'_> {
         raster.rasterize(target, &resources, |painter| {
             let frame = ReplayFrame {
                 scroll_offsets: &scroll_offsets,
+                stable_image: &|id| resources.image_has_original_pixels(id.0),
                 current_video_frame: &current_video_frame,
                 current_canvas_surface: &current_canvas_surface,
                 ..ReplayFrame::unscrolled(time_ns)
