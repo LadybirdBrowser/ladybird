@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Keyframes with same easing and timeline offset are merged.
+Pass	Keyframes with same timeline offset but different easing function are not merged.

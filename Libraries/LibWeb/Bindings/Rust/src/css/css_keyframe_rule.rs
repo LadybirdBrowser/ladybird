@@ -49,7 +49,11 @@ impl CSSKeyframeRule {
             if index != 0 {
                 text.push_str(", ");
             }
-            serialize_a_number(&mut text, *key);
+            if let Some(range_name) = key.range_name() {
+                text.push_str(range_name);
+                text.push(' ');
+            }
+            serialize_a_number(&mut text, key.percentage);
             text.push('%');
         }
         Utf16String::from_utf8(&text)

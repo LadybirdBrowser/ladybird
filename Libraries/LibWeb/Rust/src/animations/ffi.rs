@@ -782,7 +782,7 @@ unsafe fn set_effect_keyframes(effect: &EffectHandle, keyframes: *const c_void) 
         return false;
     }
     let keyframes = keyframes.cast::<KeyframeSet>();
-    let current = effect.borrow().keyframes().map_or(std::ptr::null(), Arc::as_ptr);
+    let current = effect.borrow().given_keyframes().map_or(std::ptr::null(), Arc::as_ptr);
     if std::ptr::eq(current, keyframes) {
         return false;
     }

@@ -169,7 +169,10 @@ pub extern "C" fn rust_rule_materialize_import(
 
 impl NativeRuleView<'_> {
     /// Each keyframe block of the `@keyframes` rule this views: its keys and its declarations.
-    pub fn for_each_keyframe(&self, mut visit: impl FnMut(&[f64], SharedDeclarationBlock)) {
+    pub fn for_each_keyframe(
+        &self,
+        mut visit: impl FnMut(&[crate::css::keyframes::KeyframeSelector], SharedDeclarationBlock),
+    ) {
         assert!(self.rule.rule_type() == NativeRuleType::Keyframes);
         let _ = self.rule.visit_children(&mut |frame| {
             let (keys, declarations) = frame.keyframe();
@@ -234,7 +237,7 @@ impl<'a> RuleRef<'a> {
         }
     }
 
-    pub fn keyframe(self) -> (&'a [f64], SharedDeclarationBlock) {
+    pub fn keyframe(self) -> (&'a [crate::css::keyframes::KeyframeSelector], SharedDeclarationBlock) {
         match self {
             Self::Materialized(rule) => {
                 let RulePayload::Keyframe(frame) = &rule.payload else {

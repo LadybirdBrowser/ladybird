@@ -9,7 +9,7 @@
 
 use super::animation::{AnimationCell, AnimationHandle, WeakAnimationHandle};
 use super::easing::CompactEasing;
-use super::keyframes::{KeyframeOrigin, KeyframeSet, NamedRangeKeyframes};
+use super::keyframes::{KeyframeOrigin, KeyframeSet};
 use super::timeline_state::{TimelineState, time_unit};
 use super::timing::{self, AnimationEffectPhase, AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
 use super::weak_record_set::WeakRecordSet;
@@ -185,14 +185,14 @@ pub(crate) struct AnimationEffectRecord {
     observation_sample_task_generation: Option<NonZeroU64>,
     /// What the host built of the effect for the compositor, made when it first builds anything.
     compositor_animation_state: Option<Box<CompositorAnimationEffectState>>,
-    /// The keyframes script gave the effect, where some are attached to named timeline ranges, which its keyframe set
-    /// is made of once the timeline of the associated animation places them.
+    /// The keyframes the effect was given, where some are attached to named timeline ranges, which the keyframes it
+    /// runs are made of once the timeline of the associated animation places them.
     named_range_keyframes: Option<Box<PlacedNamedRangeKeyframes>>,
 }
 
 /// Keyframes some of which are attached to named timeline ranges, and where a timeline last placed those.
 struct PlacedNamedRangeKeyframes {
-    keyframes: NamedRangeKeyframes,
+    keyframes: Arc<KeyframeSet>,
     /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
     /// The computed keyframe offset of each keyframe attached to a named timeline range, at its own index.
     computed_offsets: Vec<Option<f64>>,
@@ -274,36 +274,18 @@ impl AnimationEffectRecord {
         self.place_named_range_keyframes(timeline);
     }
 
-    /// Sets the keyframes of the effect to `keyframes`, some of which are attached to named timeline ranges, and places
-    /// those on `timeline`, the timeline of the associated animation as it sees it, if any.
-    pub(crate) fn set_named_range_keyframes(
-        &mut self,
-        keyframes: NamedRangeKeyframes,
-        timeline: Option<&TimelineState>,
-    ) {
-        let computed_offsets = keyframes.computed_offsets(timeline);
-        self.set_keyframes(Some(Arc::new(KeyframeSet::from_named_range_keyframes(
-            &keyframes,
-            &computed_offsets,
-        ))));
-        self.named_range_keyframes = Some(Box::new(PlacedNamedRangeKeyframes {
-            keyframes,
-            computed_offsets,
-        }));
-    }
-
     /// Places the keyframes of the effect that are attached to named timeline ranges on `timeline`, the timeline of the
     /// associated animation as it sees it, if any, and answers whether that moved any of them.
     pub(crate) fn place_named_range_keyframes(&mut self, timeline: Option<&TimelineState>) -> bool {
         let Some(placed) = self.named_range_keyframes.as_mut() else {
             return false;
         };
-        let computed_offsets = placed.keyframes.computed_offsets(timeline);
+        let computed_offsets = placed.keyframes.named_range_keyframe_offsets(timeline);
         if computed_offsets == placed.computed_offsets {
             return false;
         }
+        let keyframes = placed.keyframes.placed(&computed_offsets);
         placed.computed_offsets = computed_offsets;
-        let keyframes = KeyframeSet::from_named_range_keyframes(&placed.keyframes, &placed.computed_offsets);
         self.describe().keyframe_set = Some(Arc::new(keyframes));
         true
     }
@@ -313,17 +295,26 @@ impl AnimationEffectRecord {
     #[must_use]
     pub(crate) fn keyframes_as_if_all_placed(&self) -> Option<Arc<KeyframeSet>> {
         match &self.named_range_keyframes {
-            Some(placed) => Some(Arc::new(KeyframeSet::from_named_range_keyframes(
-                &placed.keyframes,
-                &vec![Some(0.5); placed.keyframes.keyframes.len()],
-            ))),
+            Some(placed) => Some(Arc::new(
+                placed.keyframes.placed(&vec![Some(0.5); placed.computed_offsets.len()]),
+            )),
             None => self.keyframes().cloned(),
         }
     }
 
+    /// The keyframes the effect was given: where some are attached to named timeline ranges, those as given, rather
+    /// than the keyframes it runs once a timeline places them.
+    #[must_use]
+    pub(crate) fn given_keyframes(&self) -> Option<&Arc<KeyframeSet>> {
+        match &self.named_range_keyframes {
+            Some(placed) => Some(&placed.keyframes),
+            None => self.keyframes(),
+        }
+    }
+
     /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
-    /// The computed keyframe offset of each keyframe script gave the effect that is attached to a named timeline range,
-    /// at its own index, where it gave any.
+    /// The computed keyframe offset of each keyframe the effect was given that is attached to a named timeline range,
+    /// at its own index, where it was given any.
     #[must_use]
     pub(crate) fn named_range_keyframe_offsets(&self) -> Option<&[Option<f64>]> {
         self.named_range_keyframes
@@ -362,9 +353,24 @@ impl AnimationEffectRecord {
             .is_none_or(|keyframes| keyframes.may_run_on_the_compositor())
     }
 
+    /// Sets the keyframes of the effect, placing those attached to named timeline ranges on the timeline of the
+    /// associated animation, if any.
     pub(crate) fn set_keyframes(&mut self, keyframes: Option<Arc<KeyframeSet>>) {
         self.named_range_keyframes = None;
-        self.describe().keyframe_set = keyframes;
+        match keyframes {
+            Some(keyframes) if keyframes.has_named_range_keyframes() => {
+                let timeline = self
+                    .associated_animation()
+                    .and_then(|animation| animation.borrow().timeline_state());
+                let computed_offsets = keyframes.named_range_keyframe_offsets(timeline.as_ref());
+                self.describe().keyframe_set = Some(Arc::new(keyframes.placed(&computed_offsets)));
+                self.named_range_keyframes = Some(Box::new(PlacedNamedRangeKeyframes {
+                    keyframes,
+                    computed_offsets,
+                }));
+            }
+            keyframes => self.describe().keyframe_set = keyframes,
+        }
     }
 
     /// Whether the effect's keyframes come from CSS: from a `@keyframes` rule, or a CSS transition.

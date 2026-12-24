@@ -1320,11 +1320,21 @@ impl Emitter {
                 format!("ParsedRulePayload::Keyframes({s})")
             }
             ParsedRulePayload::Keyframe(kf) => {
-                let keys: Vec<String> = kf.keys.iter().map(|&k| Self::emit_f64(k)).collect();
+                let keys: Vec<String> = kf
+                    .keys
+                    .iter()
+                    .map(|key| {
+                        format!(
+                            "KeyframeSelector {{ range: {}, percentage: {} }}",
+                            key.range,
+                            Self::emit_f64(key.percentage)
+                        )
+                    })
+                    .collect();
                 let kname = self.fresh("KFK");
                 writeln!(
                     self.decls,
-                    "static {kname}: [f64; {}] = [{}];",
+                    "static {kname}: [KeyframeSelector; {}] = [{}];",
                     keys.len(),
                     keys.join(", ")
                 )
