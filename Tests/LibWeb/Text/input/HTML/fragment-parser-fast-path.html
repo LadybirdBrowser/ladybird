@@ -136,11 +136,12 @@ test(() => {
     println(`Element siblings: ${middle.previousSibling === before}, ${middle.nextSibling === after}`);
     println(`Text roots: ${before.getRootNode() === mixed}, ${after.getRootNode() === mixed}`);
 
-    const repeated = range.createContextualFragment('<div><span>text</span><input type="checkbox" checked></div>'.repeat(256));
+    const repeated = range.createContextualFragment('<div><span>text</span><a href="#target">link</a><input type="checkbox" checked></div>'.repeat(256));
     internals.gc();
     const intact = Array.from(repeated.children).every(row =>
-        row instanceof HTMLDivElement && row.firstChild instanceof HTMLSpanElement &&
-        row.firstChild.firstChild.data === "text" && row.lastChild instanceof HTMLInputElement && row.lastChild.checked
+        row instanceof HTMLDivElement && row.firstChild instanceof HTMLSpanElement && row.firstChild.firstChild.data === "text" &&
+        row.children[1] instanceof HTMLAnchorElement && row.children[1].hash === "#target" &&
+        row.lastChild instanceof HTMLInputElement && row.lastChild.checked
     );
     println("Repeated rows after GC: " + repeated.childElementCount + ", " + intact);
 

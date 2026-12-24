@@ -117,6 +117,7 @@ pub struct ElementObjectHooks {
 struct ElementClass {
     class_id: NodeClassId,
     layout: NodeClassId,
+    cell_size: u32,
     words: CxxWords,
     allocator: Allocator,
     payload: Option<&'static PayloadClass>,
@@ -347,7 +348,8 @@ impl<P: RustPayload> HTMLElementObjectWithPayload<P> {
 /// A class of HTML elements whose payload Rust defines: the type info of its elements, and how to allocate one.
 pub(crate) struct PayloadClass {
     type_info: CellTypeInfo,
-    allocate: fn(&mut MainThread<'_>, NodeRef, &Allocator, &dyn Fn(NodePointer) -> HTMLElementPrefix) -> NodeRef,
+    allocate:
+        fn(&mut MainThread<'_>, NodeRef, &ElementConstructor<'_>, &dyn Fn(NodePointer) -> HTMLElementPrefix) -> NodeRef,
 }
 
 /// The class of the HTML elements whose payload is `P`.
@@ -367,10 +369,10 @@ pub(crate) const fn payload_class<P: RustPayload>() -> PayloadClass {
 fn allocate_with_payload<P: RustPayload>(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    allocator: &Allocator,
+    constructor: &ElementConstructor<'_>,
     html_element: &dyn Fn(NodePointer) -> HTMLElementPrefix,
 ) -> NodeRef {
-    allocate(main_thread, document, allocator, |node| HTMLElementObjectWithPayload {
+    constructor.allocate_html_element(main_thread, document, |node| HTMLElementObjectWithPayload {
         html_element: html_element(node),
         payload: P::new(),
     })
@@ -640,6 +642,7 @@ pub unsafe extern "C" fn rust_dom_register_element_objects(hooks: &'static Eleme
         ElementClass {
             class_id,
             layout,
+            cell_size: type_infos[index].cell_size,
             words: CxxWords {
                 vtable: vtables.vtable.addr() as u64,
                 null_weak_impl,
@@ -716,14 +719,26 @@ impl From<NodeClassId> for ElementConstructor<'_> {
 impl<'a> ElementConstructor<'a> {
     pub(crate) fn for_parser(class_id: NodeClassId, allocations: &'a ParserAllocations<'a>) -> Self {
         let mut constructor = Self::from(class_id);
-        let class = constructor.class;
-        // Elements with a Rust payload have their own allocation routine and cell size.
-        if class.payload.is_none() {
-            constructor.local = allocations
-                .local_free_list(&class.allocator)
-                .map(|local| (allocations, local));
-        }
+        constructor.local = allocations
+            .local_free_list(&constructor.class.allocator)
+            .map(|local| (allocations, local));
         constructor
+    }
+
+    fn allocate_html_element<T: ElementLayoutObject>(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        document: NodeRef,
+        make: impl FnOnce(NodePointer) -> T,
+    ) -> NodeRef {
+        let allocator = &self.class.allocator;
+        let Some((allocations, local)) = self.local else {
+            return allocate(main_thread, document, allocator, make);
+        };
+        debug_assert!(self.class.cell_size as usize >= size_of::<T>());
+        // SAFETY: The list and cell size come from the same registered class. The cell includes
+        //         the payload whether Rust builds it here or C++ constructs it after the prefix.
+        unsafe { allocations.allocate(main_thread, allocator, local, self.class.cell_size as usize, make) }
     }
 }
 
@@ -759,26 +774,11 @@ pub(super) fn create_element(
     };
     let html_element = |node| HTMLElementPrefix::new(element(node));
     let new_element = match (class.layout, class.payload) {
-        (_, Some(payload)) => (payload.allocate)(main_thread, document, &class.allocator, &html_element),
+        (_, Some(payload)) => (payload.allocate)(main_thread, document, &constructor, &html_element),
         (NodeClassId::HTMLElement, None) => {
-            let make = |node| HTMLElementObject {
+            constructor.allocate_html_element(main_thread, document, |node| HTMLElementObject {
                 html_element: html_element(node),
-            };
-            if let Some((allocations, local)) = constructor.local {
-                // SAFETY: The list belongs to this HTML class. Its registered size includes any C++
-                //         payload, which is constructed after the prefix as usual.
-                unsafe {
-                    allocations.allocate(
-                        main_thread,
-                        &class.allocator,
-                        local,
-                        class_id.facts().cell_size as usize,
-                        make,
-                    )
-                }
-            } else {
-                allocate(main_thread, document, &class.allocator, make)
-            }
+            })
         }
         (NodeClassId::MathMLElement, None) => {
             allocate(main_thread, document, &class.allocator, |node| MathMLElementObject {
