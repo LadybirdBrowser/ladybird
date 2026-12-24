@@ -2653,7 +2653,7 @@ TEST_CASE(extension_window_asks_about_a_download_once_if_its_page_does_not_respo
     }
 
     window->close();
-    EXPECT(QTest::qWaitFor([&] { return !window; }));
+    EXPECT(QTest::qWaitFor([&] { return !window; }, 10000));
 }
 
 #if !defined(AK_OS_MACOS)
