@@ -76,8 +76,8 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 616);
-static_assert(sizeof(HTMLAudioElement) == 616);
+static_assert(sizeof(HTMLMediaElement) == 600);
+static_assert(sizeof(HTMLAudioElement) == 600);
 static_assert(sizeof(HTMLSourceElement) == 184);
 #endif
 
@@ -303,9 +303,9 @@ bool HTMLMediaElement::is_fetching() const
 
 void HTMLMediaElement::initialize_element()
 {
-    m_audio_tracks = AudioTrackList::create(this);
-    m_video_tracks = VideoTrackList::create(this);
-    m_text_tracks = TextTrackList::create(this);
+    m_media_core.audio_tracks = AudioTrackList::create(this);
+    m_media_core.video_tracks = VideoTrackList::create(this);
+    m_media_core.text_tracks = TextTrackList::create(this);
     m_document_observer = DOM::DocumentObserver::create(document());
 
     // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-82
@@ -411,13 +411,8 @@ void HTMLMediaElement::queue_a_media_element_task(GC::Ref<GC::Function<void(HTML
 void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_error);
-    visitor.visit(m_audio_tracks);
-    visitor.visit(m_video_tracks);
-    visitor.visit(m_text_tracks);
+    DOM::RustFFI::rust_html_trace_media_element(&m_media_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_document_observer);
-    visitor.visit(m_media_core.source_candidate);
-    visitor.visit(m_media_core.node_before_pointer);
     visitor.visit(m_pending_play_promises);
     for (auto const& promises : m_play_promises_held_for_kept_tasks)
         visitor.visit(promises.value);
@@ -563,13 +558,6 @@ void HTMLMediaElement::cancel_the_fetching_process()
     m_remote_fetch_data.clear();
 }
 
-void HTMLMediaElement::set_error(GC::Ptr<MediaError> error)
-{
-    m_error = error;
-    m_media_core.error_code = error ? static_cast<u8>(error->code()) : DOM::RustFFI::MEDIA_ERROR_NONE;
-    document().page().active_media_session_tracker().mark_dirty();
-}
-
 static WebIDL::ExceptionOr<void> media_exception_to_exception_or(DOM::RustFFI::MediaException exception)
 {
     switch (exception) {
@@ -677,7 +665,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         self.time_marches_on(TimeMarchesOnReason::Other);
         return false;
     case Step::UnsetActiveFlagOfCues:
-        web_rust_text_track_list_unset_active_flag_of_cues(self.m_text_tracks.ptr());
+        web_rust_text_track_list_unset_active_flag_of_cues(self.text_tracks().ptr());
         return false;
     case Step::UponHasEndedPlaybackPossiblyChanged:
         self.upon_has_ended_playback_possibly_changed();
@@ -710,7 +698,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         // AD-HOC: The task that performs automatic text track selection after a track element's text track is added
         //         is on the same task source, but nothing in the load algorithm queues it again. Queue it again, so
         //         that a track added in the same task as a load is still selected.
-        web_rust_text_track_list_media_element_tasks_removed(self.m_text_tracks.ptr());
+        web_rust_text_track_list_media_element_tasks_removed(self.text_tracks().ptr());
         return false;
     case Step::CancelTheFetchingProcess:
         self.cancel_the_fetching_process();
@@ -732,11 +720,8 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback has ended"_utf16);
         return false;
     }
-    case Step::ClearError:
-        self.set_error(nullptr);
-        return false;
     case Step::FireChangeAtTextTracks:
-        self.m_text_tracks->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::change));
+        self.text_tracks()->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::change));
         return false;
     case Step::FireEvent:
         self.dispatch_event(create_event_for_element(self, event_name_of_media_task(static_cast<DOM::RustFFI::MediaTask>(argument))));
@@ -774,12 +759,12 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         }
         return false;
     case Step::EnableAnAudioTrackIfNoneIsEnabled:
-        if (!self.m_audio_tracks->has_enabled_track() && self.m_audio_tracks->length() > 0)
-            self.m_audio_tracks->item(0)->set_enabled(true);
+        if (!self.audio_tracks()->has_enabled_track() && self.audio_tracks()->length() > 0)
+            self.audio_tracks()->item(0)->set_enabled(true);
         return false;
     case Step::SelectAVideoTrackIfNoneIsSelected:
-        if (self.m_video_tracks->selected_index() == -1 && self.m_video_tracks->length() > 0)
-            self.m_video_tracks->item(0)->set_selected(true);
+        if (self.video_tracks()->selected_index() == -1 && self.video_tracks()->length() > 0)
+            self.video_tracks()->item(0)->set_selected(true);
         return false;
     case Step::NodeDocumentIsFullyActiveForItsObservers:
         return self.document().is_fully_active() && self.document().observers_consider_fully_active();
@@ -803,7 +788,10 @@ void HTMLMediaElement::rust_media_playback_manager_error(DOM::Node* node, size_t
 
 void HTMLMediaElement::rust_set_media_error(DOM::Node* node, u8 code, size_t message)
 {
-    as<HTMLMediaElement>(*node).set_error(MediaError::create(static_cast<MediaError::Code>(code), Utf16String::from_raw(message)));
+    auto& self = as<HTMLMediaElement>(*node);
+    self.m_media_core.error = MediaError::create(static_cast<MediaError::Code>(code), Utf16String::from_raw(message));
+    self.m_media_core.error_code = code;
+    self.document().page().active_media_session_tracker().mark_dirty();
 }
 
 static Utf16FlyString const& event_name_of_media_task(DOM::RustFFI::MediaTask task)
@@ -1040,8 +1028,8 @@ void HTMLMediaElement::play(GC::Ref<WebIDL::Promise> promise)
 
     // 2. If the media element's error attribute is not null and its code is MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise
     //    rejected with a "NotSupportedError" DOMException.
-    if (m_error && m_error->code() == MediaError::Code::SrcNotSupported) {
-        auto exception = WebIDL::NotSupportedError::create(m_error->message());
+    if (error() && error()->code() == MediaError::Code::SrcNotSupported) {
+        auto exception = WebIDL::NotSupportedError::create(error()->message());
         WebIDL::reject_promise(promise, exception);
         return;
     }
@@ -1846,9 +1834,9 @@ bool HTMLMediaElement::should_hold_screen_wake_lock() const
 {
     if (!is<HTMLVideoElement>(*this))
         return false;
-    if (m_video_tracks->selected_index() < 0)
+    if (video_tracks()->selected_index() < 0)
         return false;
-    if (!m_audio_tracks->has_enabled_track())
+    if (!audio_tracks()->has_enabled_track())
         return false;
     if (document().hidden() && !is_picture_in_picture_element())
         return false;
@@ -1871,7 +1859,7 @@ void HTMLMediaElement::handle_data_request(Optional<u64> offset)
 {
     VERIFY(m_remote_fetch_data);
 
-    if (m_error || m_remote_fetch_data->fetching_was_interrupted)
+    if (error() || m_remote_fetch_data->fetching_was_interrupted)
         return;
 
     auto& fetch_controller = m_remote_fetch_data->fetch_controller;
@@ -1907,14 +1895,14 @@ void HTMLMediaElement::set_audio_track_enabled(AudioTrack& audio_track, bool ena
 
 void HTMLMediaElement::add_audio_track(AudioTrack& audio_track)
 {
-    m_audio_tracks->add_track(audio_track);
+    audio_tracks()->add_track(audio_track);
     if (audio_track.enabled())
         update_playback_of_audio_track(audio_track, true);
 }
 
 void HTMLMediaElement::remove_audio_track(AudioTrack& audio_track)
 {
-    if (m_audio_tracks->remove_track(audio_track) && audio_track.enabled())
+    if (audio_tracks()->remove_track(audio_track) && audio_track.enabled())
         update_playback_of_audio_track(audio_track, false);
 }
 
@@ -2058,18 +2046,18 @@ void HTMLMediaElement::set_selected_video_track(GC::Ptr<HTML::VideoTrack> video_
 
 void HTMLMediaElement::add_video_track(VideoTrack& video_track)
 {
-    m_video_tracks->add_track(video_track);
+    video_tracks()->add_track(video_track);
     if (!video_track.selected())
         return;
     // A SourceBuffer selects its first video track before the track is in this list, so another SourceBuffer's track
     // may be selected here already.
-    video_track.unselect_the_other_tracks_in_the_media_element(*m_video_tracks);
+    video_track.unselect_the_other_tracks_in_the_media_element(*video_tracks());
     select_video_track(video_track);
 }
 
 void HTMLMediaElement::remove_video_track(VideoTrack& video_track)
 {
-    if (m_video_tracks->remove_track(video_track) && m_selected_video_track.ptr() == &video_track)
+    if (video_tracks()->remove_track(video_track) && m_selected_video_track.ptr() == &video_track)
         select_video_track(nullptr);
 }
 
@@ -2110,7 +2098,7 @@ void HTMLMediaElement::on_audio_track_added(MediaClient::Track const& track)
     auto audio_track = AudioTrack::create(*this, track);
 
     // 2. Update the media element's audioTracks attribute's AudioTrackList object with the new AudioTrack object.
-    m_audio_tracks->add_track(audio_track);
+    audio_tracks()->add_track(audio_track);
 
     // 3. Let enable be unknown.
     auto enable = TriState::Unknown;
@@ -2130,7 +2118,7 @@ void HTMLMediaElement::on_audio_track_added(MediaClient::Track const& track)
     // 5. If enable is still unknown, then, if the media element does not yet have an enabled audio track, then set enable to true, otherwise,
     //    set enable to false.
     if (enable == TriState::Unknown)
-        enable = !m_audio_tracks->has_enabled_track() ? TriState::True : TriState::False;
+        enable = !audio_tracks()->has_enabled_track() ? TriState::True : TriState::False;
 
     // 6. If enable is true, then enable this audio track, otherwise, do not enable this audio track.
     if (enable == TriState::True)
@@ -2138,7 +2126,7 @@ void HTMLMediaElement::on_audio_track_added(MediaClient::Track const& track)
 
     // 7. Fire an event named addtrack at this AudioTrackList object, using TrackEvent, with the track attribute initialized to the new AudioTrack object.
     auto event = create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), EventNames::addtrack, audio_track);
-    m_audio_tracks->event_target()->dispatch_event(event);
+    audio_tracks()->event_target()->dispatch_event(event);
 }
 
 void HTMLMediaElement::on_video_track_added(MediaClient::Track const& track)
@@ -2147,7 +2135,7 @@ void HTMLMediaElement::on_video_track_added(MediaClient::Track const& track)
     auto video_track = VideoTrack::create(*this, track);
 
     // 2. Update the media element's videoTracks attribute's VideoTrackList object with the new VideoTrack object.
-    m_video_tracks->add_track(video_track);
+    video_tracks()->add_track(video_track);
 
     // 3. Let enable be unknown.
     auto enable = TriState::Unknown;
@@ -2167,7 +2155,7 @@ void HTMLMediaElement::on_video_track_added(MediaClient::Track const& track)
     // 5. If enable is still unknown, then, if the media element does not yet have a selected video track, then set enable to true, otherwise, set
     //    enable to false.
     if (enable == TriState::Unknown)
-        enable = m_video_tracks->selected_index() == -1 ? TriState::True : TriState::False;
+        enable = video_tracks()->selected_index() == -1 ? TriState::True : TriState::False;
 
     // 6. If enable is true, then select this track and unselect any previously selected video tracks, otherwise, do not select this video track.
     //    If other tracks are unselected, then a change event will be fired.
@@ -2176,7 +2164,7 @@ void HTMLMediaElement::on_video_track_added(MediaClient::Track const& track)
 
     // 7. Fire an event named addtrack at this VideoTrackList object, using TrackEvent, with the track attribute initialized to the new VideoTrack object.
     auto event = create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::addtrack, video_track);
-    m_video_tracks->event_target()->dispatch_event(event);
+    video_tracks()->event_target()->dispatch_event(event);
 }
 
 // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
@@ -2192,12 +2180,12 @@ void HTMLMediaElement::on_media_stream_track_added(MediaClient::Track const& tra
     if (track.type() == MediaClient::TrackType::Video) {
         auto video_track = VideoTrack::create(*this, track);
         video_track->set_id(media_stream_track_id);
-        m_video_tracks->add_track(video_track);
+        video_tracks()->add_track(video_track);
         // NB: The first video track of the stream is selected, which is whichever is added while none is. The playback
         //     manager's preferred track is not asked about, as a stream's tracks can leave before they are added.
-        if (m_video_tracks->selected_index() == -1)
+        if (video_tracks()->selected_index() == -1)
             video_track->set_selected(true);
-        m_video_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), EventNames::addtrack, video_track));
+        video_tracks()->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), EventNames::addtrack, video_track));
         update_media_stream_ready_state();
         return;
     }
@@ -2205,10 +2193,10 @@ void HTMLMediaElement::on_media_stream_track_added(MediaClient::Track const& tra
     // All of the stream's audio tracks are enabled, and play mixed together.
     auto audio_track = AudioTrack::create(*this, track);
     audio_track->set_id(media_stream_track_id);
-    m_audio_tracks->add_track(audio_track);
+    audio_tracks()->add_track(audio_track);
     audio_track->set_enabled(true);
 
-    m_audio_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), EventNames::addtrack, audio_track));
+    audio_tracks()->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), EventNames::addtrack, audio_track));
     update_media_stream_ready_state();
 }
 
@@ -2272,8 +2260,8 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
         // 1. Remove the track from the audioTracks attribute's AudioTrackList object or the videoTracks attribute's
         //    VideoTrackList object as appropriate.
         GC::Ptr<VideoTrack> video_track;
-        for (size_t i = 0; i < self.m_video_tracks->length(); ++i) {
-            if (auto candidate = self.m_video_tracks->item(i); candidate->track_in_playback_manager().identifier == track_identifier)
+        for (size_t i = 0; i < self.video_tracks()->length(); ++i) {
+            if (auto candidate = self.video_tracks()->item(i); candidate->track_in_playback_manager().identifier == track_identifier)
                 video_track = candidate;
         }
         if (video_track) {
@@ -2283,18 +2271,18 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
             // 2. Fire an event named removetrack at the media element's aforementioned AudioTrackList or VideoTrackList
             //    object, using TrackEvent, with the track attribute initialized to the AudioTrack or VideoTrack object
             //    representing the track.
-            self.m_video_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self)), EventNames::removetrack, GC::Ref { *video_track }));
+            self.video_tracks()->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self)), EventNames::removetrack, GC::Ref { *video_track }));
 
             // NB: Like other browsers, the element goes on to show another of the stream's video tracks, rather than
             //     none.
-            if (was_selected && self.m_video_tracks->selected_index() == -1 && self.m_video_tracks->length() > 0)
-                self.m_video_tracks->item(0)->set_selected(true);
+            if (was_selected && self.video_tracks()->selected_index() == -1 && self.video_tracks()->length() > 0)
+                self.video_tracks()->item(0)->set_selected(true);
             return;
         }
 
         GC::Ptr<AudioTrack> audio_track;
-        for (size_t i = 0; i < self.m_audio_tracks->length(); ++i) {
-            if (auto candidate = self.m_audio_tracks->item(i); candidate->track_in_playback_manager().identifier == track_identifier)
+        for (size_t i = 0; i < self.audio_tracks()->length(); ++i) {
+            if (auto candidate = self.audio_tracks()->item(i); candidate->track_in_playback_manager().identifier == track_identifier)
                 audio_track = candidate;
         }
         if (!audio_track) {
@@ -2303,7 +2291,7 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
             return;
         }
         self.remove_audio_track(*audio_track);
-        self.m_audio_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self)), EventNames::removetrack, GC::Ref { *audio_track }));
+        self.audio_tracks()->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self)), EventNames::removetrack, GC::Ref { *audio_track }));
     }),
         Task::Retention::KeptUntilRunnable);
 }
@@ -2398,7 +2386,7 @@ void HTMLMediaElement::handle_playback_manager_error(Utf16String error_descripti
     // NB: Queue a task for this so that we don't destroy the PlaybackManager within one of its callbacks when we
     //     call forget_media_resource_specific_tracks().
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_description), playback_manager_generation), [](auto& error_description, auto& playback_manager_generation, HTMLMediaElement& self) {
-        if (self.m_error)
+        if (self.error())
             return;
         if (!playback_manager_generation.has_value() || !self.has_playback_manager() || self.m_media_core.playback_manager.generation() != playback_manager_generation.value())
             return;
@@ -2437,7 +2425,7 @@ void HTMLMediaElement::queue_media_source_failure_steps(MediaSourceFailureSteps 
     // The MediaSource runs its end of stream algorithm from within media client callbacks, so the steps run in a task
     // as the playback manager's errors do.
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failure_steps, m_media_core.playback_manager.generation()), [](auto& failure_steps, auto& playback_manager_generation, HTMLMediaElement& self) {
-        if (self.m_error)
+        if (self.error())
             return;
         if (!self.has_playback_manager() || self.m_media_core.playback_manager.generation() != playback_manager_generation)
             return;
@@ -2502,7 +2490,7 @@ void HTMLMediaElement::queue_interrupted_fetch_steps()
     m_remote_fetch_data->fetching_was_interrupted = true;
 
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(m_remote_fetch_data->id), [](auto& fetch_data_id, HTMLMediaElement& self) {
-        if (!self.m_remote_fetch_data || self.m_remote_fetch_data->id != fetch_data_id || self.m_error)
+        if (!self.m_remote_fetch_data || self.m_remote_fetch_data->id != fetch_data_id || self.error())
             return;
         self.process_media_data(DOM::RustFFI::MediaFetchingStatus::Interrupted);
     }),
@@ -2511,7 +2499,7 @@ void HTMLMediaElement::queue_interrupted_fetch_steps()
 
 void HTMLMediaElement::maybe_complete_remote_fetch()
 {
-    if (m_error || !m_remote_fetch_data || !has_playback_manager())
+    if (error() || !m_remote_fetch_data || !has_playback_manager())
         return;
     auto& fetch_data = *m_remote_fetch_data;
     auto resource_is_complete = playback_manager().buffered_time_ranges().resource_is_complete;
@@ -2568,8 +2556,8 @@ void HTMLMediaElement::forget_media_resource_specific_tracks()
     DOM::RustFFI::rust_html_media_stop_following_playback_state(&m_media_core);
     release_active_video_sink();
     set_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN, false);
-    m_audio_tracks->remove_all_tracks();
-    m_video_tracks->remove_all_tracks();
+    audio_tracks()->remove_all_tracks();
+    video_tracks()->remove_all_tracks();
     update_audio_play_state();
     if (m_media_stream_playback) {
         m_media_stream_playback->stop();
@@ -2685,7 +2673,7 @@ void HTMLMediaElement::update_audio_play_state()
     // AD-HOC: The element counts as playing audio for its document's timer exemption only while it can produce audible
     //         output.
     auto const is_playing_audio = has_media_flag(DOM::RustFFI::MEDIA_HAS_STARTED_PLAYBACK)
-        && m_audio_tracks->has_enabled_track()
+        && audio_tracks()->has_enabled_track()
         && effective_media_volume() > 0;
     if (this->is_playing_audio() == is_playing_audio)
         return;
@@ -2768,19 +2756,19 @@ void HTMLMediaElement::reached_end_of_media_playback()
 // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
 void HTMLMediaElement::set_blocked_on_parser()
 {
-    web_rust_text_track_list_set_blocked_on_parser(m_text_tracks.ptr());
+    web_rust_text_track_list_set_blocked_on_parser(text_tracks().ptr());
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
 void HTMLMediaElement::did_pop_off_parser_stack_of_open_elements()
 {
-    web_rust_text_track_list_media_element_popped_off_parser_stack(m_text_tracks.ptr());
+    web_rust_text_track_list_media_element_popped_off_parser_stack(text_tracks().ptr());
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
 {
-    web_rust_text_track_list_time_marches_on(m_text_tracks.ptr(), reason);
+    web_rust_text_track_list_time_marches_on(text_tracks().ptr(), reason);
 }
 
 bool web_html_media_element_show_poster(HTMLMediaElement& element)
@@ -2999,7 +2987,6 @@ double web_html_media_element_timeline_offset(HTMLMediaElement*);
 void web_html_media_element_play(HTMLMediaElement*, WebIDL::Promise*);
 MediaProviderKind web_html_media_element_src_object(HTMLMediaElement*, void** provider);
 bool web_html_media_element_set_src_object(DOM::RustFFI::HookException*, HTMLMediaElement*, MediaProviderKind, void* provider);
-void* web_html_media_element_error(HTMLMediaElement*);
 }
 
 u8 web_html_media_element_can_play_type(HTMLMediaElement* element, FlatPtr type)
@@ -3066,14 +3053,4 @@ bool web_html_media_element_set_src_object(DOM::RustFFI::HookException* exceptio
     return DOM::completed_normally(*exception, result);
 }
 
-void* web_html_media_element_error(HTMLMediaElement* element)
-{
-    return static_cast<Bindings::RustInterfaceCell*>(element->error().ptr());
-}
-
-}
-
-void* Web::DOM::RustFFI::web_html_media_element_text_tracks(Node* media_element)
-{
-    return as<HTML::HTMLMediaElement>(*media_element).text_tracks().ptr();
 }

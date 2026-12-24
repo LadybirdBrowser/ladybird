@@ -2080,8 +2080,6 @@ pub enum MediaStep {
     /// Takes the pending play promises of the element, fires an event named pause at it, and rejects the promises with
     /// an "AbortError" DOMException. Runs script.
     FirePauseAndRejectPendingPlayPromisesForEndedPlayback,
-    /// Sets the error attribute of the element to null.
-    ClearError,
     /// Fires an event named change at the TextTrackList of the element. Runs script.
     FireChangeAtTextTracks,
     /// Fires the event of the MediaTask that the argument names, one that fires an event, at the element. Runs script.

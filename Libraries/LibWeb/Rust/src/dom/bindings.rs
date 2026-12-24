@@ -5640,6 +5640,31 @@ pub fn media_flag(cx: impl OnMainThread, this: &NodeCell, flag: MediaFlag) -> bo
     media_core_of(cx, this).has(flag)
 }
 
+/// The objects of a media element.
+#[derive(Clone, Copy)]
+pub enum MediaObject {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
+    Error,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
+    AudioTracks,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks
+    VideoTracks,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
+    TextTracks,
+}
+
+/// The live cell of the object `object` of `this`, a media element, if it has one.
+#[inline(always)]
+pub fn media_object(cx: impl OnMainThread, this: &NodeCell, object: MediaObject) -> Option<NonNull<c_void>> {
+    let core = media_core_of(cx, this);
+    match object {
+        MediaObject::Error => core.error.get(),
+        MediaObject::AudioTracks => core.audio_tracks.get(),
+        MediaObject::VideoTracks => core.video_tracks.get(),
+        MediaObject::TextTracks => core.text_tracks.get(),
+    }
+}
+
 pub fn set_media_ready_state(cx: impl OnMainThread, this: &NodeCell, ready_state: u8) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     crate::html::media::set_ready_state(&mut main_thread, element, ready_state);
