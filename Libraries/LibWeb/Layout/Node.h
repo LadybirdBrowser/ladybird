@@ -312,7 +312,7 @@ public:
     void set_computed_values(Layout::BegunRead const& read, NonnullRefPtr<CSS::ComputedValues const>);
     // Takes the record its DOM target installed, where it followed the target's record. The target still holds the
     // record it held before until the engine takes the new one in, so the render state compares the two.
-    void set_style_record_identity(CSS::InstalledStyle const&);
+    void set_style_record_identity(CSS::InstalledStyle const&, DOM::Element const& originating_element);
     // Whether the row shows a style the arena derived from its node's record, such as a body whose overflow went to
     // the viewport. set_style_record_identity() leaves such a row as it is, and only apply_style() derives it again.
     bool has_layout_derived_style() const { return m_has_layout_derived_style; }
@@ -335,7 +335,7 @@ private:
 
     void publish_style_record_to_node_data(CSS::InstalledStyle const&);
     void adopt_style_record_installed_by_render_state(CSS::InstalledStyle const&);
-    void did_update_style_record();
+    void did_update_style_record(DOM::Element const*);
 
     void clear_style_value_caches();
     CSS::ComputedValuesFFI::StyleRecordGroups const* m_style_record { nullptr };

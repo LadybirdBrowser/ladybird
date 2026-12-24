@@ -1152,7 +1152,7 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
     // have built one since the host last heard of the element's box.
     if (may_have_layout_box()) {
         if (auto* layout_node = unsafe_layout_node(read))
-            layout_node->set_style_record_identity(m_installed_style);
+            layout_node->set_style_record_identity(m_installed_style, *this);
     }
 }
 
@@ -2612,7 +2612,7 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
     // what it moves from, and everything below that compares against the old record is read from it, before the
     // element lets go of it. The engine keeps the old record until it takes the new one in.
     if (auto* layout_node = unsafe_layout_node(read))
-        layout_node->set_style_record_identity(m_installed_style);
+        layout_node->set_style_record_identity(m_installed_style, *this);
     bool const was_display_none = !held_before || held_before.display_is_none();
     // https://drafts.csswg.org/scroll-animations-1/#timeline-scoping
     bool const timeline_declarations_changed = timeline_declarations_differ(held_before, m_installed_style);
