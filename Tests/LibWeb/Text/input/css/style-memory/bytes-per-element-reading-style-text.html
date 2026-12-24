@@ -9,29 +9,31 @@
 <script src="../../include.js"></script>
 <script>
     // What it costs an element that something reads its style attribute's text, by the owners holding that text: the
-    // report on a page of 1000 elements, less the one on the same page of 500, over the 500 elements between.
+    // report on a page of 8000 elements, less the one on the same page of 4000, over the 4000 elements between.
+    // NB: On smaller pages, the report depends on whether the elements arrive beside the first rendering update.
     function report() {
         document.body.offsetWidth;
         return internals.styleMemoryReport();
     }
 
     const budgets = {
-        projection: 156,
+        projection: 145,
         hostMemo: 52,
     };
 
     test(() => {
         const reports = [];
-        for (const count of [500, 1000]) {
-            while (document.body.childElementCount < count + 1) {
+        let children = document.body.childElementCount;
+        for (const count of [4000, 8000]) {
+            while (children < count + 1) {
                 const element = document.createElement("div");
-                element.style.width = `${document.body.childElementCount}px`;
+                element.style.width = `${children++}px`;
                 document.body.appendChild(element);
             }
             reports.push(report());
         }
         for (const owner in budgets) {
-            const slope = (reports[1].owners[owner] - reports[0].owners[owner]) / 500;
+            const slope = (reports[1].owners[owner] - reports[0].owners[owner]) / 4000;
             println(`${owner}: ${slope.toFixed(1) <= budgets[owner] ? "within" : `OVER (${slope.toFixed(1)})`} ${budgets[owner]}`);
         }
     });

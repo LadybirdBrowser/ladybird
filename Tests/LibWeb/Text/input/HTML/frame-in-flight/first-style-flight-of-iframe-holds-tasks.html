@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script>
+    // The document around an iframe presents the iframe's document and may observe what is in it, so the first style
+    // update of that one holds the tasks of both until the update has laid it out.
+    promiseTest(async () => {
+        // NB: A script that its parser waits for keeps the document from being styled as it finishes loading.
+        const server = httpTestServer();
+        const scriptToken = uniqueID();
+        const scriptURL = await server.createEcho("GET", `/held-script-${scriptToken}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "",
+            wait_for_unblock: scriptToken,
+        });
+        const parsed = new Promise(resolve => (window.noteParsed = resolve));
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `<!DOCTYPE html><div>box</div>
+            <script>parent.noteParsed()<\/script><script src="${scriptURL}"><\/script>`;
+        const loaded = new Promise(resolve => (iframe.onload = resolve));
+        document.body.append(iframe);
+        await parsed;
+        // NB: The document is rendered from the update after the one that lays its iframe out.
+        await new Promise(resolve => {
+            requestAnimationFrame(resolve);
+            internals.injectRenderingOpportunity(performance.now());
+        });
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                internals.holdNextFrame("style");
+                setTimeout(resolve, 0);
+            });
+            internals.injectRenderingOpportunity(performance.now());
+        });
+        println(`state: ${internals.frameSchedulerState()}`);
+        println(`holds the tasks of the iframe: ${internals.renderingUpdateHoldsTasksOf(iframe.contentDocument)}`);
+        println(`holds the tasks of the document around it: ${internals.renderingUpdateHoldsTasksOf(document)}`);
+        internals.releaseHeldFrame();
+        internals.setManualRenderingOpportunities(false);
+        await fetch(`${server.baseURL}/unblock/${scriptToken}`);
+        await loaded;
+    });
+</script>

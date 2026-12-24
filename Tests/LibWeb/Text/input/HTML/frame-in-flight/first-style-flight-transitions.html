@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script src="first-style-flight.js"></script>
+<style>
+    #box { color: rgb(255, 0, 0); transition: color 1000s step-end; }
+    @starting-style { #box { color: rgb(0, 255, 0); } }
+</style>
+<body>
+<div id="box">box</div>
+<script>
+    // An element with a starting style transitions from that in the first style update of its document, which holds the
+    // document's tasks back for it.
+    const result = besideFirstStyleUpdate(async () => {
+        const lines = [`${internals.frameSchedulerState()}, holds tasks: ${internals.renderingUpdateHoldsTasksOf(document)}`];
+        lines.push(`transitions: ${document.getAnimations().length}, color: ${getComputedStyle(box).color}`);
+        return lines;
+    });
+    promiseTest(async () => (await result).forEach(line => println(line)));
+</script>

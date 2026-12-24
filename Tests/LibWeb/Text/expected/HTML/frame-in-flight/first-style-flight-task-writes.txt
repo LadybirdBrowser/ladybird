@@ -1,0 +1,7 @@
+in-flight, holds tasks: false
+frame 1: pending, pending
+animationstart on other
+transitionrun on box
+transitionstart on box
+frame 2: running, running
+frame 3: running, running

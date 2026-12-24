@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script src="first-style-flight.js"></script>
+<style>
+    #box { color: rgb(255, 0, 0); transition: color 1000s linear; }
+    @keyframes move { from { left: 0px; } to { left: 100px; } }
+    .animated { position: relative; animation: move 1000s linear; }
+</style>
+<body>
+<div id="box">box</div>
+<div id="other">other</div>
+<script>
+    // The first style update of a document starts no transition, as no element has a style to change from, so it holds
+    // no task back for those its style sheets declare. What a task writes beside it is the next rendering update's: the
+    // transitions and animations that starts begin then, as where the task runs once the first update is over.
+    const result = besideFirstStyleUpdate(async (settle, frame) => {
+        const log = [`${internals.frameSchedulerState()}, holds tasks: ${internals.renderingUpdateHoldsTasksOf(document)}`];
+        for (const type of ["transitionrun", "transitionstart", "transitioncancel", "animationstart"])
+            document.addEventListener(type, event => log.push(`${type} on ${event.target.id}`));
+        box.style.color = "rgb(0, 0, 255)";
+        other.className = "animated";
+        await settle();
+        for (let i = 1; i <= 3; ++i) {
+            await frame(() => {
+                const states = document.getAnimations().map(animation => animation.pending ? "pending" : animation.playState);
+                log.push(`frame ${i}: ${states.join(", ") || "none"}`);
+            });
+        }
+        return log;
+    });
+    promiseTest(async () => (await result).forEach(line => println(line)));
+</script>
