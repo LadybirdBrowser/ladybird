@@ -71,6 +71,12 @@ void upgrade_request_to_a_potentially_trustworthy_url_if_appropriate(Fetch::Infr
 
     // 5. If request's URL's scheme is "http", set request's URL's scheme to "https", and return.
     if (url.scheme() == "http"sv) {
+        // AD-HOC: Step 5 upgrades every HTTP URL, but loopback URLs are already potentially trustworthy, and local
+        //         servers often only speak HTTP.
+        //         https://github.com/w3c/webappsec-upgrade-insecure-requests/issues/14#issuecomment-388296930
+        if (SecureContexts::is_url_potentially_trustworthy(url) == SecureContexts::Trustworthiness::PotentiallyTrustworthy)
+            return;
+
         url.set_scheme("https"sv);
 
         // NB: Unlike the URL parser, setting the scheme does not remove a port that is the new scheme's default port.

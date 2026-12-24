@@ -5,9 +5,9 @@
 <script>
     // This port serves HTTPS, so a fetch of an http: URL with it only succeeds if the request was upgraded to https:.
     // The frames and the worker below enforce no policy of their own: they upgrade it only if they inherited ours.
-    const insecureOrigin = `http://127.0.0.1:${internals.getHttpsEchoServerPort()}`;
+    const insecureOrigin = `http://upgrade.test:${internals.getHttpsEchoServerPort()}`;
     const resource = `${insecureOrigin}/common/blank.html`;
-    const secureServer = new HTTPTestServer(`https://127.0.0.1:${internals.getHttpsEchoServerPort()}`);
+    const secureServer = new HTTPTestServer(`https://upgrade.test:${internals.getHttpsEchoServerPort()}`);
 
     const fetchSource = `
         async function tryFetch(url) {

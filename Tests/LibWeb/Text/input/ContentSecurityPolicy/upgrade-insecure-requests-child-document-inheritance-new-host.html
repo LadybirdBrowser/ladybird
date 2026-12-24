@@ -6,8 +6,8 @@
     // ours, navigates to that site, so the other process creates its next document from its copy of the frame's
     // container state.
     const httpsPort = internals.getHttpsEchoServerPort();
-    const resource = `http://127.0.0.1:${httpsPort}/common/blank.html`;
-    const secureServer = new HTTPTestServer(`https://127.0.0.1:${httpsPort}`);
+    const resource = `http://upgrade.test:${httpsPort}/common/blank.html`;
+    const secureServer = new HTTPTestServer(`https://upgrade.test:${httpsPort}`);
 
     function loaded(frame) {
         return new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));

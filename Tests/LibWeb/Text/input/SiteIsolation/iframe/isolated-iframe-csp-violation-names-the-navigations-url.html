@@ -85,6 +85,7 @@
         const afterRedirect = await blockedURIOfNavigation("redirect", null, redirectUrl.href);
         println(`After a redirect, the violation names the navigation's first URL: ${afterRedirect === redirectUrl.href}`);
 
+        blockedUrl.hostname = uniqueTestHostname("named-violation-blocked");
         const upgradedUrl = new URL(blockedUrl);
         upgradedUrl.protocol = "https:";
         const upgraded = await blockedURIOfNavigation("upgraded", "upgrade-insecure-requests", blockedUrl.href);

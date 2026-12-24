@@ -2,11 +2,12 @@ action popup opened: ""
 action popup closed
 manifest_version: 3
 callback: string
-host_permissions: ["http://localhost/*"]
+host_permissions: ["http://localhost/*","http://127.0.0.1/*"]
+Loopback fetch: http: 200
 action popup: popup.html
 background: {"importedValue":"imported by the background module","hasImportMeta":true,"popupRan":true,"dns":"undefined"}
 contains a content script host: true, another host: false
-getAll() origins: ["http://localhost/*","*://*.content-script-host.localhost/path/*"]
+getAll() origins: ["http://localhost/*","http://127.0.0.1/*","*://*.content-script-host.localhost/path/*"]
 page on localhost: loaded, ran: true
 srcdoc document of a page on localhost: loaded, ran: true
 page on another host: error, ran: false

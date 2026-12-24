@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
+<script>
+    promiseTest(async () => {
+        const port = internals.getEchoServerPort();
+        const httpsPort = internals.getHttpsEchoServerPort();
+        const server = new HTTPTestServer(`https://upgrade.test:${httpsPort}`);
+        const resource = await server.createEcho("GET", "/upgrade-insecure-requests-loopback", {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
+            body: `<script>parent.postMessage(location.protocol, "*");<\/script>`,
+        });
+        const path = new URL(resource).pathname;
+
+        async function fetchScheme(url) {
+            try {
+                return new URL((await fetch(url)).url).protocol;
+            } catch {
+                return "failed";
+            }
+        }
+
+        for (const host of ["127.0.0.1", "localhost", "[::1]", "sub.localhost"])
+            println(`Fetch from ${host}: ${await fetchScheme(`http://${host}:${port}${path}`)}`);
+        println(`Fetch from upgrade.test: ${await fetchScheme(`http://upgrade.test:${httpsPort}${path}`)}`);
+
+        const loopback = `http://127.0.0.1:${port}${path}`;
+        const redirect = `${server.baseURL}/common/redirect.py?enable-cors=1&location=${encodeURIComponent(loopback)}`;
+        println(`Redirect to loopback: ${await fetchScheme(redirect)}`);
+
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/echo`);
+        const opened = await new Promise(resolve => {
+            socket.onopen = () => resolve(true);
+            socket.onerror = () => resolve(false);
+        });
+        println(`WebSocket opened: ${opened}`);
+        socket.close();
+
+        const scheme = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const frame = document.createElement("iframe");
+        frame.src = loopback;
+        document.body.appendChild(frame);
+        println(`iframe navigation: ${await scheme}`);
+    });
+</script>
