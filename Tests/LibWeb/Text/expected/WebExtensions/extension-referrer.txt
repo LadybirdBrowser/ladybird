@@ -1,0 +1,20 @@
+fetch() of the background page: none
+XMLHttpRequest of the background page: none
+fetch() of a page: none
+fetch() of a page, unsafe-url: none
+fetch() of a page, POST: none
+fetch() of a worker: none
+image: none
+style sheet: none
+fetch() that is redirected: none
+after the redirect: none
+fetch() with a Referer set by a webRequest listener: http://set.referrer.localhost/
+own page in a frame, document.referrer: none
+own page in a window, document.referrer: none
+web page in a frame, document.referrer: none
+web page in a frame: none
+web page in a window, document.referrer: none
+web page in a window: none
+web page that a link leads to, document.referrer: none
+web page that a link leads to: none
+fetch() of a content script: http://a.referrer.localhost:<port>/referrer-link-<id>

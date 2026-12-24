@@ -1,0 +1,11 @@
+{
+    "manifest_version": 2,
+    "name": "Referrer test extension",
+    "version": "1.0",
+    "permissions": ["*://*.referrer.localhost/*", "webRequest", "webRequestBlocking"],
+    "background": { "scripts": ["requests.js", "background.js"] },
+    "content_scripts": [
+        { "matches": ["*://*.referrer.localhost/*"], "js": ["requests.js", "content.js"], "run_at": "document_start" }
+    ],
+    "web_accessible_resources": ["page.html"]
+}
