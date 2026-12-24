@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use libipc_rust::wire::{Decoder, Encoder};
 
 use crate::indexed_db::backend::inspection::Inspection;
-use crate::indexed_db::backend::persistence::{DatabaseRowSink, Persistence, RecordRowSink, Write};
+use crate::indexed_db::backend::persistence::{DatabaseRowSink, Persistence, RecordRowSink, RowValue, Write};
 use crate::indexed_db::backend::{Backend, ClientId, Error, ErrorKind, Event, Limits, Request};
 use crate::rust_panic::abort_on_panic;
 
@@ -46,11 +46,13 @@ pub unsafe extern "C" fn rust_indexed_db_backend_set_session_limit(backend: *mut
 pub struct IndexedDbPersistenceCallbacks {
     pub context: *mut c_void,
     /// Hands each row of a storage key's databases to `on_database` and then `on_record`, with `sink`, and returns
-    /// whether every row could be read; it hands over none if not.
+    /// whether every row could be read; it hands over none if not. Of a value that is larger than `largest_value`, it
+    /// only hands over the length, with `has_value` false.
     pub load: unsafe extern "C" fn(
         context: *mut c_void,
         storage_key: *const u8,
         storage_key_length: usize,
+        largest_value: usize,
         sink: *mut c_void,
         on_database: unsafe extern "C" fn(
             sink: *mut c_void,
@@ -66,11 +68,25 @@ pub struct IndexedDbPersistenceCallbacks {
             store: u64,
             key: *const u8,
             key_length: usize,
+            has_value: bool,
             value: *const u8,
             value_length: usize,
             index_keys: *const u8,
             index_keys_length: usize,
         ),
+    ) -> bool,
+    /// Hands the value of a record's row to `on_value` with `sink`, and returns whether there is one that could be read.
+    pub read_value: unsafe extern "C" fn(
+        context: *mut c_void,
+        storage_key: *const u8,
+        storage_key_length: usize,
+        database: *const u8,
+        database_length: usize,
+        store: u64,
+        key: *const u8,
+        key_length: usize,
+        sink: *mut c_void,
+        on_value: unsafe extern "C" fn(sink: *mut c_void, value: *const u8, value_length: usize),
     ) -> bool,
     /// Starts the changes to one database's rows, which apply all at once at `end_write`.
     pub begin_write: unsafe extern "C" fn(
@@ -130,6 +146,7 @@ unsafe extern "C" fn sink_record(
     store: u64,
     key: *const u8,
     key_length: usize,
+    has_value: bool,
     value: *const u8,
     value_length: usize,
     index_keys: *const u8,
@@ -142,9 +159,20 @@ unsafe extern "C" fn sink_record(
             ak::slice_from_raw_parts(database, database_length),
             store,
             ak::slice_from_raw_parts(key, key_length),
-            ak::slice_from_raw_parts(value, value_length),
+            if has_value {
+                RowValue::Bytes(ak::slice_from_raw_parts(value, value_length))
+            } else {
+                RowValue::Length(value_length)
+            },
             ak::slice_from_raw_parts(index_keys, index_keys_length),
         );
+    }
+}
+
+unsafe extern "C" fn sink_value(sink: *mut c_void, value: *const u8, value_length: usize) {
+    // SAFETY: The sink is the one read_value() lent, and the bytes are lent for the call.
+    unsafe {
+        *sink.cast::<Vec<u8>>() = ak::slice_from_raw_parts(value, value_length).to_vec();
     }
 }
 
@@ -152,6 +180,7 @@ impl Persistence for CallbackPersistence {
     fn load(
         &mut self,
         storage_key: &str,
+        largest_value: usize,
         on_database: &mut DatabaseRowSink<'_>,
         on_record: &mut RecordRowSink<'_>,
     ) -> bool {
@@ -162,11 +191,32 @@ impl Persistence for CallbackPersistence {
                 self.0.context,
                 storage_key.as_ptr(),
                 storage_key.len(),
+                largest_value,
                 (&raw mut sink).cast(),
                 sink_database,
                 sink_record,
             )
         }
+    }
+
+    fn read_value(&mut self, storage_key: &str, database: &[u8], store: u64, key: &[u8]) -> Option<Vec<u8>> {
+        let mut value: Vec<u8> = Vec::new();
+        // SAFETY: The context is the caller's, and the sink and every slice are live for the call.
+        let was_read = unsafe {
+            (self.0.read_value)(
+                self.0.context,
+                storage_key.as_ptr(),
+                storage_key.len(),
+                database.as_ptr(),
+                database.len(),
+                store,
+                key.as_ptr(),
+                key.len(),
+                (&raw mut value).cast(),
+                sink_value,
+            )
+        };
+        was_read.then_some(value)
     }
 
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<Write>, durable: bool) -> bool {

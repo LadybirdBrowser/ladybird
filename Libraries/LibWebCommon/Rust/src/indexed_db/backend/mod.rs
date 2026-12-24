@@ -16,6 +16,7 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
@@ -24,7 +25,7 @@ use libipc_rust::wire::{Decode, Encode};
 use crate::indexed_db::Name;
 
 use crate::indexed_db::backend::cursor::{Cursor, Direction, FoundRecord, Source, records_from};
-use crate::indexed_db::backend::persistence::Persistence;
+use crate::indexed_db::backend::persistence::{Persistence, SharedPersistence};
 use crate::indexed_db::backend::store::{
     ENTRY_OVERHEAD, Index, IndexKeys, KeyPath, NamedIndexKeys, ObjectStore, Undo, key_bytes, key_path_bytes, name_bytes,
 };
@@ -90,6 +91,7 @@ pub enum ErrorKind {
     Unknown,
     Version,
     QuotaExceeded,
+    NotReadable,
 }
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
@@ -592,7 +594,7 @@ pub struct Backend {
     // The acknowledgements of versionchange events still to come for requests that went away before them, by
     // connection, which must not count for a later request's events.
     stale_acknowledgements: HashMap<ConnectionId, u32>,
-    persistence: Option<Box<dyn Persistence>>,
+    persistence: Option<SharedPersistence>,
     loaded: HashSet<String>,
     // The databases of loaded storage keys whose rows this version can't read, and the storage keys whose rows
     // couldn't be read at all.
@@ -613,7 +615,7 @@ impl Backend {
 
     pub fn with_persistence(persistence: Box<dyn Persistence>) -> Self {
         Self {
-            persistence: Some(persistence),
+            persistence: Some(Rc::new(RefCell::new(persistence))),
             ..Self::new()
         }
     }
@@ -2114,7 +2116,11 @@ impl Backend {
                 ))
             }
         };
-        let first = |database: &Database, source: &Source, range: &KeyRange| -> Result<Option<FoundRecord>, Error> {
+        let first = |database: &Database,
+                     source: &Source,
+                     range: &KeyRange,
+                     retrieve: Retrieve|
+         -> Result<Option<FoundRecord>, Error> {
             let store = database.store(source.store_name())?;
             // https://w3c.github.io/IndexedDB/#retrieve-a-value-from-an-object-store
             // https://w3c.github.io/IndexedDB/#retrieve-a-key-from-an-object-store
@@ -2123,19 +2129,24 @@ impl Backend {
             // https://w3c.github.io/IndexedDB/#retrieve-a-value-from-an-index
             // 1. Let record be the first record in index’s list of records whose key is in range, if any.
             // NB: The agent returns undefined in step 2, deserializes values in step 4, or converts keys in step 3.
-            Ok(records_from(store, source, range, false)?
-                .next()
-                .map(|(key, referenced)| FoundRecord {
-                    key: key.key().as_ref().clone(),
-                    primary_key: referenced.key().as_ref().clone(),
-                    // https://w3c.github.io/IndexedDB/#retrieve-a-value-from-an-object-store
-                    // 3. Let serialized be record’s value. If an error occurs while reading the value from the
-                    //    underlying storage, return a newly created "NotReadableError" DOMException.
-                    // https://w3c.github.io/IndexedDB/#retrieve-a-referenced-value-from-an-index
-                    // 3. Let serialized be record’s referenced value.
-                    // NB: The agent reports unreadable serialized values in deserialize_a_stored_record().
-                    value: store.records.get(referenced).map(|value| value.as_ref().clone()),
-                }))
+            let Some((key, referenced)) = records_from(store, source, range, false)?.next() else {
+                return Ok(None);
+            };
+            Ok(Some(FoundRecord {
+                key: key.key().as_ref().clone(),
+                primary_key: referenced.key().as_ref().clone(),
+                // https://w3c.github.io/IndexedDB/#retrieve-a-value-from-an-object-store
+                // 3. Let serialized be record’s value. If an error occurs while reading the value from the
+                //    underlying storage, return a newly created "NotReadableError" DOMException.
+                // https://w3c.github.io/IndexedDB/#retrieve-a-referenced-value-from-an-index
+                // 3. Let serialized be record’s referenced value.
+                // NB: The agent reports unreadable serialized values in deserialize_a_stored_record().
+                value: if retrieve == Retrieve::Keys {
+                    None
+                } else {
+                    store.value_of(referenced)?
+                },
+            }))
         };
 
         match operation {
@@ -2158,11 +2169,16 @@ impl Backend {
             }
             // https://w3c.github.io/IndexedDB/#retrieve-a-value-from-an-object-store
             // https://w3c.github.io/IndexedDB/#retrieve-a-referenced-value-from-an-index
-            Operation::Get { source, range } => Ok(OperationResult::Value(first(database, &source, &range)?)),
+            Operation::Get { source, range } => Ok(OperationResult::Value(first(
+                database,
+                &source,
+                &range,
+                Retrieve::Values,
+            )?)),
             // https://w3c.github.io/IndexedDB/#retrieve-a-key-from-an-object-store
             // https://w3c.github.io/IndexedDB/#retrieve-a-value-from-an-index
             Operation::GetKey { source, range } => Ok(OperationResult::OptionalKey(
-                first(database, &source, &range)?.map(|record| record.primary_key),
+                first(database, &source, &range, Retrieve::Keys)?.map(|record| record.primary_key),
             )),
             // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-object-store
             // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-index
@@ -2182,6 +2198,7 @@ impl Backend {
                     .map_or(usize::MAX, |count| count as usize);
                 // 2. Let records be an empty list of records.
                 let mut records: Vec<FoundRecord> = Vec::new();
+                let mut referenced_keys: Vec<&OrderedKey> = Vec::new();
                 // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-index
                 // "nextunique", "prevunique":
                 // 3.1. Let rangeRecords be a list containing the index’s list of records whose key is in range.
@@ -2221,9 +2238,7 @@ impl Backend {
                             if reverse {
                                 let last = records.last_mut().expect("a record was found for the key");
                                 last.primary_key = referenced.key().as_ref().clone();
-                                if retrieve != Retrieve::Keys {
-                                    last.value = store.records.get(referenced).map(|value| value.as_ref().clone());
-                                }
+                                *referenced_keys.last_mut().expect("the record has a key") = referenced;
                             }
                             continue;
                         }
@@ -2237,12 +2252,15 @@ impl Backend {
                     records.push(FoundRecord {
                         key: key.key().as_ref().clone(),
                         primary_key: referenced.key().as_ref().clone(),
-                        value: if retrieve == Retrieve::Keys {
-                            None
-                        } else {
-                            store.records.get(referenced).map(|value| value.as_ref().clone())
-                        },
+                        value: None,
                     });
+                    referenced_keys.push(referenced);
+                }
+                // NB: The values are read last, so that none is read of a record that prevunique walks past.
+                if retrieve != Retrieve::Keys {
+                    for (record, referenced) in records.iter_mut().zip(referenced_keys) {
+                        record.value = store.value_of(referenced)?;
+                    }
                 }
                 // NB: The agent builds and returns the list in object store steps 5 to 7 or index steps 4 to 6.
                 Ok(OperationResult::Records(records))
@@ -2429,12 +2447,14 @@ impl Backend {
                     store
                         .records
                         .iter()
-                        .map(|(key, value)| FoundRecord {
-                            key: key.key().as_ref().clone(),
-                            primary_key: key.key().as_ref().clone(),
-                            value: Some(value.as_ref().clone()),
+                        .map(|(key, value)| {
+                            Ok(FoundRecord {
+                                key: key.key().as_ref().clone(),
+                                primary_key: key.key().as_ref().clone(),
+                                value: Some(value.to_bytes()?),
+                            })
                         })
-                        .collect(),
+                        .collect::<Result<_, Error>>()?,
                 ))
             }
             Operation::AddIndexKeys { store, index, entries } => {

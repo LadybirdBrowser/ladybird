@@ -32,9 +32,13 @@ public:
     virtual ~BackendPersistence() = default;
 
     using OnDatabase = Function<void(ReadonlyBytes name, ReadonlyBytes metadata)>;
-    using OnRecord = Function<void(ReadonlyBytes database, u64 store, ReadonlyBytes key, ReadonlyBytes value, ReadonlyBytes index_keys)>;
+    // A record has no value here if it is larger than what load() was asked for, only its length.
+    using OnRecord = Function<void(ReadonlyBytes database, u64 store, ReadonlyBytes key, Optional<ReadonlyBytes> value, size_t value_length, ReadonlyBytes index_keys)>;
     // Returns whether every row could be read; none is handed over if not.
-    virtual bool load(StringView storage_key, OnDatabase const&, OnRecord const&) = 0;
+    virtual bool load(StringView storage_key, size_t largest_value, OnDatabase const&, OnRecord const&) = 0;
+
+    // The value of a record's row, if there is one that could be read.
+    virtual Optional<ByteBuffer> read_value(StringView storage_key, ReadonlyBytes database, u64 store, ReadonlyBytes key) = 0;
 
     virtual void begin_write(StringView storage_key, ReadonlyBytes database) = 0;
     virtual void put_metadata(ReadonlyBytes metadata) = 0;

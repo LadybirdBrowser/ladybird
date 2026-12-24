@@ -25,16 +25,35 @@ Backend::Backend()
     limit_to_memory(m_backend);
 }
 
+static bool load_rows(void* context, u8 const* storage_key, size_t storage_key_length, size_t largest_value, void* sink,
+    void (*on_database)(void*, u8 const*, size_t, u8 const*, size_t),
+    void (*on_record)(void*, u8 const*, size_t, u64, u8 const*, size_t, bool, u8 const*, size_t, u8 const*, size_t))
+{
+    return static_cast<BackendPersistence*>(context)->load(
+        StringView { storage_key, storage_key_length }, largest_value,
+        [&](ReadonlyBytes name, ReadonlyBytes metadata) {
+            on_database(sink, name.data(), name.size(), metadata.data(), metadata.size());
+        },
+        [&](ReadonlyBytes database, u64 store, ReadonlyBytes key, Optional<ReadonlyBytes> value, size_t value_length, ReadonlyBytes index_keys) {
+            on_record(sink, database.data(), database.size(), store, key.data(), key.size(), value.has_value(), value.value_or({}).data(), value_length, index_keys.data(), index_keys.size());
+        });
+}
+
+static bool read_row_value(void* context, u8 const* storage_key, size_t storage_key_length, u8 const* database, size_t database_length, u64 store, u8 const* key, size_t key_length, void* sink, void (*on_value)(void*, u8 const*, size_t))
+{
+    auto value = static_cast<BackendPersistence*>(context)->read_value(StringView { storage_key, storage_key_length }, { database, database_length }, store, { key, key_length });
+    if (!value.has_value())
+        return false;
+    on_value(sink, value->data(), value->size());
+    return true;
+}
+
 static FFI::IndexedDbPersistenceCallbacks callbacks_for(BackendPersistence& persistence)
 {
     return {
         .context = &persistence,
-        .load = [](void* context, u8 const* storage_key, size_t storage_key_length, void* sink, auto on_database, auto on_record) { return static_cast<BackendPersistence*>(context)->load(
-                                                                                                                                        StringView { storage_key, storage_key_length },
-                                                                                                                                        [&](ReadonlyBytes name, ReadonlyBytes metadata) { on_database(sink, name.data(), name.size(), metadata.data(), metadata.size()); },
-                                                                                                                                        [&](ReadonlyBytes database, u64 store, ReadonlyBytes key, ReadonlyBytes value, ReadonlyBytes index_keys) {
-                                                                                                                                            on_record(sink, database.data(), database.size(), store, key.data(), key.size(), value.data(), value.size(), index_keys.data(), index_keys.size());
-                                                                                                                                        }); },
+        .load = load_rows,
+        .read_value = read_row_value,
         .begin_write = [](void* context, u8 const* storage_key, size_t storage_key_length, u8 const* database, size_t database_length) { static_cast<BackendPersistence*>(context)->begin_write(StringView { storage_key, storage_key_length }, { database, database_length }); },
         .put_metadata = [](void* context, u8 const* metadata, size_t length) { static_cast<BackendPersistence*>(context)->put_metadata({ metadata, length }); },
         .put_record = [](void* context, u64 store, u8 const* key, size_t key_length, u8 const* value, size_t value_length, u8 const* index_keys, size_t index_keys_length) { static_cast<BackendPersistence*>(context)->put_record(store, { key, key_length }, { value, value_length }, { index_keys, index_keys_length }); },

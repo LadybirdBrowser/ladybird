@@ -11,6 +11,7 @@ use libipc_rust::wire::{Decode, Encode};
 
 use crate::indexed_db::Name;
 
+use crate::indexed_db::backend::persistence::{LARGEST_VALUE_IN_MEMORY, ProfileValue};
 use crate::indexed_db::backend::{Error, ErrorKind};
 use crate::indexed_db::key::{Key, KeyType, KeyValue};
 use crate::indexed_db::key_generator::{KeyGenerator, MAX_KEY_GENERATOR_VALUE};
@@ -18,6 +19,41 @@ use crate::indexed_db::key_range::{KeyRange, OrderedKey};
 
 /// A record's value, serialized by the agent that stored it, https://w3c.github.io/IndexedDB/#object-store-record
 pub type Value = Rc<Vec<u8>>;
+
+/// The value of a record that an object store holds: its bytes, or where the profile has them.
+#[derive(Clone)]
+pub enum StoredValue {
+    InMemory(Value),
+    InProfile(Rc<ProfileValue>),
+}
+
+impl StoredValue {
+    /// The bytes that the value takes, wherever they are.
+    pub fn len(&self) -> usize {
+        match self {
+            Self::InMemory(value) => value.len(),
+            Self::InProfile(value) => value.length,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn read(&self) -> Result<Value, Error> {
+        match self {
+            Self::InMemory(value) => Ok(Rc::clone(value)),
+            Self::InProfile(value) => value.read().map(Rc::new),
+        }
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::InMemory(value) => Ok(value.as_ref().clone()),
+            Self::InProfile(value) => value.read(),
+        }
+    }
+}
 
 // https://w3c.github.io/IndexedDB/#key-path-construct
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
@@ -204,7 +240,7 @@ pub(crate) enum Undo {
     Record {
         store_id: u64,
         key: OrderedKey,
-        previous: Option<Value>,
+        previous: Option<StoredValue>,
         // NB: By index id rather than name, which an entry for every record would otherwise copy.
         previous_index_records: Vec<(u64, Vec<OrderedKey>)>,
     },
@@ -221,8 +257,9 @@ pub struct ObjectStore {
     pub name: Name,
     pub key_path: Option<KeyPath>,
     pub key_generator: Option<KeyGenerator>,
-    // NB: Records only change through insert_record() and remove_record(), which keep the byte count.
-    pub records: BTreeMap<OrderedKey, Value>,
+    // NB: Records only change through insert_record() and remove_record(), which keep the byte count, and
+    //     leave_large_value_in_profile(), which does not change it.
+    pub records: BTreeMap<OrderedKey, StoredValue>,
     pub indexes: Vec<Index>,
 
     bytes: u64,
@@ -270,7 +307,7 @@ impl ObjectStore {
         record_bytes(stored_key, value) + index_bytes
     }
 
-    fn insert_record(&mut self, key: OrderedKey, value: Value) {
+    fn insert_record(&mut self, key: OrderedKey, value: StoredValue) {
         self.bytes += record_bytes(&key, &value);
         if let Some((old_key, old_value)) = self.records.remove_entry(&key) {
             self.bytes -= record_bytes(&old_key, &old_value);
@@ -278,10 +315,35 @@ impl ObjectStore {
         self.records.insert(key, value);
     }
 
-    fn remove_record(&mut self, key: &OrderedKey) -> Option<Value> {
+    fn remove_record(&mut self, key: &OrderedKey) -> Option<StoredValue> {
         let (old_key, old_value) = self.records.remove_entry(key)?;
         self.bytes -= record_bytes(&old_key, &old_value);
         Some(old_value)
+    }
+
+    /// The bytes of the value of the record with the key, if there is one.
+    pub(crate) fn value_of(&self, key: &OrderedKey) -> Result<Option<Vec<u8>>, Error> {
+        self.records.get(key).map(StoredValue::to_bytes).transpose()
+    }
+
+    /// Lets go of the bytes of a record's value that the profile has, if they are many. `value_in_profile` tells where
+    /// the profile has the value of the record with the key.
+    pub(crate) fn leave_large_value_in_profile(
+        &mut self,
+        key: &OrderedKey,
+        value_in_profile: impl FnOnce(u64, &OrderedKey, usize) -> Option<ProfileValue>,
+    ) {
+        let Some((stored_key, value)) = self.records.get_key_value(key) else {
+            return;
+        };
+        if matches!(value, StoredValue::InProfile(_)) || value.len() <= LARGEST_VALUE_IN_MEMORY {
+            return;
+        }
+        if let Some(in_profile) = value_in_profile(self.id, stored_key, value.len())
+            && let Some(value) = self.records.get_mut(key)
+        {
+            *value = StoredValue::InProfile(Rc::new(in_profile));
+        }
     }
 
     pub(crate) fn begin_population(&mut self, index: &Name) {
@@ -314,7 +376,7 @@ impl ObjectStore {
     pub fn records_in_range<'a>(
         &'a self,
         range: &KeyRange,
-    ) -> Box<dyn DoubleEndedIterator<Item = (&'a OrderedKey, &'a Value)> + 'a> {
+    ) -> Box<dyn DoubleEndedIterator<Item = (&'a OrderedKey, &'a StoredValue)> + 'a> {
         if range.is_empty() {
             return Box::new(core::iter::empty());
         }
@@ -512,7 +574,7 @@ impl ObjectStore {
         //    The record is stored in the object store’s list of records such that the list is sorted according to the
         //    key of the records in ascending order.
         // NB: The agent serializes value before sending it to the backend.
-        self.insert_record(ordered_key.clone(), value);
+        self.insert_record(ordered_key.clone(), StoredValue::InMemory(value));
 
         // 5. For each index which references store:
         // 5.5. If index’s multiEntry flag is false, or if index key is not an array key then store a record in
@@ -537,7 +599,7 @@ impl ObjectStore {
 
     /// Puts back a record that the store held when it was persisted, with its index keys by index id. Index keys of
     /// an index that no longer exists are dropped.
-    pub(crate) fn load_record(&mut self, key: Key, value: Value, index_keys: Vec<(u64, Vec<Key>)>) {
+    pub(crate) fn load_record(&mut self, key: Key, value: StoredValue, index_keys: Vec<(u64, Vec<Key>)>) {
         let ordered_key = OrderedKey(Rc::new(key));
         for (index_id, keys) in index_keys {
             if let Some(index) = self.indexes.iter_mut().find(|index| index.id == index_id) {
@@ -595,7 +657,7 @@ impl ObjectStore {
     pub(crate) fn restore_record(
         &mut self,
         key: OrderedKey,
-        previous: Option<Value>,
+        previous: Option<StoredValue>,
         previous_index_records: Vec<(u64, Vec<OrderedKey>)>,
     ) {
         for index in &mut self.indexes {
@@ -682,7 +744,7 @@ pub(crate) fn key_path_bytes(key_path: &KeyPath) -> u64 {
     }
 }
 
-fn record_bytes(key: &OrderedKey, value: &Value) -> u64 {
+fn record_bytes(key: &OrderedKey, value: &StoredValue) -> u64 {
     key_bytes(key.key()) + value.len() as u64 + ENTRY_OVERHEAD
 }
 
