@@ -86,10 +86,10 @@ def resident_bytes(pid):
     if sys.platform == "darwin":
         output = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
         return int(output.strip() or 0) * 1024
-    for line in open(f"/proc/{pid}/status"):
-        if line.startswith("RssAnon:"):
-            return int(line.split()[1]) * 1024
-    return 0
+    # Pages that the allocators freed stay resident until the kernel needs the memory.
+    with open(f"/proc/{pid}/smaps_rollup") as rollup:
+        fields = {line.split(":")[0]: int(line.split()[1]) for line in rollup if line.endswith("kB\n")}
+    return (fields["Anonymous"] - fields["LazyFree"]) * 1024
 
 
 def web_content_resident_bytes(root_pid):
