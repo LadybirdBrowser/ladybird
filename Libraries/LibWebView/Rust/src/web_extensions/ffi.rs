@@ -396,17 +396,10 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     {
         scripts.scripting_permission_did_change(has_scripting_permission.then(load));
     }
-    let button_context = if extension.manifest.manifest_version >= 3 {
-        "action"
-    } else if extension
-        .manifest
-        .browser_action
-        .as_ref()
-        .is_some_and(|action| action.is_page_action)
-    {
-        "page_action"
-    } else {
-        "browser_action"
+    let button_context = match action::namespace_of(&extension.manifest) {
+        Some("pageAction") => "page_action",
+        _ if extension.manifest.manifest_version >= 3 => "action",
+        _ => "browser_action",
     };
     update(
         &mut ffi_extension.menus,

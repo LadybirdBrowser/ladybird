@@ -1,0 +1,9 @@
+{
+    "manifest_version": 3,
+    "name": "Page action in Manifest V3",
+    "version": "1.0",
+    "page_action": { "default_title": "Page" },
+    "permissions": ["menus"],
+    "commands": { "_execute_page_action": {} },
+    "web_accessible_resources": [{ "resources": ["page.html", "page.js"], "matches": ["<all_urls>"] }]
+}

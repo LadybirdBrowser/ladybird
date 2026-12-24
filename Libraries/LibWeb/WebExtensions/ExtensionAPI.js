@@ -2370,11 +2370,9 @@
         const manifest = bootstrap.manifest;
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
-        // NB: A stub, for an extension of Manifest V2 whose toolbar button is its browser_action, and that has a
-        //     page_action too. Its page action shows for no tab, so it is never clicked.
-        // FIXME: Give such an extension a page action of its own.
+        // FIXME: Give an extension with both kinds of action a separate button for its page action.
         if (
-            bootstrap.action === "browserAction" &&
+            (bootstrap.action === "browserAction" || bootstrap.action === "action") &&
             manifest.page_action !== null &&
             typeof manifest.page_action === "object"
         ) {

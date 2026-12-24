@@ -247,9 +247,8 @@ impl Tree {
 }
 
 impl ExtensionMenus {
-    /// The menus of an extension whose toolbar button is for the context of the name: "action" in Manifest V3, and
-    /// "browser_action" or "page_action" before it, as other browsers name them. An item for the other names is valid
-    /// there too, but no menu shows it. The host is that of the URLs of the extension's pages.
+    /// An item for another kind of toolbar button is valid too, but no menu shows it. The host is that of the URLs of the
+    /// extension's pages.
     pub fn new(button_context: &'static str, extension_host: &str) -> Self {
         Self {
             items: Vec::new(),

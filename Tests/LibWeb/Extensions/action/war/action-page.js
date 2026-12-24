@@ -12,6 +12,11 @@ const commands = {
     async values(tabId) {
         const lines = [];
         lines.push(`title: ${await describe(browser.action.getTitle({}))}`);
+        if (browser.pageAction) {
+            await browser.pageAction.show(tabId);
+            const title = await browser.pageAction.getTitle({ tabId });
+            lines.push(`page title: ${title}, shown: ${await browser.pageAction.isShown({ tabId })}`);
+        }
         await browser.action.setTitle({ title: "Global" });
         await browser.action.setTitle({ title: "Tab", tabId });
         lines.push(`title of the tab: ${await describe(browser.action.getTitle({ tabId }))}`);

@@ -79,9 +79,8 @@ pub enum Background {
     },
 }
 
-/// The toolbar button of an extension: browser_action in Manifest V2, and action in Manifest V3. A page_action of
-/// Manifest V2 without a browser_action is the toolbar button too, which shows for the tabs that the extension shows it
-/// for.
+/// The toolbar button is browser_action in Manifest V2 and action in Manifest V3. In either version, page_action
+/// takes its place if the extension has only a page action.
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_action
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/action
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/page_action
@@ -797,7 +796,7 @@ impl Manifest {
         // INTEROP: A key of the other manifest version is not used, with a warning, rather than make the manifest
         //          invalid.
         let keys_of_other_version: &[&str] = if manifest_version >= 3 {
-            &["browser_action", "page_action", "applications", "user_scripts"]
+            &["browser_action", "applications", "user_scripts"]
         } else {
             &["action", "host_permissions", "optional_host_permissions"]
         };
@@ -1114,7 +1113,7 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
     };
     let mut is_page_action = false;
     let mut action = reader.object(key)?;
-    if action.is_none() && manifest_version < 3 {
+    if action.is_none() {
         action = reader.object("page_action")?;
         is_page_action = action.is_some();
     }
@@ -2148,8 +2147,14 @@ mod tests {
         assert!(!action.is_page_action);
         assert_eq!(action.default_popup.as_deref(), Some("browser.html"));
         let manifest = manifest_v3(r#""page_action": {}"#).unwrap();
-        assert_eq!(manifest.browser_action, None);
-        assert_eq!(manifest.warnings, ["page_action: Is not used in Manifest V3"]);
+        assert!(manifest.browser_action.unwrap().is_page_action);
+        assert!(manifest.warnings.is_empty());
+        let manifest = manifest_v3(r#""page_action": {}, "action": {}"#).unwrap();
+        assert!(!manifest.browser_action.unwrap().is_page_action);
+        assert!(manifest.warnings.is_empty());
+        let manifest = manifest_v3(r#""page_action": {}, "browser_action": {}"#).unwrap();
+        assert!(manifest.browser_action.unwrap().is_page_action);
+        assert_eq!(manifest.warnings, ["browser_action: Is not used in Manifest V3"]);
     }
 
     #[test]
