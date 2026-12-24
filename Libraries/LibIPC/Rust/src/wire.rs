@@ -700,7 +700,15 @@ pub trait EndpointMessage: Encode {
     where
         Self: Sized,
     {
-        let mut encoder = Encoder::new();
+        self.encode_message_with_capacity(0)
+    }
+
+    /// Reserve room for the entire message, including its header, before encoding it.
+    fn encode_message_with_capacity(self, capacity: usize) -> Result<EncodedMessage, EncodeError>
+    where
+        Self: Sized,
+    {
+        let mut encoder = Encoder::with_bytes(Vec::with_capacity(capacity));
         encoder.encode(&MessageHeader::of::<Self>())?;
         encoder.encode_owned(self)?;
         Ok(encoder.finish())

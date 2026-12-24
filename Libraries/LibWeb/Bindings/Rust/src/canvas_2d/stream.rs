@@ -12,9 +12,11 @@ use std::rc::Rc;
 
 use libcompositing_rust::display_list::canvas_2d_recorder::PendingBatch;
 use libcompositing_rust::display_list::commands::{CanvasId, FontResourceId, ImageFrameResourceId};
+use libcompositing_rust::ipc_types::Compositing_Canvas2DCommandStreamSegment;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::UpdateCanvas2dStream;
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libipc_rust::wire::{Decode, EndpointMessage, MessageHeader};
 
 use super::host::VideoFrameHold;
 use super::pending_segments::PendingSegments;
@@ -137,7 +139,24 @@ pub(crate) fn flush(stream: &RefCell<Canvas2DStream>, connection: CompositorConn
     let message = UpdateCanvas2dStream {
         segments: std::mem::take(&mut batch.segments).into_segments(),
     };
-    if !connection.post_or_lose_compositor(&poster, message) {
+    // OPTIMIZATION: Leave room for the present flag after each tape to avoid moving the whole message.
+    //               The batch size can include tapes discarded when the compositor reconnected.
+    let capacity = message
+        .segments
+        .iter()
+        .try_fold(
+            MessageHeader::SIZE + UpdateCanvas2dStream::MIN_ENCODED_SIZE,
+            |size, segment| {
+                size.checked_add(Compositing_Canvas2DCommandStreamSegment::MIN_ENCODED_SIZE)?
+                    .checked_add(segment.tape.len())
+            },
+        )
+        .unwrap_or(0);
+    let (bytes, attachments) = message
+        .encode_message_with_capacity(capacity)
+        .expect("a message to the compositor encodes");
+    if !poster.try_post_encoded(&bytes, attachments) {
+        connection.lose_compositor();
         return;
     }
     for hold in &batch.video_frame_holds {
