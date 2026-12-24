@@ -331,6 +331,7 @@ pub(crate) fn children_changed_steps(
     details: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     update_shadow_tree_slots(main_thread, details);
 }

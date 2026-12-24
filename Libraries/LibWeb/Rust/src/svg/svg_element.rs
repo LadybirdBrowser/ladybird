@@ -488,6 +488,7 @@ pub(crate) fn children_changed_steps(
     element: NodeRef,
     _kind: ChildrenChangeKind,
     _removed_child: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     use_element::svg_element_changed(main_thread, element);
     note_paint_resource_description_may_have_changed(element);

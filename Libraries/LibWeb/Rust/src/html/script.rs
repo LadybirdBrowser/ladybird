@@ -1870,6 +1870,7 @@ pub(crate) fn children_changed_steps(
     element: NodeRef,
     kind: ChildrenChangeKind,
     _removed_child: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     let core = script_core(main_thread, element);
     if !core.has(SCRIPT_PARSER_IS_CHANGING_CHILDREN) {

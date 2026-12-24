@@ -15,6 +15,7 @@ pub(crate) enum PolicyControlledFeature {
     Gamepad = 7,
     Geolocation = 8,
     Microphone = 9,
+    PictureInPicture = 10,
     PublickeyCredentialsCreate = 11,
     PublickeyCredentialsGet = 12,
 }

@@ -266,6 +266,7 @@ use crate::html::html_or_svg_element;
 use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 pub use crate::html::html_track_element::TrackElementAttribute;
+pub use crate::html::html_video_element::VideoFrameCallbackMetadata;
 use crate::html::hyperlink;
 use crate::html::image_button;
 use crate::html::inner_text;
@@ -4493,6 +4494,11 @@ pub fn fullscreen_element(cx: impl OnMainThread, this: &NodeCell) -> Option<Node
     (candidate.root() == this_node.root()).then_some(candidate)
 }
 
+/// The Picture-in-Picture element of the node document of `this`, which is not retargeted against anything.
+pub fn picture_in_picture_element_of_document(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
+    node(cx, this).document().document_core().picture_in_picture_element()
+}
+
 /// https://w3c.github.io/picture-in-picture/#dom-documentorshadowroot-pictureinpictureelement
 pub fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let this_node = node(cx, this);
@@ -5807,6 +5813,70 @@ pub fn media_step(cx: impl OnMainThread, this: &NodeCell, step: MediaStep) -> bo
     crate::html::media::step(&mut main_thread, element, step)
 }
 
+/// Updates what `this`, a media element, represents where it is a video element.
+pub fn update_video_representation(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::update_representation(&mut main_thread, element);
+}
+
+/// Sets the natural size of the video of `this`, a media element, where it is a video element.
+pub fn set_intrinsic_video_dimensions(cx: impl OnMainThread, this: &NodeCell, dimensions: Option<(u32, u32)>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    if element.class_id() == NodeClassId::HTMLVideoElement {
+        crate::html::html_video_element::set_intrinsic_video_dimensions(&mut main_thread, element, dimensions);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-video-videowidth
+pub fn video_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    crate::html::html_video_element::video_width(node(cx, this))
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-video-videoheight
+pub fn video_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    crate::html::html_video_element::video_height(node(cx, this))
+}
+
+/// Ends the algorithm that determines the poster frame of `this`, a video element, which then has none.
+pub fn clear_video_poster_frame(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, video) = main_thread_and_node(cx, this);
+    crate::html::html_video_element::set_poster_frame(&mut main_thread, video, None);
+}
+
+/// The live cell of the PictureInPictureWindow of `this`, a video element, if it has one.
+pub fn video_picture_in_picture_window(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
+    crate::html::html_video_element::picture_in_picture_window(node(cx, this))
+}
+
+/// Adds `promise`, a live WebIDL::Promise, to the pending promises of requestPictureInPicture() of `this`, a video
+/// element.
+pub fn append_pending_picture_in_picture_promise(cx: impl OnMainThread, this: &NodeCell, promise: NonNull<c_void>) {
+    crate::html::html_video_element::append_pending_picture_in_picture_promise(node(cx, this), promise);
+}
+
+/// https://wicg.github.io/video-rvfc/#dom-htmlvideoelement-requestvideoframecallback
+pub fn request_video_frame_callback(cx: impl OnMainThread, this: &NodeCell, callback: NonNull<c_void>) -> u32 {
+    let (mut main_thread, video) = main_thread_and_node(cx, this);
+    crate::html::html_video_element::request_video_frame_callback(&mut main_thread, video, callback)
+}
+
+/// https://wicg.github.io/video-rvfc/#dom-htmlvideoelement-cancelvideoframecallback
+pub fn cancel_video_frame_callback(cx: impl OnMainThread, this: &NodeCell, handle: u32) {
+    let (mut main_thread, video) = main_thread_and_node(cx, this);
+    crate::html::html_video_element::cancel_video_frame_callback(&mut main_thread, video, handle);
+}
+
+/// Whether a callback that `this`, a video element, runs is at the index, and its live WebIDL::CallbackType, or none if
+/// it was canceled.
+#[allow(clippy::option_option)]
+pub fn running_video_frame_request_callback(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    index: usize,
+) -> Option<Option<NonNull<c_void>>> {
+    crate::html::html_video_element::running_video_frame_request_callback(node(cx, this), index)
+}
+
 /// Runs the steps for a change of the enabled audio tracks or the selected video track of `this`, a media element.
 pub fn stop_suspending_media_download_after_a_track_change(cx: impl OnMainThread, this: &NodeCell) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
@@ -5908,7 +5978,7 @@ pub fn media_steps(cx: impl OnMainThread, this: &NodeCell, steps: MediaSteps, va
         MediaSteps::InternalPlaySteps => media::play_element(&mut main_thread, element),
         MediaSteps::InternalPauseSteps => media::pause_element(&mut main_thread, element),
         MediaSteps::TextTrackModeChanged => media::text_track_mode_changed(&mut main_thread, element),
-        MediaSteps::Load => return media::load(&mut main_thread, element, true),
+        MediaSteps::Load => return media::load(&mut main_thread, element),
         MediaSteps::SetCurrentTime => media::set_current_time(&mut main_thread, element, value),
         MediaSteps::FastSeek => media::fast_seek(&mut main_thread, element, value),
         MediaSteps::SetDefaultPlaybackRate => media::set_default_playback_rate(&mut main_thread, element, value),

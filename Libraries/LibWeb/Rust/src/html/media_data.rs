@@ -47,6 +47,7 @@ use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::trace::InterfaceObjectRef;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
+use crate::html::html_video_element::VideoFrameCallbackMetadata;
 use crate::html::media::HAVE_CURRENT_DATA;
 use crate::html::media::HAVE_ENOUGH_DATA;
 use crate::html::media::HAVE_FUTURE_DATA;
@@ -208,12 +209,18 @@ pub struct MediaElementOps {
     pub set_video_dimensions_from_selected_video_track: fn(element: &NodeCell),
     pub enable_an_audio_track_if_none_is_enabled: fn(element: &NodeCell),
     pub select_a_video_track_if_none_is_selected: fn(element: &NodeCell),
+    pub has_video_track: fn(element: &NodeCell) -> bool,
     pub remove_all_audio_and_video_tracks: fn(element: &NodeCell),
     pub time_marches_on: fn(element: &NodeCell, reason: TimeMarchesOnReason),
     /// Unsets the text track cue active flag of the cues of the text tracks of the element.
     pub unset_active_flag_of_cues: fn(element: &NodeCell),
     /// Queues the task again that performs automatic text track selection, if the load algorithm removed it.
     pub text_track_tasks_removed: fn(element: &NodeCell),
+    /// Fetches the poster frame of the video element from the URL, and returns the fetch controller.
+    pub fetch_poster_frame: fn(video: &NodeCell, url: &Url) -> NonNull<c_void>,
+    /// Invokes each callback that the video element runs, in order, unless it is canceled, with the timestamp and the
+    /// metadata.
+    pub invoke_video_frame_request_callbacks: fn(video: &NodeCell, now: f64, metadata: &VideoFrameCallbackMetadata),
 }
 
 static OPS: OnceLock<MediaElementOps> = OnceLock::new();
@@ -229,7 +236,7 @@ pub fn register_media_element_ops(ops: MediaElementOps) {
 }
 
 unsafe extern "C" {
-    fn web_html_media_element_stop_fetch(fetch_controller: NonNull<c_void>);
+    pub(super) fn web_html_media_element_stop_fetch(fetch_controller: NonNull<c_void>);
 
     /// Obtains the object of `url`, a RustUrl that may be a blob URL, for `element`, and answers whether it is a media
     /// provider object. `media_source` is then the MediaSource, or null where another process created it.
@@ -1770,19 +1777,16 @@ pub extern "C" fn rust_html_media_document_became_active(element: EntryNode<'_>)
     queue_task(&mut main_thread, element, MediaTask::RemoteBufferedRangesChanged);
 }
 
-/// Reacts to a change of the preload or autoplay attribute of `element`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_preload_or_autoplay_attribute_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+pub(super) fn preload_or_autoplay_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if media_core(&element).has(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)
-        && !should_wait_for_an_implementation_defined_event_before_fetching_the_resource(&mut main_thread, element)
+        && !should_wait_for_an_implementation_defined_event_before_fetching_the_resource(main_thread, element)
     {
         // NB: This is an implementation-defined event. See the NB in
         //     wait_for_an_implementation_defined_event_before_fetching_the_resource().
-        continue_fetching_the_resource_after_an_implementation_defined_event(&mut main_thread, element);
+        continue_fetching_the_resource_after_an_implementation_defined_event(main_thread, element);
     }
-    update_download_suspension(&mut main_thread, element);
-    step(&mut main_thread, element, MediaStep::UpdatePendingActivity);
+    update_download_suspension(main_thread, element);
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
 #[unsafe(no_mangle)]

@@ -17,6 +17,7 @@ use crate::stage::MainThread;
 pub enum LayoutUpdateReason {
     CanvasWidthOrHeightChange,
     DefaultPreferredSizeAttributeChange,
+    HTMLVideoElementNaturalDimensionsChange,
     MathMLAttributeChange,
     SVGResourceElementAttributeChange,
     SVGViewBoxChange,

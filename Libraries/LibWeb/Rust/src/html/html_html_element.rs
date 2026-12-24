@@ -24,6 +24,7 @@ pub(crate) fn children_changed_steps(
     html: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     publish_body_construction_facts(main_thread, html);
 }

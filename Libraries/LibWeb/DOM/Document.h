@@ -905,7 +905,7 @@ public:
     bool has_reported_first_paint() const;
     bool has_reported_first_contentful_paint() const;
 
-    // Whether a media element of this document is producing audible output (see HTMLMediaElement::update_audio_play_state()).
+    // Whether a media element of this document is producing audible output (see update_audio_play_state() in HTML/HTMLMediaElement.cpp).
     bool is_playing_audio() const;
     void media_element_audio_play_state_changed();
 

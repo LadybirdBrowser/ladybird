@@ -110,6 +110,10 @@ impl VideoTrackList {
         self.update_representation();
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.video_tracks.borrow().is_empty()
+    }
+
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotracklist-length
     pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.video_tracks.borrow().len()).expect("a list has fewer tracks than an index can name"))

@@ -603,6 +603,7 @@ pub(crate) fn children_changed_steps(
     element: NodeRef,
     _kind: ChildrenChangeKind,
     _removed_child: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     update_a_style_block_for_dynamic_change(main_thread, element);
 }

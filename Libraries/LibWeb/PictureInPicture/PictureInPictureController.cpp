@@ -149,7 +149,7 @@ void PictureInPictureController::process_pending_operations()
 static void create_player(DOM::Document& document, HTML::HTMLVideoElement& source)
 {
     PictureInPicturePlayerDOM player { document, *document.body() };
-    as<HTML::HTMLVideoElement>(*player.video).set_visual_source(source);
+    HTML::set_video_visual_source(as<HTML::HTMLVideoElement>(*player.video), source);
 }
 
 // https://w3c.github.io/picture-in-picture/#request-picture-in-picture
@@ -158,7 +158,7 @@ void PictureInPictureController::run_request_steps(Request const& request)
     auto& video = *request.video;
 
     // NB: Nothing is left to do for a request whose promise the disable Picture-in-Picture steps rejected.
-    if (!video.has_pending_picture_in_picture_promise(request.promise))
+    if (!HTML::has_pending_picture_in_picture_promise(video, request.promise))
         return;
 
     // 1. If this is doc's Picture-in-Picture element:
@@ -166,8 +166,8 @@ void PictureInPictureController::run_request_steps(Request const& request)
         // 1. Queue a global task on the media element event task source given global to resolve p with the
         //    Picture-in-Picture window associated with this.
         HTML::queue_global_task(HTML::media_element_event_task_source(video), HTML::relevant_settings_object(video), GC::create_function(GC::Heap::the(), GC::captures(request.video, request.promise), [](auto& video, auto& promise) {
-            if (video->take_pending_picture_in_picture_promise(promise))
-                resolve_promise(promise, video->picture_in_picture_window());
+            if (HTML::take_pending_picture_in_picture_promise(video, promise))
+                resolve_promise(promise, HTML::picture_in_picture_window(video));
         }));
 
         // 2. Abort these steps.
@@ -182,7 +182,7 @@ void PictureInPictureController::run_request_steps(Request const& request)
         HTML::WebViewHints hints;
         hints.picture_in_picture_window = HTML::PictureInPictureWindowHints {
             .navigable_id = navigable->id(),
-            .video_size = Gfx::Size<u32> { video.video_width(), video.video_height() }.to_type<int>(),
+            .video_size = Gfx::Size<u32> { HTML::video_width(video), HTML::video_height(video) }.to_type<int>(),
         };
         new_web_view = m_page->client().page_did_request_new_web_view(HTML::ActivateTab::No, hints, navigable->id(), {}, HTML::TokenizedFeature::NoOpener::Yes, {});
     }
@@ -192,7 +192,7 @@ void PictureInPictureController::run_request_steps(Request const& request)
         // 1. Queue a global task on the media element event task source given global to reject p with
         //    InvalidStateError DOMException.
         HTML::queue_global_task(HTML::media_element_event_task_source(video), HTML::relevant_settings_object(video), GC::create_function(GC::Heap::the(), GC::captures(request.video, request.promise), [](auto& video, auto& promise) {
-            if (video->take_pending_picture_in_picture_promise(promise))
+            if (HTML::take_pending_picture_in_picture_promise(video, promise))
                 reject_promise_with_invalid_state_error(promise, "Unable to open a Picture-in-Picture window"_utf16);
         }));
 
@@ -242,7 +242,7 @@ void PictureInPictureController::did_open_window(Gfx::IntSize window_size)
     if (document.picture_in_picture_element())
         run_exit_steps(document, nullptr, WindowIsOpenInUserInterface::No);
 
-    video.set_picture_in_picture_window(picture_in_picture_window);
+    HTML::set_picture_in_picture_window(video, picture_in_picture_window);
     m_open_window = picture_in_picture_window;
 
     // NB: A document that stopped being fully active while the window opened, such as by unloading, never runs the
@@ -259,7 +259,7 @@ void PictureInPictureController::did_open_window(Gfx::IntSize window_size)
 
         // NB: When the disable Picture-in-Picture steps rejected p while the window opened, it is closed again
         //     rather than entered.
-        if (!video->take_pending_picture_in_picture_promise(promise)) {
+        if (!HTML::take_pending_picture_in_picture_promise(video, promise)) {
             self.close_window(picture_in_picture_window, WindowIsOpenInUserInterface::Yes);
             return;
         }
@@ -302,7 +302,7 @@ void PictureInPictureController::run_exit_steps(DOM::Document& document, GC::Ptr
     // 3. Run the close window algorithm with the Picture-in-Picture window associated with doc's Picture-in-Picture
     //    element.
     auto& video = as<HTML::HTMLVideoElement>(*document.picture_in_picture_element());
-    close_window(*video.picture_in_picture_window(), window_is_open_in_user_interface);
+    close_window(*HTML::picture_in_picture_window(video), window_is_open_in_user_interface);
 
     // 4. Queue a global task on the media element event task source given global, to perform the following steps:
     HTML::queue_global_task(HTML::media_element_event_task_source(video), global_settings_object, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { document }, promise), [](auto& document, auto& promise) {
@@ -326,7 +326,7 @@ void PictureInPictureController::run_exit_steps(DOM::Document& document, GC::Ptr
         // 4. Fire an event named leavepictureinpicture using PictureInPictureEvent at the element with its bubbles
         //    attribute initialized to true and its pictureInPictureWindow attribute initialized to Picture-in-Picture
         //    window associated with element.
-        fire_picture_in_picture_event(element, HTML::EventNames::leavepictureinpicture, *element.picture_in_picture_window());
+        fire_picture_in_picture_event(element, HTML::EventNames::leavepictureinpicture, *HTML::picture_in_picture_window(element));
 
         // 5. Remove one item matching relevant settings object's origin from initiators of active Picture-in-Picture
         //    sessions.
@@ -343,7 +343,7 @@ void PictureInPictureController::close_window(PictureInPictureWindow& window, Wi
 {
     if (window.is_open()) {
         window.close();
-        window.video().clear_visual_clones();
+        HTML::clear_visual_clones(window.video());
         window.traversable().close_top_level_traversable(HTML::LocalTraversableNavigable::PromptToUnload::No);
     }
 
@@ -401,7 +401,7 @@ void run_unloading_cleanup_steps(DOM::Document& document)
         return;
 
     // 2. Let window be the Picture-in-Picture window associated with doc's Picture-in-Picture element.
-    auto window = as<HTML::HTMLVideoElement>(*element).picture_in_picture_window();
+    auto window = HTML::picture_in_picture_window(as<HTML::HTMLVideoElement>(*element));
 
     // 3. Set doc's Picture-in-Picture element to null.
     document.set_picture_in_picture_element(nullptr);

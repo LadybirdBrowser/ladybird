@@ -46,6 +46,7 @@ pub(crate) fn children_changed_steps(
     field_set: NodeRef,
     _: ChildrenChangeKind,
     removed_child: Option<NodeRef>,
+    _: Option<NodeRef>,
 ) {
     let removed_legend = removed_child.is_some_and(|child| child.class_id().is_a(NodeClassId::HTMLLegendElement));
     if !removed_legend {

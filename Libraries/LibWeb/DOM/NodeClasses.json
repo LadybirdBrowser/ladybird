@@ -48,10 +48,10 @@
                     "HTML::HTMLLinkElement": ["shell", "insertion steps", "removing steps", "moving steps", "adopting steps"],
                     "HTML::HTMLMapElement": ["shell", "insertion steps", "removing steps"],
                     "HTML::HTMLMarqueeElement": ["shell", "insertion steps", "removing steps"],
-                    "HTML::HTMLMediaElement": {
-                        "HTML::HTMLAudioElement": "shell",
-                        "HTML::HTMLVideoElement": {}
-                    },
+                    "HTML::HTMLMediaElement": ["shell", "inlines", {
+                        "HTML::HTMLAudioElement": ["shell", "removing steps", "children changed steps", "adopting steps", "focusability"],
+                        "HTML::HTMLVideoElement": ["shell", "inlines", "removing steps", "children changed steps", "adopting steps", "focusability"]
+                    }],
                     "HTML::HTMLMenuElement": "shell",
                     "HTML::HTMLMetaElement": ["shell", "insertion steps", "removing steps"],
                     "HTML::HTMLMeterElement": ["shell", "insertion steps"],
