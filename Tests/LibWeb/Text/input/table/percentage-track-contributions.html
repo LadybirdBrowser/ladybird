@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    table { width: 400px; border-spacing: 0; }
+    td { padding: 0; height: 10px; }
+</style>
+<table id="fixed" style="table-layout: fixed">
+    <col style="width: 50%">
+    <tr><td style="width: 50%; padding: 0 10px"></td><td></td></tr>
+    <tr><td style="width: 75%"></td><td></td></tr>
+</table>
+<table id="spanning">
+    <tr><td colspan="2" style="width: 75%"></td><td></td></tr>
+    <tr><td style="width: 25%"></td><td></td><td></td></tr>
+</table>
+<script>
+    test(() => {
+        for (const table of document.querySelectorAll("table")) {
+            const widths = Array.from(table.rows[1].cells, cell => cell.offsetWidth);
+            println(`${table.id}: ${widths.join(" ")}`);
+        }
+    });
+</script>
