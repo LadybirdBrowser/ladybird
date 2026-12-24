@@ -595,7 +595,7 @@ fn set_javascript_module_script_record(
                 .expect("a Source Text Module Record is a Cyclic Module Record")
                 .requested_modules()
                 .iter()
-                .flat_map(|request| request.attributes.iter())
+                .flat_map(|request| request.attributes().iter())
                 .find(|attribute| attribute.key != "type")
                 .map(|attribute| attribute.key.clone()) =>
         {

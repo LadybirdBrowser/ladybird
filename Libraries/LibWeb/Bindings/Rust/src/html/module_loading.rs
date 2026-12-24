@@ -145,7 +145,7 @@ pub(crate) fn module_type_from_module_request(module_request: &ModuleRequest) ->
     let mut module_type = Utf16String::from_utf8("javascript-or-wasm");
 
     // 2. If moduleRequest.[[Attributes]] has a Record entry such that entry.[[Key]] is "type", then:
-    for entry in module_request.attributes.iter().filter(|entry| entry.key == "type") {
+    for entry in module_request.attributes().iter().filter(|entry| entry.key == "type") {
         // 1. If entry.[[Value]] is "javascript-or-wasm", then set moduleType to null.
         if entry.value == "javascript-or-wasm" {
             // FIXME: This should be null!
@@ -260,7 +260,7 @@ pub(crate) fn host_load_imported_module(
         // 1. For each ModuleRequest record requested of referrer.[[RequestedModules]]:
         for requested in module.requested_modules() {
             // 1. If moduleRequest.[[Attributes]] contains a Record entry such that entry.[[Key]] is not "type", then:
-            if requested.attributes.iter().any(|attribute| attribute.key != "type") {
+            if requested.attributes().iter().any(|attribute| attribute.key != "type") {
                 // 1. Let error be a new SyntaxError exception.
                 let error = ErrorKind::SyntaxError.create(
                     vm,

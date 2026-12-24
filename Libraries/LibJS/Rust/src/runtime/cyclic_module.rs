@@ -27,7 +27,7 @@ use crate::runtime::module::{
     GraphLoadingState, MODULE_METHODS, Module, ModuleMethods, ModuleStack, module_stack_contains,
 };
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
-use crate::runtime::module_request::{LoadedModuleRequest, ModuleRequest, module_requests_equal};
+use crate::runtime::module_request::{LoadedModules, ModuleRequest};
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::promise::Promise;
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
@@ -54,7 +54,7 @@ pub struct CyclicModule {
     dfs_index: Cell<Option<u32>>,                                      // [[DFSIndex]]
     dfs_ancestor_index: Cell<Option<u32>>,                             // [[DFSAncestorIndex]]
     requested_modules: Vec<ModuleRequest>,                             // [[RequestedModules]]
-    loaded_modules: GcRefCell<Vec<LoadedModuleRequest>>,               // [[LoadedModules]]
+    loaded_modules: GcRefCell<LoadedModules>,                          // [[LoadedModules]]
     cycle_root: RecordedCell<Option<Gc<CyclicModule>>>,                // [[CycleRoot]]
     has_top_level_await: bool,                                         // [[HasTLA]]
     async_evaluation_order: Cell<Option<u64>>,                         // [[AsyncEvaluationOrder]]
@@ -128,7 +128,7 @@ impl CyclicModule {
             dfs_index: Cell::new(None),
             dfs_ancestor_index: Cell::new(None),
             requested_modules,
-            loaded_modules: GcRefCell::new(Vec::new()),
+            loaded_modules: GcRefCell::default(),
             cycle_root: RecordedCell::new(None),
             has_top_level_await,
             async_evaluation_order: Cell::new(None),
@@ -158,17 +158,13 @@ impl CyclicModule {
         &self.requested_modules
     }
 
-    pub fn loaded_modules(&self) -> &GcRefCell<Vec<LoadedModuleRequest>> {
+    pub fn loaded_modules(&self) -> &GcRefCell<LoadedModules> {
         &self.loaded_modules
     }
 
     /// The module of the [[LoadedModules]] record for `request`, if there is one.
     fn find_record_in_loaded_modules(&self, request: &ModuleRequest) -> Option<Gc<Module>> {
-        self.loaded_modules
-            .borrow()
-            .iter()
-            .find(|record| module_requests_equal(*record, request))
-            .map(|record| record.module)
+        self.loaded_modules.borrow().get(request).copied()
     }
 
     /// The modules of [[AsyncParentModules]], kept alive by the returned list.
@@ -944,19 +940,13 @@ impl CyclicModule {
     pub fn get_imported_module(&self, request: &ModuleRequest) -> Gc<Module> {
         // 1. Let records be a List consisting of each LoadedModuleRequest Record r of referrer.[[LoadedModules]]
         //    such that ModuleRequestsEqual(r, request) is true.
-        let loaded_modules = self.loaded_modules.borrow();
-        let mut records = loaded_modules
-            .iter()
-            .filter(|record| module_requests_equal(*record, request));
-        let record = records.next();
+        let module = self.find_record_in_loaded_modules(request);
 
         // 2. Assert: records has exactly one element, since LoadRequestedModules has completed successfully
         //    on referrer prior to invoking this abstract operation.
-        assert!(record.is_some() && records.next().is_none());
-
         // 3. Let record be the sole element of records.
         // 4. Return record.[[Module]].
-        record.expect("the module was loaded").module
+        module.expect("the module was loaded")
     }
 }
 
@@ -984,7 +974,7 @@ pub fn inner_module_loading(vm: &Vm, state: Gc<GraphLoadingState>, module: Gc<Mo
         // d. For each ModuleRequest Record request of module.[[RequestedModules]], do
         for request in requested_modules {
             // i. If AllImportAttributesSupported(request.[[Attributes]]) is false, then
-            if !all_import_attributes_supported(vm, &request.attributes) {
+            if !all_import_attributes_supported(vm, request.attributes()) {
                 // 1. Let error be ThrowCompletion(a newly created SyntaxError object).
                 let error = vm.throw_completion(ErrorKind::SyntaxError, ErrorType::ImportAttributeUnsupported, &[]);
 

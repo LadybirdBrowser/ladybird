@@ -1772,7 +1772,7 @@ pub(crate) fn fetch_a_single_imported_module_script(
     //    because we only asked for "type" attributes in HostGetSupportedImportAttributes.
     assert!(
         module_request
-            .attributes
+            .attributes()
             .iter()
             .all(|attribute| attribute.key == "type")
     );

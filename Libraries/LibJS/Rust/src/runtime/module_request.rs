@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::collections::HashMap;
+
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 
@@ -13,7 +15,7 @@ use crate::runtime::module::Module;
 use crate::utf16::{Utf16View, to_utf16_fly_string};
 
 // https://tc39.es/ecma262/#importattribute-record
-#[derive(Clone, PartialEq, Eq, Trace)]
+#[derive(Clone, PartialEq, Eq, Hash, Trace)]
 pub struct ImportAttribute {
     pub key: Utf16String,
     pub value: Utf16String,
@@ -26,18 +28,14 @@ impl ImportAttribute {
 }
 
 // https://tc39.es/ecma262/#loadedmodulerequest-record
-#[derive(Clone, Trace)]
-pub struct LoadedModuleRequest {
-    pub specifier: Utf16String,           // [[Specifier]]
-    pub attributes: Vec<ImportAttribute>, // [[Attributes]]
-    pub module: Gc<Module>,               // [[Module]]
-}
+pub type LoadedModules = HashMap<ModuleRequest, Gc<Module>>;
 
 // https://tc39.es/ecma262/#modulerequest-record
-#[derive(Clone, PartialEq, Eq, Default, Trace)]
+// Both static and dynamic requests store attributes in key order, so structural equality implements ModuleRequestsEqual.
+#[derive(Clone, PartialEq, Eq, Hash, Default, Trace)]
 pub struct ModuleRequest {
     pub module_specifier: Utf16FlyString, // [[Specifier]]
-    pub attributes: Vec<ImportAttribute>, // [[Attributes]]
+    attributes: Vec<ImportAttribute>,     // [[Attributes]]
 }
 
 impl ModuleRequest {
@@ -68,12 +66,12 @@ impl ModuleRequest {
         }
     }
 
-    pub fn add_attribute(&mut self, key: Utf16String, value: Utf16String) {
-        self.attributes.push(ImportAttribute::new(key, value));
+    pub fn attributes(&self) -> &[ImportAttribute] {
+        &self.attributes
     }
 
     /// The frontend stores requests with their attributes in WithClauseToAttributes order.
-    pub fn from_frontend(request: &ast::ModuleRequest) -> Self {
+    pub(crate) fn from_frontend(request: &ast::ModuleRequest) -> Self {
         Self {
             module_specifier: to_utf16_fly_string(&request.module_specifier),
             attributes: request
@@ -83,57 +81,4 @@ impl ModuleRequest {
                 .collect(),
         }
     }
-}
-
-/// What ModuleRequestsEqual compares of a ModuleRequest or a LoadedModuleRequest.
-pub trait ModuleRequestLike {
-    fn specifier_code_units(&self) -> std::borrow::Cow<'_, [u16]>;
-    fn import_attributes(&self) -> &[ImportAttribute];
-}
-
-impl ModuleRequestLike for ModuleRequest {
-    fn specifier_code_units(&self) -> std::borrow::Cow<'_, [u16]> {
-        self.module_specifier.to_utf16()
-    }
-
-    fn import_attributes(&self) -> &[ImportAttribute] {
-        &self.attributes
-    }
-}
-
-impl ModuleRequestLike for LoadedModuleRequest {
-    fn specifier_code_units(&self) -> std::borrow::Cow<'_, [u16]> {
-        self.specifier.to_utf16()
-    }
-
-    fn import_attributes(&self) -> &[ImportAttribute] {
-        &self.attributes
-    }
-}
-
-// 16.2.1.3.1 ModuleRequestsEqual ( left, right ), https://tc39.es/ecma262/#sec-modulerequestsequal
-pub fn module_requests_equal(left: &impl ModuleRequestLike, right: &impl ModuleRequestLike) -> bool {
-    // 1. If left.[[Specifier]] is not right.[[Specifier]], return false.
-    if left.specifier_code_units() != right.specifier_code_units() {
-        return false;
-    }
-
-    // 2. Let leftAttrs be left.[[Attributes]].
-    // 3. Let rightAttrs be right.[[Attributes]].
-    let left_attrs = left.import_attributes();
-    let right_attrs = right.import_attributes();
-
-    // 4. Let leftAttrsCount be the number of elements in leftAttrs.
-    // 5. Let rightAttrsCount be the number of elements in rightAttrs.
-    // 6. If leftAttrsCount ≠ rightAttrsCount, return false.
-    if left_attrs.len() != right_attrs.len() {
-        return false;
-    }
-
-    // 7. For each ImportAttribute Record l of leftAttrs
-    //    a. If rightAttrs does not contain an ImportAttribute Record r such that l.[[Key]] is r.[[Key]] and l.[[Value]] is r.[[Value]], return false.
-    // 8. Return true.
-    left_attrs
-        .iter()
-        .all(|l| right_attrs.iter().any(|r| l.key == r.key && l.value == r.value))
 }

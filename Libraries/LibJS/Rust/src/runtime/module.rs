@@ -15,7 +15,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::embedding::host::host_module::HOST_MODULE_METHODS;
@@ -34,7 +34,7 @@ use crate::runtime::cyclic_module::{CyclicModule, continue_dynamic_import, conti
 use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
-use crate::runtime::module_request::{LoadedModuleRequest, ModuleRequest, module_requests_equal};
+use crate::runtime::module_request::{LoadedModules, ModuleRequest};
 use crate::runtime::promise::{Promise, PromiseState};
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::source_text_module::SOURCE_TEXT_MODULE_METHODS;
@@ -452,7 +452,7 @@ impl Module {
 }
 
 /// The [[LoadedModules]] of a referrer that has them: only Script and CyclicModule referrers do.
-fn loaded_modules_of(referrer: &ImportedModuleReferrer) -> Option<&GcRefCell<Vec<LoadedModuleRequest>>> {
+fn loaded_modules_of(referrer: &ImportedModuleReferrer) -> Option<&GcRefCell<LoadedModules>> {
     match referrer {
         ImportedModuleReferrer::Script(script) => Some(script.loaded_modules()),
         ImportedModuleReferrer::CyclicModule(module) => Some(module.loaded_modules()),
@@ -473,25 +473,15 @@ pub fn finish_loading_imported_module(
         // NOTE: Only Script and CyclicModule referrers have the [[LoadedModules]] internal slot.
         && let Some(loaded_modules) = loaded_modules_of(&referrer)
     {
-        let mut found_record = false;
-
+        let mut loaded_modules = loaded_modules.borrow_mut(vm);
         // a. If referrer.[[LoadedModules]] contains a LoadedModuleRequest Record record such that ModuleRequestsEqual(record, moduleRequest) is true, then
-        for record in loaded_modules.borrow().iter() {
-            if module_requests_equal(record, module_request) {
-                // i. Assert: record.[[Module]] and result.[[Value]] are the same Module Record.
-                assert!(record.module == module);
-                found_record = true;
-            }
-        }
-
-        // b. Else,
-        if !found_record {
+        if let Some(record) = loaded_modules.get(module_request) {
+            // i. Assert: record.[[Module]] and result.[[Value]] are the same Module Record.
+            assert!(*record == module);
+        } else {
+            // b. Else,
             // i. Append the LoadedModuleRequest Record { [[Specifier]]: moduleRequest.[[Specifier]], [[Attributes]]: moduleRequest.[[Attributes]], [[Module]]: result.[[Value]] } to referrer.[[LoadedModules]].
-            loaded_modules.borrow_mut(vm).push(LoadedModuleRequest {
-                specifier: Utf16String::from(&module_request.module_specifier),
-                attributes: module_request.attributes.clone(),
-                module,
-            });
+            loaded_modules.insert(module_request.clone(), module);
         }
     }
 
