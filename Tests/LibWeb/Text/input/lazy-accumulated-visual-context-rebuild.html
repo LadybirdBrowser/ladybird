@@ -40,6 +40,14 @@
         lines.push(`visual context updates after non-identity transform read:${visualContextUpdates()}`);
         internals.takeVisualContextTrace();
 
+        target.style.transform = "";
+        target.innerHTML = "<span>one<br>two</span>";
+        const split = target.firstChild;
+        const leftEdges = () => Array.from(split.getClientRects(), rect => rect.left).join(" ");
+        lines.push(`inline left edges: ${leftEdges()}`);
+        target.style.transform = "translateX(10px)";
+        lines.push(`transformed inline left edges: ${leftEdges()}`);
+
         for (const line of lines)
             println(line);
     });

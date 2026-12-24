@@ -13,3 +13,5 @@ update DIRTY-PATH
   div#target transform ALLOCATED
   div#transformed-child transform ALLOCATED
   recording NEEDED
+inline left edges: 8 8
+transformed inline left edges: 18 18
