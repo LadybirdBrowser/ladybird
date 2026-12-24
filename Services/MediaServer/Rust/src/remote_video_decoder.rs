@@ -14,11 +14,11 @@ use libipc_rust::transport::{Transport, TransportCallback};
 use libipc_rust::wire::Misbehavior;
 use libipc_rust::{Connection, DispatcherSlot};
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
-use libmedia_rust::codec_parameters::{ParsedCodec, normalize_parsed_codec_for_support_keying};
+use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::codecs::vp9;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
-use libmedia_rust::decoder_capabilities::DecoderCapabilities;
+use libmedia_rust::decoder_capabilities::{DecoderCapabilities, VideoDecoderCapabilitiesTable};
 use libmedia_rust::decoder_error::{
     DecoderError, DecoderErrorCategory, DecoderErrorOr, is_stream_control_flow, try_copy_bytes,
 };
@@ -37,7 +37,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SendError, Sender, channel, sync_channel};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread::ThreadId;
 
 const MINIMUM_RING_SIZE: usize = 4 * 1024 * 1024;
@@ -231,15 +231,20 @@ impl SharedState {
 }
 
 // The requester is called on the event loop of the thread installing it, and answers through the callback on that
-// thread, at once or later. Decoders are created and asked for capabilities on other threads, which wait for the
-// answer; the installing thread never asks, since it could not return to its event loop while waiting.
+// thread, at once or later. Decoders are created on other threads, which wait for the answer; the installing thread
+// never creates one, since it could not return to its event loop while waiting.
 pub type TransportRequester = Box<dyn Fn(TransportCallback) + Send + Sync>;
 // Called on the same event loop as the requester, so the report comes before the request for a replacement.
 pub type UnresponsiveServerReporter = Box<dyn Fn() + Send + Sync>;
+// Gets the bytes of a VideoDecoderCapabilitiesTable, or nothing if no server could say what it can decode.
+pub type CapabilitiesCallback = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
+// Called on that event loop as well, and answers through the callback, or drops it if there is nobody to ask.
+pub type CapabilitiesRequester = Box<dyn Fn(CapabilitiesCallback) + Send + Sync>;
 
 struct ServerBroker {
     transport_requester: Option<TransportRequester>,
     unresponsive_server_reporter: Option<UnresponsiveServerReporter>,
+    capabilities_requester: Option<CapabilitiesRequester>,
     transport_requester_event_loop: EventLoopHandle,
 }
 
@@ -266,8 +271,15 @@ static TRANSPORT_REQUEST_MUTEX: Mutex<TransportRequest> = Mutex::new(TransportRe
 });
 static TRANSPORT_REQUEST_CONDITION: Condvar = Condvar::new();
 
-static CAPABILITIES_BY_FORMAT: LazyLock<Mutex<HashMap<ParsedCodec, Option<DecoderCapabilities>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+// What the Browser last said that the decoders of a server can decode. While there is no table, that is not known, which
+// is not to say that they can decode nothing.
+static CAPABILITIES: Mutex<Option<VideoDecoderCapabilitiesTable>> = Mutex::new(None);
+
+fn read_capabilities(table: &[u8]) -> Option<VideoDecoderCapabilitiesTable> {
+    VideoDecoderCapabilitiesTable::from_bytes(table)
+        .inspect_err(|error| ak::dbgln!("Could not read what the video decoder server can decode: {:?}", error))
+        .ok()
+}
 
 static NEXT_DECODER_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -437,23 +449,6 @@ impl VideoDecoderClientConnection {
             }
             strong_connection.shutdown();
         });
-    }
-
-    fn query_capabilities(codec: &ParsedCodec) -> Option<Option<DecoderCapabilities>> {
-        let connection = match Self::acquire() {
-            Ok(connection) => connection,
-            Err(error) => {
-                ak::dbgln!("Could not reach the video decoder server: {}", error);
-                return None;
-            }
-        };
-        let server_connection = connection.with_target(|target| target.connection.clone())?;
-        let response = server_connection.request(video_decoder_server::messages::DecoderCapabilities { codec: *codec });
-        // The connection thread lets go of every connection.
-        connection_thread()
-            .event_loop
-            .deferred_invoke(move || drop(server_connection));
-        Some(response.ok()?.capabilities)
     }
 
     fn register_decoder(&self, decoder_id: u64, state: Arc<SharedState>) {
@@ -803,6 +798,7 @@ impl RemoteVideoDecoder {
         event_loop: EventLoopHandle,
         requester: Option<TransportRequester>,
         reporter: Option<UnresponsiveServerReporter>,
+        capabilities_requester: Option<CapabilitiesRequester>,
     ) {
         assert!(
             SERVER_BROKER.lock().unwrap().is_none(),
@@ -811,30 +807,43 @@ impl RemoteVideoDecoder {
         *SERVER_BROKER.lock().unwrap() = Some(Arc::new(ServerBroker {
             transport_requester: requester,
             unresponsive_server_reporter: reporter,
+            capabilities_requester,
             transport_requester_event_loop: event_loop,
         }));
     }
 
+    pub fn set_capabilities(table: Option<&[u8]>) {
+        *CAPABILITIES.lock().unwrap() = table.and_then(read_capabilities);
+    }
+
     pub fn capabilities(codec: &ParsedCodec) -> Option<DecoderCapabilities> {
-        if track_type_from_codec_id(codec.codec_id()) != TrackType::Video || !transport_requester_is_installed() {
+        // The server decodes only video, so no other question waits for the table or is let through without it.
+        if track_type_from_codec_id(codec.codec_id()) != TrackType::Video {
             return None;
         }
+        let broker = server_broker().filter(|broker| broker.capabilities_requester.is_some())?;
 
-        let support_key = normalize_parsed_codec_for_support_keying(codec);
-        {
-            let capabilities_by_format = CAPABILITIES_BY_FORMAT.lock().unwrap();
-            if let Some(cached_capabilities) = capabilities_by_format.get(&support_key) {
-                return *cached_capabilities;
-            }
+        if let Some(table) = CAPABILITIES.lock().unwrap().as_ref() {
+            return table.capabilities(codec);
         }
 
-        let capabilities = VideoDecoderClientConnection::query_capabilities(&support_key);
-        // An unanswered query is asked again next time, in case the server can be reached by then.
-        let capabilities = capabilities?;
+        // The answer arrives on this event loop, so it cannot be waited for here. The codec is let through, since the
+        // decoder that is then created for it finds out.
+        if broker.transport_requester_event_loop.is_current() {
+            return Some(DecoderCapabilities::default());
+        }
 
-        let mut capabilities_by_format = CAPABILITIES_BY_FORMAT.lock().unwrap();
-        capabilities_by_format.insert(support_key, capabilities);
-        capabilities
+        // Only the answer to this request ends the wait. A table that is set or forgotten meanwhile does not.
+        let (sender, answer) = sync_channel(1);
+        let requesting_broker = broker.clone();
+        broker.transport_requester_event_loop.deferred_invoke(move || {
+            (requesting_broker.capabilities_requester.as_ref().unwrap())(Box::new(move |table| {
+                let _ = sender.send(table);
+            }));
+        });
+        // Without a table even now, no server can be had to ask. The next question asks again.
+        let table = answer.recv().ok().flatten()?;
+        read_capabilities(&table)?.capabilities(codec)
     }
 
     // Returns the decoder along with the index of the server's decoder it decodes with.

@@ -598,6 +598,14 @@ public:
     // Wait for this launch's probe only until the startup deadline, then use the facts available.
     void when_platform_features_are_current(Function<void()>);
     PlatformFeatures::ProcessFeatures platform_features_for(FeatureProcess) const;
+
+    // What a VideoDecoderServer can decode with the current GPU and features, as one gave it, for a MediaServer to read.
+    // This is empty while it is not known.
+    Optional<ByteBuffer> video_decoder_capabilities() const;
+    // Answers a MediaServer once they are known for the current GPU and features, for which a VideoDecoderServer is asked
+    // if need be. The answer is empty if no server could be launched, or if it did not answer in time.
+    void request_video_decoder_capabilities(IPC::Reply<Optional<ByteBuffer>>);
+
     // Whether GPU painting is in the features the Compositor was last launched with. Until the Compositor first launches,
     // it counts as enabled.
     bool compositor_gpu_painting_enabled() const { return m_compositor_gpu_painting_enabled; }
@@ -672,6 +680,8 @@ private:
     bool is_window_of_compositor_process(u64 window_handle);
 #endif
     void compositor_reported_gpu_device(CompositorGpuDevice);
+    void update_video_decoder_capabilities();
+    void answer_video_decoder_capabilities_requests();
     void handle_compositor_process_death();
     void recover_compositor_process();
     void relaunch_compositor_process(bool counts_as_crash);
@@ -955,6 +965,27 @@ private:
     // The last GPU a Compositor reported, which outlives that Compositor until its replacement reports.
     Optional<CompositorGpuDevice> m_compositor_gpu_device;
     Vector<CompositorGpuDeviceCallback> m_callbacks_awaiting_compositor_gpu_device;
+
+    // What the decoders of a VideoDecoderServer depend on.
+    struct VideoDecoderEnvironment {
+        CompositorGpuDevice gpu_device;
+        ByteString platform_features;
+
+        bool operator==(VideoDecoderEnvironment const&) const = default;
+    };
+    VideoDecoderEnvironment video_decoder_environment() const;
+
+    struct VideoDecoderCapabilities {
+        VideoDecoderEnvironment environment;
+        ByteBuffer capabilities;
+    };
+    // Every MediaServer is told of each change.
+    void set_video_decoder_capabilities(Optional<VideoDecoderCapabilities>);
+    Optional<VideoDecoderCapabilities> m_video_decoder_capabilities;
+    Vector<IPC::Reply<Optional<ByteBuffer>>> m_video_decoder_capabilities_requests;
+    bool m_is_querying_video_decoder_capabilities { false };
+    RefPtr<Core::Timer> m_video_decoder_capabilities_startup_timer;
+
     size_t m_compositor_restart_count { 0 };
     MonotonicTime m_compositor_launch_time { MonotonicTime::now() };
     AK::Duration m_compositor_stable_uptime { AK::Duration::from_seconds(60) };

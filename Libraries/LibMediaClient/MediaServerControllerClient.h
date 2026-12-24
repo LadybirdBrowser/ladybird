@@ -34,6 +34,7 @@ public:
     // request is left unanswered.
     Function<void(IPC::ChannelEnd<VideoDecoderServerEndpoint> client, IPC::Reply<>)> on_request_video_decoder_server_connection;
     Function<void()> on_video_decoder_server_unresponsive;
+    Function<void(IPC::Reply<Optional<ByteBuffer>>)> on_request_video_decoder_capabilities;
 
 private:
     // The holder launches a new MediaServer when it next connects a client.
@@ -42,6 +43,7 @@ private:
     virtual void request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) override;
     virtual void request_video_decoder_server_connection(IPC::ChannelEnd<VideoDecoderServerEndpoint> client, IPC::Reply<> reply) override;
     virtual void video_decoder_server_unresponsive() override;
+    virtual void request_video_decoder_capabilities(IPC::Reply<Optional<ByteBuffer>> reply) override;
 };
 
 }

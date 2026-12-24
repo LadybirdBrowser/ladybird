@@ -11,7 +11,8 @@ use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
 use libipc_rust::{DispatcherSlot, Reply};
-use libmedia_rust::video_decoder_registry::VideoDecoderRegistration;
+use libmedia_rust::decoder_capabilities::{CodecQuery, VideoDecoderCapabilitiesTable};
+use libmedia_rust::video_decoder_registry::{VideoDecoderRegistration, video_decoder_set_capabilities};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -23,7 +24,8 @@ type ControlDispatcherSlot =
     DispatcherSlot<video_decoder_server_control::Endpoint, video_decoder_server_control_client::Endpoint>;
 
 // The control plane of the VideoDecoderServer, spoken only by the Browser over the initial socket. It connects the one
-// client the server serves; the server exits when either the Browser or that client goes away.
+// client the server serves, or only asks what the server can decode; the server exits when either the Browser or that
+// client goes away.
 pub struct ControlConnection {
     event_loop: EventLoopHandle,
     dispatcher: ControlDispatcherSlot,
@@ -97,6 +99,21 @@ impl video_decoder_server_control::Handler for Rc<ControlConnection> {
         })));
         *self.client.borrow_mut() = Some(client);
         reply.send(messages::ConnectNewClientResponse);
+        Ok(())
+    }
+
+    fn decoder_capabilities(
+        &mut self,
+        _: messages::DecoderCapabilities,
+        reply: Reply<messages::DecoderCapabilitiesResponse>,
+    ) -> Result<(), Misbehavior> {
+        let table = VideoDecoderCapabilitiesTable::create(|codec| {
+            video_decoder_set_capabilities(self.hosted_decoders, &CodecQuery::new(codec))
+        });
+        match table.to_bytes() {
+            Ok(capabilities) => reply.send(messages::DecoderCapabilitiesResponse { capabilities }),
+            Err(error) => ak::dbgln!("Failed to encode the decoders' capabilities: {:?}", error),
+        }
         Ok(())
     }
 

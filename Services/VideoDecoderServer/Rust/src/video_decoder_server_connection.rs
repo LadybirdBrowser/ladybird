@@ -15,7 +15,6 @@ use libipc_rust::Reply;
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
 use libipc_rust::{Connection, DispatcherSlot};
-use libmedia_rust::codec_id::track_type_from_codec_id;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
@@ -23,12 +22,9 @@ use libmedia_rust::decoder_capabilities::CodecQuery;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::thread_safe_weakable::{ThreadSafeWeakRef, ThreadSafeWeakable};
-use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_bitstream_metadata::VideoBitstreamMetadata;
 use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
-use libmedia_rust::video_decoder_registry::{
-    VideoDecoderRegistration, create_video_decoder_in_set, video_decoder_set_capabilities,
-};
+use libmedia_rust::video_decoder_registry::{VideoDecoderRegistration, create_video_decoder_in_set};
 use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::collections::{HashMap, VecDeque};
@@ -712,18 +708,6 @@ fn count_down_decoded_frame(frames_remaining: &AtomicU32) -> bool {
 }
 
 impl video_decoder_server::Handler for Arc<VideoDecoderServerConnection> {
-    fn decoder_capabilities(
-        &mut self,
-        message: video_decoder_server::messages::DecoderCapabilities,
-    ) -> Result<video_decoder_server::messages::DecoderCapabilitiesResponse, Misbehavior> {
-        if track_type_from_codec_id(message.codec.codec_id()) != TrackType::Video {
-            return Ok(video_decoder_server::messages::DecoderCapabilitiesResponse { capabilities: None });
-        }
-        Ok(video_decoder_server::messages::DecoderCapabilitiesResponse {
-            capabilities: video_decoder_set_capabilities(self.hosted_decoders, &CodecQuery::new(&message.codec)),
-        })
-    }
-
     fn create_decoder(
         &mut self,
         message: CreateDecoder,

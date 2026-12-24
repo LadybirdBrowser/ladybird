@@ -1,6 +1,10 @@
+#include <AK/ByteBuffer.h>
 
 endpoint MediaServerControl
 {
+    // What the decoders of a VideoDecoderServer can decode, as the server gave it, or nothing if that is not known. This
+    // comes before the first client, and whenever it changes.
+    set_video_decoder_capabilities(Optional<ByteBuffer> capabilities) =|
     connect_new_client(IPC::ChannelEnd<MediaServerEndpoint> client) => async ()
     connect_video_presentation_channel(IPC::ChannelEnd<VideoPresentationServerEndpoint> client) =|
 }

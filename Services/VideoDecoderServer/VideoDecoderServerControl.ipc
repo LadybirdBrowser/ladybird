@@ -1,6 +1,9 @@
+#include <AK/ByteBuffer.h>
 
 endpoint VideoDecoderServerControl
 {
     // The server serves one client, the MediaServer whose decoders it hosts.
     connect_new_client(IPC::ChannelEnd<VideoDecoderServerEndpoint> client) => async ()
+    // What the server's decoders can decode, as the bytes of a VideoDecoderCapabilitiesTable.
+    decoder_capabilities() => async (ByteBuffer capabilities)
 }

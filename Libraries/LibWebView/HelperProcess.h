@@ -74,7 +74,14 @@ WEBVIEW_API ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content
 
 WEBVIEW_API ErrorOr<NonnullRefPtr<MediaClient::MediaServerControllerClient>> launch_media_server_process(u64 owner_child_id, IsPrivate);
 WEBVIEW_API ErrorOr<NonnullRefPtr<AudioServerControlClient>> launch_audio_server_process(u64 owner_child_id, IsPrivate);
-WEBVIEW_API ErrorOr<NonnullRefPtr<VideoDecoderServerControlClient>> launch_video_decoder_server_process(u64 owner_child_id, IsPrivate, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode>);
+enum class VideoDecoderServerPurpose : u8 {
+    Decoding,
+    CapabilitiesQuery,
+};
+WEBVIEW_API ErrorOr<NonnullRefPtr<VideoDecoderServerControlClient>> launch_video_decoder_server_process(Optional<u64> owner_child_id, IsPrivate, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode>, VideoDecoderServerPurpose);
+// Launches a VideoDecoderServer only to ask what its decoders can decode on the given GPU. If this fails, no server could
+// be launched, and there is no reply.
+WEBVIEW_API ErrorOr<void> query_video_decoder_capabilities(Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode>, Function<void(IPC::ReplyOr<ByteBuffer>)> on_reply);
 WEBVIEW_API void shut_down_video_decoder_servers();
 // A server that crashed or was ended by anything but the Browser counts towards keeping new VideoDecoderServers from
 // launching for a while, as one found stuck does.
