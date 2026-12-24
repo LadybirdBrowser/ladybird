@@ -855,13 +855,17 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
     if (any_of(docs.span().slice(0, docs.size() - 1), [&](auto const& document) { return lanes_wait(*document); }))
         return HeldTasks::All;
     auto& document = *docs.last();
-    if (document.has_resize_observers() || DOM::RustFFI::rust_html_focus_fixup_rule_may_apply(document.focused_area().ptr()) || EventTiming::has_pending_event_timing_entries(document))
+    if (document.has_resize_observers() || EventTiming::has_pending_event_timing_entries(document))
         return HeldTasks::OfLastDocument;
     if (lanes_wait(document))
         return HeldTasks::OfLastDocument;
     if (Animations::RustFFI::animations_document_timelines_hold_rendering_update_tasks(&document.document_animations(), style_taken_in == StyleTakenIn::Yes))
         return HeldTasks::OfLastDocument;
     if (style_taken_in == StyleTakenIn::No && document.style_computer().style_engine().css_transitions_may_observe_style_changes())
+        return HeldTasks::OfLastDocument;
+    // Whether the focused area stays focusable is only known once its style is taken in. From then on, the update holds
+    // the tasks of the doc only where it has a focused area to fix up, or where that takes its layout to tell.
+    if (style_taken_in == StyleTakenIn::Yes ? document.focus_fixup_rule_may_apply_after_flown_layout() : DOM::RustFFI::rust_html_focus_fixup_rule_may_apply(document.focused_area().ptr()))
         return HeldTasks::OfLastDocument;
     return HeldTasks::None;
 }
@@ -1030,12 +1034,23 @@ void EventLoop::queue_task_to_process_input_events()
     m_input_events_task_queued = true;
     queue_a_task(Task::Source::UserInteraction, this, nullptr, GC::create_function(GC::Heap::the(), GC::captures(*this), [](EventLoop& self) {
         self.m_input_events_task_queued = false;
-        if (self.m_running_rendering_task || self.m_rendering_update_in_flight)
+        if (self.m_running_rendering_task)
             return;
+        if (self.m_rendering_update_in_flight) {
+            self.m_input_events_wait_for_rendering_update_in_flight = true;
+            self.note_rendering_trace_event("input waits"sv);
+            return;
+        }
         // NB: No rendering update comes with this task, and script may run for long before the next one: the lanes
         //     tick on.
         self.take_clock_lanes_and_input_events_in({});
     }));
+}
+
+void EventLoop::process_input_events_that_waited_for_rendering_update()
+{
+    if (exchange(m_input_events_wait_for_rendering_update_in_flight, false))
+        queue_task_to_process_input_events();
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
@@ -1056,6 +1071,7 @@ void EventLoop::update_the_rendering()
         && !let_layout_of_rendering_update_fly())
         finish_rendering_update_in_flight();
 
+    m_input_events_wait_for_rendering_update_in_flight = false;
     auto documents_with_lanes = take_clock_lanes_and_input_events_in(m_rendering_update_serial);
 
     // 1. Let frameTimestamp be eventLoop's last render opportunity time.
@@ -1465,9 +1481,11 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
         if (!document->is_fully_active())
             continue;
         // AD-HOC: Script that ran beside a rendering update in flight comes after the whole of it. The update holds the
-        //         tasks of a doc whose focused area is not its viewport, so that script found the viewport focused, which
-        //         needs no fixup: the next rendering update fixes up what the script focused.
-        if (update_in_flight && update_in_flight->ran_script_of_beside(*document)) {
+        //         tasks of a doc whose focused area it may have to fix up, so what needs a fixup now is what the script
+        //         focused, or made unfocusable: the next rendering update fixes that up. So it does where the layout
+        //         that flew hid the focused area, as a container query may, since the fixup fires events and the
+        //         document reads as that layout left it here.
+        if (update_in_flight && (taken_layout == TakenLayout::AsItFlew || update_in_flight->ran_script_of_beside(*document))) {
             if (DOM::RustFFI::rust_html_focus_fixup_rule_applies(document.ptr()))
                 document->page().client().request_frame();
             continue;
@@ -1655,6 +1673,7 @@ void EventLoop::resume_rendering_update_in_flight()
             page->client().did_finish_rendering_update();
     }
     take_viewport_sizes_held_for_rendering_update_in_flight();
+    process_input_events_that_waited_for_rendering_update();
 }
 
 // The rest of the last rendering update, which ended as its style update flew, runs before anything of the next
@@ -1684,6 +1703,7 @@ bool EventLoop::finish_ended_rendering_update_as_its_layout_flew()
     }
     update_whether_font_face_sets_are_pending_on_the_environment(update->docs, TakenLayout::AsItFlew);
     take_viewport_sizes_held_for_rendering_update_in_flight();
+    process_input_events_that_waited_for_rendering_update();
     return true;
 }
 
