@@ -3499,7 +3499,15 @@ bool Element::meets_focusable_area_rendering_requirements() const
     if (!is_connected())
         return false;
 
-    if (!const_cast<Element&>(*this).document().update_style_for_element(AbstractElement { *this }, Document::StyleUpdateMode::StopAtDisplayNone))
+    auto& owner_document = const_cast<Element&>(*this).document();
+    auto has_style = owner_document.update_style_for_element(AbstractElement { *this }, Document::StyleUpdateMode::StopAtDisplayNone);
+    // A size container query in effect on the element resolves against the container sizes of a layout, so the
+    // display it decides is only known once layout is up to date.
+    if (CSS::StyleEngineFFI::web_css_container_query_style_awaits_layout(this, NumericLimits<u8>::max())) {
+        owner_document.update_layout(UpdateLayoutReason::ElementFocusableAreaRendering);
+        has_style = owner_document.update_style_for_element(AbstractElement { *this }, Document::StyleUpdateMode::StopAtDisplayNone);
+    }
+    if (!has_style)
         return false;
 
     // NB: Elements whose boxes are not visible cannot be focused.

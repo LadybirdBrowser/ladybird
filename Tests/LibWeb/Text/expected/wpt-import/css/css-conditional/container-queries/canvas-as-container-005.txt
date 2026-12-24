@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Initially display:none, not focusable
+Pass	Focusable after container size change
