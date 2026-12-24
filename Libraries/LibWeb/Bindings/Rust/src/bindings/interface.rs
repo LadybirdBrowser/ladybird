@@ -201,7 +201,7 @@ macro_rules! inherits {
 pub(crate) use inherits;
 
 /// The cell is still of its own class, so wrapping the result would make a wrapper of the wrong interface.
-pub(crate) fn upcast<T: Interface + Inherits<P>, P: Interface>(object: Ref<T>) -> Ref<P> {
+pub(crate) fn upcast<T: Interface + InlineParent<P>, P: Interface>(object: Ref<T>) -> Ref<P> {
     const {
         assert!(T::PARENT_IS_AT_START);
         assert!(Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL == Wrapped::<P>::IMPLEMENTATION_OFFSET_IN_CELL);
