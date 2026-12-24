@@ -38,6 +38,7 @@ unsafe extern "C" {
     fn web_dom_set_needs_layout_tree_update(node: RawNodeRef, reason: LayoutTreeUpdateReason);
     fn web_dom_mark_box_of_changed_text(text: RawNodeRef);
     fn web_dom_set_needs_repaint(node: RawNodeRef);
+    fn web_dom_document_body_element_may_have_changed(document: RawNodeRef, has_body: bool);
 }
 
 pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
@@ -59,4 +60,11 @@ pub(crate) fn mark_box_of_changed_text(_: &mut MainThread<'_>, text: NodeRef) {
 pub(crate) fn set_needs_repaint(_: &mut MainThread<'_>, node: NodeRef) {
     // SAFETY: The node is live.
     unsafe { web_dom_set_needs_repaint(node) };
+}
+
+/// Has the container of `document` paint again if the document has a body element now that it did not have before, and that
+/// ends its being render-blocked.
+pub(crate) fn document_body_element_may_have_changed(_: &mut MainThread<'_>, document: NodeRef, has_body: bool) {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_body_element_may_have_changed(document, has_body) };
 }

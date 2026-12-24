@@ -14,6 +14,7 @@ use crate::css::style::element_facts::record_element_facts;
 use crate::dom::cssom_view;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
+use crate::dom::layout_invalidation::document_body_element_may_have_changed;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeFlag;
@@ -27,6 +28,11 @@ pub(crate) fn children_changed_steps(
     _: Option<NodeRef>,
 ) {
     publish_body_construction_facts(main_thread, html);
+
+    if html.is_connected() {
+        let has_body = body_element(html.document()).is_some();
+        document_body_element_may_have_changed(main_thread, html.document(), has_body);
+    }
 }
 
 pub(super) fn publish_body_construction_facts(main_thread: &mut MainThread<'_>, html: NodeRef) {
