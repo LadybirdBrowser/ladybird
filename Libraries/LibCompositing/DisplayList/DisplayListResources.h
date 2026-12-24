@@ -47,6 +47,8 @@ struct TypefaceRegistration {
 struct DisplayListImageFrameResource {
     ImageFrameResourceId id;
     Gfx::DecodedImageFrame frame;
+    // The size of the image in its own pixels, of which the frame may hold a reduction.
+    Gfx::IntSize natural_size;
 };
 
 // The -webkit-font-smoothing values the recorder writes as a byte, in the order the CSS enum declares them.

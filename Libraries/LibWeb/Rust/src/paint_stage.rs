@@ -14,6 +14,7 @@
 use crate::painting::display_list::chunks::{Chunk, ChunkId};
 use crate::painting::display_list::commands::CompositorContextId;
 use crate::painting::display_list::storage::{PackedChunkSize, packed_size_of_chunks, write_packed_chunks};
+use crate::painting::drawn_image::{DrawnImage, FfiDrawnImage};
 use crate::painting::presentation::SentDisplayListChunks;
 use crate::render_state::SampledFrame;
 use crate::stage_thread::{InFlight, Relay, Riding, StageThread};
@@ -21,7 +22,6 @@ use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollingMetadata, Compositing_DisplayListProperties, Core_AnonymousBuffer, SharedDisplayList,
 };
 use libgfx_rust::font::FontHandle;
-use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
 use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
@@ -31,13 +31,13 @@ use std::ptr::NonNull;
 use std::sync::OnceLock;
 
 unsafe extern "C" {
-    fn web_compositor_post_fonts_and_image_frames(
+    fn web_compositor_post_fonts_and_images(
         poster: *mut c_void,
         context_id: u64,
         fonts: *const *const c_void,
         font_count: usize,
-        image_frames: *const *const c_void,
-        image_frame_count: usize,
+        images: *const FfiDrawnImage,
+        image_count: usize,
     ) -> bool;
     fn web_compositor_create_shared_buffer(size: usize, out: &mut FfiSharedBuffer) -> bool;
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
@@ -48,8 +48,8 @@ unsafe extern "C" {
         token: u64,
         fonts: *const *const c_void,
         font_count: usize,
-        image_frames: *const *const c_void,
-        image_frame_count: usize,
+        images: *const FfiDrawnImage,
+        image_count: usize,
         target_bitmap: *const c_void,
     ) -> bool;
 }
@@ -93,30 +93,30 @@ impl CompositorPoster {
         self.0.try_post(message).expect("a message to the compositor encodes")
     }
 
-    /// Describes `fonts` to the compositor context `context_id` names and registers `image_frames` with the
+    /// Describes `fonts` to the compositor context `context_id` names and registers `images` with the
     /// compositor, ahead of the display list or the visual context tree that draws them, and answers whether the
-    /// compositor could still be reached. The caller holds `image_frames` until it has posted what draws them.
-    pub(crate) fn post_fonts_and_image_frames(
+    /// compositor could still be reached. The caller holds `images` until it has posted what draws them.
+    pub(crate) fn post_fonts_and_images(
         &self,
         context_id: CompositorContextId,
         fonts: &[FontHandle],
-        image_frames: &[ImageFrameHandle],
+        images: &[DrawnImage],
     ) -> bool {
-        if fonts.is_empty() && image_frames.is_empty() {
+        if fonts.is_empty() && images.is_empty() {
             return true;
         }
         let fonts: Vec<*const c_void> = fonts.iter().map(FontHandle::as_raw).collect();
-        let image_frames: Vec<*const c_void> = image_frames.iter().map(ImageFrameHandle::as_raw).collect();
-        // SAFETY: This holds a reference to the poster, and the handles keep the fonts and frames live for the call, in
+        let images: Vec<FfiDrawnImage> = images.iter().map(DrawnImage::to_ffi).collect();
+        // SAFETY: This holds a reference to the poster, and the handles keep the fonts and images live for the call, in
         // which C++ takes references of its own.
         unsafe {
-            web_compositor_post_fonts_and_image_frames(
+            web_compositor_post_fonts_and_images(
                 self.0.as_cpp_poster(),
                 context_id.0,
                 fonts.as_ptr(),
                 fonts.len(),
-                image_frames.as_ptr(),
-                image_frames.len(),
+                images.as_ptr(),
+                images.len(),
             )
         }
     }
@@ -179,7 +179,7 @@ impl CompositorPoster {
         })
     }
 
-    /// Stages `fonts` and `image_frames` for the rasterization `token` names, into `target_bitmap`, a shareable
+    /// Stages `fonts` and `images` for the rasterization `token` names, into `target_bitmap`, a shareable
     /// `Gfx::Bitmap`, unless it is null for a snapshot, and answers whether the compositor could still be reached.
     ///
     /// # Safety
@@ -189,12 +189,12 @@ impl CompositorPoster {
         &self,
         token: u64,
         fonts: &[FontHandle],
-        image_frames: &[ImageFrameHandle],
+        images: &[DrawnImage],
         target_bitmap: *const c_void,
     ) -> bool {
         let fonts: Vec<*const c_void> = fonts.iter().map(FontHandle::as_raw).collect();
-        let image_frames: Vec<*const c_void> = image_frames.iter().map(ImageFrameHandle::as_raw).collect();
-        // SAFETY: This holds a reference to the poster, the handles keep the fonts and frames live for the call, in
+        let images: Vec<FfiDrawnImage> = images.iter().map(DrawnImage::to_ffi).collect();
+        // SAFETY: This holds a reference to the poster, the handles keep the fonts and images live for the call, in
         // which C++ takes references of its own, and the caller keeps any bitmap live for it.
         unsafe {
             web_compositor_stage_rasterization(
@@ -202,8 +202,8 @@ impl CompositorPoster {
                 token,
                 fonts.as_ptr(),
                 fonts.len(),
-                image_frames.as_ptr(),
-                image_frames.len(),
+                images.as_ptr(),
+                images.len(),
                 target_bitmap,
             )
         }
@@ -423,16 +423,16 @@ pub unsafe extern "C" fn paint_stage_request_screenshot(request: NonNull<c_void>
 
 #[cfg(test)]
 mod ffi_test_stubs {
-    use super::FfiSharedBuffer;
+    use super::{FfiDrawnImage, FfiSharedBuffer};
     use std::ffi::c_void;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_compositor_post_fonts_and_image_frames(
+    extern "C" fn web_compositor_post_fonts_and_images(
         _: *mut c_void,
         _: u64,
         _: *const *const c_void,
         _: usize,
-        _: *const *const c_void,
+        _: *const FfiDrawnImage,
         _: usize,
     ) -> bool {
         true
@@ -460,7 +460,7 @@ mod ffi_test_stubs {
         _: u64,
         _: *const *const c_void,
         _: usize,
-        _: *const *const c_void,
+        _: *const FfiDrawnImage,
         _: usize,
         _: *const c_void,
     ) -> bool {

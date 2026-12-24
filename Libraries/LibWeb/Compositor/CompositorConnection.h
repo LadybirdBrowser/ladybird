@@ -50,6 +50,14 @@ enum class RasterizationOutcome : u8;
 
 namespace Web::Compositor {
 
+// An image a display list draws, which Rust holds while C++ reads this: a Gfx::DecodedImageFrame, and the size of the image
+// in its own pixels.
+struct FfiDrawnImage {
+    Gfx::DecodedImageFrame const* frame;
+    i32 natural_width;
+    i32 natural_height;
+};
+
 // Shared memory made for a message that Rust writes and posts.
 struct FfiSharedBuffer {
     u8* data;

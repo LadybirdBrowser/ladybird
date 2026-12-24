@@ -344,9 +344,9 @@ pub unsafe extern "C" fn painting_dump(
         .unwrap_or_default();
     let resources = recording.resources.with_vector_image_resources();
     let gain_map_sizes: HashMap<u64, IntSize> = resources
-        .image_frames
+        .images
         .iter()
-        .filter_map(|(id, frame)| Some((*id, callbacks.gain_map_size(&main_thread, frame)?)))
+        .filter_map(|(id, image)| Some((*id, callbacks.gain_map_size(&main_thread, image.frame())?)))
         .collect();
     let font_descriptions = options.fonts.then(|| {
         resources

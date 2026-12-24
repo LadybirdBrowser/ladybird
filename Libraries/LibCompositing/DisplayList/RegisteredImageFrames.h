@@ -31,9 +31,11 @@ class COMPOSITING_API RegisteredImageFrame final : public RefCounted<RegisteredI
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit RegisteredImageFrame(Gfx::DecodedImageFrame);
+    RegisteredImageFrame(Gfx::DecodedImageFrame, Gfx::IntSize natural_size);
 
     Gfx::DecodedImageFrame const& frame() const { return m_frame; }
+    // The size of the image in its own pixels, which display lists name parts of it in. The frame may hold a reduction.
+    Gfx::IntSize natural_size() const { return m_natural_size; }
     // Whether force-dark should invert this image, drawn as an image or as a background fill.
     bool should_force_dark(bool as_fill = false) const;
 
@@ -46,6 +48,7 @@ public:
 
 private:
     Gfx::DecodedImageFrame m_frame;
+    Gfx::IntSize m_natural_size;
     mutable Optional<ImageForceDarkVerdict> m_force_dark_verdict;
     Optional<u64> m_generation_of_replaced_pixels;
 };

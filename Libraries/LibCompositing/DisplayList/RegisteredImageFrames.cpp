@@ -52,8 +52,9 @@ ImageForceDarkVerdict classify_image_frame_for_force_dark(Gfx::DecodedImageFrame
 
 static u64 s_next_generation_of_replaced_pixels = 1;
 
-RegisteredImageFrame::RegisteredImageFrame(Gfx::DecodedImageFrame frame)
+RegisteredImageFrame::RegisteredImageFrame(Gfx::DecodedImageFrame frame, Gfx::IntSize natural_size)
     : m_frame(move(frame))
+    , m_natural_size(natural_size)
 {
 }
 
@@ -76,7 +77,7 @@ void RegisteredImageFrame::replace_pixels(Gfx::DecodedImageFrame frame)
 
 void RegisteredImageFrames::register_image_frame(DisplayListImageFrameResource resource)
 {
-    m_image_frames_by_id.set(resource.id.value(), make_ref_counted<RegisteredImageFrame>(move(resource.frame)));
+    m_image_frames_by_id.set(resource.id.value(), make_ref_counted<RegisteredImageFrame>(move(resource.frame), resource.natural_size));
 }
 
 void RegisteredImageFrames::unregister_image_frame(ImageFrameResourceId id)

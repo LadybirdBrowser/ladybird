@@ -7,14 +7,14 @@
 use std::collections::HashMap;
 
 use crate::painting::display_list::commands::{DisplayListResourceId, ImageFrameResourceId};
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::record::vector_images::{VECTOR_IMAGE_PLACEHOLDER_TAG, VectorImageRenderRequest};
 use libgfx_rust::font::{FontHandle, FontId};
-use libgfx_rust::image_frame::ImageFrameHandle;
 
 #[derive(Default)]
 pub(crate) struct RecordingResourceManifest {
     pub(crate) fonts: HashMap<FontId, FontHandle>,
-    pub(crate) image_frames: HashMap<u64, ImageFrameHandle>,
+    pub(crate) images: HashMap<u64, DrawnImage>,
     pub(crate) vector_image_render_requests: Vec<VectorImageRenderRequest>,
     vector_image_request_indices: HashMap<VectorImageRenderRequest, u32>,
 }
@@ -25,9 +25,10 @@ impl RecordingResourceManifest {
         font.id().0
     }
 
-    pub(crate) fn note_image_frame(&mut self, frame: &ImageFrameHandle) -> ImageFrameResourceId {
-        self.image_frames.entry(frame.id()).or_insert_with(|| frame.clone());
-        ImageFrameResourceId(frame.id())
+    pub(crate) fn note_image(&mut self, image: DrawnImage) -> ImageFrameResourceId {
+        let id = image.id();
+        self.images.entry(id).or_insert(image);
+        ImageFrameResourceId(id)
     }
 
     pub(crate) fn vector_image_placeholder(&mut self, request: VectorImageRenderRequest) -> DisplayListResourceId {

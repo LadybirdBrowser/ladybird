@@ -349,6 +349,30 @@ void SkiaPainter::with_image(RustFFI::FfiImageSource const& source, ImageUse ima
         image_use.use_image(image_use.context, &found_image);
 }
 
+// Display lists name parts of an image in its own pixels, of which the frame may hold a reduction.
+static Gfx::FloatRect in_pixels_of_frame(RegisteredImageFrame const& image, Gfx::FloatRect rect)
+{
+    auto frame_size = image.frame().size();
+    auto natural_size = image.natural_size();
+    if (frame_size == natural_size)
+        return rect;
+    return rect.scaled(static_cast<float>(frame_size.width()) / natural_size.width(), static_cast<float>(frame_size.height()) / natural_size.height());
+}
+
+// Display lists choose mipmaps by the size of the image in its own pixels. A reduction that holds no more pixels than are
+// drawn does without them.
+static Gfx::ScalingMode scaling_mode_for_frame(RegisteredImageFrame const& image, Gfx::ScalingMode scaling_mode, Gfx::FloatSize source_size_in_frame, Gfx::FloatSize destination_size)
+{
+    if (scaling_mode != Gfx::ScalingMode::BilinearMipmap || image.frame().size() == image.natural_size())
+        return scaling_mode;
+    auto is_drawn_smaller = [](float destination, float source) {
+        return max(rintf(destination), 1.f) < rintf(source);
+    };
+    if (is_drawn_smaller(destination_size.width(), source_size_in_frame.width()) && is_drawn_smaller(destination_size.height(), source_size_in_frame.height()))
+        return scaling_mode;
+    return Gfx::ScalingMode::Bilinear;
+}
+
 void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw const& draw)
 {
     auto const& [source, image, registered_frame, visible_size_of_video] = found_image;
@@ -357,6 +381,8 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
     if (is_video)
         whole_picture_size = { min(visible_size_of_video.width(), image->width()), min(visible_size_of_video.height(), image->height()) };
     auto src_rect = draw.src_rect.value_or(Gfx::FloatRect { {}, whole_picture_size.to_type<float>() });
+    if (registered_frame && draw.src_rect.has_value())
+        src_rect = in_pixels_of_frame(*registered_frame, src_rect);
     auto drawn_dst_rect = draw.dst_rect;
     if (is_video && draw.src_rect.has_value()) {
         // https://html.spec.whatwg.org/multipage/canvas.html#drawing-images
@@ -381,8 +407,9 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
     }
     auto dst_rect = to_skia_rect(drawn_dst_rect);
     auto& canvas = canvas_for_drawing();
-    auto sampling = to_skia_sampling_options(draw.scaling_mode);
-    if (registered_frame && draw.scaling_mode == Gfx::ScalingMode::Bilinear && !draw.src_rect.has_value()) {
+    auto scaling_mode = registered_frame ? scaling_mode_for_frame(*registered_frame, draw.scaling_mode, src_rect.size(), draw.dst_rect.size()) : draw.scaling_mode;
+    auto sampling = to_skia_sampling_options(scaling_mode);
+    if (registered_frame && scaling_mode == Gfx::ScalingMode::Bilinear && !draw.src_rect.has_value()) {
         auto transform = canvas.getLocalToDeviceAs3x3();
         if (!transform.isTranslate()) {
             transform.preScale(dst_rect.width() / image->width(), dst_rect.height() / image->height());
@@ -597,9 +624,11 @@ static sk_sp<SkShader> gradient_shader(RustFFI::Gradient const& gradient, sk_sp<
     VERIFY_NOT_REACHED();
 }
 
-static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePattern const& pattern, sk_sp<SkColorFilter> color_filter)
+static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePattern const& pattern, sk_sp<SkColorFilter> color_filter, RegisteredImageFrame const* registered_frame = nullptr)
 {
     auto source_rect = pattern.source_rect.value_or(Gfx::FloatRect { 0, 0, static_cast<float>(image.width()), static_cast<float>(image.height()) });
+    if (registered_frame && pattern.source_rect.has_value())
+        source_rect = in_pixels_of_frame(*registered_frame, source_rect);
     auto tile_rect = pattern.tiles_at_picture_size ? source_rect : pattern.tile_rect;
     auto tile_step = pattern.tiles_at_picture_size ? source_rect.size() : pattern.tile_step;
     auto scale_x = tile_rect.width() / source_rect.width();
@@ -611,7 +640,8 @@ static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePatter
         matrix.postConcat(to_skia_matrix(pattern.transform.value()));
     auto tile_mode_x = pattern.repeat.x ? SkTileMode::kRepeat : SkTileMode::kDecal;
     auto tile_mode_y = pattern.repeat.y ? SkTileMode::kRepeat : SkTileMode::kDecal;
-    auto sampling = to_skia_sampling_options(pattern.scaling_mode);
+    auto scaling_mode = registered_frame ? scaling_mode_for_frame(*registered_frame, pattern.scaling_mode, source_rect.size(), tile_rect.size()) : pattern.scaling_mode;
+    auto sampling = to_skia_sampling_options(scaling_mode);
     if (!pattern.source_rect.has_value() && tile_step == tile_rect.size()) {
         auto shader = image.makeShader(tile_mode_x, tile_mode_y, sampling, &matrix);
         return color_filter ? shader->makeWithColorFilter(move(color_filter)) : shader;
@@ -657,7 +687,7 @@ Optional<SkPaint> SkiaPainter::skia_paint_of(RustFFI::FfiPaint const& fill_paint
         if (!image)
             return {};
         auto should_force_dark = fill_paint.pattern.apply_force_dark && registered_frame->should_force_dark(fill_paint.pattern.force_dark_as_fill);
-        shader = image_pattern_shader(*image, fill_paint.pattern, should_force_dark ? force_dark_image_color_filter() : nullptr);
+        shader = image_pattern_shader(*image, fill_paint.pattern, should_force_dark ? force_dark_image_color_filter() : nullptr, registered_frame);
         break;
     }
     case RustFFI::PaintSourceKind::RasterPattern:

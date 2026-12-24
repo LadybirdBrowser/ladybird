@@ -237,11 +237,16 @@ impl<O: Observer> PaintRecorder<'_, O> {
         self.resources.note_font(font)
     }
 
+    /// The id by which commands name the image of `frame`, whose size in its own pixels is `natural_size`.
     pub(crate) fn register_image_frame(
         &mut self,
         frame: &libgfx_rust::image_frame::ImageFrameHandle,
+        natural_size: (i32, i32),
     ) -> crate::painting::display_list::commands::ImageFrameResourceId {
-        self.resources.note_image_frame(frame)
+        self.resources.note_image(crate::painting::drawn_image::DrawnImage::new(
+            frame.clone(),
+            natural_size,
+        ))
     }
 
     /// Notes that the recording draws `image`, or would if it had a frame, so that `image_source_size` of the image's own
