@@ -251,7 +251,11 @@ public:
     // Whether the layout of the rendering update in flight runs, or ran, beside the event loop.
     bool lays_out_rendering_update_in_flight() const;
     // Runs the steps of the rendering update whose style update flies, which take the transaction in.
-    void finish_rendering_update_in_flight();
+    enum class LeavesWorkToNextUpdate : u8 {
+        No,
+        Yes,
+    };
+    LeavesWorkToNextUpdate finish_rendering_update_in_flight();
     // Observes the intersections of `document` in the layout that flew in the rendering update in flight, before that
     // layout takes in what script wrote beside it. What waits for the layout calls this first, where the document can be
     // laid out. Where it does not, the update observes the layout with what the script wrote.
@@ -264,6 +268,7 @@ public:
     // Has the rendering update in flight observe intersections before `node`, which holds a target or a root of an
     // observation, leaves the tree.
     void prepare_to_disconnect(DOM::Node&);
+    void did_drain_style_update_beside_rendering_update(DOM::Document&);
     // Whether the rendering task lets the tasks behind it go first, for a document to finish loading.
     bool rendering_task_yields_to_document_loading() const;
     // Whether the rendering task lets the tasks behind it go first, until the layout in flight has landed: the update it
@@ -311,11 +316,13 @@ private:
     void finish_rendering_update(double update_start_time);
     void resume_rendering_update_in_flight();
     void finish_ended_rendering_update_in_flight();
-    void process_input_events_that_waited_for_rendering_update();
     bool finish_ended_rendering_update_as_its_layout_flew();
+    void run_reactions_that_waited_for_rendering_update();
+    void process_input_events_that_waited_for_rendering_update();
     void note_script_ran_beside_rendering_update_in_flight();
     void take_in_style_written_beside_rendering_update(RenderingUpdateInFlight&);
     bool end_rendering_update_after_first_style_update();
+    bool finish_rendering_update_before_writes_beside_it();
     // Goes on with the rendering update in flight where it has landed, and presents the recordings that have landed.
     void take_finished_frames_in();
     void update_hovers_that_may_be_stale(HoverUpdatePoint);

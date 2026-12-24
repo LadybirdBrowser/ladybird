@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    @keyframes move { from { left: 0px; } to { left: 100px; } }
+    body { margin: 0; }
+    #spacer { white-space: pre; line-height: 20px; }
+    .item { width: 20px; height: 20px; }
+    #box { position: relative; color: rgb(255, 0, 0); transition: color 1000s linear; }
+    #tail { height: 8000px; }
+    #tail.short { height: 3000px; }
+    #snapper { width: 100px; height: 20px; overflow-x: scroll; scroll-snap-type: x mandatory; display: flex; gap: 10px; }
+    #snapper div { flex: none; width: 100px; height: 20px; scroll-snap-align: start; }
+    #snapper.wide div { width: 150px; }
+</style>
+<div id="spacer">x</div>
+<div id="list"><div id="first" class="item"></div><div id="second" class="item"></div></div>
+<div id="box">box</div>
+<div id="snapper"><div></div><div></div><div></div></div>
+<div id="tail"></div>
+<script>
+    // Whatever a task writes beside a rendering update whose layout is in flight, the page hears of it as where the
+    // task runs once the update is over.
+    const listElement = list;
+    const [item, otherItem] = list.children;
+    const down = () => { spacer.firstChild.data = "x\nx"; };
+    const farAway = "x\n".repeat(200) + "x";
+    const cases = {
+        "observed target moved in its list": { observe: item, mutate: down, write: () => listElement.append(item) },
+        "observed target that came into view removed": {
+            observe: item,
+            prepare: () => { spacer.firstChild.data = farAway; },
+            mutate: down,
+            write: () => item.remove(),
+        },
+        "parent of an observed target removed": {
+            observe: item,
+            prepare: () => { spacer.firstChild.data = farAway; },
+            mutate: down,
+            write: () => listElement.remove(),
+        },
+        "observed target that a shorter page keeps in view": {
+            hold: "layout",
+            observe: tail,
+            prepare: () => scrollTo(0, 5000),
+            mutate: () => tail.classList.add("short"),
+            write: () => {
+                box.style.height = "30px";
+                box.offsetHeight;
+            },
+            restore: () => {
+                tail.classList.remove("short");
+                scrollTo(0, 0);
+            },
+        },
+        "observed target that its container snaps past": {
+            hold: "layout",
+            observe: snapper.children[0],
+            prepare: () => { snapper.scrollLeft = 110; },
+            mutate: () => snapper.classList.add("wide"),
+            write: () => {
+                box.style.height = "30px";
+                box.offsetHeight;
+            },
+            restore: () => {
+                snapper.classList.remove("wide");
+                snapper.scrollLeft = 0;
+            },
+        },
+        "transition started": { mutate: down, write: () => { box.style.color = "rgb(0, 0, 255)"; } },
+        "transition canceled": {
+            prepare: () => { box.style.color = "rgb(0, 0, 255)"; },
+            mutate: down,
+            write: () => { box.style.transition = "none"; },
+        },
+        "animation started": { mutate: down, write: () => { box.style.animation = "move 1000s linear"; } },
+        "transition started after a layout read": {
+            mutate: down,
+            write: () => {
+                box.offsetTop;
+                box.style.color = "rgb(0, 0, 255)";
+            },
+        },
+        "transition started after a style read": {
+            mutate: down,
+            write: () => {
+                getComputedStyle(box).color;
+                box.style.color = "rgb(0, 0, 255)";
+            },
+        },
+        "transition started after a style read, the layout tree rebuilt": {
+            hold: "layout",
+            mutate: () => { spacer.append(document.createElement("b")); },
+            write: () => {
+                getComputedStyle(box).color;
+                box.style.color = "rgb(0, 0, 255)";
+            },
+        },
+        "reaction to a transition that is ready": {
+            mutate: down,
+            write: log => {
+                box.style.color = "rgb(0, 0, 255)";
+                getComputedStyle(box).color;
+                box.getAnimations()[0].ready.then(() => {
+                    box.style.width = "10px";
+                    log.push(`width ${box.offsetWidth}`);
+                });
+                box.style.height = "30px";
+            },
+        },
+        "dialog after a write": {
+            mutate: down,
+            write: log => {
+                box.style.height = "30px";
+                requestAnimationFrame(() => log.push(`callback with height ${box.offsetHeight}`));
+                internals.releaseHeldFrame();
+                alert("dialog");
+                log.push("dialog closed");
+            },
+        },
+        "animation measured in a later task": {
+            mutate: down,
+            write: () => { box.style.animation = "move 1000s linear"; },
+            later: () => box.offsetWidth,
+        },
+        "animation canceled": {
+            prepare: () => { box.style.animation = "move 1000s linear"; },
+            mutate: down,
+            write: () => { box.style.animation = "none"; },
+        },
+        "animation resumed": {
+            prepare: () => { box.style.animation = "move 1000s linear paused"; },
+            mutate: down,
+            write: () => { box.style.animationPlayState = "running"; },
+            state: true,
+        },
+        "animation of the update read": {
+            mutate: () => { box.style.animation = "move 1000s linear"; },
+            write: log => {
+                const [animation] = box.getAnimations();
+                log.push(`pending ${animation.pending}, started ${animation.startTime !== null}`);
+            },
+            state: true,
+        },
+        "animation read in a later task": {
+            mutate: down,
+            write: () => { box.style.animation = "move 1000s linear"; },
+            later: () => getComputedStyle(box).left,
+        },
+    };
+
+    async function run({ observe, prepare, mutate, write, later, state, hold = "", restore }, beside) {
+        const log = [];
+        let held = false;
+        // NB: A transition of an earlier run would shorten the one this run starts.
+        const freshBox = box.cloneNode(true);
+        freshBox.removeAttribute("style");
+        box.replaceWith(freshBox);
+        await twoFramesLanded();
+        prepare?.();
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries)
+                log.push(`${entry.target.id} ${entry.isIntersecting} at ${entry.boundingClientRect.top}`);
+        });
+        if (observe)
+            observer.observe(observe);
+        await twoFramesLanded();
+        await nextTask();
+        const types = ["transitionrun", "transitionstart", "transitioncancel", "animationstart", "animationcancel"];
+        const listener = event => log.push(event.type);
+        for (const type of types)
+            document.addEventListener(type, listener);
+        await twoFramesLanded();
+        log.length = 0;
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                if (beside)
+                    internals.holdNextFrame(hold);
+                internals.setManualRenderingOpportunities(true);
+                mutate();
+                setTimeout(async () => {
+                    if (!beside) {
+                        do await nextTask();
+                        while (internals.frameSchedulerState() !== "idle");
+                        await nextTask();
+                    }
+                    // NB: The hold has the task run even where the update would hold it back.
+                    held = beside && internals.renderingUpdateHoldsTasksOf(document);
+                    write(log);
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.releaseHeldFrame();
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+        later?.();
+        internals.setManualRenderingOpportunities(false);
+        for (let i = 1; i <= 4; ++i) {
+            await nextFrame();
+            // NB: The task that notifies an observer may come before or after the callbacks of the next update.
+            if (observe)
+                continue;
+            const [animation] = state ? box.getAnimations() : [];
+            log.push(`frame ${i}${animation ? `: ${animation.pending ? "pending" : animation.playState}, ${animation.currentTime > 0 ? "moved" : "at its start"}` : ""}`);
+        }
+        await nextTask();
+        observer.disconnect();
+        for (const type of types)
+            document.removeEventListener(type, listener);
+        restore?.();
+        spacer.after(listElement);
+        listElement.replaceChildren(item, otherItem);
+        spacer.firstChild.data = "x";
+        await twoFramesLanded();
+        return held ? "the task waits for the update" : log.join("; ");
+    }
+
+    promiseTest(async () => {
+        for (const [name, test] of Object.entries(cases)) {
+            println(`${name}, after: ${await run(test, false)}`);
+            println(`${name}, beside: ${await run(test, true)}`);
+        }
+    });
+</script>

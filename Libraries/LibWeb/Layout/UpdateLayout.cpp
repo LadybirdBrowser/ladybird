@@ -188,6 +188,9 @@ bool Document::let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker)
     auto flight = Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker);
     if (flight == Layout::RustFFI::FfiFirstLayoutRoundFlight::DoesNotFly)
         return false;
+    // NB: Intersections are observed in the layout that flies, so no read has it skipped.
+    if (has_intersection_observation_targets())
+        Layout::RustFFI::document_host_keep_unbegun_round(m_layout_node_arena->host());
     m_focus_fixup_rule_may_apply_after_flown_layout = focus_fixup_rule_may_apply;
     m_flown_layout_may_go_on = flight == Layout::RustFFI::FfiFirstLayoutRoundFlight::FliesAndMayNotBeTheLast;
     m_svg_paint_resource_changes_when_layout_flew = m_svg_paint_resource_changes;
@@ -202,10 +205,9 @@ Document::FlownLayout Document::take_flown_layout_in()
     Layout::ForcedReadScope read { *this };
     auto* host = m_layout_node_arena->host();
     style_computer().begin_style_record_view_epoch();
-    // NB: A frame that is waited for skips the layout it has not begun, as what waits lays out again. Intersections are
-    //     observed in that layout, so it runs first.
-    if (has_intersection_observation_targets())
-        Layout::RustFFI::document_host_take_whole_frame_in(host, read);
+    // NB: A frame that is waited for skips the layout it has not begun, as what waits lays out again. The rendering update
+    //     goes on from that layout, so it runs first.
+    Layout::RustFFI::document_host_take_whole_frame_in(host, read);
     bool laid_out = Layout::RustFFI::render_state_take_flown_layout_in(host, read);
     style_computer().end_style_record_view_epoch();
     hand_svg_root_natural_size_to_container(read);
@@ -217,13 +219,32 @@ Document::FlownLayout Document::take_flown_layout_in()
         m_requested_wanted_font_faces = true;
     if (!laid_out || m_owed_image_provider_arrived_with_image)
         return FlownLayout::GoesOn;
+    // As after a layout update, the scroll offsets follow the layout before intersections are observed in it.
+    navigable->clamp_viewport_scroll_offset();
+    if (m_needs_scroll_container_resnap) {
+        navigable->re_snap_scroll_containers_after_layout_change(read);
+        page().client().flush_pending_dom_mutations();
+    }
     return m_requested_wanted_font_faces ? FlownLayout::RequestedFontFaces : FlownLayout::LaidOut;
+}
+
+bool Document::wrote_style_beside_flown_style_update() const
+{
+    return Layout::RustFFI::document_host_wrote_style(style_computer().style_engine().render_document().host());
+}
+
+bool Document::has_queued_writes_that_may_stale_layout() const
+{
+    return !m_elements_with_pending_top_layer_membership_change.is_empty()
+        || (m_layout_node_arena && Layout::RustFFI::document_host_queued_writes_may_stale_layout(m_layout_node_arena->host()));
 }
 
 Document::LayoutAsItFlew::LayoutAsItFlew(Document& document)
     : m_document(document)
 {
     VERIFY(!m_document->m_reads_layout_as_it_flew);
+    // NB: Script reads the document as it wrote it, so the reactions to a promise that is resolved meanwhile wait.
+    HTML::main_thread_event_loop().defer_microtask_checkpoints();
     Layout::RustFFI::document_host_set_writes_aside(m_document->layout_node_arena().host());
     m_document->m_reads_layout_as_it_flew = true;
 }
@@ -234,6 +255,7 @@ Document::LayoutAsItFlew::~LayoutAsItFlew()
     // A recording made while the writes were set aside painted without them, and took the requests to record they made.
     if (Layout::RustFFI::document_host_queue_writes_set_aside(m_document->layout_node_arena().host()))
         m_document->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
+    HTML::main_thread_event_loop().resume_microtask_checkpoints();
 }
 
 void Document::update_style_and_layout_once(Layout::BegunRead const& read, UpdateLayoutReason reason, ThrottledAnimationSamplingScope animation_sampling_scope)

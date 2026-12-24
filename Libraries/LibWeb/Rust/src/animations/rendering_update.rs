@@ -389,6 +389,15 @@ fn rendering_update_makes_ready(animation: &AnimationCell) -> bool {
         }
 }
 
+/// Whether the pending play tasks run as a rendering update ends, or as a style read beside it takes its style in.
+#[expect(dead_code, reason = "C++ constructs the variants")]
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EndsRenderingUpdate {
+    No,
+    Yes,
+}
+
 /// Runs the pending play tasks of the CSS animations and transitions associated with the timelines of a document whose
 /// animations are `animations` that the style of a rendering update began, which the update makes ready once its style
 /// and layout are done, having the host keep each alive through `keep_alive` with `context`.
@@ -399,6 +408,7 @@ fn rendering_update_makes_ready(animation: &AnimationCell) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn animations_document_run_pending_css_play_tasks(
     animations: *mut DocumentAnimations,
+    ends_rendering_update: EndsRenderingUpdate,
     context: *mut c_void,
     keep_alive: FfiKeepAlive,
     perform: HostEffectPerformer,
@@ -421,8 +431,10 @@ pub unsafe extern "C" fn animations_document_run_pending_css_play_tasks(
                 }),
         );
     }
-    // SAFETY: Guaranteed by the caller, and the borrow ends here.
-    unsafe { &mut *animations }.note_end_of_rendering_update();
+    if ends_rendering_update == EndsRenderingUpdate::Yes {
+        // SAFETY: Guaranteed by the caller, and the borrow ends here.
+        unsafe { &mut *animations }.note_end_of_rendering_update();
+    }
     for animation in &pending {
         // SAFETY: Guaranteed by the caller.
         unsafe { keep_alive(context, animation) };
@@ -432,6 +444,13 @@ pub unsafe extern "C" fn animations_document_run_pending_css_play_tasks(
             procedures.run_pending_play_task_if_ready();
         });
     }
+}
+
+/// Has the CSS animations that a task beside the last rendering update began, which wait for the next one, wait no more:
+/// the style read that comes now would have created them.
+#[unsafe(no_mangle)]
+pub extern "C" fn animations_document_note_style_read(animations: &mut DocumentAnimations) {
+    animations.note_style_read();
 }
 
 /// Has the CSS animations that are associated with a document whose animations are `animations` from now on begin with

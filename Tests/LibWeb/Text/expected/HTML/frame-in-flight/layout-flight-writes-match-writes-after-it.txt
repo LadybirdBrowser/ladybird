@@ -1,0 +1,36 @@
+observed target moved in its list, after: 
+observed target moved in its list, beside: 
+observed target that came into view removed, after: first true at 40; first false at 0
+observed target that came into view removed, beside: first true at 40; first false at 0
+parent of an observed target removed, after: first true at 40; first false at 0
+parent of an observed target removed, beside: first true at 40; first false at 0
+observed target that a shorter page keeps in view, after: 
+observed target that a shorter page keeps in view, beside: 
+observed target that its container snaps past, after: 
+observed target that its container snaps past, beside: 
+transition started, after: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+transition started, beside: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+transition canceled, after: frame 1; transitioncancel; frame 2; frame 3; frame 4
+transition canceled, beside: the task waits for the update
+animation started, after: frame 1; animationstart; frame 2; frame 3; frame 4
+animation started, beside: frame 1; animationstart; frame 2; frame 3; frame 4
+transition started after a layout read, after: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+transition started after a layout read, beside: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+transition started after a style read, after: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+transition started after a style read, beside: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+transition started after a style read, the layout tree rebuilt, after: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+transition started after a style read, the layout tree rebuilt, beside: frame 1; transitionrun; transitionstart; frame 2; frame 3; frame 4
+reaction to a transition that is ready, after: width 10; transitionrun; transitionstart; frame 1; frame 2; frame 3; frame 4
+reaction to a transition that is ready, beside: width 10; transitionrun; transitionstart; frame 1; frame 2; frame 3; frame 4
+dialog after a write, after: callback with height 30; dialog closed; frame 1; frame 2; frame 3; frame 4
+dialog after a write, beside: callback with height 30; dialog closed; frame 1; frame 2; frame 3; frame 4
+animation measured in a later task, after: animationstart; frame 1; frame 2; frame 3; frame 4
+animation measured in a later task, beside: animationstart; frame 1; frame 2; frame 3; frame 4
+animation canceled, after: frame 1; animationcancel; frame 2; frame 3; frame 4
+animation canceled, beside: the task waits for the update
+animation resumed, after: frame 1: pending, at its start; frame 2: running, moved; frame 3: running, moved; frame 4: running, moved
+animation resumed, beside: frame 1: pending, at its start; frame 2: running, moved; frame 3: running, moved; frame 4: running, moved
+animation of the update read, after: pending false, started true; animationstart; frame 1: running, moved; frame 2: running, moved; frame 3: running, moved; frame 4: running, moved
+animation of the update read, beside: the task waits for the update
+animation read in a later task, after: animationstart; frame 1; frame 2; frame 3; frame 4
+animation read in a later task, beside: animationstart; frame 1; frame 2; frame 3; frame 4

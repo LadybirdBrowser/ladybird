@@ -1979,6 +1979,13 @@ void Document::relayout_position_options_after_scroll()
         Layout::RustFFI::render_state_relayout_position_options_after_scroll(arena->host());
 }
 
+// A style or layout read between two rendering updates creates the animations that wait for the next one.
+void Document::note_style_read_between_rendering_updates()
+{
+    if (!HTML::main_thread_event_loop().running_rendering_task())
+        Animations::RustFFI::animations_document_note_style_read(m_animations);
+}
+
 LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, Layout::BegunRead const& read)
 {
     HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
@@ -1986,6 +1993,7 @@ LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, La
     //     does not call.
     if (!element.is_connected())
         return LayoutForGeometryRead::UpToDate;
+    note_style_read_between_rendering_updates();
     flush_throttled_animation_style_update_for_node(element);
     relayout_position_options_after_scroll();
     auto concerns = geometry_read_concerns(read);
@@ -2167,8 +2175,10 @@ void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutRe
     Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
     drain_flown_style_update(read);
 
-    if (reason != UpdateLayoutReason::HTMLEventLoopRenderingUpdate)
+    if (reason != UpdateLayoutReason::HTMLEventLoopRenderingUpdate) {
+        note_style_read_between_rendering_updates();
         flush_throttled_animation_style_update_for_node(node);
+    }
 
     auto const reads_layout_geometry = reason_reads_layout_geometry(reason);
     if (reads_layout_geometry)

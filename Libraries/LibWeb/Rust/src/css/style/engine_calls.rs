@@ -1214,6 +1214,14 @@ pub extern "C" fn style_engine_has_size_containers_needing_evaluation_after_layo
     has_size_containers_needing_evaluation_after_layout(host, read)
 }
 
+/// Whether an element of the document of `host` may remember its size.
+pub(crate) fn may_have_elements_remembering_size(host: &DocumentHost, read: &BegunRead) -> bool {
+    match host.known_engine_facts() {
+        Some(facts) => facts.may_have_elements_remembering_size,
+        None => with_engine(read, host, |engine| engine.may_have_elements_remembering_size()),
+    }
+}
+
 /// Whether some element is a size container, or a size query or a container-relative unit resolved against one: the
 /// style that such a query or unit decides moves with the layout of the container.
 pub(crate) fn may_have_styles_decided_by_size_containers(host: &DocumentHost, read: &BegunRead) -> bool {

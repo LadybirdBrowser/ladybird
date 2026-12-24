@@ -1098,7 +1098,17 @@ void StyleEngineFFI::web_css_prepare_to_disconnect(DOM::Node const* node)
 
 void StyleEngineFFI::web_css_prepare_to_take_frame_in(DOM::Node const* element)
 {
-    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(const_cast<DOM::Document&>(element->document()));
+    auto& document = const_cast<DOM::Document&>(element->document());
+    auto& event_loop = HTML::main_thread_event_loop();
+    event_loop.observe_intersections_in_layout_in_flight_of(document);
+    // NB: A read that waits for the frame in flight has it skip a layout it has not begun, which the rendering update
+    //     then runs itself, along with the style script writes after the read. The transitions that starts are the next
+    //     update's, so where there may be any, the layout runs now for the update to go on from as it flew.
+    if (!event_loop.running_rendering_task() && event_loop.has_rendering_update_in_flight_of(document) && event_loop.lays_out_rendering_update_in_flight()
+        && document.layout_node_arena_if_created() && document.style_computer().style_engine().css_transitions_may_observe_style_changes()) {
+        Layout::ForcedReadScope read { document };
+        Layout::RustFFI::document_host_take_whole_frame_in(document.layout_node_arena_if_created()->host(), read);
+    }
 }
 
 bool StyleEngineFFI::web_css_layout_is_up_to_date(DOM::Node const* document)
@@ -1167,6 +1177,7 @@ void Document::drain_style_update_that_flew(Layout::BegunRead const& read)
     restore_effects_needing_animated_style_update();
     m_needs_animated_style_update |= needed_beside;
     m_force_throttled_animation_style_update |= forced_beside;
+    HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
 }
 
 void Document::update_style()
@@ -1174,6 +1185,7 @@ void Document::update_style()
     HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
     Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
     drain_flown_style_update(read);
+    note_style_read_between_rendering_updates();
     auto const stopped_passes = [&] { return style_update_statistics().style_update_pass_guard_hits; };
     auto stopped_before = stopped_passes();
     CSS::update_style(read, *this);
@@ -1231,6 +1243,7 @@ bool Document::update_style_for_element(AbstractElement const& abstract_element,
     drain_flown_style_update(read);
     update_highlight_style_observability();
     flush_throttled_animation_style_update_for_node(abstract_element.element());
+    note_style_read_between_rendering_updates();
     auto result = CSS::update_style_for_element(read, *this, abstract_element, mode);
     if (CSS::web_css_request_wanted_pending_faces())
         result = CSS::update_style_for_element(read, *this, abstract_element, mode);

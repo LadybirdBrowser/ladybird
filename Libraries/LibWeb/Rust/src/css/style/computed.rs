@@ -1321,6 +1321,11 @@ impl ComputedGroupSets {
         ))
     }
 
+    /// Whether an element of the document may remember its size, as one does with auto in contain-intrinsic-size.
+    pub(crate) fn may_have_elements_remembering_size(&self) -> bool {
+        self.installed.holds_records_remembering_size()
+    }
+
     /// Whether a target holds a record beneath its composition.
     pub(crate) fn holds_an_installed_record(&self, target: ComputedStyleTarget) -> bool {
         self.assigned_record_and_overlay_slot(target).is_some()

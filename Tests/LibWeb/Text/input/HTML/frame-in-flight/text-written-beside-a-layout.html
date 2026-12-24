@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #tail { height: 8000px; }
+    #tail.short { height: 3000px; }
+    #grow, #box { white-space: pre; line-height: 20px; }
+    #scroller { height: 100px; overflow: scroll; }
+    #inner { height: 1000px; }
+    #inner.short { height: 300px; }
+    #box { contain-intrinsic-size: auto 7px; }
+    #other.wide { margin-left: 100px; }
+</style>
+<button id="button">button</button>
+<div id="scroller"><div id="inner"></div><div id="innerGrow">x</div></div>
+<div id="box">a</div>
+<div id="other">other</div>
+<div id="tail"></div>
+<div id="grow">x</div>
+<script>
+    // Text that a task writes beside a layout is the next rendering update's: the scroll offsets follow the layout that
+    // flew, and elements remember the sizes it gave them.
+    const lines = count => "a\n".repeat(count - 1) + "a";
+
+    async function settled() {
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+    }
+
+    async function run(beside, mutate, write, afterUpdate = () => {}) {
+        await twoFramesLanded();
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                if (beside)
+                    internals.holdNextFrame("layout");
+                internals.setManualRenderingOpportunities(true);
+                mutate();
+                setTimeout(async () => {
+                    if (beside) {
+                        while (internals.frameSchedulerState() !== "laying-out")
+                            await nextTask();
+                    } else {
+                        await settled();
+                    }
+                    write();
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.releaseHeldFrame();
+        await settled();
+        afterUpdate();
+        internals.setManualRenderingOpportunities(false);
+        await twoFramesLanded();
+    }
+
+    async function clampViewport(beside) {
+        tail.className = "";
+        grow.firstChild.data = "x";
+        scrollTo(0, 5000);
+        await run(beside, () => { tail.className = "short"; }, () => { grow.firstChild.data = lines(1000); });
+        return scrollY < 5000;
+    }
+
+    async function clampElement(beside) {
+        scrollTo(0, 0);
+        inner.className = "";
+        innerGrow.firstChild.data = "x";
+        scroller.scrollTop = 800;
+        await run(beside, () => { inner.className = "short"; }, () => { innerGrow.innerText = ""; innerGrow.append(lines(100)); });
+        return scroller.scrollTop < 800;
+    }
+
+    async function remember(beside) {
+        box.style.contentVisibility = "";
+        await run(
+            beside,
+            () => { box.firstChild.data = lines(3); },
+            () => { box.firstChild.data = lines(6); },
+            () => { box.style.contentVisibility = "hidden"; });
+        return box.offsetHeight;
+    }
+
+    // A layout that requests a web font leaves the style that a task writes beside it to the next update as well. The
+    // server answers for the font only once the test is over, as the load of a font updates style.
+    async function transition(beside, requestsFont) {
+        const { baseURL } = httpTestServer();
+        const name = uniqueID();
+        const token = await (await fetch(`${baseURL}/lock/${name}`)).text();
+        const log = [];
+        const sheet = document.createElement("style");
+        sheet.textContent = "#other { transition: margin-left 1000s linear; }";
+        other.className = "";
+        other.offsetTop;
+        document.head.append(sheet);
+        const family = `Wanted${uniqueID()}`;
+        document.head.append(Object.assign(document.createElement("style"), { textContent: `@font-face { font-family: ${family}; src: url("${baseURL}/lock/${name}"); }` }));
+        await twoFramesLanded();
+        const started = new Promise(resolve => {
+            other.addEventListener("transitionrun", () => { log.push("transitionrun"); resolve(); }, { once: true });
+        });
+        await run(beside, () => { requestsFont ? grow.style.fontFamily = family : grow.firstChild.data += "x"; }, () => {
+            requestAnimationFrame(() => log.push("animation frame"));
+            other.className = "wide";
+        });
+        await started;
+        sheet.remove();
+        grow.style.fontFamily = "";
+        const [face] = [...document.fonts].filter(face => face.family === family);
+        await fetch(`${baseURL}/unlock/${name}?token=${token}`);
+        if (requestsFont)
+            await face.loaded.catch(() => {});
+        await nextTask();
+        return log.join(", ");
+    }
+
+    promiseTest(async () => {
+        for (const focused of [false, true]) {
+            focused ? button.focus({ preventScroll: true }) : button.blur();
+            println(focused ? "with a focused control" : "without a focused control");
+            for (const beside of [false, true]) {
+                println(`  ${beside ? "beside" : "after"}:`);
+                println(`    the viewport is clamped: ${await clampViewport(beside)}`);
+                println(`    the element is clamped: ${await clampElement(beside)}`);
+                println(`    remembered height: ${await remember(beside)}`);
+                println(`    transition: ${await transition(beside, false)}`);
+                println(`    transition as a font is requested: ${await transition(beside, true)}`);
+            }
+        }
+    });
+</script>

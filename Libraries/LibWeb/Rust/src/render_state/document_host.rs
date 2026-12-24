@@ -142,6 +142,8 @@ pub struct DocumentHost {
     adopts_lane_transitions: Cell<bool>,
     /// Whether the frame in flight waits for a test to release it.
     frame_held_for_testing: Cell<bool>,
+    /// Whether a read that waits for the frame in flight has it run the layout round it has not begun.
+    keeps_unbegun_round: Cell<bool>,
     /// The root and the sealed document computation inputs of the last style update the host took or let fly,
     /// which the hover of a lane takes its own transactions with.
     style_inputs: RefCell<Option<(StyleNodeID, Arc<SealedStyleInputs>)>>,
@@ -256,6 +258,7 @@ impl DocumentHost {
             lane_transitions: RefCell::default(),
             adopts_lane_transitions: Cell::default(),
             frame_held_for_testing: Cell::default(),
+            keeps_unbegun_round: Cell::default(),
             style_inputs: RefCell::default(),
             hover_target: Cell::default(),
             hover_events_owed: Cell::default(),
@@ -586,6 +589,7 @@ impl DocumentHost {
         self.streamed.set(false);
         let (flight, held_for_testing) = flight(self.document, self.seed.take(), self.lend_marks());
         self.frame_held_for_testing.set(held_for_testing);
+        self.keeps_unbegun_round.set(false);
         let previous = self.away.borrow_mut().replace(flight);
         assert!(previous.is_none(), "one frame of a document flies at a time");
         self.note_frame_wait();
@@ -596,7 +600,12 @@ impl DocumentHost {
     #[inline]
     fn take_frame_in(&self, read: impl RenderWait) {
         if self.away.borrow().is_some() {
-            self.land(read.into_forced_read(), SkipsUnbegunRound::Yes);
+            let skips_unbegun_round = if self.keeps_unbegun_round.get() {
+                SkipsUnbegunRound::No
+            } else {
+                SkipsUnbegunRound::Yes
+            };
+            self.land(read.into_forced_read(), skips_unbegun_round);
         }
     }
 
@@ -1696,6 +1705,10 @@ impl DocumentHost {
         self.compositor_animations.take()
     }
 
+    pub(crate) fn keep_unbegun_round(&self) {
+        self.keeps_unbegun_round.set(true);
+    }
+
     pub(crate) fn note_scrolled_since_layout_update(&self) {
         if self
             .known_arena_facts()
@@ -1846,6 +1859,24 @@ pub extern "C" fn document_host_read_scope_view(host: &DocumentHost) -> FfiReadS
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_frame_flies(host: &DocumentHost) -> bool {
     host.frame_flies()
+}
+
+/// Whether `host` wrote anything since its last job or frame that may have style to update.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_wrote_style(host: &DocumentHost) -> bool {
+    host.engine_memo().has_unpublished_writes() || host.changes.has_style_writes()
+}
+
+/// Whether a write `host` queued since its last job or frame may leave the layout of its document out of date.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_queued_writes_may_stale_layout(host: &DocumentHost) -> bool {
+    host.changes.moves().arena_facts
+}
+
+/// Has every read that waits for the frame of `host`'s document in flight run the layout round it has not begun.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_keep_unbegun_round(host: &DocumentHost) {
+    host.keep_unbegun_round();
 }
 
 /// Takes the frame of `host`'s document in flight in, where one flies, once the whole of it has run: a read that waits

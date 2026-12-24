@@ -1,0 +1,3 @@
+after a style write: 60
+after the element is hidden: 80
+after the element is hidden and read: 100

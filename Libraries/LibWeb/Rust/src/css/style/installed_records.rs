@@ -114,11 +114,19 @@ pub(super) struct InstalledRecords {
     held_records_opening_or_closing_quotes: u32,
     /// How many of the records depend on viewport metrics.
     records_depending_on_viewport_metrics: u32,
+    /// How many of the records have an element remember its size.
+    records_remembering_size: u32,
 }
 
 /// Whether the view of the installed record `installed` depends on viewport metrics.
 fn record_depends_on_viewport_metrics(installed: &InstalledRecord) -> bool {
     installed.dependency_flags() & crate::css::computed_longhand_table::DEPENDS_ON_VIEWPORT_METRICS != 0
+}
+
+/// Whether an element styled with `record` remembers its size, which it does with auto in contain-intrinsic-size.
+fn record_remembers_size(record: &Record) -> bool {
+    let view = crate::css::computed_value_views::ComputedValuesView::of(&record.payloads);
+    view.contain_intrinsic_width_has_auto() || view.contain_intrinsic_height_has_auto()
 }
 
 /// Whether a box styled with `record` opens or closes quotes in `content`.
@@ -202,6 +210,9 @@ impl InstalledRecords {
         // NB: Count what the view of the record depends on as the slot holding it reads it, as releasing the slot does.
         if record_depends_on_viewport_metrics(&installed) {
             self.records_depending_on_viewport_metrics += 1;
+        }
+        if record_remembers_size(installed.record()) {
+            self.records_remembering_size += 1;
         }
         self.slots[id.slot.index()] = Some(installed);
         // NB: A slot nothing holds yet is freed by the next sweep unless an assignment takes it.
@@ -364,6 +375,9 @@ impl InstalledRecords {
             if record_depends_on_viewport_metrics(&entry) {
                 self.records_depending_on_viewport_metrics -= 1;
             }
+            if record_remembers_size(entry.record()) {
+                self.records_remembering_size -= 1;
+            }
             entry.record().forget_installed_record();
             // NB: A slot whose generations ran out is never taken again.
             if self.generations[index] < InstalledRecordID::MAX_GENERATION {
@@ -392,6 +406,10 @@ impl InstalledRecords {
     }
 
     /// Whether no installed record depends on viewport metrics.
+    pub(super) fn holds_records_remembering_size(&self) -> bool {
+        self.records_remembering_size != 0
+    }
+
     pub(super) fn holds_no_records_depending_on_viewport_metrics(&self) -> bool {
         self.records_depending_on_viewport_metrics == 0
     }
