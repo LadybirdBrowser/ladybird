@@ -398,7 +398,6 @@ fn highlight_pseudo_style_of_record(
     engine: &crate::css::style::RetainedState,
     element: StyleNodeID,
     style_record: u64,
-    takes_own_decoration_metrics: bool,
 ) -> Option<SelectionStyleAnswer> {
     use crate::css::computed_longhand_table::{HIGHLIGHT_COLOR_IS_CURRENT_COLOR, HIGHLIGHT_COLORS_AUTHORED};
     use crate::css::property_metadata::property_id;
@@ -465,7 +464,7 @@ fn highlight_pseudo_style_of_record(
     let text_reset = style.text_reset();
     let lines = text_reset.text_decoration_lines.as_slice();
     let mut decoration_metrics = None;
-    if !lines.is_empty() && takes_own_decoration_metrics {
+    if !lines.is_empty() {
         let inherited_text = style.inherited_text();
         let element_font_size = engine
             .published_style_view(element, None)
@@ -541,8 +540,7 @@ fn highlight_pseudo_styles_of_records(
     style_records: HighlightStyleRecords,
 ) -> HighlightStyleAnswers {
     arena.with_style_store(|engine| {
-        style_records
-            .map(|style_record| highlight_pseudo_style_of_record(engine, element, style_record, false).map(Arc::new))
+        style_records.map(|style_record| highlight_pseudo_style_of_record(engine, element, style_record).map(Arc::new))
     })
 }
 
@@ -608,10 +606,9 @@ fn custom_highlight_pseudo_styles_of_records(
         style_records
             .iter()
             .filter_map(|&(name, style_record)| {
-                // Custom highlights take their decoration metrics from their own style, matching other engines.
                 Some((
                     name,
-                    Arc::new(highlight_pseudo_style_of_record(engine, element, style_record, true)?),
+                    Arc::new(highlight_pseudo_style_of_record(engine, element, style_record)?),
                 ))
             })
             .collect()
