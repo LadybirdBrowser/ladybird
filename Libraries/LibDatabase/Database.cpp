@@ -484,10 +484,13 @@ ErrorOr<void> Database::durable_transaction(Function<ErrorOr<void>()> callback)
     auto result = transaction(move(callback));
     auto restored_fullfsync = execute_raw("PRAGMA fullfsync=OFF;");
     auto restored_synchronous = set_synchronous_pragma(m_options.synchronous);
-    TRY(result);
-    TRY(restored_fullfsync);
-    TRY(restored_synchronous);
-    return {};
+    // NB: The transaction may have been committed by now, which its caller must not take for a failure. Settings that
+    //     were not restored only make later writes slower.
+    if (restored_fullfsync.is_error())
+        warnln("Unable to restore the fullfsync setting of a database: {}", restored_fullfsync.error());
+    if (restored_synchronous.is_error())
+        warnln("Unable to restore the synchronous setting of a database: {}", restored_synchronous.error());
+    return result;
 }
 
 ErrorOr<MigrationOutcome> Database::migrate(StringView store_name, ReadonlySpan<Migration> migrations, MigrationMode mode)
