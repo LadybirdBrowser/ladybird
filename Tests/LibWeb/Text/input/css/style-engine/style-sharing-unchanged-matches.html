@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    .small { font-size: 10px; }
+    .large { font-size: 20px; }
+    span { padding-left: 1em; }
+    :is(.small, .large) span:nth-child(odd) { padding-right: 2em; }
+</style>
+<div id="list" class="small"><span></span><span></span><span></span><span></span></div>
+<script>
+    test(() => {
+        const list = document.getElementById("list");
+        function dump() {
+            const values = Array.from(list.children, child => {
+                const style = getComputedStyle(child);
+                return `${style.paddingLeft} ${style.paddingRight}`;
+            });
+            println(values.join(", "));
+        }
+
+        dump();
+        list.className = "large";
+        dump();
+    });
+</script>
