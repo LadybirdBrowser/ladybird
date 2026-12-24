@@ -30,11 +30,6 @@ AbstractElement::AbstractElement(Element const& element, Optional<CSS::PseudoEle
 {
 }
 
-void AbstractElement::visit(GC::Cell::Visitor& visitor) const
-{
-    visitor.visit(m_element);
-}
-
 void AbstractElement::visit_edges(GC::Cell::Visitor& visitor) const
 {
     visitor.visit(m_element);

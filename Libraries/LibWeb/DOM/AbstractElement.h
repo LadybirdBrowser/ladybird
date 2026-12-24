@@ -79,8 +79,6 @@ public:
     [[nodiscard]] bool custom_property_data_is_animation_overlay() const;
     RefPtr<CSS::StyleValue const> get_custom_property(Utf16FlyString const& name) const;
 
-    void visit(GC::Cell::Visitor& visitor) const;
-
     Utf16String debug_description() const;
     bool operator==(AbstractElement const&) const = default;
 
