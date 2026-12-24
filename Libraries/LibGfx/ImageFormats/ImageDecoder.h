@@ -7,11 +7,9 @@
 #pragma once
 
 #include <AK/NonnullRefPtr.h>
-#include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/ColorSpace.h>
-#include <LibGfx/GainMap.h>
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Size.h>
 
 namespace ImageDecoders::FFI {
@@ -24,9 +22,12 @@ struct OpenImage;
 namespace Gfx {
 
 struct ImageFrameDescriptor {
-    NonnullRefPtr<Bitmap> image;
+    // Shares the pixels of the frame below.
+    NonnullRefPtr<Bitmap const> image;
     // In milliseconds.
     int duration { 0 };
+    // As a process receives it from the ImageDecoder, except that its alpha can be unpremultiplied.
+    DecodedImageFrame decoded_frame;
 };
 
 // The frames of an image file, for tests and tools. Images from the web are only decoded in the ImageDecoder, by the same
@@ -44,11 +45,7 @@ public:
     size_t loop_count() const { return m_loop_count; }
     int frame_duration(size_t index) const;
 
-    ColorSpace const& color_space() const { return m_color_space; }
-
-    // The frame is decoded into a shareable bitmap.
     ErrorOr<ImageFrameDescriptor> frame(size_t index) const;
-    Optional<GainMap> gain_map() const;
 
 private:
     ImageDecoder(ImageDecoders::FFI::OpenImage&, ImageDecoders::FFI::ImageDescription const&);
@@ -57,7 +54,6 @@ private:
     IntSize m_size;
     size_t m_frame_count { 1 };
     size_t m_loop_count { 0 };
-    ColorSpace m_color_space;
 };
 
 }

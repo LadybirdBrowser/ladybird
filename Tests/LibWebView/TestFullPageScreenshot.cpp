@@ -33,7 +33,7 @@ static Optional<i64> node_id_of(JsonObject const& node, StringView name)
     return {};
 }
 
-static NonnullRefPtr<Gfx::Bitmap> decode_screenshot(NonnullRefPtr<Core::Promise<LexicalPath>> promise)
+static NonnullRefPtr<Gfx::Bitmap const> decode_screenshot(NonnullRefPtr<Core::Promise<LexicalPath>> promise)
 {
     Optional<ErrorOr<LexicalPath>> result;
     promise->when_resolved([&](auto const& path) { result = path; })

@@ -4,25 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::bitmap::Bitmap;
-use crate::image_decoder::{OpenImage, catch_panic_or};
+use crate::image_decoder::{DecodeError, GainMap, OpenImage, catch_panic_or};
 use ak::Span;
-use libimagedecoderclient_rust::image::{ColorSpace, GainMapMetadata, IntSize};
+use libimagedecoderclient_rust::frame::DecodedImageFrame;
+use libimagedecoderclient_rust::image::IntSize;
+use libipc_rust::cpp_connection::{RawAttachment, encode_for_cpp};
 use std::ffi::c_void;
 use std::sync::Arc;
 
 #[repr(C)]
-#[derive(Default)]
-pub struct ImageDescription<'a> {
+pub struct ImageDescription {
     pub size: IntSize,
     pub frame_count: usize,
     pub loop_count: u32,
-    pub has_cicp: bool,
-    pub color_primaries: u8,
-    pub transfer_characteristics: u8,
-    pub maximum_content_light_level: f32,
-    /// The ICC profile, which stays valid until the image is closed.
-    pub icc_profile: Span<'a, u8>,
 }
 
 /// Opens an image file and describes it, or returns null.
@@ -31,36 +25,18 @@ pub struct ImageDescription<'a> {
 /// - `description` must be valid for writes.
 /// - An image that is returned must be closed with `image_rust_close`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn image_rust_open(data: Span<'_, u8>, description: *mut ImageDescription<'_>) -> *mut OpenImage {
+pub unsafe extern "C" fn image_rust_open(data: Span<'_, u8>, description: *mut ImageDescription) -> *mut OpenImage {
     let Ok(image) = OpenImage::open(&Arc::new(data.as_slice().to_vec())) else {
         return std::ptr::null_mut();
     };
-    let opened = Box::into_raw(Box::new(image));
-    // SAFETY: The image was just made.
-    let image = unsafe { &*opened };
-    let mut image_description = ImageDescription {
+    let image_description = ImageDescription {
         size: image.size,
         frame_count: image.frame_durations.len(),
         loop_count: image.loop_count,
-        ..Default::default()
     };
-    match &image.color_space {
-        ColorSpace::Srgb => {}
-        &ColorSpace::Cicp {
-            color_primaries,
-            transfer_characteristics,
-            maximum_content_light_level,
-        } => {
-            image_description.has_cicp = true;
-            image_description.color_primaries = color_primaries;
-            image_description.transfer_characteristics = transfer_characteristics;
-            image_description.maximum_content_light_level = maximum_content_light_level;
-        }
-        ColorSpace::IccProfile(profile) => image_description.icc_profile = Span::new(profile),
-    }
     // SAFETY: The caller guarantees that the pointer is valid.
     unsafe { description.write(image_description) };
-    opened
+    Box::into_raw(Box::new(image))
 }
 
 /// # Safety
@@ -72,31 +48,35 @@ pub unsafe extern "C" fn image_rust_frame_duration(image: *const OpenImage, inde
     image.frame_durations.get(index).copied().unwrap_or(0)
 }
 
-/// Decodes a frame into a `Gfx::Bitmap` that the caller has to release, or returns null.
+/// Decodes a frame, along with the gain map that a still image can have, and calls `take` with it in the form that a
+/// `Gfx::DecodedImageFrame` goes over IPC in, whose raw attachments are handed over. Does not call it for a frame that cannot
+/// be decoded.
 ///
 /// # Safety
-/// `image` must be an open image.
+/// `image` must be an open image, and `take` must take the context.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn image_rust_frame(image: *mut OpenImage, index: usize) -> *mut c_void {
+pub unsafe extern "C" fn image_rust_frame(
+    image: *mut OpenImage,
+    index: usize,
+    context: *mut c_void,
+    take: unsafe extern "C" fn(context: *mut c_void, bytes: Span<'_, u8>, attachments: Span<'_, RawAttachment>),
+) {
     // SAFETY: The caller guarantees that the pointer is valid.
     let image = unsafe { &mut *image };
-    image.frame(index, None).map_or(std::ptr::null_mut(), Bitmap::into_raw)
+    let Ok(frame) = decode_frame(image, index) else {
+        return;
+    };
+    let Ok((bytes, attachments)) = encode_for_cpp(frame) else {
+        return;
+    };
+    // SAFETY: The caller guarantees that the callback takes the context, and it takes the attachments over.
+    unsafe { take(context, Span::new(&bytes), Span::new(&attachments)) };
 }
 
-/// Decodes the gain map into a `Gfx::Bitmap` that the caller has to release, or returns null if there is none.
-///
-/// # Safety
-/// - `image` must be an open image.
-/// - `metadata` must be valid for writes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn image_rust_gain_map(image: *mut OpenImage, metadata: *mut GainMapMetadata) -> *mut c_void {
-    // SAFETY: The caller guarantees that the pointers are valid.
-    let (image, metadata) = unsafe { (&mut *image, &mut *metadata) };
-    let Some(gain_map) = image.gain_map(None) else {
-        return std::ptr::null_mut();
-    };
-    *metadata = gain_map.metadata;
-    gain_map.image.into_raw()
+fn decode_frame(image: &mut OpenImage, index: usize) -> Result<DecodedImageFrame, DecodeError> {
+    let pixels = image.frame(index, None)?.share(image.color_space.clone())?;
+    let gain_map = image.gain_map(None).map(GainMap::share).transpose()?;
+    Ok(DecodedImageFrame { pixels, gain_map })
 }
 
 /// # Safety

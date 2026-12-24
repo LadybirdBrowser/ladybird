@@ -48,12 +48,7 @@ extern "C" void ladybird_gfx_decoded_image_frame_release(void* frame)
 
 extern "C" void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments, u64 id)
 {
-    FixedMemoryStream stream { bytes };
-    Queue<IPC::Attachment> attachments;
-    for (auto& attachment : IPC::adopt_raw_attachments(raw_attachments))
-        attachments.enqueue(move(attachment));
-    IPC::Decoder decoder { stream, attachments };
-    auto frame = decoder.decode<Gfx::DecodedImageFrame>();
+    auto frame = Gfx::DecodedImageFrame::receive_from_rust(bytes, raw_attachments);
     if (frame.is_error()) {
         dbgln("Could not map a decoded image: {}", frame.error());
         return nullptr;
@@ -105,7 +100,7 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_over_iosurface(Core::IOSurf
 }
 #endif
 
-ErrorOr<DecodedImageFrame> DecodedImageFrame::create_base_frame(Bitmap const& bitmap, ColorSpace color_space)
+ErrorOr<DecodedImageFrame> DecodedImageFrame::create(Bitmap const& bitmap, ColorSpace color_space)
 {
 #ifdef AK_OS_MACOS
     if (auto const* iosurface = bitmap.iosurface_for_sharing())
@@ -118,14 +113,17 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_base_frame(Bitmap const& bi
         return Error::from_string_literal("Gfx::DecodedImageFrame size is invalid");
 
     auto bitmap_in_shareable_memory = TRY(bitmap.to_bitmap_shareable_with_gpu_access());
-    return create_base_frame(*bitmap_in_shareable_memory, move(color_space));
+    return create(*bitmap_in_shareable_memory, move(color_space));
 }
 
-ErrorOr<DecodedImageFrame> DecodedImageFrame::create(Bitmap const& bitmap, ColorSpace color_space, Optional<GainMap> gain_map)
+ErrorOr<DecodedImageFrame> DecodedImageFrame::receive_from_rust(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments)
 {
-    auto frame = TRY(create_base_frame(bitmap, move(color_space)));
-    TRY(frame.set_gain_map(gain_map));
-    return frame;
+    FixedMemoryStream stream { bytes };
+    Queue<IPC::Attachment> attachments;
+    for (auto& attachment : IPC::adopt_raw_attachments(raw_attachments))
+        attachments.enqueue(move(attachment));
+    IPC::Decoder decoder { stream, attachments };
+    return decoder.decode<DecodedImageFrame>();
 }
 
 DecodedImageFrame DecodedImageFrame::with_id(u64 id) const
@@ -148,15 +146,6 @@ DecodedImageFrame DecodedImageFrame::with_pixels_reinterpreted_in(ColorSpace col
     auto frame = with_id(allocate_id());
     frame.m_color_space = move(color_space);
     return frame;
-}
-
-ErrorOr<void> DecodedImageFrame::set_gain_map(Optional<GainMap> const& gain_map)
-{
-    if (!gain_map.has_value())
-        return {};
-    auto image = TRY(create_base_frame(*gain_map->image, {}));
-    set_gain_map(TRY(adopt_nonnull_ref_or_enomem(new (nothrow) DecodedGainMap(move(image), gain_map->metadata))));
-    return {};
 }
 
 void DecodedImageFrame::set_gain_map(NonnullRefPtr<DecodedGainMap const> gain_map)

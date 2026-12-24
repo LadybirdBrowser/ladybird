@@ -100,7 +100,6 @@ impl ColorSpace {
 }
 
 /// `Gfx::GainMapMetadata`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
 pub struct GainMapMetadata {
     // The gain bounds and headrooms are base-2 logarithms.

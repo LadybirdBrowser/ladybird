@@ -7,7 +7,7 @@
 #pragma once
 
 #include <AK/Array.h>
-#include <LibGfx/Bitmap.h>
+#include <AK/Error.h>
 #include <LibIPC/Forward.h>
 
 namespace Gfx {
@@ -24,11 +24,6 @@ struct GainMapMetadata {
     bool use_base_color_space;
 
     bool is_valid() const;
-};
-
-struct GainMap {
-    NonnullRefPtr<Bitmap> image;
-    GainMapMetadata metadata;
 };
 
 }

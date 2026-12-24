@@ -7,9 +7,7 @@
 use crate::ipc_types::{
     Gfx_DecodedImageFrame, Gfx_IntSize, IPC_BufferCopiedOnReceipt, ImageDecoder_ImageData, ImageDecoder_ImageResult,
 };
-use libimagedecoderclient_rust::frame::FrameGainMap;
-use libimagedecoderclient_rust::image::ColorSpace;
-use libimagedecoders_rust::image_decoder::{DecodeError, EncodedImage, OpenImage};
+use libimagedecoders_rust::image_decoder::{DecodeError, EncodedImage, GainMap, OpenImage};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,13 +60,7 @@ fn open_and_decode(
     Ok(ImageDecoder_ImageData {
         first_frame: Some(Gfx_DecodedImageFrame {
             pixels: frame.share(image.color_space)?,
-            gain_map: match gain_map {
-                Some(gain_map) => Some(FrameGainMap {
-                    metadata: gain_map.metadata,
-                    image: gain_map.image.share(ColorSpace::Srgb)?,
-                }),
-                None => None,
-            },
+            gain_map: gain_map.map(GainMap::share).transpose()?,
         }),
         frame_durations: image.frame_durations,
         loop_count: image.loop_count,

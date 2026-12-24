@@ -28,6 +28,7 @@ class Stub;
 class SyncRequestCanceller;
 class ThreadSafeMessagePoster;
 class TransportHandle;
+struct RawAttachment;
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
 class MachBootstrapListener;

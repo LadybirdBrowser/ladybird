@@ -6,6 +6,7 @@
 
 use crate::bitmap::Bitmap;
 use crate::{avif, bmp, gif, ico, jpeg, jpeg_xl, png, webp};
+use libimagedecoderclient_rust::frame::FrameGainMap;
 use libimagedecoderclient_rust::image::{ColorSpace, GainMapMetadata, IntSize};
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -28,6 +29,16 @@ const DECODER_PANICKED: DecodeError = DecodeError("The image decoder panicked");
 pub struct GainMap {
     pub image: Bitmap,
     pub metadata: GainMapMetadata,
+}
+
+impl GainMap {
+    /// The gain map for another process to map.
+    pub fn share(self) -> Result<FrameGainMap, DecodeError> {
+        Ok(FrameGainMap {
+            metadata: self.metadata,
+            image: self.image.share(ColorSpace::Srgb)?,
+        })
+    }
 }
 
 /// A frame of an animation that is decoded as a whole.

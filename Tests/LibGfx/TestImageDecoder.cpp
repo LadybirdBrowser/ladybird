@@ -36,7 +36,7 @@ static ErrorOr<Gfx::ImageFrameDescriptor> expect_single_frame_of_size(Gfx::Image
 
 static bool has_icc_profile(Gfx::ImageDecoder const& decoder)
 {
-    return decoder.color_space().data().has<NonnullRefPtr<Gfx::ColorSpace::ICCProfile const>>();
+    return MUST(decoder.frame(0)).decoded_frame.color_space().data().has<NonnullRefPtr<Gfx::ColorSpace::ICCProfile const>>();
 }
 
 static void append_u16(Vector<u8>& data, u16 value)
@@ -136,35 +136,6 @@ static ErrorOr<ByteBuffer> make_webp_with_declared_but_missing_iccp_chunk(Readon
 
     TRY(extended_webp.try_append(vp8_chunk));
     return extended_webp;
-}
-
-TEST_CASE(test_frames_are_decoded_into_shareable_bitmaps)
-{
-    Array paths {
-        TEST_INPUT("avif/simple-lossy.avif"sv),
-        TEST_INPUT("bmp/bitmap.bmp"sv),
-        TEST_INPUT("gif/download-animation.gif"sv),
-        TEST_INPUT("ico/serenity.ico"sv),
-        TEST_INPUT("jpg/rgb24.jpg"sv),
-        TEST_INPUT("jpg/cmyk-no-adobe-marker.jpg"sv),
-        TEST_INPUT("jpg/ycck-1111.jpg"sv),
-        TEST_INPUT("jxl/modular_simple_tree_upsample2_10bits_rct.jxl"sv),
-        TEST_INPUT("png/buggie.png"sv),
-        TEST_INPUT("png/apng-blend.png"sv),
-        TEST_INPUT("png/corrupt-idat.png"sv),
-        TEST_INPUT("png/exif-orientation-5.png"sv),
-        TEST_INPUT("webp/simple-vp8.webp"sv),
-        TEST_INPUT("webp/extended-lossless-animated.webp"sv),
-    };
-    for (auto path : paths) {
-        auto file = TRY_OR_FAIL(Core::MappedFile::map(path));
-        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
-        for (size_t index = 0; index < decoder->frame_count(); ++index) {
-            auto frame = TRY_OR_FAIL(decoder->frame(index));
-            if (!frame.image->is_in_shareable_memory())
-                FAIL(ByteString::formatted("Frame {} of {} is not shareable", index, path));
-        }
-    }
 }
 
 TEST_CASE(test_bmp)
@@ -1635,7 +1606,7 @@ TEST_CASE(test_jpeg_gain_map)
     auto base_file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gain-map-base.jpg"sv)));
     auto base_decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(base_file->bytes()));
     auto base_frame = TRY_OR_FAIL(expect_single_frame_of_size(*base_decoder, { 64, 36 }));
-    EXPECT(!base_decoder->gain_map().has_value());
+    EXPECT(!base_frame.decoded_frame.gain_map());
 
     for (auto path : { "jpg/gain-map-ultra-hdr.jpg"sv, "jpg/gain-map-iso-21496-1.jpg"sv }) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(ByteString::formatted(TEST_INPUT("{}"), path)));
@@ -1644,12 +1615,12 @@ TEST_CASE(test_jpeg_gain_map)
         for (int y = 0; y < 36; ++y)
             EXPECT(memcmp(frame.image->scanline(y), base_frame.image->scanline(y), 64 * sizeof(Gfx::RawPixel)) == 0);
 
-        auto gain_map = decoder->gain_map();
-        EXPECT(gain_map.has_value());
-        if (!gain_map.has_value())
+        auto const* gain_map = frame.decoded_frame.gain_map();
+        EXPECT(gain_map);
+        if (!gain_map)
             continue;
-        EXPECT_EQ(gain_map->image->size(), Gfx::IntSize(32, 18));
-        EXPECT_EQ(gain_map->image->get_pixel(2, 2), Gfx::Color(253, 253, 253));
+        EXPECT_EQ(gain_map->image.size(), Gfx::IntSize(32, 18));
+        EXPECT_EQ(gain_map->image.bitmap_sharing_pixels()->get_pixel(2, 2), Gfx::Color(253, 253, 253));
         EXPECT_EQ(gain_map->metadata.base_hdr_headroom, 0.f);
         EXPECT_EQ(gain_map->metadata.alternate_hdr_headroom, 2.25f);
         EXPECT_EQ(gain_map->metadata.gain_map_max[2], 2.25f);
@@ -1674,21 +1645,21 @@ TEST_CASE(test_jpeg_gain_map_invalid_mpf)
     // The second MP Entry's TIFF-relative offset points past the end of the file.
     bytes.span().slice(84, 4).fill(0xff);
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bytes.bytes()));
-    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 64, 36 }));
-    EXPECT(!decoder->gain_map().has_value());
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 64, 36 }));
+    EXPECT(!frame.decoded_frame.gain_map());
 }
 
 TEST_CASE(test_jpeg_gain_map_exif_orientation)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gain-map-rotated.jpg"sv)));
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
-    TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 36, 64 }));
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 36, 64 }));
 
-    auto gain_map = decoder->gain_map();
-    EXPECT(gain_map.has_value());
-    if (!gain_map.has_value())
+    auto const* gain_map = frame.decoded_frame.gain_map();
+    EXPECT(gain_map);
+    if (!gain_map)
         return;
-    EXPECT_EQ(gain_map->image->size(), Gfx::IntSize(18, 32));
-    EXPECT_EQ(gain_map->image->get_pixel(2, 2), Gfx::Color(253, 253, 253));
-    EXPECT_EQ(gain_map->image->get_pixel(2, 29), Gfx::Color(239, 239, 239));
+    EXPECT_EQ(gain_map->image.size(), Gfx::IntSize(18, 32));
+    EXPECT_EQ(gain_map->image.bitmap_sharing_pixels()->get_pixel(2, 2), Gfx::Color(253, 253, 253));
+    EXPECT_EQ(gain_map->image.bitmap_sharing_pixels()->get_pixel(2, 29), Gfx::Color(239, 239, 239));
 }

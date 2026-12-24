@@ -107,12 +107,9 @@ TEST_CASE(decoded_pixels_are_unlocked_before_sharing_the_iosurface)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map("test-inputs/png/apng-1-frame.png"sv));
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
-    auto frame = TRY_OR_FAIL(decoder->frame(0));
-    frame.image->set_alpha_type_destructive(Gfx::AlphaType::Premultiplied);
+    auto received = TRY_OR_FAIL(decoder->frame(0)).decoded_frame;
 
     auto fresh = TRY_OR_FAIL(Core::IOSurfaceHandle::try_create_with_four_bytes_per_pixel(128, 64, 'BGRA'));
-    auto shared = TRY_OR_FAIL(Gfx::DecodedImageFrame::create(*frame.image));
-    auto received = TRY_OR_FAIL(round_trip(shared));
     auto const* surface = received.iosurface();
     VERIFY(surface);
     EXPECT_EQ(surface_seed(*surface), surface_seed(fresh) + 1);
@@ -120,8 +117,10 @@ TEST_CASE(decoded_pixels_are_unlocked_before_sharing_the_iosurface)
     EXPECT_EQ(received.bitmap_sharing_pixels()->get_pixel(64, 32), Gfx::Color(117, 252, 76));
     surface->unlock_read_only();
 
-    VERIFY(shared.iosurface());
-    EXPECT_EQ(shared.iosurface()->id(), surface->id());
+    // The decoder keeps the frames of an animation, and shares the same surface again.
+    auto received_again = TRY_OR_FAIL(decoder->frame(0)).decoded_frame;
+    VERIFY(received_again.iosurface());
+    EXPECT_EQ(received_again.iosurface()->id(), surface->id());
     EXPECT_EQ(surface_seed(*surface), surface_seed(fresh) + 1);
 }
 

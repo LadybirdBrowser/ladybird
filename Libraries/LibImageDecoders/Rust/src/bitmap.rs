@@ -72,13 +72,8 @@ impl Bitmap {
         self.size
     }
 
-    pub fn as_raw(&self) -> *mut c_void {
+    fn as_raw(&self) -> *mut c_void {
         self.raw.as_ptr()
-    }
-
-    /// Hands the reference over to C++.
-    pub fn into_raw(self) -> *mut c_void {
-        std::mem::ManuallyDrop::new(self).as_raw()
     }
 
     /// The bitmap with premultiplied alpha. The decoder that it came from can still hold it, and has it converted as well.

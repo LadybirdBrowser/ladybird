@@ -6,18 +6,10 @@
 
 #include <AK/Math.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
+#include <LibIPC/RawAttachment.h>
 #include <LibImageDecoders/RustFFI.h>
 
 namespace Gfx {
-
-static ColorSpace color_space_of(ImageDecoders::FFI::ImageDescription const& description)
-{
-    if (description.has_cicp) {
-        // NB: The decoders only name color spaces that this takes.
-        return MUST(ColorSpace::from_cicp({ Media::color_primaries_from_code_point(description.color_primaries), Media::transfer_characteristics_from_code_point(description.transfer_characteristics), Media::MatrixCoefficients::Identity, Media::VideoFullRangeFlag::Full }, description.maximum_content_light_level));
-    }
-    return MUST(ColorSpace::from_icc_bytes(description.icc_profile));
-}
 
 ErrorOr<NonnullRefPtr<ImageDecoder>> ImageDecoder::create(ReadonlyBytes data)
 {
@@ -33,7 +25,6 @@ ImageDecoder::ImageDecoder(ImageDecoders::FFI::OpenImage& image, ImageDecoders::
     , m_size(description.size)
     , m_frame_count(description.frame_count)
     , m_loop_count(description.loop_count)
-    , m_color_space(color_space_of(description))
 {
 }
 
@@ -49,19 +40,13 @@ int ImageDecoder::frame_duration(size_t index) const
 
 ErrorOr<ImageFrameDescriptor> ImageDecoder::frame(size_t index) const
 {
-    auto* bitmap = static_cast<Bitmap*>(ImageDecoders::FFI::image_rust_frame(&m_image, index));
-    if (!bitmap)
-        return Error::from_string_literal("Could not decode a frame of an image");
-    return ImageFrameDescriptor { adopt_ref(*bitmap), frame_duration(index) };
-}
-
-Optional<GainMap> ImageDecoder::gain_map() const
-{
-    GainMapMetadata metadata {};
-    auto* bitmap = static_cast<Bitmap*>(ImageDecoders::FFI::image_rust_gain_map(&m_image, &metadata));
-    if (!bitmap)
-        return {};
-    return GainMap { adopt_ref(*bitmap), metadata };
+    ErrorOr<DecodedImageFrame> frame = Error::from_string_literal("Could not decode a frame of an image");
+    ImageDecoders::FFI::image_rust_frame(&m_image, index, &frame, [](void* frame, ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments) {
+        *static_cast<ErrorOr<DecodedImageFrame>*>(frame) = DecodedImageFrame::receive_from_rust(bytes, raw_attachments);
+    });
+    auto decoded_frame = TRY(move(frame));
+    auto image = decoded_frame.bitmap_sharing_pixels();
+    return ImageFrameDescriptor { move(image), frame_duration(index), move(decoded_frame) };
 }
 
 }
