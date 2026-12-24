@@ -1,0 +1,78 @@
+click on the timeline:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+second click on the timeline:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+  dblclick: window (capture), document (capture), video, parent
+click on the timestamp:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+click on the mute button:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+second click on the mute button:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+  dblclick: window (capture), document (capture), video, parent
+middle click on a mute button in a link:
+  pointerdown: window (capture), document (capture)
+  mousedown: window (capture), document (capture)
+  pointerup: window (capture), document (capture)
+  mouseup: window (capture), document (capture)
+  auxclick: window (capture), document (capture)
+right click on the mute button:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  contextmenu: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  auxclick: window (capture), document (capture), video, parent
+arrow down on the mute button:
+  keydown: window (capture), document (capture), video, parent
+  keyup: window (capture), document (capture), video, parent
+volume went down by a step: true
+arrow up on the video:
+  keydown: window (capture), document (capture), video, parent
+  keyup: window (capture), document (capture), video, parent
+volume went up by a step: true
+click on the statistics:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+click on the close button of the statistics:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+click on the button that brings the video back:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+click on the picture:
+  pointerdown: window (capture), document (capture), video, parent
+  mousedown: window (capture), document (capture), video, parent
+  pointerup: window (capture), document (capture), video, parent
+  mouseup: window (capture), document (capture), video, parent
+  click: window (capture), document (capture), video, parent
+navigated to: #link, #plain

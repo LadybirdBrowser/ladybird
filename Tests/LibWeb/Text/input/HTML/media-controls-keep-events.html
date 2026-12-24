@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+
+    video {
+        display: block;
+        width: 300px;
+        height: 150px;
+    }
+</style>
+<script src="../include.js"></script>
+<div id="parent"><video id="video" controls></video></div>
+<a id="link" href="#link"><video id="videoInLink" controls></video></a>
+<a id="plainLink" href="#plain">plain</a>
+<script>
+    promiseTest(async () => {
+        // NB: Without a source, the controls show a placeholder over the video, and do not hide.
+        const video = document.getElementById("video");
+        const parent = document.getElementById("parent");
+        const controls = internals.getShadowRoot(video);
+        const container = controls.querySelector(".container");
+
+        // Which listeners of the page saw which events.
+        const seen = new Map();
+        const see = (type, listener) => seen.set(type, [...(seen.get(type) ?? []), listener]);
+        const types = [
+            "pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu",
+            "keydown", "keyup",
+        ];
+        for (const type of types) {
+            window.addEventListener(type, () => see(type, "window (capture)"), true);
+            document.addEventListener(type, () => see(type, "document (capture)"), true);
+            video.addEventListener(type, () => see(type, "video"));
+            parent.addEventListener(type, () => see(type, "parent"));
+        }
+        document.addEventListener("contextmenu", event => event.preventDefault());
+
+        function report(name, action) {
+            seen.clear();
+            action();
+            println(`${name}:`);
+            for (const [type, listeners] of seen)
+                println(`  ${type}: ${listeners.join(", ")}`);
+            if (!seen.size)
+                println("  no events");
+        }
+
+        function click(element, clickCount = 1, button = internals.BUTTON_LEFT) {
+            const rect = element.getBoundingClientRect();
+            internals.click(rect.left + rect.width / 2, rect.top + rect.height / 2, clickCount, button);
+        }
+
+        const timeline = controls.querySelector(".timeline");
+        const muteButton = controls.querySelector(".mute-button");
+        const controlsInLink = internals.getShadowRoot(document.getElementById("videoInLink"));
+        const muteButtonInLink = controlsInLink.querySelector(".mute-button");
+        report("click on the timeline", () => click(timeline));
+        report("second click on the timeline", () => click(timeline, 2));
+        report("click on the timestamp", () => click(controls.querySelector(".timestamp")));
+        report("click on the mute button", () => click(muteButton));
+        report("second click on the mute button", () => click(muteButton, 2));
+        // A middle press outside of a link would scroll instead.
+        report("middle click on a mute button in a link", () => click(muteButtonInLink, 1, internals.BUTTON_MIDDLE));
+        // The page may show a context menu of its own.
+        report("right click on the mute button", () => click(muteButton, 1, internals.BUTTON_RIGHT));
+
+        const volumeBefore = video.volume;
+        report("arrow down on the mute button", () => internals.sendKey(muteButton, "Down"));
+        println(`volume went down by a step: ${Math.abs(volumeBefore - video.volume - 0.1) < 0.001}`);
+        report("arrow up on the video", () => internals.sendKey(video, "Up"));
+        println(`volume went up by a step: ${Math.abs(volumeBefore - video.volume) < 0.001}`);
+
+        container.classList.add("statistics-shown");
+        controls.querySelector(".statistics").style.minHeight = "60px";
+        report("click on the statistics", () => click(controls.querySelector(".statistics")));
+        report("click on the close button of the statistics", () => {
+            click(controls.querySelector(".statistics-buttons > :last-child"));
+        });
+        container.classList.remove("statistics-shown");
+
+        container.classList.add("picture-in-picture");
+        report("click on the button that brings the video back", () => {
+            click(controls.querySelector(".exit-picture-in-picture-button"));
+        });
+        container.classList.remove("picture-in-picture");
+
+        // The second click of a double click on the picture would make the video fullscreen.
+        report("click on the picture", () => click(video));
+
+        const fragments = [];
+        const navigatedToPlainLink = new Promise(resolve => {
+            window.addEventListener("hashchange", event => {
+                const fragment = new URL(event.newURL).hash;
+                fragments.push(fragment);
+                if (fragment === "#plain")
+                    resolve();
+            });
+        });
+        click(controlsInLink.querySelector(".timeline"));
+        click(muteButtonInLink);
+        internals.sendKey(muteButtonInLink, "Return");
+        click(document.getElementById("plainLink"));
+        await navigatedToPlainLink;
+        println(`navigated to: ${fragments.join(", ")}`);
+    });
+</script>

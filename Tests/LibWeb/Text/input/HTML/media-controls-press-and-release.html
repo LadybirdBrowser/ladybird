@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+
+    video {
+        display: block;
+        width: 300px;
+        height: 150px;
+    }
+
+    #below {
+        width: 300px;
+        height: 50px;
+    }
+</style>
+<script src="../include.js"></script>
+<video id="video" controls></video>
+<div id="below"></div>
+<button id="button">button</button>
+<script>
+    promiseTest(async () => {
+        // NB: Without a source, the controls show a placeholder over the video, and do not hide.
+        const controls = internals.getShadowRoot(document.getElementById("video"));
+        const muteButton = controls.querySelector(".mute-button");
+
+        const seen = [];
+        const types = [
+            "pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend", "click",
+            "pointercancel", "touchcancel", "keydown", "keyup",
+        ];
+        for (const type of types)
+            window.addEventListener(type, event => seen.push(event.key ? `${type} ${event.key}` : type));
+
+        async function report(name, action) {
+            seen.length = 0;
+            await action();
+            println(`${name}: ${seen.join(", ") || "no events"}`);
+        }
+
+        function centerOf(element) {
+            const rect = element.getBoundingClientRect();
+            return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+        }
+
+        const onControl = centerOf(muteButton);
+        const onTimeline = centerOf(controls.querySelector(".timeline"));
+        const onPage = centerOf(document.getElementById("below"));
+        const onPicture = [150, 40];
+
+        const releaseMouse = position => () => internals.mouseUp(...position);
+        const cancelMouse = () => internals.mouseCancel();
+        function dragMouse(from, to, end) {
+            internals.mouseMove(...from);
+            internals.mouseDown(...from);
+            internals.mouseMove(...to, 0, 1);
+            end();
+        }
+
+        const perform = actions => internals.performActions(JSON.stringify({ actions: [actions] }));
+        const dragPointer = (pointerType, [fromX, fromY], [toX, toY], end) => perform({
+            type: "pointer",
+            id: pointerType,
+            parameters: { pointerType },
+            actions: [
+                { type: "pointerMove", x: Math.round(fromX), y: Math.round(fromY) },
+                { type: "pointerDown", button: 0 },
+                { type: "pointerMove", x: Math.round(toX), y: Math.round(toY) },
+                { type: end, button: 0 },
+            ],
+        });
+
+        for (const [place, position] of [["a control", onControl], ["the timeline", onTimeline]]) {
+            await report(`mouse, pressed on the page and released on ${place}`, () => {
+                dragMouse(onPage, position, releaseMouse(position));
+            });
+            await report(`mouse, pressed on the picture and released on ${place}`, () => {
+                dragMouse(onPicture, position, releaseMouse(position));
+            });
+            await report(`pen, pressed on the page and released on ${place}`, () => {
+                return dragPointer("pen", onPage, position, "pointerUp");
+            });
+        }
+
+        // A touch is captured by what it presses, unless the page releases it.
+        const releaseCapture = event => event.target.releasePointerCapture(event.pointerId);
+        window.addEventListener("pointerdown", releaseCapture);
+        await report("touch, pressed on the page and released on a control", () => {
+            return dragPointer("touch", onPage, onControl, "pointerUp");
+        });
+        window.removeEventListener("pointerdown", releaseCapture);
+
+        await report("mouse, pressed on a control and released on it", () => {
+            dragMouse(onControl, onControl, releaseMouse(onControl));
+        });
+
+        await report("mouse, pressed on the page and canceled on a control", () => {
+            dragMouse(onPage, onControl, cancelMouse);
+        });
+        await report("mouse, pressed on a control and canceled on it", () => {
+            dragMouse(onControl, onControl, cancelMouse);
+        });
+        await report("mouse, pressed on a control and canceled on the page", () => {
+            dragMouse(onControl, onPage, cancelMouse);
+        });
+        await report("mouse, pressed on the timeline and canceled on the page", () => {
+            dragMouse(onTimeline, onPage, cancelMouse);
+        });
+        for (const pointerType of ["pen", "touch"]) {
+            await report(`${pointerType}, pressed on the page and canceled on a control`, () => {
+                return dragPointer(pointerType, onPage, onControl, "pointerCancel");
+            });
+            await report(`${pointerType}, pressed on a control and canceled on it`, () => {
+                return dragPointer(pointerType, onControl, onControl, "pointerCancel");
+            });
+            await report(`${pointerType}, pressed on a control and canceled on the page`, () => {
+                return dragPointer(pointerType, onControl, onPage, "pointerCancel");
+            });
+        }
+
+        // Each button is released where it was pressed, although the pointer has a single press of several buttons.
+        const PRIMARY = 0;
+        const SECONDARY = 2;
+        const pressBoth = (primaryPosition, secondaryPosition) => {
+            internals.mouseMove(...primaryPosition);
+            internals.mouseDown(...primaryPosition, 1, PRIMARY, 0, 1);
+            internals.mouseMove(...secondaryPosition, 0, 1);
+            internals.mouseDown(...secondaryPosition, 1, SECONDARY, 0, 3);
+            internals.mouseMove(...onControl, 0, 3);
+        };
+        const releaseBothOnControl = () => {
+            internals.mouseUp(...onControl, SECONDARY, 0, 1);
+            internals.mouseUp(...onControl, PRIMARY, 0, 0);
+        };
+        // The press goes on only if the context menu does not open.
+        const preventContextMenu = event => event.preventDefault();
+        window.addEventListener("contextmenu", preventContextMenu);
+        await report("mouse, primary button pressed on a control and secondary one on the page, both released on it", () => {
+            pressBoth(onControl, onPage);
+            releaseBothOnControl();
+        });
+        await report("mouse, primary button pressed on the page and secondary one on a control, both released on it", () => {
+            pressBoth(onPage, onControl);
+            releaseBothOnControl();
+        });
+        await report("mouse, primary button pressed on a control and secondary one on the page, canceled on it", () => {
+            pressBoth(onControl, onPage);
+            cancelMouse();
+        });
+        await report("pen, primary button pressed on a control and secondary one on the page, both released on it", () => {
+            const moveTo = ([x, y]) => ({ type: "pointerMove", x: Math.round(x), y: Math.round(y) });
+            return perform({
+                type: "pointer",
+                id: "pen",
+                parameters: { pointerType: "pen" },
+                actions: [
+                    moveTo(onControl),
+                    { type: "pointerDown", button: PRIMARY },
+                    moveTo(onPage),
+                    { type: "pointerDown", button: SECONDARY },
+                    moveTo(onControl),
+                    { type: "pointerUp", button: SECONDARY },
+                    { type: "pointerUp", button: PRIMARY },
+                ],
+            });
+        });
+        window.removeEventListener("contextmenu", preventContextMenu);
+
+        const key = (type, value) => perform({ type: "key", id: "keyboard", actions: [{ type, value }] });
+        muteButton.blur();
+        await report("keys, the first pressed on the page and the second on a control, both released on it", async () => {
+            await key("keyDown", "a");
+            muteButton.focus();
+            await key("keyDown", "b");
+            await key("keyUp", "a");
+            await key("keyUp", "b");
+        });
+        await report("key, pressed on a control and then on the page, and released on a control", async () => {
+            await key("keyDown", "a");
+            muteButton.blur();
+            await key("keyUp", "a");
+            await key("keyDown", "a");
+            muteButton.focus();
+            await key("keyUp", "a");
+        });
+
+        // What the page gets of a key matches, wherever the focus moves while the key is held.
+        const button = document.getElementById("button");
+        await report("key, pressed on a control and released on the page, and then pressed and released there", async () => {
+            muteButton.focus();
+            await key("keyDown", "a");
+            button.focus();
+            await key("keyUp", "a");
+            await key("keyDown", "a");
+            await key("keyUp", "a");
+        });
+        await report("space, pressed on a control and released on a button, and then pressed and released there", async () => {
+            muteButton.focus();
+            await key("keyDown", " ");
+            button.focus();
+            await key("keyUp", " ");
+            await key("keyDown", " ");
+            await key("keyUp", " ");
+        });
+        await report("key, pressed on a control, repeated on the page and released there", async () => {
+            muteButton.focus();
+            await key("keyDown", "a");
+            button.focus();
+            await key("keyDown", "a");
+            await key("keyUp", "a");
+        });
+        await report("key, pressed on the page, repeated on a control and released there", async () => {
+            button.focus();
+            await key("keyDown", "a");
+            muteButton.focus();
+            await key("keyDown", "a");
+            await key("keyUp", "a");
+        });
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "<button>button</button>";
+        await new Promise(resolve => {
+            frame.onload = resolve;
+            document.body.append(frame);
+        });
+        for (const type of ["keydown", "keyup"])
+            frame.contentWindow.addEventListener(type, event => seen.push(`${type} ${event.key} in the frame`));
+        await report("key, pressed on a control and released in a frame, and then pressed and released there", async () => {
+            muteButton.focus();
+            await key("keyDown", "a");
+            frame.contentDocument.querySelector("button").focus();
+            await key("keyUp", "a");
+            await key("keyDown", "a");
+            await key("keyUp", "a");
+        });
+        button.focus();
+
+        // The controls that kept a press may be replaced before it ends.
+        const video = document.getElementById("video");
+        const replaceControls = () => {
+            video.controls = false;
+            video.controls = true;
+        };
+        for (const [ending, end] of [["released", releaseMouse(onControl)], ["canceled", cancelMouse]]) {
+            await report(`mouse, pressed on a control and ${ending} on its replacement`, () => {
+                dragMouse(onControl, onControl, () => {
+                    replaceControls();
+                    end();
+                });
+            });
+        }
+        for (const pointerType of ["pen", "touch"]) {
+            for (const [ending, end] of [["released", "pointerUp"], ["canceled", "pointerCancel"]]) {
+                // The page sees the moves over the controls, also those of a pen before it presses.
+                const replaceControlsOnDrag = event => {
+                    if (event.buttons !== 0)
+                        replaceControls();
+                };
+                window.addEventListener("pointermove", replaceControlsOnDrag);
+                await report(`${pointerType}, pressed on a control and ${ending} on its replacement`, () => {
+                    const [x, y] = onControl;
+                    return dragPointer(pointerType, onControl, [x + 1, y], end);
+                });
+                window.removeEventListener("pointermove", replaceControlsOnDrag);
+            }
+        }
+    });
+</script>
