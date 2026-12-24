@@ -310,6 +310,16 @@ pub(crate) fn republish_focus_within(from: NodeRef) {
     }
 }
 
+/// Has the style engine hear which elements have the focus within them, after `subtree`, which holds it, left.
+pub(crate) fn invalidate_after_subtree_holding_a_state_source_left(subtree: NodeRef, old_parent: NodeRef) {
+    let Some(source) = focused_area(subtree.document()) else {
+        return;
+    };
+    republish_focus_within(source);
+    republish_focus_within(subtree);
+    republish_focus_within(old_parent);
+}
+
 /// Has the style engine hear whether `element` is in the state `fact` now, for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_element_state(element: EntryNode<'_>, fact: FfiStateFact) {

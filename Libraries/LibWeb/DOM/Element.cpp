@@ -1520,7 +1520,10 @@ void RustFFI::web_dom_element_cancel_css_animations_and_transitions(Node* elemen
 
 void RustFFI::web_dom_element_unregister_anchor_names(Node* element, Node* tree_root)
 {
-    as<Element>(*element).unregister_anchor_names_before_leaving_tree_scope(*tree_root);
+    // Positioned boxes in the scope left behind may hold geometry resolved against these names, which the partial
+    // relayout planner's subtree check can no longer see.
+    if (unregister_current_anchor_names(as<Element>(*element), *tree_root))
+        element->document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByElementRemoval);
 }
 
 void RustFFI::web_dom_element_clear_styles(Node* element)
@@ -1539,38 +1542,6 @@ void Element::clear_styles()
         pseudo_element.clear_computed_style();
     });
     clear_custom_highlight_styles();
-}
-
-void Element::unregister_anchor_names_before_leaving_tree_scope(Node& tree_root)
-{
-    // Positioned boxes in the scope left behind may hold geometry resolved against these names, which the partial
-    // relayout planner's subtree check can no longer see.
-    if (unregister_current_anchor_names(*this, tree_root))
-        document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByElementRemoval);
-}
-
-void Element::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)
-{
-    Base::moved_from(is_subtree_root, old_ancestor);
-
-    // The anchor names an element registers are kept in tree order, which a move changes without changing its style.
-    // A move into another tree scope has already unregistered them from the old one.
-    if (is_connected()) {
-        if (auto const* anchor_values = style_group<CSS::ComputedValues::AnchorValues>(); anchor_values && !anchor_values->anchor_names_span().is_empty()) {
-            RustFFI::rust_dom_unregister_anchor_names(this, &root(), anchor_values->anchor_names_span());
-            RustFFI::rust_dom_register_anchor_names(this, &root(), anchor_values->anchor_names_span());
-        }
-    }
-
-    if (is_subtree_root == IsSubtreeRoot::Yes)
-        RustFFI::rust_html_reposition_associated_elements_after_move(this);
-
-    // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
-    if (m_element_core.shadow_root)
-        CSS::StyleEngineFFI::rust_style_scope_note_counter_style_scope_to_settle(m_element_core.shadow_root.ptr());
-
-    if (is_html_element())
-        RustFFI::rust_html_element_moving_steps(this, old_ancestor.ptr());
 }
 
 void Element::children_changed(ChildrenChangedMetadata const& metadata)

@@ -74,7 +74,6 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
-#include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
@@ -794,70 +793,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
     return GC::Ref { *copy };
 }
 
-// https://dom.spec.whatwg.org/#move
-bool Node::begin_move(Node& old_parent, Node& old_parent_root, Node& new_parent)
-{
-    auto& document = this->document();
-    if (is_connected() && &old_parent != &new_parent)
-        document.page().keyboard_scroll_dom_tree_changed(*this);
-    document.flush_deferred_style_change_event();
-
-    // NB: libweb_rust runs steps 9 and 10 after this, see Rust/src/dom/move_node.rs.
-
-    // A move keeps the identities in the style engine's tree, so every node on either side of it is named before the
-    // move is recorded against them.
-    if (is_connected())
-        CSS::StyleEngineFFI::style_engine_take_in_pending_style_arrivals(document.style_computer().style_engine().host(), &document, Layout::ForcedReadScope { document });
-
-    bool const holds_a_propagating_state_source = CSS::Invalidation::holds_a_propagating_state_source(*this);
-
-    // NOTE: If we did not contribute to the layout tree before, rebuilding it will not create a box after we have been
-    //       removed from the DOM.
-    // NB: Called during DOM node move, layout is not up to date.
-    if (old_parent.is_connected() && node_contributes_to_layout_tree(*this))
-        old_parent.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeRemove);
-
-    // A move into another tree scope keeps the style of the elements it takes along, so nothing unregisters the anchor
-    // names they registered in the old scope. The elements of shadow trees inside the moved subtree stay in their own
-    // scope. The moving steps register the names in the new scope.
-    if (is_connected() && &old_parent_root != &new_parent.root()) {
-        for_each_in_inclusive_subtree_of_type<Element>([&](Element& element) {
-            element.unregister_anchor_names_before_leaving_tree_scope(old_parent_root);
-            return TraversalDecision::Continue;
-        });
-    }
-    return holds_a_propagating_state_source;
-}
-
-// https://dom.spec.whatwg.org/#move
-void Node::after_move_link(Node& old_parent_root, Node& new_parent, GC::Ptr<Node> old_flat_tree_parent)
-{
-    // NB: libweb_rust has recorded the move for the style engine before this, see Rust/src/dom/move_node.rs.
-    if (is_connected()) {
-        set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
-        new_parent.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
-    }
-
-    // NB: libweb_rust runs steps 22 to 24 after this, see Rust/src/dom/move_node.rs.
-
-    // NB: Refresh lookup caches before moving steps can query the completed tree change.
-    document().subtree_was_moved({}, *this, old_parent_root);
-
-    if (old_flat_tree_parent)
-        CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*this, old_flat_tree_parent);
-}
-
-// https://dom.spec.whatwg.org/#move
-void Node::end_move(Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling)
-{
-    // NB: A move runs no children changed steps, which is where a media element keeps its resource selection pointer in
-    //     place and resumes a selection that waits for a new source.
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_parent))
-        HTML::media_element_child_moved_out(*media_element, *this, old_previous_sibling.ptr());
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(new_parent))
-        HTML::media_element_child_moved_in(*media_element);
-}
-
 // https://dom.spec.whatwg.org/#clone-a-single-node
 // NB: This clones a document. libweb_rust clones every other node, see Rust/src/dom/clone.rs.
 WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document) const
@@ -1080,14 +1015,6 @@ u8 Node::layout_tree_update_reuse_reason(SetNeedsLayoutTreeUpdateReason reason)
 
 void Node::post_connection()
 {
-}
-
-// https://dom.spec.whatwg.org/#concept-node-move-ext
-void Node::moved_from(IsSubtreeRoot, GC::Ptr<Node>)
-{
-    RustFFI::rust_dom_recompute_editable_subtree_flag(this);
-    RustFFI::rust_dom_derive_blocking_wheel_event_handler_state_after_tree_change(this);
-    publish_dom_paint_facts();
 }
 
 ParentNode* Node::parent_or_shadow_host()
@@ -1588,6 +1515,10 @@ void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateR
         switch (reason) {
         case LayoutTreeUpdateReason::CharacterDataReplaceData:
             return SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData;
+        case LayoutTreeUpdateReason::NodeInsertBefore:
+            return SetNeedsLayoutTreeUpdateReason::NodeInsertBefore;
+        case LayoutTreeUpdateReason::NodeRemove:
+            return SetNeedsLayoutTreeUpdateReason::NodeRemove;
         case LayoutTreeUpdateReason::StyleChange:
             return SetNeedsLayoutTreeUpdateReason::StyleChange;
         case LayoutTreeUpdateReason::TableCellSpanAttribute:
@@ -1945,31 +1876,6 @@ public:
         // 17. Run the children changed steps for parent.
         Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Removal, *node, old_previous_sibling };
         parent->children_changed(metadata);
-    }
-
-    // https://dom.spec.whatwg.org/#move
-    static bool begin_move(Node* node, Node* old_parent, Node* old_parent_root, Node* new_parent)
-    {
-        return node->begin_move(*old_parent, *old_parent_root, *new_parent);
-    }
-
-    // https://dom.spec.whatwg.org/#move
-    static void after_move_link(Node* node, Node* old_parent_root, Node* new_parent, Node* old_flat_tree_parent)
-    {
-        node->after_move_link(*old_parent_root, *new_parent, old_flat_tree_parent);
-    }
-
-    // https://dom.spec.whatwg.org/#move
-    static void run_moving_steps(Node* inclusive_descendant, Node::IsSubtreeRoot is_subtree_root, Node* old_parent)
-    {
-        // 3. Run the moving steps with inclusiveDescendant, isSubtreeRoot, and oldParent.
-        inclusive_descendant->moved_from(is_subtree_root, old_parent);
-    }
-
-    // https://dom.spec.whatwg.org/#move
-    static void end_move(Node* node, Node* old_parent, Node* new_parent, Node* old_previous_sibling)
-    {
-        node->end_move(*old_parent, *new_parent, old_previous_sibling);
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node
@@ -2992,12 +2898,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .after_removal_unlink = RustDOMHooks::after_removal_unlink,
     .finish_removal = RustDOMHooks::finish_removal,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
-    .moving = {
-        .begin_move = RustDOMHooks::begin_move,
-        .after_link = RustDOMHooks::after_move_link,
-        .run_moving_steps = RustDOMHooks::run_moving_steps,
-        .end_move = RustDOMHooks::end_move,
-    },
     .cloning = {
         .clone_single_node = RustDOMHooks::clone_single_node,
         .run_element_cloning_steps = RustDOMHooks::run_element_cloning_steps,

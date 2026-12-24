@@ -144,10 +144,6 @@ struct PresentedVideoFrame {
 Optional<PresentedVideoFrame> hold_presented_video_frame_for_callbacks(HTMLMediaElement&);
 void release_presented_video_frame_held_for_callbacks(HTMLMediaElement&);
 
-// NB: A move runs no children changed steps, so the move algorithm reports these instead.
-void media_element_child_moved_out(HTMLMediaElement&, DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
-void media_element_child_moved_in(HTMLMediaElement&);
-
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
 bool run_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
 void set_media_error(DOM::Node*, u8 code, size_t message);

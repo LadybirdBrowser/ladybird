@@ -363,8 +363,6 @@ public:
     GC::Ptr<Element const> parent_element() const;
 
     virtual void post_connection();
-    using IsSubtreeRoot = RustFFI::IsSubtreeRoot;
-    MUST_UPCALL virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor);
 
     struct ChildrenChangedMetadata {
         enum class Type {
@@ -588,10 +586,6 @@ private:
     void report_removal_to_style_engine();
     void update_layout_tree_for_removal(Node& parent);
 
-    bool begin_move(Node& old_parent, Node& old_parent_root, Node& new_parent);
-    void after_move_link(Node& old_parent_root, Node& new_parent, GC::Ptr<Node> old_flat_tree_parent);
-    void end_move(Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling);
-
     mutable OwnPtr<RareData> m_rare_data;
 };
 
@@ -666,11 +660,8 @@ struct CellConstructionHook<T> {
         using namespace Web;
         using namespace Web::DOM::RustFFI;
         using DOM::Node;
-        using IsSubtreeRoot = Node::IsSubtreeRoot;
         // NB: libweb_rust adds the steps of a form-associated element to those of each form-associated class.
         u16 steps = 0;
-        if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>)>)
-            steps |= NODE_CLASS_HAS_MOVING_STEPS;
         if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)
             steps |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
         if constexpr (IsBaseOf<DOM::Element, T>) {

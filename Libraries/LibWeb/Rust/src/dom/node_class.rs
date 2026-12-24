@@ -117,7 +117,7 @@ pub(super) const NODE_CLASS_HAS_INSERTION_STEPS: u16 = 1 << 0;
 pub(super) const NODE_CLASS_HAS_REMOVING_STEPS: u16 = 1 << 1;
 /// Whether the class has moving steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-move-ext
-pub const NODE_CLASS_HAS_MOVING_STEPS: u16 = 1 << 2;
+pub(super) const NODE_CLASS_HAS_MOVING_STEPS: u16 = 1 << 2;
 /// Whether the class has post-connection steps, which only a class that overrides post_connection() has.
 /// https://dom.spec.whatwg.org/#concept-node-post-connection-ext
 pub const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u16 = 1 << 3;
@@ -153,12 +153,12 @@ unsafe extern "C" {
     safe static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT];
 }
 
-/// The unit tests model the C++ steps of an input element.
+/// The unit tests model the activation behavior of an input element.
 #[cfg(test)]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]
 static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {
     let mut steps = [0; NODE_CLASS_ID_COUNT];
-    steps[NodeClassId::HTMLInputElement.index()] = NODE_CLASS_HAS_MOVING_STEPS | NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+    steps[NodeClassId::HTMLInputElement.index()] = NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
     steps
 };
 

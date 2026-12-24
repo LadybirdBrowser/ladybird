@@ -6,6 +6,7 @@
 
 //! Marking the layout and the painting of nodes as out of date, see DOM/Node.cpp.
 
+use crate::dom::element::Element;
 use crate::dom::hooks::{self, InertnessStep};
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -30,6 +31,8 @@ pub enum LayoutUpdateReason {
 #[derive(Clone, Copy)]
 pub enum LayoutTreeUpdateReason {
     CharacterDataReplaceData,
+    NodeInsertBefore,
+    NodeRemove,
     StyleChange,
     TableCellSpanAttribute,
     WhitespaceTextBoxChange,
@@ -72,6 +75,15 @@ pub(super) fn may_have_layout_box(node: NodeRef) -> bool {
     node.document_core()
         .style_engine_host()
         .is_some_and(|host| host.host_tables().has_layout_arena() && host.layout_waits_for_no_frame().is_none())
+}
+
+pub(super) fn contributes_to_layout_tree(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    may_have_layout_box(node)
+        || node
+            .read(main_thread)
+            .as_element()
+            .and_then(Element::installed_style)
+            .is_some_and(|style| style.computed_values().display().is_contents())
 }
 
 pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {

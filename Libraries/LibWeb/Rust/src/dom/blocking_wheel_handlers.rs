@@ -117,9 +117,3 @@ pub extern "C" fn rust_dom_update_blocking_wheel_event_handler_state_for_subtree
     let (mut main_thread, root) = root.enter();
     update_state_for_subtree(&mut main_thread, root);
 }
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_derive_blocking_wheel_event_handler_state_after_tree_change(node: EntryNode<'_>) {
-    let (mut main_thread, node) = node.enter();
-    derive_state_after_tree_change(&mut main_thread, node);
-}

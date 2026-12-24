@@ -32,7 +32,6 @@ use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
-use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_FALSE;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
@@ -1046,7 +1045,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-removing-steps
-pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_ancestor: Option<NodeRef>) {
+pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_ancestor: NodeRef) {
     // NB: node::removing_steps() performs steps 1 and 2, which fix up focus for all namespaces.
 
     // 3. If removedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
@@ -1095,7 +1094,7 @@ pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: Nod
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-moving-steps
-fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef, old_ancestor: Option<NodeRef>) {
+pub(crate) fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef, old_ancestor: NodeRef) {
     // 1. If movedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
     //    moving steps for movedNode's local name, then run the corresponding HTML element moving steps given
     //    movedNode, oldAncestor, and subtreeRoot.
@@ -1119,29 +1118,14 @@ fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef, old_ances
     //    3.1. Reset the form owners with a form attribute given movedNode's root and « movedNode's ID ».
     //    3.2. If oldAncestor's root is not movedNode's root, then reset the form owners with a form attribute given
     //         oldAncestor's root and « movedNode's ID ».
-    // NB: rust_html_reset_form_owners_after_subtree_move() does this.
+    // NB: document::subtree_was_moved() does this.
 
     // AD-HOC: Update inertness
     inertness::inertness_may_have_changed(main_thread, moved_node, InertnessUpdate::InsertedOrMoved);
 }
 
-fn invalidate_style_after_form_control_left(
-    main_thread: &mut MainThread<'_>,
-    control: NodeRef,
-    old_ancestor: Option<NodeRef>,
-) {
-    if let Some(old_ancestor) = old_ancestor
-        && control.document_core().has_form_or_fieldset_element()
-    {
+fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, control: NodeRef, old_ancestor: NodeRef) {
+    if control.document_core().has_form_or_fieldset_element() {
         hooks::invalidate_style_after_form_control_left(main_thread, old_ancestor);
     }
-}
-
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_element_moving_steps(element: EntryNode<'_>, old_ancestor: RawNullableNodeRef) {
-    let (mut main_thread, element) = element.enter();
-    moving_steps(&mut main_thread, element, old_ancestor.into());
 }

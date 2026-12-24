@@ -158,6 +158,11 @@ pub(crate) fn flush_deferred_style_change_event(document: NodeRef) {
     }
 }
 
+pub(crate) fn take_in_pending_style_arrivals(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_css_take_in_pending_style_arrivals(document.cell()) };
+}
+
 pub(crate) fn flush_style_engine(document: NodeRef) {
     // SAFETY: The document is live.
     unsafe { web_css_flush_style_engine(document.cell()) };
@@ -352,8 +357,7 @@ fn compile_rules_into(
 ) {
     // An implicit scope is named by its root's identity, which a root still waiting to arrive takes first.
     if crate::css::rule::read::rule_list_has_implicit_scope(sheet.rules()) {
-        // SAFETY: The document is live.
-        unsafe { web_css_take_in_pending_style_arrivals(document.cell()) };
+        take_in_pending_style_arrivals(document);
     }
     let compilation = CompilationHost {
         implicit_scope_root: &implicit_scope_root,

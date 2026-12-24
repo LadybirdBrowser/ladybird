@@ -8,7 +8,6 @@
 //! pattern their href names, and the elements whose style names markers, masks or clip paths.
 
 use crate::dom::element::as_element;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
@@ -317,15 +316,4 @@ pub(crate) fn resource_id_changed(main_thread: &mut MainThread<'_>, document: No
         // SAFETY: The referrer is live.
         unsafe { web_svg_request_layout_tree_rebuild(referrer, LayoutTreeRebuild::ResourceContentChange) };
     }
-}
-
-/// # Safety
-///
-/// The document must be live, `id` the raw word of a live Utf16FlyString, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_resource_id_changed(document: EntryNode<'_>, id: usize) {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let id = unsafe { Utf16FlyString::from_raw_borrowed(id) };
-    resource_id_changed(&mut main_thread, document, &id);
 }
