@@ -1979,6 +1979,8 @@ impl ParsedRule {
 
 /// A rule that the parser is in: what the builder knows of it before its block ends.
 struct OpenRule {
+    /// Where the values of the sheet hold the name that diagnostics of its children give it, once one does.
+    diagnostic_name: Option<(usize, usize)>,
     /// The rule, without its declarations and children.
     rule: Rule,
     original_rule_kind: ParsedRuleKind,
@@ -3061,11 +3063,10 @@ impl<'a> SyntaxParseBuilder<'a> {
     fn append_diagnostic(
         &mut self,
         code: FfiSyntaxDiagnosticCode,
-        primary: Option<&[u16]>,
+        (primary_offset, primary_length): (usize, usize),
         secondary: Option<&[u16]>,
         prelude: Option<&[u16]>,
     ) {
-        let (primary_offset, primary_length) = self.append_optional_value(primary);
         let (secondary_offset, secondary_length) = self.append_optional_value(secondary);
         let (prelude_offset, prelude_length) = self.append_optional_value(prelude);
         self.diagnostics.push(FfiSyntaxDiagnostic {
@@ -3083,6 +3084,17 @@ impl<'a> SyntaxParseBuilder<'a> {
         });
     }
 
+    fn outer_diagnostic_name(&mut self, rule: &Rule) -> Option<(usize, usize)> {
+        if let Some(name) = self.open_rules.last().and_then(|outer| outer.diagnostic_name) {
+            return Some(name);
+        }
+        let name = self.append_value(rule_outer_name(rule)?.as_ref());
+        if let Some(outer) = self.open_rules.last_mut() {
+            outer.diagnostic_name = Some(name);
+        }
+        Some(name)
+    }
+
     fn append_rule_validation_diagnostic(
         &mut self,
         rule: &Rule,
@@ -3091,19 +3103,19 @@ impl<'a> SyntaxParseBuilder<'a> {
         prelude: &[u16],
     ) {
         if code == FfiSyntaxDiagnosticCode::InvalidRuleContext
-            && let Some(outer_name) = rule_outer_name(rule)
+            && let Some((offset, length)) = self.outer_diagnostic_name(rule)
         {
-            let inner_name = invalid_location_inner_name(rule, rule_kind, outer_name.as_ref());
+            let inner_name = invalid_location_inner_name(rule, rule_kind, &self.values[offset..offset + length]);
             self.append_diagnostic(
                 FfiSyntaxDiagnosticCode::InvalidRuleLocation,
-                Some(outer_name.as_ref()),
+                (offset, length),
                 Some(inner_name.as_ref()),
                 None,
             );
             return;
         }
-        let rule_name = rule_diagnostic_name(rule);
-        self.append_diagnostic(code, Some(rule_name.as_ref()), None, Some(prelude));
+        let name = self.append_value(rule_diagnostic_name(rule).as_ref());
+        self.append_diagnostic(code, name, None, Some(prelude));
     }
 
     fn append_optional_value(&mut self, value: Option<&[u16]>) -> (usize, usize) {
@@ -3567,6 +3579,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         self.nesting.set(Some(inner_nesting));
         self.parent.set(Some(inner_parent));
         self.open_rules.push(OpenRule {
+            diagnostic_name: None,
             takes_declarations: matches!(rule, Rule::Qualified(_)),
             rule,
             original_rule_kind,
@@ -3679,13 +3692,8 @@ impl<'a> SyntaxParseBuilder<'a> {
             ParsedRuleKind::Invalid
         } else {
             if original_rule_kind == ParsedRuleKind::Unknown {
-                let rule_name = rule_diagnostic_name(rule);
-                self.append_diagnostic(
-                    FfiSyntaxDiagnosticCode::UnknownRule,
-                    Some(rule_name.as_ref()),
-                    None,
-                    None,
-                );
+                let name = self.append_value(rule_diagnostic_name(rule).as_ref());
+                self.append_diagnostic(FfiSyntaxDiagnosticCode::UnknownRule, name, None, None);
             }
             original_rule_kind
         };
@@ -4464,6 +4472,25 @@ mod tests {
         let second = second.join().unwrap();
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!(parses.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn nested_rule_diagnostics_share_the_outer_name() {
+        let name = format!("@{}", "x".repeat(1024));
+        let sheet = parse_test_stylesheet(format!("{name} {{ {} }}", "a {}".repeat(128)).as_bytes());
+        let locations: Vec<_> = sheet
+            .diagnostics
+            .iter()
+            .filter(|error| error.code == FfiSyntaxDiagnosticCode::InvalidRuleLocation)
+            .collect();
+        assert_eq!(locations.len(), 128);
+        let offset = locations[0].primary_offset;
+        assert_eq!(&sheet.values[offset..offset + name.len()], utf16(&name));
+        assert!(
+            locations
+                .iter()
+                .all(|error| error.primary_offset == offset && error.primary_length == name.len())
+        );
     }
 
     #[test]
