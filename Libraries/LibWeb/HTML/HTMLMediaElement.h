@@ -74,6 +74,9 @@ class HTMLMediaElement : public HTMLElement {
         .audio_tracks = {},
         .video_tracks = {},
         .text_tracks = {},
+        .assigned_media_provider_object = {},
+        .attached_media_source = {},
+        .assigned_media_provider_object_kind = DOM::RustFFI::MediaProviderKind::None,
     };
 
 public:
@@ -105,8 +108,7 @@ public:
     Utf16String const& current_src() const { return m_media_core.current_src; }
     Optional<URL::URL const&> fetched_url() const;
 
-    MediaProvider src_object() const;
-    WebIDL::ExceptionOr<void> set_src_object(MediaProvider);
+    bool has_media_stream_provider() const { return m_media_core.assigned_media_provider_object_kind == DOM::RustFFI::MediaProviderKind::MediaStream; }
 
     enum class NetworkState : u8 {
         Empty,
@@ -179,7 +181,6 @@ public:
     GC::Ref<AudioTrackList> audio_tracks() const { return m_media_core.audio_tracks.as_nonnull(); }
     GC::Ref<VideoTrackList> video_tracks() const { return m_media_core.video_tracks.as_nonnull(); }
 
-    GC::Ptr<MediaSourceExtensions::MediaSource> attached_media_source() const { return m_attached_media_source; }
     GC::Ref<TextTrackList> text_tracks() const { return m_media_core.text_tracks.as_nonnull(); }
     enum class TimeMarchesOnReason : u8 {
         NormalPlayback,
@@ -307,6 +308,7 @@ private:
 
     void load_url_resource(URL::URL const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
     void load_remote_resource(u64 first_byte);
+    MediaProvider assigned_media_provider_object() const;
     void load_local_resource(MediaProvider const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
     void update_download_suspension();
     void stop_suspending_the_download_after_first_frame();
@@ -400,17 +402,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-crossorigin
     CORSSettingAttribute m_crossorigin { CORSSettingAttribute::NoCORS };
-
-    // https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
-    MediaProvider m_assigned_media_provider_object;
-    // NB: What the element's attributes do while a MediaStream is its provider applies from when it is assigned, before
-    //     the resource selection algorithm gets to it. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    bool has_media_stream_provider() const { return has_media_flag(DOM::RustFFI::MEDIA_HAS_MEDIA_STREAM_PROVIDER); }
-
-    // https://w3c.github.io/media-source/#mediasource-attach
-    // NB: Unlike the assigned media provider object, this is also set when a MediaSource is attached through a blob
-    //     URL — so that the media element load algorithm can detach it.
-    GC::Ptr<MediaSourceExtensions::MediaSource> m_attached_media_source;
 
     // https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
     Vector<GC::Ref<WebIDL::Promise>> m_pending_play_promises;

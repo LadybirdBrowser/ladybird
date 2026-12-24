@@ -24,7 +24,6 @@
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/MediaSession/MediaMetadata.h>
 #include <LibWeb/MediaSession/MediaSession.h>
@@ -47,7 +46,7 @@ ActiveMediaSessionTracker::ActiveMediaSessionTracker(Page& page)
 static bool is_audible_and_controllable(HTML::HTMLMediaElement const& element)
 {
     return element.is_playing_audio() && element.duration() >= 5
-        && !element.src_object().has<GC::Ref<MediaCapture::MediaStream>>();
+        && !element.has_media_stream_provider();
 }
 
 // https://w3c.github.io/mediasession/#active-media-session
@@ -106,7 +105,7 @@ void ActiveMediaSessionTracker::update_active_document()
         auto* element = as_if<HTML::HTMLMediaElement>(DOM::Node::from_unique_id(entry.element_id));
         return !element || element->document().unique_id() != entry.document_id
             || !element->document().is_fully_active() || element->document().has_been_destroyed()
-            || element->src_object().has<GC::Ref<MediaCapture::MediaStream>>();
+            || element->has_media_stream_provider();
     });
 
     auto previous_document = m_active_document;

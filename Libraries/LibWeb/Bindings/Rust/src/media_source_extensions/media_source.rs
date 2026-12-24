@@ -105,7 +105,6 @@ unsafe extern "C" {
         added: bool,
         track: *mut c_void,
     );
-    fn web_media_source_attached_media_source(media_element: *mut c_void) -> *mut c_void;
     fn web_html_media_element_queue_track_list_change_event(media_element: *mut c_void, list: *mut c_void);
 }
 
@@ -189,10 +188,16 @@ impl AnyMediaSource {
 
 /// The MediaSource that is attached to the media element, if any.
 pub(crate) fn attached_media_source(media_element: *mut c_void) -> Option<AnyMediaSource> {
-    // SAFETY: The media element is live.
-    let cell = unsafe { web_media_source_attached_media_source(media_element) };
-    // SAFETY: The media element holds the live cell of a MediaSource, if any.
-    (!cell.is_null()).then(|| unsafe { AnyMediaSource::from_abi(cell) })
+    // SAFETY: The media element is live, and the bindings run on the main thread.
+    let media_source = unsafe {
+        media_object(
+            OnMainThreadByContract::new(),
+            &*media_element.cast::<NodeCell>(),
+            MediaObject::AttachedMediaSource,
+        )
+    };
+    // SAFETY: The object is the live cell of a MediaSource.
+    media_source.map(|media_source| unsafe { AnyMediaSource::from_abi(media_source.as_ptr()) })
 }
 
 pub(crate) fn codecs_parameter_of(mime_type: &MimeType) -> Option<&str> {

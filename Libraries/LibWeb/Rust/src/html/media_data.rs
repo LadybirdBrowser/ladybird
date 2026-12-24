@@ -623,7 +623,7 @@ fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
     // NB: The fetch may still fire events, e.g. a suspend event whose listener begins playback. An attached
     //     MediaSource keeps the networkState at NETWORK_LOADING for as long as it is open, so it does not count.
     if media_core(&element).network_state.get() == NETWORK_LOADING
-        && !step(main_thread, element, MediaStep::HasAttachedMediaSource)
+        && media_core(&element).attached_media_source.get().is_none()
     {
         return true;
     }

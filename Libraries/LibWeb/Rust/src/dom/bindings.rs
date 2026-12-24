@@ -280,7 +280,7 @@ pub use crate::html::key_input::produces_keypress;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
-pub use crate::html::media::{HAVE_ENOUGH_DATA, MediaException};
+pub use crate::html::media::{HAVE_ENOUGH_DATA, MediaException, MediaProviderKind};
 use crate::html::named_properties;
 use crate::html::navigable::{self as html_navigable, NavigableRef, NavigateParams, SecurityError};
 use crate::html::option;
@@ -5651,6 +5651,8 @@ pub enum MediaObject {
     VideoTracks,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
     TextTracks,
+    /// https://w3c.github.io/media-source/#mediasource-attach
+    AttachedMediaSource,
 }
 
 /// The live cell of the object `object` of `this`, a media element, if it has one.
@@ -5662,7 +5664,29 @@ pub fn media_object(cx: impl OnMainThread, this: &NodeCell, object: MediaObject)
         MediaObject::AudioTracks => core.audio_tracks.get(),
         MediaObject::VideoTracks => core.video_tracks.get(),
         MediaObject::TextTracks => core.text_tracks.get(),
+        MediaObject::AttachedMediaSource => core.attached_media_source.get(),
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
+#[inline(always)]
+pub fn media_src_object(cx: impl OnMainThread, this: &NodeCell) -> Option<(MediaProviderKind, NonNull<c_void>)> {
+    // The srcObject IDL attribute, on getting, must return the element's assigned media provider object, if any, or
+    // null otherwise.
+    let core = media_core_of(cx, this);
+    let object = core.assigned_media_provider_object.get()?;
+    Some((core.assigned_media_provider_object_kind.get(), object))
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
+pub fn set_media_src_object(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    kind: MediaProviderKind,
+    object: Option<InterfaceObjectRef>,
+) -> MediaException {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::set_src_object(&mut main_thread, element, kind, object)
 }
 
 pub fn set_media_ready_state(cx: impl OnMainThread, this: &NodeCell, ready_state: u8) {
@@ -5720,7 +5744,7 @@ pub fn media_number(cx: impl OnMainThread, this: &NodeCell, number: MediaNumber)
         MediaNumber::Duration => core.duration.get(),
         // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
         //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-        MediaNumber::DefaultPlaybackRate if core.has(crate::html::media::MEDIA_HAS_MEDIA_STREAM_PROVIDER) => 1.0,
+        MediaNumber::DefaultPlaybackRate if core.has_media_stream_provider() => 1.0,
         MediaNumber::DefaultPlaybackRate => core.default_playback_rate.get(),
         MediaNumber::PlaybackRate => core.effective_playback_rate(),
         MediaNumber::Volume => core.volume.get(),
