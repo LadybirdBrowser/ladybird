@@ -36,6 +36,17 @@
         println("Text root in host " + (text.getRootNode() === host));
         println("Composed root in host " + (shadowText.getRootNode({ composed: true }) === host));
 
+        const section = document.createElement("section");
+        section.innerHTML = "<p>Plain <b>text</b></p><div><span>Light</span></div><i>After</i>";
+        const shadowHost = section.children[1];
+        const root = shadowHost.attachShadow({ mode: "open" });
+        root.innerHTML = "<em>Shadow</em>";
+        document.body.append(section);
+        const inner = root.firstChild.firstChild;
+        println("Shadow connected " + (inner.isConnected && inner.getRootNode() === root && inner.getRootNode({ composed: true }) === document));
+        println("Light child connected " + (shadowHost.firstChild.isConnected && shadowHost.firstChild.getRootNode() === document));
+        println("Following sibling connected " + (section.lastChild.isConnected && section.lastChild.getRootNode() === document));
+
         const subtree = document.createElement("section");
         subtree.innerHTML = "<p>A plain prefix</p><div inert><span><button>Inside</button></span></div><button>Outside</button>";
         document.body.append(subtree);

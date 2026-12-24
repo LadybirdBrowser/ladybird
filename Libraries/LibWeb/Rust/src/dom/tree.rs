@@ -197,7 +197,15 @@ impl<'a> Node<'a> {
 /// Use for_each_shadow_including_inclusive_descendant() if the steps can change the tree.
 /// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-descendant
 pub(crate) fn shadow_including_inclusive_descendants(root: NodeRef) -> impl Iterator<Item = NodeRef> {
-    core::iter::successors(Some(root), move |node| {
+    shadow_including_inclusive_descendants_from(root, root)
+}
+
+/// The same walk, beginning with a shadow-including inclusive descendant of `root`.
+pub(super) fn shadow_including_inclusive_descendants_from(
+    root: NodeRef,
+    start: NodeRef,
+) -> impl Iterator<Item = NodeRef> {
+    core::iter::successors(Some(start), move |node| {
         if let Some(first) = node.shadow_root().or_else(|| node.first_child()) {
             return Some(first);
         }
