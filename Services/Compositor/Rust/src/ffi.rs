@@ -95,11 +95,6 @@ pub extern "C" fn compositor_core_destroy_context(core: &mut CompositorCore, con
     core.destroy_context(CompositorContextId(context_id), time(now_nanoseconds));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_context_is_effectively_visible(core: &CompositorCore, context_id: u64) -> bool {
-    core.context_is_effectively_visible(CompositorContextId(context_id))
-}
-
 /// Answers whether the context is nested in another, which is written through `parent_context_id`.
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_parent_context(
@@ -450,7 +445,7 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.canvas_2d_contexts().forget_client(client);
     core.canvas_captures.borrow_mut().forget_client(client);
     core.webgl_contexts().forget_client(client);
-    core.forget_still_images_of_client(client);
+    core.forget_images_of_client(client);
     core.forget_placeholder_canvases_of_client(client);
     core.raster().canvas_surfaces().forget_client(client);
     core.forget_canvases_of_client(client);
@@ -598,6 +593,34 @@ pub extern "C" fn compositor_core_still_image_was_decoded(
     is_decoded: bool,
 ) -> bool {
     core.still_image_was_decoded(WebContentClientId(web_content_client_id), image_id, is_decoded)
+}
+
+/// Has the core look for where contexts of the client draw the animated image.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_register_animated_image(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    image_id: u64,
+) {
+    core.register_animated_image(WebContentClientId(web_content_client_id), image_id);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_unregister_animated_image(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    image_id: u64,
+) {
+    core.unregister_animated_image(WebContentClientId(web_content_client_id), image_id);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_context_shows_animated_image(
+    core: &CompositorCore,
+    context_id: u64,
+    image_id: u64,
+) -> bool {
+    core.context_shows_animated_image(CompositorContextId(context_id), image_id)
 }
 
 #[unsafe(no_mangle)]

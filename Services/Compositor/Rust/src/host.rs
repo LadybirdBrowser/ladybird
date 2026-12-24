@@ -211,6 +211,8 @@ pub struct FfiCompositorCoreHost {
     /// Arguments: the client, and the id of a still image. The core hears nothing more of the decode it asked for.
     pub cancel_decode_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
     pub drop_pixels_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Has the host look, on a later turn, for animated images that it can go on with.
+    pub animated_images_came_into_view: unsafe extern "C" fn(*mut c_void),
 }
 
 type PostEncodedMessage = unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>);
@@ -364,6 +366,11 @@ impl Host {
     pub fn drop_pixels_of_still_image(&self, client_id: WebContentClientId, id: u64) {
         // SAFETY: The host outlives this.
         unsafe { (self.ffi.drop_pixels_of_still_image)(self.ffi.host, client_id.0, id) };
+    }
+
+    pub fn animated_images_came_into_view(&self) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.animated_images_came_into_view)(self.ffi.host) };
     }
 
     pub fn overlay_label_shaper(&self, context_id: CompositorContextId) -> ContextOverlayLabelShaper<'_> {

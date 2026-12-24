@@ -418,11 +418,12 @@ impl CompositorCore {
     }
 
     /// Takes in how large the contexts that were painted now draw their images, which a zoom or the context they are
-    /// nested in changes.
-    pub(super) fn update_still_images_of_painted_contexts(&self) {
+    /// nested in changes, and which animated images they show.
+    pub(super) fn update_images_of_painted_contexts(&self) {
         let contexts = std::mem::take(&mut *self.still_images.contexts_painted.borrow_mut());
         for context_id in contexts {
             self.update_still_images_drawn_by(context_id);
+            self.update_animated_images_in_view_of(context_id);
         }
     }
 
@@ -544,11 +545,12 @@ impl CompositorCore {
         }
     }
 
-    pub fn forget_still_images_of_client(&self, client: WebContentClientId) {
+    pub fn forget_images_of_client(&self, client: WebContentClientId) {
         let _entered = self.enter();
 
         self.still_images.clients.borrow_mut().remove(&client);
         self.schedule_update_of_still_images();
+        self.forget_animated_images_of_client(client);
     }
 
     /// Ends a decode that the core asked the host for. Answers whether the image takes the pixels it gave.
