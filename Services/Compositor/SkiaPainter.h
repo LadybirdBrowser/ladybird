@@ -35,7 +35,7 @@ namespace Compositor {
 
 // The color filter force-dark runs classified images through: the same Oklab lightness inversion the solid colors
 // take — as a Skia runtime effect. Exposed so a benchmark can time the shipped effect, rather than a copy of it.
-sk_sp<SkColorFilter> force_dark_image_color_filter();
+sk_sp<SkColorFilter> force_dark_image_color_filter(bool as_fill = false);
 
 // What a painting draws with, and the caches of what the painter makes of it. A draw of what is missing draws nothing.
 // Whoever keeps the resources keeps them for longer than the painters that draw with them.

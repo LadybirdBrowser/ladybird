@@ -5,7 +5,8 @@
  */
 
 //! Force-dark: a paint-time color filter for pages that offer no dark theme of their own. A classifier decides
-//! whether a color inverts; a filter decides how. Chrome's decision logic, with the inversion in Oklab, not CIE-Lab.
+//! whether a color inverts; a filter decides how. Chrome's decision logic, except that a background inverts whenever
+//! that darkens it, with the inversion in Oklab, not CIE-Lab.
 
 use ak::math;
 use libgfx_rust::Color;
@@ -15,17 +16,16 @@ use std::collections::{HashMap, HashSet};
 pub struct ForceDarkSettings {
     /// Foreground colors dimmer than this invert. 255 inverts every foreground, 0 inverts none.
     pub foreground_brightness_threshold: i32,
-    /// Background colors brighter than this invert. 0 inverts every background, 255 inverts none.
-    pub background_brightness_threshold: i32,
+    /// An explicit brightness threshold overrides the Oklab midpoint. 0 inverts every background, 255 inverts none.
+    pub background_brightness_threshold: Option<i32>,
 }
 
 impl Default for ForceDarkSettings {
-    // Chrome's shipped thresholds (dark_mode_settings_builder.cc), which leave already-dark regions of a page alone
-    // instead of flipping them back to light.
+    // Chrome's shipped foreground threshold (dark_mode_settings_builder.cc).
     fn default() -> Self {
         Self {
             foreground_brightness_threshold: 150,
-            background_brightness_threshold: 205,
+            background_brightness_threshold: None,
         }
     }
 }
@@ -76,7 +76,9 @@ pub fn should_invert(color: Color, role: ForceDarkRole, settings: &ForceDarkSett
         return false;
     }
     if role.classifies_as_background() {
-        let threshold = settings.background_brightness_threshold;
+        let Some(threshold) = settings.background_brightness_threshold else {
+            return oklab(color).0 > LIGHTNESS_LIFT / 2.0;
+        };
         if threshold >= 255 {
             return false;
         }
@@ -185,29 +187,33 @@ pub fn adjust_gray(color: Color) -> Color {
     color
 }
 
-fn with_lightness(color: Color, lightness: f32) -> Color {
-    let (_, a, b) = srgb_to_oklab(
+fn oklab(color: Color) -> (f32, f32, f32) {
+    srgb_to_oklab(
         color.red() as f32 / 255.0,
         color.green() as f32 / 255.0,
         color.blue() as f32 / 255.0,
-    );
+    )
+}
+
+fn from_oklab(lightness: f32, a: f32, b: f32, alpha: u8) -> Color {
     let (r, g, bl) = oklab_to_srgb(lightness, a, b);
     Color::from_rgba(
         (r * 255.0).round() as u8,
         (g * 255.0).round() as u8,
         (bl * 255.0).round() as u8,
-        color.alpha(),
+        alpha,
     )
+}
+
+fn with_lightness(color: Color, lightness: f32) -> Color {
+    let (_, a, b) = oklab(color);
+    from_oklab(lightness, a, b, color.alpha())
 }
 
 /// Invert a color's lightness in Oklab, preserving hue, chroma and alpha.
 pub fn invert_lightness(color: Color) -> Color {
-    let (l, _, _) = srgb_to_oklab(
-        color.red() as f32 / 255.0,
-        color.green() as f32 / 255.0,
-        color.blue() as f32 / 255.0,
-    );
-    adjust_gray(with_lightness(color, (LIGHTNESS_LIFT - l).min(1.0)))
+    let (l, a, b) = oklab(color);
+    adjust_gray(from_oklab((LIGHTNESS_LIFT - l).min(1.0), a, b, color.alpha()))
 }
 
 /// Move lightness until what the color paints — its composite over the opaque backdrop — clears the target
@@ -219,11 +225,7 @@ pub fn adjust_for_contrast(color: Color, backdrop: Color, target_ratio: f64) -> 
         return color;
     }
 
-    let (start_lightness, _, _) = srgb_to_oklab(
-        color.red() as f32 / 255.0,
-        color.green() as f32 / 255.0,
-        color.blue() as f32 / 255.0,
-    );
+    let start_lightness = oklab(color).0;
 
     // Lighter when white clears, darker when only black does; when the alpha lets neither reach the target,
     // the pole that paints more contrast is the best the authored alpha allows.
@@ -286,14 +288,14 @@ fn darken(color: Color) -> Color {
     )
 }
 
-/// A resolver that memoizes the inversions it has already worked out, the way Chrome's DarkModeInvertedColorCache
-/// does: a page reuses few distinct colors, so recording stops paying the Oklab round trip per command.
+/// A resolver that memoizes the colors it has already worked out, the way Chrome's DarkModeInvertedColorCache does: a
+/// page reuses few distinct colors, so recording stops paying the Oklab round trip per command.
 pub struct ForceDarkResolver {
     settings: ForceDarkSettings,
-    inverted: HashMap<u32, Color>,
+    resolved: HashMap<(Color, bool), Color>,
 }
 
-const INVERTED_COLOR_CACHE_CAPACITY: usize = 1024;
+const RESOLVED_COLOR_CACHE_CAPACITY: usize = 1024;
 
 impl ForceDarkResolver {
     pub fn settings(&self) -> ForceDarkSettings {
@@ -303,7 +305,7 @@ impl ForceDarkResolver {
     pub fn new(settings: ForceDarkSettings) -> Self {
         Self {
             settings,
-            inverted: HashMap::new(),
+            resolved: HashMap::new(),
         }
     }
 
@@ -315,11 +317,7 @@ impl ForceDarkResolver {
         if role == ForceDarkRole::None || color.alpha() == 0 {
             return color;
         }
-        let resolved = if should_invert(color, role, &self.settings) {
-            self.invert_memoized(color)
-        } else {
-            color
-        };
+        let resolved = self.resolve_color(color, role);
         match role {
             ForceDarkRole::Border => adjust_border_against_backdrop(resolved, self.resolve_backdrop(backdrop)),
             ForceDarkRole::Selection => adjust_for_contrast(
@@ -335,11 +333,7 @@ impl ForceDarkResolver {
         let Some(backdrop) = backdrop.filter(|color| color.alpha() == 255) else {
             return DARK_SURFACE;
         };
-        if should_invert(backdrop, ForceDarkRole::Background, &self.settings) {
-            self.invert_memoized(backdrop)
-        } else {
-            backdrop
-        }
+        self.resolve_color(backdrop, ForceDarkRole::Background)
     }
 
     /// Resolve every stop in a gradient. Each one goes through the filter on its own, so the gradient darkens while
@@ -348,16 +342,21 @@ impl ForceDarkResolver {
         colors.iter().map(|color| self.resolve(*color, role)).collect()
     }
 
-    fn invert_memoized(&mut self, color: Color) -> Color {
-        if let Some(inverted) = self.inverted.get(&color.0) {
-            return *inverted;
+    fn resolve_color(&mut self, color: Color, role: ForceDarkRole) -> Color {
+        let key = (color, role.classifies_as_background());
+        if let Some(resolved) = self.resolved.get(&key) {
+            return *resolved;
         }
-        if self.inverted.len() >= INVERTED_COLOR_CACHE_CAPACITY {
-            self.inverted.clear();
+        if self.resolved.len() >= RESOLVED_COLOR_CACHE_CAPACITY {
+            self.resolved.clear();
         }
-        let inverted = invert_lightness(color);
-        self.inverted.insert(color.0, inverted);
-        inverted
+        let resolved = if should_invert(color, role, &self.settings) {
+            invert_lightness(color)
+        } else {
+            color
+        };
+        self.resolved.insert(key, resolved);
+        resolved
     }
 }
 
@@ -540,18 +539,20 @@ pub fn features_from_samples(samples: &[Color], transparency_ratio: f32) -> Imag
     }
 }
 
-/// The brightness above which a pixel of a fill reads as light: the default threshold above which force-dark darkens a
-/// background color.
-const LIGHT_FILL_BRIGHTNESS: i32 = 205;
-
-/// Whether force-dark should invert an image drawn as a fill: Only one that's mostly light, the way a background color
-/// is, so that a dark or mid-gray gradient a page drew on purpose doesn't turn lighter.
 pub fn should_filter_fill(samples: &[Color], features: &ImageFeatures) -> bool {
-    let light_samples = samples
-        .iter()
-        .filter(|sample| brightness(**sample) > LIGHT_FILL_BRIGHTNESS)
-        .count();
-    should_filter(features) && light_samples as f32 > samples.len() as f32 * HIGH_LUMINANCE_RATIO
+    let settings = ForceDarkSettings::default();
+    let is_light = |color| should_invert(color, ForceDarkRole::BackgroundFill, &settings);
+    if let Some((first, rest)) = samples.split_first()
+        && features.transparency_ratio == 0.0
+        && rest.iter().all(|sample| sample == first)
+    {
+        return is_light(*first);
+    }
+    if !should_filter(features) {
+        return false;
+    }
+    let light_samples = samples.iter().filter(|sample| is_light(**sample)).count();
+    light_samples as f32 > samples.len() as f32 * HIGH_LUMINANCE_RATIO
 }
 
 pub fn should_filter(features: &ImageFeatures) -> bool {
@@ -612,7 +613,7 @@ mod tests {
     fn thresholds(foreground: i32, background: i32) -> ForceDarkSettings {
         ForceDarkSettings {
             foreground_brightness_threshold: foreground,
-            background_brightness_threshold: background,
+            background_brightness_threshold: Some(background),
         }
     }
 
@@ -626,7 +627,7 @@ mod tests {
 
     #[test]
     fn foreground_inverts_below_its_threshold() {
-        let settings = thresholds(128, 205);
+        let settings = thresholds(128, 128);
         assert!(should_invert(BLACK, ForceDarkRole::Foreground, &settings));
         assert!(!should_invert(WHITE, ForceDarkRole::Foreground, &settings));
         assert!(!should_invert(
@@ -699,6 +700,92 @@ mod tests {
     }
 
     #[test]
+    fn black_text_contrasts_with_light_backgrounds() {
+        let mut resolver = ForceDarkResolver::new(ForceDarkSettings::default());
+        let text = resolver.resolve(BLACK, ForceDarkRole::Foreground);
+        assert_eq!(text, WHITE);
+        for (background, expected) in [
+            (0xff999999, 0xff707070),
+            (0xffcccccc, 0xff434343),
+            (0xffffc107, 0xff6b3300),
+            (0xffffd814, 0xff542e00),
+            (0xffff9800, 0xff953500),
+            (0xffb5e941, 0xff244900),
+            (0xff0dcaf0, 0xff006588),
+        ] {
+            let resolved = resolver.resolve(Color(background), ForceDarkRole::Background);
+            assert_eq!(resolved, Color(expected));
+            assert!(text.contrast_ratio(resolved) >= MINIMUM_READABLE_CONTRAST_RATIO);
+        }
+    }
+
+    #[test]
+    fn backgrounds_never_get_lighter() {
+        let mut resolver = ForceDarkResolver::new(ForceDarkSettings::default());
+        for r in (0..=255).step_by(15) {
+            for g in (0..=255).step_by(15) {
+                for b in (0..=255).step_by(15) {
+                    let color = Color::from_rgb(r, g, b);
+                    let resolved = resolver.resolve(color, ForceDarkRole::Background);
+                    assert!(resolved.relative_luminance() <= color.relative_luminance(), "{color:?}");
+                    assert!(
+                        WHITE.contrast_ratio(resolved) >= MINIMUM_VISIBLE_CONTRAST_RATIO,
+                        "{color:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn background_grays_meet_at_the_inversion_midpoint() {
+        let mut resolver = ForceDarkResolver::new(ForceDarkSettings::default());
+        let gray = |v| Color::from_rgb(v, v, v);
+        for (input, expected) in [(131, 131), (132, 132), (133, 131), (204, 67), (205, 66), (206, 65)] {
+            assert_eq!(resolver.resolve(gray(input), ForceDarkRole::Background), gray(expected));
+        }
+    }
+
+    #[test]
+    fn solid_strips_match_background_colors() {
+        for color in [
+            Color(0xff808080),
+            Color(0xffcccccc),
+            Color(0xffffd814),
+            Color(0xff0dcaf0),
+        ] {
+            let samples = [color; 64];
+            let filtered = should_filter_fill(&samples, &features_from_samples(&samples, 0.0));
+            let painted = if filtered { invert_lightness(color) } else { color };
+            assert_eq!(
+                painted,
+                resolve(color, ForceDarkRole::Background, &ForceDarkSettings::default())
+            );
+        }
+    }
+
+    #[test]
+    fn translucent_backgrounds_keep_their_alpha() {
+        let mut resolver = ForceDarkResolver::new(ForceDarkSettings::default());
+        for (color, expected) in [(WHITE, DARK_SURFACE), (Color(0xffffc107), Color(0xff6b3300))] {
+            let resolved = resolver.resolve(color.with_alpha(128), ForceDarkRole::Background);
+            assert_eq!(resolved, expected.with_alpha(128));
+            assert!(WHITE.contrast_ratio(DARK_SURFACE.blend(resolved)) >= MINIMUM_READABLE_CONTRAST_RATIO);
+        }
+    }
+
+    #[test]
+    fn selections_and_borders_use_the_darkened_backdrop() {
+        let mut resolver = ForceDarkResolver::new(ForceDarkSettings::default());
+        let backdrop = Color(0xffcccccc);
+        let painted = resolver.resolve(backdrop, ForceDarkRole::Background);
+        let selection = resolver.resolve_against_backdrop(backdrop, ForceDarkRole::Selection, Some(backdrop));
+        assert!(selection.contrast_ratio(painted) >= MINIMUM_VISIBLE_CONTRAST_RATIO);
+        let border = resolver.resolve_against_backdrop(WHITE, ForceDarkRole::Border, Some(backdrop));
+        assert_eq!(border, Color(0xffababab));
+    }
+
+    #[test]
     fn background_inverts_above_its_threshold() {
         let settings = thresholds(150, 128);
         assert!(should_invert(WHITE, ForceDarkRole::Background, &settings));
@@ -712,8 +799,8 @@ mod tests {
 
     #[test]
     fn degenerate_foreground_thresholds_short_circuit() {
-        assert!(should_invert(WHITE, ForceDarkRole::Foreground, &thresholds(255, 205)));
-        assert!(!should_invert(BLACK, ForceDarkRole::Foreground, &thresholds(0, 205)));
+        assert!(should_invert(WHITE, ForceDarkRole::Foreground, &thresholds(255, 255)));
+        assert!(!should_invert(BLACK, ForceDarkRole::Foreground, &thresholds(0, 0)));
     }
 
     #[test]
@@ -741,7 +828,7 @@ mod tests {
 
     #[test]
     fn borders_svg_and_list_symbols_classify_with_the_foreground_rule() {
-        let settings = thresholds(128, 205);
+        let settings = thresholds(128, 128);
         for role in [ForceDarkRole::Border, ForceDarkRole::Svg, ForceDarkRole::ListSymbol] {
             assert!(should_invert(BLACK, role, &settings));
             assert!(!should_invert(WHITE, role, &settings));
@@ -750,8 +837,6 @@ mod tests {
 
     #[test]
     fn defaults_preserve_already_dark_pages() {
-        // Chrome's shipped thresholds leave dark backgrounds and light text as they are, so a page's black navbar
-        // stays black instead of flipping to white.
         let settings = ForceDarkSettings::default();
         let dark_background = Color::from_rgb(0x20, 0x20, 0x20);
         let light_text = Color::from_rgb(0xee, 0xee, 0xee);
@@ -972,7 +1057,7 @@ mod tests {
     fn selection_darkens_when_the_backdrop_stays_light() {
         // Against a backdrop the background rule leaves light, no lighter candidate can reach the floor — white
         // manages only ~1.8:1 here — so the search has to go the other way.
-        let settings = ForceDarkSettings::default();
+        let settings = thresholds(150, 255);
         let backdrop = Color::from_rgb(0xc0, 0xc0, 0xc0);
         let resolved = resolve_against_backdrop(
             Color::from_rgb(0xa0, 0xa0, 0xa0),

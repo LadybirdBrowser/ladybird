@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/Math.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/StringHash.h>
@@ -257,12 +258,11 @@ void SkiaPainter::draw_surface(RustFFI::SurfaceDraw const& draw)
 
 // Images invert lightness in Oklab, same as solid colors. Skia's high-contrast filter inverts through HSL, which sends
 // white to black where a fill of that same white lands on the dark surface color. A page with both would show the seam.
-sk_sp<SkColorFilter> force_dark_image_color_filter()
+sk_sp<SkColorFilter> force_dark_image_color_filter(bool as_fill)
 {
-    // Compiled once and deliberately leaked: it lives as long as the process, and a static with a destructor here would
-    // be an exit-time destructor. The filter takes no uniforms, so one instance serves every draw.
-    static auto* filter = [] {
+    static NeverDestroyed<Array<sk_sp<SkColorFilter>, 2>> filters = [] {
         auto result = SkRuntimeEffect::MakeForColorFilter(SkString(R"(
+            uniform int as_fill;
             const float LIGHTNESS_LIFT = 1.2264;
             const float GRAY_BRIGHTNESS_THRESHOLD = 32.0 / 255.0;
             const float GRAY_BAND_FLOOR = 18.0 / 255.0;
@@ -290,6 +290,8 @@ sk_sp<SkColorFilter> force_dark_image_color_filter()
                     0.08830246 * lin.r + 0.28171885 * lin.g + 0.6299787   * lin.b), float3(1.0 / 3.0));
 
                 float l = 0.21045426  * lms.x + 0.7936178   * lms.y - 0.004072047 * lms.z;
+                if (as_fill != 0 && l <= LIGHTNESS_LIFT / 2.0)
+                    return color;
                 float a = 1.9779985   * lms.x - 2.4285922   * lms.y + 0.4505937   * lms.z;
                 float b = 0.025904037 * lms.x + 0.78277177  * lms.y - 0.80867577  * lms.z;
 
@@ -321,10 +323,14 @@ sk_sp<SkColorFilter> force_dark_image_color_filter()
             }
         )"));
         VERIFY(result.effect);
-        return result.effect->makeColorFilter(nullptr).release();
+        SkRuntimeColorFilterBuilder builder(result.effect);
+        builder.uniform("as_fill") = 0;
+        auto image = builder.makeColorFilter();
+        builder.uniform("as_fill") = 1;
+        return Array<sk_sp<SkColorFilter>, 2> { move(image), builder.makeColorFilter() };
     }();
 
-    return sk_ref_sp(filter);
+    return filters.get()[as_fill];
 }
 
 void SkiaPainter::with_image(RustFFI::FfiImageSource const& source, ImageUse image_use)
@@ -455,14 +461,14 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
         // The backdrop arrives already resolved by the recorder, so only the image gets the filter; filtering the
         // blended result would run the backdrop through the image transform on top of its own.
         if (should_force_dark)
-            image_shader = image_shader->makeWithColorFilter(force_dark_image_color_filter());
+            image_shader = image_shader->makeWithColorFilter(force_dark_image_color_filter(source.image_frame.force_dark_as_fill));
         set_blended_shader(paint, move(image_shader), draw);
         canvas.drawRect(dst_rect, paint);
         return;
     }
 
     if (should_force_dark)
-        paint.setColorFilter(force_dark_image_color_filter());
+        paint.setColorFilter(force_dark_image_color_filter(source.image_frame.force_dark_as_fill));
     if (m_single_image_filter)
         paint.setColorFilter(m_single_image_filter->makeComposed(paint.refColorFilter()));
     apply_compositing_and_blending_operator(paint, draw.compositing_and_blending_operator);
@@ -689,7 +695,7 @@ Optional<SkPaint> SkiaPainter::skia_paint_of(RustFFI::FfiPaint const& fill_paint
         if (!image)
             return {};
         auto should_force_dark = fill_paint.pattern.apply_force_dark && registered_frame->should_force_dark(fill_paint.pattern.force_dark_as_fill);
-        shader = image_pattern_shader(*image, fill_paint.pattern, should_force_dark ? force_dark_image_color_filter() : nullptr, registered_frame);
+        shader = image_pattern_shader(*image, fill_paint.pattern, should_force_dark ? force_dark_image_color_filter(fill_paint.pattern.force_dark_as_fill) : nullptr, registered_frame);
         break;
     }
     case RustFFI::PaintSourceKind::RasterPattern:

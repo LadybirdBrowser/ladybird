@@ -11,10 +11,10 @@
 
 namespace Web::HTML {
 
-// Chrome's shipped thresholds, matching ForceDarkSettings::default() on the Rust side; tests vary them through
-// internals to isolate one role from the others.
+// Matching ForceDarkSettings::default() on the Rust side; tests vary them through internals to isolate one role from the
+// others. A negative background threshold stands for the Oklab midpoint.
 inline constexpr i32 default_force_dark_foreground_threshold = 150;
-inline constexpr i32 default_force_dark_background_threshold = 205;
+inline constexpr i32 default_force_dark_background_threshold = -1;
 
 struct PaintConfig {
     bool paint_overlay { false };
