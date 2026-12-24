@@ -18,6 +18,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
+use crate::bindings::conversions::FrozenArray;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWorkerGlobalScope;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -33,6 +34,7 @@ use crate::web_locks::lock_manager::LockManager;
 #[derive(Trace)]
 pub(crate) struct WorkerNavigator {
     global_scope: CppWorkerGlobalScope,
+    languages: navigator_mixins::Languages,
 
     // https://w3c.github.io/media-capabilities/#dom-workernavigator-mediacapabilities
     media_capabilities: OnceCell<Ref<MediaCapabilities>>,
@@ -115,8 +117,8 @@ impl WorkerNavigator {
         Ok(navigator_mixins::language())
     }
 
-    pub(crate) fn languages(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
-        Ok(navigator_mixins::languages())
+    pub(crate) fn languages(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        self.languages.get(cx)
     }
 
     pub(crate) fn on_line(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
@@ -149,6 +151,7 @@ impl WorkerNavigator {
     pub(crate) fn create(vm: &Vm, global_scope: CppWorkerGlobalScope) -> Ref<Self> {
         allocate(vm, |_| WorkerNavigator {
             global_scope,
+            languages: navigator_mixins::Languages::default(),
             media_capabilities: OnceCell::new(),
             permissions: OnceCell::new(),
         })

@@ -18,7 +18,9 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::{EnumerationValue, UsvString, enumeration_value_to_js};
+#[cfg(web_idl_bindings)]
+use crate::bindings::conversions::FrozenArray;
+use crate::bindings::conversions::{EnumerationValue, UsvString, WorldArrays, enumeration_value_to_js};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, relevant_settings_object,
@@ -199,6 +201,7 @@ pub(crate) struct Notification {
 
     #[gc(untraced)]
     notification: ConceptNotification,
+    actions_arrays: WorldArrays,
 
     // The global the constructor ran in: Where the events fire, and whose window the notification belongs to.
     realm: Gc<Realm>,
@@ -330,6 +333,7 @@ impl Notification {
         let this_notification = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             notification,
+            actions_arrays: WorldArrays::default(),
             realm,
             window: window_from_global_object(relevant_global_object),
             state: Cell::new(State::Idle),
@@ -1000,39 +1004,41 @@ impl Notification {
     }
 
     // https://notifications.spec.whatwg.org/#dom-notification-actions
-    pub(crate) fn actions(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<NotificationAction>> {
-        // 1. Let frozenActions be an empty list of type NotificationAction.
-        let mut frozen_actions = Vec::with_capacity(self.notification.actions.len());
+    #[cfg(web_idl_bindings)]
+    pub(crate) fn actions(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        self.actions_arrays.get_or_create(cx, || {
+            // 1. Let frozenActions be an empty list of type NotificationAction.
+            let mut frozen_actions = Vec::with_capacity(self.notification.actions.len());
 
-        // 2. For each entry of this’s notification’s actions:
-        for entry in &self.notification.actions {
-            // 1. Let action be a new NotificationAction.
-            let action = NotificationAction {
-                // 2. Set action["action"] to entry’s name.
-                action: entry.name.clone(),
+            // 2. For each entry of this’s notification’s actions:
+            for entry in &self.notification.actions {
+                // 1. Let action be a new NotificationAction.
+                let action = NotificationAction {
+                    // 2. Set action["action"] to entry’s name.
+                    action: entry.name.clone(),
 
-                // 3. Set action["title"] to entry’s title.
-                title: entry.title.clone(),
+                    // 3. Set action["title"] to entry’s title.
+                    title: entry.title.clone(),
 
-                // 4. If entry’s navigation URL is non-null, then set action["navigate"] to entry’s navigation URL, serialized.
-                navigate: entry
-                    .navigation_url
-                    .as_ref()
-                    .map(|url| serialize_url_for_bindings(Some(url))),
+                    // 4. If entry’s navigation URL is non-null, then set action["navigate"] to entry’s navigation URL, serialized.
+                    navigate: entry
+                        .navigation_url
+                        .as_ref()
+                        .map(|url| serialize_url_for_bindings(Some(url))),
 
-                // 5. If entry’s icon URL is non-null, then set action["icon"] to entry’s icon URL, serialized.
-                icon: entry.icon_url.as_ref().map(|url| serialize_url_for_bindings(Some(url))),
-            };
+                    // 5. If entry’s icon URL is non-null, then set action["icon"] to entry’s icon URL, serialized.
+                    icon: entry.icon_url.as_ref().map(|url| serialize_url_for_bindings(Some(url))),
+                };
 
-            // FIXME: 6. Call Object.freeze on action, to prevent accidental mutation by scripts.
+                // FIXME: 6. Call Object.freeze on action, to prevent accidental mutation by scripts.
 
-            // 7. Append action to frozenActions.
-            frozen_actions.push(action);
-        }
+                // 7. Append action to frozenActions.
+                frozen_actions.push(action);
+            }
 
-        // 3. Return the result of create a frozen array from frozenActions.
-        // NB: The bindings freeze the array they build from this sequence.
-        Ok(frozen_actions)
+            // 3. Return the result of create a frozen array from frozenActions.
+            FrozenArray::from_values(cx, frozen_actions)
+        })
     }
 }
 

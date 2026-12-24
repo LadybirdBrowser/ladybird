@@ -15,6 +15,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
+use crate::bindings::conversions::{FrozenArray, WorldArrays};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -189,9 +190,9 @@ pub(crate) struct Gamepad {
     // decreasing order of importance, such that element 0 and 1 typically represent the X and Y axis of a directional
     // stick. The same object MUST be returned until the user agent needs to return different values (or values in a
     // different order).
-    // FIXME: Our current FrozenArray implementation only supports returning new objects everytime.
     #[gc(untraced)]
     axes: RefCell<Vec<f64>>,
+    axes_arrays: WorldArrays,
 
     // https://w3c.github.io/gamepad/#dfn-axismapping
     // Mapping from unmapped axis index to an index in the axes array
@@ -213,8 +214,8 @@ pub(crate) struct Gamepad {
     // importance such that the primary button, secondary button, tertiary button, and so on appear as elements 0, 1,
     // 2, ... in the buttons array. The same object MUST be returned until the user agent needs to return different
     // values (or values in a different order).
-    // FIXME: Our current FrozenArray implementation only supports returning new objects everytime.
     buttons: Vec<Ref<GamepadButton>>,
+    buttons_arrays: WorldArrays,
 
     // https://w3c.github.io/gamepad/#dfn-buttonmapping
     // Mapping from unmapped button index to an index in the buttons array
@@ -475,10 +476,12 @@ impl Gamepad {
             connected: Cell::new(true),
             timestamp: Cell::new(timestamp),
             axes: RefCell::new(vec![0.0; axes.size]),
+            axes_arrays: WorldArrays::default(),
             axis_mapping: axes.mapping,
             axis_minimums: axes.minimums,
             axis_maximums: axes.maximums,
             buttons: button_objects.to_vec(),
+            buttons_arrays: WorldArrays::default(),
             button_mapping: buttons.mapping,
             button_minimums: buttons.minimums,
             button_maximums: buttons.maximums,
@@ -549,17 +552,17 @@ impl Gamepad {
         Ok(self.mapping)
     }
 
-    pub(crate) fn axes(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<f64>> {
-        Ok(self.axes.borrow().clone())
+    pub(crate) fn axes(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        self.axes_arrays
+            .get_or_create(cx, || FrozenArray::from_values(cx, self.axes.borrow().clone()))
     }
 
-    pub(crate) fn buttons<'vm>(
-        &self,
-        cx: &BrandedCallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, Ref<GamepadButton>>> {
-        let buttons = MarkedVec::with_capacity(cx.vm(), self.buttons.len());
-        buttons.extend_from_slice(&self.buttons);
-        Ok(buttons)
+    pub(crate) fn buttons(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        self.buttons_arrays.get_or_create(cx, || {
+            let buttons = MarkedVec::with_capacity(cx.vm(), self.buttons.len());
+            buttons.extend_from_slice(&self.buttons);
+            FrozenArray::from_values(cx, buttons)
+        })
     }
 
     pub(crate) fn vibration_actuator(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<GamepadHapticActuator>> {
@@ -570,7 +573,7 @@ impl Gamepad {
     }
 
     // https://w3c.github.io/gamepad/#dfn-map-and-normalize-axes
-    fn map_and_normalize_axes(&self) {
+    fn map_and_normalize_axes(&self, vm: &Vm) {
         // 1. Let axisValues be a list of unsigned long values representing the most recent logical axis input values for
         //    each axis input of the device represented by gamepad.
         // NOTE: While the Gamepad API internally uses u32 to represent raw axis values, SDL uses i16 for axes.
@@ -599,6 +602,9 @@ impl Gamepad {
 
             // 6. Set gamepad.[[axes]][axisIndex] to be normalizedValue.
             // FIXME: axisIndex should be mappedIndex.
+            if axes[mapped_index].to_bits() != normalized_value.to_bits() {
+                self.axes_arrays.clear(vm);
+            }
             axes[mapped_index] = normalized_value;
         }
     }
@@ -661,7 +667,7 @@ impl Gamepad {
         this.timestamp.set(now);
 
         // 3. Run the steps to map and normalize axes for gamepad.
-        this.map_and_normalize_axes();
+        this.map_and_normalize_axes(vm);
 
         // 4. Run the steps to map and normalize buttons for gamepad.
         this.map_and_normalize_buttons();

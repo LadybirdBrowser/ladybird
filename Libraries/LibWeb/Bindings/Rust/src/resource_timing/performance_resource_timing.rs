@@ -13,16 +13,16 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::ByteString;
+use crate::bindings::conversions::{ByteString, FrozenArray};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
 use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
-use crate::server_timing::performance_server_timing::{PerformanceServerTiming, parse_a_server_timing_header_field};
+use crate::server_timing::performance_server_timing::parse_a_server_timing_header_field;
 
 /// https://w3c.github.io/resource-timing/#dom-renderblockingstatustype
 #[derive(Clone, Copy)]
@@ -430,10 +430,7 @@ impl PerformanceResourceTiming {
     }
 
     // https://w3c.github.io/server-timing/#dom-performanceresourcetiming-servertiming
-    pub(crate) fn server_timing<'vm>(
-        &self,
-        cx: &BrandedCallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, Ref<PerformanceServerTiming>>> {
+    pub(crate) fn server_timing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
         // The serverTiming getter steps are the following:
         // 1. Let entries be a new list.
         let entries = MarkedVec::new(cx.vm());
@@ -450,7 +447,7 @@ impl PerformanceResourceTiming {
         }
 
         // 3. Return entries.
-        Ok(entries)
+        FrozenArray::from_values(cx, entries)
     }
 }
 

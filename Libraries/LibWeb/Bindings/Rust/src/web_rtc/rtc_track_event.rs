@@ -10,6 +10,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
+use crate::bindings::conversions::{FrozenArray, WorldArrays};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
@@ -36,6 +37,7 @@ pub(crate) struct RTCTrackEvent {
     receiver: Ref<RTCRtpReceiver>,
     track: AnyMediaStreamTrack,
     streams: Vec<Ref<MediaStream>>,
+    streams_arrays: WorldArrays,
     transceiver: Ref<RTCRtpTransceiver>,
 }
 
@@ -61,6 +63,7 @@ impl RTCTrackEvent {
             receiver,
             track,
             streams: streams.to_vec(),
+            streams_arrays: WorldArrays::default(),
             transceiver,
         })
     }
@@ -98,10 +101,12 @@ impl RTCTrackEvent {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-streams
-    pub(crate) fn streams<'vm>(&self, cx: &BrandedCallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<MediaStream>>> {
-        let streams = MarkedVec::with_capacity(cx.vm(), self.streams.len());
-        streams.extend_from_slice(&self.streams);
-        Ok(streams)
+    pub(crate) fn streams(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
+        self.streams_arrays.get_or_create(cx, || {
+            let streams = MarkedVec::with_capacity(cx.vm(), self.streams.len());
+            streams.extend_from_slice(&self.streams);
+            FrozenArray::from_values(cx, streams)
+        })
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-transceiver

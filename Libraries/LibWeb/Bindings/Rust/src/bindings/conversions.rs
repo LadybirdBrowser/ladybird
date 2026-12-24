@@ -1247,6 +1247,31 @@ pub(crate) trait ToJs {
     fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value>;
 }
 
+impl<T: ToJs> ToJs for Option<T> {
+    // https://webidl.spec.whatwg.org/#nullable-to-js
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
+        // 1. If the IDL nullable type T? value is null, then the JavaScript value is null.
+        let Some(value) = self else {
+            return Ok(Value::NULL);
+        };
+
+        // 2. Otherwise, the JavaScript value is the result of converting the IDL nullable type value to the inner IDL type T.
+        value.to_js(cx)
+    }
+}
+
+impl<T: ToJs> ToJs for Vec<T> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
+        sequence_to_js(cx, self, |element| element.to_js(cx))
+    }
+}
+
+impl<T: ToJs + Trace + Clone + 'static> ToJs for MarkedVec<'_, T> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
+        rooted_sequence_to_js(cx, self, |element| element.clone().to_js(cx))
+    }
+}
+
 impl ToJs for () {
     fn to_js(self, _: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(Value::UNDEFINED)
@@ -1638,6 +1663,11 @@ pub(crate) fn sequence_to_js<T>(
 pub(crate) struct FrozenArray(crate::bindings::world::StoredValue);
 
 impl FrozenArray {
+    pub(crate) fn from_values(cx: &BrandedCallContext<'_>, values: impl ToJs) -> WebIdlResult<Self> {
+        let array = frozen_array_to_js(cx, values.to_js(cx))?;
+        Ok(Self(array.into()))
+    }
+
     pub(crate) fn from_frozen_object(array: Gc<Object>) -> Self {
         Self(Value::from_object(array).into())
     }

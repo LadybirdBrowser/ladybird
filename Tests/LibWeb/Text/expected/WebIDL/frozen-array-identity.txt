@@ -1,0 +1,10 @@
+Same array: true
+Frozen: true
+Original font: true
+Different event: true
+Getter preserves identity: true
+Property shares the array: true
+Same dictionary: true
+Different attribute: true
+Stable languages: true
+Stable types: true

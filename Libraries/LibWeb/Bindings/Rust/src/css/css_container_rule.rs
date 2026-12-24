@@ -11,6 +11,8 @@ use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
 use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
 use crate::bindings::WebIdlResult;
+#[cfg(web_idl_bindings)]
+use crate::bindings::conversions::FrozenArray;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
@@ -138,7 +140,8 @@ impl CSSContainerRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-conditions
-    pub(crate) fn conditions(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<CSSContainerCondition>> {
+    #[cfg(web_idl_bindings)]
+    pub(crate) fn conditions(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
         // The conditions attribute, on getting, must return a value as follows:
 
         // 1. Let result be an empty list.
@@ -153,15 +156,17 @@ impl CSSContainerRule {
         //    unneeded parentheses, or simplification based on evaluating results) are not allowed.
         // 2. Append dict to result.
         // 3. Return result.
-        Ok(self
-            .rule()
-            .native_rule()
-            .container_conditions()
-            .into_iter()
-            .map(|condition| CSSContainerCondition {
-                name: condition.name,
-                query: condition.query,
-            })
-            .collect())
+        FrozenArray::from_values(
+            cx,
+            self.rule()
+                .native_rule()
+                .container_conditions()
+                .into_iter()
+                .map(|condition| CSSContainerCondition {
+                    name: condition.name,
+                    query: condition.query,
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 }
