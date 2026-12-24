@@ -79,7 +79,9 @@
             println(`iframe constructor RangeError realm: ${e instanceof otherWindow.RangeError} ${e instanceof RangeError}`);
         }
         println(`iframe: ${describeQuota(new otherWindow.QuotaExceededError("m", { quota: 5 }))}`);
-        println(`instanceof: ${new QuotaExceededError() instanceof DOMException} ${new QuotaExceededError() instanceof Error}`);
+        const quotaError = new QuotaExceededError();
+        println(`instanceof: ${quotaError instanceof DOMException} ${quotaError instanceof Error}`);
+        println(`Error.isError: ${Error.isError(quotaError)}`);
 
         for (const wrongThis of [{}, new Error("e"), null]) {
             for (const name of ["name", "message", "code"]) {

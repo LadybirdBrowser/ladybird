@@ -18,6 +18,7 @@
         println(`RTCError: name ${RTCError.name}, length ${RTCError.length}`);
         const error = attempt("RTCError", () => new RTCError({ errorDetail: "dtls-failure", sdpLineNumber: 3 }, "message"));
         println(`  name ${error.name} message ${JSON.stringify(error.message)} code ${error.code} instanceof DOMException ${error instanceof DOMException} errorDetail ${error.errorDetail}`);
+        println(`  Error.isError: ${Error.isError(error)}`);
         attempt("RTCError without a message", () => new RTCError({ errorDetail: "sctp-failure" }));
         attempt("RTCError with no arguments", () => new RTCError());
         attempt("RTCError without errorDetail", () => new RTCError({}));

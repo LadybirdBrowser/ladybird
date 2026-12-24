@@ -726,20 +726,19 @@ pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, global: Gc<Obj
 WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
 
     use libjs_rust::api::{
-        JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_IS_GLOBAL_OBJECT, JS_HOST_CLASS_IS_HTMLDDA,
-        JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS,
-        JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE,
+        JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_IS_GLOBAL_OBJECT, JS_HOST_CLASS_IS_PLATFORM_OBJECT,
+        JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE,
         JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE, JS_HOST_CLASS_OBJECT,
         JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSHostClass,
     };
     use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
+    use crate::bindings::interface::wrapper_host_class;
     use crate::bindings::platform_object::{
         LegacyPlatformObjectInfo, PLATFORM_OBJECT_HOST_CLASS_FLAGS, web_bindings_dom_exception_wrapper_hooks,
         web_bindings_global_platform_object_hooks, web_bindings_indexed_legacy_platform_object_hooks,
         web_bindings_legacy_platform_object_hooks, web_bindings_platform_object_hooks,
     };
-    use crate::html::location_internal_methods::web_html_location_wrapper_hooks;
 """
 
 
@@ -753,7 +752,7 @@ def write_cpp_wrapper_host_class(out: TextIO, context: GenerationContext, interf
     write_rust_host_class(
         out,
         f"{wrapper_name(interface).upper()}_HOST_CLASS",
-        interface.name,
+        interface,
         f"&{wrapper_name(parent).upper()}_HOST_CLASS" if parent is not None else None,
         f"(&raw const {wrapper_host_class_hooks(context, interface)}).cast()",
         info_fields,

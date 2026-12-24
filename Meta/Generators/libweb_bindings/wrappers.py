@@ -132,21 +132,17 @@ INDEXED_PROPERTY_FIELDS = {
 
 def wrapper_host_class_flags(context: GenerationContext, interface: Interface) -> list[str]:
     interfaces = interface_and_inherited_interfaces(context, interface)
-    is_location = any(interface_in_chain.name == "Location" for interface_in_chain in interfaces)
     is_global = any("Global" in interface_in_chain.extended_attributes for interface_in_chain in interfaces)
     legacy_platform_object_fields = legacy_platform_object_info_fields(context, interface)
 
     flags = ["platform_object_host_class_flags"]
-    if is_location:
-        flags.append("JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS")
-        flags.append("JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS")
     if is_global:
         flags.append("JS_HOST_CLASS_IS_GLOBAL_OBJECT")
     if is_global:
         flags.append("JS_HOST_CLASS_IMMUTABLE_PROTOTYPE")
     if legacy_platform_object_fields is not None and set(legacy_platform_object_fields) <= INDEXED_PROPERTY_FIELDS:
         flags.append("JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE")
-    elif legacy_platform_object_fields is not None or is_location:
+    elif legacy_platform_object_fields is not None:
         flags.append("JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE")
     return flags
 
@@ -182,15 +178,7 @@ def wrapper_is_only_created_with_kept_shape(context: GenerationContext, interfac
     )
 
 
-# Location's internal methods are hooks that the Rust bindings define, in
-# Libraries/LibWeb/Bindings/Rust/src/html/location_internal_methods.rs. The hooks of the other wrappers are in
-# Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs.
-LOCATION_WRAPPER_HOOKS = "web_html_location_wrapper_hooks"
-
-
 def wrapper_host_class_hooks(context: GenerationContext, interface: Interface) -> str:
-    if interface.name == "Location":
-        return LOCATION_WRAPPER_HOOKS
     legacy_platform_object_info_fields_of_wrapper = legacy_platform_object_info_fields(context, interface)
     if legacy_platform_object_info_fields_of_wrapper is None:
         return "web_bindings_platform_object_hooks"

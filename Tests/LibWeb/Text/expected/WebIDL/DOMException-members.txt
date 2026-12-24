@@ -74,6 +74,7 @@ iframe RangeError realm: true
 iframe constructor RangeError realm: true false
 iframe: iframe QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=5 requested=null
 instanceof: true true
+Error.isError: true
 wrong this name: TypeError
 wrong this message: TypeError
 wrong this code: TypeError
