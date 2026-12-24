@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    .fade {
+        opacity: 1;
+        transition: opacity 1000s;
+    }
+    @starting-style {
+        .fade {
+            opacity: 0.2;
+        }
+    }
+</style>
+<script>
+    // The style update that flew computed its transitions with the @starting-style rule in place, and starts them so.
+    asyncTest(async done => {
+        const fade = document.createElement("div");
+        fade.className = "fade";
+        await whileRecordingInFlight(() => {
+            document.body.append(fade);
+        }, state => {
+            println(`state in the next task: ${state}`);
+            document.styleSheets[0].deleteRule(1);
+            println(`opacity: ${Number(getComputedStyle(fade).opacity).toFixed(1)}`);
+            println(`transitions: ${fade.getAnimations().length}`);
+        }, "style");
+        done();
+    });
+</script>
