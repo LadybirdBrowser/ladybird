@@ -5712,22 +5712,6 @@ bool Document::has_resize_observers() const
     return m_resize_observers && !web_rust_document_resize_observers_is_empty(m_resize_observers.ptr());
 }
 
-void Document::add_shadow_root_needing_slot_assignment(Badge<ShadowRoot>, ShadowRoot& shadow_root)
-{
-    m_shadow_roots_needing_slot_assignment.append(shadow_root);
-}
-
-void Document::remove_shadow_root_needing_slot_assignment(Badge<ShadowRoot>, ShadowRoot& shadow_root)
-{
-    m_shadow_roots_needing_slot_assignment.remove(shadow_root);
-}
-
-void Document::assign_slottables_if_needed()
-{
-    while (auto* shadow_root = m_shadow_roots_needing_slot_assignment.first())
-        shadow_root->assign_slottables_if_needed();
-}
-
 // https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
 void Document::run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time)
 {
@@ -6923,33 +6907,11 @@ Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier
     return {};
 }
 
-void Document::register_shadow_root(Badge<DOM::ShadowRoot>, DOM::ShadowRoot& shadow_root)
+void Document::for_each_shadow_root(Function<void(ShadowRoot&)> const& callback) const
 {
-    m_shadow_roots.append(shadow_root);
-    // OPTIMIZATION: A root joins with no sheet and no rule its scope published, so it changes nothing the walks over
-    //               the scopes after a style sheet set change collect. Its first sheet changes the set when it arrives,
-    //               and a root that moves here with its sheets changes it in adopted_from().
-    // A new root settles and publishes its counter style registry in the next style update.
-    note_counter_style_scope_to_settle(shadow_root);
-}
-
-void Document::note_counter_style_scope_to_settle(ShadowRoot& shadow_root)
-{
-    set_counter_style_scopes_need_update(true);
-    if (!m_shadow_roots_with_counter_styles_to_settle.contains(shadow_root))
-        m_shadow_roots_with_counter_styles_to_settle.append(shadow_root);
-}
-
-// Settles the counter style registry of the document's style scope and of each shadow root noted since the last style
-// update, publishing each scope's registry where it, or the scope its names pass on to, changed.
-void Document::settle_counter_style_scopes(Layout::BegunRead const& read)
-{
-    (void)style_scope().counter_style_environment_identity(read);
-    while (auto* shadow_root = m_shadow_roots_with_counter_styles_to_settle.first()) {
-        m_shadow_roots_with_counter_styles_to_settle.remove(*shadow_root);
-        (void)shadow_root->style_scope().counter_style_environment_identity(read);
-    }
-    set_counter_style_scopes_need_update(false);
+    // NB: libweb_rust keeps the shadow roots of the document, see Rust/src/dom/document_shadow_roots.rs.
+    for (auto* shadow_root = RustFFI::rust_dom_document_first_shadow_root(this); shadow_root; shadow_root = RustFFI::rust_dom_document_next_shadow_root(shadow_root))
+        callback(static_cast<ShadowRoot&>(*shadow_root));
 }
 
 void Document::note_element_assigned_slot_changed(Element& element)
@@ -6982,42 +6944,6 @@ void Document::settle_elements_whose_assigned_slot_changed(AssignedSlotChanges c
         if (element->is_connected())
             element->settle_animations_of_flat_tree_subtree(read, compose_element);
     }
-}
-
-void Document::unregister_shadow_root(Badge<DOM::ShadowRoot>, DOM::ShadowRoot& shadow_root)
-{
-    m_shadow_roots.remove(shadow_root);
-    m_shadow_roots_with_counter_styles_to_settle.remove(shadow_root);
-    note_style_sheet_set_change();
-    // The root may be leaving from a garbage collection's finalizer, which must not reach into the engine, so the rows
-    // its scope published are given up before the next style update.
-    CSS::StyleEngineFFI::FfiDepartedAnimationKeyframes departed {};
-    if (CSS::StyleEngineFFI::rust_style_scope_take_published_animation_keyframes(&shadow_root, &departed))
-        m_departed_animation_keyframes.append(departed);
-}
-
-// Resolving an animation's `@keyframes` is a lookup in what each style scope published to the style engine, which a
-// scope does whenever its rule cache is built. So before a style update, the rows of the shadow roots that left
-// are given up and every scope's rule cache is built. A rule cache is invalidated only with a change of the style sheet
-// set, as is a shadow root's departure, so without one since the last transaction every row is current.
-void Document::publish_animation_keyframes_for_style_update()
-{
-    if (m_animation_keyframes_published_generation == style_sheet_set_generation())
-        return;
-    // NB: Read before the walk, so that a change the walk itself makes walks again next time.
-    m_animation_keyframes_published_generation = style_sheet_set_generation();
-    auto* host = style_computer().style_engine().host();
-    for (auto const& departed : m_departed_animation_keyframes) {
-        if (departed.has_animation_keyframes)
-            CSS::StyleEngineFFI::style_engine_give_up_animation_keyframes(host, departed.tree_scope);
-        if (departed.has_position_try_rules)
-            CSS::StyleEngineFFI::style_engine_give_up_position_try_rules(host, departed.tree_scope);
-    }
-    m_departed_animation_keyframes.clear();
-    style_scope().build_rule_cache_if_needed();
-    for_each_shadow_root([](DOM::ShadowRoot& shadow_root) {
-        shadow_root.style_scope().build_rule_cache_if_needed();
-    });
 }
 
 // A membership change builds the element's box again: the layout tree build plans the child list of the viewport, where

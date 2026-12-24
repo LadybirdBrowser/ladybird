@@ -1522,13 +1522,4 @@ mod ffi_test_stubs {
     extern "C" fn web_css_layout_node_arena_host(_: &NodeCell, _: bool) -> *const c_void {
         std::ptr::null()
     }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_note_counter_style_scope_to_settle(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_for_each_shadow_root(
-        _: &NodeCell,
-        _: *mut c_void,
-        _: unsafe extern "C" fn(*mut c_void, &NodeCell),
-    ) {
-    }
 }

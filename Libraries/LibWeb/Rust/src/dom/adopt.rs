@@ -31,6 +31,7 @@ use super::node_ref::NodeRef;
 use super::range::move_live_ranges;
 use super::remove::remove;
 use super::rooted_nodes::with_rooted_nodes;
+use super::shadow_root;
 use super::slots::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
 use super::traversal::move_node_iterators;
 use super::tree::for_each_shadow_including_inclusive_descendant;
@@ -258,7 +259,7 @@ fn adopt_from_other_document(
 
         // The engine the adopted sheets were attached to belongs to the document they left;
         // attaching them again is what tells this one that they decide here. Do this after the
-        // adopting steps have minted the shadow root's identities for its new document.
+        // shadow root has given up the identities it had in its old document.
         for index in 0..shadow_roots_with_adopted_sheets.len() {
             let shadow_root = shadow_roots_with_adopted_sheets.get(index);
             crate::css::style::scope_sheets::shadow_root_adopted_sheets_moved(shadow_root, true);
@@ -329,5 +330,7 @@ fn set_document(main_thread: &mut MainThread<'_>, node: NodeRef, document: NodeR
         // NB: The set of elements with rendered text is the old document's, and the element is not in the new
         //     document's.
         node.core().cpp_flags().remove_from_set_of_elements_with_rendered_text();
+    } else if node.is_shadow_root() {
+        shadow_root::did_change_document(node, old_document);
     }
 }

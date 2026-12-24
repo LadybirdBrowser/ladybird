@@ -24,6 +24,7 @@ pub mod document_highlights;
 pub mod document_load_event_delayer;
 #[cfg(not(test))]
 pub mod document_loading;
+pub mod document_shadow_roots;
 pub mod editability;
 pub mod element;
 pub mod element_core;

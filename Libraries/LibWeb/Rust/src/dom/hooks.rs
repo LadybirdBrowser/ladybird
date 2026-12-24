@@ -258,8 +258,6 @@ pub struct SlotHooks {
     pub signal_a_slot_change: extern "C" fn(slot: RawNodeRef),
     /// See [`slot_assignment_changed`].
     pub slot_assignment_changed: extern "C" fn(slot: RawNodeRef),
-    /// See [`shadow_root_needs_slot_assignment`].
-    pub shadow_root_needs_slot_assignment: extern "C" fn(shadow_root: RawNodeRef),
 }
 
 /// The callbacks of one kind of insertion, see InsertionKind.
@@ -3835,15 +3833,6 @@ pub(crate) fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeR
 #[inline]
 pub(crate) fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     (hooks(main_thread).slots.slot_assignment_changed)(slot);
-}
-
-/// Has the document of `shadow_root`, a slot of whose tree has just come to need assignment, bring the assigned nodes
-/// of its slots up to date before the style engine next reads them.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn shadow_root_needs_slot_assignment(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
-    (hooks(main_thread).slots.shadow_root_needs_slot_assignment)(shadow_root);
 }
 
 /// Runs the C++ steps of handling attribute changes, see DomHooks::attribute_changed. The callback can run script.

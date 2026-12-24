@@ -79,7 +79,7 @@ fn record_element_disconnecting(
     // Removing a slot can leave its slottables with no replacement. Their departure is published while the slot still
     // has an identity: assignment runs after the disconnect walk and cannot name the old slot by then.
     if element.class_id().is_a(NodeClassId::HTMLSlotElement) {
-        arrival_walk::assign_slottables_if_needed(main_thread, element);
+        slots::assign_slottables_of_slot_if_needed(main_thread, element);
         for index in 0..slots::assigned_node_count(element) {
             let assigned = slots::assigned_node(element, index);
             if !assigned.is_element() || assigned.style_node_id().is_none() {

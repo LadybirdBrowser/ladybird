@@ -295,14 +295,12 @@ pub(super) fn publish_position_try_rules(
 }
 
 /// Gives up the keyframes the scope `tree_scope` published.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_give_up_animation_keyframes(host: &DocumentHost, tree_scope: u32) {
+pub(super) fn give_up_animation_keyframes(host: &DocumentHost, tree_scope: u32) {
     queue_animation_keyframes(host, tree_scope, KeyframesRow::default());
 }
 
 /// Gives up the `@position-try` rules the scope `tree_scope` published.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_give_up_position_try_rules(host: &DocumentHost, tree_scope: u32) {
+pub(super) fn give_up_position_try_rules(host: &DocumentHost, tree_scope: u32) {
     queue_position_try_rules(host, tree_scope, PositionTryRow::default());
 }
 

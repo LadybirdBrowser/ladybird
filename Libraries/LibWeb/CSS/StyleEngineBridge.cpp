@@ -451,7 +451,7 @@ void StyleEngine::record_deferred_validity_states()
 void StyleEngine::submit_recorded_input()
 {
     if (m_style_computer) {
-        m_style_computer->document().assign_slottables_if_needed();
+        DOM::RustFFI::rust_dom_document_assign_slottables_if_needed(&m_style_computer->document());
         record_deferred_validity_states();
     }
     Layout::ForcedReadScope read { render_document() };
@@ -563,7 +563,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
     if (!m_style_computer)
         return;
     auto& document = m_style_computer->document();
-    document.publish_animation_keyframes_for_style_update();
+    StyleEngineFFI::rust_style_scope_publish_rule_caches_of_document(&document);
     lent.document_base_url = document.serialized_base_url();
     auto document_api_base_url = HTML::relevant_settings_object(document).api_base_url();
     if (!m_style_sheet_resource_contexts.has_value()

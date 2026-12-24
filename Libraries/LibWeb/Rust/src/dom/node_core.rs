@@ -18,6 +18,7 @@ use libgc_api::member::store_member;
 
 use super::direct_getters::Field;
 use super::document_highlights::DocumentHighlightsField;
+use super::document_shadow_roots::ShadowRootLists;
 use super::element_tree_positions::ElementTreePositionsField;
 use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
@@ -795,6 +796,9 @@ pub struct DocumentCore {
     /// The observable array of the adopted style sheets of the document, or none where script did not ask for it, see
     /// Bindings/Rust/src/dom/adopted_style_sheets.rs.
     adopted_style_sheets: WrappableMember,
+    /// The shadow roots of the document, see document_shadow_roots.rs.
+    #[gc(untraced = "the document holds its shadow roots weakly")]
+    shadow_roots: ShadowRootLists,
     /// The visual viewport of the document, see visual_viewport.rs.
     visual_viewport: VisualViewportState,
 }
@@ -810,7 +814,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 408);
+const _: () = assert!(size_of::<DocumentCore>() == 432);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -885,6 +889,7 @@ impl DocumentCore {
             accessibility_interested: Cell::new(false),
             media_query_lists: WrappableMember::null(),
             adopted_style_sheets: WrappableMember::null(),
+            shadow_roots: ShadowRootLists::default(),
             visual_viewport: VisualViewportState::new(),
         }
     }
@@ -1204,6 +1209,10 @@ impl DocumentCore {
             .set(self.registered_observer_appends.get().wrapping_add(1));
     }
 
+    pub(crate) fn style_sheet_set_generation(&self) -> u64 {
+        self.style_sheet_set_generation.get()
+    }
+
     pub(crate) fn note_style_sheet_set_change(&self) {
         self.style_sheet_set_generation
             .set(self.style_sheet_set_generation.get() + 1);
@@ -1355,9 +1364,16 @@ impl DocumentCore {
         });
     }
 
-    pub(crate) fn set_counter_style_scopes_need_update(&self) {
-        self.extra_flags
-            .set(self.extra_flags.get() | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE);
+    pub(crate) fn set_counter_style_scopes_need_update(&self, value: bool) {
+        let flags = self.extra_flags.get() & !DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE;
+        self.extra_flags.set(match value {
+            true => flags | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE,
+            false => flags,
+        });
+    }
+
+    pub(super) fn shadow_roots(&self) -> &ShadowRootLists {
+        &self.shadow_roots
     }
 
     pub(crate) fn has_form_or_fieldset_element(&self) -> bool {

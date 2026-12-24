@@ -8,7 +8,9 @@
 //! adopted sheets, and a document's injected author sheets. A document also holds its view transition sheet, which
 //! cascades in the user agent origin.
 
-use super::rule_cache::{PublishedPositionTryRules, StyleRuleCache};
+use super::rule_cache::{
+    PublishedPositionTryRules, StyleRuleCache, give_up_animation_keyframes, give_up_position_try_rules,
+};
 use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
 use crate::css::counter_representation::RegisteredCounterStyles;
 use crate::css::counter_style::CounterStyleRules;
@@ -20,7 +22,9 @@ use crate::css::selector_serialization::serialize_a_group_of_selectors;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
+use crate::dom::document_shadow_roots::{self, ShadowRootList, shadow_roots};
 use crate::dom::element::as_element;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
@@ -52,14 +56,6 @@ unsafe extern "C" {
     /// The Layout::RustFFI::DocumentHost of the layout node arena of `document`, which it makes where it has none and
     /// `create`, or null.
     fn web_css_layout_node_arena_host(document: &NodeCell, create: bool) -> *const c_void;
-    /// Has `shadow_root` settle its counter style registry in the next style update of its document.
-    fn web_css_note_counter_style_scope_to_settle(shadow_root: &NodeCell);
-    /// Calls `callback` with `context` and each shadow root of `document`.
-    fn web_css_for_each_shadow_root(
-        document: &NodeCell,
-        context: *mut c_void,
-        callback: unsafe extern "C" fn(*mut c_void, &NodeCell),
-    );
 }
 
 /// A sheet a scope, a font face or an object of CSSOM holds, which keeps the state of the sheet alive, if it has one:
@@ -245,6 +241,10 @@ pub struct StyleScopeData {
     view_transition_sheet: RefCell<Option<ScopeSheet>>,
     /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
     preferred_css_style_sheet_set_name: RefCell<Option<ak::Utf16String>>,
+    /// What the style engine still holds of the scopes of the shadow roots that left a document.
+    departed_scopes: RefCell<Vec<DepartedScope>>,
+    /// The generation of the style sheet set of a document when its scopes last published their rule caches.
+    rule_caches_published_generation: Cell<Option<u64>>,
 }
 
 /// The sheets of a document or shadow root, made as the scope first takes a sheet in.
@@ -319,6 +319,8 @@ impl StyleScopeField {
                 injected: RefCell::default(),
                 view_transition_sheet: RefCell::default(),
                 preferred_css_style_sheet_set_name: RefCell::default(),
+                departed_scopes: RefCell::default(),
+                rule_caches_published_generation: Cell::new(None),
             })));
         }
         self.get().expect("the data was just made")
@@ -1122,17 +1124,6 @@ pub(crate) fn non_author_sheets(
     unsafe { web_css_document_non_author_sheets(document.cell(), which, (&raw mut callback).cast(), call) };
 }
 
-pub(super) fn for_each_shadow_root(document: NodeRef, callback: &mut dyn FnMut(NodeRef)) {
-    unsafe extern "C" fn call(callback: *mut c_void, shadow_root: &NodeCell) {
-        // SAFETY: The context is the callback below, for the duration of the call, and the document holds the root.
-        let (callback, shadow_root) = unsafe { (&mut *callback.cast::<&mut dyn FnMut(NodeRef)>(), node(shadow_root)) };
-        callback(shadow_root);
-    }
-    let mut callback = callback;
-    // SAFETY: The document is live, and the callback outlives the call.
-    unsafe { web_css_for_each_shadow_root(document.cell(), (&raw mut callback).cast(), call) };
-}
-
 pub(crate) fn layout_node_arena_host(document: NodeRef, create: bool) -> Option<&'static DocumentHost> {
     // SAFETY: The document is live, and the host lives as long as it.
     unsafe {
@@ -1346,22 +1337,24 @@ fn parent_style_scope(scope: NodeRef) -> Option<NodeRef> {
 fn mark_counter_style_cache_for_update(scope: NodeRef) {
     set_flag(scope, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE, true);
     if scope.is_shadow_root() {
-        // SAFETY: The shadow root is live.
-        unsafe { web_css_note_counter_style_scope_to_settle(scope.cell()) };
+        note_counter_style_scope_to_settle(scope.document(), scope);
     } else {
-        scope.document().document_core().set_counter_style_scopes_need_update();
+        scope
+            .document()
+            .document_core()
+            .set_counter_style_scopes_need_update(true);
     }
 }
 
 /// Marks the shadow roots of `document` whose counter style names pass on to a changed scope. They may have counter
 /// styles that extend the ones defined there.
 fn mark_scopes_that_inherit_counter_styles(document: NodeRef, is_changed: impl Fn(NodeRef) -> bool) {
-    for_each_shadow_root(document, &mut |shadow_root| {
+    for shadow_root in shadow_roots(document) {
         if core::iter::successors(parent_style_scope(shadow_root), |scope| parent_style_scope(*scope)).any(&is_changed)
         {
             mark_counter_style_cache_for_update(shadow_root);
         }
-    });
+    }
 }
 
 pub(super) fn invalidate_counter_style_cache(scope: NodeRef) {
@@ -1691,57 +1684,97 @@ pub unsafe extern "C" fn rust_invalidate_counter_styles_that_read_the_viewport(d
         }
     };
     mark_reader(document);
-    for_each_shadow_root(document, &mut mark_reader);
+    shadow_roots(document).for_each(&mut mark_reader);
     if any_scope_reads_the_viewport {
         mark_scopes_that_inherit_counter_styles(document, reads_the_viewport);
     }
 }
 
-/// What a shadow root's scope published to the style engine, which it gives up as the root leaves its document.
-#[repr(C)]
-pub struct FfiDepartedAnimationKeyframes {
-    pub tree_scope: u32,
-    /// Whether the scope published a `@keyframes` row.
-    pub has_animation_keyframes: bool,
-    /// Whether the scope published a `@position-try` row too, which is given up along with this one.
-    pub has_position_try_rules: bool,
+/// What the scope of a shadow root published to the style engine of a document that the root left.
+struct DepartedScope {
+    tree_scope: u32,
+    has_animation_keyframes: bool,
+    has_position_try_rules: bool,
 }
 
-/// Takes the rows `scope` published from it, to be given up before the next style update, and answers whether it is a
-/// shadow root that published any, which `departed` then says. The scope publishes again in the document it joins, if
-/// it joins one, under the tree scope that document gives it.
+/// Has the engine of `document`, which `shadow_root` leaves, give up what the scope of the root published before the
+/// next style update. The scope publishes again in the document the root joins, if it joins one.
 ///
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_take_published_animation_keyframes(
-    scope: &NodeCell,
-    departed: &mut FfiDepartedAnimationKeyframes,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let scope = unsafe { node(scope) };
-    set_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE, false);
-    let has_position_try_rules = field_of(scope)
+/// NB: The root may be leaving as it is finalized, which must not reach into the engine.
+pub(crate) fn shadow_root_left_document(document: NodeRef, shadow_root: NodeRef) {
+    set_flag(shadow_root, STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE, false);
+    let has_position_try_rules = field_of(shadow_root)
         .get()
         .and_then(|data| data.published_position_try_rules.take())
         .is_some();
-    let has_animation_keyframes = has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_ANIMATION_KEYFRAMES);
-    set_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_ANIMATION_KEYFRAMES, false);
-    if !scope.is_shadow_root() || (!has_animation_keyframes && !has_position_try_rules) {
-        return false;
+    let has_animation_keyframes = has_flag(shadow_root, STYLE_SCOPE_HAS_PUBLISHED_ANIMATION_KEYFRAMES);
+    set_flag(shadow_root, STYLE_SCOPE_HAS_PUBLISHED_ANIMATION_KEYFRAMES, false);
+    if !has_animation_keyframes && !has_position_try_rules {
+        return;
     }
-    // NB: A root being adopted already names its new document, whose engine must not be made here. A root that
-    //     published anything has its number.
-    let tree_scope = scope
+    // NB: A root that published anything has its number.
+    let tree_scope = shadow_root
         .document_fragment_core()
         .map_or(0, |core| core.style_engine_tree_scope().0);
-    *departed = FfiDepartedAnimationKeyframes {
+    data_of(document).departed_scopes.borrow_mut().push(DepartedScope {
         tree_scope,
         has_animation_keyframes,
         has_position_try_rules,
-    };
-    true
+    });
+}
+
+/// Brings what the style engine holds of the rule caches of the scopes of `document` up to date, for a style update to
+/// look up `@keyframes` in. Gives up what the shadow roots that left published, and builds the rule cache of every
+/// scope.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_style_scope_publish_rule_caches_of_document(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    let data = data_of(document);
+    // OPTIMIZATION: Only a change of the style sheet set invalidates a rule cache, and a shadow root that leaves changes
+    //               it too.
+    // NB: The generation is read before the walk, so that a change the walk itself makes walks again next time.
+    let generation = Some(document.document_core().style_sheet_set_generation());
+    if data.rule_caches_published_generation.replace(generation) == generation {
+        return;
+    }
+    let host = sheet_input::host_of(document);
+    for departed in data.departed_scopes.take() {
+        if departed.has_animation_keyframes {
+            give_up_animation_keyframes(host, departed.tree_scope);
+        }
+        if departed.has_position_try_rules {
+            give_up_position_try_rules(host, departed.tree_scope);
+        }
+    }
+    build_rule_cache_if_needed(document);
+    shadow_roots(document).for_each(build_rule_cache_if_needed);
+}
+
+/// Has `shadow_root` settle its counter style registry in the next style update of `document`.
+pub(crate) fn note_counter_style_scope_to_settle(document: NodeRef, shadow_root: NodeRef) {
+    document.document_core().set_counter_style_scopes_need_update(true);
+    document_shadow_roots::append(document, ShadowRootList::WithCounterStylesToSettle, shadow_root);
+}
+
+/// Has `shadow_root` settle its counter style registry in the next style update, as its host moves: its counter style
+/// names pass on to the scope its host is in.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_style_scope_note_counter_style_scope_to_settle(shadow_root: EntryNode<'_>) {
+    let (_, shadow_root) = shadow_root.enter();
+    note_counter_style_scope_to_settle(shadow_root.document(), shadow_root);
+}
+
+/// Settles the counter style registry of the style scope of `document` and of each shadow root noted since the last
+/// style update, publishing the registry of each scope where it, or the scope its names pass on to, changed.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_style_scope_settle_counter_style_scopes(document: EntryNode<'_>, read: &BegunRead) {
+    let (_, document) = document.enter();
+    counter_style_environment_identity(document, read);
+    while let Some(shadow_root) = document_shadow_roots::first(document, ShadowRootList::WithCounterStylesToSettle) {
+        document_shadow_roots::remove(document, ShadowRootList::WithCounterStylesToSettle, shadow_root);
+        counter_style_environment_identity(shadow_root, read);
+    }
+    document.document_core().set_counter_style_scopes_need_update(false);
 }
 
 /// # Safety

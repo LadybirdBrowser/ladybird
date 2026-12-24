@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<svg>
+    <use class="outer" href="#group"></use>
+    <use class="outer" href="#group"></use>
+    <defs>
+        <circle id="circle" r="5"></circle>
+        <g id="group"><use href="#circle"></use></g>
+    </defs>
+</svg>
+<script>
+    asyncTest(async done => {
+        document.body.offsetWidth;
+
+        const otherDocument = document.implementation.createHTMLDocument();
+        for (const use of [...document.querySelectorAll(".outer")]) {
+            otherDocument.adoptNode(use);
+        }
+        for (let i = 0; i < 3; ++i) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            internals.gc();
+        }
+
+        for (let i = 1; i <= 3; ++i) {
+            const host = document.createElement("div");
+            document.body.append(host);
+            const shadowRoot = host.attachShadow({ mode: "open" });
+            shadowRoot.innerHTML = `<style>@function --width() { result: ${i}0px; } p { width: --width(); }</style><p></p>`;
+            println(`shadow root ${i}: ${getComputedStyle(shadowRoot.querySelector("p")).width}`);
+        }
+        done();
+    });
+</script>
