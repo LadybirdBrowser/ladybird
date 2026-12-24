@@ -9,7 +9,7 @@
 #include <AK/NumericLimits.h>
 #include <Compositor/AnimatedImage.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/ImageFormats/ImageDecoder.h>
+#include <LibGfx/ImageReduction.h>
 
 namespace Compositor {
 
