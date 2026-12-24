@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/AtomicRefCounted.h>
 #include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
@@ -77,8 +78,26 @@ public:
     Function<void(Process&, u64 memory_usage_in_bytes)> on_process_exceeded_memory_limit;
 
 private:
+    struct HelperAndMemoryUse {
+        u64 child_id { 0 };
+        pid_t pid { 0 };
+        u64 memory_usage_in_bytes { 0 };
+    };
+    // What a measurement off the main thread comes back to. Only the main thread reads or writes its members.
+    struct MemoryUseMeasurement : public AtomicRefCounted<MemoryUseMeasurement> {
+        explicit MemoryUseMeasurement(ProcessManager& manager)
+            : manager(&manager)
+        {
+        }
+
+        ProcessManager* manager { nullptr };
+        bool is_pending { false };
+    };
+
     void verify_event_loop() const;
     void check_web_content_memory_use();
+    u64 memory_limit_warning_threshold() const;
+    void act_on_web_content_memory_use(Vector<HelperAndMemoryUse> const&);
 
     Core::Platform::ProcessStatistics m_statistics;
 #if defined(LADYBIRD_PGO_GENERATE)
@@ -100,6 +119,7 @@ private:
         AK::Duration interval;
     };
     HashMap<u64, MemoryLimitWarning> m_memory_limit_warnings;
+    NonnullRefPtr<MemoryUseMeasurement> m_memory_use_measurement { make_ref_counted<MemoryUseMeasurement>(*this) };
     u64 m_next_child_id { 1 };
     ProcessMonitor m_process_monitor;
     Core::EventLoop* m_creation_event_loop { &Core::EventLoop::current() };

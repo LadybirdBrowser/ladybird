@@ -11,6 +11,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibIPC/Connection.h>
+#include <LibThreading/Thread.h>
 #include <LibWebView/ProcessManager.h>
 
 namespace WebView {
@@ -108,7 +109,10 @@ ProcessManager::ProcessManager()
 #endif
 }
 
-ProcessManager::~ProcessManager() = default;
+ProcessManager::~ProcessManager()
+{
+    m_memory_use_measurement->manager = nullptr;
+}
 
 Optional<Process&> ProcessManager::find_process(pid_t pid)
 {
@@ -332,23 +336,8 @@ void ProcessManager::check_web_content_memory_use()
 {
     verify_event_loop();
 
-    // A helper this near the limit is asked to release memory, so that a page that only holds much garbage or many
-    // caches does not have to be ended. The limit itself is not relaxed for it: a runaway helper does not shrink,
-    // and waiting for it would only let it grow further.
-    auto warning_threshold = m_web_content_memory_limit / 4 * 3;
-    // NB: Releasing memory is costly for a helper, and one that stays near the limit most likely has nothing left to
-    //     release. It is asked again, but each time after twice the wait, until it has been well below the limit for
-    //     a while.
-    static constexpr auto first_warning_interval = AK::Duration::from_seconds(10);
-    static constexpr auto longest_warning_interval = AK::Duration::from_seconds(640);
-
-    struct HelperAndMemoryUse {
-        u64 child_id { 0 };
-        u64 memory_usage_in_bytes { 0 };
-    };
-    Vector<HelperAndMemoryUse> helpers_near_limit;
-    Vector<HelperAndMemoryUse> helpers_over_limit;
-    auto now = MonotonicTime::now_coarse();
+    Vector<HelperAndMemoryUse> helpers;
+    Vector<HelperAndMemoryUse> helpers_to_measure;
     for (auto const& info : m_statistics.processes) {
         // NB: Child ID zero is the browser itself.
         auto child_id = m_child_ids_by_pid.get(info->pid);
@@ -361,23 +350,87 @@ void ProcessManager::check_web_content_memory_use()
         auto usage = Core::Platform::process_resource_usage(*info);
         if (!usage.has_value())
             continue;
-        if (usage->attributed_memory_bytes > m_web_content_memory_limit) {
-            helpers_over_limit.append({ *child_id, usage->attributed_memory_bytes });
+        // NB: Where this counts memory that the helper has freed, it can only be too high. Leaving that memory out is
+        //     slow, so only a helper that this puts near the limit is measured.
+        auto needs_measurement = Core::Platform::attributed_memory_counts_freed_memory && usage->attributed_memory_bytes > memory_limit_warning_threshold();
+        auto& list = needs_measurement ? helpers_to_measure : helpers;
+        list.append({ *child_id, info->pid, usage->attributed_memory_bytes });
+    }
+    act_on_web_content_memory_use(helpers);
+
+    if (helpers_to_measure.is_empty() || m_memory_use_measurement->is_pending)
+        return;
+    m_memory_use_measurement->is_pending = true;
+    // NB: A thread of its own, so that a runaway helper is never ended late because other work keeps a pool busy.
+    auto thread = Threading::Thread::construct("Memory use"sv, [helpers = move(helpers_to_measure), measurement = m_memory_use_measurement, event_loop = Core::EventLoop::current_weak()] mutable -> intptr_t {
+        for (auto& helper : helpers) {
+            // NB: A helper that cannot be measured keeps the number that can be too high, so that the limit still
+            //     holds for it.
+            if (auto in_use = Core::Platform::attributed_memory_in_use_bytes(helper.pid); in_use.has_value())
+                helper.memory_usage_in_bytes = *in_use;
+            else if (static Atomic<bool> was_reported; !was_reported.exchange(true))
+                dbgln("Cannot tell the memory that process {} uses from what it has freed", helper.pid);
+        }
+        event_loop->deferred_invoke([helpers = move(helpers), measurement = move(measurement)] {
+            measurement->is_pending = false;
+            if (measurement->manager)
+                measurement->manager->act_on_web_content_memory_use(helpers);
+        });
+        return 0;
+    });
+    // NB: Without a thread, the helpers wait for the next check.
+    if (thread->try_start().is_error()) {
+        m_memory_use_measurement->is_pending = false;
+        return;
+    }
+    thread->detach();
+}
+
+u64 ProcessManager::memory_limit_warning_threshold() const
+{
+    // A helper this near the limit is asked to release memory, so that a page that only holds much garbage or many
+    // caches does not have to be ended. The limit itself is not relaxed for it: a runaway helper does not shrink,
+    // and waiting for it would only let it grow further.
+    return m_web_content_memory_limit / 4 * 3;
+}
+
+void ProcessManager::act_on_web_content_memory_use(Vector<HelperAndMemoryUse> const& helpers)
+{
+    verify_event_loop();
+    // NB: A measurement can finish after the limit was turned off.
+    if (m_web_content_memory_limit == 0)
+        return;
+
+    // NB: Releasing memory is costly for a helper, and one that stays near the limit most likely has nothing left to
+    //     release. It is asked again, but each time after twice the wait, until it has been well below the limit for
+    //     a while.
+    static constexpr auto first_warning_interval = AK::Duration::from_seconds(10);
+    static constexpr auto longest_warning_interval = AK::Duration::from_seconds(640);
+
+    Vector<HelperAndMemoryUse> helpers_near_limit;
+    Vector<HelperAndMemoryUse> helpers_over_limit;
+    auto now = MonotonicTime::now_coarse();
+    for (auto const& helper : helpers) {
+        // NB: A measurement can finish after the helper went away.
+        if (!find_child(helper.child_id).has_value() || m_children_ended_for_memory_use.contains(helper.child_id))
+            continue;
+        if (helper.memory_usage_in_bytes > m_web_content_memory_limit) {
+            helpers_over_limit.append(helper);
             continue;
         }
-        auto warning = m_memory_limit_warnings.get(*child_id);
-        if (usage->attributed_memory_bytes <= warning_threshold) {
+        auto warning = m_memory_limit_warnings.get(helper.child_id);
+        if (helper.memory_usage_in_bytes <= memory_limit_warning_threshold()) {
             // NB: A helper that only dipped below the threshold keeps its wait, so that one that goes back and forth
             //     across the threshold is not asked each time it crosses.
             if (warning.has_value() && now >= warning->next_time + warning->interval)
-                m_memory_limit_warnings.remove(*child_id);
+                m_memory_limit_warnings.remove(helper.child_id);
             continue;
         }
         if (warning.has_value() && now < warning->next_time)
             continue;
         auto interval = warning.has_value() ? min(warning->interval + warning->interval, longest_warning_interval) : first_warning_interval;
-        m_memory_limit_warnings.set(*child_id, { now + interval, interval });
-        helpers_near_limit.append({ *child_id, usage->attributed_memory_bytes });
+        m_memory_limit_warnings.set(helper.child_id, { now + interval, interval });
+        helpers_near_limit.append(helper);
     }
 
     for (auto const& helper : helpers_near_limit) {
