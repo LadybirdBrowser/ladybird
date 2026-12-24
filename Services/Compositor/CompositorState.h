@@ -72,16 +72,12 @@ public:
     Optional<Gfx::FloatRect> drag_image_for_testing(ConnectionFromWebContent&, Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
     // Hands the logic in Rust the end of the client's video presentation channel that shows its videos.
     void connect_video_presentation(WebContentClientId, IPC::ChannelEnd<VideoPresentationClientEndpoint> const&);
-    void add_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, AnimatedImage::Description);
-    void remove_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
-    void start_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
-    void stop_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
-    void animated_image_frames_decoded(ConnectionFromWebContent&, i64 session_id, Vector<NonnullRefPtr<Gfx::Bitmap>>);
-    void animated_image_decode_failed(ConnectionFromWebContent&, i64 session_id);
-    // The client's images lost the decoder their sessions were on. Each keeps the frame it shows.
-    void animated_image_decoder_lost(ConnectionFromWebContent&);
-    void image_decoder_was_connected(ConnectionFromWebContent&);
-    void image_decoder_was_lost(ConnectionFromWebContent&);
+    void register_animated_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
+    void unregister_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
+    void set_image_animation_start_time(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Optional<MonotonicTime>);
+    void animated_image_frames_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Vector<NonnullRefPtr<Gfx::Bitmap>>);
+    // The client's image decoder is gone, or another one took its place.
+    void image_decoder_changed(ConnectionFromWebContent&, bool last_one_had_answered);
 
     // The logic in Rust decides when the still images of a client are decoded, and when their pixels go again.
     void register_still_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&, Optional<u8> reduction_denominator_of_pixels);
@@ -242,13 +238,10 @@ private:
     u64 m_next_pending_screenshot_id { 1 };
 
     AnimatedImage* animated_image_mutable(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
-    AnimatedImage* animated_image_with_session(ConnectionFromWebContent&, i64 session_id);
     template<typename Callback>
     void for_each_context_drawing_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Callback);
     bool animated_image_is_drawn(ConnectionFromWebContent*, Compositing::ImageFrameResourceId);
     void show_animated_image_frame(ConnectionFromWebContent*, Compositing::ImageFrameResourceId, Gfx::DecodedImageFrame const&);
-    // A frame that names an animated image brings frame 0 with it, whichever frame the image is at.
-    void show_animated_image_frames_in(PresentedContext&);
     void update_animated_images();
     void schedule_animated_image_update(AK::Duration delay);
     HashMap<ConnectionFromWebContent*, HashMap<u64, NonnullOwnPtr<AnimatedImage>>> m_animated_images;

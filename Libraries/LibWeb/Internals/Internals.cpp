@@ -46,6 +46,7 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/EncodedImage.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -103,6 +104,7 @@
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
+#include <LibWeb/Platform/RemoteImageCodecPlugin.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/Streams/ReadableStream.h>
@@ -2875,16 +2877,17 @@ static WebIDL::ExceptionOr<JsonObject> image_animation_state_for_url(HTML::Windo
 
     JsonObject object;
 
+    auto const& image = *static_cast<Compositor::EncodedImage const*>(facts.image);
     Compositor::AnimatedImageState state;
-    if (auto const* compositor_host = static_cast<WeakPtr<Compositor::CompositorHost> const*>(facts.compositor_host); compositor_host && *compositor_host)
-        state = (*compositor_host)->animated_image_state_for_testing(facts.frame_id);
+    if (auto* compositor = compositor_connection_of(document.page()))
+        state = compositor->animated_image_state_for_testing(image);
     object.set("isAnimating"sv, state.is_animating);
-    object.set("sessionID"sv, static_cast<double>(facts.session_id));
+    object.set("imageID"sv, static_cast<double>(image.id()));
     object.set("frameIndex"sv, state.frame_index);
     object.set("shownFrameIndex"sv, state.shown_frame_index);
-    object.set("frameCount"sv, facts.frame_count);
+    object.set("frameCount"sv, image.animation().frame_durations_in_milliseconds.size());
     object.set("loopsCompleted"sv, state.loops_completed);
-    object.set("loopCount"sv, facts.loop_count);
+    object.set("loopCount"sv, image.animation().loop_count);
     object.set("clientCount"sv, facts.client_count);
 
     return object;
@@ -3298,6 +3301,7 @@ FlatPtr web_internals_dump_layout_tree(GC::Cell& node);
 FlatPtr web_internals_dump_stacking_context_tree(HTML::Window&);
 FlatPtr web_internals_stacking_context_structure_verification_report(HTML::Window&);
 FlatPtr web_internals_dump_gc_graph();
+void web_internals_disconnect_image_decoder();
 FlatPtr web_internals_heap_census();
 FlatPtr web_internals_dump_session_history(HTML::Window&);
 bool web_internals_has_populated_document(HTML::Window&, GC::Cell& iframe);
@@ -3898,6 +3902,11 @@ void web_internals_inject_hover_pointer(HTML::Window& window, double x, double y
     if (input_event_id)
         input_event_id_value = *input_event_id;
     inject_hover_pointer(window, x, y, frame_time_ms_value, input_event_id_value, buttons);
+}
+
+void web_internals_disconnect_image_decoder()
+{
+    static_cast<Platform::RemoteImageCodecPlugin&>(Platform::ImageCodecPlugin::the()).disconnect_client();
 }
 
 void web_internals_note_animated_content_moved_under_pointer(HTML::Window& window, double frame_time_ms)

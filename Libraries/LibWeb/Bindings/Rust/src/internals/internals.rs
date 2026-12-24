@@ -565,6 +565,7 @@ unsafe extern "C" {
     fn web_internals_viewport_overflow_x(window: *mut c_void) -> usize;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
     safe fn web_internals_gc();
+    safe fn web_internals_disconnect_image_decoder();
     safe fn web_internals_release_memory();
     fn web_internals_gc_async(move_cells: bool, promise: *mut c_void);
     safe fn web_internals_worker_agent_count() -> u32;
@@ -1850,6 +1851,11 @@ impl Internals {
 
     pub(crate) fn panic_render_state_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         render_state_testing::panic_render_state(cx, associated_document(cx));
+        Ok(())
+    }
+
+    pub(crate) fn disconnect_image_decoder(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        web_internals_disconnect_image_decoder();
         Ok(())
     }
 

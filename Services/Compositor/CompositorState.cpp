@@ -330,15 +330,16 @@ void CompositorState::connect_video_presentation(WebContentClientId client_id, I
         dbgln("Compositor: Could not take up a video presentation channel: {}", handed_over.error());
 }
 
-void CompositorState::add_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, AnimatedImage::Description description)
+void CompositorState::register_animated_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image)
 {
-    m_animated_images.ensure(&client).set(id.value(), make<AnimatedImage>(move(description)));
+    m_animated_images.ensure(&client).set(image.id.value(), make<AnimatedImage>(*image.pixels, *image.animation));
 }
 
-void CompositorState::remove_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
+void CompositorState::unregister_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
 {
-    if (auto images = m_animated_images.find(&client); images != m_animated_images.end())
-        images->value.remove(id.value());
+    auto images = m_animated_images.find(&client);
+    if (images != m_animated_images.end() && images->value.remove(id.value()) && images->value.is_empty())
+        m_animated_images.remove(images);
 }
 
 AnimatedImage* CompositorState::animated_image_mutable(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
@@ -355,61 +356,30 @@ AnimatedImage const* CompositorState::animated_image(ConnectionFromWebContent& c
     return const_cast<CompositorState*>(this)->animated_image_mutable(client, id);
 }
 
-AnimatedImage* CompositorState::animated_image_with_session(ConnectionFromWebContent& client, i64 session_id)
-{
-    auto images = m_animated_images.find(&client);
-    if (images == m_animated_images.end())
-        return nullptr;
-    for (auto& image : images->value) {
-        if (image.value->session_id() == session_id)
-            return image.value.ptr();
-    }
-    return nullptr;
-}
-
-void CompositorState::start_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
+void CompositorState::set_image_animation_start_time(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, Optional<MonotonicTime> start_time)
 {
     if (auto* image = animated_image_mutable(client, id)) {
-        image->start(MonotonicTime::now());
+        image->set_start_time(start_time);
         schedule_animated_image_update({});
     }
 }
 
-void CompositorState::stop_animated_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
-{
-    if (auto* image = animated_image_mutable(client, id))
-        image->stop();
-}
-
-void CompositorState::animated_image_frames_decoded(ConnectionFromWebContent& client, i64 session_id, Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
+void CompositorState::animated_image_frames_decoded(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id, Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
 {
     // NB: Frames that brought nothing new must wait for the next tick, or the same request would go out again at once.
-    if (auto* image = animated_image_with_session(client, session_id); image && image->receive_frames(move(bitmaps)))
+    if (auto* image = animated_image_mutable(client, id); image && image->receive_frames(move(bitmaps)))
         update_animated_images();
 }
 
-void CompositorState::animated_image_decode_failed(ConnectionFromWebContent& client, i64 session_id)
-{
-    if (auto* image = animated_image_with_session(client, session_id))
-        image->decoding_failed();
-}
-
-void CompositorState::animated_image_decoder_lost(ConnectionFromWebContent& client)
+void CompositorState::image_decoder_changed(ConnectionFromWebContent& client, bool last_one_had_answered)
 {
     if (auto images = m_animated_images.find(&client); images != m_animated_images.end()) {
+        auto now = MonotonicTime::now();
         for (auto& image : images->value)
-            image.value->lose_decoder();
+            image.value->lose_decoder(now);
+        schedule_animated_image_update({});
     }
-}
-
-void CompositorState::image_decoder_was_connected(ConnectionFromWebContent& client)
-{
-    RustFFI::compositor_core_image_decoder_was_connected(m_core, client.web_content_client_id().value());
-}
-
-void CompositorState::image_decoder_was_lost(ConnectionFromWebContent& client)
-{
-    RustFFI::compositor_core_image_decoder_was_lost(m_core, client.web_content_client_id().value());
+    RustFFI::compositor_core_image_decoder_changed(m_core, client.web_content_client_id().value(), last_one_had_answered);
 }
 
 void CompositorState::register_still_image(ConnectionFromWebContent& client, Compositing::EncodedImageResource const& image, Optional<u8> reduction_denominator_of_pixels)
@@ -456,28 +426,10 @@ bool CompositorState::animated_image_is_drawn(ConnectionFromWebContent* client, 
 
 void CompositorState::show_animated_image_frame(ConnectionFromWebContent* client, Compositing::ImageFrameResourceId id, Gfx::DecodedImageFrame const& frame)
 {
-    for_each_context_drawing_image(*client, id, [&](auto context_id, auto& raster_targets) {
-        // NB: Contexts that draw the image frame hold the same one, unless it was registered anew since one took it.
-        raster_targets.image_frames().image_frame(id).show(frame);
+    client->registered_image_frames().image_frame(id)->replace_pixels(frame);
+    for_each_context_drawing_image(*client, id, [&](auto context_id, auto&) {
         RustFFI::compositor_core_context_content_changed(m_core, context_id.value(), now_nanoseconds());
     });
-}
-
-void CompositorState::show_animated_image_frames_in(PresentedContext& context)
-{
-    auto images = m_animated_images.find(&context.web_content_client);
-    if (images == m_animated_images.end())
-        return;
-    for (auto& image_entry : images->value) {
-        Compositing::ImageFrameResourceId id { image_entry.key };
-        auto const& frame = image_entry.value->shown_frame();
-        auto& image_frames = context.raster_targets.image_frames();
-        if (frame.has_value() && image_frames.contains(id))
-            image_frames.image_frame(id).show(*frame);
-    }
-    // An image that nothing drew has been waiting for a context to draw it.
-    if (!images->value.is_empty())
-        schedule_animated_image_update({});
 }
 
 void CompositorState::update_animated_images()
@@ -495,18 +447,14 @@ void CompositorState::update_animated_images()
                 continue;
 
             if (image.advance_to(now))
-                show_animated_image_frame(client, id, *image.shown_frame());
+                show_animated_image_frame(client, id, image.shown_frame());
 
-            auto is_animating = image.is_animating(now);
-            if (is_animating || image.shown_frame_index() != image.frame_index_at(now)) {
-                if (auto request = image.take_frame_request(now); request.has_value())
-                    client->request_animated_image_frames(*request);
-            }
-            if (is_animating) {
-                auto next_frame_time = image.next_frame_time_after(now);
-                if (!next_update.has_value() || next_frame_time < *next_update)
-                    next_update = next_frame_time;
-            }
+            if (image.has_nothing_more_to_show(now))
+                continue;
+            if (auto start_frame_index = image.next_frames_to_request(now); start_frame_index.has_value() && client->decode_frames_of_animated_image(id, *start_frame_index))
+                image.did_request_frames(*start_frame_index);
+            if (auto next_update_time = image.next_update_time(now); next_update_time.has_value() && (!next_update.has_value() || *next_update_time < *next_update))
+                next_update = next_update_time;
         }
     }
     if (next_update.has_value())
@@ -859,8 +807,9 @@ bool CompositorState::take_registered_image_frames(Web::CompositorContextId cont
     auto& image_frames = context.raster_targets.image_frames();
     auto image_frame_count_before = image_frames.size();
     bool holds_every_image_frame = image_frames.take_registered(image_frame_ids, context.web_content_client.registered_image_frames());
-    if (image_frames.size() != image_frame_count_before)
-        show_animated_image_frames_in(context);
+    // An animated image that nothing drew has been waiting for a context to draw it.
+    if (image_frames.size() != image_frame_count_before && m_animated_images.contains(&context.web_content_client))
+        schedule_animated_image_update({});
     return holds_every_image_frame;
 }
 
@@ -1300,7 +1249,7 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
                 font_family_view = StringView { font_family };
             context->raster_targets.shape_overlay_label(font_family_view, font_size_in_points, device_pixel_ratio, StringView { text }, receiver, receive); },
         .screenshots_may_be_ready = [](void* host) { state_of(host).paint_screenshots_whose_content_is_ready(); },
-        .decode_still_image = [](void* host, u64 client, u64 image_id, u8 reduction_denominator) { state_of(host).web_content_client_if_present(WebContentClientId { client })->decode_still_image(Compositing::ImageFrameResourceId { image_id }, reduction_denominator); },
+        .decode_still_image = [](void* host, u64 client, u64 image_id, u8 reduction_denominator) { return state_of(host).web_content_client_if_present(WebContentClientId { client })->decode_still_image(Compositing::ImageFrameResourceId { image_id }, reduction_denominator); },
         .cancel_decode_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->cancel_decode_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
         .drop_pixels_of_still_image = [](void* host, u64 client, u64 image_id) { state_of(host).web_content_client_if_present(WebContentClientId { client })->drop_pixels_of_still_image(Compositing::ImageFrameResourceId { image_id }); },
     };

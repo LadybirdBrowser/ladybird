@@ -19,7 +19,7 @@
         await reloaded;
 
         const stateAfterRestart = internals.imageAnimationStateForURL(imageURL);
-        println(`session unchanged after restart: ${stateAfterRestart.sessionID === stateBeforeRestart.sessionID}`);
+        println(`image unchanged after restart: ${stateAfterRestart.imageID === stateBeforeRestart.imageID}`);
         println(
             `animation restarted after src reset: ${stateAfterRestart.frameIndex === 0 && stateAfterRestart.loopsCompleted === 0 && stateAfterRestart.isAnimating}`
         );

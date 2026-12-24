@@ -118,8 +118,6 @@ void PageHost::compositor_process_reconnected(bool replaced_another_connection)
     m_compositor_lost = false;
     for (auto& [_, page] : m_pages)
         page->page().did_reconnect_compositor();
-    if (m_compositor_host)
-        m_compositor_host->register_animated_images_with_new_compositor();
     for (auto& [_, page] : m_pages)
         page->compositor_process_reconnected(replaced_another_connection);
     for (auto& [_, page] : m_pages)

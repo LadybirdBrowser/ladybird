@@ -1077,7 +1077,9 @@ mod tests {
     ) {
     }
     unsafe extern "C" fn screenshots_may_be_ready(_: *mut c_void) {}
-    unsafe extern "C" fn decode_still_image(_: *mut c_void, _: u64, _: u64, _: u8) {}
+    unsafe extern "C" fn decode_still_image(_: *mut c_void, _: u64, _: u64, _: u8) -> bool {
+        false
+    }
     unsafe extern "C" fn ignore_still_image(_: *mut c_void, _: u64, _: u64) {}
 
     #[derive(Default)]

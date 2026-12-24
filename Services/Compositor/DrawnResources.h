@@ -44,7 +44,6 @@ public:
     size_t size() const { return m_image_frames_by_id.size(); }
     bool contains(Compositing::ImageFrameResourceId id) const { return m_image_frames_by_id.contains(id.value()); }
     Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return *m_image_frames_by_id.get(id.value()).value(); }
-    Compositing::RegisteredImageFrame& image_frame(Compositing::ImageFrameResourceId id) { return *m_image_frames_by_id.get(id.value()).value(); }
 
     template<typename Callback>
     void for_each(Callback callback) const

@@ -10,12 +10,10 @@
 
 namespace Compositor {
 
-AnimatedImage::AnimatedImage(Description description)
-    : m_session_id(description.session_id)
-    , m_size(description.size)
-    , m_color_space(move(description.color_space))
-    , m_frame_durations_in_milliseconds(move(description.frame_durations_in_milliseconds))
-    , m_loop_count(description.loop_count)
+AnimatedImage::AnimatedImage(Gfx::DecodedImageFrame first_frame, Compositing::ImageAnimation animation)
+    : m_frame_durations_in_milliseconds(move(animation.frame_durations_in_milliseconds))
+    , m_loop_count(animation.loop_count)
+    , m_shown_frame(move(first_frame))
 {
     VERIFY(!m_frame_durations_in_milliseconds.is_empty());
     for (auto& duration : m_frame_durations_in_milliseconds) {
@@ -23,19 +21,14 @@ AnimatedImage::AnimatedImage(Description description)
             duration = 100;
         m_loop_duration_in_milliseconds += duration;
     }
+    m_buffer_slots[0] = { .frame_index = 0, .frame = m_shown_frame, .generation = ++m_write_generation };
+    set_start_time(animation.start_time);
 }
 
-void AnimatedImage::start(MonotonicTime now)
+void AnimatedImage::set_start_time(Optional<MonotonicTime> start_time)
 {
-    // NB: With no decoder to ask for frames, the image stays on the frame it has.
-    if (m_session_id == 0)
-        return;
-    m_start_time = now;
-}
-
-void AnimatedImage::stop()
-{
-    m_start_time.clear();
+    // NB: The time comes from the page's process, which may tell one that is yet to come.
+    m_start_time = start_time.map([](auto time) { return min(time, MonotonicTime::now()); });
 }
 
 AnimatedImage::TimelinePosition AnimatedImage::position_at(MonotonicTime now) const
@@ -83,6 +76,15 @@ MonotonicTime AnimatedImage::next_frame_time_after(MonotonicTime now) const
     return *m_start_time + AK::Duration::from_milliseconds(static_cast<i64>(elapsed_in_milliseconds));
 }
 
+Optional<MonotonicTime> AnimatedImage::next_update_time(MonotonicTime now) const
+{
+    if (is_animating(now))
+        return next_frame_time_after(now);
+    if (m_earliest_next_request_time.has_value() && *m_earliest_next_request_time > now)
+        return m_earliest_next_request_time;
+    return {};
+}
+
 // How far before the target frame a frame is, going round the loop.
 u32 AnimatedImage::frames_behind(u32 frame_index, u32 target_frame_index) const
 {
@@ -109,13 +111,20 @@ bool AnimatedImage::advance_to(MonotonicTime now)
         return false;
 
     m_shown_frame_index = *best_slot->frame_index;
-    m_shown_frame = best_slot->frame;
+    m_shown_frame = *best_slot->frame;
     return true;
 }
 
-Optional<AnimatedImage::FrameRequest> AnimatedImage::take_frame_request(MonotonicTime now)
+bool AnimatedImage::has_nothing_more_to_show(MonotonicTime now) const
 {
-    if (m_request_in_flight || m_session_id == 0)
+    return !is_animating(now) && m_shown_frame_index == frame_index_at(now);
+}
+
+Optional<u32> AnimatedImage::next_frames_to_request(MonotonicTime now) const
+{
+    if (m_requested_start_frame_index.has_value() || m_lost_requests == MAX_LOST_REQUESTS)
+        return {};
+    if (m_earliest_next_request_time.has_value() && now < *m_earliest_next_request_time)
         return {};
 
     auto target_frame_index = frame_index_at(now);
@@ -130,12 +139,10 @@ Optional<AnimatedImage::FrameRequest> AnimatedImage::take_frame_request(Monotoni
 
     // Ask for more when the pool is less than half full, which gives the decoder time to answer while frames remain.
     bool target_frame_is_missing = target_frame_index != m_shown_frame_index && !find_slot(target_frame_index);
-    if (frames_ahead >= REQUEST_BATCH_SIZE && !target_frame_is_missing)
+    if (frames_ahead >= FRAMES_PER_REQUEST && !target_frame_is_missing)
         return {};
 
-    m_requested_start_frame_index = target_frame_is_missing ? target_frame_index : (target_frame_index + frames_ahead + 1) % frame_count();
-    m_request_in_flight = true;
-    return FrameRequest { .session_id = m_session_id, .start_frame_index = m_requested_start_frame_index, .count = REQUEST_BATCH_SIZE };
+    return target_frame_is_missing ? target_frame_index : (target_frame_index + frames_ahead + 1) % frame_count();
 }
 
 AnimatedImage::BufferSlot const* AnimatedImage::find_slot(u32 frame_index) const
@@ -159,16 +166,16 @@ AnimatedImage::BufferSlot& AnimatedImage::evict_oldest_slot()
 
 bool AnimatedImage::receive_frames(Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
 {
-    m_request_in_flight = false;
+    auto start_frame_index = m_requested_start_frame_index.release_value();
 
     bool received_new_frame = false;
     for (u32 i = 0; i < bitmaps.size(); ++i) {
-        u32 frame_index = m_requested_start_frame_index + i;
+        u32 frame_index = start_frame_index + i;
         if (frame_index >= frame_count())
             break;
 
         // NB: The decoder parses untrusted data, so what it sends is checked rather than trusted.
-        if (bitmaps[i]->size() != m_size) {
+        if (bitmaps[i]->size() != m_shown_frame.size()) {
             dbgln("Compositor: Dropping an animated image frame of the wrong size");
             continue;
         }
@@ -176,7 +183,7 @@ bool AnimatedImage::receive_frames(Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
         if (find_slot(frame_index))
             continue;
 
-        auto frame = Gfx::DecodedImageFrame::create(*bitmaps[i], m_color_space);
+        auto frame = Gfx::DecodedImageFrame::create(*bitmaps[i], m_shown_frame.color_space());
         if (frame.is_error()) {
             dbgln("Compositor: Dropping an animated image frame: {}", frame.error());
             continue;
@@ -191,18 +198,14 @@ bool AnimatedImage::receive_frames(Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
     return received_new_frame;
 }
 
-void AnimatedImage::decoding_failed()
+void AnimatedImage::lose_decoder(MonotonicTime now)
 {
-    m_request_in_flight = false;
-}
-
-void AnimatedImage::lose_decoder()
-{
-    m_session_id = 0;
-    m_request_in_flight = false;
-    stop();
-    for (auto& slot : m_buffer_slots)
-        slot = {};
+    if (!m_requested_start_frame_index.has_value())
+        return;
+    m_requested_start_frame_index.clear();
+    if (m_lost_requests > 0)
+        m_earliest_next_request_time = now + AK::Duration::from_seconds(1 << (m_lost_requests - 1));
+    ++m_lost_requests;
 }
 
 }

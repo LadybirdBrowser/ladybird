@@ -21,6 +21,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::trace::WrappableMember;
+use crate::html::animated_image::AnimatedImage;
 use crate::html::bitmap_image::{BitmapImage, bitmap_image_of};
 use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
@@ -311,8 +312,11 @@ pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) 
             }
             image.ensure_frame()
         }
-        // NB: The content of an animated image is the frame the compositor animates.
-        DecodedImageKind::AnimatedBitmap => facts.content,
+        DecodedImageKind::AnimatedBitmap => {
+            // SAFETY: The content of an animated image is its AnimatedImage, which the image data keeps alive.
+            let image = unsafe { &*facts.content.cast::<AnimatedImage>() };
+            return ImageContent::Raster(DrawnImage::Encoded(image.image().clone()));
+        }
     };
     // SAFETY: The image data keeps the frame alive for the call.
     unsafe { ImageContent::of_frame(frame) }

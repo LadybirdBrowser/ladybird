@@ -280,14 +280,14 @@ void SharedResourceRequest::decode_bitmap(Core::AnonymousBuffer encoded_data, bo
 
     auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, ideal_size, encoded_data](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
         GC::Ptr<DecodedImageData> image_data;
-        if (result.session_id != 0) {
-            // Streaming animated decode, which the compositor moves through.
-            auto first_frame = Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space);
-            if (first_frame.is_error()) {
-                Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
-                return first_frame.release_error();
-            }
-            image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), result, first_frame.release_value());
+        // NB: Whoever plays the animation opens it itself.
+        if (result.session_id != 0)
+            Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
+        // NB: The document of an SVG image shows the first frame of an animated image.
+        if (result.session_id != 0 && !strong_this->document().is_decoded_svg()) {
+            // The compositor has the other frames decoded.
+            auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space));
+            image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), result, first_frame, encoded_data);
         } else if (result.frames.is_empty()) {
             // NB: Script can have taken the image out of its document meanwhile, and may read its pixels once it loads.
             if (web_rust_shared_resource_request_has_user_that_reads_pixels(strong_this.ptr())) {
@@ -296,7 +296,7 @@ void SharedResourceRequest::decode_bitmap(Core::AnonymousBuffer encoded_data, bo
             }
             image_data = create_undecoded_bitmap_image_data(strong_this->document(), encoded_data, result.natural_size, result.can_decode_at_reduced_sizes, ideal_size);
         } else {
-            // Single-shot decode, which keeps only the first frame.
+            // Only the first frame is kept.
             auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space, move(result.gain_map)));
             image_data = create_bitmap_decoded_image_data(strong_this->document(), first_frame, result.frames.size(), encoded_data, result.natural_size, result.can_decode_at_reduced_sizes);
         }

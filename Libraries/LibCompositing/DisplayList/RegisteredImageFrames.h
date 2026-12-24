@@ -38,7 +38,7 @@ public:
     Optional<Gfx::DecodedImageFrame> const& frame() const { return m_frame; }
     // The size of the image in its own pixels, which display lists name parts of it in. The frame may hold a reduction.
     Gfx::IntSize natural_size() const { return m_natural_size; }
-    // The bytes of the file of a still image.
+    // The bytes of the file of an encoded image.
     Core::AnonymousBuffer const& encoded_data() const { return m_encoded_data; }
     // Whether force-dark should invert this image, drawn as an image or as a background fill.
     bool should_force_dark(bool as_fill = false) const;
@@ -46,8 +46,6 @@ public:
     // Shows other pixels, or none, under the id the display lists keep drawing, as an animated image moves to its next
     // frame, or a still image is decoded.
     void replace_pixels(Optional<Gfx::DecodedImageFrame>);
-    // Shows the frame, unless it does already.
-    void show(Gfx::DecodedImageFrame const&);
     // A stamp for the pixels that replaced the ones the frame had before, or none for a frame that still has the
     // pixels it was registered with. No two replacements share a stamp, so an equal stamp always means the same
     // pixels.

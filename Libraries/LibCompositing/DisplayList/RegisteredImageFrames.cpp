@@ -85,12 +85,6 @@ void RegisteredImageFrame::replace_pixels(Optional<Gfx::DecodedImageFrame> frame
     m_generation_of_replaced_pixels = s_next_generation_of_replaced_pixels++;
 }
 
-void RegisteredImageFrame::show(Gfx::DecodedImageFrame const& frame)
-{
-    if (!m_frame.has_value() || !m_frame->has_same_pixels_as(frame))
-        replace_pixels(frame);
-}
-
 void RegisteredImageFrames::register_image_frame(DisplayListImageFrameResource resource)
 {
     m_image_frames_by_id.set(resource.id.value(), make_ref_counted<RegisteredImageFrame>(move(resource.frame)));

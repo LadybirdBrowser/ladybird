@@ -65,6 +65,13 @@ struct FfiSharedBuffer {
     void* owner;
 };
 
+struct AnimatedImageState {
+    bool is_animating { false };
+    u32 frame_index { 0 };
+    u32 shown_frame_index { 0 };
+    u32 loops_completed { 0 };
+};
+
 class WEB_API CompositorConnection final
     : public IPC::ConnectionToServer<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint>
     , public CompositorWebContentClientEndpoint {
@@ -79,11 +86,7 @@ public:
     void destroy_context(Web::CompositorContextId);
     // Has the Paint thread present frames through this connection from now on.
     void hand_poster_to_paint_thread();
-    void add_animated_image(u64 frame_id, AnimatedImageRegistration const&);
-    void remove_animated_image(u64 frame_id);
-    void start_animated_image(u64 frame_id);
-    void stop_animated_image(u64 frame_id);
-    AnimatedImageState animated_image_state_for_testing(u64 frame_id);
+    AnimatedImageState animated_image_state_for_testing(EncodedImage const&);
     void add_video_sink(Compositing::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>);
     void remove_video_sink(Compositing::VideoSinkHandle);
     void release_video_frame_hold(Compositing::VideoSinkHandle, u64 generation);

@@ -117,11 +117,12 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create_with_id(u64 id, Bitmap cons
     return frame;
 }
 
-DecodedImageFrame DecodedImageFrame::with_new_id() const
+DecodedImageFrame DecodedImageFrame::with_pixels_reinterpreted_in(ColorSpace color_space) const
 {
     auto frame = *this;
     frame.m_identity = adopt_ref(*new SharedIdentity(allocate_id()));
     frame.m_identity->m_gain_map = m_identity->m_gain_map;
+    frame.m_color_space = move(color_space);
     return frame;
 }
 
