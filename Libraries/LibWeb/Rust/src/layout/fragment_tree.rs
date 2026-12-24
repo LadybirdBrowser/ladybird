@@ -1803,11 +1803,7 @@ fn snapshot_fragment(
         //               hold for as long as it lives. Where they were collected at their exact count, this does nothing.
         children: children.into_boxed_slice(),
     };
-    fragment.scrollable_overflow = fragment_overflow::scrollable_overflow_of(
-        pass.arena(),
-        &fragment,
-        fragment_overflow::contained_links(&fragment),
-    );
+    fragment.scrollable_overflow = fragment_overflow::initial_scrollable_overflow(pass.arena(), &fragment);
     if let Some(previous) = previously_committed_fragment_like(pass, &fragment) {
         if previous.scrollable_overflow == fragment.scrollable_overflow {
             return previous;
