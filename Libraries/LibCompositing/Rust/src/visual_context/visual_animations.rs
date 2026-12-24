@@ -176,33 +176,41 @@ impl VisualContextTree {
     /// A copy of the tree whose nodes carry `samples`, which hold the value of each animation of the tree in the order
     /// of the animations. An animation without a value leaves its nodes as the main thread published them.
     pub fn with_samples_of_visual_animations(&self, samples: &[Option<VisualAnimationSample>]) -> Self {
+        let mut sampled = self.clone_to_write_samples_into();
+        sampled.write_samples_of_visual_animations(samples);
+        sampled
+    }
+
+    pub(super) fn clone_to_write_samples_into(&self) -> Self {
         let mut sampled = self.clone();
         sampled.animation_samples_taken_from_copy =
             super::AnimationSamplesTakenFromCopy(Some(self.copy_without_animation_samples()));
-        sampled.sampled_background_color_by_effect_index.clear();
-        for (animation, sample) in self.visual_animations.iter().zip(samples) {
+        sampled
+    }
+
+    pub(super) fn write_samples_of_visual_animations(&mut self, samples: &[Option<VisualAnimationSample>]) {
+        self.sampled_background_color_by_effect_index.clear();
+        for (animation, sample) in self.visual_animations.clone().iter().zip(samples) {
             let Some(sample) = sample else {
                 continue;
             };
             for &node_index in &animation.node_indices {
                 match sample {
                     VisualAnimationSample::Opacity(opacity) => {
-                        if let Some(effects) = sampled.effects_mut(node_index) {
+                        if let Some(effects) = self.effects_mut(node_index) {
                             effects.opacity = *opacity;
                         }
                     }
                     VisualAnimationSample::BackgroundColor(color) => {
-                        sampled
-                            .sampled_background_color_by_effect_index
-                            .insert(node_index, *color);
+                        self.sampled_background_color_by_effect_index.insert(node_index, *color);
                     }
                     VisualAnimationSample::Filter(filter) => {
-                        if let Some(effects) = sampled.effects_mut(node_index) {
+                        if let Some(effects) = self.effects_mut(node_index) {
                             effects.filter = filter.clone();
                         }
                     }
                     VisualAnimationSample::Transform(matrix) => {
-                        if let Some(SpatialData::Transform(transform)) = sampled
+                        if let Some(SpatialData::Transform(transform)) = self
                             .spatial_nodes
                             .get_mut(node_index as usize)
                             .map(|node| &mut node.data)
@@ -213,7 +221,6 @@ impl VisualContextTree {
                 }
             }
         }
-        sampled
     }
 
     pub fn has_active_visual_animation_at(&self, sample_time_ns: i64) -> bool {
