@@ -544,7 +544,7 @@ void CompositorState::cancel_screenshot(Compositing::ScreenshotRequestId request
         if (screenshot.frame.request_id != request_id)
             continue;
         screenshot.deadline->stop();
-        RustFFI::compositor_core_forget_video_sinks_caught_up_for_screenshot(m_core, screenshot_id);
+        RustFFI::compositor_core_screenshot_no_longer_waits(m_core, screenshot_id);
         m_pending_screenshots.remove(screenshot_id);
         finish_screenshot(request_id, {});
         return;
@@ -605,7 +605,7 @@ void CompositorState::paint_pending_screenshot(u64 screenshot_id)
     if (!screenshot.has_value())
         return;
     screenshot->deadline->stop();
-    RustFFI::compositor_core_forget_video_sinks_caught_up_for_screenshot(m_core, screenshot_id);
+    RustFFI::compositor_core_screenshot_no_longer_waits(m_core, screenshot_id);
 
     auto const& frame = screenshot->frame;
     auto painted = false;

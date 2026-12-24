@@ -503,11 +503,8 @@ pub extern "C" fn compositor_core_time_left_to_wait_for_screenshot(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_forget_video_sinks_caught_up_for_screenshot(
-    core: &CompositorCore,
-    screenshot_id: u64,
-) {
-    core.forget_video_sinks_caught_up_for_screenshot(screenshot_id);
+pub extern "C" fn compositor_core_screenshot_no_longer_waits(core: &CompositorCore, screenshot_id: u64) {
+    core.screenshot_no_longer_waits(screenshot_id);
 }
 
 /// The rect of the drag image that the client shows over the outermost context that the context is nested in, and its

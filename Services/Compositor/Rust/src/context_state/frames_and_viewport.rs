@@ -311,6 +311,7 @@ impl ContextState {
             return false;
         }
         self.visibility = visibility;
+        self.released_surfaces_while_hidden = false;
         if visibility == ContextVisibility::Hidden {
             self.end_keyboard_scroll_gesture();
             self.elastic_overscroll_controller.forget();
