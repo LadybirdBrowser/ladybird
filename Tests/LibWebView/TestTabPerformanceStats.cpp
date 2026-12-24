@@ -178,3 +178,17 @@ TEST_CASE(fps_window_starts_with_presentations_before_the_first_sample)
     auto second = accumulator.sample(now + AK::Duration::from_milliseconds(750), {});
     EXPECT_EQ(second.frames_per_second.value_or(0), 2.0 / 0.75);
 }
+
+TEST_CASE(a_process_without_known_memory_still_counts_its_cpu_time)
+{
+    WebView::TabPerformanceAccumulator accumulator;
+    auto now = MonotonicTime::now();
+    HashMap<pid_t, ProcessResourceUsage> processes;
+    processes.set(1, { 0, 0 });
+    EXPECT(!accumulator.sample(now, processes, 1).memory_bytes.has_value());
+    processes.set(1, { 500'000, 300 });
+    auto measured = accumulator.sample(now + AK::Duration::from_seconds(1), processes, 1);
+    EXPECT_EQ(*measured.memory_bytes, 300u);
+    EXPECT_EQ(*measured.peak_memory_bytes, 300u);
+    EXPECT_APPROXIMATE(*measured.cpu_percent, 50.0);
+}

@@ -68,7 +68,9 @@ public:
     // down. A helper that comes near the limit is reported first, so that it can be asked to release memory. A limit
     // of zero turns the check off.
     void set_web_content_memory_limit(u64 limit_in_bytes);
-    Optional<Core::Platform::ProcessResourceUsage> resource_usage(pid_t) const;
+    // What a process uses, for display. Its memory is zero until it is known, where that takes a measurement off
+    // the main thread.
+    Optional<Core::Platform::ProcessResourceUsage> resource_usage(pid_t);
 
     Function<void(Process&)> on_process_added; // test-web
     Function<void(Process&&, Optional<int> exit_status)> on_process_exited;
@@ -98,6 +100,12 @@ private:
     void check_web_content_memory_use();
     u64 memory_limit_warning_threshold() const;
     void act_on_web_content_memory_use(Vector<HelperAndMemoryUse> const&);
+    // Measures what each process uses on a thread of its own, and gives the results to the callback on the main
+    // thread. Does nothing and returns false while the measurement before it is pending.
+    using MemoryUseCallback = Function<void(ProcessManager&, Vector<Optional<u64>> const&)>;
+    bool measure_memory_in_use(MemoryUseMeasurement&, Vector<pid_t>, MemoryUseCallback);
+    // The memory to show for a process whose attributed memory is given. Empty until the process was measured.
+    Optional<u64> memory_to_display(pid_t, u64 attributed_memory_bytes);
 
     Core::Platform::ProcessStatistics m_statistics;
 #if defined(LADYBIRD_PGO_GENERATE)
@@ -119,7 +127,11 @@ private:
         AK::Duration interval;
     };
     HashMap<u64, MemoryLimitWarning> m_memory_limit_warnings;
-    NonnullRefPtr<MemoryUseMeasurement> m_memory_use_measurement { make_ref_counted<MemoryUseMeasurement>(*this) };
+    NonnullRefPtr<MemoryUseMeasurement> m_memory_limit_measurement { make_ref_counted<MemoryUseMeasurement>(*this) };
+    NonnullRefPtr<MemoryUseMeasurement> m_displayed_memory_measurement { make_ref_counted<MemoryUseMeasurement>(*this) };
+    // What each process used when it was last measured for display. Empty for one that could not be measured.
+    HashMap<pid_t, Optional<u64>> m_displayed_memory_in_use;
+    Optional<MonotonicTime> m_displayed_memory_measured_at;
     u64 m_next_child_id { 1 };
     ProcessMonitor m_process_monitor;
     Core::EventLoop* m_creation_event_loop { &Core::EventLoop::current() };

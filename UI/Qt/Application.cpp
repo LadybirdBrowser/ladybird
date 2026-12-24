@@ -14,6 +14,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/FileWatcher.h>
 #include <LibCore/GeolocationProvider.h>
+#include <LibCore/Platform/ProcessResourceUsage.h>
 #include <LibCore/Process.h>
 #include <LibCore/Socket.h>
 #include <LibCore/System.h>
@@ -21,6 +22,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Transport.h>
+#include <LibThreading/Thread.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
@@ -928,8 +930,32 @@ Vector<WebView::ProcessSnapshot> Application::process_snapshots()
     snapshot.pid = statistics.pid;
     snapshot.type = WebView::ProcessType::UI;
     snapshot.cpu_percent = statistics.cpu_percent;
-    snapshot.memory_usage_bytes = statistics.memory_usage_bytes;
+    // NB: Where the statistics count memory that this process has freed, leave that out as the Hub does for its
+    //     processes, with the same times. That walks every page of this process, so it is measured off the main
+    //     thread for the next time.
+    static constexpr auto measurement_interval = AK::Duration::from_seconds(2);
+    static constexpr auto measurement_lifetime = AK::Duration::from_seconds(6);
+    auto measurement_age = m_ui_memory_in_use->measured_at.map([](auto time) { return MonotonicTime::now() - time; });
+    auto is_measured = measurement_age.has_value() && (*measurement_age <= measurement_lifetime || m_ui_memory_in_use->is_pending);
+    snapshot.memory_usage_bytes = is_measured ? m_ui_memory_in_use->bytes.value_or(statistics.memory_usage_bytes) : statistics.memory_usage_bytes;
     snapshots.append(move(snapshot));
+
+    auto is_due = !measurement_age.has_value() || *measurement_age > measurement_interval;
+    if (Core::Platform::attributed_memory_counts_freed_memory && is_due && !m_ui_memory_in_use->is_pending) {
+        auto thread = Threading::Thread::construct("Memory use"sv, [pid = statistics.pid, memory = m_ui_memory_in_use, event_loop = Core::EventLoop::current_weak()] mutable -> intptr_t {
+            auto bytes = Core::Platform::attributed_memory_in_use_bytes(pid);
+            event_loop->deferred_invoke([bytes, memory = move(memory)] {
+                memory->bytes = bytes;
+                memory->measured_at = MonotonicTime::now();
+                memory->is_pending = false;
+            });
+            return 0;
+        });
+        if (!thread->try_start().is_error()) {
+            thread->detach();
+            m_ui_memory_in_use->is_pending = true;
+        }
+    }
     return snapshots;
 }
 
