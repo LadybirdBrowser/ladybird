@@ -41,7 +41,7 @@ public:
     GC::Ptr<NavigableContainer> container() const;
     // NB: A page sets the container of the local navigable it created to populate the content navigable's next
     //     document there, before the navigable is the content navigable, and clears it if it never becomes one.
-    void set_container(Badge<NavigableContainer, Page>, GC::Ptr<NavigableContainer>);
+    void set_container(GC::Ptr<NavigableContainer>);
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
     GC::Ptr<DOM::Document> container_document() const;

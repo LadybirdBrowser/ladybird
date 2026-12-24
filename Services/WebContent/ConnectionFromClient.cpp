@@ -885,7 +885,7 @@ void ConnectionFromClient::continue_child_navigable_destruction(Web::PageId page
         navigable = Web::HTML::remote_navigable_with_id(page->page(), navigable_id);
     if (!navigable)
         return;
-    Web::HTML::NavigableContainer::continue_destroying_the_child_navigable(*navigable);
+    Web::HTML::continue_destroying_the_child_navigable(*navigable);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants
@@ -1966,7 +1966,7 @@ static void append_grid_layouts_for_node_and_frame_descendants(Web::DOM::Node& r
         if (!navigable_container)
             return Web::TraversalDecision::Continue;
 
-        auto content_navigable = navigable_container->content_navigable();
+        auto content_navigable = Web::HTML::content_navigable(*navigable_container);
         if (!content_navigable)
             return Web::TraversalDecision::Continue;
 

@@ -1668,7 +1668,7 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
         // container: The container's own child nodes are fallback content that isn't rendered.
         if (element->is_navigable_container()) {
             auto const* container = static_cast<HTML::NavigableContainer const*>(element);
-            if (auto const* content_document = container->content_document_without_origin_check()) {
+            if (auto const* content_document = HTML::content_document_without_origin_check(*container)) {
                 auto children = MUST(object.add_array("children"sv));
                 JsonObjectSerializer<Utf16StringBuilder> content_document_object = MUST(children.add_object());
                 content_document->serialize_tree_as_json(content_document_object);
@@ -2864,7 +2864,7 @@ public:
     static GC::Ptr<HTML::Navigable> navigable_of_focused_area(Node& focused_area)
     {
         if (auto* container = as_if<HTML::NavigableContainer>(focused_area)) {
-            if (auto content_navigable = container->content_navigable(); content_navigable && !is<HTML::LocalNavigable>(*content_navigable))
+            if (auto content_navigable = HTML::content_navigable(*container); content_navigable && !is<HTML::LocalNavigable>(*content_navigable))
                 return content_navigable;
         }
         return focused_area.document().navigable();
@@ -2919,7 +2919,7 @@ public:
             return focus_step(node, RustFFI::FocusStep::ContentNavigableActiveDocument, result);
         case RustFFI::FocusStep::ContentNavigableActiveDocument: {
             auto& navigable_container = as<HTML::NavigableContainer>(*node);
-            auto content_navigable = navigable_container.content_navigable();
+            auto content_navigable = HTML::content_navigable(navigable_container);
             if (!content_navigable)
                 return false;
             // NB: The active document of a navigable another process hosts is there. The focusing steps focus it
@@ -3042,12 +3042,12 @@ public:
         }
         case RustFFI::FocusAction::RequestFocusingStepsForRemoteNavigable: {
             auto& container = as<HTML::NavigableContainer>(*node);
-            container.document().page().client().request_focusing_steps_for_remote_navigable(as<HTML::RemoteNavigable>(*container.content_navigable()), static_cast<HTML::FocusTrigger>(value));
+            container.document().page().client().request_focusing_steps_for_remote_navigable(as<HTML::RemoteNavigable>(*HTML::content_navigable(container)), static_cast<HTML::FocusTrigger>(value));
             return;
         }
         case RustFFI::FocusAction::RequestSequentialFocusNavigationInRemoteNavigable: {
             auto& container = as<HTML::NavigableContainer>(*node);
-            container.document().page().client().request_sequential_focus_navigation_in_remote_navigable(as<HTML::RemoteNavigable>(*container.content_navigable()), value != 0);
+            container.document().page().client().request_sequential_focus_navigation_in_remote_navigable(as<HTML::RemoteNavigable>(*HTML::content_navigable(container)), value != 0);
             return;
         }
         case RustFFI::FocusAction::RequestSequentialFocusNavigationInRemoteParent: {

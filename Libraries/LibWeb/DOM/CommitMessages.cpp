@@ -25,7 +25,7 @@ void CommitMessages::visit_edges(GC::Cell::Visitor& visitor)
 static HTML::LocalNavigable* local_content_navigable(Layout::Node& navigable_container_viewport)
 {
     auto* container = as_if<HTML::NavigableContainer>(navigable_container_viewport.dom_node());
-    return container ? as_if<HTML::LocalNavigable>(container->content_navigable().ptr()) : nullptr;
+    return container ? as_if<HTML::LocalNavigable>(HTML::content_navigable(*container).ptr()) : nullptr;
 }
 
 Layout::Node* CommitMessages::bound_layout_node(Layout::BegunRead const& read, NodeIdentity identity) const

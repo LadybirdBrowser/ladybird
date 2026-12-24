@@ -183,13 +183,13 @@ void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
 void RemoteNavigable::give_natural_size_to_container()
 {
     if (auto container = this->container())
-        container->set_natural_size_of_content_document(m_replicated_state.natural_size_of_active_document);
+        set_natural_size_of_content_document(*container, m_replicated_state.natural_size_of_active_document);
 }
 
 ReplicatedContainerState RemoteNavigable::container_state() const
 {
     if (auto container = this->container())
-        return container->replicated_container_state();
+        return replicated_container_state(*container);
     return m_replicated_state.container;
 }
 

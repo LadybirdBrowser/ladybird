@@ -1146,7 +1146,7 @@ void Page::content_navigable_completely_finished_loading(HTML::CrossProcessId id
     if (!navigable)
         return;
     if (auto container = navigable->container())
-        container->content_navigable_completely_finished_loading();
+        DOM::RustFFI::rust_html_navigable_container_content_navigable_completely_finished_loading(container.ptr());
 }
 
 void Page::discard_provisional_navigable_of(HTML::RemoteNavigable& remote_navigable)
@@ -1158,7 +1158,7 @@ void Page::discard_provisional_navigable_of(HTML::RemoteNavigable& remote_naviga
     navigable->clear_provisional_for();
     if (navigable->is_delaying_load_events())
         navigable->set_delaying_load_events(false);
-    navigable->set_container({}, nullptr);
+    navigable->set_container(nullptr);
     // The tab's stand-in gives the page's traversable back to the RemoteNavigable it stood in for.
     if (m_top_level_traversable.ptr() == navigable.ptr()) {
         m_top_level_traversable = remote_navigable;
@@ -1212,7 +1212,7 @@ void Page::adopt_hosted(HTML::LocalNavigable& navigable)
     VERIFY(remote_navigable && remote_navigable->provisional_navigable().ptr() == &navigable);
 
     if (auto container = remote_navigable->container()) {
-        container->swap_content_navigable_to_local({}, navigable);
+        HTML::swap_content_navigable_to_local({}, *container, navigable);
     } else if (auto parent = remote_navigable->parent()) {
         as<HTML::RemoteNavigable>(*parent).replace_child(*remote_navigable, navigable);
     } else {
@@ -1256,7 +1256,7 @@ void Page::stop_hosting(HTML::LocalNavigable& local_navigable, HTML::ReplicatedN
     }
 
     if (auto container = local_navigable.container()) {
-        container->swap_content_navigable_to_remote({}, move(state));
+        HTML::swap_content_navigable_to_remote({}, *container, move(state));
         return;
     }
 
@@ -1362,12 +1362,12 @@ void Page::finish_discarding()
     client().page_did_close();
 }
 
-void Page::hold_navigable_being_destroyed(Badge<HTML::NavigableContainer>, GC::Ref<HTML::Navigable> navigable)
+void Page::hold_navigable_being_destroyed(GC::Ref<HTML::Navigable> navigable)
 {
     m_navigables_being_destroyed.append(navigable);
 }
 
-void Page::release_navigable_being_destroyed(Badge<HTML::NavigableContainer>, HTML::Navigable& navigable)
+void Page::release_navigable_being_destroyed(HTML::Navigable& navigable)
 {
     m_navigables_being_destroyed.remove_first_matching([&](auto const& held) { return held.ptr() == &navigable; });
 }

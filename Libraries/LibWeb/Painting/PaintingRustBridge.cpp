@@ -298,7 +298,7 @@ static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bo
         .document = static_cast<DOM::Node*>(&const_cast<DOM::Document&>(root.document())),
         .navigable_container_content_document = [](void* document, Layout::RustFFI::FfiNodeIdentity node, void* url_sink) -> Layout::RustFFI::FfiNestedLayoutRoot {
             auto const* container = as_if<HTML::NavigableContainer>(node_identity_of(node).resolve(document_of_dump(document)).ptr());
-            auto const* content_document = container ? container->content_document_without_origin_check() : nullptr;
+            auto const* content_document = container ? HTML::content_document_without_origin_check(*container) : nullptr;
             if (!content_document)
                 return { .has_document = false, .layout_root = nullptr };
             auto serialized_url = content_document->url().serialize();

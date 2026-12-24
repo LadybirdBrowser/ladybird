@@ -143,7 +143,7 @@ EventResult EventHandler::finish_pointer_input(EventResult result, PointerInputO
     if (auto remote_container = outcome.remote_container) {
         if (!remote_target)
             return EventResult::Dropped;
-        *remote_target = RemoteInputEventTarget { as<HTML::NavigableContainer>(*remote_container).content_navigable()->id(), outcome.position_in_remote_container };
+        *remote_target = RemoteInputEventTarget { HTML::content_navigable(as<HTML::NavigableContainer>(*remote_container))->id(), outcome.position_in_remote_container };
     }
     // NB: The nodes and documents may be in a document nested in that of this event handler.
     if (auto document = outcome.middle_button_scroll_document) {

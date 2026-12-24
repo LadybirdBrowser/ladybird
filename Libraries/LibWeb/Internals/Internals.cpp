@@ -1975,7 +1975,7 @@ static Utf16String dump_session_history(HTML::Window& window)
 
 static bool has_populated_document(HTML::Window& window, HTML::HTMLIFrameElement& iframe)
 {
-    auto navigable = iframe.content_navigable();
+    auto navigable = HTML::content_navigable(iframe);
     if (!navigable)
         return false;
     return window.associated_document().page().client().page_did_request_has_populated_document_for_testing(navigable->id());

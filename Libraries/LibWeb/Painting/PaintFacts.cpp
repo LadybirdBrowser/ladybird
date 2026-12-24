@@ -83,7 +83,7 @@ void push_canvas_paint_facts(HTML::HTMLCanvasElement const& canvas)
 
 static Optional<u64> composited_context_id_for_navigable_container(HTML::NavigableContainer const& navigable_container)
 {
-    auto content_navigable = navigable_container.content_navigable();
+    auto content_navigable = HTML::content_navigable(navigable_container);
     if (!content_navigable || content_navigable->has_been_destroyed())
         return {};
     Optional<Web::CompositorContextId> context_id;
@@ -93,7 +93,7 @@ static Optional<u64> composited_context_id_for_navigable_container(HTML::Navigab
     } else {
         auto const& local_navigable = as<HTML::LocalNavigable>(*content_navigable);
         if (local_navigable.has_compositor_context()) {
-            auto const* hosted_document = navigable_container.content_document_without_origin_check();
+            auto const* hosted_document = HTML::content_document_without_origin_check(navigable_container);
             if (!hosted_document || !hosted_document->is_render_blocked())
                 context_id = local_navigable.compositor_context().id();
         }
@@ -106,7 +106,7 @@ static Optional<u64> composited_context_id_for_navigable_container(HTML::Navigab
 bool reconcile_navigable_container_paint_facts(Layout::BegunRead const& read, DOM::Document const& document)
 {
     bool has_composited_context = false;
-    for (auto navigable_container : HTML::NavigableContainer::all_instances()) {
+    for (auto navigable_container : HTML::all_navigable_containers()) {
         if (&navigable_container->document() != &document)
             continue;
         auto const* layout_node = navigable_container->layout_node(read);

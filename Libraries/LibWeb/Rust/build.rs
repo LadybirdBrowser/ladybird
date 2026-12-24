@@ -348,17 +348,11 @@ enum ShellInterface {
 /// The classes whose prefixes lay out the elements whose objects libweb_rust defines.
 const ELEMENT_LAYOUT_CLASSES: [&str; 4] = ["Element", "HTMLElement", "MathMLElement", "SVGElement"];
 
-/// The classes other than the layout classes that add no member to theirs, and from which shells derive.
-const MEMBERLESS_BASE_CLASSES: [&str; 2] = ["FormAssociatedTextControlElement", "NavigableContainer"];
-
 /// Whether an element of the class at `index` in `classes` is the object of its layout class: where the class is a
 /// layout class, or adds no member to one, as a shell does whose base class adds none.
 fn is_memberless_element_class(classes: &[NodeClass], index: usize) -> bool {
     let class = &classes[index];
-    ELEMENT_LAYOUT_CLASSES
-        .iter()
-        .chain(&MEMBERLESS_BASE_CLASSES)
-        .any(|name| *name == class.name)
+    ELEMENT_LAYOUT_CLASSES.contains(&class.name.as_str())
         || (class.shell.is_some()
             && class
                 .parent
