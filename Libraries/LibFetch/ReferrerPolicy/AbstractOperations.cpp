@@ -8,6 +8,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
@@ -193,6 +194,11 @@ Optional<URL::URL> strip_url_for_use_as_referrer(Optional<URL::URL> url, OriginO
 
     // 2. If url’s scheme is a local scheme, then return no referrer.
     if (Fetch::Infrastructure::LOCAL_SCHEMES.span().contains_slow(url->scheme()))
+        return {};
+
+    // AD-HOC: The spec treats the URL of an extension like any other. But it has an ID in it that is unique to the
+    //         profile — so if a site got it as a referrer, it could recognize the user by it.
+    if (URL::is_extension_scheme(url->scheme()))
         return {};
 
     // 3. Set url’s username to the empty string.
