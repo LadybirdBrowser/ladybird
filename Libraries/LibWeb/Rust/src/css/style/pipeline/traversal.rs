@@ -18,6 +18,7 @@ use super::super::container_queries::{ContainerRecords, ContainerVerdict};
 use super::super::custom_property_cascade::{
     LonghandCustomPropertyReads, PreparedCustomFunctions, StyleQueryReferences, value_reads_substitution_subject,
 };
+use super::super::pointer_key::{PointerKey, PointerLookup};
 use super::super::publication::pseudo_kind;
 use super::super::random_bases::RandomBaseRequest;
 use super::super::*;
@@ -601,6 +602,9 @@ struct Scratch<'a> {
     sharing: SharingCache,
     tested_names: super::sharing::TestedNames,
     moved_names: super::custom_property_moves::MovedCustomProperties,
+    /// Updated records keyed by the previous record and the store inherited from the parent.
+    /// The key retains the previous record and the updated record retains the inherited store.
+    moved_records: crate::fast_hash::FastMap<PointerKey<std::sync::Arc<Record>, usize>, std::sync::Arc<Record>>,
     /// The hashes of the keys of the elements and pseudo-elements whose computations waited on
     /// fonts or random base values, where the pass lets another with the same key, which mostly
     /// asks for the same ones, wait for its next round without computing what the first one threw
@@ -651,6 +655,7 @@ impl<'a> Scratch<'a> {
             sharing: SharingCache::default(),
             tested_names: Default::default(),
             moved_names: Default::default(),
+            moved_records: Default::default(),
             waiting_keys: SmallVec::new(),
             own_declaration_lookups: OwnDeclarationLookups::default(),
             table_flags: SmallVec::new(),
@@ -1796,6 +1801,16 @@ impl<'a> Scratch<'a> {
         let Some((handed_down, held)) = records.custom_stores_of(parent) else {
             return false;
         };
+        // Elements without custom declarations take the inherited store unchanged.
+        let inherited_store = old
+            .custom_declarations()
+            .is_none()
+            .then(|| custom_store_identity(handed_down.as_deref()));
+        if let Some(store) = inherited_store
+            && let Some(record) = self.moved_records.get(&PointerLookup::new(old, store))
+        {
+            return self.keep_moved(records, node, record.clone());
+        }
         let custom_properties = match &old.custom_declarations() {
             Some(declarations) => {
                 let subject = SubstitutionSubject::new(context, node, None, Some(parent));
@@ -1847,6 +1862,9 @@ impl<'a> Scratch<'a> {
                 .with_custom_properties(custom_properties.as_ref()),
             header: super::records::RecordHeader::new(old.facts()),
         });
+        if let Some(store) = inherited_store {
+            self.moved_records.insert(PointerKey::new(old, store), record.clone());
+        }
         self.keep_moved(records, node, record)
     }
 
@@ -2476,8 +2494,7 @@ impl<'a> Scratch<'a> {
     }
 }
 
-/// The identity of a store of custom properties a parent holds, which an entry of the matched
-/// declarations cache holds the parent's record for.
+/// The caller must keep the store alive while using its address as a cache key.
 fn custom_store_identity(store: Option<&std::sync::Arc<crate::css::custom_properties::CustomPropertyStore>>) -> usize {
     store.map_or(0, |store| std::sync::Arc::as_ptr(store) as usize)
 }
