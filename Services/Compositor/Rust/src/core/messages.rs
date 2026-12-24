@@ -43,19 +43,20 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown,
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    AddVideoSink, AllocatePlaceholderCanvas, AllocatePlaceholderCanvasResponse, ApplyScrollRequests,
-    AttachCanvasCaptureReader, BeginInputTraceForTesting, BeginInputTraceForTestingResponse, BringVideoSinkUpToDate,
-    BringVideoSinkUpToDateResponse, CaptureCanvas, CaptureImageFrame, ClearPerTestInputStateForTesting,
-    ClearPerTestInputStateForTestingResponse, CommitPlaceholderCanvas, CreateCanvas2dContext, CreateSnapshot,
-    CreateWebglContext, CreateWebglContextResponse, DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext,
-    DestroyWebglContext, DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse,
-    GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity,
-    InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState,
-    PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply,
-    ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot,
-    ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse,
-    RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse, ScrollStateForTesting,
-    ScrollStateForTestingResponse, SetDelayBeforeDecodingStillImagesSmallerForTesting, SetParentContext, ShowDragImage,
+    AddVideoSink, AllocatePlaceholderCanvas, AllocatePlaceholderCanvasResponse, AnimatedImageStateForTesting,
+    AnimatedImageStateForTestingResponse, ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting,
+    BeginInputTraceForTestingResponse, BringVideoSinkUpToDate, BringVideoSinkUpToDateResponse, CaptureCanvas,
+    CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
+    CommitPlaceholderCanvas, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse,
+    DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext, DestroyWebglContext,
+    DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse, GetPlaceholderCanvasPixels,
+    GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity, InvalidateKeyboardScrollState,
+    InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList,
+    RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels,
+    ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink,
+    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
+    RouteFirstWheelStepForTestingResponse, ScrollStateForTesting, ScrollStateForTestingResponse,
+    SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime, SetParentContext, ShowDragImage,
     StillImagePixelsForTesting, StillImagePixelsForTestingResponse, StillImagesAwaitPixelsForTesting,
     StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, TakeInputTraceForTesting,
     TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse,
@@ -610,6 +611,21 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     ) -> Result<(), Misbehavior> {
         self.core
             .decode_still_image_for_page(self.client_id, message.image_id.0, message.reduction_denominator, reply)
+    }
+
+    fn set_image_animation_start_time(&mut self, message: SetImageAnimationStartTime) -> Result<(), Misbehavior> {
+        self.core
+            .set_image_animation_start_time(self.client_id, message.image_id.0, message.start_time);
+        Ok(())
+    }
+
+    fn animated_image_state_for_testing(
+        &mut self,
+        message: AnimatedImageStateForTesting,
+    ) -> Result<AnimatedImageStateForTestingResponse, Misbehavior> {
+        Ok(self
+            .core
+            .animated_image_state_for_testing(self.client_id, message.image_id.0))
     }
 
     fn still_image_pixels_for_testing(

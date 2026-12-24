@@ -154,21 +154,7 @@ void ConnectionFromWebContent::drop_pixels_of_still_image(Compositing::ImageFram
         image->replace_pixels({});
 }
 
-void ConnectionFromWebContent::set_image_animation_start_time(Compositing::ImageFrameResourceId id, Optional<MonotonicTime> start_time)
-{
-    m_compositor_state->set_image_animation_start_time(*this, id, start_time);
-}
-
-Messages::CompositorWebContentServer::AnimatedImageStateForTestingResponse ConnectionFromWebContent::animated_image_state_for_testing(Compositing::ImageFrameResourceId id)
-{
-    auto const* image = m_compositor_state->animated_image(*this, id);
-    if (!image)
-        return { false, 0, 0, 0, false, {} };
-    auto now = MonotonicTime::now();
-    return { image->is_animating(now), image->frame_index_at(now), image->shown_frame_index(), image->loops_completed_at(now), m_open_animations.contains(id), image->shown_frame().size() };
-}
-
-bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::ImageFrameResourceId id, u32 start_frame_index, u8 reduction_denominator)
+bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::ImageFrameResourceId id, u32 start_frame_index, u32 count, u8 reduction_denominator)
 {
     if (!ensure_image_decoder())
         return false;
@@ -176,14 +162,14 @@ bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::Imag
         m_image_decoder->async_open_animation(id.value(), m_registered_image_frames.image_frame(id)->encoded_data());
         return make<IPC::ReplyScope>();
     });
-    m_image_decoder->async_decode_animation_frames(id.value(), start_frame_index, AnimatedImage::FRAMES_PER_REQUEST, reduction_denominator, decode->track([this, id](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
+    m_image_decoder->async_decode_animation_frames(id.value(), start_frame_index, count, reduction_denominator, decode->track([this, id](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
         // NB: Losing the decoder ends all of its decodes together.
         if (response.is_error())
             return;
         m_image_decoder_has_answered = true;
         auto result = response.release_value();
         auto* frames = result.get_pointer<Vector<Gfx::DecodedImageFrame>>();
-        m_compositor_state->animated_image_frames_decoded(*this, id, frames ? move(*frames) : Vector<Gfx::DecodedImageFrame> {});
+        m_compositor_state->animated_image_frames_decoded(*this, id, frames ? frames->span() : ReadonlySpan<Gfx::DecodedImageFrame> {});
     }));
     return true;
 }
@@ -277,7 +263,6 @@ void ConnectionFromWebContent::unregister_image_frame(Compositing::ImageFrameRes
 {
     m_still_image_decodes.remove(image_frame_id);
     m_compositor_state->unregister_still_image(*this, image_frame_id);
-    close_animation(image_frame_id);
     m_compositor_state->unregister_animated_image(*this, image_frame_id);
     m_registered_image_frames.unregister_image_frame(image_frame_id);
 }

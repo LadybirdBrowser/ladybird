@@ -51,7 +51,7 @@ pub(super) fn reduction_denominator_for_draws_at(device_pixels_per_image_pixel: 
 }
 
 /// The size of an image decoded at 1/`reduction_denominator` of `natural_size`, as `Gfx::reduced_size` has it.
-fn reduced_size(natural_size: IntSize, reduction_denominator: u8) -> IntSize {
+pub(super) fn reduced_size(natural_size: IntSize, reduction_denominator: u8) -> IntSize {
     let reduced = |size: i32| (size as u32).div_ceil(u32::from(reduction_denominator)) as i32;
     IntSize {
         width: reduced(natural_size.width),
@@ -639,6 +639,7 @@ impl CompositorCore {
     pub fn image_decoder_changed(&self, client: WebContentClientId, last_one_had_answered: bool) {
         let _entered = self.enter();
 
+        self.animated_images_lose_decoder(client);
         self.change_still_images_of(client, |images| {
             images.decoder_is_gone(last_one_had_answered, MonotonicTime::now());
         });

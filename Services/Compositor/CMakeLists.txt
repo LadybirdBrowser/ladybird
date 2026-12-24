@@ -1,5 +1,4 @@
 set(SOURCES
-    AnimatedImage.cpp
     BackingStoreFactory.cpp
     BitmapExport.cpp
     CanvasHost.cpp

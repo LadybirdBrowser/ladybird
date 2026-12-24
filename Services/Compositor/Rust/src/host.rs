@@ -10,8 +10,9 @@
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use ak::time::Duration;
-use libcompositing_rust::scrolling::CompositorContextId;
+use libcompositing_rust::display_list::commands::CompositorContextId;
 use libgfx_rust::IntRect;
+use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
@@ -103,6 +104,8 @@ pub enum Timer {
     UnpaintedVideoSinksAreDueForUpdate,
     /// A still image is decoded that waited to be, or lets go of its pixels.
     StillImagesAreDue,
+    /// An animated image moves on to another frame, or has other frames decoded.
+    AnimatedImagesAreDue,
 }
 
 // The host knows a timer by a number of its own, which stays the same for as long as the timer exists.
@@ -211,8 +214,21 @@ pub struct FfiCompositorCoreHost {
     /// Arguments: the client, and the id of a still image. The core hears nothing more of the decode it asked for.
     pub cancel_decode_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
     pub drop_pixels_of_still_image: unsafe extern "C" fn(*mut c_void, u64, u64),
-    /// Has the host look, on a later turn, for animated images that it can go on with, or that need more detail.
-    pub animated_images_came_into_view: unsafe extern "C" fn(*mut c_void),
+    /// Arguments: the client, the id of an animated image it registered, the first frame to decode, how many to decode, and the
+    /// reduction to decode them at. The host opens the animation if it is not open, and hands the core the frames on a later
+    /// turn. It answers false as `decode_still_image` does.
+    pub decode_frames_of_animated_image: unsafe extern "C" fn(*mut c_void, u64, u64, u32, u32, u8) -> bool,
+    pub close_animation: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Arguments: the client, the id of an image it registered, the `Gfx::DecodedImageFrame` that the image now shows, and what
+    /// receives the ids of the contexts that draw the image.
+    pub replace_pixels_of_image: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        u64,
+        *const c_void,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, ak::Span<'_, u64>),
+    ),
 }
 
 type PostEncodedMessage = unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>);
@@ -368,9 +384,58 @@ impl Host {
         unsafe { (self.ffi.drop_pixels_of_still_image)(self.ffi.host, client_id.0, id) };
     }
 
-    pub fn animated_images_came_into_view(&self) {
+    #[must_use]
+    pub fn decode_frames_of_animated_image(
+        &self,
+        client_id: WebContentClientId,
+        id: u64,
+        start_frame_index: u32,
+        count: u32,
+        reduction_denominator: u8,
+    ) -> bool {
         // SAFETY: The host outlives this.
-        unsafe { (self.ffi.animated_images_came_into_view)(self.ffi.host) };
+        unsafe {
+            (self.ffi.decode_frames_of_animated_image)(
+                self.ffi.host,
+                client_id.0,
+                id,
+                start_frame_index,
+                count,
+                reduction_denominator,
+            )
+        }
+    }
+
+    pub fn close_animation(&self, client_id: WebContentClientId, id: u64) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.close_animation)(self.ffi.host, client_id.0, id) };
+    }
+
+    /// Answers which contexts draw the image.
+    pub fn replace_pixels_of_image(
+        &self,
+        client_id: WebContentClientId,
+        id: u64,
+        frame: &ImageFrameHandle,
+    ) -> Vec<CompositorContextId> {
+        unsafe extern "C" fn receive(receiver: *mut c_void, context_ids: ak::Span<'_, u64>) {
+            // SAFETY: The receiver is the list below.
+            let receiver = unsafe { &mut *receiver.cast::<Vec<CompositorContextId>>() };
+            receiver.extend(context_ids.as_slice().iter().copied().map(CompositorContextId));
+        }
+        let mut context_ids: Vec<CompositorContextId> = Vec::new();
+        // SAFETY: The host outlives this, copies the frame, and calls back during the call.
+        unsafe {
+            (self.ffi.replace_pixels_of_image)(
+                self.ffi.host,
+                client_id.0,
+                id,
+                frame.as_raw(),
+                (&raw mut context_ids).cast(),
+                receive,
+            );
+        }
+        context_ids
     }
 
     pub fn overlay_label_shaper(&self, context_id: CompositorContextId) -> ContextOverlayLabelShaper<'_> {
