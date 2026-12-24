@@ -37,9 +37,9 @@ pub use allocator::{
 };
 pub use block::{BlockDescriptor, rust_gc_block_descriptor_table, rust_gc_card_table};
 pub use block_pool::{
-    BlockPool, rust_gc_block_pool_allocate_block, rust_gc_block_pool_block_count, rust_gc_block_pool_create,
-    rust_gc_block_pool_deallocate_block, rust_gc_block_pool_destroy, rust_gc_block_pool_return_freed_blocks_to_system,
-    rust_gc_heap_region_committed_end, rust_gc_heap_region_init,
+    BlockPool, rust_gc_address_space_size, rust_gc_block_pool_allocate_block, rust_gc_block_pool_block_count,
+    rust_gc_block_pool_create, rust_gc_block_pool_deallocate_block, rust_gc_block_pool_destroy,
+    rust_gc_block_pool_return_freed_blocks_to_system, rust_gc_heap_region_committed_end, rust_gc_heap_region_init,
 };
 pub use compaction::{CompactionCandidate, CompactionSelection, rust_gc_compaction_select};
 pub use evacuation::{

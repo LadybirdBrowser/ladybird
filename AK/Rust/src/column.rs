@@ -17,7 +17,7 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
 
-use crate::region::Region;
+use crate::region::{Kind, Region};
 
 /// A column is at its limit, and has no room for what was to be added.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,7 @@ impl<T: Copy> Column<T> {
             .checked_mul(size_of::<T>())
             .expect("the limit of a column fits in the address space");
         Self {
-            region: Region::new(size, name),
+            region: Region::new(size, Kind::Job, name),
             len: 0,
             capacity: 0,
             limit,
@@ -305,7 +305,7 @@ mod tests {
     fn a_column_with_a_smaller_reservation_refuses_growth_without_taking_memory() {
         let mut column = Column::<[u8; 3]>::new(1 << 20, c"test");
         assert_eq!(column.limit(), 1 << 20);
-        column.region = Region::new(256 * 1024, c"test");
+        column.region = Region::new(256 * 1024, Kind::Job, c"test");
         column.push([1; 3]);
         let memory = column.memory();
         let room = column.region.reserved() / 3;

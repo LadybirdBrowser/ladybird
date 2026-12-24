@@ -9,7 +9,7 @@
 use core::cell::Cell;
 use core::ffi::CStr;
 
-use crate::region::Region;
+use crate::region::{Kind, Region};
 
 /// A fixed number of 32-bit words in memory that comes straight from the system, and goes back to it when the chunk
 /// is dropped.
@@ -28,7 +28,7 @@ impl WordChunk {
         let size = len
             .checked_mul(size_of::<u32>())
             .expect("a chunk fits in the address space");
-        let mut region = Region::new(size, name);
+        let mut region = Region::new(size, Kind::Job, name);
         // NB: A page of the chunk takes memory when it is first written, not here.
         region.commit(size);
         Self { region, len }

@@ -48,6 +48,7 @@ mod zone_map;
 pub use column::{Column, ColumnFull};
 pub use fast_hash::FastHasher;
 pub use generic_lexer::GenericLexer;
+pub use region::address_space_size;
 pub use row_block::{RowBlock, RowBlockFull, RowList};
 pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};

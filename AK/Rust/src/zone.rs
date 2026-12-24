@@ -10,6 +10,7 @@
 //! its end and takes none of it back one piece at a time: `reset()` drops all the data in one step, and the memory
 //! serves the next job. So a job that makes many lists and tables makes no block of a heap, the data of its steps is
 //! side by side in memory, and all the memory can go back to the system at any time between two jobs (see `trim()`).
+//! In a small address space, the range can be smaller than what a job needs. The zone then continues in another one.
 //!
 //! A `ZoneVec` is a list in a zone that grows like a `Vec`. The data in a zone is plain: nothing in a zone is dropped,
 //! so a zone and its lists do not hold types that have to be dropped (see `PLAIN`).
@@ -23,11 +24,14 @@ use core::mem::{MaybeUninit, needs_drop};
 use core::ops::{Deref, DerefMut};
 use core::ptr::NonNull;
 
-use crate::region::Region;
+use crate::region::{Kind, Region};
 
 /// Memory for the data of one job. What it gives out lives until the zone is reset, which needs the zone to itself.
 pub struct Zone {
+    /// The region that the zone gives out memory of.
     region: RefCell<Region>,
+    /// The regions that had no room for more, from the first one, each with how many bytes of it are given out.
+    full_regions: RefCell<Vec<(Region, usize)>>,
     /// Where the memory of the region starts, once it has some.
     base: Cell<NonNull<u8>>,
     /// How many bytes from the start of the region the zone can give out without growing: those of the region that
@@ -35,8 +39,10 @@ pub struct Zone {
     usable: Cell<usize>,
     /// How many bytes the zone gives out at most. The region may have more, as it is a whole number of pages.
     limit: usize,
-    /// How many bytes are given out. They are the first ones of the region.
+    /// How many bytes of the region are given out. They are its first ones.
     used: Cell<usize>,
+    /// How many bytes of the full regions are given out.
+    used_in_full_regions: Cell<usize>,
 }
 
 /// Fails to compile for a type that has to be dropped. Nothing in a zone is dropped.
@@ -62,67 +68,118 @@ impl Zone {
     /// The limit is not a budget: a zone that is asked for more panics. The owner of a zone makes the limit far
     /// above what its jobs may use, and stops a job that uses too much (see `used()`).
     pub fn new(limit: usize, name: &'static CStr) -> Self {
-        let region = Region::new(limit, name);
+        let region = Region::new(limit, Kind::ThreadWork, name);
         Self {
             base: Cell::new(region.base()),
             region: RefCell::new(region),
+            full_regions: RefCell::new(Vec::new()),
             usable: Cell::new(0),
             limit,
             used: Cell::new(0),
+            used_in_full_regions: Cell::new(0),
         }
     }
 
     /// How many bytes the zone has given out since it was last reset.
     pub fn used(&self) -> usize {
-        self.used.get()
+        self.used_in_full_regions.get() + self.used.get()
     }
 
     /// How many bytes of memory the zone has taken from the system.
     pub fn memory(&self) -> usize {
-        self.region.borrow().committed()
+        let full_regions = self.full_regions.borrow();
+        let in_full_regions: usize = full_regions.iter().map(|(region, _)| region.committed()).sum();
+        in_full_regions + self.region.borrow().committed()
     }
 
-    /// Drops all the data in the zone. The zone keeps its memory.
+    /// Drops all the data in the zone. The zone keeps the memory of its first region.
     pub fn reset(&mut self) {
-        self.used.set(0);
+        self.go_back(0, 0);
     }
 
-    /// Gives memory back to the system: all that is past the data and past the first `keep` bytes.
+    /// Drops the data past the first `used` bytes of the region that has `full_region_count` regions before it.
+    fn go_back(&mut self, full_region_count: usize, used: usize) {
+        let full_regions = self.full_regions.get_mut();
+        if full_region_count < full_regions.len() {
+            let (region, _) = full_regions.swap_remove(full_region_count);
+            full_regions.truncate(full_region_count);
+            let used_in_full_regions = full_regions.iter().map(|(_, used)| used).sum();
+            self.used_in_full_regions.set(used_in_full_regions);
+            self.base.set(region.base());
+            self.usable
+                .set(region.committed().min(self.limit - used_in_full_regions));
+            *self.region.get_mut() = region;
+        }
+        self.used.set(used);
+    }
+
+    /// Gives memory back to the system: all of the region in use that is past the data and past the first `keep` bytes.
     pub fn trim(&mut self, keep: usize) {
         let region = self.region.get_mut();
         region.decommit_past(self.used.get().max(keep.min(region.reserved())));
-        self.usable.set(region.committed().min(self.limit));
+        self.usable
+            .set(region.committed().min(self.limit - self.used_in_full_regions.get()));
     }
 
     /// Runs `job` with the zone and then drops all the data that `job` put in it. The zone must be empty of borrows,
     /// as for `reset()`, so this is for a zone that holds only the data of one step at a time.
     pub fn scope<R>(&mut self, job: impl for<'zone> FnOnce(&'zone Zone) -> R) -> R {
-        let mark = self.used.get();
+        let mark = (self.full_regions.get_mut().len(), self.used.get());
         let result = job(self);
         // NB: `job` cannot return what borrows from the zone, so nothing refers to the data past the mark.
-        self.used.set(mark);
+        self.go_back(mark.0, mark.1);
         result
     }
 
-    /// Takes memory until at least the first `size` bytes of the region are memory.
+    /// Takes memory until at least the first `size` bytes of the region are memory. Returns false if the region does not
+    /// have that much address space (see `Region::take_address_space()`).
     #[cold]
-    fn grow(&self, size: usize) {
+    fn grow(&self, size: usize) -> bool {
         let mut region = self.region.borrow_mut();
-        assert!(size <= self.limit, "a zone gives out no more than {} bytes", self.limit);
+        let limit = self.limit - self.used_in_full_regions.get();
+        assert!(size <= limit, "a zone gives out no more than {} bytes", self.limit);
         region.reserve(size);
+        if size > region.reserved() {
+            return false;
+        }
         let step = region.committed().clamp(Self::MIN_GROWTH, Self::MAX_GROWTH);
         // NB: Memory that is taken and never written costs nothing on Unix, where a page becomes real when it is
         //     first written, so the steps can be large.
         let wanted = size.max(region.committed() + step).min(region.reserved());
         region.commit(wanted);
         self.base.set(region.base());
-        self.usable.set(region.committed().min(self.limit));
-        // NB: A region can get less address space than the limit (see Region::take_address_space()).
-        assert!(
-            size <= self.usable.get(),
-            "a zone got address space for no more than {} bytes",
-            region.reserved()
-        );
+        self.usable.set(region.committed().min(limit));
+        true
+    }
+
+    /// Gives out the bytes from `start` to `end` of the region, which are not all memory yet, or as many bytes of a new
+    /// region if this one has no room for them.
+    #[cold]
+    #[inline(never)]
+    fn take_new_memory(&self, start: usize, end: usize) -> NonNull<u8> {
+        if self.grow(end) {
+            self.used.set(end);
+            // SAFETY: `start` is at most `end`, and the first `end` bytes of the region are memory.
+            return unsafe { self.base.get().add(start) };
+        }
+        let size = end - start;
+        self.start_region(size);
+        self.used.set(size);
+        self.base.get()
+    }
+
+    /// Continues in a new region, with at least `size` bytes of memory. The full one stays where it is, with its data.
+    fn start_region(&self, size: usize) {
+        let used = self.used();
+        let name = self.region.borrow().name();
+        let full_region = self
+            .region
+            .replace(Region::new(self.limit - used, Kind::ThreadWork, name));
+        self.full_regions.borrow_mut().push((full_region, self.used.get()));
+        self.used_in_full_regions.set(used);
+        self.used.set(0);
+        self.usable.set(0);
+        assert!(self.grow(size), "a new region has room for what it is made for");
     }
 
     /// Gives out `size` bytes at a multiple of `align`, which is a power of two and at most 4096.
@@ -134,7 +191,7 @@ impl Zone {
             .checked_add(size)
             .expect("the data of a zone fits in the address space");
         if end > self.usable.get() {
-            self.grow(end);
+            return self.take_new_memory(start, end);
         }
         self.used.set(end);
         // SAFETY: `start` is at most `usable`, so the address is in the region or one past its memory.
@@ -142,7 +199,8 @@ impl Zone {
     }
 
     /// Makes the slice of `len` values at `first` have room for `new_len` values, which is more, where it is. That
-    /// works if the slice is the last thing that the zone gave out. What the slice holds stays.
+    /// works if the slice is the last thing that the zone gave out, and its region has the room. What the slice holds
+    /// stays.
     ///
     /// # Safety
     ///
@@ -157,8 +215,8 @@ impl Zone {
         if len == 0 {
             return None;
         }
-        // NB: The slice is memory of the region, so it starts at or after the base.
-        let start = first.addr().get() - self.base.get().addr().get();
+        // NB: A slice in a full region starts before the base, or past all that is given out of the region in use.
+        let start = first.addr().get().checked_sub(self.base.get().addr().get())?;
         if start + len * size_of::<T>() != self.used.get() {
             return None;
         }
@@ -166,8 +224,8 @@ impl Zone {
             .checked_mul(size_of::<T>())
             .and_then(|size| start.checked_add(size))
             .expect("the data of a zone fits in the address space");
-        if end > self.usable.get() {
-            self.grow(end);
+        if end > self.usable.get() && !self.grow(end) {
+            return None;
         }
         self.used.set(end);
         // SAFETY: The bytes from `start` to `end` are memory of the region: the slice of the caller, which starts at
@@ -196,7 +254,7 @@ impl Zone {
         // SAFETY: take() gave out `size` bytes of the memory of the region at an address aligned for `T`, which it
         //         gives out to nothing else before the zone is reset, and a reset needs the zone to itself, so
         //         nothing else refers to them for as long as the zone is borrowed. The region keeps its memory where
-        //         it is for as long as the zone lives. A `MaybeUninit` may hold any bytes.
+        //         it is for as long as the zone has it, full or not. A `MaybeUninit` may hold any bytes.
         unsafe { crate::slice_from_raw_parts_mut(first.as_ptr(), len) }
     }
 
@@ -828,6 +886,64 @@ mod tests {
         assert_eq!(zone.memory(), memory);
     }
 
+    /// A zone whose first region is small, as in a small address space, and how many bytes that region has.
+    fn zone_with_small_region(limit: usize) -> (Zone, usize) {
+        let mut zone = Zone::new(limit, c"test");
+        zone.region = RefCell::new(Region::new(64 * 1024, Kind::ThreadWork, c"test"));
+        let room = zone.region.get_mut().reserved();
+        (zone, room)
+    }
+
+    #[test]
+    fn a_zone_continues_in_a_new_region_when_one_is_full() {
+        let (mut zone, room) = zone_with_small_region(1 << 22);
+        let first = zone.alloc_slice_fill(room - 100, 9u8);
+        let address = first.as_ptr();
+        // NB: The list starts in the first region, and moves to the second when it has to grow.
+        let mut list = ZoneVec::new_in(&zone);
+        for value in 0..1000u32 {
+            list.push(value);
+        }
+        assert_eq!(zone.full_regions.borrow().len(), 1);
+        assert!(first.iter().all(|value| *value == 9));
+        assert!(list.iter().copied().eq(0..1000));
+        assert!(zone.used() > room);
+        assert!(zone.memory() > room);
+
+        zone.reset();
+        assert_eq!(zone.used(), 0);
+        assert!(zone.full_regions.get_mut().is_empty());
+        assert_eq!(zone.alloc_slice_fill(room, 1u8).as_ptr(), address);
+    }
+
+    #[test]
+    fn a_scope_drops_the_regions_that_it_started() {
+        let (mut zone, room) = zone_with_small_region(1 << 22);
+        zone.alloc_slice_fill(100, 5u8);
+        for _ in 0..3 {
+            let used = zone.scope(|zone| {
+                let slices = [room, 2 * room, 1000].map(|len| zone.alloc_slice_fill(len, 6u8));
+                assert!(slices.iter().all(|slice| slice.iter().all(|value| *value == 6)));
+                zone.used()
+            });
+            assert_eq!(used, 100 + 3 * room + 1000);
+            assert_eq!(zone.used(), 100);
+            assert!(zone.full_regions.get_mut().is_empty());
+        }
+        // SAFETY: The first 100 bytes of the region are the slice from above, which nothing else refers to.
+        let kept = unsafe { crate::slice_from_raw_parts(zone.base.get().as_ptr(), 100) };
+        assert!(kept.iter().all(|value| *value == 5));
+    }
+
+    #[test]
+    #[should_panic(expected = "a zone gives out no more than 100000 bytes")]
+    fn a_zone_panics_at_its_limit_in_a_later_region() {
+        let (zone, room) = zone_with_small_region(100_000);
+        zone.alloc_slice_fill(room, 0u8);
+        zone.alloc_slice_fill(100_000 - room, 0u8);
+        zone.alloc(0u8);
+    }
+
     #[test]
     #[should_panic(expected = "a zone gives out no more than")]
     fn a_zone_panics_at_its_limit() {
@@ -855,44 +971,30 @@ mod tests {
         const ADDRESS_SPACE: libc::rlim_t = 48 << 30;
         const IN_LIMITED_PROCESS: &str = "AK_TEST_IN_LIMITED_ADDRESS_SPACE";
 
-        // NB: The test runs again in a process with less address space, once to see a zone refuse more than it has,
-        //     which panics, and once for the rest.
-        const OVER_THE_LIMIT: &str = "over the limit";
-        let Some(mode) = std::env::var_os(IN_LIMITED_PROCESS) else {
+        if std::env::var_os(IN_LIMITED_PROCESS).is_none() {
             let (_, module) = module_path!().split_once("::").expect("the module is in a crate");
             let name = format!("{module}::zones_work_in_less_address_space_than_their_limits_take");
-            let run = |mode: &str| {
-                let mut command = std::process::Command::new(std::env::current_exe().expect("the test has a path"));
-                command.args([name.as_str(), "--exact"]).env(IN_LIMITED_PROCESS, mode);
-                // SAFETY: setrlimit() is async-signal-safe, and the closure reads nothing but its own copy of a number.
-                unsafe {
-                    command.pre_exec(|| {
-                        let limit = libc::rlimit {
-                            rlim_cur: ADDRESS_SPACE,
-                            rlim_max: ADDRESS_SPACE,
-                        };
-                        if libc::setrlimit(libc::RLIMIT_AS, &limit) == 0 {
-                            Ok(())
-                        } else {
-                            Err(std::io::Error::last_os_error())
-                        }
-                    });
-                }
-                command.output().expect("the test runs again")
-            };
-            // NB: A test binary that aborts on a panic runs each test in a process of its own, and prints what a
-            //     failing one printed with the results.
-            let refused = run(OVER_THE_LIMIT);
-            let printed = String::from_utf8_lossy(&refused.stdout) + String::from_utf8_lossy(&refused.stderr);
-            assert!(
-                !refused.status.success() && printed.contains("a zone got address space for no more than"),
-                "a zone gives out no more than its address space: {printed}"
-            );
-            let output = run("within the limit");
+            let mut command = std::process::Command::new(std::env::current_exe().expect("the test has a path"));
+            command.args([name.as_str(), "--exact"]).env(IN_LIMITED_PROCESS, "1");
+            // SAFETY: setrlimit() is async-signal-safe, and the closure reads nothing but its own copy of a number.
+            unsafe {
+                command.pre_exec(|| {
+                    let limit = libc::rlimit {
+                        rlim_cur: ADDRESS_SPACE,
+                        rlim_max: ADDRESS_SPACE,
+                    };
+                    if libc::setrlimit(libc::RLIMIT_AS, &limit) == 0 {
+                        Ok(())
+                    } else {
+                        Err(std::io::Error::last_os_error())
+                    }
+                });
+            }
+            let output = command.output().expect("the test runs again");
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(output.status.success() && stdout.contains("1 passed"), "{stdout}");
             return;
-        };
+        }
 
         let zones: Vec<Zone> = (0..8).map(|_| Zone::new(LIMIT, c"test")).collect();
         for (index, zone) in zones.iter().enumerate() {
@@ -901,10 +1003,8 @@ mod tests {
         let smallest = zones.last().expect("there are zones");
         let reserved = smallest.region.borrow().reserved();
         assert!(reserved < LIMIT);
-        if mode == OVER_THE_LIMIT {
-            smallest.alloc_uninit_slice::<u8>(reserved + 1);
-            unreachable!("a zone gave out more than its {reserved} bytes of address space");
-        }
+        assert_eq!(smallest.alloc_uninit_slice::<u8>(reserved + 1).len(), reserved + 1);
+        assert!(smallest.used() > reserved);
 
         // NB: With a single page of address space left, a zone still gives out what fits in it.
         let last = Zone::new(LIMIT, c"test");
