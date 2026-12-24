@@ -33,6 +33,7 @@
 <div class="scenario" id="read-through"><div id="read-through-box"><p id="read-through-first">one two three four five six seven eight nine ten eleven twelve</p><div id="read-through-spacer" style="height: 10px"></div></div></div>
 <div class="scenario" id="settled"><div class="float" style="width: 20px; height: 15px"></div><div id="settled-before" style="height: 20px; margin-bottom: 10px"></div><div id="settled-box" style="padding-top: 1px">one two three four five six seven eight nine ten eleven twelve</div></div>
 <div class="scenario" id="carries"><div id="carries-spacer" style="height: 10px"></div><div id="carries-box"><div class="float" style="width: 20px; height: 30px"></div>one two three</div><p id="carries-beside">one two three four five six seven eight nine ten eleven twelve</p><p id="carries-clear" style="clear: left">one two</p></div>
+<div class="scenario" id="shaped"><div id="shaped-spacer" style="height: 10px"></div><div id="shaped-box"><div class="float" style="width: 100px; height: 40px; shape-outside: inset(0 60px 0 0)"></div>one</div><p id="shaped-beside">one two</p></div>
 <div class="scenario" id="reader"><div id="reader-box"><div class="float" style="width: 20px; height: 30px"></div><div class="float" style="float: right; width: 30px; height: 30px"></div>one two three</div><p id="reader-beside">one two</p></div>
 <div class="scenario" id="grows-root"><div class="scenario" id="grows-root-inner"><div id="grows-root-box"><div class="float" style="width: 20px; height: 60px"></div>one</div><p id="grows-root-edited">one two</p></div><p>after</p></div>
 <div class="scenario" id="right-of-root"><div style="width: 150px"><div id="right-of-root-box"><div class="float" style="float: right; width: 20px; height: 30px"></div>one</div><p id="right-of-root-beside">one two three four five six seven eight nine ten eleven twelve</p></div></div>
@@ -178,6 +179,10 @@
         });
         step("a box carries the float it placed", "carries", ["carries-box", "carries-beside", "carries-clear"], () => {
             byId("carries-spacer").style.height = "25px";
+        });
+        step("text wraps around a float in a moved box", "shaped", ["shaped-box", "shaped-beside"], () => {
+            byId("shaped-spacer").style.height = "60px";
+            byId("shaped-beside").firstChild.data = "one two three four five six seven eight nine ten";
         });
         step("a box read the float a reused box placed", "reader", ["reader-box", "reader-beside"], () => {
             byId("reader-beside").firstChild.data = "one two three four five six seven eight nine ten eleven twelve";
