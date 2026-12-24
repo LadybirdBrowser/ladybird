@@ -291,34 +291,40 @@ impl<'pass> AbsposEngine<'pass> {
         }
     }
 
-    fn translation_between_payload_resting_spaces(&self, from_space: Node, to_space: Node) -> FfiCssPixelPoint {
-        if from_space == to_space || from_space.is_invalid() || to_space.is_invalid() {
-            return FfiCssPixelPoint::default();
+    fn payload_rect_in_entry_space(&self, mut rect: CssPixelRect, mut from: Node, mut to: Node) -> CssPixelRect {
+        if from.is_invalid() || to.is_invalid() {
+            return rect;
         }
-        let mut merge_point = from_space;
-        while merge_point != to_space && !self.pass.is_ancestor(merge_point, to_space, self.state.root()) {
-            merge_point = self.placement_containing_block(merge_point);
-            assert!(!merge_point.is_invalid());
+        // A pending fragment still holds its rects in its own writing mode until placement propagates them.
+        let frame = formatting_context::frame_established_by(&self.pass, from);
+        if frame != self.pass.frame
+            && let Some(cells) = self
+                .placed_box_fragments()
+                .cells_of_placed_containing_block(from, frame)
+        {
+            let size = frame.size_to_physical(cells.content_inline_size, cells.content_block_size);
+            rect = frame.rect_in(rect, self.pass.frame, size);
         }
-        let offset_relative_to_merge_point = |descendant: Node| {
-            let mut offset = FfiCssPixelPoint::default();
-            let mut current = descendant;
-            while current != merge_point {
-                let content_offset = self
-                    .placement_of(current)
-                    .map_or(FfiCssPixelPoint::default(), |placement| {
-                        placement.content_offset_in_containing_block
-                    });
-                offset = formatting_context::point_add(offset, content_offset);
-                current = self.placement_containing_block(current);
-                assert!(!current.is_invalid());
+        let mut from_offset = FfiCssPixelPoint::default();
+        let mut to_offset = FfiCssPixelPoint::default();
+        // Each containing block precedes the box it contains in tree order. Advancing the later box can't skip
+        // a common containing block, even when a fixed box skips a positioned ancestor.
+        while from != to {
+            let (space, offset) = if self.pass.is_before(from, to) {
+                (&mut to, &mut to_offset)
+            } else {
+                (&mut from, &mut from_offset)
+            };
+            if let Some(placement) = self.placement_of(*space) {
+                *offset = formatting_context::point_add(*offset, placement.content_offset_in_containing_block);
             }
-            offset
-        };
-        formatting_context::point_sub(
-            offset_relative_to_merge_point(from_space),
-            offset_relative_to_merge_point(to_space),
-        )
+            *space = self.placement_containing_block(*space);
+            assert!(!space.is_invalid());
+        }
+        let translation = formatting_context::point_sub(from_offset, to_offset);
+        rect.x += translation.x;
+        rect.y += translation.y;
+        rect
     }
 
     /// The fragments of the run this engine lays out boxes in, where its placements are kept.
@@ -695,8 +701,7 @@ impl AbsposEngine<'_> {
             .fragments
             .and_then(|fragments| fragments.find_anchor_candidate(anchor_box))
             .expect("an accepted anchor is placed in the draining subtree and propagated here");
-        let fold_into_entry_space =
-            self.translation_between_payload_resting_spaces(coordinate_space_box, entry_coordinate_space_box);
+        let rect = self.payload_rect_in_entry_space(rect, coordinate_space_box, entry_coordinate_space_box);
         // NB: Placement compensates only for the scroll of the default anchor, and shifts the anchors in its scroll
         //     container along with it, so only those are moved here, each by what moves the default anchor. The others
         //     stay where placement sees them.
@@ -715,10 +720,10 @@ impl AbsposEngine<'_> {
             CssPixelPoint::default()
         };
         CssPixelRect {
-            x: rect.x + fold_into_entry_space.x - entry_containing_block_geometry.content_origin_in_entry_space.x
+            x: rect.x - entry_containing_block_geometry.content_origin_in_entry_space.x
                 + entry_containing_block_geometry.padding_left
                 - scroll_offset.x,
-            y: rect.y + fold_into_entry_space.y - entry_containing_block_geometry.content_origin_in_entry_space.y
+            y: rect.y - entry_containing_block_geometry.content_origin_in_entry_space.y
                 + entry_containing_block_geometry.padding_top
                 - scroll_offset.y,
             width: rect.width,
@@ -4095,11 +4100,10 @@ impl<'pass> AbsposEngine<'pass> {
         }
         let fragments = self.fragments?;
         let (rect, payload_space) = fragments.find_inline_containing_block_rect(child.inline_containing_block())?;
-        let fold_into_entry_space =
-            self.translation_between_payload_resting_spaces(payload_space, child.coordinate_space_box);
+        let rect = self.payload_rect_in_entry_space(rect, payload_space, child.coordinate_space_box);
         Some(CssPixelRect {
-            x: rect.x + fold_into_entry_space.x - containing_block_geometry.content_origin_in_entry_space.x,
-            y: rect.y + fold_into_entry_space.y - containing_block_geometry.content_origin_in_entry_space.y,
+            x: rect.x - containing_block_geometry.content_origin_in_entry_space.x,
+            y: rect.y - containing_block_geometry.content_origin_in_entry_space.y,
             width: rect.width,
             height: rect.height,
         })

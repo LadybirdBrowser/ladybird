@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #container { transform: scale(1); width: 300px; height: 200px; }
+    #middle { position: absolute; left: 30px; top: 20px; }
+    #anchor { anchor-name: --a; width: 20px; height: 10px; margin-left: 60px; }
+    #outer { position: fixed; left: 7px; top: 9px; width: 50px; height: 40px; }
+    #inner {
+        position: fixed;
+        right: anchor(--a left, 1px);
+        top: anchor(--a bottom, 2px);
+        width: anchor-size(--a width, 5px);
+        height: 5px;
+    }
+</style>
+<div id="container">
+    <div id="middle">
+        <div id="anchor"></div>
+        <div id="outer"><div id="inner"></div></div>
+    </div>
+</div>
+<script>
+    test(() => {
+        const middle = document.getElementById("middle");
+        const outer = document.getElementById("outer");
+        const inner = document.getElementById("inner");
+        function check(label) {
+            const { x, y, width } = inner.getBoundingClientRect();
+            println(`${label}: ${x},${y} width ${width}`);
+        }
+        check("Absolute ancestor");
+        middle.style.writingMode = "vertical-rl";
+        check("Vertical ancestor");
+        middle.style.writingMode = "";
+        middle.style.position = "fixed";
+        check("Fixed ancestor");
+        middle.style.position = "relative";
+        check("Relative ancestor");
+        middle.style.left = "45px";
+        middle.style.top = "13px";
+        check("Moved relative ancestor");
+        outer.style.transform = "scale(1)";
+        check("Anchor outside the containing block");
+    });
+</script>
