@@ -1675,6 +1675,11 @@ impl Procedures<'_> {
                 AnimationPlayState::Finished | AnimationPlayState::Running
             ) {
                 // 1. Schedule a pending play task
+                // AD-HOC: As the play procedure does, an animation that had no pending task waits on a new ready
+                //         promise for it. This matches other engines.
+                if !self.pending() {
+                    self.emit(HostEffectKind::ReplaceReadyPromise);
+                }
                 self.set_has_pending_play_task(true);
             }
 
