@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    .box { width: 50px; height: 50px; background: green; }
+    #out-of-view { margin-top: 5000px; }
+</style>
+<div class="box" id="moved-once"></div>
+<div class="box" id="moved"></div>
+<div class="box" id="out-of-view"></div>
+<script>
+    promiseTest(async () => {
+        const transformsInMotion = () => internals.compositorScrollState().transformsInMotion;
+        const movedOnce = document.getElementById("moved-once");
+        const moved = document.getElementById("moved");
+        const outOfView = document.getElementById("out-of-view");
+        for (const box of [movedOnce, moved, outOfView])
+            box.style.transform = "translateX(1px)";
+        await animationFrame();
+        await animationFrame();
+        movedOnce.style.transform = "translateX(20px)";
+        await animationFrame();
+        await animationFrame();
+        println(`transforms in motion after a box moved once: ${transformsInMotion()}`);
+
+        let step = 0;
+        const moveUntil = async (box, condition) => {
+            while (!condition()) {
+                box.style.transform = `translateX(${step++ % 100}px)`;
+                await animationFrame();
+            }
+        };
+        await moveUntil(moved, () => transformsInMotion() === 1);
+        println(`transforms in motion while a box in view keeps moving: ${transformsInMotion()}`);
+
+        await waitForCondition(() => transformsInMotion() === 0);
+        println(`transforms in motion once the box rested for a while: ${transformsInMotion()}`);
+
+        const lastStepOutOfView = step + 30;
+        await moveUntil(outOfView, () => step === lastStepOutOfView);
+        println(`transforms in motion while a box far out of view keeps moving: ${transformsInMotion()}`);
+    });
+</script>

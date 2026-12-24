@@ -1,0 +1,4 @@
+transforms in motion after a box moved once: 0
+transforms in motion while a box in view keeps moving: 1
+transforms in motion once the box rested for a while: 0
+transforms in motion while a box far out of view keeps moving: 0
