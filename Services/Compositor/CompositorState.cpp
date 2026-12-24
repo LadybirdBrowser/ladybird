@@ -454,7 +454,7 @@ void CompositorState::update_animated_images()
                 image.let_go_of_frames();
             };
 
-            // An image out of view comes to cost nothing. It finds its place by the clock once it comes into view again.
+            // An image out of view comes to cost nothing. It goes on from the frame it is at once it comes into view again.
             if (!animated_image_is_in_view(client, id)) {
                 if (auto time_to_let_go = image.time_to_let_go_while_out_of_view(now); time_to_let_go > now)
                     update_at(time_to_let_go);
@@ -462,7 +462,7 @@ void CompositorState::update_animated_images()
                     let_go();
                 continue;
             }
-            image.came_into_view();
+            image.came_into_view(now);
 
             if (image.advance_to(now))
                 show_animated_image_frame(client, id, image.shown_frame());

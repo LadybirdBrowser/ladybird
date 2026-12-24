@@ -25,6 +25,8 @@ AnimatedImage::AnimatedImage(Gfx::DecodedImageFrame first_frame, Compositing::Im
     }
     m_buffer_slots[0] = { .frame_index = 0, .frame = m_shown_frame, .generation = ++m_write_generation };
     set_start_time(animation.start_time);
+    // NB: The image has yet to come into view, where it starts with its first frame.
+    m_out_of_view_since = m_start_time;
 }
 
 void AnimatedImage::set_start_time(Optional<MonotonicTime> start_time)
@@ -36,7 +38,8 @@ void AnimatedImage::set_start_time(Optional<MonotonicTime> start_time)
 AnimatedImage::TimelinePosition AnimatedImage::position_at(MonotonicTime now) const
 {
     VERIFY(m_start_time.has_value());
-    auto elapsed_in_milliseconds = static_cast<u64>(max<i64>((now - *m_start_time).to_milliseconds(), 0));
+    auto time = min(now, m_out_of_view_since.value_or(now));
+    auto elapsed_in_milliseconds = static_cast<u64>(max<i64>((time - *m_start_time).to_milliseconds(), 0));
 
     auto loops_completed = elapsed_in_milliseconds / m_loop_duration_in_milliseconds;
     if (m_loop_count > 0 && loops_completed >= m_loop_count)
@@ -163,6 +166,17 @@ void AnimatedImage::let_go_of_frames()
     for (auto& slot : m_buffer_slots)
         slot = {};
     m_requested_start_frame_index.clear();
+}
+
+void AnimatedImage::came_into_view(MonotonicTime now)
+{
+    if (!m_out_of_view_since.has_value())
+        return;
+    // NB: The image goes on from the frame it is at. The decoder would have to decode all frames that it missed to get to
+    //     the one for the time.
+    if (m_start_time.has_value())
+        *m_start_time += now - max(*m_out_of_view_since, *m_start_time);
+    m_out_of_view_since.clear();
 }
 
 MonotonicTime AnimatedImage::time_to_let_go_while_out_of_view(MonotonicTime now)
