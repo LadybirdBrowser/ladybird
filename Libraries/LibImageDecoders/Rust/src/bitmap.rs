@@ -13,12 +13,14 @@ use std::ptr::NonNull;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BitmapFormat {
     BGRx8888,
+    BGRA8888,
 }
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlphaType {
     Premultiplied,
+    Unpremultiplied,
 }
 
 unsafe extern "C" {
@@ -32,6 +34,7 @@ unsafe extern "C" {
         pixels: *mut *mut u8,
         pitch: *mut usize,
     ) -> *mut c_void;
+    fn ladybird_image_bitmap_ref(bitmap: *mut c_void);
     fn ladybird_image_bitmap_unref(bitmap: *mut c_void);
 }
 
@@ -45,6 +48,14 @@ impl Bitmap {
     /// Hands the reference over to C++.
     pub fn into_raw(self) -> *mut c_void {
         std::mem::ManuallyDrop::new(self).0.as_ptr()
+    }
+}
+
+impl Clone for Bitmap {
+    fn clone(&self) -> Self {
+        // SAFETY: This holds a reference, and the clone releases the one taken here.
+        unsafe { ladybird_image_bitmap_ref(self.0.as_ptr()) };
+        Self(self.0)
     }
 }
 

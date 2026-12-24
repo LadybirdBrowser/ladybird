@@ -48,8 +48,14 @@ pub(crate) unsafe fn bytes_from_raw<'a>(bytes: *const u8, len: usize) -> Option<
 #[derive(Default)]
 pub struct ImageDescription<'a> {
     pub size: IntSize,
+    pub frame_count: usize,
+    pub loop_count: u32,
     pub header_tells_still_image: bool,
     pub can_decode_at_reduced_sizes: bool,
+    pub has_cicp: bool,
+    pub color_primaries: u8,
+    pub transfer_characteristics: u8,
+    pub maximum_content_light_level: f32,
     /// The ICC profile, which stays valid until the image is closed.
     pub icc_profile: Span<'a, u8>,
 }
@@ -77,16 +83,38 @@ pub unsafe extern "C" fn image_rust_open(
     let image = unsafe { &*opened };
     let mut image_description = ImageDescription {
         size: image.size,
+        frame_count: image.frame_durations.len(),
+        loop_count: image.loop_count,
         header_tells_still_image: image.header_tells_still_image,
         can_decode_at_reduced_sizes: image.can_decode_at_reduced_sizes,
         ..Default::default()
     };
-    if let ColorSpace::IccProfile(profile) = &image.color_space {
-        image_description.icc_profile = Span::new(profile);
+    match &image.color_space {
+        ColorSpace::Srgb => {}
+        &ColorSpace::Cicp {
+            color_primaries,
+            transfer_characteristics,
+            maximum_content_light_level,
+        } => {
+            image_description.has_cicp = true;
+            image_description.color_primaries = color_primaries;
+            image_description.transfer_characteristics = transfer_characteristics;
+            image_description.maximum_content_light_level = maximum_content_light_level;
+        }
+        ColorSpace::IccProfile(profile) => image_description.icc_profile = Span::new(profile),
     }
     // SAFETY: The caller guarantees that the pointer is valid.
     unsafe { description.write(image_description) };
     opened
+}
+
+/// # Safety
+/// `image` must be an open image.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn image_rust_frame_duration(image: *const OpenImage, index: usize) -> u32 {
+    // SAFETY: The caller guarantees that the pointer is valid.
+    let image = unsafe { &*image };
+    image.frame_durations.get(index).copied().unwrap_or(0)
 }
 
 /// Decodes a frame into a `Gfx::Bitmap` that the caller has to release, or returns null.
