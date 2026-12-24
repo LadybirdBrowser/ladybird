@@ -22,6 +22,7 @@ all_features = false
 
 [export.rename]
 "Span" = "AK::ReadonlySpan"
+"SpanMut" = "AK::Span"
 
 [export.mangle]
 rename_types = "PascalCase"

@@ -2,10 +2,10 @@ set(LIBGFX_IMAGE_FORMATS_DIR "${LADYBIRD_SOURCE_DIR}/Libraries/LibGfx/ImageForma
 
 set(SOURCES
     ${LIBGFX_IMAGE_FORMATS_DIR}/AVIFLoader.cpp
-    ${LIBGFX_IMAGE_FORMATS_DIR}/GIFLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ImageDecoder.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/RustImageDecoderPlugin.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/WebPLoader.cpp
+    GIFShim.cpp
 )
 
 ladybird_lib(LibImageDecoders imagedecoders)

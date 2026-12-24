@@ -24,6 +24,8 @@ pub use exif::*;
 
 mod gain_map;
 
+pub mod gif;
+
 mod ico;
 
 pub mod image_decoder;
