@@ -1,0 +1,28 @@
+<!doctype html>
+<style>
+    section { width: 300px; font-size: 0; line-height: 10px; position: relative; text-align: right; overflow: hidden; }
+    div { width: 100px; height: 100px; }
+    b { display: inline-block; width: 150px; height: 10px; vertical-align: top; }
+</style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const side of ["left", "right"]) {
+            for (const shape of ["circle(50px)", "circle(10000000px)", "ellipse(10000000px 10000000px)", "inset(-10000000px round 10000000px)", "circle(calc(infinity * 1px))"]) {
+                const section = document.createElement("section");
+                section.style.textAlign = side;
+                section.innerHTML = `<div style="float:${side};shape-outside:${shape}"></div>` + "<b></b>".repeat(10);
+                document.body.append(section);
+                println(Array.from(section.querySelectorAll("b"), b => side === "left" ? b.offsetLeft : 300 - b.offsetLeft - b.offsetWidth).join());
+            }
+        }
+        const sample = document.querySelector("section");
+        let covered = 0;
+        for (let i = 0; i < 512; ++i) {
+            sample.firstChild.style.shapeOutside = "circle(" + (10000000 + i) + "px)";
+            if (sample.lastChild.offsetLeft === 100)
+                ++covered;
+        }
+        println(covered);
+    });
+</script>
