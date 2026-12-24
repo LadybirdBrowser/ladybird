@@ -1,0 +1,24 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.createElement("div");
+        target.style.cssText = "width:1px;line-height:20px";
+        target.textContent = "a" + String.fromCharCode(1).repeat(4096) + "b";
+        document.body.append(target);
+        for (const mode of ["normal", "break-all", "keep-all"]) {
+            target.style.wordBreak = mode;
+            println(target.offsetHeight);
+        }
+
+        const marks = String.fromCharCode(0x301);
+        for (const mode of ["break-all", "keep-all"]) {
+            target.style.wordBreak = mode;
+            const height = count => {
+                target.textContent = "a" + marks.repeat(count) + String.fromCharCode(0x4e00) + marks.repeat(count) + "b";
+                return target.offsetHeight;
+            };
+            println(height(128) === height(1));
+        }
+    });
+</script>
