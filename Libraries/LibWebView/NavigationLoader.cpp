@@ -293,9 +293,9 @@ void NavigationLoader::did_create_navigation_params(NavigationPopulationResult r
 
 bool NavigationLoader::navigation_response_is_current() const
 {
-    if (!m_navigable || m_navigable->active_document().id() != m_displayed_document_id)
+    if (!m_navigable || m_navigable->ongoing_navigation() != m_expected_ongoing_navigation)
         return false;
-    return m_navigable->ongoing_navigation() == m_expected_ongoing_navigation;
+    return m_expected_ongoing_navigation.has<Utf16String>() || m_navigable->active_document().id() == m_displayed_document_id;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response

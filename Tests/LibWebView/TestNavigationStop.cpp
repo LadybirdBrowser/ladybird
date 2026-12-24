@@ -11,6 +11,7 @@
 #include <AK/StringBuilder.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Promise.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
@@ -349,6 +350,38 @@ TEST_CASE(a_browser_navigation_during_a_cross_site_handoff_preserves_the_interme
     view->traverse_the_history_by_delta(-1);
     spin_until("Back reaching B"sv, [&] { return went_back_to_b; });
     view->on_load_finish = nullptr;
+}
+
+TEST_CASE(a_browser_navigation_survives_an_earlier_commit_in_the_same_page)
+{
+    TestFixture fixture { "TestNavigationDuringCommit"sv };
+    Test::PageServer server { [](StringView path) {
+        return Test::PageResponse { .body = "<!DOCTYPE html>"sv, .hold = path == "/held"sv };
+    } };
+    auto destination = server.url("127.0.0.1"sv, "/held"sv);
+    for (auto const& intermediate : { URL::about_blank(), server.url("127.0.0.1"sv, "/intermediate"sv) }) {
+        auto view = fixture.create_view();
+        auto& traversable = view->traversable();
+        RefPtr<Core::Promise<Empty>> resume_history;
+        traversable.append_history_queue_steps([&](auto done) { resume_history = move(done); });
+        spin_until("the history queue pausing"sv, [&] { return !!resume_history; });
+
+        IGNORE_USE_IN_ESCAPING_LAMBDA Vector<URL::URL> commits;
+        view->on_top_level_navigation_commit = [&] { commits.append(traversable.active_document().creation_url()); };
+        view->load_from_browser_ui(intermediate);
+        spin_until("the first navigation being finalized"sv, [&] { return traversable.navigation_being_finalized(); });
+        view->load_from_browser_ui(destination);
+        spin_until("the second request"sv, [&] { return !server.held_requests_were_cancelled(); });
+
+        resume_history->resolve({});
+        spin_until("the first commit"sv, [&] { return !commits.is_empty(); });
+        server.send_held_responses();
+        spin_until("both navigations ending"sv, [&] {
+            return !traversable.ongoing_navigation_id().has_value() && !traversable.navigation_being_finalized();
+        });
+        view->on_top_level_navigation_commit = nullptr;
+        EXPECT_EQ(commits, (Vector { intermediate, destination }));
+    }
 }
 
 TEST_CASE(a_browser_navigation_before_a_cross_site_handoff_continues_after_it)
