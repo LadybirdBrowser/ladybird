@@ -1563,6 +1563,8 @@ pub(crate) struct LayoutNodeArena {
     owned_image_providers: CowMap<NodeSlotId, OwnedImageProvider>,
     /// The text node that each text wrapper box wraps, and the kind of wrapper it is.
     text_wrappers: CowMap<NodeSlotId, (StyleNodeID, super::tree_plan::TextWrapperKind)>,
+    /// Removing the last blend or backdrop filter can also change an ancestor's isolation.
+    may_have_blending_or_backdrop_filters: bool,
     /// Whether a row has ever been given a style with `content-visibility: auto`.
     may_have_auto_content_visibility: bool,
     /// Whether a row has ever been given a style with a scroll snap type.
@@ -1753,6 +1755,7 @@ impl LayoutNodeArena {
             image_resources_owed_to_host: Default::default(),
             owned_image_providers: Default::default(),
             text_wrappers: Default::default(),
+            may_have_blending_or_backdrop_filters: false,
             may_have_auto_content_visibility: false,
             may_have_scroll_snap_areas: false,
             pending_text_box_trim: CowSet::default(),
@@ -6859,6 +6862,7 @@ impl LayoutNodeArena {
     /// boxes that start trimming lines and those that may have stopped.
     fn note_row_style(&mut self, slot: NodeSlotId) {
         let style = self.style_view(slot);
+        let may_isolate_ancestors = style.is_some_and(crate::painting::style_queries::may_isolate_ancestors);
         let has_auto_content_visibility =
             style.is_some_and(|style| style.content_visibility() == crate::css::css_enums::content_visibility::AUTO);
         let has_scroll_snap_area = style.is_some_and(|style| {
@@ -6871,6 +6875,7 @@ impl LayoutNodeArena {
         {
             self.pending_text_box_trim.insert(slot);
         }
+        self.may_have_blending_or_backdrop_filters |= may_isolate_ancestors;
         self.may_have_auto_content_visibility |= has_auto_content_visibility;
         self.may_have_scroll_snap_areas |= has_scroll_snap_area;
         if remembers_its_size != self.rows_remembering_their_size.contains(&slot) {
@@ -7032,6 +7037,10 @@ impl LayoutNodeArena {
             );
         }
         self.style_node_tables.last_remembered_sizes = sizes;
+    }
+
+    pub(crate) fn may_have_blending_or_backdrop_filters(&self) -> bool {
+        self.may_have_blending_or_backdrop_filters
     }
 
     /// Whether a row has ever been given a style with `content-visibility: auto`.
