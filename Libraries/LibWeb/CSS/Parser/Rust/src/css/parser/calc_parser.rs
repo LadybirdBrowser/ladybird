@@ -413,9 +413,7 @@ pub(crate) fn parse_a_calc_function_node(
         MathFunction::Sin | MathFunction::Cos | MathFunction::Tan => {
             let nodes = parse_fixed_arguments(&arguments, 1, context)?;
             let numeric_type = argument_type(&nodes[0], percentages_resolve_as)?;
-            if !accepts_number(&numeric_type, percentages_resolve_as)
-                && !numeric_type.matches_dimension(1, resolve_as_for_value_type(percentages_resolve_as))
-            {
+            if !accepts_number(&numeric_type, percentages_resolve_as) && !numeric_type.matches_dimension(1, None) {
                 return Err(CalcParseError::Invalid);
             }
             Arc::new(match function {
