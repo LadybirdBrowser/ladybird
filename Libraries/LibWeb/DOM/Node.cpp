@@ -3405,6 +3405,7 @@ void web_dom_element_perform_a_scroll(Node*, CSSPixelPoint const* position, u8 b
 void web_html_window_scroll(EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
 void web_bindings_with_temporary_execution_context_of_node_document(Node*, void (*run)(void*), void* context);
 void web_webidl_resolve_promise_with_undefined(void* promise);
+void web_webidl_reject_promises(void* const* promises, size_t count, size_t name, size_t message);
 }
 
 // Defined in Bindings/Rust/src/html/text_track.rs.
@@ -3606,6 +3607,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .perform_a_scroll = web_dom_element_perform_a_scroll,
         .scroll_window = web_html_window_scroll,
         .resolve_promise = web_webidl_resolve_promise_with_undefined,
+        .reject_promises = web_webidl_reject_promises,
         .with_temporary_execution_context = web_bindings_with_temporary_execution_context_of_node_document,
         .create_text_track = web_rust_text_track_create,
         .track_element_attribute_changed = web_rust_html_track_element_attribute_changed,

@@ -18,9 +18,11 @@ use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use ak::time::{Duration, MonotonicTime};
+use libgc_api::ForeignCellRoot;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::WeakImpl;
@@ -139,6 +141,12 @@ pub struct MediaCore {
 pub(crate) struct MediaElementState {
     /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     delaying_the_load_event: RefCell<Option<DocumentLoadEventDelayer>>,
+    /// https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
+    pending_play_promises: RefCell<Vec<WrappableMember>>,
+    // NB: Play promises that a kept task took, until it runs. The element holds them rather than the task, so that a
+    //     promise reaction that refers to the element can't keep it alive through a task that never runs.
+    play_promises_held_for_kept_tasks: RefCell<HashMap<u64, Vec<WrappableMember>>>,
+    next_held_play_promises_id: Cell<u64>,
 }
 
 /// A MediaElementState, allocated when first needed.
@@ -159,7 +167,19 @@ impl MediaElementStateField {
     }
 }
 
-fields_without_cells!(MediaElementStateField);
+// SAFETY: Visits the promises in place, in memory that the element owns, which nothing changes while a collection runs.
+//         The delayer holds its document weakly.
+unsafe impl Trace for MediaElementStateField {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        if let Some(state) = self.get() {
+            // SAFETY: See above.
+            unsafe {
+                (*state.pending_play_promises.as_ptr()).trace(visitor);
+                (*state.play_promises_held_for_kept_tasks.as_ptr()).trace(visitor);
+            }
+        }
+    }
+}
 
 /// The types of https://html.spec.whatwg.org/multipage/media.html#mediaprovider, and None for null.
 #[repr(u8)]
@@ -877,6 +897,88 @@ fn has_ended_playback(
     current_position == earliest_possible_position && !media_core(&element).direction_of_playback_is_forwards()
 }
 
+fn roots_of(promises: Vec<WrappableMember>) -> Vec<ForeignCellRoot> {
+    promises
+        .iter()
+        .filter_map(WrappableMember::get)
+        // SAFETY: The element kept the promise alive until here, and the call is made on the main thread.
+        .map(|promise| unsafe { ForeignCellRoot::new(promise) })
+        .collect()
+}
+
+pub(crate) fn append_pending_play_promise(element: NodeRef, promise: NonNull<c_void>) {
+    let member = WrappableMember::null();
+    member.set(promise);
+    media_core(&element)
+        .state
+        .ensure()
+        .pending_play_promises
+        .borrow_mut()
+        .push(member);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#take-pending-play-promises
+pub(crate) fn take_pending_play_promises(element: NodeRef) -> Vec<ForeignCellRoot> {
+    // 1. Let promises be an empty list of promises.
+    // 2. Copy element's list of pending play promises to promises.
+    // 3. Clear element's list of pending play promises.
+    let promises = media_core(&element).state.ensure().pending_play_promises.take();
+
+    // 4. Return promises.
+    roots_of(promises)
+}
+
+fn hold_pending_play_promises_for_kept_task(element: NodeRef) -> u64 {
+    let state = media_core(&element).state.ensure();
+    let id = state.next_held_play_promises_id.get() + 1;
+    state.next_held_play_promises_id.set(id);
+    let promises = state.pending_play_promises.take();
+    state
+        .play_promises_held_for_kept_tasks
+        .borrow_mut()
+        .insert(id, promises);
+    id
+}
+
+fn take_play_promises_held_for_kept_task(element: NodeRef, id: u64) -> Vec<ForeignCellRoot> {
+    let promises = media_core(&element)
+        .state
+        .ensure()
+        .play_promises_held_for_kept_tasks
+        .borrow_mut()
+        .remove(&id);
+    roots_of(promises.unwrap_or_default())
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#resolve-pending-play-promises
+fn resolve_pending_play_promises(main_thread: &mut MainThread<'_>, element: NodeRef, promises: &[ForeignCellRoot]) {
+    // AD-HOC: An execution context is required for Promise resolving hooks.
+    hooks::with_temporary_execution_context(main_thread, element, |main_thread| {
+        // To resolve pending play promises for a media element given promises (a list of promises), the user agent must
+        // resolve each promise in promises with undefined.
+        for promise in promises {
+            hooks::resolve_promise(main_thread, promise.cell().as_ptr());
+        }
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#reject-pending-play-promises
+pub(crate) fn reject_pending_play_promises(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    promises: &[ForeignCellRoot],
+    error: &str,
+    message: &str,
+) {
+    // AD-HOC: An execution context is required for Promise rejection hooks.
+    hooks::with_temporary_execution_context(main_thread, element, |main_thread| {
+        // To reject pending play promises for a media element given promises (a list of promises) and error (an
+        // exception name), the user agent must reject each promise in promises with error.
+        let promises: Vec<_> = promises.iter().map(|promise| promise.cell().as_ptr()).collect();
+        hooks::reject_promises(main_thread, &promises, error, message);
+    });
+}
+
 /// Updates the ended attribute of `element` as of the event loop reaching step 1.
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
 fn update_ended_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
@@ -893,13 +995,14 @@ fn update_ended_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
 /// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
 fn notify_about_playing(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. Take pending play promises and let promises be the result.
+    let promises_id = hold_pending_play_promises_for_kept_task(element);
+
     // 2. Queue a media element task given element and the following steps:
-    //     1. Fire an event named playing at element.
-    //     2. Resolve pending play promises with promises.
+    // NB: See rust_html_media_notify_about_playing_task_ran().
     // AD-HOC: The playback clock starts running below, before this task runs, so scripts observing the start of
     //         playback would read a position sampled at an arbitrary later time. Give them the position that
     //         playback begins from instead.
-    queue_task(main_thread, element, MediaTask::NotifyAboutPlaying);
+    hooks::queue_media_element_task(main_thread, element, MediaTask::NotifyAboutPlaying, promises_id);
 
     if let Some(playback_manager) = playback_manager(main_thread, element) {
         playback_manager.play();
@@ -909,6 +1012,24 @@ fn notify_about_playing(main_thread: &mut MainThread<'_>, element: NodeRef) {
     step(main_thread, element, MediaStep::UpdateAudioPlayState);
 
     step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_notify_about_playing_task_ran(
+    element: EntryNode<'_>,
+    promises_id: u64,
+    starting_position: f64,
+) {
+    let (mut main_thread, element) = element.enter();
+    let promises = take_play_promises_held_for_kept_task(element, promises_id);
+    set_official_playback_position(&mut main_thread, element, starting_position);
+
+    // 1. Fire an event named playing at element.
+    fire_an_event(&mut main_thread, element, ak::fly_string_raw!("playing"), 0);
+
+    // 2. Resolve pending play promises with promises.
+    resolve_pending_play_promises(&mut main_thread, element, &promises);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#ready-states:media-element-3
@@ -1102,7 +1223,7 @@ fn upon_has_ended_playback_possibly_changed(main_thread: &mut MainThread<'_>, el
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#internal-play-steps
-fn play_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn play_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
     //    resource selection algorithm.
     if media_core(&element).network_state.get() == NETWORK_EMPTY {
@@ -1175,7 +1296,12 @@ fn play_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
         media_core(&element).ready_state.get(),
         HAVE_FUTURE_DATA | HAVE_ENOUGH_DATA
     ) {
-        queue_task(main_thread, element, MediaTask::ResolvePendingPlayPromises);
+        hooks::queue_media_element_task(
+            main_thread,
+            element,
+            MediaTask::ResolvePendingPlayPromises,
+            hold_pending_play_promises_for_kept_task(element),
+        );
     }
 
     // 5. Set the media element's can autoplay flag to false.
@@ -1193,16 +1319,37 @@ fn pause_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
         set_paused(main_thread, element, true);
 
         // 2. Take pending play promises and let promises be the result.
+        let promises_id = hold_pending_play_promises_for_kept_task(element);
+
         // 3. Queue a media element task given the media element and the following steps:
-        //     1. Fire an event named timeupdate at the element.
-        //     2. Fire an event named pause at the element.
-        //     3. Reject pending play promises with promises and an "AbortError" DOMException.
-        queue_task(main_thread, element, MediaTask::InternalPauseSteps);
+        // NB: See internal_pause_steps_task().
+        hooks::queue_media_element_task(main_thread, element, MediaTask::InternalPauseSteps, promises_id);
 
         // 4. Set the official playback position to the current playback position.
         let position = current_playback_position(main_thread, element);
         set_official_playback_position(main_thread, element, position);
     }
+}
+
+/// The steps that the internal pause steps queue a media element task for.
+/// https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps
+fn internal_pause_steps_task(main_thread: &mut MainThread<'_>, element: NodeRef, promises_id: u64) {
+    let promises = take_play_promises_held_for_kept_task(element, promises_id);
+
+    // 1. Fire an event named timeupdate at the element.
+    dispatch_time_update_event(main_thread, element);
+
+    // 2. Fire an event named pause at the element.
+    fire_an_event(main_thread, element, ak::fly_string_raw!("pause"), 0);
+
+    // 3. Reject pending play promises with promises and an "AbortError" DOMException.
+    reject_pending_play_promises(
+        main_thread,
+        element,
+        &promises,
+        "AbortError",
+        "Media playback was paused",
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
@@ -1600,13 +1747,19 @@ fn pause_if_ended_playback(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
         // AD-HOC: Take the pending play promises before firing pause, so that play() calls in the pause handler
         //         are not rejected.
+        let promises = take_pending_play_promises(element);
+
         // 2. Fire an event named pause at the media element.
+        fire_an_event(main_thread, element, ak::fly_string_raw!("pause"), 0);
+
         // 3. Take pending play promises and reject pending play promises with the result and an "AbortError"
         //    DOMException.
-        step(
+        reject_pending_play_promises(
             main_thread,
             element,
-            MediaStep::FirePauseAndRejectPendingPlayPromisesForEndedPlayback,
+            &promises,
+            "AbortError",
+            "Media playback has ended",
         );
     }
 }
@@ -1635,6 +1788,13 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
         main_thread,
         element,
         MediaStep::AbortTheResourceSelectionAndPendingTasks,
+    );
+    drop(
+        media_core(&element)
+            .state
+            .ensure()
+            .play_promises_held_for_kept_tasks
+            .take(),
     );
 
     // 6. If the media element's networkState is set to NETWORK_LOADING or NETWORK_IDLE, queue a media element task
@@ -1678,7 +1838,14 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
 
             // 2. Take pending play promises and reject pending play promises with the result and an "AbortError"
             //    DOMException.
-            step(main_thread, element, MediaStep::RejectPendingPlayPromisesForAbortedLoad);
+            let promises = take_pending_play_promises(element);
+            reject_pending_play_promises(
+                main_thread,
+                element,
+                &promises,
+                "AbortError",
+                "Media playback was aborted",
+            );
         }
 
         // 7. If seeking is true, set it to false.
@@ -2451,12 +2618,6 @@ pub extern "C" fn rust_html_media_current_playback_position(element: EntryNode<'
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_official_playback_position(element: EntryNode<'_>, position: f64) {
-    let (mut main_thread, element) = element.enter();
-    set_official_playback_position(&mut main_thread, element, position);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_html_media_upon_current_playback_position_possibly_changed(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
     upon_current_playback_position_possibly_changed(&mut main_thread, element);
@@ -2469,15 +2630,19 @@ pub extern "C" fn rust_html_media_reset_playback_position_tracking(element: Entr
     start_or_stop_playback_position_update_timer(&mut main_thread, element);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_dispatch_time_update_event(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+fn dispatch_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = media_core(&element);
     core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, true);
     core.last_time_update_event_time_ns
         .set(MonotonicTime::now().nanoseconds());
-    fire_an_event(&mut main_thread, element, ak::fly_string_raw!("timeupdate"), 0);
+    fire_an_event(main_thread, element, ak::fly_string_raw!("timeupdate"), 0);
     core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, false);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_dispatch_time_update_event(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    dispatch_time_update_event(&mut main_thread, element);
 }
 
 #[unsafe(no_mangle)]
@@ -2643,6 +2808,11 @@ pub extern "C" fn rust_html_media_element_task_ran(element: EntryNode<'_>, task:
                 wait_for_next_candidate(&mut main_thread, element);
             }
         }
+        MediaTask::ResolvePendingPlayPromises => {
+            let promises = take_play_promises_held_for_kept_task(element, argument);
+            resolve_pending_play_promises(&mut main_thread, element, &promises);
+        }
+        MediaTask::InternalPauseSteps => internal_pause_steps_task(&mut main_thread, element, argument),
         MediaTask::FinishSeeking => finish_seeking_element(&mut main_thread, element),
         MediaTask::PauseIfEndedPlayback => pause_if_ended_playback(&mut main_thread, element),
         MediaTask::NotifyAboutTextTrackChange => notify_about_text_track_change(&mut main_thread, element),

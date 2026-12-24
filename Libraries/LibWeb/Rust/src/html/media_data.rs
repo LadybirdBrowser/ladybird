@@ -53,6 +53,7 @@ use crate::html::media::media_core;
 use crate::html::media::media_duration_in_seconds;
 use crate::html::media::playback_manager;
 use crate::html::media::queue_task;
+use crate::html::media::reject_pending_play_promises;
 use crate::html::media::seek_element_accurately;
 use crate::html::media::set_delaying_the_load_event;
 use crate::html::media::set_duration;
@@ -61,6 +62,7 @@ use crate::html::media::set_official_playback_position;
 use crate::html::media::set_ready_state;
 use crate::html::media::set_show_poster;
 use crate::html::media::step;
+use crate::html::media::take_pending_play_promises;
 use crate::html::media::with_live_element;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
@@ -70,7 +72,7 @@ const MEDIA_ERR_NETWORK: u8 = 2;
 /// https://html.spec.whatwg.org/multipage/media.html#dom-mediaerror-media_err_decode
 const MEDIA_ERR_DECODE: u8 = 3;
 /// https://html.spec.whatwg.org/multipage/media.html#dom-mediaerror-media_err_src_not_supported
-const MEDIA_ERR_SRC_NOT_SUPPORTED: u8 = 4;
+pub const MEDIA_ERR_SRC_NOT_SUPPORTED: u8 = 4;
 
 /// How far the fetch of a media resource got, for the media data processing steps list.
 #[repr(u8)]
@@ -564,10 +566,9 @@ fn follow_duration_changes_of_playback_manager(main_thread: &mut MainThread<'_>,
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dedicated-media-source-failure-steps
-///
-/// Runs the steps up to rejecting the pending play promises, which the caller took, and answers whether the steps go
-/// on.
-fn dedicated_media_source_failure_steps(main_thread: &mut MainThread<'_>, element: NodeRef, message: usize) -> bool {
+fn dedicated_media_source_failure_steps(main_thread: &mut MainThread<'_>, element: NodeRef, message: usize) {
+    let promises = take_pending_play_promises(element);
+
     // 1. Set the error attribute to the result of creating a MediaError with MEDIA_ERR_SRC_NOT_SUPPORTED.
     set_error(main_thread, element, MEDIA_ERR_SRC_NOT_SUPPORTED, message);
 
@@ -598,7 +599,30 @@ fn dedicated_media_source_failure_steps(main_thread: &mut MainThread<'_>, elemen
 
     // NB: If the error has been reset, that means we've entered the media element load algorithm within the error
     //     event handler. If that's the case, as part of the resource selection algorithm, these steps must abort.
-    media_core(&element).error_code.get() != MEDIA_ERROR_NONE
+    if media_core(&element).error_code.get() == MEDIA_ERROR_NONE {
+        // AD-HOC: The load algorithm aborted these steps after the promises were taken, so it couldn't reject them.
+        //         Reject them as it rejects pending play promises.
+        reject_pending_play_promises(
+            main_thread,
+            element,
+            &promises,
+            "AbortError",
+            "Media playback was aborted",
+        );
+        return;
+    }
+
+    // 6. Reject pending play promises with promises and a "NotSupportedError" DOMException.
+    reject_pending_play_promises(
+        main_thread,
+        element,
+        &promises,
+        "NotSupportedError",
+        "Media is not supported",
+    );
+
+    // 7. Set the element's delaying-the-load-event flag to false. This stops delaying the load event.
+    set_delaying_the_load_event(main_thread, element, false);
 }
 
 /// Whether `element` keeps itself alive.
@@ -790,19 +814,15 @@ pub unsafe extern "C" fn rust_html_media_set_decoder_error(element: EntryNode<'_
     fatal_error_after_metadata(&mut main_thread, element, MEDIA_ERR_DECODE, message);
 }
 
-/// Runs the dedicated media source failure steps of `element` with `message`, a borrowed string, for the MediaError,
-/// up to rejecting the pending play promises, and answers whether the caller goes on with that.
+/// Runs the dedicated media source failure steps of `element` with `message`, a borrowed string, for the MediaError.
 ///
 /// # Safety
 ///
 /// As for [`rust_html_media_set_decoder_error`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_dedicated_media_source_failure_steps(
-    element: EntryNode<'_>,
-    message: usize,
-) -> bool {
+pub unsafe extern "C" fn rust_html_media_dedicated_media_source_failure_steps(element: EntryNode<'_>, message: usize) {
     let (mut main_thread, element) = element.enter();
-    dedicated_media_source_failure_steps(&mut main_thread, element, message)
+    dedicated_media_source_failure_steps(&mut main_thread, element, message);
 }
 
 #[unsafe(no_mangle)]

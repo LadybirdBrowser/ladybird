@@ -9,7 +9,6 @@
 #pragma once
 
 #include <AK/ByteBuffer.h>
-#include <AK/HashMap.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
@@ -19,7 +18,6 @@
 #include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibCore/Forward.h>
 #include <LibGC/Function.h>
-#include <LibGC/RootVector.h>
 #include <LibGfx/Rect.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/Blob.h>
@@ -30,7 +28,6 @@
 #include <LibWeb/HTML/TextTrack.h>
 #include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/Page/ScreenWakeLockHandle.h>
-#include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Bindings {
@@ -339,7 +336,6 @@ private:
         Local,
     };
 
-    void handle_media_source_failure(Utf16String const& error_message);
     void forget_media_resource_specific_tracks();
     void detach_attached_media_source();
     void set_ready_state(ReadyState);
@@ -383,33 +379,11 @@ private:
     void upon_has_ended_playback_possibly_changed();
     void reached_end_of_media_playback();
 
-    GC::RootVector<GC::Ref<WebIDL::Promise>> take_pending_play_promises();
-    u64 hold_pending_play_promises_for_kept_task();
-    GC::RootVector<GC::Ref<WebIDL::Promise>> take_play_promises_held_for_kept_task(u64 id);
-    void resolve_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises);
-    void reject_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises, GC::Ref<WebIDL::DOMException> error);
-
-    // https://html.spec.whatwg.org/multipage/media.html#reject-pending-play-promises
-    template<typename ErrorType>
-    void reject_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises, Utf16String message)
-    {
-        auto error = ErrorType::create(move(message));
-        reject_pending_play_promises(promises, error);
-    }
-
     // https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
     UniqueTaskSource m_media_element_event_task_source;
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-crossorigin
     CORSSettingAttribute m_crossorigin { CORSSettingAttribute::NoCORS };
-
-    // https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
-    Vector<GC::Ref<WebIDL::Promise>> m_pending_play_promises;
-
-    // NB: Play promises that a kept task took, until it runs. The element holds them rather than the task, so that a
-    //     promise reaction that refers to the element can't keep it alive through a task that never runs.
-    HashMap<u64, Vector<GC::Ref<WebIDL::Promise>>> m_play_promises_held_for_kept_tasks;
-    u64 m_next_held_play_promises_id { 0 };
 
     GC::Ptr<DOM::DocumentObserver> m_document_observer;
 
