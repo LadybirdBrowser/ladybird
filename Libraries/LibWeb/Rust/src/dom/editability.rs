@@ -4,20 +4,46 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Whether a node is editable or an editing host, and the editing host of a node, as the flags C++ keeps on each node
-//! for contenteditable and designMode answer it.
+//! Whether a node is editable or an editing host, the editing host of a node, and the flag kept on each node for
+//! contenteditable and designMode that answers them.
 
+use super::entry_node::EntryNode;
+use super::hooks::{self, InertnessStep};
+use super::layout_invalidation::{
+    LayoutTreeUpdateReason, mark_box_editing_facts, publish_dom_paint_facts, set_needs_layout_tree_update,
+    set_needs_repaint_and_hit_test,
+};
+use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::pre_insert::is_text;
 use super::prefix::{CONTENT_EDITABLE_STATE_FALSE, CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY, CONTENT_EDITABLE_STATE_TRUE};
+use super::rooted_nodes::with_rooted_nodes;
+use super::strings::units_are_ascii_whitespace;
+use crate::css::element_states::element_matches_state;
+use crate::css::state_invalidation::{
+    invalidate_after_focused_element_keyboard_input_change, invalidate_after_read_write_state_change,
+};
+use crate::css::style::element_facts::{ELEMENT_FACTS_CONSTRUCTION, record_element_facts};
+use crate::css::style::input_types::StateFact;
+use crate::html::document_accessibility;
 use crate::html::focus::is_inert;
+use crate::html::text_control::is_text_control;
 use crate::stage::MainThread;
 
 /// Whether `node` is in an editable subtree: it is editable or an editing host, or it is a document whose design mode
 /// is enabled.
 pub(crate) fn is_in_editable_subtree(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     node.read(main_thread).core().is_in_editable_subtree()
+}
+
+/// Whether `node` may be editable or an editing host. A false answer settles that it is neither without asking its kind.
+pub(crate) fn may_be_editable_or_editing_host(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    is_in_editable_subtree(main_thread, node)
+        || node.parent().is_some_and(|parent| {
+            is_in_editable_subtree(main_thread, parent) || parent.node_type() == NodeType::DOCUMENT_NODE
+        })
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#editable
@@ -93,12 +119,16 @@ pub(crate) fn is_editing_host(main_thread: &MainThread<'_>, node: NodeRef) -> bo
         return false;
     }
 
-    // INTEROP: See DOM::Node::recompute_editable_subtree_flag(). Select, optgroup and option elements are not editing
-    //          hosts either.
+    // INTEROP: See recompute_editable_subtree_flag(). Select, optgroup and option elements are not editing hosts
+    //          either.
+    !is_select_optgroup_or_option(node)
+}
+
+fn is_select_optgroup_or_option(node: NodeRef) -> bool {
     let class = node.class_id();
-    !class.is_a(NodeClassId::HTMLSelectElement)
-        && !class.is_a(NodeClassId::HTMLOptGroupElement)
-        && !class.is_a(NodeClassId::HTMLOptionElement)
+    class.is_a(NodeClassId::HTMLSelectElement)
+        || class.is_a(NodeClassId::HTMLOptGroupElement)
+        || class.is_a(NodeClassId::HTMLOptionElement)
 }
 
 /// Whether `node` is editable or an editing host.
@@ -122,4 +152,139 @@ pub(crate) fn editing_host(main_thread: &MainThread<'_>, node: NodeRef) -> Optio
 
     // The editing host of node is null if node is neither editable nor an editing host;
     None
+}
+
+/// Has `node` keep whether it is in an editable subtree, and returns whether that changed.
+pub(super) fn recompute_editable_subtree_flag(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    // NB: The flag of a document is whether its design mode is enabled, which set_design_mode_enabled() sets.
+    if node.node_type() == NodeType::DOCUMENT_NODE {
+        return false;
+    }
+    let state = node.html_element_prefix().map(|prefix| prefix.content_editable_state());
+    let is_in_editable_subtree = match state {
+        Some(CONTENT_EDITABLE_STATE_TRUE | CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY) => true,
+        Some(CONTENT_EDITABLE_STATE_FALSE) => false,
+        _ => node
+            .parent()
+            .is_some_and(|parent| self::is_in_editable_subtree(main_thread, parent)),
+    };
+
+    // INTEROP: Browsers do not let editing modify the content of select, optgroup and option elements, even if
+    //          they are in an editing host or have a contenteditable attribute. Their descendants are not editable.
+    let is_in_editable_subtree = is_in_editable_subtree && !is_select_optgroup_or_option(node);
+
+    let core = node.read(main_thread).core();
+    let changed = is_in_editable_subtree != core.is_in_editable_subtree();
+    core.set_in_editable_subtree(is_in_editable_subtree);
+    changed
+}
+
+/// Whether the box of `node`, a Text node, produces a zero-width fragment even where the text is empty.
+fn produces_line_box_fragment_when_empty(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    if !is_text(node.read(main_thread)) {
+        return false;
+    }
+    let root = node.root();
+    if root.is_shadow_root() && root.host().is_some_and(|host| is_text_control(&host)) {
+        return true;
+    }
+    node.parent().is_some_and(|parent| is_editing_host(main_thread, parent))
+}
+
+fn recompute_editable_subtree_flags_and_repaint(main_thread: &mut MainThread<'_>, root: NodeRef) {
+    for node in root.inclusive_descendants() {
+        // NB: Editability determines each node's empty-editable caret target in the hit-test display list.
+        if recompute_editable_subtree_flag(main_thread, node) {
+            set_needs_repaint_and_hit_test(main_thread, node);
+        }
+        // NB: Whether an element is an editing host is one of the facts a layout row is built with.
+        if node.is_element() {
+            record_element_facts(main_thread, node, ELEMENT_FACTS_CONSTRUCTION);
+        }
+        publish_dom_paint_facts(main_thread, node);
+        // NB: These can change where the node's own flag does not.
+        let is_editing_host = is_editing_host(main_thread, node);
+        let produces_line_box_fragment_when_empty = produces_line_box_fragment_when_empty(main_thread, node);
+        mark_box_editing_facts(
+            main_thread,
+            node,
+            is_editing_host,
+            produces_line_box_fragment_when_empty,
+        );
+        // White space that renders nothing has no box, except where the caret anchors in it: an editing host's text.
+        if is_text(node.read(main_thread))
+            && node.is_connected()
+            && units_are_ascii_whitespace(node.read(main_thread).data().units())
+            && produces_line_box_fragment_when_empty != node.read(main_thread).core().has_layout_box()
+        {
+            if produces_line_box_fragment_when_empty {
+                set_needs_layout_tree_update(main_thread, node, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
+            }
+            if let Some(parent) = node.parent() {
+                set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
+            }
+        }
+    }
+    let document = root.document();
+    hooks::inertness_step(main_thread, document, InertnessStep::KeyboardScrollEditabilityChanged);
+    invalidate_after_focused_element_keyboard_input_change(main_thread, document);
+}
+
+/// Runs `change`, and brings what follows from the editability of the nodes from `root` down up to date.
+pub(crate) fn change_editability(
+    main_thread: &mut MainThread<'_>,
+    root: NodeRef,
+    change: impl FnOnce(&mut MainThread<'_>),
+) {
+    with_rooted_nodes(main_thread, |main_thread, elements| {
+        let mut previous_read_write_states = Vec::new();
+        for node in root.inclusive_descendants().filter(|node| node.is_element()) {
+            elements.push(node);
+            previous_read_write_states.push(element_matches_state(main_thread, node, StateFact::ReadWrite));
+        }
+
+        change(main_thread);
+        recompute_editable_subtree_flags_and_repaint(main_thread, root);
+
+        for (&element, &was_read_write) in elements.as_slice().iter().zip(&previous_read_write_states) {
+            invalidate_after_read_write_state_change(main_thread, element, was_read_write);
+        }
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#design-mode-enabled
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_set_design_mode_enabled(document: EntryNode<'_>, enabled: bool) {
+    let (mut main_thread, document) = document.enter();
+    if is_in_editable_subtree(&main_thread, document) == enabled {
+        return;
+    }
+
+    // Design mode makes the whole document editable.
+    if document.document_core().accessibility_interested() {
+        document_accessibility::forget_records(document);
+    }
+
+    change_editability(&mut main_thread, document, |main_thread| {
+        document.read(main_thread).core().set_in_editable_subtree(enabled);
+        set_needs_repaint_and_hit_test(main_thread, document);
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_recompute_editable_subtree_flag(node: EntryNode<'_>) {
+    let (main_thread, node) = node.enter();
+    recompute_editable_subtree_flag(&main_thread, node);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_is_editable_or_editing_host(node: EntryNode<'_>) -> bool {
+    let (main_thread, node) = node.enter();
+    may_be_editable_or_editing_host(&main_thread, node) && is_editable_or_editing_host(&main_thread, node)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_editing_host(node: EntryNode<'_>) -> *const NodeCell {
+    let (main_thread, node) = node.enter();
+    editing_host(&main_thread, node).map_or(core::ptr::null(), |host| host.cell() as *const NodeCell)
 }

@@ -1644,7 +1644,7 @@ pub(crate) const CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT: u8 = 1 << 6;
 /// Whether the node is connected.
 /// https://dom.spec.whatwg.org/#connected
 pub const NODE_IS_CONNECTED: u8 = 1 << 0;
-/// Whether the node is in an editable subtree, as Node::recompute_editable_subtree_flag() works it out.
+/// Whether the node is in an editable subtree, see editability.rs.
 pub const NODE_IN_EDITABLE_SUBTREE: u8 = 1 << 1;
 /// Whether the node's registered observer list, see mutation_observers.rs, holds any registered observer,
 /// transient or not.

@@ -6687,33 +6687,6 @@ void Document::subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node
     }
 }
 
-void Document::set_design_mode_enabled_state(bool design_mode_enabled)
-{
-    if (m_design_mode_enabled == design_mode_enabled)
-        return;
-
-    // Design mode makes the whole document editable.
-    if (m_document_core.accessibility_interested)
-        RustFFI::rust_accessibility_forget_records(this);
-
-    struct PreviousReadWriteState {
-        GC::Ptr<Element> element;
-        bool value;
-
-        void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(element); }
-    };
-    GC::RootVector<PreviousReadWriteState> previous_read_write_states;
-    for_each_in_inclusive_subtree_of_type<Element>([&](Element& element) {
-        previous_read_write_states.append({ element, CSS::StyleEngineFFI::style_engine_element_matches_state(&element, CSS::StyleEngineFFI::FfiStateFact::ReadWrite) });
-        return TraversalDecision::Continue;
-    });
-
-    m_design_mode_enabled = design_mode_enabled;
-    recompute_editable_subtree_flags_and_repaint();
-    for (auto const& state : previous_read_write_states)
-        CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
-}
-
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
 Utf16FlyString Document::design_mode() const
 {
@@ -6726,9 +6699,9 @@ WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)
     // 1. Let value be the given value, converted to ASCII lowercase.
 
     // 2. If value is "on" and this's design mode enabled is false, then:
-    if (design_mode.equals_ignoring_ascii_case(u"on"sv) && !m_design_mode_enabled) {
+    if (design_mode.equals_ignoring_ascii_case(u"on"sv) && !design_mode_enabled_state()) {
         // 1. Set this's design mode enabled to true.
-        set_design_mode_enabled_state(true);
+        RustFFI::rust_dom_set_design_mode_enabled(this, true);
         // 2. Reset this's active range's start and end boundary points to be at the start of this.
         if (auto selection = get_selection()) {
             selection->collapse(*this, 0);
@@ -6740,7 +6713,7 @@ WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)
     }
     // 3. If value is "off", then set this's design mode enabled to false.
     else if (design_mode.equals_ignoring_ascii_case(u"off"sv)) {
-        set_design_mode_enabled_state(false);
+        RustFFI::rust_dom_set_design_mode_enabled(this, false);
     }
     return {};
 }

@@ -329,25 +329,6 @@ pub(crate) fn invalidate_after_focused_element_keyboard_input_change(main_thread
     }
 }
 
-/// As for [`invalidate_after_focused_element_keyboard_input_change`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_invalidate_after_focused_element_keyboard_input_change(document: EntryNode<'_>) {
-    let (main_thread, document) = document.enter();
-    invalidate_after_focused_element_keyboard_input_change(&main_thread, document);
-}
-
-/// Has the style engine hear whether `element` is in the state `fact` now, `:default` or `:read-write`, where it moved
-/// from `was`, for C++. With `:read-write` goes `:read-only`.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_state_moved(element: EntryNode<'_>, fact: FfiStateFact, was: bool) {
-    let (main_thread, element) = element.enter();
-    match fact {
-        FfiStateFact::Default => invalidate_after_default_state_change(&main_thread, element, was),
-        FfiStateFact::ReadWrite => invalidate_after_read_write_state_change(&main_thread, element, was),
-        _ => unreachable!("only :default and :read-write move from a known state"),
-    }
-}
-
 /// Has the style engine hear the states of `element` that the attribute named `local_name`, which had a value before
 /// it changed as `had_old_value` says, decides, for C++.
 ///

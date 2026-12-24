@@ -13,13 +13,12 @@ use crate::css::style::arrival_walk::{
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
-use crate::dom::editability::{is_editable_or_editing_host, is_in_editable_subtree};
+use crate::dom::editability::{is_editable_or_editing_host, may_be_editable_or_editing_host};
 use crate::dom::element::{as_element, custom_element_state};
 use crate::dom::element_core::{
     ELEMENT_EXTRA_FULLSCREEN, ELEMENT_STATE_BEING_ACTIVATED, ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN,
     INPUT_TYPE_STATE_CHECKBOX, INPUT_TYPE_STATE_HIDDEN, INPUT_TYPE_STATE_RADIO_BUTTON,
 };
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, InputStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -134,17 +133,6 @@ fn matches_read_write(main_thread: &MainThread<'_>, element: NodeRef, disabled: 
     }
     // - elements that are editing hosts or editable and are neither input elements nor textarea elements
     is_editable_or_editing_host(main_thread, element)
-}
-
-/// Whether `element` may be editable or an editing host, which a false answer settles without asking its kind.
-fn may_be_editable_or_editing_host(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    if is_in_editable_subtree(main_thread, element) {
-        return true;
-    }
-    element.parent().is_some_and(|parent| {
-        is_in_editable_subtree(main_thread, parent)
-            || parent.node_type() == crate::dom::node_core::NodeType::DOCUMENT_NODE
-    })
 }
 
 /// https://drafts.csswg.org/selectors-4/#open-state
@@ -703,11 +691,4 @@ pub(crate) fn element_matches_state(main_thread: &MainThread<'_>, element: NodeR
         // FIXME: Nothing autofills yet, and volume is never locked, so no element is ever in these states.
         StateFact::Autofill | StateFact::VolumeLocked => false,
     }
-}
-
-/// Whether `element` is in the state `fact`, by its `FfiStateFact` value, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_element_matches_state(element: EntryNode<'_>, fact: FfiStateFact) -> bool {
-    let (main_thread, element) = element.enter();
-    element_matches_state(&main_thread, element, StateFact::ALL[fact as usize])
 }

@@ -222,19 +222,11 @@ public:
     // NOTE: This is intended for the JS bindings.
     u16 node_type() const { return (u16)m_core.node_type; }
 
-    bool is_editable() const;
-    bool is_editing_host() const;
-    bool is_editable_or_editing_host() const { return is_editable() || is_editing_host(); }
-    // NB: A false answer settles is_editable_or_editing_host() without asking what kind of node this is.
-    bool may_be_editable_or_editing_host() const;
-    GC::Ptr<Node> editing_host();
+    bool is_editable_or_editing_host() const;
 
     bool has_spelling_markers() const { return m_core.flags & RustFFI::NODE_HAS_SPELLING_MARKERS; }
 
     bool in_editable_subtree() const { return m_core.flags & RustFFI::NODE_IN_EDITABLE_SUBTREE; }
-    bool recompute_editable_subtree_flag();
-    void recompute_editable_subtree_flags_and_repaint();
-    // Brings the editing-host and empty-text stamps of the boxes in the subtree to the nodes' editability.
 
     bool is_html_element() const { return fast_is<HTML::HTMLElement>(); }
     bool is_html_html_element() const { return fast_is<HTML::HTMLHtmlElement>(); }
