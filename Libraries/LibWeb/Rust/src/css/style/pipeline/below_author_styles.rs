@@ -6,6 +6,7 @@
 
 //! What an element's cascade comes to below its author styles, where a `revert` in a keyframe rolls back to.
 
+use super::super::cascade::Rollback;
 use super::super::*;
 use super::cascade::{Cascade, CascadeBelow};
 use super::compute::{CascadeBelow as _, expanded_longhand_value, logical_counterpart, written_shorthand_of_pending};
@@ -111,11 +112,12 @@ impl CascadeBelowAuthorStyles<'_> {
             sheet_rank: 0,
             rule_rank: 0,
         });
-        let mut reverted = smallvec::smallvec![(author, CascadeOperator::Revert)];
+        let mut reverted = Rollback::default();
+        reverted.exclude(author, CascadeOperator::Revert);
         loop {
             let (priority, winner) = below.winner_below(property, counterpart, &mut reverted)?;
             if !self.has_native_appearance && below.native_appearance_sources().contains(&winner.source) {
-                reverted.push((priority, CascadeOperator::RevertLayer));
+                reverted.exclude(priority, CascadeOperator::RevertLayer);
                 continue;
             }
             let declarations = match winner.source {
@@ -141,7 +143,7 @@ impl CascadeBelowAuthorStyles<'_> {
             };
             match crate::css::declaration_block::declaration_operator(value.data()) {
                 operator @ (CascadeOperator::Revert | CascadeOperator::RevertLayer | CascadeOperator::RevertRule) => {
-                    reverted.push((priority, operator));
+                    reverted.exclude(priority, operator);
                 }
                 // https://drafts.csswg.org/css-values-5/#invalid-at-computed-value-time
                 _ if matches!(value.data(), StyleValueData::GuaranteedInvalid) => return None,

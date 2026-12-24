@@ -8,6 +8,7 @@
 //! priority, with the first declaration of each longhand in that order winning.
 
 use super::super::animations::DeclarationScope;
+use super::super::cascade::Rollback;
 use super::super::*;
 use super::matching::ElementMatch;
 use super::rules::RuleIndex;
@@ -72,15 +73,7 @@ struct Candidate {
     scope: TreeScopeID,
 }
 
-/// A declaration of `revert` or `revert-layer`, by the priority of its block.
-type Reverting = (CascadePriority, CascadeOperator);
-
-/// Whether one of the declarations `reverted` rolls back past a declaration at `priority`.
-fn rolled_back(reverted: &[Reverting], priority: &CascadePriority) -> bool {
-    reverted
-        .iter()
-        .any(|(reverting, operator)| reverting.reverts_past(*operator, priority))
-}
+type CascadeBlock = (CascadePriority, WinnerSource, bool, u32, TreeScopeID, bool);
 
 /// Whether a declaration of `operator` rolls the cascade back.
 fn is_revert(operator: CascadeOperator) -> bool {
@@ -101,7 +94,8 @@ struct CustomCandidate {
 pub(super) struct Cascade {
     /// Each block with the rule index entry it is of, or `u32::MAX` for an element's own, the
     /// tree scope its rule decides from, and whether it may declare custom properties.
-    blocks: Vec<(CascadePriority, WinnerSource, bool, u32, TreeScopeID, bool)>,
+    blocks: Vec<CascadeBlock>,
+    rollback_order: std::sync::OnceLock<Vec<usize>>,
     native_appearance_sources: SmallVec<[WinnerSource; 2]>,
     decided: [u64; LONGHAND_WORDS],
     /// The best declaration of each longhand offered, by longhand, where `decided` says one was:
@@ -117,9 +111,7 @@ pub(super) struct Cascade {
     /// value it was written with.
     pub(super) custom_winners: Vec<(CustomDeclaration, RetainedStyleValueData)>,
     decided_names: HashSet<StyleAtomID>,
-    /// Each declaration of `revert` or `revert-layer` the ordered cascade met for a custom
-    /// property it had not decided, with the name.
-    reverting_names: Vec<(StyleAtomID, Reverting)>,
+    reverting_names: HashMap<StyleAtomID, Rollback>,
     /// The pseudo-element kind an element backing one of its shadow host's pseudo-elements stands
     /// for, which takes from the host's rules only the properties that pseudo-element supports, or
     /// `u8::MAX`.
@@ -162,6 +154,7 @@ impl Cascade {
     pub(super) fn new() -> Self {
         Self {
             blocks: Vec::new(),
+            rollback_order: Default::default(),
             native_appearance_sources: SmallVec::new(),
             decided: [0; LONGHAND_WORDS],
             best: Box::new_uninit_slice(LONGHAND_COUNT),
@@ -171,7 +164,7 @@ impl Cascade {
             winners: Vec::new(),
             custom_winners: Vec::new(),
             decided_names: HashSet::default(),
-            reverting_names: Vec::new(),
+            reverting_names: HashMap::default(),
             backed_kind: u8::MAX,
             backed_is_only_child: false,
             pseudo_kind: u8::MAX,
@@ -285,6 +278,7 @@ impl Cascade {
         self.decided_names.clear();
         self.reverting_names.clear();
         self.blocks.clear();
+        self.rollback_order.take();
         self.native_appearance_sources.clear();
         self.animation_name_scope = DeclarationScope::Unscoped;
         self.position_try_fallbacks_scope = None;
@@ -396,9 +390,10 @@ impl Cascade {
                 for (declaration, written) in declared.iter().zip(written) {
                     if declaration.important() != important
                         || self.decided_names.contains(&declaration.name)
-                        || self.reverting_names.iter().any(|(name, (reverting, operator))| {
-                            *name == declaration.name && reverting.reverts_past(*operator, &priority)
-                        })
+                        || self
+                            .reverting_names
+                            .get(&declaration.name)
+                            .is_some_and(|rollback| rollback.excludes(priority))
                     {
                         continue;
                     }
@@ -409,7 +404,10 @@ impl Cascade {
                         operator @ (CascadeOperator::Revert
                         | CascadeOperator::RevertLayer
                         | CascadeOperator::RevertRule) => {
-                            self.reverting_names.push((declaration.name, (priority, operator)));
+                            self.reverting_names
+                                .entry(declaration.name)
+                                .or_default()
+                                .exclude(priority, operator);
                         }
                         CascadeOperator::Declared => {
                             self.decided_names.insert(declaration.name);
@@ -587,8 +585,8 @@ impl Cascade {
             candidates.sort_unstable_by_key(|candidate| std::cmp::Reverse(candidate.priority));
             for mut candidate in candidates.drain(..) {
                 if is_revert(candidate.declaration.operator()) {
-                    let mut reverted: SmallVec<[Reverting; 2]> =
-                        smallvec::smallvec![(candidate.priority, candidate.declaration.operator())];
+                    let mut reverted = Rollback::default();
+                    reverted.exclude(candidate.priority, candidate.declaration.operator());
                     match self.custom_property_below(state, index, node, candidate.declaration.name, &mut reverted) {
                         Some(below) => candidate = below,
                         // Nothing below declares the name, which then inherits.
@@ -646,6 +644,35 @@ impl Cascade {
         self.statistics.winners += self.winners.len() as u64;
     }
 
+    fn below<T>(
+        &self,
+        reverted: &mut Rollback,
+        declaration: impl Fn(CascadeBlock) -> Option<(T, CascadeOperator)>,
+    ) -> Option<T> {
+        let order = (self.blocks.len() > ORDERED_BLOCKS).then(|| {
+            self.rollback_order.get_or_init(|| {
+                let mut order: Vec<_> = (0..self.blocks.len()).collect();
+                order.sort_by_key(|&index| std::cmp::Reverse(self.blocks[index].0));
+                order
+            })
+        });
+        while reverted.next_block < self.blocks.len() {
+            let index = reverted.next_block;
+            reverted.next_block += 1;
+            let block = self.blocks[order.map_or(index, |order| order[index])];
+            if reverted.excludes(block.0) {
+                continue;
+            }
+            if let Some((winner, operator)) = declaration(block) {
+                if !is_revert(operator) {
+                    return Some(winner);
+                }
+                reverted.exclude(block.0, operator);
+            }
+        }
+        None
+    }
+
     /// The declaration of `property` or its counterpart the cascade rolls back to below the
     /// declarations of `revert` and `revert-layer` in `reverted`: the highest one they do not roll
     /// back past, where one that reverts in turn joins them. None where nothing below declares
@@ -656,43 +683,28 @@ impl Cascade {
         node: StyleNodeID,
         property: u16,
         counterpart: Option<u16>,
-        reverted: &mut SmallVec<[Reverting; 2]>,
+        reverted: &mut Rollback,
     ) -> Option<(CascadePriority, Winner)> {
-        loop {
-            let mut best: Option<(CascadePriority, Winner, CascadeOperator)> = None;
-            for &(priority, source, important, _, _, _) in &self.blocks {
-                if best.is_some_and(|(best, ..)| best >= priority)
-                    || rolled_back(reverted, &priority)
-                    || (!self.takes(source, property) && counterpart.is_none_or(|other| !self.takes(source, other)))
-                {
-                    continue;
-                }
-                let declarations = block_declarations(state, self.declared_only.as_deref(), node, source);
-                // https://drafts.csswg.org/css-logical-1/#box
-                // "This shared value is determined by cascading the declarations of both properties together as one;"
-                if let Some(at) = declarations.iter().rposition(|declaration| {
-                    (declaration.property() == property || Some(declaration.property()) == counterpart)
-                        && declaration.important() == important
-                        && self.takes(source, declaration.property())
-                }) {
-                    best = Some((
-                        priority,
-                        Winner {
-                            property: declarations[at].property(),
-                            important,
-                            source,
-                            index: at,
-                        },
-                        declarations[at].operator(),
-                    ));
-                }
+        self.below(reverted, |(priority, source, important, _, _, _)| {
+            if !self.takes(source, property) && counterpart.is_none_or(|other| !self.takes(source, other)) {
+                return None;
             }
-            let (priority, winner, operator) = best?;
-            if !is_revert(operator) {
-                return Some((priority, winner));
-            }
-            reverted.push((priority, operator));
-        }
+            let declarations = block_declarations(state, self.declared_only.as_deref(), node, source);
+            // https://drafts.csswg.org/css-logical-1/#box
+            // "This shared value is determined by cascading the declarations of both properties together as one;"
+            let at = declarations.iter().rposition(|declaration| {
+                (declaration.property() == property || Some(declaration.property()) == counterpart)
+                    && declaration.important() == important
+                    && self.takes(source, declaration.property())
+            })?;
+            let winner = Winner {
+                property: declarations[at].property(),
+                important,
+                source,
+                index: at,
+            };
+            Some(((priority, winner), declarations[at].operator()))
+        })
     }
 
     /// The tree scope that the declaration which gives `property` its value was written in, past those that roll back:
@@ -705,7 +717,7 @@ impl Cascade {
         node: StyleNodeID,
         property: u16,
     ) -> Option<ScopeOfValue> {
-        let (priority, winner) = self.longhand_below(state, node, property, None, &mut SmallVec::new())?;
+        let (priority, winner) = self.longhand_below(state, node, property, None, &mut Rollback::default())?;
         let declarations = block_declarations(state, self.declared_only.as_deref(), node, winner.source);
         if declarations[winner.index].operator() == CascadeOperator::Inherit {
             return Some(ScopeOfValue::Inherited);
@@ -731,39 +743,29 @@ impl Cascade {
         index: &RuleIndex,
         node: StyleNodeID,
         name: StyleAtomID,
-        reverted: &mut SmallVec<[Reverting; 2]>,
+        reverted: &mut Rollback,
     ) -> Option<CustomCandidate> {
-        loop {
-            let mut best: Option<CustomCandidate> = None;
-            for &(priority, source, important, entry, _, declares_custom_properties) in &self.blocks {
-                if !declares_custom_properties
-                    || best.as_ref().is_some_and(|best| best.priority >= priority)
-                    || rolled_back(reverted, &priority)
-                {
-                    continue;
+        self.below(
+            reverted,
+            |(priority, source, important, entry, _, declares_custom_properties)| {
+                if !declares_custom_properties {
+                    return None;
                 }
-                let Some((declared, written)) =
-                    custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry)
-                else {
-                    continue;
-                };
-                if let Some(at) = declared
+                let (declared, written) =
+                    custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry)?;
+                let at = declared
                     .iter()
-                    .rposition(|declaration| declaration.name == name && declaration.important() == important)
-                {
-                    best = Some(CustomCandidate {
+                    .rposition(|declaration| declaration.name == name && declaration.important() == important)?;
+                Some((
+                    CustomCandidate {
                         priority,
                         declaration: declared[at],
                         written: written[at].clone(),
-                    });
-                }
-            }
-            let best = best?;
-            if !is_revert(best.declaration.operator()) {
-                return Some(best);
-            }
-            reverted.push((best.priority, best.declaration.operator()));
-        }
+                    },
+                    declared[at].operator(),
+                ))
+            },
+        )
     }
 }
 
@@ -869,10 +871,8 @@ impl super::compute::CascadeBelow for CascadeBelow<'_> {
         &self,
         property: u16,
         counterpart: Option<u16>,
-        reverted: &mut SmallVec<[Reverting; 2]>,
+        reverted: &mut Rollback,
     ) -> Option<(CascadePriority, Winner)> {
-        // NB: The rollbacks the lookup meets below stay in `reverted`, so that the caller sees every declaration they
-        //     roll back past.
         self.cascade
             .longhand_below(self.state, self.node, property, counterpart, reverted)
     }
