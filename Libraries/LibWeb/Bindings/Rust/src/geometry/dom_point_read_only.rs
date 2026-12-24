@@ -7,8 +7,10 @@
 //! https://drafts.fxtf.org/geometry/#dompointreadonly
 
 use core::cell::Cell;
+use core::mem::offset_of;
 
 use libjs_rust::api::Trace;
+use libweb_rust::dom::direct_getters::{Field, FieldKind};
 
 pub(crate) use super::dictionaries::DOMPointInit;
 use super::dom_matrix::DOMMatrix;
@@ -34,6 +36,11 @@ pub(crate) struct DOMPointReadOnly {
 impl Wrappable for DOMPointReadOnly {}
 
 impl DOMPointReadOnly {
+    pub(crate) const X_GETTER: Field = Field::new(offset_of!(Self, x), FieldKind::Float64);
+    pub(crate) const Y_GETTER: Field = Field::new(offset_of!(Self, y), FieldKind::Float64);
+    pub(crate) const Z_GETTER: Field = Field::new(offset_of!(Self, z), FieldKind::Float64);
+    pub(crate) const W_GETTER: Field = Field::new(offset_of!(Self, w), FieldKind::Float64);
+
     pub(crate) fn new(x: f64, y: f64, z: f64, w: f64) -> Self {
         Self {
             x: Cell::new(x),

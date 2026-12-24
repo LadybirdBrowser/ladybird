@@ -241,6 +241,7 @@ def checked_direct_getter_field(
             "long": "Int32",
             "float": "Float32",
             "double": "Float64",
+            "unrestricted double": "Float64",
         }.get(str(result))
         if pattern is None:
             raise RuntimeError(f"Unsupported [DirectGetter] result {result} on {interface.name}.{member.name}")
