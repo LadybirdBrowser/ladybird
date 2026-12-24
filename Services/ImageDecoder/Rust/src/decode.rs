@@ -36,7 +36,7 @@ pub fn decode_image(
     ideal_size: Option<Gfx_IntSize>,
     still_frame_byte_limit: Option<u64>,
 ) -> ImageDecoder_ImageResult {
-    let result = match data.bytes {
+    let result = match data.into_received_bytes() {
         Some(data) => open_and_decode(&Arc::new(data), ideal_size, still_frame_byte_limit),
         None => Err(DecodeError("The encoded data is invalid")),
     };
