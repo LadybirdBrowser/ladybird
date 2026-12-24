@@ -9,6 +9,7 @@ use core::ops::Deref;
 use std::rc::Rc;
 
 use ak::{ScopeGuard, Utf16FlyString};
+use indexmap::IndexSet;
 use libgc_api::Trace;
 
 use crate::ast::ExportEntryKind;
@@ -38,7 +39,7 @@ use crate::runtime::environment_shape::EnvironmentShape;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::module::{
-    ExportStarSet, Module, ModuleMethods, ResolveSet, ResolvedBinding, ResolvedBindingType, copy_of_resolve_set,
+    ExportStarSet, Module, ModuleMethods, ResolvedBinding, ResolvedBindingType, RootedResolveSet,
 };
 use crate::runtime::module_environment::{ExportTarget, ModuleEnvironment};
 use crate::runtime::module_request::ModuleRequest;
@@ -296,40 +297,34 @@ impl SourceTextModule {
         assert_ne!(self.status(), ModuleStatus::New);
 
         // 2. If exportStarSet is not present, set exportStarSet to a new empty List.
-        // NOTE: This is done by Module.
-
         // 3. If exportStarSet contains module, then
-        if (0..export_star_set.len()).any(|index| export_star_set.get(index) == Some(self.as_gc())) {
-            // a. Assert: We've reached the starting point of an export * circularity.
-            // FIXME: How do we check that?
-
-            // b. Return a new empty List.
+        // a. Assert: We've reached the starting point of an export * circularity.
+        // b. Return a new empty List.
+        // 4. Append module to exportStarSet.
+        if !export_star_set.get().borrow_mut(vm).insert(self.as_gc()) {
             return Vec::new();
         }
-
-        // 4. Append module to exportStarSet.
-        export_star_set.push(self.as_gc());
 
         // 5. Let exportedNames be a new empty List.
         let mut exported_names = Vec::new();
 
-        // 6. For each ExportEntry Record e of module.[[LocalExportEntries]], do
+        // 6. For each ExportEntry Record exportEntry of module.[[LocalExportEntries]], do
         for entry in &self.local_export_entries {
             // a. Assert: module provides the direct binding for this export.
             // FIXME: How do we check that?
 
-            // b. Assert: e.[[ExportName]] is not null.
-            // c. Append e.[[ExportName]] to exportedNames.
+            // b. Assert: exportEntry.[[ExportName]] is not null.
+            // c. Append exportEntry.[[ExportName]] to exportedNames.
             exported_names.push(entry.export_name.clone().expect("a local export has an export name"));
         }
 
-        // 7. For each ExportEntry Record e of module.[[IndirectExportEntries]], do
+        // 7. For each ExportEntry Record exportEntry of module.[[IndirectExportEntries]], do
         for entry in &self.indirect_export_entries {
-            // a. a. Assert: module imports a specific binding for this export.
+            // a. Assert: module imports a specific binding for this export.
             // FIXME: How do we check that?
 
-            // b. Assert: e.[[ExportName]] is not null.
-            // c. Append e.[[ExportName]] to exportedNames.
+            // b. Assert: exportEntry.[[ExportName]] is not null.
+            // c. Append exportEntry.[[ExportName]] to exportedNames.
             exported_names.push(
                 entry
                     .export_name
@@ -338,28 +333,33 @@ impl SourceTextModule {
             );
         }
 
-        // 8. For each ExportEntry Record e of module.[[StarExportEntries]], do
+        if self.star_export_entries.is_empty() {
+            return exported_names;
+        }
+        let mut exported_names: IndexSet<_> = exported_names.into_iter().collect();
+
+        // 8. For each ExportEntry Record exportEntry of module.[[StarExportEntries]], do
         for entry in &self.star_export_entries {
-            // a. Assert: e.[[ModuleRequest]] is not null.
-            // b. Let requestedModule be GetImportedModule(module, e.[[ModuleRequest]]).
+            // a. Assert: exportEntry.[[ModuleRequest]] is not null.
+            // b. Let requestedModule be GetImportedModule(module, exportEntry.[[ModuleRequest]]).
             let requested_module = self.get_imported_module(&self.requested_modules()[entry.module_request_index()]);
 
             // c. Let starNames be requestedModule.GetExportedNames(exportStarSet).
             let star_names = requested_module.get_exported_names_with_export_star_set(vm, export_star_set);
 
-            // d. For each element n of starNames, do
+            // d. For each element name of starNames, do
             for name in star_names {
-                // i. If n is not "default", then
-                // 1. If exportedNames does not contain n, then
-                if Utf16FlyString::from_utf8("default") != name && !exported_names.contains(&name) {
-                    // a. Append n to exportedNames.
-                    exported_names.push(name);
+                // i. If name is not "default", then
+                // 1. If exportedNames does not contain name, then
+                if Utf16FlyString::from_utf8("default") != name {
+                    // a. Append name to exportedNames.
+                    exported_names.insert(name);
                 }
             }
         }
 
         // 9. Return exportedNames.
-        exported_names
+        exported_names.into_iter().collect()
     }
 
     // 16.2.1.7.3.1 InitializeEnvironment ( ), https://tc39.es/ecma262/#sec-source-text-module-record-initialize-environment
@@ -373,7 +373,7 @@ impl SourceTextModule {
                 .expect("an indirect export has an export name");
 
             // a. Let resolution be module.ResolveExport(e.[[ExportName]]).
-            let resolution = self.resolve_export(vm, &export_name, ResolveSet::new(vm));
+            let resolution = Module::resolve_export(self, vm, &export_name);
 
             // b. If resolution is either null or AMBIGUOUS, throw a SyntaxError exception.
             if !resolution.is_valid() {
@@ -573,35 +573,32 @@ impl SourceTextModule {
     }
 
     // 16.2.1.7.2.2 ResolveExport ( exportName [ , resolveSet ] ), https://tc39.es/ecma262/#sec-resolveexport
-    fn resolve_export(&self, vm: &Vm, export_name: &Utf16FlyString, resolve_set: ResolveSet<'_>) -> ResolvedBinding {
+    fn resolve_export(
+        &self,
+        vm: &Vm,
+        export_name: &Utf16FlyString,
+        resolve_set: &RootedResolveSet<'_>,
+    ) -> ResolvedBinding {
         // 1. Assert: module.[[Status]] is not NEW.
         assert_ne!(self.status(), ModuleStatus::New);
 
         // 2. If resolveSet is not present, set resolveSet to a new empty List.
-        // NOTE: This is done by the default argument.
-
-        // 3. For each Record { [[Module]], [[ExportName]] } r of resolveSet, do
-        for index in 0..resolve_set.len() {
-            let record = resolve_set.get(index).expect("the index is in bounds");
-            // a. If module and r.[[Module]] are the same Module Record and exportName is r.[[ExportName]], then
-            if record.module == Some(self.as_gc()) && record.export_name == *export_name {
-                // i. Assert: This is a circular import request.
-
-                // ii. Return null.
-                return ResolvedBinding::null();
-            }
+        // 3. For each Record { [[Module]], [[ExportName]] } record of resolveSet, do
+        // a. If module and record.[[Module]] are the same Module Record and exportName is record.[[ExportName]], then
+        // i. Assert: This is a circular import request.
+        // ii. Return null.
+        // 4. Append the Record { [[Module]]: module, [[ExportName]]: exportName } to resolveSet.
+        if !resolve_set
+            .get()
+            .borrow_mut(vm)
+            .insert((self.as_gc(), export_name.clone()))
+        {
+            return ResolvedBinding::null();
         }
 
-        // 4. Append the Record { [[Module]]: module, [[ExportName]]: exportName } to resolveSet.
-        resolve_set.push(ResolvedBinding {
-            binding_type: ResolvedBindingType::BindingName,
-            module: Some(self.as_gc()),
-            export_name: export_name.clone(),
-        });
-
-        // 5. For each ExportEntry Record e of module.[[LocalExportEntries]], do
+        // 5. For each ExportEntry Record exportEntry of module.[[LocalExportEntries]], do
         for entry in &self.local_export_entries {
-            // a. If e.[[ExportName]] is exportName, then
+            // a. If exportEntry.[[ExportName]] is exportName, then
             if entry.export_name.as_ref() != Some(export_name) {
                 continue;
             }
@@ -609,7 +606,7 @@ impl SourceTextModule {
             // i. Assert: module provides the direct binding for this export.
             // FIXME: What does this mean?
 
-            // ii. Return ResolvedBinding Record { [[Module]]: module, [[BindingName]]: e.[[LocalName]] }.
+            // ii. Return ResolvedBinding Record { [[Module]]: module, [[BindingName]]: exportEntry.[[LocalName]] }.
             return ResolvedBinding {
                 binding_type: ResolvedBindingType::BindingName,
                 module: Some(self.as_gc()),
@@ -620,18 +617,18 @@ impl SourceTextModule {
             };
         }
 
-        // 5. For each ExportEntry Record e of module.[[IndirectExportEntries]], do
+        // 6. For each ExportEntry Record exportEntry of module.[[IndirectExportEntries]], do
         for entry in &self.indirect_export_entries {
-            // a. If e.[[ExportName]] is exportName, then
+            // a. If exportEntry.[[ExportName]] is exportName, then
             if entry.export_name.as_ref() != Some(export_name) {
                 continue;
             }
 
-            // i. Assert: e.[[ModuleRequest]] is not null.
-            // ii. Let importedModule be GetImportedModule(module, e.[[ModuleRequest]]).
+            // i. Assert: exportEntry.[[ModuleRequest]] is not null.
+            // ii. Let importedModule be GetImportedModule(module, exportEntry.[[ModuleRequest]]).
             let imported_module = self.get_imported_module(&self.requested_modules()[entry.module_request_index()]);
 
-            // iii. If e.[[ImportName]] is all, then
+            // iii. If exportEntry.[[ImportName]] is NAMESPACE, then
             if entry.kind == ExportEntryKind::ModuleRequestAll {
                 // 1. Assert: module does not provide the direct binding for this export.
                 // FIXME: What does this mean? / How do we check this
@@ -643,18 +640,16 @@ impl SourceTextModule {
                     export_name: Utf16FlyString::default(),
                 };
             }
-            // iv. Else,
-            // 1. Assert: module imports a specific binding for this export.
-            // FIXME: What does this mean? / How do we check this
-
-            // 2. Return importedModule.ResolveExport(e.[[ImportName]], resolveSet).
+            // iv. Assert: module imports a specific binding for this export.
+            // v. Assert: exportEntry.[[ImportName]] is a String.
+            // vi. Return importedModule.ResolveExport(exportEntry.[[ImportName]], resolveSet).
             return imported_module.resolve_export_with_resolve_set(
                 vm,
                 entry
                     .local_or_import_name
                     .as_ref()
                     .expect("an indirect export of a binding has an import name"),
-                copy_of_resolve_set(vm, &resolve_set),
+                resolve_set,
             );
         }
 
@@ -672,15 +667,14 @@ impl SourceTextModule {
         // 8. Let starResolution be null.
         let mut star_resolution = ResolvedBinding::null();
 
-        // 9. For each ExportEntry Record e of module.[[StarExportEntries]], do
+        // 9. For each ExportEntry Record exportEntry of module.[[StarExportEntries]], do
         for entry in &self.star_export_entries {
-            // a. Assert: e.[[ModuleRequest]] is not null.
-            // b. Let importedModule be GetImportedModule(module, e.[[ModuleRequest]]).
+            // a. Assert: exportEntry.[[ModuleRequest]] is not null.
+            // b. Let importedModule be GetImportedModule(module, exportEntry.[[ModuleRequest]]).
             let imported_module = self.get_imported_module(&self.requested_modules()[entry.module_request_index()]);
 
             // c. Let resolution be importedModule.ResolveExport(exportName, resolveSet).
-            let resolution =
-                imported_module.resolve_export_with_resolve_set(vm, export_name, copy_of_resolve_set(vm, &resolve_set));
+            let resolution = imported_module.resolve_export_with_resolve_set(vm, export_name, resolve_set);
 
             // d. If resolution is AMBIGUOUS, return AMBIGUOUS.
             if resolution.is_ambiguous() {
@@ -695,8 +689,9 @@ impl SourceTextModule {
             // i. Assert: resolution is a ResolvedBinding Record.
             assert!(resolution.is_valid());
 
-            // ii. If starResolution is null, set starResolution to resolution.
+            // ii. If starResolution is null, then
             if star_resolution.binding_type == ResolvedBindingType::Null {
+                // 1. Set starResolution to resolution.
                 star_resolution = resolution;
             }
             // iii. Else,
@@ -709,16 +704,10 @@ impl SourceTextModule {
                     return ResolvedBinding::ambiguous();
                 }
 
-                // 3. If resolution.[[BindingName]] is not starResolution.[[BindingName]] and either resolution.[[BindingName]]
-                //    or starResolution.[[BindingName]] is NAMESPACE, return AMBIGUOUS.
-                if resolution.is_namespace() != star_resolution.is_namespace() {
-                    return ResolvedBinding::ambiguous();
-                }
-
-                // 4. If resolution.[[BindingName]] is a String, starResolution.[[BindingName]] is a String, and
-                //    resolution.[[BindingName]] is not starResolution.[[BindingName]], return ambiguous.
-                // NOTE: We know from the previous step that either both are namespaces or both are string, so we can check just one.
-                if !resolution.is_namespace() && resolution.export_name != star_resolution.export_name {
+                // 3. If resolution.[[BindingName]] is not starResolution.[[BindingName]], return AMBIGUOUS.
+                if resolution.binding_type != star_resolution.binding_type
+                    || resolution.export_name != star_resolution.export_name
+                {
                     return ResolvedBinding::ambiguous();
                 }
             }
