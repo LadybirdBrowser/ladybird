@@ -13,6 +13,7 @@ use crate::harfbuzz::{HarfBuzzFont, HbFont};
 use crate::math_table::MathData;
 use crate::text_shaping::TEXT_SHAPING_RESOLUTION;
 use crate::typeface::{FontSynthesisRequest, RasterizerData, Typeface};
+use ak::unicode_utils::{code_point_at, code_unit_length_for_code_point};
 use ak::{FastHasher, Span};
 use std::borrow::Cow;
 use std::ffi::c_void;
@@ -20,6 +21,7 @@ use std::hash::Hasher;
 use std::sync::{Arc, Mutex};
 
 unsafe extern "C" {
+    fn ladybird_gfx_single_nfc_character(text: *const u16, length: usize) -> u32;
     fn ladybird_gfx_emoji_presentation_for_code_point(
         code_point: u32,
         next_code_point: u32,
@@ -715,30 +717,10 @@ impl std::fmt::Debug for FontHandle {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EmojiPresentation {
     pub is_emoji: bool,
     pub forced: bool,
-}
-
-/// Whether `code_point` only ever extends the emoji sequence it follows: a zero width joiner, a variation selector, an
-/// emoji modifier, a tag character, or the combining enclosing keycap. The font that draws what it follows draws it
-/// too, where that font has a glyph for it.
-/// https://www.unicode.org/reports/tr51/#Emoji_Sequences
-pub fn code_point_extends_emoji_sequence(code_point: u32) -> bool {
-    matches!(
-        code_point,
-        0x200d | 0xfe0e | 0xfe0f | 0x20e3 | 0x1f3fb..=0x1f3ff | 0xe0020..=0xe007f
-    )
-}
-
-/// Whether a zero width joiner right after `code_point` joins what follows it to an emoji sequence: `code_point` is an
-/// emoji by default, or it ends the emoji sequence it's in. A joiner after any other character, as in Indic or Arabic
-/// text, joins no emoji.
-/// https://www.unicode.org/reports/tr51/#def_emoji_zwj_element
-pub fn code_point_ends_emoji_zwj_element(code_point: u32) -> bool {
-    matches!(code_point, 0xfe0f | 0x20e3 | 0x1f3fb..=0x1f3ff | 0xe007f)
-        || emoji_presentation_for_code_point(code_point, None, None).is_emoji
 }
 
 /// The presentation `code_point` takes, given the code point after it and the one after that, which can make it the
@@ -1413,6 +1395,49 @@ impl FontCascadeListBuilder {
     }
 }
 
+// https://drafts.csswg.org/css-fonts-4/#cluster-matching
+fn supported_cluster_prefix(
+    text: &[u16],
+    mut supports: impl FnMut(u32) -> bool,
+    ignorable: impl Fn(u32) -> bool,
+    mut compose: impl FnMut(usize) -> u32,
+) -> usize {
+    //    1. If all characters in the sequence b + c1 + c2 … are completely supported by the font, select this
+    //       font for the sequence.
+    let mut end = 0;
+    while end < text.len() {
+        let cp = code_point_at(text, end);
+        if !(supports(cp) || (end > 0 && ignorable(cp))) {
+            break;
+        }
+        end += code_unit_length_for_code_point(cp);
+    }
+    if end == text.len() {
+        return end;
+    }
+
+    //    2. If a sequence of multiple codepoints is canonically equivalent to a single character and the font supports
+    //       that character, select this font for the sequence and use the glyph associated with the canonically
+    //       equivalent character for the entire cluster.
+    // NB: A single character decomposes to at most four code points. HarfBuzz composes the original text during
+    //     shaping, preserving its UTF-16 offsets.
+    let mut length = 0;
+    let mut longest = end;
+    for i in 0..4 {
+        if length == text.len() {
+            break;
+        }
+        length += code_unit_length_for_code_point(code_point_at(text, length));
+        if i > 0 && length > end {
+            let cp = compose(length);
+            if cp != 0 && supports(cp) {
+                longest = length;
+            }
+        }
+    }
+    longest
+}
+
 impl FrozenFontList {
     pub fn empty() -> Self {
         FontCascadeListBuilder::default().freeze()
@@ -1674,6 +1699,164 @@ impl FrozenFontList {
         Some((index, code_points))
     }
 
+    fn author_font<'a>(
+        &self,
+        entry: &'a FrozenEntry,
+        base: u32,
+        live_resolver: Option<PendingFaceResolver<'_>>,
+        display: &mut Option<PendingFontState>,
+    ) -> Option<&'a FontHandle> {
+        if !entry.covers(base, &self.ranges) {
+            return None;
+        }
+        let pending = if live_resolver.is_some() {
+            entry.pending
+        } else {
+            entry.pending()
+        };
+        let Some((face_id, state)) = pending else {
+            return entry.font();
+        };
+        // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
+        // Doing this must not trigger loads of any of the fallback fonts.
+        if display.is_some() {
+            return None;
+        }
+        let (state, font) = if let Some(resolve) = live_resolver {
+            match resolve(face_id)? {
+                PendingFontState::Failed => return None,
+                state => (state, entry.live_font()),
+            }
+        } else {
+            (state, entry.font.as_ref())
+        };
+        if font.is_none() {
+            if live_resolver.is_none() {
+                self.note_wanted_pending_face(entry, face_id);
+            }
+            *display = Some(state);
+        }
+        font
+    }
+
+    // https://drafts.csswg.org/css-fonts-4/#cluster-matching
+    pub fn font_for_cluster<'list>(
+        &'list self,
+        text: &[u16],
+        presentation: EmojiPresentation,
+        language: CaseLanguage,
+        live_resolver: Option<PendingFaceResolver<'_>>,
+    ) -> (Cow<'list, FontHandle>, usize) {
+        let base = code_point_at(text, 0);
+        let base_length = code_unit_length_for_code_point(base);
+        let second = code_point_at(text, base_length);
+        let needs_variant = matches!(second, 0x180b..=0x180d | 0x180f | 0xfe00..=0xfe0d | 0xe0100..=0xe01ef);
+        let mut display = None;
+        let mut longest = None;
+        let mut longest_length = 0;
+        let mut needs_emoji_font = false;
+        let mut composed = [None; 8];
+        let mut supported_prefix = |font: &FontHandle, entry: Option<(&FrozenEntry, &[UnicodeRange])>| {
+            supported_cluster_prefix(
+                text,
+                |cp| entry.is_none_or(|(entry, ranges)| entry.covers(cp, ranges)) && font.contains_glyph(cp),
+                |cp| crate::text_shaping::ladybird_gfx_code_point_is_default_ignorable(cp),
+                |length| {
+                    *composed[length - 1].get_or_insert_with(|| {
+                        // SAFETY: LibUnicode reads only this prefix during the call.
+                        unsafe { ladybird_gfx_single_nfc_character(text.as_ptr(), length) }
+                    })
+                },
+            )
+        };
+        let matches_presentation = |font: &FontHandle| {
+            if needs_variant {
+                let mut glyph = 0;
+                // SAFETY: The handle keeps the font alive and the output points to a local glyph ID.
+                return unsafe {
+                    crate::harfbuzz::hb_font_get_variation_glyph(font.harfbuzz_font(), base, second, &mut glyph)
+                } != 0;
+            }
+            !presentation.forced || presentation.is_emoji == font.is_emoji_font()
+        };
+        let finish = |font: Cow<'list, FontHandle>, length, display| {
+            let font = if display == Some(PendingFontState::Invisible) {
+                Cow::Owned(self.invisible_variant(&font))
+            } else {
+                font
+            };
+            (Self::with_synthetic_small_caps(font, base, language), length)
+        };
+
+        // 1. For each family in the font list, a face is chosen using the style selection rules defined in the
+        //    previous section.
+        for entry in &self.entries {
+            let Some(font) = self.author_font(entry, base, live_resolver, &mut display) else {
+                continue;
+            };
+            let length = supported_prefix(font, Some((entry, &self.ranges)));
+            if entry.is_generic && presentation.is_emoji && !presentation.forced && !font.is_emoji_font() {
+                needs_emoji_font |= length > 0;
+                continue;
+            }
+            if length == text.len() && matches_presentation(font) {
+                return finish(Cow::Borrowed(font), length, display);
+            }
+            if length > longest_length {
+                longest_length = length;
+                longest = Some(font);
+            }
+        }
+
+        // 2. If no font was found in the font list in step 1:
+        //    1. If c1 is a variation selector, system fallback must be used to find a font that supports the full
+        //       sequence of b + c1. If no font on the system supports the full sequence, match the single character b
+        //       using the normal procedure for matching single characters and ignore the variation selector.
+        //    2. Otherwise, the user agent may optionally use installed font fallback to match a font that supports
+        //       the entire cluster.
+        for entry in &self.fallback_entries {
+            let Some(font) = entry.font() else { continue };
+            if supported_prefix(font, Some((entry, &self.fallback_ranges))) != text.len() {
+                continue;
+            }
+            if matches_presentation(font) && font.is_emoji_font() == presentation.is_emoji {
+                return finish(Cow::Borrowed(font), text.len(), display);
+            }
+            if longest_length < text.len() {
+                longest = Some(font);
+                longest_length = text.len();
+            }
+        }
+        // A digit alone can select a text font even in emoji presentation. Ask for the enclosing keycap instead.
+        let key = if text.ends_with(&[0xfe0f, 0x20e3]) {
+            0x20e3
+        } else {
+            base
+        };
+        let key = (longest.is_none() || presentation.forced || needs_variant).then_some(key);
+        // The system font for a letter often lacks the mark that the font list lacks, so ask for that mark's font too.
+        let missing = (longest_length < text.len()).then(|| code_point_at(text, longest_length));
+        for key in key.into_iter().chain(missing) {
+            if let Some(font) = self.system_fallback_font(key, presentation, live_resolver.is_some())
+                && matches_presentation(&font)
+                && (!needs_emoji_font || font.is_emoji_font())
+                && supported_prefix(&font, None) == text.len()
+            {
+                return finish(Cow::Owned(font), text.len(), display);
+            }
+        }
+
+        // 3. If no font is found in step 2, use the matching sequence from step 1 to determine the longest sequence
+        //    that is completely supported by a font in the font list and attempt to match the remaining combining
+        //    characters separately using the rules for single characters.
+        if let Some(font) = longest {
+            return finish(Cow::Borrowed(font), longest_length, display);
+        }
+        let font = self.resolve_font_for_code_point(base, presentation, live_resolver);
+        let length = supported_prefix(&font, None).max(base_length);
+        (Self::with_synthetic_small_caps(font, base, language), length)
+    }
+
     #[inline(never)]
     fn resolve_font_for_code_point(
         &self,
@@ -1692,49 +1875,17 @@ impl FrozenFontList {
             entry.covers(code_point, ranges) && font.contains_glyph(code_point)
         };
 
-        let mut invisible = false;
-        let mut rendering_with_fallback = false;
+        let mut display = None;
         let mut author_glyph_match: Option<&FontHandle> = None;
         let mut selected: Option<&FontHandle> = None;
 
         for entry in &self.entries {
-            if let Some((face_id, state)) = if live { entry.pending } else { entry.pending() } {
-                if rendering_with_fallback || !entry.covers(code_point, &self.ranges) {
-                    continue;
-                }
-                let (state, font) = if let Some(resolve) = live_resolver {
-                    match resolve(face_id) {
-                        Some(PendingFontState::Failed) | None => continue,
-                        Some(state) => (state, entry.live_font()),
-                    }
-                } else {
-                    (state, entry.font.as_ref())
-                };
-                // NB: A local face that loading resolved gives its glyphs straight away.
-                if let Some(font) = font {
-                    if !font.contains_glyph(code_point) {
-                        continue;
-                    }
-                    if !presentation.forced || presentation_matches(font) {
-                        selected = Some(font);
-                        break;
-                    }
-                    author_glyph_match = author_glyph_match.or(Some(font));
-                    continue;
-                }
-                if !live {
-                    self.note_wanted_pending_face(entry, face_id);
-                }
-                invisible = state == PendingFontState::Invisible;
-                // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
-                // Doing this must not trigger loads of any of the fallback fonts.
-                rendering_with_fallback = true;
+            let Some(font) = self.author_font(entry, code_point, live_resolver, &mut display) else {
+                continue;
+            };
+            if !font.contains_glyph(code_point) {
                 continue;
             }
-            if !contains_glyph(entry, &self.ranges) {
-                continue;
-            }
-            let font = entry.font().expect("an entry with a glyph has a font");
             let prefer_emoji = entry.is_generic && presentation.is_emoji;
             if !(presentation.forced || prefer_emoji) || presentation_matches(font) {
                 selected = Some(font);
@@ -1742,6 +1893,7 @@ impl FrozenFontList {
             }
             author_glyph_match = author_glyph_match.or(Some(font));
         }
+        let invisible = display == Some(PendingFontState::Invisible);
 
         let mut fallback_glyph_match: Option<&FontHandle> = None;
         if selected.is_none() {

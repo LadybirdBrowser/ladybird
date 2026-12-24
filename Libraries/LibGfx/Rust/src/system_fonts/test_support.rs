@@ -229,6 +229,16 @@ extern "C" fn ladybird_gfx_casefold(text: Span<u16>) -> usize {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_code_point_is_default_ignorable(code_point: u32) -> bool {
+    code_point == 0x34f
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_single_nfc_character(_text: *const u16, _length: usize) -> u32 {
+    0
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_rasterizer_data_destroy(_data: *mut c_void) {
     unreachable!("no unit test rasterizes a glyph");
 }

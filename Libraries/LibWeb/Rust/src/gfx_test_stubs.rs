@@ -56,6 +56,11 @@ extern "C" fn ladybird_gfx_code_point_has_cursive_script_extension(_code_point: 
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_single_nfc_character(_text: *const u16, _length: usize) -> u32 {
+    unreachable!("no unit test reads a font");
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_code_point_is_default_ignorable(_code_point: u32) -> bool {
     unreachable!("no unit test shapes text");
 }

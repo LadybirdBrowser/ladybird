@@ -134,6 +134,16 @@ fn a_generic_family_defers_to_color_emoji_for_default_emoji_presentation() {
         assert_eq!(*lookup(&named, GRIN, emoji), color);
         assert_eq!(*lookup(&outline_only, GRIN, normal), text);
     }
+
+    // No font here has a glyph for the mark, and U+034F COMBINING GRAPHEME JOINER needs none.
+    for (mark, length) in [(0x301, 2), (0x34f, 3)] {
+        let cluster = [0xd83d, 0xde00, mark];
+        for (cascade, font) in [(&generic, &color), (&named, &text), (&outline_only, &text)] {
+            let (cluster_font, cluster_length) =
+                cascade.font_for_cluster(&cluster, normal, CaseLanguage::Default, None);
+            assert_eq!((&*cluster_font, cluster_length), (font, length));
+        }
+    }
 }
 
 #[test]
@@ -437,4 +447,60 @@ fn the_system_fallback_applies_variations_and_synthesis_on_each_lookup() {
             }
         }
     }
+}
+
+#[test]
+fn the_system_font_of_a_missing_mark_draws_the_whole_cluster() {
+    // The fonts of the tests have no combining marks, so a capital letter that only the system font covers stands in.
+    const MARK: u16 = 0x41;
+    let letter_font = text_font(16.0);
+    let mut cascade = FontCascadeListBuilder::default();
+    cascade.add(letter_font.clone(), LOWERCASE_A);
+    cascade.set_last_resort_font(letter_font.clone());
+    cascade.set_system_fallback(system_fallback(Vec::new()));
+    let cascade = cascade.build();
+    assert_eq!(*cascade.font_for_code_point_borrowed(A, TEXT), letter_font);
+
+    let (font, length) = cascade.font_for_cluster(&[0x61, MARK], TEXT, CaseLanguage::Default, None);
+    assert_eq!(length, 2);
+    assert_eq!(*font, cascade.font_for_code_point(u32::from(MARK), TEXT));
+    assert_ne!(*font, letter_font);
+}
+
+#[test]
+fn cluster_coverage_stops_at_the_first_missing_mark() {
+    for (base, mark) in [
+        (0x71, 0x336),
+        (0x71, 0x20dd),
+        (0x71, 0x1ab0),
+        (0x5d0, 0x5b0),
+        (0x628, 0x64e),
+        (0x915, 0x93f),
+        (0xe01, 0xe34),
+    ] {
+        let text = [base, mark];
+        let prefix =
+            |has_mark| supported_cluster_prefix(&text, |cp| cp == u32::from(base) || has_mark, |_| false, |_| 0);
+        assert_eq!(prefix(false), 1);
+        assert_eq!(prefix(true), 2);
+    }
+}
+
+#[test]
+fn a_long_cluster_checks_each_glyph_once_and_only_normalizes_short_prefixes() {
+    let mut text = vec![0x71];
+    text.extend(std::iter::repeat_n(0x301, 1024));
+    text.push(0x336);
+    let mut checks = 0;
+    let length = supported_cluster_prefix(
+        &text,
+        |cp| {
+            checks += 1;
+            cp != 0x336
+        },
+        |_| false,
+        |_| panic!("no single character decomposes to this many marks"),
+    );
+    assert_eq!(length, text.len() - 1);
+    assert_eq!(checks, text.len());
 }

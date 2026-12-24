@@ -1,0 +1,3 @@
+Fallback metrics: true
+Ink during block: false
+Ink during swap: true

@@ -10,9 +10,7 @@ use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::used_transform;
 use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
-use ak::unicode_utils::{
-    code_point_at, code_unit_length_for_code_point, is_utf16_high_surrogate, is_utf16_low_surrogate,
-};
+use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libgfx_rust::{FloatPoint, FloatRect, FloatSize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1340,10 +1338,6 @@ fn process_svg_text_white_space(sources: &[(&[u16], u8)]) -> Vec<Vec<u16>> {
     processed
 }
 
-fn code_point_length_at(text: &[u16], offset: usize) -> usize {
-    code_unit_length_for_code_point(code_point_at(text, offset))
-}
-
 pub(super) struct SvgFormattingContext<'pass> {
     run: FormattingContextRun<'pass>,
     available_space: Option<AvailableSpace>,
@@ -2546,69 +2540,11 @@ impl<'pass> SvgFormattingContext<'pass> {
         text: &[u16],
         mut run: impl FnMut(&libgfx_rust::font::FontHandle, &[u16]),
     ) {
-        if text.is_empty() {
-            return;
-        }
-        const ZERO_WIDTH_JOINER: u32 = 0x200d;
-        let frozen_font_list = style.frozen_font_list();
         // https://drafts.csswg.org/css-fonts-4/#font-variant-emoji-prop
         // FIXME: Take 'font-variant-emoji' into account.
-        let presentation_at = |offset: usize| {
-            let code_point = code_point_at(text, offset);
-            let next_offset = offset + code_point_length_at(text, offset);
-            let next_code_point = (next_offset < text.len()).then(|| code_point_at(text, next_offset));
-            let offset_after_next =
-                next_offset + next_code_point.map_or(0, |_| code_point_length_at(text, next_offset));
-            let code_point_after_next = (next_code_point.is_some() && offset_after_next < text.len())
-                .then(|| code_point_at(text, offset_after_next));
-            libgfx_rust::font::emoji_presentation_for_code_point(code_point, next_code_point, code_point_after_next)
-        };
-        let font_for =
-            |offset: usize| frozen_font_list.font_for_code_point(code_point_at(text, offset), presentation_at(offset));
-        let mut last_font = font_for(0);
-        let mut run_start = 0;
-        let mut previous_code_point = code_point_at(text, 0);
-        let mut joiner_joins_emoji = false;
-        let mut offset = code_point_length_at(text, 0);
-        while offset < text.len() {
-            let code_point = code_point_at(text, offset);
-            // NB: A variation selector and a joiner go with the character they follow. And the font that draws that
-            //     character draws the rest of its sequence too, as far as it has the glyphs: What extends the
-            //     sequence, and what a joiner joins to it. A joiner after a character that's no emoji joins nothing,
-            //     and neither does one before a character with a variation selector that asks for its text
-            //     presentation: Those are no part of an emoji sequence.
-            if code_point == ZERO_WIDTH_JOINER {
-                // NB: A pictograph that defaults to text presentation ends an emoji ZWJ element too, when the joiner
-                //     joins it to another pictograph.
-                let joined_offset = offset + code_point_length_at(text, offset);
-                let joined_code_point = (joined_offset < text.len()).then(|| code_point_at(text, joined_offset));
-                joiner_joins_emoji = libgfx_rust::font::code_point_ends_emoji_zwj_element(previous_code_point)
-                    || libgfx_rust::font::emoji_presentation_for_code_point(
-                        previous_code_point,
-                        Some(code_point),
-                        joined_code_point,
-                    )
-                    .is_emoji;
-            }
-            let presentation = presentation_at(offset);
-            let is_joined = previous_code_point == ZERO_WIDTH_JOINER
-                && joiner_joins_emoji
-                && (presentation.is_emoji || !presentation.forced);
-            let stays_in_run = matches!(code_point, 0xfe0e | 0xfe0f | ZERO_WIDTH_JOINER)
-                || ((libgfx_rust::font::code_point_extends_emoji_sequence(code_point) || is_joined)
-                    && last_font.contains_glyph(code_point));
-            if !stays_in_run {
-                let font = font_for(offset);
-                if font != last_font {
-                    run(&last_font, &text[run_start..offset]);
-                    last_font = font;
-                    run_start = offset;
-                }
-            }
-            previous_code_point = code_point;
-            offset += code_point_length_at(text, offset);
-        }
-        run(&last_font, &text[run_start..]);
+        super::text_chunker::for_each_font_run(style.frozen_font_list(), text, None, None, |start, end, font| {
+            run(font, &text[start..end]);
+        });
     }
 
     /// Mirrors Gfx::shape_text(baseline_start, text, font_cascade_list): one run per stretch of

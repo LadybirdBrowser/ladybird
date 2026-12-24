@@ -94,6 +94,7 @@ pub use css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 
 pub use layout::bidi::BidiLine;
 pub use layout::paint_timing;
+pub use layout::text_chunker::for_each_font_run;
 pub use libweb_css_parser::ua_stylesheets;
 
 pub mod typed_om {

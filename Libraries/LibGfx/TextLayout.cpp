@@ -11,6 +11,7 @@
 #include <AK/Array.h>
 #include <AK/StdLibExtras.h>
 #include <LibUnicode/CharacterTypes.h>
+#include <LibUnicode/Normalize.h>
 #include <LibUnicode/TextMapping.h>
 #include <RustFFI.h>
 #include <harfbuzz/hb-aat.h>
@@ -21,6 +22,7 @@
 extern "C" {
 bool ladybird_gfx_code_point_has_cursive_script_extension(u32);
 bool ladybird_gfx_code_point_is_default_ignorable(u32);
+u32 ladybird_gfx_single_nfc_character(u16 const*, size_t);
 }
 
 // Whether one of the script extensions of the code point is a cursive script:
@@ -40,6 +42,13 @@ extern "C" bool ladybird_gfx_code_point_has_cursive_script_extension(u32 code_po
 extern "C" bool ladybird_gfx_code_point_is_default_ignorable(u32 code_point)
 {
     return Unicode::code_point_has_default_ignorable_code_point_property(code_point);
+}
+
+extern "C" u32 ladybird_gfx_single_nfc_character(u16 const* text, size_t length)
+{
+    auto normalized = Unicode::normalize(Utf16View { reinterpret_cast<char16_t const*>(text), length }, Unicode::NormalizationForm::NFC);
+    auto view = normalized.utf16_view();
+    return view.length_in_code_points() == 1 ? view.code_point_at(0) : 0;
 }
 
 // The text in the case of the mapping, as the locale maps it, which a small caps variant shapes. Defined in the
