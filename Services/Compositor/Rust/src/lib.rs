@@ -51,6 +51,7 @@ pub mod scroll_snap_controller;
 pub mod scrollbar_controller;
 pub mod scrollers_in_use;
 pub mod surfaces;
+pub mod transforms_in_motion;
 pub mod video_frame_ffi;
 pub mod video_frame_holds;
 pub mod video_presentation;
