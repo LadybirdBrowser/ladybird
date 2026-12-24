@@ -2629,7 +2629,7 @@ def write_rust_static_operation(
 
 
 def write_event_interface(out: TextIO, context: GenerationContext, interface: Interface) -> None:
-    """The implementation of EventInterface for Event or an interface that inherits from it."""
+    """Check that the native event projects to its declared base."""
     parent = context.interfaces.get(interface.parent_name)
     if parent is not None:
         parent_path = rust_interface_path(parent)
@@ -2643,9 +2643,10 @@ def write_event_interface(out: TextIO, context: GenerationContext, interface: In
 """
         )
     out.write(
-        """    // SAFETY: The implementation is an Event, or starts with one, as the assertions of the interfaces it inherits from
-    //         check.
-    unsafe impl crate::dom::event::EventInterface for Implementation {}
+        """    const _: () = {
+        fn require_event<T: crate::dom::event::EventInterface>() {}
+        let _ = require_event::<Implementation>;
+    };
 """
     )
 

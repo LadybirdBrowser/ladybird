@@ -8,16 +8,16 @@
 //! PageTransitionEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#pagetransitionevent
 
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary PageTransitionEventInit of HTML/PageTransitionEvent.idl.
@@ -34,13 +34,7 @@ pub(crate) struct PageTransitionEvent {
     persisted: bool,
 }
 
-impl Inherits<Event> for PageTransitionEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(PageTransitionEvent, Event, event);
 
 impl Wrappable for PageTransitionEvent {}
 

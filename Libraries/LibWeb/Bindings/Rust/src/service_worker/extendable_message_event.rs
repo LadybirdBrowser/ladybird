@@ -6,18 +6,17 @@
 
 //! ExtendableMessageEvent, https://w3c.github.io/ServiceWorker/#extendablemessageevent-interface
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Must, Object, Realm, Trace, Value, Vm};
 use liburl_rust::origin::Origin;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{UsvString, frozen_array_to_js, rooted_sequence_to_js};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::dom::event::Event;
+use crate::dom::event::inherits_event;
 use crate::html::message_port::MessagePort;
 use crate::service_worker::client::AnyClient;
 use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit};
@@ -62,13 +61,7 @@ pub(crate) struct ExtendableMessageEvent {
 
 impl Wrappable for ExtendableMessageEvent {}
 
-impl Inherits<ExtendableEvent> for ExtendableMessageEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, extendable_event) == 0;
-
-    fn parent(&self) -> &ExtendableEvent {
-        &self.extendable_event
-    }
-}
+inherits_event!(ExtendableMessageEvent, ExtendableEvent, extendable_event);
 
 // NB: An origin that is null is the empty string here.
 pub(crate) enum ExtendableMessageEventOrigin {

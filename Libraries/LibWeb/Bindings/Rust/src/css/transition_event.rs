@@ -6,8 +6,6 @@
 
 //! TransitionEvent, https://drafts.csswg.org/css-transitions-2/#interface-transitionevent-idl
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
@@ -17,6 +15,7 @@ use crate::animations::animation::AnyAnimation;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary TransitionEventInit of CSS/TransitionEvent.idl.
@@ -41,13 +40,7 @@ pub(crate) struct TransitionEvent {
     animation: Option<EventAnimation>,
 }
 
-impl Inherits<Event> for TransitionEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(TransitionEvent, Event, event);
 
 impl Wrappable for TransitionEvent {
     const TRACED_ON_OWNER_THREAD_ONLY: bool = true;

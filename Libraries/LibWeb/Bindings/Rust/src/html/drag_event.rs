@@ -7,7 +7,6 @@
 
 //! DragEvent, https://html.spec.whatwg.org/multipage/dnd.html#the-dragevent-interface
 
-use core::mem::offset_of;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -17,9 +16,10 @@ use libweb_rust::dom::event::EventKind;
 use super::data_transfer::DataTransfer;
 use super::drag_data_store::{DragDataStore, Mode};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInterface;
+use crate::dom::event::inherits_event;
 use crate::ui_events::mouse_event::{MouseEvent, MouseEventData, MouseEventInit};
 use crate::ui_events::ui_event::UIEvent;
 
@@ -37,13 +37,7 @@ pub(crate) struct DragEvent {
     data_drag_store_was_changed: bool,
 }
 
-impl Inherits<MouseEvent> for DragEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, mouse_event) == 0;
-
-    fn parent(&self) -> &MouseEvent {
-        &self.mouse_event
-    }
-}
+inherits_event!(DragEvent, MouseEvent, mouse_event);
 
 impl Wrappable for DragEvent {}
 

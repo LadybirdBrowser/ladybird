@@ -8,7 +8,6 @@
 //! HashChangeEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#hashchangeevent
 
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -16,9 +15,10 @@ use libjs_rust::api::{Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary HashChangeEventInit of HTML/HashChangeEvent.idl.
@@ -37,13 +37,7 @@ pub(crate) struct HashChangeEvent {
     new_url: UsvString,
 }
 
-impl Inherits<Event> for HashChangeEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(HashChangeEvent, Event, event);
 
 impl Wrappable for HashChangeEvent {}
 

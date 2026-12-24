@@ -8,7 +8,6 @@
 //! SecurityPolicyViolationEvent, https://w3c.github.io/webappsec-csp/#securitypolicyviolationevent
 
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -16,9 +15,10 @@ use libjs_rust::api::{Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 // https://w3c.github.io/webappsec-csp/#enumdef-securitypolicyviolationeventdisposition
@@ -90,13 +90,7 @@ pub(crate) struct SecurityPolicyViolationEvent {
     attributes: SecurityPolicyViolationEventAttributes,
 }
 
-impl Inherits<Event> for SecurityPolicyViolationEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(SecurityPolicyViolationEvent, Event, event);
 
 impl Wrappable for SecurityPolicyViolationEvent {}
 

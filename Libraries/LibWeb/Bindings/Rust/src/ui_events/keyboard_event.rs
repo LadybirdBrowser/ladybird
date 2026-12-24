@@ -23,8 +23,9 @@ use super::event_modifier::EventModifierInit;
 use super::ui_event::{UIEvent, UIEventData, UIEventInit};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, EventInit, EventInterface};
 use libweb_rust::dom::bindings::EventRef;
 
@@ -620,13 +621,7 @@ pub(crate) struct KeyboardEvent {
     char_code: u32,
 }
 
-impl Inherits<UIEvent> for KeyboardEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
-
-    fn parent(&self) -> &UIEvent {
-        &self.ui_event
-    }
-}
+inherits_event!(KeyboardEvent, UIEvent, ui_event);
 
 impl Wrappable for KeyboardEvent {}
 

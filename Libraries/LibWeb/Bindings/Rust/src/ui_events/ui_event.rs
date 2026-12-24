@@ -22,8 +22,9 @@ use libweb_rust::dom::node::NodeCell;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, window_proxy_cell, window_proxy_object};
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit, EventInterface};
 
 /// The dictionary UIEventInit of UIEvents/UIEvent.idl.
@@ -88,13 +89,7 @@ pub(crate) struct UIEvent {
     view: ForeignCellSlot,
 }
 
-impl Inherits<Event> for UIEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(UIEvent, Event, event);
 
 impl Wrappable for UIEvent {}
 

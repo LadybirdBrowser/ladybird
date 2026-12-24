@@ -6,14 +6,13 @@
 
 //! SpeechRecognitionErrorEvent, https://webaudio.github.io/web-speech-api/#speechrecognitionerrorevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 #[derive(Clone, Copy)]
@@ -44,13 +43,7 @@ pub(crate) struct SpeechRecognitionErrorEvent {
     message: Utf16String,
 }
 
-impl Inherits<Event> for SpeechRecognitionErrorEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(SpeechRecognitionErrorEvent, Event, event);
 
 impl Wrappable for SpeechRecognitionErrorEvent {}
 

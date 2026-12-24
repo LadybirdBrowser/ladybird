@@ -23,9 +23,10 @@ use super::ui_event::UIEvent;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, EventInterface};
 
 /// The modifier keys of a MouseEvent, https://w3c.github.io/uievents/#dictdef-eventmodifierinit, as flags of
@@ -149,13 +150,7 @@ pub(crate) struct MouseEvent {
     data: Cell<MouseEventData>,
 }
 
-impl Inherits<UIEvent> for MouseEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
-
-    fn parent(&self) -> &UIEvent {
-        &self.ui_event
-    }
-}
+inherits_event!(MouseEvent, UIEvent, ui_event);
 
 impl Wrappable for MouseEvent {}
 

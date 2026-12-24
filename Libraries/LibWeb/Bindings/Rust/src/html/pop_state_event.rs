@@ -8,16 +8,16 @@
 //! PopStateEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#popstateevent
 
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::html::history::history_state;
 
@@ -37,13 +37,7 @@ pub(crate) struct PopStateEvent {
     has_ua_visual_transition: bool,
 }
 
-impl Inherits<Event> for PopStateEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(PopStateEvent, Event, event);
 
 impl Wrappable for PopStateEvent {}
 

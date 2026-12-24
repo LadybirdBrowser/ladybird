@@ -6,14 +6,13 @@
 
 //! RTCDTMFToneChangeEvent, https://w3c.github.io/webrtc-pc/#rtcdtmftonechangeevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary RTCDTMFToneChangeEventInit of WebRTC/RTCDTMFToneChangeEvent.idl.
@@ -34,13 +33,7 @@ pub(crate) struct RTCDTMFToneChangeEvent {
     event: Event,
 }
 
-impl Inherits<Event> for RTCDTMFToneChangeEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(RTCDTMFToneChangeEvent, Event, event);
 
 impl Wrappable for RTCDTMFToneChangeEvent {}
 

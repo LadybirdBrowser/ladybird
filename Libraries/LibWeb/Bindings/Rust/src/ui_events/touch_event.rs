@@ -8,7 +8,6 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::mem::offset_of;
 use std::collections::HashMap;
 
 use ak::Utf16String;
@@ -22,8 +21,9 @@ use super::touch_list::TouchList;
 use super::ui_event::UIEvent;
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, EventInterface};
 
 /// The dictionary TouchEventInit of UIEvents/TouchEvent.idl.
@@ -59,13 +59,7 @@ pub(crate) struct TouchEvent {
     modifiers: TouchEventModifiers,
 }
 
-impl Inherits<UIEvent> for TouchEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
-
-    fn parent(&self) -> &UIEvent {
-        &self.ui_event
-    }
-}
+inherits_event!(TouchEvent, UIEvent, ui_event);
 
 impl Wrappable for TouchEvent {}
 

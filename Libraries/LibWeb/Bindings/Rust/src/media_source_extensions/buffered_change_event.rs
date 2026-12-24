@@ -7,14 +7,13 @@
 
 //! BufferedChangeEvent, https://w3c.github.io/media-source/#bufferedchangeevent-interface
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::html::time_ranges::TimeRanges;
 
@@ -34,13 +33,7 @@ pub(crate) struct BufferedChangeEvent {
     event: Event,
 }
 
-impl Inherits<Event> for BufferedChangeEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(BufferedChangeEvent, Event, event);
 
 impl Wrappable for BufferedChangeEvent {}
 

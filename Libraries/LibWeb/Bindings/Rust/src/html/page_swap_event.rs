@@ -6,14 +6,13 @@
 
 //! PageSwapEvent, https://html.spec.whatwg.org/multipage/browsing-the-web.html#pageswapevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::html::navigation_activation::NavigationActivation;
 use crate::view_transition::view_transition::ViewTransition;
@@ -34,13 +33,7 @@ pub(crate) struct PageSwapEvent {
     view_transition: Option<Ref<ViewTransition>>,
 }
 
-impl Inherits<Event> for PageSwapEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(PageSwapEvent, Event, event);
 
 impl Wrappable for PageSwapEvent {}
 

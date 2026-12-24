@@ -6,14 +6,13 @@
 
 //! RTCPeerConnectionIceEvent, https://w3c.github.io/webrtc-pc/#rtcpeerconnectioniceevent
 
-use core::mem::offset_of;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::web_rtc::rtc_ice_candidate::RTCIceCandidate;
 
@@ -33,13 +32,7 @@ pub(crate) struct RTCPeerConnectionIceEvent {
     url: Option<Utf16String>,
 }
 
-impl Inherits<Event> for RTCPeerConnectionIceEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(RTCPeerConnectionIceEvent, Event, event);
 
 impl Wrappable for RTCPeerConnectionIceEvent {}
 

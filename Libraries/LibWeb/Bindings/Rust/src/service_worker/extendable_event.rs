@@ -7,15 +7,15 @@
 //! ExtendableEvent, https://w3c.github.io/ServiceWorker/#extendableevent-interface
 
 use core::cell::Cell;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{WebIdlPromise, queue_a_microtask};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary ExtendableEventInit of ServiceWorker/ExtendableEvent.idl.
@@ -45,13 +45,7 @@ pub(crate) struct ExtendableEvent {
     on_inactive: Cell<Option<InactiveSteps>>,
 }
 
-impl Inherits<Event> for ExtendableEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(ExtendableEvent, Event, event);
 
 impl Wrappable for ExtendableEvent {}
 

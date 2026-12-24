@@ -8,7 +8,6 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{CellRoot, EmbedderCell, Gc, GcRefCell, Realm, Trace, Vm};
@@ -17,12 +16,13 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_argument;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi, implementation_if_wrapper, upcast,
+    Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi, implementation_if_wrapper, upcast,
     with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
+use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit, EventInterface};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
@@ -116,13 +116,7 @@ type WaitingFetchEvent = (u64, Ref<FetchEvent>, CellRoot<EmbedderCell<Wrapped<Fe
 
 impl Wrappable for FetchEvent {}
 
-impl Inherits<ExtendableEvent> for FetchEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, extendable_event) == 0;
-
-    fn parent(&self) -> &ExtendableEvent {
-        &self.extendable_event
-    }
-}
+inherits_event!(FetchEvent, ExtendableEvent, extendable_event);
 
 impl FetchEvent {
     fn create(vm: &Vm, realm: Gc<Realm>, event_type: &Utf16String, event_init: FetchEventInit) -> Ref<Self> {

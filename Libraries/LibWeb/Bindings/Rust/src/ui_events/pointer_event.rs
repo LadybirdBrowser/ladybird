@@ -18,8 +18,9 @@ use libweb_rust::dom::event::EventKind;
 
 use super::mouse_event::{MouseEvent, MouseEventInit};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, EventInterface};
 
 pub(crate) const MOUSE_POINTER_ID: i32 = 0;
@@ -87,13 +88,7 @@ struct PointerEventLists {
     predicted_events: Box<[Ref<PointerEvent>]>,
 }
 
-impl Inherits<MouseEvent> for PointerEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, mouse_event) == 0;
-
-    fn parent(&self) -> &MouseEvent {
-        &self.mouse_event
-    }
-}
+inherits_event!(PointerEvent, MouseEvent, mouse_event);
 
 impl Wrappable for PointerEvent {}
 

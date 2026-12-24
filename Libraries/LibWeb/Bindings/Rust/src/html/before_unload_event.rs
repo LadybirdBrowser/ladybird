@@ -9,16 +9,16 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::event::EventCell;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, Event, EventInit};
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#beforeunloadevent
@@ -30,13 +30,7 @@ pub(crate) struct BeforeUnloadEvent {
     return_value: RefCell<Utf16String>,
 }
 
-impl Inherits<Event> for BeforeUnloadEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, event) == 0;
-
-    fn parent(&self) -> &Event {
-        &self.event
-    }
-}
+inherits_event!(BeforeUnloadEvent, Event, event);
 
 impl Wrappable for BeforeUnloadEvent {}
 

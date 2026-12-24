@@ -16,9 +16,10 @@ use libweb_rust::dom::event::EventKind;
 
 use super::mouse_event::{MouseEvent, MouseEventInit};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInterface;
+use crate::dom::event::inherits_event;
 
 /// https://w3c.github.io/uievents/#dom-wheelevent-dom_delta_pixel
 const DOM_DELTA_PIXEL: u32 = 0;
@@ -53,13 +54,7 @@ pub(crate) struct WheelEvent {
     wheel_delta_y: i32,
 }
 
-impl Inherits<MouseEvent> for WheelEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, mouse_event) == 0;
-
-    fn parent(&self) -> &MouseEvent {
-        &self.mouse_event
-    }
-}
+inherits_event!(WheelEvent, MouseEvent, mouse_event);
 
 impl Wrappable for WheelEvent {}
 

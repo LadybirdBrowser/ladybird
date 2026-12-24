@@ -8,7 +8,6 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
@@ -17,10 +16,11 @@ use libweb_rust::dom::event::EventKind;
 use super::ui_event::{UIEvent, UIEventData, UIEventInit};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::EventInterface;
+use crate::dom::event::inherits_event;
 
 /// The dictionary CompositionEventInit of UIEvents/CompositionEvent.idl.
 pub(crate) struct CompositionEventInit {
@@ -37,13 +37,7 @@ pub(crate) struct CompositionEvent {
     data: RefCell<Utf16String>,
 }
 
-impl Inherits<UIEvent> for CompositionEvent {
-    const PARENT_IS_AT_START: bool = offset_of!(Self, ui_event) == 0;
-
-    fn parent(&self) -> &UIEvent {
-        &self.ui_event
-    }
-}
+inherits_event!(CompositionEvent, UIEvent, ui_event);
 
 impl Wrappable for CompositionEvent {}
 

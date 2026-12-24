@@ -172,6 +172,38 @@ pub(crate) trait Inherits<Parent> {
     fn parent(&self) -> &Parent;
 }
 
+/// # Safety
+/// The child must contain a Parent at offset zero, at the same offset in its wrapped cell.
+pub(crate) unsafe trait InlineParent<Parent>: Inherits<Parent> {}
+
+macro_rules! inherits {
+    ($child:ty, $parent:ty, $field:ident) => {
+        const _: () = {
+            use $crate::bindings::interface::Wrapped;
+
+            // A reference could coerce through Deref to a separately allocated parent.
+            let _: fn(&$child) -> *const $parent = |child| &raw const child.$field;
+            assert!(core::mem::offset_of!($child, $field) == 0);
+            assert!(
+                Wrapped::<$child>::IMPLEMENTATION_OFFSET_IN_CELL == Wrapped::<$parent>::IMPLEMENTATION_OFFSET_IN_CELL
+            );
+        };
+
+        impl $crate::bindings::interface::Inherits<$parent> for $child {
+            const PARENT_IS_AT_START: bool = true;
+
+            fn parent(&self) -> &$parent {
+                &self.$field
+            }
+        }
+
+        // SAFETY: The field type and both offsets are checked above.
+        unsafe impl $crate::bindings::interface::InlineParent<$parent> for $child {}
+    };
+}
+
+pub(crate) use inherits;
+
 /// The cell is still of its own class, so wrapping the result would make a wrapper of the wrong interface.
 pub(crate) fn upcast<T: Interface + Inherits<P>, P: Interface>(object: Ref<T>) -> Ref<P> {
     const {
