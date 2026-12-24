@@ -710,8 +710,15 @@ static Optional<StyleUpdateInputs> let_style_update_fly(Layout::BegunRead const&
     if (!document.browsing_context() || document.created_for_appropriate_template_contents())
         return {};
     auto* root = document.document_element();
-    if (!root || root->style_node_id() == 0)
+    if (!root)
         return {};
+    // NB: The elements of a document that was never styled wait to arrive in the style engine, its root among them.
+    if (root->style_node_id() == 0) {
+        StyleEngineFFI::style_engine_take_in_and_publish_pending_style_arrivals(document.style_computer().style_engine().host(), &document, StyleEngineFFI::HiddenChildArrivals::MayWait, &read);
+        document.update_highlight_style_observability();
+        if (root->style_node_id() == 0)
+            return {};
+    }
     auto container_layout = lay_out_container_for_style_update(document);
     auto& style_computer = document.style_computer();
     style_computer.begin_style_update();

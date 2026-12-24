@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script src="first-style-flight.js"></script>
+<body>
+<div>box</div>
+<script>
+    // The next rendering task would wait for the first style update of a document, which is still in flight: the tasks
+    // queued behind it run first, and it runs once the style update has landed.
+    const result = besideFirstStyleUpdate(async () => {
+        const lines = [`state in the next task: ${internals.frameSchedulerState()}`];
+        const order = [];
+        const animationFrame = new Promise(resolve => {
+            requestAnimationFrame(() => {
+                order.push("animation frame");
+                resolve();
+            });
+        });
+        const taskAfter = new Promise(resolve => {
+            window.addEventListener("message", () => {
+                order.push(`task after: ${internals.frameSchedulerState()}`);
+                internals.releaseHeldFrame();
+                resolve();
+            }, { once: true });
+        });
+        internals.injectRenderingOpportunity(performance.now());
+        window.postMessage("after", "*");
+        await Promise.all([animationFrame, taskAfter]);
+        lines.push(`order: ${order.join(", ")}`);
+        return lines;
+    });
+    promiseTest(async () => (await result).forEach(line => println(line)));
+</script>

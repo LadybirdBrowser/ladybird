@@ -272,6 +272,7 @@ public:
     // A rendering task that would find a rendering update not yet finished keeps its place in the queue until the update
     // has finished, rather than wait for it. One that finds a frame still in flight runs beside it.
     bool holds_rendering_opportunity() const;
+    bool rendering_task_yields_to_first_style_update() const;
     // Whether the tasks of `document` wait for the rendering update in flight: its steps after its style and layout
     // deliver to the document's script what comes before any of its tasks. A task of no document waits whenever the
     // tasks of any document do, and an update that holds them for its intersection observations holds every task.
@@ -314,6 +315,7 @@ private:
     bool finish_ended_rendering_update_as_its_layout_flew();
     void note_script_ran_beside_rendering_update_in_flight();
     void take_in_style_written_beside_rendering_update(RenderingUpdateInFlight&);
+    bool end_rendering_update_after_first_style_update();
     // Goes on with the rendering update in flight where it has landed, and presents the recordings that have landed.
     void take_finished_frames_in();
     void update_hovers_that_may_be_stale(HoverUpdatePoint);

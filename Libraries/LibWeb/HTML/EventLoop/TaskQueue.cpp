@@ -79,6 +79,12 @@ bool TaskQueue::is_runnable_now(Task const& task) const
     return Task::is_runnable_with_document(document) && !m_event_loop->holds_tasks_of(document);
 }
 
+// Whether a rendering task lets the tasks behind it go first until the rendering update in flight has gone on.
+static bool rendering_task_yields(EventLoop const& event_loop)
+{
+    return event_loop.rendering_task_yields_to_first_style_update() || event_loop.rendering_task_yields_to_intersection_observations();
+}
+
 GC::Ptr<Task> TaskQueue::take_first_runnable()
 {
     if (m_event_loop->execution_paused())
@@ -95,7 +101,7 @@ GC::Ptr<Task> TaskQueue::take_first_runnable()
             continue;
         }
 
-        if (task.source() == Task::Source::Rendering && m_event_loop->rendering_task_yields_to_intersection_observations()) {
+        if (task.source() == Task::Source::Rendering && rendering_task_yields(*m_event_loop)) {
             ++it;
             continue;
         }
@@ -166,7 +172,7 @@ bool TaskQueue::has_runnable_tasks() const
     for (auto& task : m_tasks) {
         if (m_event_loop->running_rendering_task() && task.source() == Task::Source::Rendering)
             continue;
-        if (task.source() == Task::Source::Rendering && m_event_loop->rendering_task_yields_to_intersection_observations())
+        if (task.source() == Task::Source::Rendering && rendering_task_yields(*m_event_loop))
             continue;
         if (task.source() == Task::Source::Rendering && m_event_loop->holds_rendering_opportunity())
             return false;

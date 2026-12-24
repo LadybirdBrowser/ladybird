@@ -793,6 +793,8 @@ struct EventLoop::RenderingUpdateInFlight {
     bool layout_flew { false };
     // The fewest tasks the update held back at any time while it flew.
     HeldTasks least_held_tasks { HeldTasks::None };
+    // Whether the style update that flew is the first one of the doc.
+    bool is_first_style_update { false };
     // Whether a task, or a step of the next rendering update that runs script, ran beside the update.
     bool script_ran_beside { false };
     // Whether the layout that flew was taken in to observe the intersections of the doc in it, ahead of the update's
@@ -847,6 +849,15 @@ enum class LayoutHeldForTesting : bool {
     Yes,
 };
 
+// Whether the style update of `document` that flies may start a CSS transition. The first one of a document only does
+// from a starting style, as no element has a style to change from yet.
+static bool style_update_may_start_transitions(DOM::Document& document)
+{
+    auto& style_engine = document.style_computer().style_engine();
+    return style_engine.css_transitions_may_observe_style_changes()
+        && (document.has_completed_style_update() || style_engine.has_starting_style_rules());
+}
+
 // Which tasks a rendering update whose style update flies for its last doc holds back until the whole of it has
 // run, as the steps after its style and layout deliver to script what comes before any task: the intersection
 // observations of every doc, whose roots and targets the script of any document may reach, rendered or not, the resize
@@ -889,7 +900,7 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
         return held_tasks;
     if (Animations::RustFFI::animations_document_timelines_hold_rendering_update_tasks(&document.document_animations(), style_taken_in == StyleTakenIn::Yes))
         return held_tasks;
-    if (style_taken_in == StyleTakenIn::No && document.style_computer().style_engine().css_transitions_may_observe_style_changes())
+    if (style_taken_in == StyleTakenIn::No && style_update_may_start_transitions(document))
         return held_tasks;
     // Whether the focused area stays focusable is only known once its style is taken in. From then on, the update holds
     // the tasks of the doc only where it has a focused area to fix up, or where that takes its layout to tell.
@@ -1097,7 +1108,7 @@ void EventLoop::update_the_rendering()
     // AD-HOC: The last rendering update may have ended as its style update flew. Its layout runs beside this
     //         update's steps up to step 16, which takes the rest of it in, or the rest of it runs now.
     if (m_rendering_update_in_flight && !m_rendering_update_in_flight->held_for_testing && !m_rendering_update_in_flight->layout_flew
-        && !let_layout_of_rendering_update_fly())
+        && !end_rendering_update_after_first_style_update() && !let_layout_of_rendering_update_fly())
         finish_rendering_update_in_flight();
 
     // The last rendering update observes intersections before any script of this one runs, so that the task it queues to
@@ -1265,8 +1276,9 @@ void EventLoop::update_the_rendering()
             if (auto blocker = style_flight_blocker(document); blocker == Layout::RustFFI::FfiFlightBlocker::None) {
                 ensure_frame_completion_registered();
                 auto style_taken_in = StyleTakenIn::No;
+                bool is_first_style_update = !document.has_completed_style_update();
                 bool flies = document.let_style_update_fly(blocker);
-                // A doc's first style and layout, as it loads, stay in step with the event loop.
+                // The first layout of a doc flies behind its first style, or stays in step with the event loop.
                 if (!flies && document.has_completed_style_update()) {
                     style_taken_in = StyleTakenIn::Yes;
                     flies = document.let_layout_fly(blocker);
@@ -1281,7 +1293,14 @@ void EventLoop::update_the_rendering()
                     m_running_rendering_task = false;
                     auto layout_held_for_testing = style_taken_in == StyleTakenIn::Yes && exchange(m_holds_next_layout_for_testing, false) ? LayoutHeldForTesting::Yes : LayoutHeldForTesting::No;
                     auto held_tasks = tasks_rendering_update_holds(docs, style_taken_in, layout_held_for_testing);
+                    // NB: Where the doc's own tasks wait for its first style update, the tasks of other docs, whose
+                    //     script may reach it, do as well: only an update that holds none ends behind that style.
+                    //     Nor does the update of a doc within another end there: the docs around it present it and
+                    //     may observe what is in it, for which it has to be laid out in the same update as them.
+                    if (is_first_style_update && (held_tasks != HeldTasks::None || docs.size() > 1 || !document.navigable()->is_local_root()))
+                        held_tasks = HeldTasks::All;
                     m_rendering_update_in_flight = make<RenderingUpdateInFlight>(move(docs), frame_timestamp, m_rendering_update_serial, exchange(m_holds_next_frame_for_testing, false), held_tasks, style_taken_in == StyleTakenIn::Yes, held_tasks);
+                    m_rendering_update_in_flight->is_first_style_update = is_first_style_update;
                     // The next rendering opportunity is asked for now, so that the next update can begin as soon as
                     // this one has run, or has ended.
                     finish_rendering_update(update_start_time);
@@ -1488,6 +1507,15 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
         document.update_layout(DOM::UpdateLayoutReason::HTMLEventLoopRenderingUpdate);
 }
 
+static void run_pending_css_play_tasks_of(DOM::Document& document)
+{
+    // NB: A play task resolves the animation's ready promise.
+    TemporaryExecutionContext execution_context { document.relevant_settings_object() };
+    // NB: Running a play task can run script, which the animations stay alive through.
+    GC::RootVector<Animations::AnimationRef> pending_css_animations;
+    Animations::RustFFI::animations_document_run_pending_css_play_tasks(&document.document_animations(), &pending_css_animations, Animations::keep_animation_alive_in, Animations::web_animation_perform_host_effect);
+}
+
 // Steps 17 to 23 of updating the rendering, once step 16 has laid out every doc of docs.
 void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM::Document>> const& docs, double frame_timestamp, u64 update_serial, TakenLayout taken_layout, RenderingUpdateInFlight const* update_in_flight)
 {
@@ -1502,13 +1530,8 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
     //         running animations, and they would start later than the ones that do by however late that update comes.
     //         A transition the compositor may run stays pending, as it keeps the time of its style change event to
     //         start at.
-    for (auto& document : docs) {
-        // NB: A play task resolves the animation's ready promise.
-        TemporaryExecutionContext execution_context { document->relevant_settings_object() };
-        // NB: Running a play task can run script, which the animations stay alive through.
-        GC::RootVector<Animations::AnimationRef> pending_css_animations;
-        Animations::RustFFI::animations_document_run_pending_css_play_tasks(&document->document_animations(), &pending_css_animations, Animations::keep_animation_alive_in, Animations::web_animation_perform_host_effect);
-    }
+    for (auto& document : docs)
+        run_pending_css_play_tasks_of(*document);
 
     // 17. For each doc of docs, if the focused area of doc is not a focusable area, then run the focusing steps for doc's viewport, and set doc's relevant global object's navigation API's focus changed during ongoing navigation to false.
     for (auto& document : docs) {
@@ -1800,7 +1823,7 @@ u64 EventLoop::first_rendering_update_to_observe_intersections_of(DOM::Document 
 void EventLoop::finish_rendering_update_in_flight()
 {
     // The steps after the style update take it in, waiting for it to land.
-    if (m_rendering_update_in_flight)
+    if (m_rendering_update_in_flight && !end_rendering_update_after_first_style_update())
         resume_rendering_update_in_flight();
 }
 
@@ -1881,6 +1904,19 @@ bool EventLoop::holds_rendering_opportunity() const
     return m_rendering_update_in_flight && !m_rendering_update_in_flight->ended();
 }
 
+// AD-HOC: The next rendering update would wait for the style update in flight, once it has run its callbacks. The first
+//         one of a document can take long, and the document has presented nothing yet, so the tasks queued behind the
+//         rendering task go first until it has landed. The event loop may choose its task queues freely.
+bool EventLoop::rendering_task_yields_to_first_style_update() const
+{
+    if (!m_rendering_update_in_flight || m_rendering_update_in_flight->layout_flew)
+        return false;
+    auto& document = m_rendering_update_in_flight->document();
+    return !document.has_completed_style_update()
+        && (m_rendering_update_in_flight->held_for_testing
+            || CSS::StyleEngineFFI::style_engine_style_update_flies(document.style_computer().style_engine().host()));
+}
+
 bool EventLoop::holds_tasks_of(DOM::Document const* document) const
 {
     // A test that holds the update in flight runs the document's tasks beside it.
@@ -1906,6 +1942,33 @@ bool EventLoop::rendering_update_in_flight_holds_tasks_of(DOM::Document const* d
         return true;
     }
     VERIFY_NOT_REACHED();
+}
+
+// A document presents nothing before its first layout, so where tasks ran beside its first style update, the update ends
+// as that lands, and leaves its layout to the next update. What the tasks wrote is that update's: laying out now would
+// take it in, and begin the animations and transitions it starts one update early. Answers whether this was so.
+bool EventLoop::end_rendering_update_after_first_style_update()
+{
+    auto const& in_flight = *m_rendering_update_in_flight;
+    if (!in_flight.is_first_style_update || in_flight.layout_flew || !in_flight.script_ran_beside || in_flight.held_tasks != HeldTasks::None)
+        return false;
+    auto update = m_rendering_update_in_flight.release_nonnull();
+    auto& document = update->document();
+    {
+        TemporaryChange running { m_running_rendering_task, true };
+        Layout::ForcedReadScope read { document };
+        document.drain_flown_style_update(read);
+        run_pending_css_play_tasks_of(document);
+    }
+    set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    document.page().client().request_frame();
+    if (!m_running_rendering_task) {
+        for (auto const& page : pages_of_local_roots())
+            page->client().did_finish_rendering_update();
+    }
+    take_viewport_sizes_held_for_rendering_update_in_flight();
+    process_input_events_that_waited_for_rendering_update();
+    return true;
 }
 
 // Layout needs a style for every element, so the update takes in the style of what was written beside it before it goes
@@ -1975,7 +2038,7 @@ void EventLoop::take_finished_frames_in()
     // and a paused event loop does not come here.
     if (m_rendering_update_in_flight && !m_rendering_update_in_flight->held_for_testing
         && !CSS::StyleEngineFFI::style_engine_style_update_flies(m_rendering_update_in_flight->document().style_computer().style_engine().host())
-        && (m_rendering_update_in_flight->layout_flew || !let_layout_of_rendering_update_fly()))
+        && (m_rendering_update_in_flight->layout_flew || (!end_rendering_update_after_first_style_update() && !let_layout_of_rendering_update_fly())))
         resume_rendering_update_in_flight();
 
     // A frame that was taken in leaves the list as it is, which moves only the entries after it.
@@ -2383,9 +2446,16 @@ EventLoop::PauseHandle EventLoop::pause(UpdateTheRendering should_update_the_ren
     // NB: UpdateTheRendering::No skips this step, for a caller that must not run author callbacks (e.g., rAF callbacks)
     //     while it's blocked — a sync XHR send(), which may itself have been invoked from within a microtask.
     // A rendering update whose style update flies finishes first, as the update whose rendering the user sees.
+    // NB: One that ends behind the first style update of a document leaves the document without a layout, so the user
+    //     sees it in another.
     if (should_update_the_rendering == UpdateTheRendering::Yes && m_rendering_update_in_flight) {
+        GC::Ref document = m_rendering_update_in_flight->document();
+        bool is_first_style_update = m_rendering_update_in_flight->is_first_style_update;
         finish_rendering_update_in_flight();
-    } else if (should_update_the_rendering == UpdateTheRendering::Yes && !m_running_rendering_task) {
+        if (!is_first_style_update || document->has_layout_box())
+            should_update_the_rendering = UpdateTheRendering::No;
+    }
+    if (should_update_the_rendering == UpdateTheRendering::Yes && !m_running_rendering_task) {
         if (m_rendering_task_queued) {
             m_task_queue->remove_tasks_matching([](auto const& task) {
                 return task.source() == Task::Source::Rendering;
