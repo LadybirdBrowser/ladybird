@@ -18,6 +18,9 @@
     .visibility-hidden {
         visibility: hidden;
     }
+    .visibility-collapse {
+        visibility: collapse;
+    }
     .visibility-visible {
         visibility: visible;
     }
@@ -37,6 +40,8 @@
 <div class="opacity-visible"></div>
 
 <div class="visibility-hidden"></div>
+<div class="visibility-collapse"></div>
+<table><tr class="visibility-collapse"><td></td></tr></table>
 <div class="visibility-visible"></div>
 
 <div class="content-visibility-auto-hidden"></div>
@@ -61,6 +66,11 @@
 
         const visibilityHidden = document.querySelector('.visibility-hidden');
         println("visibility-hidden visible: " + visibilityHidden.checkVisibility({visibilityProperty: true}));
+
+        for (const element of document.querySelectorAll('.visibility-collapse')) {
+            println(`visibility-collapse ${element.localName} visible: ${element.checkVisibility({visibilityProperty: true})}`);
+            println(`visibility-collapse ${element.localName} visible without visibilityProperty: ${element.checkVisibility()}`);
+        }
 
         const visibilityVisible = document.querySelector('.visibility-visible');
         println("visibility-visible visible: " + visibilityVisible.checkVisibility({visibilityProperty: true}));
