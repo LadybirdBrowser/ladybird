@@ -1,0 +1,27 @@
+<!doctype html>
+<style>
+    div { width: 100px; }
+    bdi > span { margin-inline-end: 20px; }
+    i { position: absolute; }
+    b { float: left; width: 10px; height: 10px; }
+    [dir=rtl] b { float: right; }
+</style>
+<div><bdi><span> <span></span></span><span></span></bdi></div>
+<div dir="rtl"><bdi dir="rtl"><span> <span></span></span><span></span></bdi></div>
+<div><bdi><span> <i></i></span><span></span></bdi></div>
+<div dir="rtl"><bdi dir="rtl"><span> <i></i></span><span></span></bdi></div>
+<div><bdi><span> <b></b></span><span></span></bdi></div>
+<div dir="rtl"><bdi dir="rtl"><span> <b></b></span><span></span></bdi></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const line of document.querySelectorAll("div")) {
+            const rect = line.getBoundingClientRect();
+            const offsets = Array.from(line.querySelectorAll("bdi > span"), span => {
+                const box = span.getBoundingClientRect();
+                return line.dir === "rtl" ? rect.right - box.right : box.left - rect.left;
+            });
+            println(offsets.join(", "));
+        }
+    });
+</script>
