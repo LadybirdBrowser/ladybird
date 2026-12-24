@@ -5,8 +5,9 @@
  */
 
 use crate::ipc_types::{
-    Gfx_BitmapSequence, Gfx_IntSize, IPC_BufferCopiedOnReceipt, ImageDecoder_ImageData, ImageDecoder_ImageResult,
+    Gfx_DecodedImageFrame, Gfx_IntSize, IPC_BufferCopiedOnReceipt, ImageDecoder_ImageData, ImageDecoder_ImageResult,
 };
+use libimagedecoderclient_rust::frame::FrameGainMap;
 use libimagedecoderclient_rust::image::ColorSpace;
 use libimagedecoders_rust::image_decoder::{DecodeError, EncodedImage, OpenImage};
 use std::sync::Arc;
@@ -53,12 +54,9 @@ fn open_and_decode(
     let mut image = OpenImage::open(data)?;
     if leaves_out_frame(&image, still_frame_byte_limit) {
         return Ok(ImageDecoder_ImageData {
-            is_animated: false,
+            first_frame: None,
+            frame_durations: image.frame_durations,
             loop_count: 0,
-            bitmaps: Gfx_BitmapSequence::default(),
-            durations: Vec::new(),
-            color_profile: ColorSpace::Srgb,
-            gain_map: None,
             natural_size: image.size,
             can_decode_at_reduced_sizes: image.can_decode_at_reduced_sizes,
         });
@@ -66,20 +64,30 @@ fn open_and_decode(
 
     // A client that plays an animation opens it for the frames after the first.
     let frame = image.frame(0, ideal_size)?.into_premultiplied();
-    let is_animated = image.frame_durations.len() > 1;
+    let gain_map = if image.frame_durations.len() > 1 {
+        None
+    } else {
+        image.gain_map(ideal_size)
+    };
     Ok(ImageDecoder_ImageData {
-        is_animated,
+        first_frame: Some(Gfx_DecodedImageFrame {
+            pixels: frame.share(image.color_space)?,
+            gain_map: match gain_map {
+                Some(gain_map) => Some(FrameGainMap {
+                    metadata: gain_map.metadata,
+                    image: gain_map.image.share(ColorSpace::Srgb)?,
+                }),
+                None => None,
+            },
+        }),
+        frame_durations: image.frame_durations,
         loop_count: image.loop_count,
-        gain_map: if is_animated { None } else { image.gain_map(ideal_size) },
         natural_size: if image.can_decode_at_reduced_sizes {
             image.size
         } else {
             frame.size()
         },
-        bitmaps: Gfx_BitmapSequence(vec![frame]),
         can_decode_at_reduced_sizes: image.can_decode_at_reduced_sizes,
-        durations: image.frame_durations,
-        color_profile: image.color_space,
     })
 }
 
@@ -105,11 +113,11 @@ impl Animation {
         count: u32,
         reduction_denominator: u8,
         is_cancelled: &AtomicBool,
-    ) -> Result<Gfx_BitmapSequence, DecodeError> {
+    ) -> Result<Vec<Gfx_DecodedImageFrame>, DecodeError> {
         let mut image = self.image.lock().unwrap();
-        let mut bitmaps = Vec::new();
+        let mut frames = Vec::new();
         if is_cancelled.load(Ordering::Relaxed) {
-            return Ok(Gfx_BitmapSequence(bitmaps));
+            return Ok(frames);
         }
         let image = match &mut *image {
             Some(image) => image,
@@ -126,11 +134,17 @@ impl Animation {
                 break;
             }
             match image.frame(index, None) {
-                Ok(frame) => bitmaps.push(frame.into_premultiplied().reduced(reduction_denominator)?),
-                Err(error) if bitmaps.is_empty() => return Err(error),
+                Ok(frame) => {
+                    let frame = frame.into_premultiplied().reduced(reduction_denominator)?;
+                    frames.push(Gfx_DecodedImageFrame {
+                        pixels: frame.share(image.color_space.clone())?,
+                        gain_map: None,
+                    });
+                }
+                Err(error) if frames.is_empty() => return Err(error),
                 Err(_) => break,
             }
         }
-        Ok(Gfx_BitmapSequence(bitmaps))
+        Ok(frames)
     }
 }

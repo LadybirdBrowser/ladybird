@@ -144,7 +144,7 @@ impl image_decoder_server::Handler for Rc<Connection> {
             );
             reply.send(messages::DecodeAnimationFramesResponse {
                 result: match result {
-                    Ok(bitmaps) => ImageDecoder_FrameResult::Decoded(bitmaps),
+                    Ok(frames) => ImageDecoder_FrameResult::Decoded(frames),
                     Err(error) => ImageDecoder_FrameResult::Failed(format!("Frame decode failed: {error}").into()),
                 },
             });

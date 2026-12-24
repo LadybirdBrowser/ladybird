@@ -109,19 +109,24 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create(Bitmap const& bitmap, Color
     return frame;
 }
 
-ErrorOr<DecodedImageFrame> DecodedImageFrame::create_with_id(u64 id, Bitmap const& bitmap, ColorSpace color_space, Optional<GainMap> gain_map)
+DecodedImageFrame DecodedImageFrame::with_id(u64 id) const
 {
-    auto frame = TRY(create_base_frame(bitmap, move(color_space)));
+    auto frame = *this;
     frame.m_identity = adopt_ref(*new SharedIdentity(id));
-    TRY(frame.set_gain_map(gain_map));
+    frame.m_identity->m_gain_map = m_identity->m_gain_map;
+    return frame;
+}
+
+DecodedImageFrame DecodedImageFrame::without_gain_map() const
+{
+    auto frame = *this;
+    frame.m_identity = adopt_ref(*new SharedIdentity(allocate_id()));
     return frame;
 }
 
 DecodedImageFrame DecodedImageFrame::with_pixels_reinterpreted_in(ColorSpace color_space) const
 {
-    auto frame = *this;
-    frame.m_identity = adopt_ref(*new SharedIdentity(allocate_id()));
-    frame.m_identity->m_gain_map = m_identity->m_gain_map;
+    auto frame = with_id(allocate_id());
     frame.m_color_space = move(color_space);
     return frame;
 }
@@ -175,7 +180,7 @@ static ErrorOr<void> encode_pixel_storage(Encoder& encoder, Gfx::DecodedImageFra
     return {};
 }
 
-static ErrorOr<void> encode_frame_pixels(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
+ErrorOr<void> encode_pixels_of_frame(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
 {
     TRY(encode_pixel_storage(encoder, frame));
     TRY(encoder.encode(frame.size()));
@@ -188,12 +193,12 @@ static ErrorOr<void> encode_frame_pixels(Encoder& encoder, Gfx::DecodedImageFram
 template<>
 ErrorOr<void> encode(Encoder& encoder, Gfx::DecodedImageFrame const& frame)
 {
-    TRY(encode_frame_pixels(encoder, frame));
+    TRY(encode_pixels_of_frame(encoder, frame));
     auto const* gain_map = frame.gain_map();
     TRY(encoder.encode(gain_map != nullptr));
     if (gain_map) {
         TRY(encoder.encode(gain_map->metadata));
-        TRY(encode_frame_pixels(encoder, gain_map->image));
+        TRY(encode_pixels_of_frame(encoder, gain_map->image));
     }
     return {};
 }

@@ -25,7 +25,6 @@ impl fmt::Display for DecodeError {
 
 const DECODER_PANICKED: DecodeError = DecodeError("The image decoder panicked");
 
-#[derive(Clone, Debug, PartialEq)]
 pub struct GainMap {
     pub image: Bitmap,
     pub metadata: GainMapMetadata,

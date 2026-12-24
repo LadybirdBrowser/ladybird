@@ -175,11 +175,7 @@ impl VideoSurface {
 impl Encode for VideoSurface {
     #[cfg(target_os = "macos")]
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.append_attachment(libipc_rust::Attachment::from_mach_port(
-            self.create_mach_port(),
-            libipc_rust::mach::MACH_MSG_TYPE_MOVE_SEND,
-        ));
-        Ok(())
+        encoder.encode_owned(self.create_mach_port())
     }
 
     #[cfg(target_os = "linux")]
@@ -207,13 +203,8 @@ impl Encode for VideoSurface {
 impl Decode for VideoSurface {
     #[cfg(target_os = "macos")]
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let (port, message_right) = decoder.take_attachment()?.into_mach_port();
-        if message_right != libipc_rust::mach::MACH_MSG_TYPE_MOVE_SEND {
-            return Err(DecodeError::InvalidValue(
-                "VideoSurface attachment is not a moved send right",
-            ));
-        }
-        Self::create_from_mach_port(&port).map_err(|error| DecodeError::InvalidValue(error.string_literal()))
+        Self::create_from_mach_port(&decoder.decode()?)
+            .map_err(|error| DecodeError::InvalidValue(error.string_literal()))
     }
 
     #[cfg(target_os = "linux")]

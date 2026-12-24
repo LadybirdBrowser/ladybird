@@ -230,19 +230,19 @@ AnimatedImage::BufferSlot& AnimatedImage::oldest_slot()
     return *oldest;
 }
 
-bool AnimatedImage::receive_frames(Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
+bool AnimatedImage::receive_frames(Vector<Gfx::DecodedImageFrame> frames)
 {
     auto start_frame_index = m_requested_start_frame_index.release_value();
 
     bool received_new_frame = false;
-    for (u32 i = 0; i < bitmaps.size(); ++i) {
+    for (u32 i = 0; i < frames.size(); ++i) {
         u32 frame_index = start_frame_index + i;
         if (frame_index >= frame_count())
             break;
 
         // NB: The decoder parses untrusted data, so what it sends is checked rather than trusted.
-        auto reduction_denominator = bitmaps[i]->size() == m_size ? static_cast<u8>(1) : m_requested_reduction_denominator;
-        if (bitmaps[i]->size() != Gfx::reduced_size(m_size, reduction_denominator)) {
+        auto reduction_denominator = frames[i].size() == m_size ? static_cast<u8>(1) : m_requested_reduction_denominator;
+        if (frames[i].size() != Gfx::reduced_size(m_size, reduction_denominator)) {
             dbgln("Compositor: Dropping an animated image frame of the wrong size");
             continue;
         }
@@ -251,15 +251,9 @@ bool AnimatedImage::receive_frames(Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps)
         if (slot && slot->reduction_denominator <= reduction_denominator)
             continue;
 
-        auto frame = Gfx::DecodedImageFrame::create(*bitmaps[i], m_shown_frame.color_space());
-        if (frame.is_error()) {
-            dbgln("Compositor: Dropping an animated image frame: {}", frame.error());
-            continue;
-        }
-
         if (!slot)
             slot = &oldest_slot();
-        *slot = { .frame_index = frame_index, .frame = frame.release_value(), .reduction_denominator = reduction_denominator, .generation = ++m_write_generation };
+        *slot = { .frame_index = frame_index, .frame = move(frames[i]), .reduction_denominator = reduction_denominator, .generation = ++m_write_generation };
         received_new_frame = true;
     }
     return received_new_frame;

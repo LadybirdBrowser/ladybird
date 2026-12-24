@@ -118,12 +118,11 @@ void ConnectionFromWebContent::cancel_decode_of_still_image(Compositing::ImageFr
 // The image decoder parses untrusted data, so its answer is only taken for what it was asked for.
 static ErrorOr<Gfx::DecodedImageFrame> still_image_frame_from(ImageDecoder::ImageData image, Gfx::IntSize expected_size)
 {
-    if (image.is_animated || image.bitmaps.bitmaps.size() != 1 || !image.bitmaps.bitmaps.first())
+    if (image.frame_durations.size() != 1 || !image.first_frame.has_value())
         return Error::from_string_literal("Not a still image");
-    auto bitmap = image.bitmaps.bitmaps.first().release_nonnull();
-    if (bitmap->size() != expected_size)
+    if (image.first_frame->size() != expected_size)
         return Error::from_string_literal("Not of the size asked for");
-    return Gfx::DecodedImageFrame::create(*bitmap, move(image.color_profile), move(image.gain_map));
+    return image.first_frame.release_value();
 }
 
 void ConnectionFromWebContent::still_image_was_decoded(Compositing::ImageFrameResourceId id, Gfx::IntSize size, IPC::ReplyOr<ImageDecoder::ImageResult> response)
@@ -182,15 +181,9 @@ bool ConnectionFromWebContent::decode_frames_of_animated_image(Compositing::Imag
         if (response.is_error())
             return;
         m_image_decoder_has_answered = true;
-        auto frames = response.release_value();
-        Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps;
-        if (auto* sequence = frames.get_pointer<Gfx::BitmapSequence>()) {
-            for (auto& bitmap : sequence->bitmaps) {
-                if (bitmap)
-                    bitmaps.append(bitmap.release_nonnull());
-            }
-        }
-        m_compositor_state->animated_image_frames_decoded(*this, id, move(bitmaps));
+        auto result = response.release_value();
+        auto* frames = result.get_pointer<Vector<Gfx::DecodedImageFrame>>();
+        m_compositor_state->animated_image_frames_decoded(*this, id, frames ? move(*frames) : Vector<Gfx::DecodedImageFrame> {});
     }));
     return true;
 }

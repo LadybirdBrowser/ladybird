@@ -281,11 +281,11 @@ void SharedResourceRequest::decode_bitmap(Core::AnonymousBuffer encoded_data, bo
     auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, ideal_size, encoded_data](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
         GC::Ptr<DecodedImageData> image_data;
         // NB: The document of an SVG image shows the first frame of an animated image.
-        if (result.is_animated && !strong_this->document().is_decoded_svg()) {
+        bool is_animated = result.frame_durations.size() > 1;
+        if (is_animated && !strong_this->document().is_decoded_svg()) {
             // The compositor has the other frames decoded.
-            auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space));
-            image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), result, first_frame, encoded_data);
-        } else if (result.frames.is_empty()) {
+            image_data = create_animated_bitmap_decoded_image_data(strong_this->document(), result, *result.first_frame, encoded_data);
+        } else if (!result.first_frame.has_value()) {
             // NB: Script can have taken the image out of its document meanwhile, and may read its pixels once it loads.
             if (web_rust_shared_resource_request_has_user_that_reads_pixels(strong_this.ptr())) {
                 strong_this->decode_bitmap(encoded_data, image_data_is_cors_cross_origin);
@@ -293,9 +293,7 @@ void SharedResourceRequest::decode_bitmap(Core::AnonymousBuffer encoded_data, bo
             }
             image_data = create_undecoded_bitmap_image_data(strong_this->document(), encoded_data, result.natural_size, result.can_decode_at_reduced_sizes, ideal_size);
         } else {
-            // Only the first frame is kept.
-            auto first_frame = TRY(Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space, move(result.gain_map)));
-            image_data = create_bitmap_decoded_image_data(strong_this->document(), first_frame, result.frames.size(), encoded_data, result.natural_size, result.can_decode_at_reduced_sizes);
+            image_data = create_bitmap_decoded_image_data(strong_this->document(), *result.first_frame, 1, encoded_data, result.natural_size, result.can_decode_at_reduced_sizes);
         }
         image_data->set_is_cors_cross_origin(image_data_is_cors_cross_origin);
         web_rust_shared_resource_request_did_load(strong_this.ptr(), image_data.ptr());

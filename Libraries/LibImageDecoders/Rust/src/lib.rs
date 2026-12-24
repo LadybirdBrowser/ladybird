@@ -40,5 +40,3 @@ mod png;
 mod tiff;
 
 pub mod webp;
-
-pub mod wire;

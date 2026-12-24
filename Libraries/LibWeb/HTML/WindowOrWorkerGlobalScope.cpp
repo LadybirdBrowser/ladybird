@@ -145,8 +145,7 @@ void web_html_decode_image_for_image_bitmap(u8 const* data, size_t size, GC::Cel
         if (Core::StatsLog::the())
             end_rendering_pending_operation(token);
         slot->decoded = true;
-        if (auto frame = Gfx::DecodedImageFrame::create(*result.frames.take_first().bitmap, result.color_space); !frame.is_error())
-            slot->frame = new Gfx::DecodedImageFrame { frame.release_value() };
+        slot->frame = new Gfx::DecodedImageFrame { result.first_frame->without_gain_map() };
         steps(cell.ptr());
         return {};
     };

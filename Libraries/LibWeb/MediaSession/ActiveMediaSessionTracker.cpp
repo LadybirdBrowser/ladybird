@@ -523,8 +523,8 @@ void ActiveMediaSessionTracker::fetch_next_artwork()
             // 3. If the image format is supported, use the image as the artwork for display in platform UI. Otherwise
             //    the fetch image algorithm fails and terminates.
             // AD-HOC: If an entry fails, try the next ranked entry before giving up on the session's artwork.
-            if (!image.frames.is_empty() && image.frames.first().bitmap && !image.frames.first().bitmap->size().is_empty()) {
-                auto bitmap = scale_artwork(*page, *image.frames.first().bitmap);
+            if (image.first_frame.has_value() && !image.first_frame->size().is_empty()) {
+                auto bitmap = scale_artwork(*page, image.first_frame->bitmap_sharing_pixels());
                 if (generation != tracker.m_artwork_generation)
                     return {};
                 if (!tracker.artwork_document_is_active()) {

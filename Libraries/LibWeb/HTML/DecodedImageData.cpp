@@ -284,12 +284,12 @@ static void connect_compositor_to_image_decoder(Page& page)
         compositor->ensure_image_decoder_channel();
 }
 
-GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document& document, Platform::DecodedImage& result, Gfx::DecodedImageFrame const& first_frame, Core::AnonymousBuffer const& encoded_data)
+GC::Ref<DecodedImageData> create_animated_bitmap_decoded_image_data(DOM::Document& document, ImageDecoder::ImageData& result, Gfx::DecodedImageFrame const& first_frame, Core::AnonymousBuffer const& encoded_data)
 {
     VERIFY(!document.is_decoded_svg());
     connect_compositor_to_image_decoder(document.page());
     Compositing::ImageAnimation animation {
-        .frame_durations_in_milliseconds = move(result.all_durations),
+        .frame_durations_in_milliseconds = move(result.frame_durations),
         .loop_count = result.loop_count,
         .start_time = {},
     };
@@ -365,13 +365,11 @@ void* web_html_bitmap_image_decode_synchronously(void const* still_image, u64 id
 {
     auto const& image = *static_cast<Compositor::EncodedImage const*>(still_image);
     auto frame = [&] -> ErrorOr<Gfx::DecodedImageFrame> {
-        auto decoded = TRY(Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(image.encoded_data()));
-        // NB: The decoder parses untrusted data, so a bitmap of another size than the image's is not trusted.
-        if (decoded.bitmap->size() != image.natural_size())
+        auto frame = TRY(Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(image.encoded_data()));
+        // NB: The decoder parses untrusted data, so a frame of another size than the image's is not trusted.
+        if (frame.size() != image.natural_size())
             return Error::from_string_literal("Not of the size of the image");
-        if (id != 0)
-            return Gfx::DecodedImageFrame::create_with_id(id, *decoded.bitmap, move(decoded.color_space), move(decoded.gain_map));
-        return Gfx::DecodedImageFrame::create(*decoded.bitmap, move(decoded.color_space), move(decoded.gain_map));
+        return id != 0 ? frame.with_id(id) : frame;
     }();
     if (frame.is_error()) {
         dbgln("DecodedImageData: Could not decode an image again: {}", frame.error());

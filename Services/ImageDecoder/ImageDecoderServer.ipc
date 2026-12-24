@@ -1,22 +1,21 @@
-#include <LibGfx/BitmapSequence.h>
-#include <LibGfx/ColorSpace.h>
-#include <LibGfx/GainMap.h>
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/BufferCopiedOnReceipt.h>
 
 struct ImageDecoder::ImageData {
-    bool is_animated;
+    // Empty for a still image that reaches the limit from which its frame is left out.
+    Optional<Gfx::DecodedImageFrame> first_frame;
+    // How long each frame is shown, in milliseconds. An animated image has more than one.
+    Vector<u32> frame_durations;
+    // How many times an animated image plays, or 0 for one that repeats forever.
     u32 loop_count;
-    Gfx::BitmapSequence bitmaps;
-    Vector<u32> durations;
-    Gfx::ColorSpace color_profile;
-    Optional<Gfx::GainMap> gain_map;
+    // The size of the image, which its frames have unless it can be decoded at reduced sizes.
     Gfx::IntSize natural_size;
     bool can_decode_at_reduced_sizes;
 }
 
 variant ImageDecoder::ImageResult { Decoded ImageDecoder::ImageData, Failed String }
-variant ImageDecoder::FrameResult { Decoded Gfx::BitmapSequence, Failed String }
+variant ImageDecoder::FrameResult { Decoded Vector<Gfx::DecodedImageFrame>, Failed String }
 
 endpoint ImageDecoderServer
 {

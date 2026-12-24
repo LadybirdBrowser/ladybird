@@ -37,12 +37,12 @@ public:
         promise->on_resolution = move(on_resolved);
         promise->on_rejection = move(on_rejected);
         Web::Platform::DecodedImage image;
-        image.frames.empend(MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 32, 32 })), 0u);
+        image.first_frame = MUST(Gfx::DecodedImageFrame::create(MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 32, 32 }))));
         promise->resolve(move(image));
         return promise;
     }
 
-    virtual ErrorOr<Web::Platform::DecodedFirstFrame> decode_first_frame_synchronously(Core::AnonymousBuffer) override { VERIFY_NOT_REACHED(); }
+    virtual ErrorOr<Gfx::DecodedImageFrame> decode_first_frame_synchronously(Core::AnonymousBuffer) override { VERIFY_NOT_REACHED(); }
     virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override { VERIFY_NOT_REACHED(); }
     virtual u64 client_generation() const override { VERIFY_NOT_REACHED(); }
 

@@ -11,7 +11,7 @@ set(TEST_SOURCES
     TestYUVData.cpp
 )
 
-list(APPEND TEST_SOURCES TestBitmapSequence.cpp TestShareableBitmap.cpp)
+list(APPEND TEST_SOURCES TestDecodedImageFrame.cpp TestShareableBitmap.cpp)
 
 if (HAS_VULKAN)
     list(APPEND TEST_SOURCES TestVulkanContext.cpp)

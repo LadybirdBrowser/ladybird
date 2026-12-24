@@ -99,19 +99,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
     auto image_decoder_promise = client->decode_image(
         move(encoded_data),
         [this, promise](ImageDecoderClient::DecodedImage& result) -> ErrorOr<void> {
-            // FIXME: Remove this codec plugin and just use the ImageDecoderClient directly to avoid these copies
-            DecodedImage decoded_image;
-            decoded_image.is_animated = result.is_animated;
-            decoded_image.loop_count = result.loop_count;
-            decoded_image.all_durations = move(result.all_durations);
-            for (auto& frame : result.frames) {
-                decoded_image.frames.empend(move(frame.bitmap), frame.duration);
-            }
-            decoded_image.color_space = move(result.color_space);
-            decoded_image.gain_map = move(result.gain_map);
-            decoded_image.natural_size = result.natural_size;
-            decoded_image.can_decode_at_reduced_sizes = result.can_decode_at_reduced_sizes;
-            promise->resolve(move(decoded_image));
+            promise->resolve(move(result));
             client_may_have_become_idle();
             return {};
         },
@@ -124,15 +112,14 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
     return promise;
 }
 
-ErrorOr<DecodedFirstFrame> RemoteImageCodecPlugin::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data)
+ErrorOr<Gfx::DecodedImageFrame> RemoteImageCodecPlugin::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data)
 {
     auto* client = ensure_client();
     if (!client)
         return Error::from_string_literal("ImageDecoderClient is disconnected");
     auto result = client->decode_first_frame_synchronously(move(encoded_data));
     client_may_have_become_idle();
-    auto frame = TRY(move(result));
-    return DecodedFirstFrame { move(frame.bitmap), move(frame.color_space), move(frame.gain_map) };
+    return result;
 }
 
 void RemoteImageCodecPlugin::connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> frame_client)

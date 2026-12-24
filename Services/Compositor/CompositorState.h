@@ -75,7 +75,7 @@ public:
     void register_animated_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
     void unregister_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     void set_image_animation_start_time(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Optional<MonotonicTime>);
-    void animated_image_frames_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Vector<NonnullRefPtr<Gfx::Bitmap>>);
+    void animated_image_frames_decoded(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, Vector<Gfx::DecodedImageFrame>);
     // The client's image decoder is gone, or another one took its place.
     void image_decoder_changed(ConnectionFromWebContent&, bool last_one_had_answered);
 
