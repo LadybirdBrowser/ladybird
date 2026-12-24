@@ -1,0 +1,16 @@
+TypeError, original sheet preserved: true
+TypeError, original sheet preserved: true
+Error, original sheet preserved: true
+self-assignment preserved: true
+cleared repeated sheets: true
+before yield: true
+after yield: true
+replacement installed: true
+TypeError, original sheet preserved: true
+TypeError, original sheet preserved: true
+Error, original sheet preserved: true
+self-assignment preserved: true
+cleared repeated sheets: true
+before yield: true
+after yield: true
+replacement installed: true

@@ -341,7 +341,11 @@ fn delete_property_steps<T: ObservableArrayType>(
 }
 
 // https://webidl.spec.whatwg.org/#observable-array-exotic-object-set-the-length
-fn set_the_length<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, new_length: Value) -> ThrowCompletionOr<bool> {
+pub(crate) fn set_the_length<T: ObservableArrayType>(
+    vm: &Vm,
+    array: Gc<HostArray>,
+    new_length: Value,
+) -> ThrowCompletionOr<bool> {
     // 1. Let uint32Len be ? ToUint32(newLen).
     let uint32_length = new_length.to_u32(vm)?;
 

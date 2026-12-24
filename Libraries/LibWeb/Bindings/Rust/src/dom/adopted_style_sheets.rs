@@ -15,22 +15,26 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::collections::HashSet;
 
 use libjs_rust::api::{
-    Array, Attribute, ErrorKind, ErrorType, Gc, HostArray, IteratorHint, JS_HOST_CLASS_ARRAY,
-    JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JSHostArrayHooks, JSHostClass, Object,
-    PropertyAttributes, ThrowCompletionOr, Value, Vm, get_iterator, iterator_step_value,
+    Array, Attribute, ErrorKind, ErrorType, Gc, HostArray, JS_HOST_CLASS_ARRAY,
+    JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JSHostArrayHooks, JSHostClass, MarkedVec, Object,
+    PropertyAttributes, ThrowCompletionOr, Value, Vm,
 };
 
 use crate::bindings::Exception;
+use crate::bindings::conversions::sequence_from_js;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, implementation_if_wrapper, wrap};
+use crate::bindings::interface::{Ref, implementation_if_wrapper, to_interface, wrap};
 use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::css::css_style_sheet::CSSStyleSheet;
-use crate::webidl::observable_array::{ObservableArrayType, append, clear, element_value, observable_array_hooks};
+use crate::webidl::observable_array::{
+    ObservableArrayType, append, clear, element_value, observable_array_hooks, set_the_length,
+};
 use libweb_rust::NativeStyleSheetFlag;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
@@ -80,7 +84,7 @@ fn css_style_sheet_from_value(value: Value) -> Option<Ref<CSSStyleSheet>> {
 
 /// The sheets in the backing list from `start` on, with their indices.
 /// A hole or a non-sheet defined by script contributes nothing.
-fn sheets_from(array: Gc<HostArray>, start: u32) -> impl DoubleEndedIterator<Item = (u32, Ref<CSSStyleSheet>)> + Clone {
+fn sheets_from(array: Gc<HostArray>, start: u32) -> impl DoubleEndedIterator<Item = (u32, Ref<CSSStyleSheet>)> {
     (start..array.indexed_array_like_size()).filter_map(move |index| {
         let sheet = css_style_sheet_from_value(element_value(array, index)?)?;
         Some((index, sheet))
@@ -89,13 +93,14 @@ fn sheets_from(array: Gc<HostArray>, start: u32) -> impl DoubleEndedIterator<Ite
 
 /// The first sheet after the index that the engine places there, which is one that does not occur again later.
 fn first_sheet_after(array: Gc<HostArray>, index: u32, skipped_index: u32) -> Option<Ref<CSSStyleSheet>> {
-    let mut following = sheets_from(array, index.saturating_add(1)).filter(|&(i, _)| i != skipped_index);
-    while let Some((_, sheet)) = following.next() {
-        if !following.clone().any(|(_, later)| later == sheet) {
-            return Some(sheet);
+    let mut seen = HashSet::new();
+    let mut first = None;
+    for (i, sheet) in sheets_from(array, index.saturating_add(1)).rev() {
+        if i != skipped_index && seen.insert(sheet.as_ptr().addr()) {
+            first = Some(sheet);
         }
     }
-    None
+    first
 }
 
 /// Announces the sheet to the engine, before the sheet that it places after the index.
@@ -351,19 +356,34 @@ pub(crate) fn adopted_style_sheets(cx: &BrandedCallContext<'_>, node: *mut c_voi
     Value::from_object(adopted_style_sheets_for_world_of_call(cx, node).upcast::<Object>())
 }
 
-/// The setter steps of adoptedStyleSheets, given the document or the shadow root and the new value.
+// https://webidl.spec.whatwg.org/#dfn-attribute-setter
 pub(crate) fn set_adopted_style_sheets(
     cx: &BrandedCallContext<'_>,
     node: *mut c_void,
     new_value: Value,
 ) -> ThrowCompletionOr<()> {
     let vm = cx.vm();
-    let array = adopted_style_sheets_for_world_of_call(cx, node);
-    clear::<AdoptedStyleSheets>(vm, array);
+    // 10. If attribute’s type is an observable array type with type argument T:
+    //     1. Let newValues be the result of converting V to an IDL value of type sequence<T>.
+    // NB: Keep the original wrappers rooted until all of the sheets have been adopted.
+    let new_values = sequence_from_js(vm, new_value, MarkedVec::new(vm), |value| {
+        to_interface::<CSSStyleSheet>(vm, value).map(|_| value)
+    })?;
 
-    let iterator_record = get_iterator(vm, new_value, IteratorHint::Sync)?;
-    while let Some(next) = iterator_step_value(vm, &iterator_record)? {
-        append::<AdoptedStyleSheets>(vm, array, next)?;
+    //     2. Let oa be idlObject’s attribute’s backing observable array exotic object.
+    let oa = adopted_style_sheets_for_world_of_call(cx, node);
+
+    //     3. Set the length of oa.[[ProxyHandler]] to 0.
+    set_the_length::<AdoptedStyleSheets>(vm, oa, Value::from_i32(0))?;
+
+    //     4. Let i be 0.
+    //     5. While i < newValues’s size:
+    for i in 0..new_values.len() {
+        //         1. Perform the algorithm steps given by oa.[[ProxyHandler]].[[SetAlgorithm]], given newValues[i] and i.
+        //         2. Append newValues[i] to oa.[[ProxyHandler]].[[BackingList]].
+        append::<AdoptedStyleSheets>(vm, oa, new_values.get(i).unwrap())?;
     }
+
+    //     6. Return undefined.
     Ok(())
 }

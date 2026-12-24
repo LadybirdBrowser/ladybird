@@ -61,13 +61,13 @@
         try {
             document.adoptedStyleSheets = 1;
         } catch(err) {
-            println(`assignment of non-iterable value to document.adoptedStyleSheets throws "${err.message}"`);
+            println(`assignment of non-iterable value to document.adoptedStyleSheets throws ${err.name}`);
         }
 
         try {
             document.adoptedStyleSheets = ["foo"];
         } catch(err) {
-            println(`assignment of value that is not CSSStyleSheet throws "${err.message}"`);
+            println(`assignment of value that is not CSSStyleSheet throws ${err.name}`);
         }
     });
 </script>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"></div>
+<script>
+    test(() => {
+        const shadowRoot = document.getElementById("host").attachShadow({ mode: "open" });
+        for (const root of [document, shadowRoot]) {
+            const original = new CSSStyleSheet();
+            const replacement = new CSSStyleSheet();
+            const sheets = root.adoptedStyleSheets;
+            function* throwingIterator() {
+                yield replacement;
+                throw new Error("iterator failed");
+            }
+
+            for (const input of [1, [replacement, {}], throwingIterator()]) {
+                root.adoptedStyleSheets = [original];
+                try {
+                    root.adoptedStyleSheets = input;
+                } catch (error) {
+                    println(`${error.name}, original sheet preserved: ${sheets.length === 1 && sheets[0] === original}`);
+                }
+            }
+
+            root.adoptedStyleSheets = [original];
+            root.adoptedStyleSheets = sheets;
+            println(`self-assignment preserved: ${sheets === root.adoptedStyleSheets && sheets.length === 1 && sheets[0] === original}`);
+
+            root.adoptedStyleSheets = [original, replacement, original];
+            root.adoptedStyleSheets = [];
+            println(`cleared repeated sheets: ${sheets.length === 0}`);
+
+            root.adoptedStyleSheets = [original];
+            function* replacements() {
+                println(`before yield: ${sheets[0] === original}`);
+                yield replacement;
+                println(`after yield: ${sheets[0] === original}`);
+            }
+            root.adoptedStyleSheets = replacements();
+            println(`replacement installed: ${sheets.length === 1 && sheets[0] === replacement}`);
+        }
+    });
+</script>
