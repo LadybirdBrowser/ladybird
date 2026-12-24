@@ -169,14 +169,17 @@ impl FontPlugin {
     }
 
     fn measure_initial_font(&self) -> FfiFontMetrics {
-        let facts = self.initial_font().facts();
+        let initial_font = self.initial_font();
+        let facts = initial_font.facts();
         let metrics = &facts.metrics;
         let whole = |metric: f32| f64::from(metric.round_ties_even() as i32);
+        const CJK_WATER: u32 = 0x6C34;
         FfiFontMetrics::new(
             f64::from(facts.pixel_size),
             [metrics.x_height, metrics.cap_height, metrics.advance_of_ascii_zero],
             whole(metrics.ascent) + whole(metrics.descent) + whole(metrics.line_gap),
         )
+        .with_ideographic_advance(initial_font.horizontal_advance_of_code_point(CJK_WATER))
     }
 
     /// The family that a generic font family, by its `generic_font_family` value, names.

@@ -1801,6 +1801,32 @@ impl FrozenFontList {
         font
     }
 
+    /// https://drafts.csswg.org/css-values-4/#ic
+    /// The advance of the CJK water ideograph (U+6C34) in the first font of the cascade that has a glyph for it,
+    /// skipping faces still waiting on their loads, as a render pass sees the cascade. None if no font has one.
+    pub fn ideographic_advance(&self) -> Option<f32> {
+        self.ideographic_advance_of(|entry| entry.font())
+    }
+
+    /// [`Self::ideographic_advance`] as the document sees the cascade now, where a face that waits on its load counts
+    /// with the font that it has by now. A metric probe must not load a face, so the document is not asked for any.
+    pub fn live_ideographic_advance(&self) -> Option<f32> {
+        self.ideographic_advance_of(|entry| entry.font().or_else(|| entry.live_font()))
+    }
+
+    fn ideographic_advance_of<'a>(
+        &'a self,
+        font_of: impl Fn(&'a FrozenEntry) -> Option<&'a FontHandle>,
+    ) -> Option<f32> {
+        const CJK_WATER: u32 = 0x6C34;
+        self.entries
+            .iter()
+            .filter(|entry| entry.covers(CJK_WATER, &self.ranges))
+            .filter_map(font_of)
+            .chain(self.last_resort.as_ref())
+            .find_map(|font| font.horizontal_advance_of_code_point(CJK_WATER))
+    }
+
     /// The first available font as the document sees the cascade now, where a face that waits on
     /// its load counts with the font that it has by now. A metric probe must not load a face, so
     /// the document is not asked for any.

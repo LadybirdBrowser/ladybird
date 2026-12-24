@@ -1392,6 +1392,10 @@ fn built_font_metrics(font: &crate::css::table_group_builder::FfiFontGroupBuildI
         [font.font_x_height, font.font_cap_height, font.font_zero_advance],
         CssPixels::from_raw(font.line_height_used_raw).to_double(),
     )
+    .with_ideographic_advance(
+        font.font_has_ideographic_advance
+            .then_some(font.font_ideographic_advance),
+    )
 }
 
 /// What resolving an element's font asks the document's resolver, as the C++ font computer would
@@ -1564,7 +1568,7 @@ pub(super) fn computed_font_size_adjust_from_font(
                 crate::css::style_value::RetainedStyleValueData::from_owned,
             ),
             crate::css::style_value::RetainedStyleValueData::from_owned(StyleValueData::Number {
-                value: resolved.font_size_adjust_from_font,
+                value: f64::from(resolved.font_size_adjust_from_font),
             }),
         ]),
     }
@@ -1656,6 +1660,8 @@ pub(super) fn font_group_build_inputs<'a>(
         font_x_height: resolved.x_height,
         font_cap_height: resolved.cap_height,
         font_zero_advance: resolved.zero_advance,
+        font_ideographic_advance: resolved.ideographic_advance().unwrap_or_default(),
+        font_has_ideographic_advance: resolved.ideographic_advance().is_some(),
         first_available_font: resolved.first_available_font.as_pointer(),
         font_cascade_list: resolved.font_cascade_list.as_pointer(),
         font_weight: request.font_weight,

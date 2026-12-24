@@ -34,6 +34,7 @@ fn resolve_font() -> HeldResolvedFont {
         x_height: 8.0,
         cap_height: 11.0,
         zero_advance: 8.0,
+        ideographic_advance_or_nan: f32::NAN,
         font_size_adjust_from_font: 0.0,
     })
 }
@@ -61,6 +62,7 @@ pub(super) fn hosted_engine() -> StyleEngine {
         cap_height: 11.0,
         zero_advance: 8.0,
         line_height: 18.0,
+        ideographic_advance: 16.0,
     });
     engine
 }

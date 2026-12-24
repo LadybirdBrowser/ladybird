@@ -271,6 +271,7 @@ impl RetainedState {
                             cap_height: root.cap_height * root_zoom,
                             zero_advance: root.zero_advance * root_zoom,
                             line_height: root.line_height * root_zoom,
+                            ideographic_advance: root.ideographic_advance * root_zoom,
                         },
                         root_font_metrics_depend_on_viewport_metrics,
                     ),

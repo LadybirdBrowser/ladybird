@@ -79,6 +79,9 @@ pub struct FfiFontGroupBuildInputs {
     pub font_x_height: f32,
     pub font_cap_height: f32,
     pub font_zero_advance: f32,
+    /// The advance of the CJK water ideograph, where `font_has_ideographic_advance` says a font has a glyph for it.
+    pub font_ideographic_advance: f32,
+    pub font_has_ideographic_advance: bool,
     pub first_available_font: *const c_void,
     pub font_cascade_list: *const c_void,
     pub font_weight: f64,

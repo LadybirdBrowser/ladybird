@@ -784,6 +784,14 @@ impl FontValues {
         self.resolved_line_height_used
     }
 
+    /// https://drafts.csswg.org/css-values-4/#ic
+    /// The advance of the CJK water ideograph in the first font of the cascade with a glyph for it, read through the
+    /// frozen cascade like [`FontValues::first_available_font`]. None where no font has one, or for a cascade nobody
+    /// published.
+    pub fn ideographic_advance(&self) -> Option<f32> {
+        self.frozen_font_list.list()?.ideographic_advance()
+    }
+
     /// The metrics of [`FontValues::first_available_font`].
     pub fn first_available_font_metrics(&self) -> FirstAvailableFontMetrics {
         match self.first_available_font() {

@@ -466,10 +466,16 @@ pub struct ResolvedFont {
     pub x_height: f32,
     pub cap_height: f32,
     pub zero_advance: f32,
+    /// https://drafts.csswg.org/css-values-4/#ic
+    /// The advance of the CJK water ideograph in the first font of the cascade with a glyph for it, or NaN where no
+    /// font has one: read [`ResolvedFont::ideographic_advance`].
+    /// NB: An f32 rather than an Option keeps the resolution within its size.
+    pub ideographic_advance_or_nan: f32,
     /// For a request naming `from-font`, the number it computes to: the request's metric of the
     /// first available font, divided by that font's size. Zero for other requests, and where the
     /// font has no size to divide by.
-    pub font_size_adjust_from_font: f64,
+    /// NB: The number is an f32 ratio of the font's metrics, so an f32 holds it exactly.
+    pub font_size_adjust_from_font: f32,
 }
 
 impl ResolvedFont {
@@ -480,6 +486,12 @@ impl ResolvedFont {
             [self.x_height, self.cap_height, self.zero_advance],
             line_height,
         )
+        .with_ideographic_advance(self.ideographic_advance())
+    }
+
+    /// The advance of the CJK water ideograph in the first font of the cascade with a glyph for it, if any.
+    pub fn ideographic_advance(&self) -> Option<f32> {
+        (!self.ideographic_advance_or_nan.is_nan()).then_some(self.ideographic_advance_or_nan)
     }
 }
 
