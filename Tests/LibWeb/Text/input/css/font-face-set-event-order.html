@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        async function createBlockedURL(name) {
+            const token = crypto.randomUUID();
+            const url = await server.createEcho("GET", `/${name}-${token}`, {
+                status: 404,
+                headers: { "Access-Control-Allow-Origin": "*" },
+                wait_for_unblock: token,
+            });
+            return { url, unblock: () => fetch(`${server.baseURL}/unblock/${token}`) };
+        }
+
+        const cases = {
+            "sheet of the font removed": async (document, font) => {
+                document.querySelector("style").remove();
+            },
+            "pending sheet done after the font": async (document, font, face) => {
+                const sheet = await createBlockedURL("sheet");
+                const link = document.createElement("link");
+                link.rel = "stylesheet";
+                link.href = sheet.url;
+                const failed = new Promise(resolve => link.addEventListener("error", resolve, { once: true }));
+                document.head.append(link);
+                await font.unblock();
+                await face.loaded.catch(() => {});
+                await sheet.unblock();
+                await failed;
+            },
+        };
+
+        for (const [name, finish] of Object.entries(cases)) {
+            const font = await createBlockedURL("font");
+            const iframe = document.createElement("iframe");
+            iframe.srcdoc = `<!DOCTYPE html><style>@font-face { font-family: First; src: url("${font.url}"); }</style>`;
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            document.body.append(iframe);
+            await loaded;
+            const { fonts } = iframe.contentDocument;
+            await fonts.ready;
+
+            const log = [];
+            const secondDone = new Promise(resolve => {
+                for (const type of ["loading", "loadingdone"]) {
+                    fonts.addEventListener(type, () => {
+                        log.push(type);
+                        if (log.filter(entry => entry === "loadingdone").length === 2)
+                            resolve();
+                    });
+                }
+            });
+            const [face] = fonts;
+            face.load().catch(() => {});
+            fonts.ready.then(() => {
+                log.push("ready");
+                const second = new iframe.contentWindow.FontFace("Second", "url(data:font/woff2,)");
+                fonts.add(second);
+                second.load().catch(() => {});
+            });
+            await finish(iframe.contentDocument, font, face);
+            await secondDone;
+            println(`${name}: ${log.join(", ")}`);
+            iframe.remove();
+            await font.unblock();
+        }
+    });
+</script>

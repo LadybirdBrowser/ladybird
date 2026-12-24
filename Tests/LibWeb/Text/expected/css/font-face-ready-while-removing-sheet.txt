@@ -9,3 +9,7 @@ style, change media: sheets: 0, fonts: 0, loaded, rgb(0, 0, 0)
 adopted, remove: sheets: 0, fonts: 0, loaded, rgb(0, 0, 0)
 adopted, disable: sheets: 0, fonts: 0, loaded, rgb(0, 0, 0)
 link, move into a shadow root: sheets: 0, fonts: 0, loaded, rgb(0, 0, 0)
+another sheet: while it loads: ready: false, loadingdone: false, loading
+another sheet: afterwards: ready: true, loadingdone: true, loaded
+another font: while it loads: ready: false, loadingdone: false, loading
+another font: afterwards: ready: true, loadingdone: true, loaded
