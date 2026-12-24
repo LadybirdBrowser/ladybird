@@ -637,10 +637,6 @@ fn run_build_script(args: &[String]) -> Result<i32, String> {
     let content = format!("{stdout}# OUT_DIR {written:016x}\n");
     write_if_changed(output, &content).map_err(|e| format!("{}: {e}", output.display()))?;
     BuildOutput::read(&output.to_string_lossy())?;
-    // Where cargo notes the build script's OUT_DIR, which sync_rust_ffi_header.cmake reads.
-    let root_output = output.with_file_name("root-output");
-    write_if_changed(&root_output, &out_dir.to_string_lossy())
-        .map_err(|e| format!("{}: {e}", root_output.display()))?;
 
     let deps: Vec<String> = build_script_inputs(&stdout, &cwd)
         .iter()

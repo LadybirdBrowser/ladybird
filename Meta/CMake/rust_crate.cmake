@@ -393,6 +393,10 @@ function(_rust_crate_sync_ffi_headers)
     cmake_parse_arguments(PARSE_ARGV 0 ARG "" "CRATE_NAME;CARGO_OUTPUT;FFI_OUTPUT_DIR;OUTPUT_VAR" "FFI_HEADERS")
 
     get_filename_component(cargo_output_dir "${ARG_CARGO_OUTPUT}" DIRECTORY)
+    set(out_dir_file "")
+    if (LADYBIRD_CARGO_REPLAY)
+        set(out_dir_file "${ARG_CARGO_OUTPUT}.out-dir")
+    endif()
     set(ffi_output "")
     set(sync_ffi_header_commands "")
     foreach(ffi_header IN LISTS ARG_FFI_HEADERS)
@@ -401,6 +405,7 @@ function(_rust_crate_sync_ffi_headers)
             COMMAND
                 ${CMAKE_COMMAND}
                     -DCARGO_BUILD_SCRIPT_DIR=${cargo_output_dir}/build
+                    -DCARGO_OUT_DIR_FILE=${out_dir_file}
                     -DCRATE_NAME=${ARG_CRATE_NAME}
                     -DFFI_HEADER=${ffi_header}
                     -DFFI_OUTPUT_DIR=${ARG_FFI_OUTPUT_DIR}
@@ -414,7 +419,7 @@ function(_rust_crate_sync_ffi_headers)
     add_custom_command(
         OUTPUT ${ffi_output}
         ${sync_ffi_header_commands}
-        DEPENDS "${ARG_CARGO_OUTPUT}"
+        DEPENDS "${ARG_CARGO_OUTPUT}" ${out_dir_file}
         COMMAND_EXPAND_LISTS
     )
     set(${ARG_OUTPUT_VAR} ${ffi_output} PARENT_SCOPE)

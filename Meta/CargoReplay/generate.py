@@ -176,6 +176,11 @@ def main():
         lines = ["set -e", f"cd {shlex.quote(r['cwd'])}"]
         if comment is None:
             lines.append(shlex.join(argv))
+            if "OUT_DIR" in env:
+                # Which build script's output the library was built with, for sync_rust_ffi_header.cmake.
+                note = outs[0] + ".out-dir"
+                lines.append(f"printf %s {shlex.quote(env['OUT_DIR'])} > {shlex.quote(note)}")
+                outs = outs + [note]
         elif r["kind"] == "build-script":
             lines.append(f"mkdir -p {shlex.quote(env['OUT_DIR'])}")
             run = [options.driver, "build-script", outs[0]] + tags + ["--"] + argv
