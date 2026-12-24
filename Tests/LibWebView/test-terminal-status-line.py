@@ -111,11 +111,15 @@ def test_invalid_url(binary):
             assert (time.monotonic() - start < 4) == (key is not None)
 
         os.write(master, b"\x1b_ladybird;open;bad command url\x1b\\\x1b_ladybird;frames;whole\x1b\\")
+        # A frame of the page's last size change can still arrive here, so a frame doesn't show that the commands ran.
+        (log_path,) = log_paths(process)
+        messages = (b"logging to ", b"not a URL: bad command url", b"sending whole frames")
+        deadline = time.monotonic() + 20
+        while not all(message in (log := log_path.read_bytes()) for message in messages):
+            assert time.monotonic() < deadline, log
+            time.sleep(0.01)
         output = wait_for_frame(master, 384)
         assert b"\x1b[24;1H" not in output, output
-        (log_path,) = log_paths(process)
-        log = log_path.read_bytes()
-        assert b"logging to " in log and b"not a URL: bad command url" in log and b"sending whole frames" in log
 
 
 def test_one_row_prompt(binary, *, pixels):
