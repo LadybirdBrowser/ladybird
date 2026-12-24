@@ -5076,9 +5076,10 @@ impl<'context> InlineFormattingContext<'context> {
                 // The preceding space counts toward the fit, but belongs to the previous line
                 // as trimmed whitespace if the word wraps.
                 if wraps && width > remaining {
+                    // If the word fits on a fresh line, only a soft wrap inside this word
+                    // can leave a prefix on the current line, even with overflow-wrap.
                     if width > available
-                        || !prepared.soft_wraps.is_empty()
-                        || self.overflow_break_applies_to_style(style)
+                        || item.has(PreparedItem::SOFT_WRAPS)
                         || style.white_space_collapse() != white_space_collapse::COLLAPSE
                         || style.text_indent_hanging()
                     {
