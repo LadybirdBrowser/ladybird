@@ -1518,96 +1518,50 @@ void Element::clone_inline_style_from(Element const& source)
     set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
-void Element::check_awaiting_style_attribute()
-{
-    if (!has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK))
-        return;
-    set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
-
-    auto value = attribute(HTML::AttributeNames::style);
-    if (!value.has_value() || !inline_style_declarations())
-        return;
-    if (!RustFFI::web_dom_element_style_attribute_is_blocked_by_content_security_policy(this, value->raw_identity()))
-        return;
-    if (m_inline_style)
-        m_inline_style->set_declarations_from_text({});
-    else
-        RustFFI::rust_dom_element_set_inline_declarations(this, nullptr, false);
-}
-
 void Element::inserted()
 {
-    // NB: libweb_rust leaves out the call for some HTML elements where these steps have nothing to do for them, as
-    //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, which a change to these
-    //     steps must keep in step.
     Base::inserted();
-
-    if (is_connected()) {
-        check_awaiting_style_attribute();
-        if (has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
-            document().mark_style_attribute_dirty(*this);
-        // An HTMLElement is always in the HTML namespace, so it needs no name lookup here.
-        if (!is_html_element()) {
-            if (namespace_uri() == Namespace::SVG)
-                document().require_namespace_style_sheet(CSS::NamespaceStyleSheets::SVG);
-            else if (namespace_uri() == Namespace::MathML)
-                document().require_namespace_style_sheet(CSS::NamespaceStyleSheets::MathML);
-        }
-        if (id().has_value())
-            document().element_with_id_was_added({}, *this);
-        if (id().has_value() || !m_element_core.data.classes().is_empty())
-            invalidate_content_blocker_style_if_needed(*this);
-    }
-
-    play_or_cancel_animations_after_display_property_change();
-
-    // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
-    if (m_element_core.shadow_root)
-        CSS::StyleEngineFFI::rust_style_scope_note_counter_style_scope_to_settle(m_element_core.shadow_root.ptr());
-
-    if (is_html_element())
-        RustFFI::rust_html_element_insertion_steps(this);
+    // NB: Keep in sync with connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
+    RustFFI::rust_dom_element_insertion_steps(this);
 }
 
 void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
 {
     Base::removed_from(is_subtree_root, old_ancestor, old_root);
+    RustFFI::rust_dom_element_removing_steps(this, is_subtree_root, old_ancestor, &old_root);
+}
 
-    // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-mechanism
-    // Whenever a render-blocking element el becomes browsing-context disconnected, unblock rendering on el.
-    if (old_root.is_connected() && document().is_render_blocking_element(*this))
-        unblock_rendering();
+void RustFFI::web_dom_element_mark_style_attribute_dirty(Node* element)
+{
+    element->document().mark_style_attribute_dirty(as<Element>(*element));
+}
 
-    if (old_root.is_connected()) {
-        if (id().has_value())
-            document().element_with_id_was_removed({}, *this);
-        // Only an element with an installed style could have registered anchor names.
-        if (m_installed_style) {
-            // A shadow root leaves with its host, so an element in a shadow tree registered its names
-            // with the shadow root it still has, not with the root its host left.
-            auto& anchor_name_root = is<ShadowRoot>(root()) ? root() : old_root;
-            if (unregister_current_anchor_names(*this, anchor_name_root)) {
-                // Positioned boxes anywhere may hold geometry resolved against these names, which
-                // the partial relayout planner's subtree check can no longer see.
-                document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByElementRemoval);
-            }
-        }
-    }
+void RustFFI::web_dom_element_require_namespace_style_sheet(Node* node)
+{
+    auto& element = as<Element>(*node);
+    if (element.namespace_uri() == Namespace::SVG)
+        element.document().require_namespace_style_sheet(CSS::NamespaceStyleSheets::SVG);
+    else if (element.namespace_uri() == Namespace::MathML)
+        element.document().require_namespace_style_sheet(CSS::NamespaceStyleSheets::MathML);
+}
 
-    play_or_cancel_animations_after_display_property_change();
-    // NB: An element with its fullscreen flag set is in the top layer, so a document without top layer elements holds
-    //     no such element.
-    if (document().has_top_layer_elements())
-        RustFFI::rust_dom_fullscreen_removing_steps(this);
+void RustFFI::web_dom_element_play_or_cancel_animations(Node* element)
+{
+    as<Element>(*element).play_or_cancel_animations_after_display_property_change();
+}
 
-    // https://w3c.github.io/pointerlock/#requirements
-    // Pointer lock must be exited if the pointer-lock target becomes disconnected, or the user agent, window, or tab
-    // loses focus.
-    // NB: The target is this element or one in the subtree that left with it.
-    if (is_subtree_root == IsSubtreeRoot::Yes && old_root.is_connected())
-        PointerLock::removing_steps(*this);
+void RustFFI::web_dom_element_unregister_anchor_names(Node* element, Node* tree_root)
+{
+    as<Element>(*element).unregister_anchor_names_before_leaving_tree_scope(*tree_root);
+}
 
+void RustFFI::web_dom_element_clear_styles(Node* element)
+{
+    as<Element>(*element).clear_styles();
+}
+
+void Element::clear_styles()
+{
     if (m_installed_style) {
         Layout::ForcedReadScope read { document() };
         replace_installed_style(read, {});
@@ -1617,16 +1571,9 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
         pseudo_element.clear_computed_style();
     });
     clear_custom_highlight_styles();
-
-    // A shadow root's counter style names pass on to the scope its host is in, which a move of the host can change.
-    if (m_element_core.shadow_root)
-        CSS::StyleEngineFFI::rust_style_scope_note_counter_style_scope_to_settle(m_element_core.shadow_root.ptr());
-
-    if (is_html_element())
-        RustFFI::rust_html_element_removing_steps(this, old_ancestor);
 }
 
-void Element::unregister_anchor_names_before_leaving_tree_scope(Badge<Node>, Node& tree_root)
+void Element::unregister_anchor_names_before_leaving_tree_scope(Node& tree_root)
 {
     // Positioned boxes in the scope left behind may hold geometry resolved against these names, which the partial
     // relayout planner's subtree check can no longer see.

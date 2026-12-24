@@ -222,11 +222,13 @@ public:
     void apply_display_none_change(DisplayNoneState before);
     // Terminates the animations of what is below the element in the flat tree, which its animations display no more.
     void cancel_animations_of_hidden_flat_tree_descendants();
+    void play_or_cancel_animations_after_display_property_change();
     // Terminates or resumes the animations of the element and of what is below it in the flat tree.
     void play_or_cancel_animations_of_flat_tree_subtree();
     // As above, for a subtree that may have entered the flat tree, whose animations a record that did not move has yet
     // to plan.
     void settle_animations_of_flat_tree_subtree(Layout::BegunRead const&, Function<void(Element&)> const& compose_element);
+    void clear_styles();
     // Clears the style of a descendant of a display:none element, which has no box: a CSSOM read or the subtree's
     // reveal materializes it again. The style of an SVG element visible content can reference is computed again.
     void clear_computed_style_below_display_none(Layout::BegunRead const& read);
@@ -383,9 +385,6 @@ public:
 
     GC::Ref<CSS::CSSStyleProperties> style();
     GC::Ref<CSS::StylePropertyMap> attribute_style_map();
-
-    // Makes the Content Security Policy check of a style attribute that was set while the element was not connected.
-    void check_awaiting_style_attribute();
 
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
@@ -628,7 +627,7 @@ public:
     void set_initial_style_features_pending(bool value) { set_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING, value); }
 
     // Unregisters the anchor names this element registered in the tree scope `tree_root` is the root of.
-    void unregister_anchor_names_before_leaving_tree_scope(Badge<Node>, Node& tree_root);
+    void unregister_anchor_names_before_leaving_tree_scope(Node& tree_root);
 
     // The state the element's class keeps in its core, which libweb_rust reads and writes, see
     // Rust/src/dom/element_core.rs.
@@ -665,8 +664,6 @@ protected:
     virtual size_t external_memory_size() const override;
 
     CustomElementState custom_element_state() const { return m_custom_element_state; }
-
-    void play_or_cancel_animations_after_display_property_change();
 
     struct RareData;
 

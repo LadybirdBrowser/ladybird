@@ -93,6 +93,19 @@ pub(super) fn element_id_changed(
     }
 }
 
+pub(super) fn element_with_id_was_added_or_removed(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    element: NodeRef,
+) {
+    form_owner::reset_form_owners_after_id_change(main_thread, document);
+
+    if let Some(id) = id_of(element) {
+        svg_element::note_paint_resources_changed(document);
+        referrers::resource_id_changed(main_thread, document, &id);
+    }
+}
+
 fn id_of(element: NodeRef) -> Option<ak::Utf16FlyString> {
     let core = element.element_core().expect("only an element has an ID");
     core.id().map(FlyStringField::to_fly_string)

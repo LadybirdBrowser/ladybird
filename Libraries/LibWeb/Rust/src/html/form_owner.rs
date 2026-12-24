@@ -753,13 +753,6 @@ pub(crate) fn reset_form_owners_after_id_change(main_thread: &mut MainThread<'_>
     reset_form_owners_of_elements_with_form_attribute(main_thread, document, |_| true);
 }
 
-/// Resets the form owners of the elements with a form attribute of `document`, whose elements' IDs changed, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_reset_form_owners_of_elements_with_form_attribute(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    reset_form_owners_after_id_change(&mut main_thread, document);
-}
-
 /// Resets the form owners of the elements with a form attribute of `document` after `subtree` moved: all of them where
 /// `moved_ids` is set, and otherwise those in `subtree` where its root changed, for C++.
 #[unsafe(no_mangle)]
