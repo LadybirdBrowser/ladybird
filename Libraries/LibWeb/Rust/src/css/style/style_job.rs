@@ -204,11 +204,7 @@ impl StyleJobAnswer {
 
     /// The record the render side installed in the box `slot`, if it styled it.
     pub(crate) fn render_state_installed_box(&self, slot: crate::layout::node_data::NodeSlotId) -> Option<u64> {
-        let boxes = &self.styled_rows.boxes;
-        let index = boxes
-            .binary_search_by_key(&slot.slot_index(), |styled| styled.slot.slot_index())
-            .ok()?;
-        (boxes[index].slot == slot).then_some(boxes[index].style_record)
+        self.styled_rows.record_for_box(slot)
     }
 
     /// Takes the records the render side pinned for the host as it installed the transaction's rows, which the host
