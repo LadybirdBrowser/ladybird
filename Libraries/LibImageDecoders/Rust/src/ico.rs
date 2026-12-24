@@ -4,7 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::ffi::{bytes_from_raw, catch_panic_or};
+use crate::bitmap::Bitmap;
+use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, IntSize, OpenImage};
+use crate::{bmp, png};
+use std::ops::Range;
+use std::sync::Arc;
 
 const ICON_TYPE_ICO: u16 = 1;
 const ICON_TYPE_CUR: u16 = 2;
@@ -12,12 +16,11 @@ const ICONDIR_SIZE: usize = 6;
 const ICONDIRENTRY_SIZE: usize = 16;
 
 /// The image of an ICO or CUR file that should be displayed.
-#[repr(C)]
-pub struct ICOImageInfo {
-    pub width: u32,
-    pub height: u32,
-    pub image_offset: usize,
-    pub image_size: usize,
+struct IcoImage {
+    width: u32,
+    height: u32,
+    /// Where the file has the image.
+    range: Range<usize>,
 }
 
 fn read_u16(data: &[u8], offset: usize) -> Option<u16> {
@@ -40,13 +43,13 @@ fn decode_icondir(data: &[u8]) -> Option<u16> {
     read_u16(data, 4)
 }
 
-fn decode_directory(data: &[u8]) -> Option<ICOImageInfo> {
+fn decode_directory(data: &[u8]) -> Option<IcoImage> {
     let image_count = decode_icondir(data)?;
     if image_count == 0 {
         return None;
     }
 
-    let mut largest: Option<(ICOImageInfo, u64, u16)> = None;
+    let mut largest: Option<(IcoImage, u64, u16)> = None;
     for index in 0..usize::from(image_count) {
         let entry = data.get(ICONDIR_SIZE + index * ICONDIRENTRY_SIZE..)?;
         let entry = entry.get(..ICONDIRENTRY_SIZE)?;
@@ -58,7 +61,8 @@ fn decode_directory(data: &[u8]) -> Option<ICOImageInfo> {
         let bits_per_pixel = read_u16(entry, 6)?;
         let image_size = read_u32(entry, 8)? as usize;
         let image_offset = read_u32(entry, 12)? as usize;
-        if image_offset.checked_add(image_size)? > data.len() {
+        let image_end = image_offset.checked_add(image_size)?;
+        if image_end > data.len() {
             return None;
         }
 
@@ -71,50 +75,42 @@ fn decode_directory(data: &[u8]) -> Option<ICOImageInfo> {
             }
         };
         if is_better {
-            let info = ICOImageInfo {
+            let image = IcoImage {
                 width,
                 height,
-                image_offset,
-                image_size,
+                range: image_offset..image_end,
             };
-            largest = Some((info, area, bits_per_pixel));
+            largest = Some((image, area, bits_per_pixel));
         }
     }
-    largest.map(|(info, _, _)| info)
+    largest.map(|(image, _, _)| image)
 }
 
-/// # Safety
-/// `data` must be valid for `data_len` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ico_rust_sniff(data: *const u8, data_len: usize) -> bool {
-    catch_panic_or(false, || {
-        let Some(data) = (unsafe { bytes_from_raw(data, data_len) }) else {
-            return false;
-        };
-        decode_icondir(data).is_some()
-    })
+struct Ico {
+    data: EncodedImage,
+    image: IcoImage,
 }
 
-/// # Safety
-/// - `data` must be valid for `data_len` bytes.
-/// - `out_info` must be a valid writable pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ico_rust_decode_directory(
-    data: *const u8,
-    data_len: usize,
-    out_info: *mut ICOImageInfo,
-) -> bool {
-    catch_panic_or(false, || {
-        let Some(data) = (unsafe { bytes_from_raw(data, data_len) }) else {
-            return false;
-        };
-        let Some(out_info) = (unsafe { out_info.as_mut() }) else {
-            return false;
-        };
-        let Some(info) = decode_directory(data) else {
-            return false;
-        };
-        *out_info = info;
-        true
-    })
+pub fn sniff(data: &[u8]) -> bool {
+    decode_icondir(data).is_some()
+}
+
+pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
+    let image = decode_directory(data).ok_or(DecodeError("The directory of an ICO is invalid"))?;
+    let size = IntSize {
+        width: image.width as i32,
+        height: image.height as i32,
+    };
+    let data = data.clone();
+    Ok(OpenImage::new(size, Ico { data, image }))
+}
+
+impl ImageDecoder for Ico {
+    fn frame(&mut self, _index: usize, _reduction_denominator: u8) -> Result<Bitmap, DecodeError> {
+        let data = &self.data[self.image.range.clone()];
+        if png::sniff(data) {
+            return png::open(&Arc::new(data.to_vec()))?.frame(0, None);
+        }
+        bmp::decode_included_in_ico(data, self.image.height)
+    }
 }

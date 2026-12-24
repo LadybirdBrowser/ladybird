@@ -17,16 +17,14 @@ mod ffi;
 
 pub mod bitmap;
 
-pub mod bmp;
-pub use bmp::*;
+mod bmp;
 
 pub mod exif;
 pub use exif::*;
 
 mod gain_map;
 
-pub mod ico;
-pub use ico::*;
+mod ico;
 
 pub mod image_decoder;
 

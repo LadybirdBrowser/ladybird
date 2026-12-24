@@ -9,9 +9,7 @@
 #include <AK/Span.h>
 #include <AK/Vector.h>
 #include <LibGfx/ImageFormats/AVIFLoader.h>
-#include <LibGfx/ImageFormats/BMPLoader.h>
 #include <LibGfx/ImageFormats/GIFLoader.h>
-#include <LibGfx/ImageFormats/ICOLoader.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibGfx/ImageFormats/JPEGXLLoader.h>
 #include <LibGfx/ImageFormats/RustImageDecoderPlugin.h>
@@ -101,9 +99,7 @@ static ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriat
     };
 
     static constexpr ImagePluginInitializer s_initializers[] = {
-        { BMPImageDecoderPlugin::sniff, BMPImageDecoderPlugin::create },
         { GIFImageDecoderPlugin::sniff, GIFImageDecoderPlugin::create },
-        { ICOImageDecoderPlugin::sniff, ICOImageDecoderPlugin::create },
         { JPEGXLImageDecoderPlugin::sniff, JPEGXLImageDecoderPlugin::create },
         { WebPImageDecoderPlugin::sniff, WebPImageDecoderPlugin::create },
         { AVIFImageDecoderPlugin::sniff, AVIFImageDecoderPlugin::create }

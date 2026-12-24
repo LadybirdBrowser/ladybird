@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::ffi::{bytes_from_raw, catch_panic_or};
+use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
+use crate::image_decoder::{ColorSpace, DecodeError, EncodedImage, ImageDecoder, IntSize, OpenImage};
+use std::ops::Range;
 
 const BMP_FILE_HEADER_SIZE: usize = 14;
 const COLOR_PALETTE_LIMIT: u32 = 1024;
@@ -50,32 +52,6 @@ impl DIBType {
             _ => return None,
         })
     }
-}
-
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum BMPBitmapFormat {
-    BGRx8888,
-    BGRA8888,
-    RGBx8888,
-}
-
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum BMPICCProfile {
-    Absent,
-    Embedded,
-    OutOfBounds,
-}
-
-#[repr(C)]
-pub struct BMPImageInfo {
-    pub width: u32,
-    pub height: u32,
-    pub format: BMPBitmapFormat,
-    pub icc_profile: BMPICCProfile,
-    pub icc_profile_offset: usize,
-    pub icc_profile_size: usize,
 }
 
 struct Reader<'a> {
@@ -201,13 +177,15 @@ struct DIBHeader {
     profile_size: u32,
 }
 
-pub struct BMPDecoder {
+struct BmpDecoder {
+    size: IntSize,
+    format: BitmapFormat,
+    /// Where the file has the ICC profile, if it has one.
+    icc_profile: Option<Range<usize>>,
     included_in_ico: bool,
     dib_type: DIBType,
     dib_size: usize,
     data_offset: usize,
-    width: usize,
-    height: usize,
     top_down: bool,
     bpp: u16,
     compression: u32,
@@ -369,7 +347,7 @@ fn is_valid_bitmask_combination(dib_type: DIBType, dib: &DIBHeader) -> bool {
     }
 }
 
-fn decode_dib(data: &[u8], ico_height: u32) -> Option<(BMPDecoder, BMPImageInfo)> {
+fn decode_dib(data: &[u8], ico_height: u32) -> Option<BmpDecoder> {
     // The ICO directory decoder expands a zero height to 256, so zero here means a standalone BMP.
     let included_in_ico = ico_height != 0;
     let header_size = if included_in_ico { 0 } else { BMP_FILE_HEADER_SIZE };
@@ -453,23 +431,15 @@ fn decode_dib(data: &[u8], ico_height: u32) -> Option<(BMPDecoder, BMPImageInfo)
         return None;
     }
 
-    let mut icc_profile = BMPICCProfile::Absent;
-    let mut icc_profile_offset = 0;
-    let mut icc_profile_size = 0;
+    let mut icc_profile = None;
     // FIXME: Handle linked profiles, the sRGB color spaces, and calibrated RGB endpoints.
     if dib_type == DIBType::V5
         && dib.color_space == COLOR_SPACE_PROFILE_EMBEDDED
         && dib.profile_data != 0
         && dib.profile_size != 0
     {
-        let offset = header_size as u64 + u64::from(dib.profile_data);
-        if offset + u64::from(dib.profile_size) > data.len() as u64 {
-            icc_profile = BMPICCProfile::OutOfBounds;
-        } else {
-            icc_profile = BMPICCProfile::Embedded;
-            icc_profile_offset = offset as usize;
-            icc_profile_size = dib.profile_size as usize;
-        }
+        let start = header_size + dib.profile_data as usize;
+        icc_profile = Some(start..start + dib.profile_size as usize).filter(|range| range.end <= data.len());
     }
 
     // INTEROP: An empty alpha mask means that the image has no alpha channel.
@@ -485,12 +455,12 @@ fn decode_dib(data: &[u8], ico_height: u32) -> Option<(BMPDecoder, BMPImageInfo)
         compression::RLE4 | compression::RLE8 | compression::RLE24
     );
     let format = if included_in_ico || is_rle {
-        BMPBitmapFormat::BGRA8888
+        BitmapFormat::BGRA8888
     } else {
         match dib.bpp {
-            16 | 32 if masks.len() == 4 => BMPBitmapFormat::BGRA8888,
-            24 => BMPBitmapFormat::RGBx8888,
-            _ => BMPBitmapFormat::BGRx8888,
+            16 | 32 if masks.len() == 4 => BitmapFormat::BGRA8888,
+            24 => BitmapFormat::RGBx8888,
+            _ => BitmapFormat::BGRx8888,
         }
     };
 
@@ -504,28 +474,23 @@ fn decode_dib(data: &[u8], ico_height: u32) -> Option<(BMPDecoder, BMPImageInfo)
         _ => return None,
     };
 
-    let decoder = BMPDecoder {
+    Some(BmpDecoder {
+        size: IntSize {
+            width: width.try_into().ok()?,
+            height: height.try_into().ok()?,
+        },
+        format,
+        icc_profile,
         included_in_ico,
         dib_type,
         dib_size,
         data_offset,
-        width: width as usize,
-        height: height as usize,
         top_down: dib.height < 0,
         bpp: dib.bpp,
         compression: dib.compression,
         number_of_palette_colors: dib.number_of_palette_colors,
         masks,
-    };
-    let info = BMPImageInfo {
-        width,
-        height,
-        format,
-        icc_profile,
-        icc_profile_offset,
-        icc_profile_size,
-    };
-    Some((decoder, info))
+    })
 }
 
 fn palette_color_count(dib: &DIBHeader) -> u32 {
@@ -536,7 +501,7 @@ fn palette_color_count(dib: &DIBHeader) -> u32 {
     }
 }
 
-impl BMPDecoder {
+impl BmpDecoder {
     fn header_size(&self) -> usize {
         if self.included_in_ico { 0 } else { BMP_FILE_HEADER_SIZE }
     }
@@ -600,8 +565,8 @@ impl BMPDecoder {
         let rle_data = data.get(self.data_offset..)?;
         let mut reader = Reader::new(rle_data);
         let compression = self.compression;
-        let width = self.width;
-        let total_rows = self.height;
+        let width = self.size.width as usize;
+        let total_rows = self.size.height as usize;
         let row_size = row_size(width, bits_per_pixel)?;
         // NB: Runs and deltas wrap at the 4-pixel boundary after the end of a row. Pixels past the end of the row are
         //     dropped.
@@ -741,7 +706,15 @@ impl BMPDecoder {
         (alpha << 24) | (red << 16) | (green << 8) | blue
     }
 
-    fn decode(&self, data: &[u8], output: &mut [u8], stride: usize) -> Option<()> {
+    fn decode(&self, data: &[u8]) -> Result<Bitmap, DecodeError> {
+        let mut bitmap = BitmapBuffer::new(self.format, AlphaType::Unpremultiplied, self.size)?;
+        let stride = bitmap.pitch();
+        self.decode_pixels(data, bitmap.pixels_mut(), stride)
+            .ok_or(DecodeError("Failed to decode a BMP"))?;
+        Ok(bitmap.into_bitmap())
+    }
+
+    fn decode_pixels(&self, data: &[u8], output: &mut [u8], stride: usize) -> Option<()> {
         let color_table = self.decode_color_table(data)?;
 
         let rle_data;
@@ -762,8 +735,8 @@ impl BMPDecoder {
         let has_alpha_mask = self.masks.len() == 4;
         let mut has_alpha_values = false;
 
-        let width = self.width;
-        let height = self.height;
+        let width = self.size.width as usize;
+        let height = self.size.height as usize;
         let row_bytes = width * 4;
         let output_row = |row: usize| -> usize {
             if self.top_down {
@@ -930,88 +903,40 @@ fn row_size(width: usize, bits_per_pixel: u16) -> Option<usize> {
         .checked_next_multiple_of(4)
 }
 
-/// # Safety
-/// `data` must be valid for `data_len` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bmp_rust_sniff(data: *const u8, data_len: usize) -> bool {
-    catch_panic_or(false, || {
-        let Some(data) = (unsafe { bytes_from_raw(data, data_len) }) else {
-            return false;
-        };
-        decode_file_header(data).is_some()
+struct Bmp {
+    data: EncodedImage,
+    decoder: BmpDecoder,
+}
+
+pub fn sniff(data: &[u8]) -> bool {
+    decode_file_header(data).is_some()
+}
+
+const INVALID_HEADER: DecodeError = DecodeError("The header of a BMP is invalid");
+
+pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
+    let mut decoder = decode_dib(data, 0).ok_or(INVALID_HEADER)?;
+    let icc_profile = decoder.icc_profile.take().map_or(&[][..], |range| &data[range]);
+    Ok(OpenImage {
+        header_tells_still_image: true,
+        color_space: ColorSpace::from_icc_profile(icc_profile.to_vec()),
+        ..OpenImage::new(
+            decoder.size,
+            Bmp {
+                data: data.clone(),
+                decoder,
+            },
+        )
     })
 }
 
-/// # Safety
-/// - `data` must be valid for `data_len` bytes.
-/// - `out_info` must be a valid writable pointer.
-/// - The returned pointer must be freed with `bmp_rust_decoder_free`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bmp_rust_decoder_new(
-    data: *const u8,
-    data_len: usize,
-    ico_height: u32,
-    out_info: *mut BMPImageInfo,
-) -> *mut BMPDecoder {
-    catch_panic_or(std::ptr::null_mut(), || {
-        let Some(data) = (unsafe { bytes_from_raw(data, data_len) }) else {
-            return std::ptr::null_mut();
-        };
-        let Some(out_info) = (unsafe { out_info.as_mut() }) else {
-            return std::ptr::null_mut();
-        };
-        let Some((decoder, info)) = decode_dib(data, ico_height) else {
-            return std::ptr::null_mut();
-        };
-        *out_info = info;
-        Box::into_raw(Box::new(decoder))
-    })
+/// Decodes a BMP that an ICO file includes, which lacks its file header.
+pub fn decode_included_in_ico(data: &[u8], ico_height: u32) -> Result<Bitmap, DecodeError> {
+    decode_dib(data, ico_height).ok_or(INVALID_HEADER)?.decode(data)
 }
 
-/// # Safety
-/// `decoder` must be null or a pointer returned by `bmp_rust_decoder_new` that has not already been freed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bmp_rust_decoder_free(decoder: *mut BMPDecoder) {
-    catch_panic_or((), || {
-        if !decoder.is_null() {
-            // SAFETY: The caller transfers ownership of a decoder allocated by `bmp_rust_decoder_new`.
-            drop(unsafe { Box::from_raw(decoder) });
-        }
-    });
-}
-
-/// # Safety
-/// - `decoder` must be a valid pointer returned by `bmp_rust_decoder_new`.
-/// - `data` must be the same image passed to `bmp_rust_decoder_new` and be valid for `data_len` bytes.
-/// - `buffer` must be valid for writes of `stride * height` bytes, where `height` is the height returned by
-///   `bmp_rust_decoder_new`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bmp_rust_decode(
-    decoder: *const BMPDecoder,
-    data: *const u8,
-    data_len: usize,
-    buffer: *mut u8,
-    stride: usize,
-) -> bool {
-    catch_panic_or(false, || {
-        let Some(data) = (unsafe { bytes_from_raw(data, data_len) }) else {
-            return false;
-        };
-        let Some(decoder) = (unsafe { decoder.as_ref() }) else {
-            return false;
-        };
-        if stride < decoder.width.saturating_mul(4) {
-            return false;
-        }
-        let Some(buffer_size) = stride.checked_mul(decoder.height) else {
-            return false;
-        };
-        // NB: An empty bitmap may have no buffer at all.
-        if buffer.is_null() && buffer_size != 0 {
-            return false;
-        }
-        // SAFETY: The caller guarantees that `buffer` is valid for writes of `stride * height` bytes.
-        let output = unsafe { ak::slice_from_raw_parts_mut(buffer, buffer_size) };
-        decoder.decode(data, output, stride).is_some()
-    })
+impl ImageDecoder for Bmp {
+    fn frame(&mut self, _index: usize, _reduction_denominator: u8) -> Result<Bitmap, DecodeError> {
+        self.decoder.decode(&self.data)
+    }
 }

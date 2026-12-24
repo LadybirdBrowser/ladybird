@@ -282,7 +282,7 @@ TEST_CASE(test_bmp_v5_icc_profile_out_of_bounds)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/v5-icc-profile-out-of-bounds.bmp"sv)));
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
-    EXPECT(decoder->icc_data().is_error());
+    EXPECT(!TRY_OR_FAIL(decoder->icc_data()).has_value());
 }
 
 TEST_CASE(test_bmp_os2_3bit)
