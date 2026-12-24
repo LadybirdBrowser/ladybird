@@ -1171,6 +1171,17 @@ void Document::update_style()
     }
 }
 
+bool Document::can_keep_style_for_geometry_read(Layout::BegunRead const& read)
+{
+    if (!browsing_context() || created_for_appropriate_template_contents() || !CSS::embedding_document_chain_has_no_pending_style_or_layout_work(*this))
+        return false;
+
+    // NB: As in update_style(), account for fonts resolved against older tables before checking for style work.
+    auto& engine = style_computer().style_engine();
+    engine.take_in_fonts_resolved_against_older_tables();
+    return !has_style_work(read) && !CSS::StyleEngineFFI::style_engine_self_check_is_enabled(engine.host());
+}
+
 bool Document::has_style_work(Layout::BegunRead const& read) const
 {
     return CSS::document_has_style_work(read, *this);

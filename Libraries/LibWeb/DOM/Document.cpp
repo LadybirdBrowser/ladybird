@@ -2008,6 +2008,11 @@ LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, La
     if (concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout))
         return LayoutForGeometryRead::NeedsUpdate;
 
+    // OPTIMIZATION: A text edit can leave only layout pending. If updating style would do nothing,
+    //               we can use the concerns we just collected instead of walking the embedding chain again.
+    if (concerns == GeometryReadConcern::LayoutWork && m_list_owners_pending_item_renumber.is_empty() && can_keep_style_for_geometry_read(read))
+        return LayoutForGeometryRead::Pending;
+
     // NB: The pending style may move layout or not. The style update tells which.
     update_style();
     process_pending_list_item_renumbers();
