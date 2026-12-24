@@ -257,7 +257,7 @@ inline fn load_global_variable_cache(
 }
 
 inline fn load_initialized_binding(
-    binding_values: Sequence<Value>,
+    binding_values: HeapSlots,
     binding_index: u32,
     else failure: Label
 ) -> Value {
@@ -328,7 +328,7 @@ inline fn store_binding(
     cache: EnvironmentCoordinate
 ) {
     let [environment, binding_index] = walk_environment_chain(cache);
-    store_value_in_cell(environment.binding_values, binding_index, load(source_operand));
+    environment.binding_values[binding_index] = load(source_operand);
     dispatch_next;
 }
 
@@ -398,9 +398,11 @@ inline fn current_vm() -> VM {
     load_vm()
 }
 
-# Properties, elements and bindings all live in cells. Dirty the card of the slot itself, which may be
-# inline in its owner or in a ValueStorage cell. See value_storage::store().
-inline fn store_value_in_cell(values: Sequence<Value>, index: u32, value: Value) {
+# Properties, elements and bindings all live in cells, as HeapSlots. Every store into such slots, like
+# `object.named_properties[offset] = value`, compiles to a call of this function, which dirties the card of
+# the slot itself. The slot may be inline in its owner or in a ValueStorage cell. See value_storage::store().
+inline fn store_value_in_cell(slots: HeapSlots, index: u32, value: Value) @write_barrier {
+    let values: Sequence<Value> = alias(slots);
     values[index] = value;
     let mut bits: u64;
     mov(bits, value);
@@ -2142,7 +2144,7 @@ handler DynamicInitializeLexicalBinding(
     };
 
     guard let [environment, binding_index] = walk_cached_environment_chain(cache) else slow;
-    store_value_in_cell(environment.binding_values, binding_index, load(src));
+    environment.binding_values[binding_index] = load(src);
     dispatch_next;
 }
 
@@ -2158,7 +2160,7 @@ handler SetLexicalBinding(
     let [environment, binding_index] = walk_environment_chain(cache);
     let binding_values = environment.binding_values;
     guard binding_values[binding_index] is not Value<Empty> else failure;
-    store_value_in_cell(binding_values, binding_index, load(src));
+    binding_values[binding_index] = load(src);
     dispatch_next;
 }
 
@@ -2181,7 +2183,7 @@ handler DynamicSetLexicalBinding(
     guard let [environment, binding_index] = walk_cached_environment_chain(cache) else failure;
     let binding_values = environment.binding_values;
     guard binding_values[binding_index] is not Value<Empty> else failure;
-    store_value_in_cell(binding_values, binding_index, load(src));
+    binding_values[binding_index] = load(src);
     dispatch_next;
 }
 
@@ -2807,7 +2809,7 @@ handler PutByValue(
         # NB: Addition entries have no slot at their offset.
         guard property_cache.writes_data_property != 0 else try_cache;
         guard object.named_properties[property_cache.property_offset] is not Value<Accessor> else try_cache;
-        store_value_in_cell(alias(object.named_properties), property_cache.property_offset, load(src));
+        object.named_properties[property_cache.property_offset] = load(src);
         dispatch_next;
     };
     guard let Value<Object>(object) = load(base) else slow;
@@ -2829,7 +2831,7 @@ handler PutByValue(
                 # bound the access by the buffer that is really being addressed.
                 guard index < indexed_elements.capacity else slow;
                 record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_PACKED);
-                store_value_in_cell(alias(indexed_elements), index, load(src));
+                indexed_elements[index] = load(src);
                 dispatch_next;
             },
 
@@ -2840,7 +2842,7 @@ handler PutByValue(
                 guard index < indexed_elements.capacity else try_holey_array_slow;
                 guard indexed_elements[index] is not Value<Empty> else try_holey_array_slow;
                 record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_HOLEY);
-                store_value_in_cell(alias(indexed_elements), index, load(src));
+                indexed_elements[index] = load(src);
                 dispatch_next;
             },
 
@@ -3293,15 +3295,15 @@ handler PutById(
         let entry: u64 = alias(property_cache);
         let added: u64 = call_helper_with_two_arguments(asm_try_add_own_property, load(base), entry);
         guard added != 0 else try_cache;
-        let slot: PropertyStorage = alias(added);
-        store_value_in_cell(alias(slot), 0, load(src));
+        let slot: HeapSlots = alias(added);
+        slot[0] = load(src);
         dispatch_next;
     };
 
     # NB: Addition entries have no slot at their offset.
     guard property_cache.writes_data_property != 0 else add_property(property_cache);
     guard object.named_properties[property_cache.property_offset] is not Value<Accessor> else try_cache;
-    store_value_in_cell(alias(object.named_properties), property_cache.property_offset, load(src));
+    object.named_properties[property_cache.property_offset] = load(src);
     dispatch_next;
 }
 
@@ -3724,7 +3726,7 @@ handler SetGlobal(
         let binding_index = global_cache.environment_binding_index;
         let binding_values = environment.binding_values;
         guard binding_values[binding_index] is not Value<Empty> else slow;
-        store_value_in_cell(binding_values, binding_index, load(src));
+        binding_values[binding_index] = load(src);
         dispatch_next;
     };
 
@@ -3733,7 +3735,7 @@ handler SetGlobal(
     guard global_cache.shape_dictionary_generation == shape.dictionary_generation else try_environment;
     guard global_object.named_properties[global_cache.property_offset] is not Value<Accessor> else slow;
     guard global_cache.writes_data_property != 0 else slow;
-    store_value_in_cell(alias(global_object.named_properties), global_cache.property_offset, load(src));
+    global_object.named_properties[global_cache.property_offset] = load(src);
     dispatch_next;
 }
 
@@ -4396,7 +4398,7 @@ handler InitObjectLiteralProperty(
     let literal: Object = unbox_object(load(object));
     guard literal.shape == cached_shape else slow;
     let offset: u32 = alias(load(property_offset));
-    store_value_in_cell(alias(literal.named_properties), offset, load(src));
+    literal.named_properties[offset] = load(src);
     dispatch_next;
 }
 
@@ -4511,7 +4513,7 @@ handler CreateDataPropertyOrThrow(
     guard size < elements.capacity else slow;
     let element = load(value);
     guard element is not Value<Empty> else slow;
-    store_value_in_cell(alias(elements), size, element);
+    elements[size] = element;
     array.indexed_array_like_size = size + 1;
     dispatch_next;
 }
@@ -4649,7 +4651,7 @@ handler PutPrivateById(
 
     guard let Value<Object>(object) = load(base) else slow;
     guard let property_cache = load_private_element_cache(cache, object) else slow;
-    store_value_in_cell(alias(object.named_properties), property_cache.property_offset, load(src));
+    object.named_properties[property_cache.property_offset] = load(src);
     dispatch_next;
 }
 
@@ -4698,8 +4700,8 @@ handler DefineField(
     let entry: u64 = alias(property_cache);
     let added: u64 = call_helper_with_two_arguments(asm_try_add_own_property, load(object), entry);
     guard added != 0 else slow;
-    let slot: PropertyStorage = alias(added);
-    store_value_in_cell(alias(slot), 0, load(value));
+    let slot: HeapSlots = alias(added);
+    slot[0] = load(value);
     dispatch_next;
 }
 

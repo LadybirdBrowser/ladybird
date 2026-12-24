@@ -80,7 +80,10 @@ When modifying a type that has opted in, check all the ways its references can c
 * Use [value_storage::store](../Libraries/LibJS/Rust/src/runtime/value_storage.rs) for a
   JavaScript value slot and `value_storage::install` when replacing the backing storage.
   A bulk copy or a move between cards needs `value_storage::remember_range` on the destination.
-  Check the bytecode interpreter and JIT for stores that bypass the runtime.
+  In the interpreter, a store into `HeapSlots` makes the barrier, and flapc rejects a store
+  into a field whose Rust type records its stores. It cannot check a raw address, such as
+  the `u64` a helper returns: alias one that points at slots of a cell to `HeapSlots`. Check the
+  JIT for stores that bypass the runtime.
 * LibGC reads dirty portions of old value storage directly, even if its owner is clean.
   Initialize every slot, including unused capacity up to the end of the allocation.
   The owner must still trace the storage cell and its live values.

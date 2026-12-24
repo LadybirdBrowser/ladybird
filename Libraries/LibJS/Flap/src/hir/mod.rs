@@ -71,6 +71,7 @@ struct Checker<'a> {
     filename: &'a str,
     signatures: &'a HashMap<String, Signature>,
     inline_function_ids: &'a HashMap<String, InlineFunctionId>,
+    write_barrier: WriteBarrier,
     variables: Vec<Variable>,
     scopes: Vec<HashMap<String, Symbol>>,
     continuation_scopes: Vec<HashMap<String, ContinuationSymbol>>,
@@ -92,9 +93,66 @@ struct LayoutField {
     embedded: bool,
     cell_pointer: bool,
     compressed: bool,
+    recorded: bool,
     pair: Option<FieldPair>,
     pinned_base: Option<String>,
     pinned_offset: Option<layout::LayoutValue>,
+}
+
+/// Finds the @write_barrier function, of which a program that stores into heap slots has one.
+fn find_write_barrier(
+    filename: &str,
+    program: &ast::Program,
+    inline_function_ids: &HashMap<String, InlineFunctionId>,
+) -> Result<Option<InlineFunctionId>, Diagnostic> {
+    let mut write_barrier = None;
+    for declaration in &program.declarations {
+        let ast::Declaration::InlineFunction(function) = declaration else {
+            continue;
+        };
+        if !function.write_barrier {
+            continue;
+        }
+        if write_barrier.is_some() {
+            return Err(Diagnostic::new(
+                filename,
+                function.span,
+                "a program has only one @write_barrier function",
+            ));
+        }
+        let takes_a_store = matches!(
+            function.parameters.as_slice(),
+            [slots, index, value] if slots.ty == Type::HeapSlots && index.ty == Type::U32 && value.ty == Type::Value
+        ) && function
+            .parameters
+            .iter()
+            .all(|parameter| parameter.mode == ParameterMode::In && !parameter.is_else);
+        if !takes_a_store || function.return_type.is_some() {
+            return Err(Diagnostic::new(
+                filename,
+                function.span,
+                "a @write_barrier function takes the HeapSlots, the u32 index and the Value of a store",
+            ));
+        }
+        // NB: Without profiling, the body of a @profiling function is empty, and so would be every store.
+        if function.profiling {
+            return Err(Diagnostic::new(
+                filename,
+                function.span,
+                "a @write_barrier function cannot be @profiling",
+            ));
+        }
+        write_barrier = Some(inline_function_ids[&function.name]);
+    }
+    Ok(write_barrier)
+}
+
+/// The function that stores into heap slots.
+#[derive(Debug, Clone, Copy)]
+struct WriteBarrier {
+    function: Option<InlineFunctionId>,
+    /// Whether the body being checked is that of the function, which may reach the memory of heap slots.
+    is_current_function: bool,
 }
 
 impl<'a> Checker<'a> {
@@ -102,6 +160,7 @@ impl<'a> Checker<'a> {
         filename: &'a str,
         signatures: &'a HashMap<String, Signature>,
         inline_function_ids: &'a HashMap<String, InlineFunctionId>,
+        write_barrier: WriteBarrier,
         layouts: &'a HashMap<(Type, String), LayoutField>,
         aggregate_strides: &'a HashMap<Type, layout::LayoutValue>,
     ) -> Self {
@@ -109,6 +168,7 @@ impl<'a> Checker<'a> {
             filename,
             signatures,
             inline_function_ids,
+            write_barrier,
             variables: Vec::new(),
             scopes: vec![HashMap::default()],
             continuation_scopes: Vec::new(),
@@ -1211,8 +1271,32 @@ impl<'a> Checker<'a> {
             StatementKind::Assign { name, initializer } => self.check_assign_statement(statement, name, initializer)?,
             StatementKind::IndexAssign { base, index, value } => {
                 let (base, element_type) = self.check_index_base(base)?;
+                if base.ty == Type::HeapSlots {
+                    let Some(write_barrier) = self.write_barrier.function else {
+                        return self.error(
+                            statement.span,
+                            "storing into HeapSlots requires a @write_barrier function",
+                        );
+                    };
+                    let index = self.check_materialized_value(index, &Type::U32)?;
+                    let value = self.check_materialized_value(value, &element_type)?;
+                    self.statements.push(Statement::new(
+                        StatementKindIr::call(
+                            [],
+                            Call::new(
+                                CallTarget::InlineFunction(write_barrier),
+                                vec![base, index, value],
+                                vec![ParameterMode::In; 3],
+                                None,
+                            ),
+                        ),
+                        statement.span,
+                    ));
+                    return Ok(());
+                }
                 let index = self.check_sequence_index(index)?;
                 let value = self.check_materialized_value(value, &element_type)?;
+                self.reject_heap_slots(&value)?;
                 let (_, store_operation, scale) = sequence_access(&element_type).ok_or_else(|| {
                     Diagnostic::new(
                         self.filename,
@@ -1700,6 +1784,12 @@ impl<'a> Checker<'a> {
                 format!("cannot store compressed cell pointer field '{}.{field_name}'", base.ty),
             );
         }
+        if field.recorded || field.ty == Type::HeapSlots {
+            return self.error(
+                span,
+                format!("cannot store field '{}.{field_name}' without a write barrier", base.ty),
+            );
+        }
         if field.nonnull && self.initializer_is_known_null_pointer(initializer, &field.ty) {
             return self.error(
                 initializer.span,
@@ -1985,6 +2075,9 @@ impl<'a> Checker<'a> {
                 );
             };
             let (base, element_type) = self.check_index_base(base)?;
+            if base.ty == Type::HeapSlots {
+                return self.error(operand.span, "cannot take the address of a heap slot");
+            }
             let index = self.check_materialized_value(index, &Type::U32)?;
             let scale = self.aggregate_strides.get(&element_type).ok_or_else(|| {
                 Diagnostic::new(
@@ -2253,7 +2346,7 @@ impl<'a> Checker<'a> {
             _ => return self.error(expression.span, "indexed base must be a binding or field projection"),
         };
         let element_type = match &value.ty {
-            Type::PropertyStorage => Type::Value,
+            Type::HeapSlots => Type::Value,
             Type::Sequence(element_type) => (**element_type).clone(),
             ty => return self.error(expression.span, format!("type {ty} is not a sequence")),
         };
@@ -2653,11 +2746,17 @@ impl<'a> Checker<'a> {
                     .push(Statement::new(StatementKindIr::call([destination], call), source.span));
                 Value::new(ValueKind::Variable(destination), source_type, source.span)
             } else {
-                self.check_materialized_gpr_value(source)?
+                self.check_materialized_aliasable_value(source)?
             }
         } else {
-            self.check_materialized_gpr_value(source)?
+            self.check_materialized_aliasable_value(source)?
         };
+        if source.ty == Type::HeapSlots && *expected != Type::HeapSlots && !self.write_barrier.is_current_function {
+            return self.error(
+                span,
+                format!("cannot alias HeapSlots as {expected} outside the @write_barrier function"),
+            );
+        }
         let explicit_type_change = matches!(
             (&source.ty, expected),
             (Type::U32, Type::I32)
@@ -2834,7 +2933,25 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A value for an instruction, which could store through it. So heap slots only are one in the @write_barrier
+    /// function, unlike for an alias, which checks them itself.
     fn check_gpr_value(&self, expression: &ast::Expression) -> Result<Value, Diagnostic> {
+        let value = self.check_aliasable_value(expression)?;
+        self.reject_heap_slots(&value)?;
+        Ok(value)
+    }
+
+    fn reject_heap_slots(&self, value: &Value) -> Result<(), Diagnostic> {
+        if value.ty == Type::HeapSlots && !self.write_barrier.is_current_function {
+            return self.error(
+                value.span,
+                "cannot use HeapSlots as plain memory outside the @write_barrier function",
+            );
+        }
+        Ok(())
+    }
+
+    fn check_aliasable_value(&self, expression: &ast::Expression) -> Result<Value, Diagnostic> {
         if let ExpressionKind::Name(name) = &expression.kind {
             if let Some(symbol) = self.lookup(name) {
                 if matches!(symbol.ty, Type::Field(_)) {
@@ -2879,10 +2996,16 @@ impl<'a> Checker<'a> {
     }
 
     fn check_materialized_gpr_value(&mut self, expression: &ast::Expression) -> Result<Value, Diagnostic> {
+        let value = self.check_materialized_aliasable_value(expression)?;
+        self.reject_heap_slots(&value)?;
+        Ok(value)
+    }
+
+    fn check_materialized_aliasable_value(&mut self, expression: &ast::Expression) -> Result<Value, Diagnostic> {
         if matches!(&expression.kind, ExpressionKind::Name(name) if !name.contains('.'))
             || matches!(expression.kind, ExpressionKind::Integer(_))
         {
-            return self.check_gpr_value(expression);
+            return self.check_aliasable_value(expression);
         }
         let call = self.check_initializer(expression)?;
         let Some(return_type) = call.return_type.clone() else {
@@ -3064,7 +3187,7 @@ fn field_width(ty: &Type, allow_pointer: bool) -> Option<FieldWidth> {
         | Type::DirectGetter
         | Type::NativeFunctionTableEntry
         | Type::SharedFunctionInstanceData
-        | Type::PropertyStorage
+        | Type::HeapSlots
         | Type::Sequence(_) => FieldWidth::U64,
         Type::Pointer(_) if allow_pointer => FieldWidth::U64,
         _ => return None,
@@ -3587,10 +3710,18 @@ fn check_body(
     body: &ast::Block,
     check_outputs: bool,
     parameters_are_bytecode_fields: bool,
+    write_barrier: WriteBarrier,
     layouts: &HashMap<(Type, String), LayoutField>,
     aggregate_strides: &HashMap<Type, layout::LayoutValue>,
 ) -> Result<(Vec<VariableId>, Body), Diagnostic> {
-    let mut checker = Checker::new(filename, signatures, inline_function_ids, layouts, aggregate_strides);
+    let mut checker = Checker::new(
+        filename,
+        signatures,
+        inline_function_ids,
+        write_barrier,
+        layouts,
+        aggregate_strides,
+    );
     let mut parameter_ids = Vec::new();
     for parameter in parameters {
         parameter_ids.push(checker.declare(
@@ -3668,6 +3799,7 @@ pub(crate) fn check_program(
                 embedded: field.embedded,
                 cell_pointer: field.cell_pointer,
                 compressed: field.compressed,
+                recorded: field.recorded,
                 pair,
                 pinned_base: field.pinned_base.clone(),
                 pinned_offset: field.pinned_offset,
@@ -3687,6 +3819,7 @@ pub(crate) fn check_program(
         .enumerate()
         .map(|(index, name)| (name, InlineFunctionId::new(index)))
         .collect::<HashMap<_, _>>();
+    let write_barrier = find_write_barrier(filename, program, &inline_function_ids)?;
     let mut inline_functions = Vec::new();
     let mut handlers = Vec::new();
     let mut declaration_names = HashSet::default();
@@ -3796,6 +3929,10 @@ pub(crate) fn check_program(
                     &ast_body,
                     true,
                     false,
+                    WriteBarrier {
+                        function: write_barrier,
+                        is_current_function: declaration.write_barrier,
+                    },
                     &layouts,
                     &aggregate_strides,
                 )?;
@@ -3824,6 +3961,10 @@ pub(crate) fn check_program(
                     &declaration.body,
                     false,
                     true,
+                    WriteBarrier {
+                        function: write_barrier,
+                        is_current_function: false,
+                    },
                     &layouts,
                     &aggregate_strides,
                 )?;
@@ -4042,6 +4183,143 @@ mod tests {
     fn check_source(source: &str) -> Result<Program, Diagnostic> {
         let ast = parser::parse("test.flap", source)?;
         check("test.flap", &ast)
+    }
+
+    const HEAP_SLOTS_LAYOUT: &str = "const NAMED = 8
+const ELEMENTS = 16
+const GLOBAL_OBJECT = 16
+const SHAPE = 0
+const REALM = 8
+field Object.named_properties PropertyStorage NAMED nonnull scalar
+field Object.indexed_elements IndexedElements ELEMENTS nullable scalar
+field Realm.global_object Object GLOBAL_OBJECT nullable cell recorded
+field VM.current_realm Realm REALM nullable cell
+field Object.shape Shape SHAPE nonnull compressed
+";
+
+    const WRITE_BARRIER: &str = "inline fn store(slots: HeapSlots, index: u32, value: Value) @write_barrier {
+    let values: Sequence<Value> = alias(slots);
+    values[index] = value;
+}
+";
+
+    fn check_heap_slots(source: &str) -> Result<Program, Diagnostic> {
+        let ast = parser::parse("test.flap", source)?;
+        let layouts = crate::frontend::layout::LayoutDatabase::parse(HEAP_SLOTS_LAYOUT).unwrap();
+        check_with_layouts("test.flap", &ast, layouts.fields())
+    }
+
+    #[test]
+    fn stores_into_heap_slots_call_the_write_barrier() {
+        let source = format!(
+            "{WRITE_BARRIER}handler Good(value: Operand) {{
+    let vm = load_vm();
+    let object = vm.current_realm.global_object;
+    object.named_properties[1] = load(value);
+    let elements = object.indexed_elements;
+    elements[2] = load(value);
+    dispatch_next;
+}}"
+        );
+        let program = check_heap_slots(&source).unwrap();
+        let barrier = CallTarget::InlineFunction(program.inline_functions[0].id);
+        let calls = program.handlers[0]
+            .body
+            .statements
+            .iter()
+            .filter(|statement| matches!(&statement.kind, StatementKindIr::Call(_, call) if call.target == barrier))
+            .count();
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn rejects_stores_that_would_miss_the_write_barrier() {
+        let handler = |body: &str| {
+            format!(
+                "{WRITE_BARRIER}handler Bad(value: Operand) {{
+    let vm = load_vm();
+    let realm = vm.current_realm;
+    let object = realm.global_object;
+    {body}
+    dispatch_next;
+}}"
+            )
+        };
+        for (body, message) in [
+            (
+                "let values: Sequence<Value> = alias(object.named_properties);",
+                "cannot alias HeapSlots as Sequence<Value> outside the @write_barrier function",
+            ),
+            (
+                "let address: u64 = alias(object.indexed_elements);",
+                "cannot alias HeapSlots as u64 outside the @write_barrier function",
+            ),
+            (
+                "let slots = object.named_properties; store64([slots, 8], load(value));",
+                "cannot use HeapSlots as plain memory",
+            ),
+            (
+                "let slots = object.named_properties; let index: u64 = 1; store64([slots, index], load(value));",
+                "cannot use HeapSlots as plain memory",
+            ),
+            (
+                "let slots = object.named_properties; let mut values: Sequence<Value>; mov(values, slots);",
+                "cannot use HeapSlots as plain memory",
+            ),
+            (
+                "let slots = object.named_properties; let mut address: u64; lea(address, [slots, 8]);",
+                "cannot use HeapSlots as plain memory",
+            ),
+            (
+                "let slots = object.named_properties; let mut address: u64; mov(address, 8); \
+                 let saved: Sequence<HeapSlots> = alias(address); saved[0] = slots;",
+                "cannot use HeapSlots as plain memory",
+            ),
+            (
+                "realm.global_object = object;",
+                "cannot store field 'Realm.global_object' without a write barrier",
+            ),
+            (
+                "object.named_properties = object.indexed_elements;",
+                "cannot store field 'Object.named_properties' without a write barrier",
+            ),
+        ] {
+            let error = check_heap_slots(&handler(body)).unwrap_err();
+            assert!(error.message.contains(message), "{}", error.message);
+        }
+        // Fields that record nothing, like those of the VM, take plain stores.
+        check_heap_slots(&handler("vm.current_realm = realm;")).unwrap();
+    }
+
+    #[test]
+    fn heap_slots_need_a_write_barrier_function() {
+        let without = "handler Bad(value: Operand) {
+    let vm = load_vm();
+    let object = vm.current_realm.global_object;
+    object.named_properties[1] = load(value);
+    dispatch_next;
+}";
+        let error = check_heap_slots(without).unwrap_err();
+        assert!(
+            error.message.contains("requires a @write_barrier function"),
+            "{}",
+            error.message
+        );
+
+        let two = format!("{WRITE_BARRIER}{}", WRITE_BARRIER.replace("store", "store_again"));
+        let error = check_heap_slots(&two).unwrap_err();
+        assert!(
+            error.message.contains("only one @write_barrier function"),
+            "{}",
+            error.message
+        );
+
+        let profiling = WRITE_BARRIER.replace("@write_barrier", "@write_barrier @profiling");
+        let error = check_heap_slots(&profiling).unwrap_err();
+        assert!(error.message.contains("cannot be @profiling"), "{}", error.message);
+
+        let error = check_heap_slots("inline fn store(value: Value) @write_barrier { }").unwrap_err();
+        assert!(error.message.contains("takes the HeapSlots"), "{}", error.message);
     }
 
     macro_rules! accepts {

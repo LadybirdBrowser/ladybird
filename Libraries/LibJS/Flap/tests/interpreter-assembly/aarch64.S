@@ -3304,7 +3304,7 @@ asm_handler_InitializeLexicalBinding:
     add x9, x24, w0, uxtw #3
     cmp w0, #0
     csel x0, x9, xzr, ne
-    cbz x0, .Lasm_InitializeLexicalBinding.assert_predicate_failure_28
+    cbz x0, .Lasm_InitializeLexicalBinding.assert_predicate_failure_30
     subs x1, x1, #1
     cbnz w1, .Lasm_InitializeLexicalBinding.ssa_block_3
 .Lasm_InitializeLexicalBinding.ssa_block_2:
@@ -3401,7 +3401,7 @@ asm_handler_SetLexicalBinding:
     add x9, x24, w0, uxtw #3
     cmp w0, #0
     csel x0, x9, xzr, ne
-    cbz x0, .Lasm_SetLexicalBinding.assert_predicate_failure_32
+    cbz x0, .Lasm_SetLexicalBinding.assert_predicate_failure_35
     subs x1, x1, #1
     cbnz w1, .Lasm_SetLexicalBinding.ssa_block_4
 .Lasm_SetLexicalBinding.ssa_block_3:
@@ -3447,7 +3447,7 @@ asm_handler_SetInitializedBinding:
     add x9, x24, w0, uxtw #3
     cmp w0, #0
     csel x0, x9, xzr, ne
-    cbz x0, .Lasm_SetInitializedBinding.assert_predicate_failure_28
+    cbz x0, .Lasm_SetInitializedBinding.assert_predicate_failure_30
     subs x1, x1, #1
     cbnz w1, .Lasm_SetInitializedBinding.ssa_block_3
 .Lasm_SetInitializedBinding.ssa_block_2:
@@ -5051,7 +5051,7 @@ asm_handler_PutById:
     ldr x1, [x1, x3, lsl #3]
     cbz x1, .Lasm_PutById.ssa_block_1
     and x1, x1, #0xfffffffffffffffc
-    cbz x1, .Lasm_PutById.assert_predicate_failure_71
+    cbz x1, .Lasm_PutById.assert_predicate_failure_72
     ldp x4, x3, [x1, #24]
     cmp x4, x0
     b.ne .Lasm_PutById.ssa_block_2
@@ -19629,7 +19629,7 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_InitializeLexicalBinding.assert_predicate_failure_10:
     brk #0
-.Lasm_InitializeLexicalBinding.assert_predicate_failure_28:
+.Lasm_InitializeLexicalBinding.assert_predicate_failure_30:
     brk #0
 .Lasm_InitializeLexicalBinding.assert_predicate_failure_13:
     brk #0
@@ -19647,7 +19647,7 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_SetLexicalBinding.assert_predicate_failure_10:
     brk #0
-.Lasm_SetLexicalBinding.assert_predicate_failure_32:
+.Lasm_SetLexicalBinding.assert_predicate_failure_35:
     brk #0
 .Lasm_SetLexicalBinding.assert_predicate_failure_14:
     brk #0
@@ -19657,7 +19657,7 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_SetInitializedBinding.assert_predicate_failure_10:
     brk #0
-.Lasm_SetInitializedBinding.assert_predicate_failure_28:
+.Lasm_SetInitializedBinding.assert_predicate_failure_30:
     brk #0
 .Lasm_SetInitializedBinding.assert_predicate_failure_13:
     brk #0
@@ -19765,7 +19765,7 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_PutById.assert_failure_1:
     brk #0
-.Lasm_PutById.assert_predicate_failure_71:
+.Lasm_PutById.assert_predicate_failure_72:
     brk #0
 .Lasm_PutById.assert_failure_2:
     brk #0
