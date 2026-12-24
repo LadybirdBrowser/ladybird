@@ -3071,7 +3071,16 @@ impl LayoutNodeArena {
         self.set_node_flag(id, NodeFlag::FollowsPrincipalStyle, false);
         if groups == StyleGroupChange::Possible {
             self.invalidate_overflow_after_style_change(id, previous_payloads);
-            self.enroll_text_children_for_content_sync(id);
+            if !self.data(id).first_child.get().is_invalid()
+                && previous_payloads
+                    .zip(self.node_style_if_live(id))
+                    .is_none_or(|(previous, style)| {
+                        // SAFETY: The previous style record stays pinned until we replace it below.
+                        !super::rendered_text::same_text_rendering_inputs(unsafe { previous.view() }, style)
+                    })
+            {
+                self.enroll_text_children_for_content_sync(id);
+            }
         }
         let previous = self.replace_style_record(id.slot_index() as usize, style_record);
         if std::mem::replace(

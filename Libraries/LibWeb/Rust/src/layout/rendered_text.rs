@@ -8,6 +8,7 @@ use super::LayoutNodeArena;
 use super::node_data::NodeSlotId;
 use super::text_chunker::TextChunkStyle;
 use super::text_transform::{TextFeatures, TextRenderingOptions, render_text};
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::text_transform;
 use ak::character_types::is_ascii_space;
 use std::sync::Arc;
@@ -512,6 +513,13 @@ pub(super) fn length_in_code_units(text: &ak::Utf16String) -> usize {
         ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => units.len(),
         ak::Utf16StringUnits::Utf16(units) => units.len(),
     }
+}
+
+/// Changes to the source text, its range or the language queue their own updates.
+pub(super) fn same_text_rendering_inputs(before: ComputedValuesView<'_>, after: ComputedValuesView<'_>) -> bool {
+    before.inherited_text().text_transform == after.inherited_text().text_transform
+        && before.inherited_text().text_security == after.inherited_text().text_security
+        && before.white_space_collapse() == after.white_space_collapse()
 }
 
 /// Publishes the rendered text of `id`, a live text node with a styled parent, where what it renders changed.
