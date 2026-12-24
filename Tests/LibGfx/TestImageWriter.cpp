@@ -109,9 +109,8 @@ TEST_CASE(test_jpeg_icc_profile)
 
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(encoded_data));
     (void)TRY_OR_FAIL(expect_single_frame_of_size(*decoder, bitmap->size()));
-    auto decoded_icc_data = TRY_OR_FAIL(decoder->icc_data());
-    EXPECT(decoded_icc_data.has_value());
-    EXPECT_EQ(*decoded_icc_data, icc_data.bytes());
+    auto const& decoded_icc_profile = decoder->color_space().data().get<NonnullRefPtr<Gfx::ColorSpace::ICCProfile const>>();
+    EXPECT_EQ(decoded_icc_profile->bytes(), icc_data.bytes());
 }
 
 TEST_CASE(test_jpeg_too_wide)

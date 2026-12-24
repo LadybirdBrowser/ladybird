@@ -79,12 +79,11 @@ static void decode_image_to_bitmaps_and_durations_with_decoder(Gfx::ImageDecoder
     }
 }
 
-static Optional<Gfx::GainMap> gain_map_for_single_frame(Gfx::ImageDecoder const& decoder)
+static Optional<Gfx::GainMap> gain_map_for_single_frame(Gfx::ImageDecoder const& decoder, Optional<Gfx::IntSize> ideal_size = {})
 {
-    if (decoder.is_animated() || decoder.frame_count() != 1)
+    if (decoder.is_animated())
         return {};
-    auto gain_map = decoder.gain_map();
-    return gain_map.is_error() ? Optional<Gfx::GainMap> {} : gain_map.release_value();
+    return decoder.gain_map(ideal_size);
 }
 
 static bool leaves_out_frame(Gfx::ImageDecoder const& decoder, Optional<u64> still_frame_byte_limit)
@@ -102,9 +101,6 @@ static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_
 {
     auto decoder = TRY(Gfx::ImageDecoder::create(encoded_buffer.bytes()));
 
-    if (!decoder->frame_count())
-        return Error::from_string_literal("Could not decode image from encoded data");
-
     ImageData result {};
     if (leaves_out_frame(*decoder, still_frame_byte_limit)) {
         result.natural_size = decoder->size();
@@ -116,12 +112,7 @@ static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_
     result.is_animated = decoder->is_animated() && frame_count > 1;
     result.loop_count = decoder->loop_count();
 
-    // NB: An image that can be decoded at reduced sizes tells its color space from its header alone, so asking for it here
-    //     leaves the frames to be decoded at the ideal size below.
-    if (auto maybe_icc_data = decoder->color_space(); !maybe_icc_data.is_error())
-        result.color_profile = maybe_icc_data.value();
-    else
-        dbgln("Invalid color profile: {}", maybe_icc_data.error());
+    result.color_profile = decoder->color_space();
 
     Vector<RefPtr<Gfx::Bitmap>> bitmaps;
 
@@ -136,14 +127,14 @@ static ErrorOr<ImageData> decode_image_to_details(Core::AnonymousBuffer encoded_
         for (size_t i = 0; i < frame_count; ++i)
             result.durations.unchecked_append(decoder->frame_duration(i));
     } else {
-        decode_image_to_bitmaps_and_durations_with_decoder(*decoder, move(ideal_size), bitmaps, result.durations);
+        decode_image_to_bitmaps_and_durations_with_decoder(*decoder, ideal_size, bitmaps, result.durations);
     }
 
     if (bitmaps.is_empty())
         return Error::from_string_literal("Could not decode image");
 
     if (bitmaps.first()) {
-        result.gain_map = gain_map_for_single_frame(*decoder);
+        result.gain_map = gain_map_for_single_frame(*decoder, ideal_size);
         result.natural_size = bitmaps.first()->size();
     }
     if (!result.is_animated && frame_count == 1 && decoder->can_decode_at_reduced_sizes()) {
@@ -198,7 +189,7 @@ Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFr
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
 
     auto decoder_or_error = Gfx::ImageDecoder::create(encoded_buffer.bytes());
-    if (decoder_or_error.is_error() || decoder_or_error.value()->frame_count() == 0)
+    if (decoder_or_error.is_error())
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
     auto decoder = decoder_or_error.release_value();
 
@@ -208,13 +199,9 @@ Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFr
     auto bitmap = frame_or_error.release_value().image;
     bitmap->set_alpha_type_destructive(Gfx::AlphaType::Premultiplied);
 
-    Gfx::ColorSpace color_space;
-    if (auto maybe_color_space = decoder->color_space(); !maybe_color_space.is_error())
-        color_space = maybe_color_space.release_value();
-
     Vector<RefPtr<Gfx::Bitmap>> bitmaps;
     bitmaps.append(move(bitmap));
-    return { Gfx::BitmapSequence { move(bitmaps) }, move(color_space), gain_map_for_single_frame(*decoder) };
+    return { Gfx::BitmapSequence { move(bitmaps) }, decoder->color_space(), gain_map_for_single_frame(*decoder) };
 }
 
 void ConnectionFromClient::open_animation(u64 animation_id, IPC::BufferCopiedOnReceipt encoded_data)

@@ -5,9 +5,9 @@
  */
 
 use crate::bitmap::Bitmap;
-use crate::ffi::catch_panic_or;
 use crate::gain_map::GainMapMetadata;
 use crate::{avif, bmp, gif, ico, jpeg, jpeg_xl, png, webp};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 /// The bytes of an image file.
@@ -126,6 +126,11 @@ const FORMATS: [(Sniff, Open); 8] = [
     (webp::sniff, webp::open),
 ];
 
+/// The panic hook reports a panic that this contains.
+pub(crate) fn catch_panic_or<R>(fallback: R, f: impl FnOnce() -> R) -> R {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
+}
+
 /// An open image file. A panic of its decoder fails the call that ran into it, and those that come after.
 pub struct OpenImage {
     /// None after a panic, which can leave the state of the decoder inconsistent.
@@ -158,11 +163,13 @@ impl OpenImage {
         }
     }
 
-    /// Opens an image file, or gives nothing for one of a format that none of the decoders here takes.
-    pub fn open(data: &EncodedImage) -> Option<Result<Self, DecodeError>> {
-        catch_panic_or(Some(Err(DECODER_PANICKED)), || {
-            let (_, open) = FORMATS.iter().find(|(sniff, _)| sniff(data))?;
-            Some(open(data))
+    pub fn open(data: &EncodedImage) -> Result<Self, DecodeError> {
+        catch_panic_or(Err(DECODER_PANICKED), || {
+            let (_, open) = FORMATS
+                .iter()
+                .find(|(sniff, _)| sniff(data))
+                .ok_or(DecodeError("There is no decoder for the format of the image"))?;
+            open(data)
         })
     }
 
@@ -200,5 +207,15 @@ impl OpenImage {
         let reduction_denominator = self.reduction_denominator(ideal_size);
         self.with_decoder(|decoder| decoder.gain_map(reduction_denominator))
             .flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::catch_panic_or;
+
+    #[test]
+    fn panic_is_contained() {
+        assert!(!catch_panic_or(false, || panic!("expected test panic")));
     }
 }

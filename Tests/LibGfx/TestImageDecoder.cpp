@@ -34,6 +34,11 @@ static ErrorOr<Gfx::ImageFrameDescriptor> expect_single_frame_of_size(Gfx::Image
     return frame;
 }
 
+static bool has_icc_profile(Gfx::ImageDecoder const& decoder)
+{
+    return decoder.color_space().data().has<NonnullRefPtr<Gfx::ColorSpace::ICCProfile const>>();
+}
+
 static void append_u16(Vector<u8>& data, u16 value)
 {
     data.append(value & 0xff);
@@ -282,7 +287,7 @@ TEST_CASE(test_bmp_v5_icc_profile_out_of_bounds)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("bmp/v5-icc-profile-out-of-bounds.bmp"sv)));
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
-    EXPECT(!TRY_OR_FAIL(decoder->icc_data()).has_value());
+    EXPECT(!has_icc_profile(*decoder));
 }
 
 TEST_CASE(test_bmp_os2_3bit)
@@ -1194,7 +1199,7 @@ TEST_CASE(test_webp_extended_missing_declared_icc_chunk)
     auto malformed_webp = TRY_OR_FAIL(make_webp_with_declared_but_missing_iccp_chunk(file->bytes()));
 
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(malformed_webp));
-    EXPECT(!TRY_OR_FAIL(decoder->icc_data()).has_value());
+    EXPECT(!has_icc_profile(*decoder));
 
     auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
     EXPECT_EQ(frame.image->get_pixel(120, 232), Gfx::Color(0xf1, 0xef, 0xf0, 255));
@@ -1532,7 +1537,7 @@ TEST_CASE(test_avif_icc_profile)
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
     auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
-    EXPECT(TRY_OR_FAIL(decoder->icc_data()).has_value());
+    EXPECT(has_icc_profile(*decoder));
 }
 
 TEST_CASE(test_avif_no_icc_profile)
@@ -1541,7 +1546,7 @@ TEST_CASE(test_avif_no_icc_profile)
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
 
     auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 240, 240 }));
-    EXPECT(!TRY_OR_FAIL(decoder->icc_data()).has_value());
+    EXPECT(!has_icc_profile(*decoder));
 }
 
 TEST_CASE(test_avif_frame_out_of_bounds)
@@ -1630,7 +1635,7 @@ TEST_CASE(test_jpeg_gain_map)
     auto base_file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gain-map-base.jpg"sv)));
     auto base_decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(base_file->bytes()));
     auto base_frame = TRY_OR_FAIL(expect_single_frame_of_size(*base_decoder, { 64, 36 }));
-    EXPECT(!TRY_OR_FAIL(base_decoder->gain_map()).has_value());
+    EXPECT(!base_decoder->gain_map().has_value());
 
     for (auto path : { "jpg/gain-map-ultra-hdr.jpg"sv, "jpg/gain-map-iso-21496-1.jpg"sv }) {
         auto file = TRY_OR_FAIL(Core::MappedFile::map(ByteString::formatted(TEST_INPUT("{}"), path)));
@@ -1639,7 +1644,7 @@ TEST_CASE(test_jpeg_gain_map)
         for (int y = 0; y < 36; ++y)
             EXPECT(memcmp(frame.image->scanline(y), base_frame.image->scanline(y), 64 * sizeof(Gfx::RawPixel)) == 0);
 
-        auto gain_map = TRY_OR_FAIL(decoder->gain_map());
+        auto gain_map = decoder->gain_map();
         EXPECT(gain_map.has_value());
         if (!gain_map.has_value())
             continue;
@@ -1670,7 +1675,7 @@ TEST_CASE(test_jpeg_gain_map_invalid_mpf)
     bytes.span().slice(84, 4).fill(0xff);
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(bytes.bytes()));
     TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 64, 36 }));
-    EXPECT(!TRY_OR_FAIL(decoder->gain_map()).has_value());
+    EXPECT(!decoder->gain_map().has_value());
 }
 
 TEST_CASE(test_jpeg_gain_map_exif_orientation)
@@ -1679,7 +1684,7 @@ TEST_CASE(test_jpeg_gain_map_exif_orientation)
     auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
     TRY_OR_FAIL(expect_single_frame_of_size(*decoder, { 36, 64 }));
 
-    auto gain_map = TRY_OR_FAIL(decoder->gain_map());
+    auto gain_map = decoder->gain_map();
     EXPECT(gain_map.has_value());
     if (!gain_map.has_value())
         return;
