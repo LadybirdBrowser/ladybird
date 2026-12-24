@@ -1,0 +1,21 @@
+--b: 2; --a: 3;
+true
+--a: 1 !important; --b: 2;
+true
+--b: 2; --a: 3 !important;
+true
+--b: 2; --a: 3 !important;
+true
+--a: 2; color: blue;
+true
+--A: 2; --a: 3;
+true
+--a: 1; --b: 2;
+true
+width: 1px; color: blue;
+true
+color: red !important; width: 1px;
+true
+--a: 9; --b: 2; --c: 3;
+--a: 9; --b: 8 !important; --c: 3;
+--b: 8 !important; --c: 3; --a: 7;

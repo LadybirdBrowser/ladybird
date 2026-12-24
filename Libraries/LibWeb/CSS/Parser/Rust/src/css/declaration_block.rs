@@ -803,14 +803,13 @@ impl DeclarationBlockBuilder {
     }
 
     pub(crate) fn append_custom_property(&mut self, name: CssString, declaration: DeclaredProperty) {
-        if let Some(property) = self.custom_properties.iter_mut().find(|property| property.name == name) {
-            if property.declaration.important && !declaration.important {
+        if let Some(index) = self.custom_properties.iter().position(|property| property.name == name) {
+            if self.custom_properties[index].declaration.important && !declaration.important {
                 return;
             }
-            property.declaration = declaration;
-        } else {
-            self.custom_properties.push(CustomProperty { name, declaration });
+            self.custom_properties.remove(index);
         }
+        self.custom_properties.push(CustomProperty { name, declaration });
     }
 
     pub fn set_custom_property(&mut self, name: CssString, declaration: DeclaredProperty) {
@@ -1910,7 +1909,7 @@ mod tests {
         );
         assert_eq!(
             custom_properties,
-            [("--色", "last"), ("--other", "second")].map(|(name, value)| (name.to_string(), value.to_string()))
+            [("--other", "second"), ("--色", "last")].map(|(name, value)| (name.to_string(), value.to_string()))
         );
     }
 

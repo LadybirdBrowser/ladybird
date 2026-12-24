@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        const inline = document.createElement("div").style;
+        for (const declarations of [
+            "--a:1;--b:2;--a:3",
+            "--a:1!important;--b:2;--a:3",
+            "--a:1;--b:2;--a:3!important",
+            "--a:1!important;--b:2;--a:3!important",
+            "--a:1;color:red;--a:2;color:blue",
+            "--a:1;--A:2;--a:3",
+            "--a:1;--b:2;--a:);",
+            "color:red;width:1px;color:blue",
+            "color:red!important;width:1px;color:blue",
+        ]) {
+            sheet.replaceSync(`p { ${declarations} }`);
+            inline.cssText = declarations;
+            const rule = sheet.cssRules[0].style;
+            println(rule.cssText);
+            println(inline.cssText === rule.cssText && Array.from(inline).join() === Array.from(rule).join());
+        }
+        inline.cssText = "--a:1;--b:2;--c:3";
+        inline.setProperty("--a", "9");
+        println(inline.cssText);
+        inline.setProperty("--b", "8", "important");
+        println(inline.cssText);
+        inline.removeProperty("--a");
+        inline.setProperty("--a", "7");
+        println(inline.cssText);
+    });
+</script>
