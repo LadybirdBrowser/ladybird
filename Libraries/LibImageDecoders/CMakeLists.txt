@@ -4,8 +4,8 @@ set(SOURCES
     ${LIBGFX_IMAGE_FORMATS_DIR}/AVIFLoader.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/ImageDecoder.cpp
     ${LIBGFX_IMAGE_FORMATS_DIR}/RustImageDecoderPlugin.cpp
-    ${LIBGFX_IMAGE_FORMATS_DIR}/WebPLoader.cpp
     GIFShim.cpp
+    WebPShim.cpp
 )
 
 ladybird_lib(LibImageDecoders imagedecoders)
@@ -26,10 +26,8 @@ target_link_libraries(LibImageDecoders PRIVATE
     LibIPC
     LibTextCodec
     LibUnicode
-    WebP::webp
     WebP::webpdecoder
     WebP::webpdemux
-    WebP::libwebpmux
     avif
     libimagedecoders_rust
 )
