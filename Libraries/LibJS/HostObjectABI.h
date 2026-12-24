@@ -187,6 +187,10 @@ typedef struct JSHostObjectHooks {
     // without fetching its value or throwing. A class providing both indexed hooks must use
     // ordinary indexed storage for indices that get_indexed_value leaves unanswered.
     bool (*has_own_index)(JSObject*, uint32_t index);
+    // Optional. Return the first index in [start, end) whose value could equal the search object, or end
+    // if none can. Every skipped HasProperty and Get must be free of observable effects and exceptions.
+    // The hook must not run code. Return start to leave the search to the engine.
+    uint32_t (*first_possible_index_of)(JSObject*, JSObject* search, uint32_t start, uint32_t end);
     // Optional. Runs when script makes the identity of the object outlive the references to it: when the object is
     // held weakly, by a WeakRef, a WeakMap, a WeakSet or a FinalizationRegistry, or gains a private element. An
     // embedder that drops an object it can recreate must keep this one from then on. The hook must not run code.

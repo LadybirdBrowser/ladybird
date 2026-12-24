@@ -264,6 +264,7 @@ static WINDOW_PROXY_HOOKS: JSHostObjectHooks = JSHostObjectHooks {
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    first_possible_index_of: None,
     preserve_identity: None,
 };
 

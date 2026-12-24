@@ -679,6 +679,19 @@ impl ArrayPrototype {
             return Ok(result);
         }
 
+        // OPTIMIZATION: After converting length and fromIndex, ask the host which indices can be skipped.
+        //               Leave the actual comparison to the ordinary loop.
+        if search_element.is_object()
+            && let (Ok(start), Ok(end)) = (u32::try_from(k), u32::try_from(length))
+        {
+            k = u64::from(crate::embedding::host::host_object::first_possible_index_of(
+                &object,
+                &search_element.as_object(),
+                start,
+                end,
+            ));
+        }
+
         // 10. Repeat, while k < len,
         while k < length {
             let property_key = property_key(k);

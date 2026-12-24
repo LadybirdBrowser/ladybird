@@ -349,6 +349,20 @@ fn has_property_through_hook(object: &Object, _vm: &Vm, key: &PropertyKey) -> Th
     bool_completion_from_hook(unsafe { hook(lend_object_to_hook(object), lend_property_key_to_abi(key)) })
 }
 
+/// Where Array.prototype.indexOf can start looking for an object after the host has ruled out a run of indices.
+pub(crate) fn first_possible_index_of(object: &Object, search: &Object, start: u32, end: u32) -> u32 {
+    if object.class().id != ClassId::HostObject {
+        return start;
+    }
+    let Some(hook) = hooks_of(object).first_possible_index_of else {
+        return start;
+    };
+    // SAFETY: Both objects are live for the call, and the receiver is of the hook's class.
+    let index = unsafe { hook(lend_object_to_hook(object), lend_object_to_hook(search), start, end) };
+    debug_assert!((start..=end).contains(&index));
+    index
+}
+
 fn get_own_index_through_hook(object: &Object, index: u32) -> ThrowCompletionOr<Value> {
     let hook = hooks_of(object)
         .get_indexed_value

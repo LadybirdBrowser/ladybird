@@ -56,6 +56,7 @@ static HOST_OBJECT_HOOKS_THAT_ARE_ALL_ORDINARY: JSHostObjectHooks = JSHostObject
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    first_possible_index_of: None,
     preserve_identity: None,
 };
 

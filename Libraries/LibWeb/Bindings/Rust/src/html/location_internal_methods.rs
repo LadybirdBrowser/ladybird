@@ -42,6 +42,7 @@ pub(crate) static web_html_location_wrapper_hooks: JSHostObjectHooks = JSHostObj
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    first_possible_index_of: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };
 

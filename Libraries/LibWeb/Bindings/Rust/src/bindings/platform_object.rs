@@ -179,6 +179,7 @@ pub(crate) static web_bindings_platform_object_hooks: JSHostObjectHooks = JSHost
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    first_possible_index_of: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };
 
@@ -221,6 +222,7 @@ pub(crate) static web_bindings_legacy_platform_object_hooks: JSHostObjectHooks =
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    first_possible_index_of: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };
 
@@ -229,6 +231,7 @@ pub(crate) static web_bindings_legacy_platform_object_hooks: JSHostObjectHooks =
 pub(crate) static web_bindings_indexed_legacy_platform_object_hooks: JSHostObjectHooks = JSHostObjectHooks {
     get_indexed_value: Some(indexed_legacy_platform_object_get_indexed_value),
     has_own_index: Some(indexed_legacy_platform_object_has_own_index),
+    first_possible_index_of: Some(first_possible_index_of),
     ..web_bindings_legacy_platform_object_hooks
 };
 
@@ -547,6 +550,7 @@ static WINDOW_PROPERTIES_HOOKS: JSHostObjectHooks = JSHostObjectHooks {
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    first_possible_index_of: None,
     preserve_identity: None,
 };
 
@@ -1406,6 +1410,38 @@ unsafe extern "C" fn legacy_platform_object_is_cacheable_for_inherited_property(
         unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Document)
     });
     is_document && wrapper_world_of(vm, wrapper_object.shape().realm()).is_main_world()
+}
+
+// Every in-range index of a static NodeList is an own property that returns a wrapper for the node
+// there. A different node cannot give the same wrapper. Leave a possible match to the regular getter
+// and equality check, as one node can have wrappers in different worlds.
+unsafe extern "C" fn first_possible_index_of(
+    wrapper: *mut JSObject,
+    search: *mut JSObject,
+    start: u32,
+    end: u32,
+) -> u32 {
+    use crate::bindings::interface::{implementation_of, is_exact_wrapper};
+    use crate::dom::node_list::NodeList;
+
+    // SAFETY: The runtime lends the hook two live objects, the first a wrapper of this class.
+    let (wrapper, vm) = unsafe { wrapper_and_vm(wrapper) };
+    if !is_exact_wrapper::<NodeList>(wrapper) {
+        return start;
+    }
+    // SAFETY: The search object is live for the duration of this hook.
+    let search = unsafe { object_from_abi(search) };
+    let Some(node) = DomNode::of_wrapper(&search, NodeClassId::Node) else {
+        return start;
+    };
+    let list = implementation_of::<NodeList>(wrapper);
+    libweb_rust::dom::collection::first_possible_index_of(
+        crate::bindings::world::on_main_thread(vm),
+        list.collection(),
+        node.cell(),
+        start,
+        end,
+    )
 }
 
 // OPTIMIZATION: LegacyPlatformObjectGetOwnProperty ignores named properties for unsupported indices.

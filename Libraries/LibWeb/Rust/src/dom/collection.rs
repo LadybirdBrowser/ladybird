@@ -1321,6 +1321,31 @@ pub unsafe extern "C" fn rust_dom_collection_item(collection: &CollectionCell, i
         .map_or(core::ptr::null(), |node| node.cell() as *const NodeCell)
 }
 
+/// The first index in the range that can hold `node`, or the end of the range the static list covers.
+/// Live collections and indices beyond the list are left to ordinary property lookup.
+pub fn first_possible_index_of(
+    on_main_thread: impl crate::stage::OnMainThread,
+    collection: &Collection,
+    node: &NodeCell,
+    start: u32,
+    end: u32,
+) -> u32 {
+    let core = &collection.core;
+    if !core.is_static() {
+        return start;
+    }
+    let end = end.min(core.length.get());
+    if start >= end {
+        return start;
+    }
+    let list = core.list().expect("a nonempty static collection holds its nodes");
+    let target = super::bindings::node(on_main_thread, node).pointer();
+    list[start as usize..end as usize]
+        .iter()
+        .position(|member| member.get() == Some(target))
+        .map_or(end, |offset| start + offset as u32)
+}
+
 /// Whether `collection` remembers nodes or their number at the current versions, for tests.
 pub fn has_valid_cache(on_main_thread: impl crate::stage::OnMainThread, collection: &Collection) -> bool {
     let main_thread = MainThread::of(on_main_thread);

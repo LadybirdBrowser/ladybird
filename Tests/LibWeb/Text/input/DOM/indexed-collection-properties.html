@@ -22,6 +22,49 @@
             println(`${1 in list} ${Object.hasOwn(list, "1")} ${list[0] === first}`);
         }
 
+        // A static list keeps its nodes when the live list changes.
+        const indexOf = Array.prototype.indexOf;
+        println(`${indexOf.call(snapshot, first)} ${indexOf.call(snapshot, second, -1)} ${indexOf.call(snapshot, first, 1)} ${indexOf.call(nodes, first)}`);
+
+        // A proxy can replace an indexed value even when its target is a static list.
+        const proxy = new Proxy(snapshot, {
+            get(target, key) {
+                return key === "0" ? second : target[key];
+            },
+        });
+        println("Proxy match " + indexOf.call(proxy, second));
+
+        // A live list reflects changes made while converting fromIndex.
+        const liveMatch = indexOf.call(nodes, first, {
+            valueOf() {
+                container.prepend(first);
+                return 0;
+            },
+        });
+        println("Live match " + liveMatch);
+        first.remove();
+
+        // A longer length exposes indices beyond the static list. The fromIndex conversion
+        // can change what those indices return.
+        const extra = document.createElement("b");
+        Object.defineProperty(snapshot, "length", { value: 4, configurable: true });
+        let reads = 0;
+        const found = indexOf.call(snapshot, extra, {
+            valueOf() {
+                Object.defineProperty(NodeList.prototype, 3, {
+                    get() {
+                        ++reads;
+                        return this === snapshot ? extra : null;
+                    },
+                    configurable: true,
+                });
+                return 0;
+            },
+        });
+        delete NodeList.prototype[3];
+        delete snapshot.length;
+        println(`${found} ${reads}`);
+
         // Ordinary prototype lookup continues past unsupported indices.
         Object.defineProperty(NodeList.prototype, 3, { value: "inherited", configurable: true });
         println(`${3 in nodes} ${Object.hasOwn(nodes, 3)} ${nodes[3]}`);

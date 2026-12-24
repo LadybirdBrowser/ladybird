@@ -466,6 +466,7 @@ pub fn generate() -> LayoutHeader {
         error_data,
         get_indexed_value,
         has_own_index,
+        first_possible_index_of,
         preserve_identity,
     });
     check_host_object_abi_struct!(w, JSHostFunctionHooks { call, construct, finalize });
