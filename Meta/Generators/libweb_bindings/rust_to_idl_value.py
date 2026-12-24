@@ -88,6 +88,7 @@ def rust_to_idl_value(
     context: GenerationContext,
     what: str,
     keeps_cells_alive: bool = False,
+    uses_iterator_method: bool = False,
 ) -> str:
     """An expression of type ThrowCompletionOr<T> that converts the JS value to the IDL value. The identifier is the
     name of the parameter or member that the value is of, which the errors of some conversions name. The value can be
@@ -159,9 +160,15 @@ def rust_to_idl_value(
     if isinstance(idl_type, IDLParameterizedType) and idl_type.name in ("sequence", "FrozenArray"):
         if keeps_cells_alive and is_sequence_of_cells(idl_type, context):
             element = rust_to_idl_value(idl_type.parameters[0], {}, "value", identifier, context, what)
-            return f"sequence_from_js(vm, {value}, MarkedVec::new(vm), |value| {element})"
-        element = rust_sequence_element_to_idl_value(idl_type, identifier, context, what)
-        return f"sequence_from_js(vm, {value}, Vec::new(), |value| {element})"
+            storage = "MarkedVec::new(vm)"
+        else:
+            element = rust_sequence_element_to_idl_value(idl_type, identifier, context, what)
+            storage = "Vec::new()"
+        # 14. If i = d and method is not undefined, then
+        if uses_iterator_method:
+            # 4. Append to values the result of creating a sequence of type T from V and method.
+            return f"sequence_from_iterable(vm, {value}, method, {storage}, |value| {element})"
+        return f"sequence_from_js(vm, {value}, {storage}, |value| {element})"
     if isinstance(idl_type, IDLParameterizedType) and idl_type.name == "record":
         if keeps_cells_alive and is_record_of_cells(idl_type, context):
             key = rust_to_idl_value(idl_type.parameters[0], {}, "key", identifier, context, what)

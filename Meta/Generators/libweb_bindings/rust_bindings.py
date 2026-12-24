@@ -641,7 +641,12 @@ def write_argument_count_check(out: TextIO, function_name: str, required_argumen
 
 
 def write_parameter_conversions(
-    out: TextIO, what: str, parameters: List[OperationParameter], context: GenerationContext, branded: bool = False
+    out: TextIO,
+    what: str,
+    parameters: List[OperationParameter],
+    context: GenerationContext,
+    branded: bool = False,
+    iterator_index: Optional[int] = None,
 ) -> None:
     """The conversions of the arguments to the IDL values of the parameters. Those of a member whose bindings brand its
     script values convert a sequence or a variadic list of script values to StoredValues, see passes_stored_values()."""
@@ -691,6 +696,7 @@ def write_parameter_conversions(
                 context,
                 parameter_what,
                 keeps_cells_alive=True,
+                uses_iterator_method=index == iterator_index,
             )
         out.write(f"        let argument{index} = vm.argument({index});\n")
         if parameter.optional and parameter.default_value is not None:
@@ -1295,7 +1301,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::conversions::{
         ArrayBufferView, BufferSource, BufferSourceRules, ByteString, CppInterface, EmptyDictionary, FromJs, ToJs, UsvString,
         frozen_array_to_js, implements_cpp_interface, iterator_method, record_from_js, record_to_js, rooted_sequence_to_js,
-        sequence_from_js, sequence_to_js, to_array_buffer_view, to_boolean, to_buffer_source, to_byte_string, to_cpp_interface,
+        sequence_from_iterable, sequence_from_js, sequence_to_js, to_array_buffer_view, to_boolean, to_buffer_source, to_byte_string, to_cpp_interface,
         to_cpp_interface_in_union, to_dom_string,
         to_dom_string_treating_null_as_empty, to_double, to_float, to_long, to_long_enforcing_range, to_long_long,
         to_long_long_clamping, to_long_long_enforcing_range, to_object, to_octet, to_octet_enforcing_range, to_promise, to_shared_array_buffer, to_short, to_typed_array,
@@ -1352,7 +1358,7 @@ def write_rust_operation_set(
     context: GenerationContext,
     interface: Interface,
     operation_set: RustOperationSet,
-    write_steps: Callable[[TextIO, GenerationContext, Interface, str, str, RustOperation], None],
+    write_steps: Callable[[TextIO, GenerationContext, Interface, str, str, RustOperation, Optional[int]], None],
 ) -> None:
     """The native function of an operation, which `write_steps` writes for one overload, and which chooses between the
     overloads of an overloaded operation."""
@@ -1366,19 +1372,19 @@ def write_rust_operation_set(
                 name,
                 operation_set.function,
                 operation_set.overloads[0],
+                None,
                 operation_has_host_entry(interface, operation_set, context),
             )
             return
-        write_steps(out, context, interface, name, operation_set.function, operation_set.overloads[0])
+        write_steps(out, context, interface, name, operation_set.function, operation_set.overloads[0], None)
         return
-    for overload in operation_set.overloads:
-        write_steps(out, context, interface, name, overload.steps_function, overload)
     returns_promise = operation_set.overloads[0].operation.return_type_is_promise()
     resolution = operation_set.function
     if returns_promise:
         resolution = f"{operation_set.function.removesuffix('_function')}_overload_resolution"
-    write_operation_overload_resolution(
-        out,
+    dispatch = StringIO()
+    iterator_indices = write_operation_overload_resolution(
+        dispatch,
         context,
         interface,
         name,
@@ -1386,6 +1392,9 @@ def write_rust_operation_set(
         [overload.operation for overload in operation_set.overloads],
         [overload.steps_function for overload in operation_set.overloads],
     )
+    for index, overload in enumerate(operation_set.overloads):
+        write_steps(out, context, interface, name, overload.steps_function, overload, iterator_indices[index])
+    out.write(dispatch.getvalue())
     if returns_promise:
         out.write(
             f"""
@@ -1936,11 +1945,14 @@ def write_rust_interface(
         out.write(f'        define_unimplemented_property(vm, constructor, "{name}");\n')
     out.write("    }\n")
 
-    for constructor in members.constructors:
-        write_rust_constructor(out, context, interface, constructor)
+    dispatch = StringIO()
+    iterator_indices: dict[int, Optional[int]] = {}
     if len(members.constructors) > 1:
         steps_functions = [constructor.steps_function for constructor in members.constructors]
-        write_constructor_overload_resolution(out, context, interface, steps_functions)
+        iterator_indices = write_constructor_overload_resolution(dispatch, context, interface, steps_functions)
+    for index, constructor in enumerate(members.constructors):
+        write_rust_constructor(out, context, interface, constructor, iterator_indices.get(index))
+    out.write(dispatch.getvalue())
     if members.constructors:
         out.write(
             """
@@ -2554,7 +2566,13 @@ def write_rust_static_attribute_getter(
 
 
 def write_rust_static_operation(
-    out: TextIO, context: GenerationContext, interface: Interface, name: str, function: str, overload: RustOperation
+    out: TextIO,
+    context: GenerationContext,
+    interface: Interface,
+    name: str,
+    function: str,
+    overload: RustOperation,
+    iterator_index: Optional[int] = None,
 ) -> None:
     """The native function of a static operation, which runs in the current realm, in the order of the C++ bindings:
     the arguments are counted, then converted, https://webidl.spec.whatwg.org/#es-operations"""
@@ -2565,7 +2583,7 @@ def write_rust_static_operation(
     steps.write('        let realm = vm.current_realm().expect("a native function runs in a realm");\n')
     # NB: Every implementation takes a branded context, see with_branded_call_context().
     write_argument_count_check(steps, name, overload.length)
-    write_parameter_conversions(steps, what, operation.parameters, context, branded)
+    write_parameter_conversions(steps, what, operation.parameters, context, branded, iterator_index)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
     steps.write("        let cx = CallContext::new(vm, realm);\n")
     call_steps = steps
@@ -2611,7 +2629,8 @@ def write_rust_static_operation(
     arguments_to_brand = branded_arguments(parameters, what) if branded else []
     call_steps.write(with_branded_call_context(steps.getvalue(), arguments_to_brand))
     steps = call_steps
-    out.write(f"\n    fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{\n")
+    method = ", method: Gc<FunctionObject>" if iterator_index is not None else ""
+    out.write(f"\n    fn {function}(vm: &Vm{method}) -> ThrowCompletionOr<Value> {{\n")
     if is_promise_type(operation.return_type) and not operation.return_type.nullable:
         out.write(
             f"""        // An exception that the steps of an operation with a promise type throw rejects a new promise,
@@ -3043,6 +3062,7 @@ def write_rust_operation(
     name: str,
     function: str,
     overload: RustOperation,
+    iterator_index: Optional[int] = None,
     has_host_entry: bool = False,
 ) -> None:
     """The native function of the steps of an operation, in the order of the C++ bindings: the this value is checked,
@@ -3065,7 +3085,7 @@ def write_rust_operation(
             f'        let {receiver} = {this_function(interface, operation.name, "method")}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
         )
     write_argument_count_check(steps, name, overload.length)
-    write_parameter_conversions(steps, what, operation.parameters, context, branded)
+    write_parameter_conversions(steps, what, operation.parameters, context, branded, iterator_index)
     call_steps = steps
     steps = StringIO()
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
@@ -3129,7 +3149,8 @@ def write_rust_operation(
         write_host_entry(out, context, interface, "Operation", operation.name, function, steps.getvalue())
         return
 
-    out.write(f"\n    fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{\n")
+    method = ", method: Gc<FunctionObject>" if iterator_index is not None else ""
+    out.write(f"\n    fn {function}(vm: &Vm{method}) -> ThrowCompletionOr<Value> {{\n")
     if returns_promise:
         # NB: The C++ bindings run everything, the check of the this value included, inside these steps.
         out.write(
@@ -3149,13 +3170,18 @@ def write_rust_operation(
 
 
 def write_rust_constructor(
-    out: TextIO, context: GenerationContext, interface: Interface, constructor: RustConstructor
+    out: TextIO,
+    context: GenerationContext,
+    interface: Interface,
+    constructor: RustConstructor,
+    iterator_index: Optional[int],
 ) -> None:
     parameters = constructor.constructor.parameters
+    method = ", method: Gc<FunctionObject>" if iterator_index is not None else ""
     out.write(
         f"""
     // https://webidl.spec.whatwg.org/#create-an-interface-object
-    fn {constructor.steps_function}(vm: &Vm, new_target: Gc<Object>) -> ThrowCompletionOr<Value> {{
+    fn {constructor.steps_function}(vm: &Vm, new_target: Gc<Object>{method}) -> ThrowCompletionOr<Value> {{
         let realm = vm.current_realm().expect("a construction runs in a realm");
 
         // 7. Let <constructor, values> be the result of passing S and args to the overload resolution algorithm.
@@ -3164,7 +3190,7 @@ def write_rust_constructor(
     what = constructor_description(interface)
     write_argument_count_check(out, interface.name, constructor.length)
     branded = brands_member(interface, [parameter.type for parameter in parameters], what, context)
-    write_parameter_conversions(out, what, parameters, context, branded)
+    write_parameter_conversions(out, what, parameters, context, branded, iterator_index)
     out.write(
         """        // 8. Let object be the result of internally creating a new object implementing I, with realm and NewTarget.
         let prototype = prototype_from_new_target(vm, new_target, INTERFACE_NAME)?;

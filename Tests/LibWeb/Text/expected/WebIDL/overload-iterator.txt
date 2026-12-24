@@ -1,0 +1,5 @@
+Rethrew the original exception: true
+Getting the iterator method
+Called with the transfer list: true
+Returning undefined
+Reading the dictionary
