@@ -103,8 +103,6 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
             DecodedImage decoded_image;
             decoded_image.is_animated = result.is_animated;
             decoded_image.loop_count = result.loop_count;
-            decoded_image.frame_count = result.frame_count;
-            decoded_image.session_id = result.session_id;
             decoded_image.all_durations = move(result.all_durations);
             for (auto& frame : result.frames) {
                 decoded_image.frames.empend(move(frame.bitmap), frame.duration);
@@ -135,14 +133,6 @@ ErrorOr<DecodedFirstFrame> RemoteImageCodecPlugin::decode_first_frame_synchronou
     client_may_have_become_idle();
     auto frame = TRY(move(result));
     return DecodedFirstFrame { move(frame.bitmap), move(frame.color_space), move(frame.gain_map) };
-}
-
-void RemoteImageCodecPlugin::stop_animation_decode(i64 session_id)
-{
-    if (!m_client)
-        return;
-    m_client->stop_animation_decode(session_id);
-    client_may_have_become_idle();
 }
 
 void RemoteImageCodecPlugin::connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> frame_client)

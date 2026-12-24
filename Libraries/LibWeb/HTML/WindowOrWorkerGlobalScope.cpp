@@ -163,9 +163,6 @@ void web_html_decode_image_for_image_bitmap(u8 const* data, size_t size, GC::Cel
         steps(cell.ptr());
     };
     auto on_successful_decode = [token, cell = GC::Root(*cell), steps, slot](Web::Platform::DecodedImage& result) -> ErrorOr<void> {
-        // NB: Only the first frame is used, so an animation the decoder opened is stopped right away.
-        if (result.session_id != 0)
-            Web::Platform::ImageCodecPlugin::the().stop_animation_decode(result.session_id);
         if (Core::StatsLog::the())
             end_rendering_pending_operation(token);
         slot->decoded = true;
