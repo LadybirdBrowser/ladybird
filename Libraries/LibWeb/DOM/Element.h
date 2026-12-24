@@ -402,6 +402,9 @@ public:
     GC::Ref<CSS::CSSStyleProperties> style();
     GC::Ref<CSS::StylePropertyMap> attribute_style_map();
 
+    // Makes the Content Security Policy check of a style attribute that was set while the element was not connected.
+    void check_awaiting_style_attribute();
+
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
     // NB: Empty if the steps threw.

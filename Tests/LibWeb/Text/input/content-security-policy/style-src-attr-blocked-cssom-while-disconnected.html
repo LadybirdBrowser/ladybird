@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<meta http-equiv="Content-Security-Policy" content="style-src-attr 'none'">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const createElement = () => {
+            const element = document.createElement("div");
+            element.setAttribute("style", "color: red; width: 1px");
+            return element;
+        };
+        const insertAndPrint = (description, element) => {
+            document.body.append(element);
+            println(`${description}: "${element.style.cssText}"`);
+        };
+
+        println(`Before insertion: "${createElement().style.cssText}"`);
+
+        const property = createElement();
+        property.style.backgroundColor = "blue";
+        insertAndPrint("Property set", property);
+
+        const cssText = createElement();
+        cssText.style.cssText = "color: green";
+        insertAndPrint("cssText set", cssText);
+
+        const removed = createElement();
+        removed.style.removeProperty("color");
+        insertAndPrint("Property removed", removed);
+
+        const typed = createElement();
+        typed.attributeStyleMap.set("height", "5px");
+        insertAndPrint("attributeStyleMap set", typed);
+
+        const cloned = createElement();
+        cloned.style.height = "5px";
+        insertAndPrint("Clone", cloned.cloneNode());
+
+        const held = document.createElement("div");
+        const style = held.style;
+        held.setAttribute("style", "color: red");
+        println(`Style object from before the attribute: "${style.cssText}"`);
+        insertAndPrint("Style object from before the attribute, inserted", held);
+    });
+</script>

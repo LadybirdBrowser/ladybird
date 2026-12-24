@@ -1820,6 +1820,24 @@ void Element::clone_inline_style_from(Element const& source)
     m_style_attribute_awaits_content_security_policy_check = false;
 }
 
+// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
+void Element::check_awaiting_style_attribute()
+{
+    if (!m_style_attribute_awaits_content_security_policy_check)
+        return;
+    m_style_attribute_awaits_content_security_policy_check = false;
+
+    auto value = attribute(HTML::AttributeNames::style);
+    if (!value.has_value() || !inline_style_declarations())
+        return;
+    if (!style_attribute_is_blocked_by_content_security_policy(*this, value->utf16_view()))
+        return;
+    if (m_inline_style)
+        m_inline_style->set_declarations_from_text({});
+    else
+        RustFFI::rust_dom_element_set_inline_declarations(this, nullptr, false);
+}
+
 void Element::inserted()
 {
     // NB: libweb_rust leaves out the call for some HTML elements where these steps have nothing to do for them, as
@@ -1827,19 +1845,8 @@ void Element::inserted()
     //     steps must keep in step.
     Base::inserted();
 
-    if (m_style_attribute_awaits_content_security_policy_check && is_connected()) {
-        m_style_attribute_awaits_content_security_policy_check = false;
-        if (auto value = attribute(HTML::AttributeNames::style); value.has_value() && inline_style_declarations()) {
-            if (style_attribute_is_blocked_by_content_security_policy(*this, value->utf16_view())) {
-                if (m_inline_style)
-                    m_inline_style->set_declarations_from_text({});
-                else
-                    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr, false);
-            }
-        }
-    }
-
     if (is_connected()) {
+        check_awaiting_style_attribute();
         if (has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
             document().mark_style_attribute_dirty(*this);
         // An HTMLElement is always in the HTML namespace, so it needs no name lookup here.
@@ -3383,13 +3390,14 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         // NB: The internal elements of a user agent shadow tree get their style attribute before they are inserted
         //     into it, and are styled by the user agent rather than the document. So the check is made when an
         //     element that is not connected becomes connected, and the resources its declarations use are fetched then.
-        if (value.has_value() && !is_connected()) {
+        // NB: Script that has the CSSOM object of the declarations can read them before that.
+        if (value.has_value() && !is_connected() && !m_inline_style) {
             m_style_attribute_awaits_content_security_policy_check = true;
             // OPTIMIZATION: An element that adopted the data of another element with the same attributes, as the
             //               fragment parser has it do, has the declarations that the other got from the same value,
             //               which every element of the document gets from it. Every write of an attribute leaves the
             //               element with data of its own before this runs, so data that others hold too is adopted.
-            if (!m_inline_style && m_element_core.data.holder_count() > 1 && m_element_core.data.inline_declarations_are_shareable())
+            if (m_element_core.data.holder_count() > 1 && m_element_core.data.inline_declarations_are_shareable())
                 return;
             set_inline_style_declarations_from_text(*value, true);
             return;

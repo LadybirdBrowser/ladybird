@@ -104,6 +104,8 @@ bool web_dom_element_check_visibility(Element* element, u8 flags)
 
 void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
 {
+    // NB: Script cannot reach the elements of a user agent shadow tree, which are exempt from the check.
+    element->check_awaiting_style_attribute();
     switch (which) {
     case HTMLOrSVGObject::Style:
         return element->style().ptr();
