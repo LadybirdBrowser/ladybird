@@ -15,7 +15,6 @@
 #include <AK/Utf16View.h>
 #include <AK/Variant.h>
 #include <LibCore/Forward.h>
-#include <LibGC/Weak.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/ImageBitmap.h>
@@ -41,7 +40,6 @@ public:
     void queue_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry);
     void add_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry, CheckIfPerformanceBufferIsFull check_if_performance_buffer_is_full = CheckIfPerformanceBufferIsFull::No);
 
-    void register_permission_status(DOM::EventTarget&);
     void forcibly_close_all_event_sources();
 
     void close_all_idb_connections();
@@ -66,8 +64,6 @@ protected:
     Optional<URL::Origin> window_or_worker_global_scope_extract_an_origin() const;
 
 private:
-    Vector<GC::Weak<DOM::EventTarget>> m_permission_statuses;
-
     // Objects with pending activity, such as a WebSocket with a listener for events still to come, which this global
     // keeps alive. They're held here rather than rooted, so they can't keep their global alive.
     HashTable<GC::Ref<DOM::EventTarget>> m_objects_with_pending_activity;

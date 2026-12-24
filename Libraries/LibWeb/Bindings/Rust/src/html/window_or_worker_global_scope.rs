@@ -59,6 +59,7 @@ use crate::html::worker_location::WorkerLocation;
 use crate::html::worker_navigator::WorkerNavigator;
 use crate::indexed_db::idb_factory::IDBFactory;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
+use crate::permissions_api::permission_status::PermissionStatus;
 use crate::service_worker::cache_storage::CacheStorage;
 use crate::service_worker::clients::Clients;
 use crate::speech::speech_synthesis::SpeechSynthesis;
@@ -148,6 +149,8 @@ pub(crate) struct GlobalScopeObjects {
     // The open BroadcastChannel objects with a message or messageerror listener, which this global keeps alive. They're
     // held here rather than rooted — so a channel that's never closed can't keep its global alive.
     pub(crate) strongly_referenced_broadcast_channels: GcRefCell<Vec<CppEventTarget>>,
+    /// https://w3c.github.io/permissions/#garbage-collection
+    pub(crate) strongly_referenced_permission_statuses: GcRefCell<Vec<Ref<PermissionStatus>>>,
     /// The associated CookieStore of a Window or a ServiceWorkerGlobalScope, https://cookiestore.spec.whatwg.org/#globals
     pub(crate) cookie_store: Cell<Option<Ref<CookieStore>>>,
     /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients

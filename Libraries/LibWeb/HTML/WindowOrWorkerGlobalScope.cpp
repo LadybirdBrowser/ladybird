@@ -28,7 +28,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/EventTiming/PerformanceEventTiming.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -57,22 +56,9 @@ namespace Web::HTML {
 
 WindowOrWorkerGlobalScopeMixin::~WindowOrWorkerGlobalScopeMixin() = default;
 
-void WindowOrWorkerGlobalScopeMixin::register_permission_status(DOM::EventTarget& status)
-{
-    m_permission_statuses.append(status);
-}
-
 void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_objects_with_pending_activity);
-
-    // A PermissionStatus with a change listener must stay alive while its global does, so the listener can hear of a
-    // change even when nothing else refers to the status.
-    m_permission_statuses.remove_all_matching([](auto const& status) { return !status; });
-    for (auto const& status : m_permission_statuses) {
-        if (status->has_event_listener(EventNames::change))
-            visitor.visit(*status);
-    }
 }
 
 extern "C" {
@@ -313,14 +299,6 @@ u8 web_html_window_timer_document_state(Window& window, double* wake_up_grid_ori
         return relevant_settings_object(document).time_origin();
     }();
     return state;
-}
-
-extern "C" void web_html_window_or_worker_global_scope_register_permission_status(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget* status);
-
-void web_html_window_or_worker_global_scope_register_permission_status(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget* status)
-{
-    if (auto* global_scope = HTML::global_window_or_worker_global_scope_if_any(global_settings_object))
-        global_scope->register_permission_status(*status);
 }
 
 }
