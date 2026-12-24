@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    async function dumpOfFrameWithURL(url) {
+        const frame = document.createElement("iframe");
+        const dumped = new Promise(resolve => {
+            addEventListener("message", event => resolve(event.data), { once: true });
+        });
+        frame.src = url;
+        document.body.append(frame);
+        const dump = await dumped;
+        frame.remove();
+        return dump;
+    }
+
+    promiseTest(async () => {
+        // The frame dumps the entry of its own navigable. The path of its URL is opaque, and has slashes.
+        const script =
+            "internals.flushSessionHistoryTraversalQueue().then(() => parent.postMessage(internals.dumpSessionHistory(), '*'))";
+        println((await dumpOfFrameWithURL(`data:text/html,a/b%20c/<script>${script}<\/script>/?query/#fragment/`)).trimEnd());
+
+        // The path of the URL of this test is a list of segments.
+        history.replaceState(null, "", "?query/#fragment/");
+        await internals.flushSessionHistoryTraversalQueue();
+        println(internals.dumpSessionHistory().split("\n").find(line => line.endsWith("(current)")));
+    });
+</script>

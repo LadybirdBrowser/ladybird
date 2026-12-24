@@ -24,7 +24,6 @@
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
-#include <LibGC/RootVector.h>
 #include <LibGfx/Cursor.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
@@ -36,7 +35,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
@@ -124,6 +122,35 @@ namespace Web::Internals {
 
 extern "C" bool web_rust_decoded_image_data_animated_facts_for_testing(HTML::DecodedImageData const*, DOM::RustFFI::AnimatedImageFactsForTesting*);
 
+// An InputTraceRecord, laid out as InputTraceRecord in Bindings/Rust/src/internals/internals.rs.
+struct InternalsInputTraceRecord {
+    u64 input_event_id;
+    i64 dom_target;
+    i64 scroller;
+    bool has_dom_target;
+    bool has_scroller;
+    AsyncScrollNodeKind scroller_kind;
+    u8 scroller_pseudo_element_type;
+    InputTraceStage stage;
+    InputRoutingDecision decision;
+};
+
+static InternalsInputTraceRecord internals_input_trace_record(InputTraceRecord const& record)
+{
+    auto scroller = record.scroller.value_or({});
+    return {
+        .input_event_id = record.input_event_id,
+        .dom_target = record.dom_target.value_or({}).value(),
+        .scroller = scroller.node_id.value(),
+        .has_dom_target = record.dom_target.has_value(),
+        .has_scroller = record.scroller.has_value(),
+        .scroller_kind = scroller.kind,
+        .scroller_pseudo_element_type = scroller.pseudo_element_type,
+        .stage = record.stage,
+        .decision = record.decision,
+    };
+}
+
 // Same as Internals.idl
 // The statistics of the style updates of a document, StyleUpdateStatistics in Bindings/Rust/src/internals/internals.rs.
 struct InternalsStyleUpdateStatistics {
@@ -203,66 +230,6 @@ static void send_mismatched_visual_context_tree_update_to_compositor(HTML::Windo
     // Send a visual-context-tree update carrying that new structural epoch *without* re-recording the display list —
     // deliberately reproducing the peer inconsistency behind issue #10368.
     navigable->commit_mismatched_visual_context_tree_for_testing();
-}
-
-static GC::RootVector<GC::Ref<DOM::Element>> elements_with_attribute_value(DOM::Document& document, Utf16FlyString const& local_name, Utf16FlyString const& attribute_name, Utf16View value)
-{
-    GC::RootVector<GC::Ref<DOM::Element>> elements;
-    document.for_each_in_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
-        auto attribute_value = element.get_attribute_value(attribute_name);
-        if (element.local_name() == local_name && attribute_value.utf16_view().equals_ignoring_ascii_case(value))
-            elements.append(element);
-        return TraversalDecision::Continue;
-    });
-    return elements;
-}
-
-// https://web-platform-tests.org/writing-tests/reftests.html#components-of-a-reftest
-static WebIDL::ExceptionOr<void> load_reference_test_metadata(HTML::Window& window)
-{
-    auto& page = window.page();
-
-    auto local_root = local_root_of(window);
-    auto document = local_root ? local_root->active_document() : nullptr;
-    if (!document)
-        return WebIDL::OperationError::create("No active document available"_utf16);
-
-    JsonObject metadata;
-
-    // Collect all <link rel="match"> and <link rel="mismatch"> references.
-    auto collect_references = [&document](Utf16View type) -> WebIDL::ExceptionOr<JsonArray> {
-        JsonArray references;
-        for (auto const& reference_element : elements_with_attribute_value(*document, HTML::TagNames::link, HTML::AttributeNames::rel, type)) {
-            auto href = reference_element->get_attribute_value(HTML::AttributeNames::href);
-            auto url = document->encoding_parse_url(href);
-            if (!url.has_value())
-                return WebIDL::OperationError::create(Utf16String::formatted("Failed to construct URL for '{}'", href));
-            references.must_append(url->to_string());
-        }
-        return references;
-    };
-    metadata.set("match_references"sv, TRY(collect_references(u"match"sv)));
-    metadata.set("mismatch_references"sv, TRY(collect_references(u"mismatch"sv)));
-
-    // Collect all <meta name="fuzzy" content=".."> values.
-    JsonArray fuzzy_configurations;
-    for (auto const& fuzzy_element : elements_with_attribute_value(*document, HTML::TagNames::meta, HTML::AttributeNames::name, u"fuzzy"sv)) {
-        auto content = fuzzy_element->get_attribute_value(HTML::AttributeNames::content);
-
-        JsonObject fuzzy_configuration;
-        if (auto colon_offset = content.find_code_unit_offset(':'); colon_offset.has_value()) {
-            auto reference_url = document->encoding_parse_url(content.substring_view(0, *colon_offset));
-            fuzzy_configuration.set("reference"sv, reference_url->to_string());
-            content = Utf16String::from_utf16(content.substring_view(*colon_offset + 1));
-        }
-        fuzzy_configuration.set("content"sv, content.to_utf8());
-
-        fuzzy_configurations.must_append(fuzzy_configuration);
-    }
-    metadata.set("fuzzy"sv, fuzzy_configurations);
-
-    page.client().page_did_receive_reference_test_metadata(metadata);
-    return {};
 }
 
 static void gc()
@@ -872,75 +839,7 @@ static Vector<InputTraceRecord> take_input_trace_records(HTML::Window& window)
     if (auto* compositor_context = compositor_context_routing_input_for(window))
         records.extend(compositor_context->take_input_trace_for_testing());
     records.extend(window.page().input_trace().take());
-
-    // The compositor sees each input event from the UI before this process does. Events in UI order, and within
-    // an event the compositor's records first, read as the way the event went. Input that did not come from the UI
-    // goes last.
-    auto ui_order = [](InputTraceRecord const& record) {
-        return record.input_event_id == 0 ? NumericLimits<u64>::max() : record.input_event_id;
-    };
-    insertion_sort(records, [&](auto const& a, auto const& b) { return ui_order(a) < ui_order(b); });
     return records;
-}
-
-static Gfx::FloatPoint device_position_as_float_point(DevicePixelPoint position)
-{
-    return { static_cast<float>(position.x().value()), static_cast<float>(position.y().value()) };
-}
-
-// A scroller as the input hooks describe it: the document for its viewport, or the element whose box scrolls, with the
-// pseudo-element that generated the box, if any. The unique ID of a node stands for the node.
-static void set_scroller_properties(JsonObject& object, Optional<AsyncScrollNodeStableID> scroller)
-{
-    if (scroller.has_value())
-        object.set("scroller"sv, scroller->node_id.value());
-    else
-        object.set("scroller"sv, JsonValue {});
-    if (scroller.has_value() && scroller->kind == AsyncScrollNodeKind::PseudoElement)
-        object.set("scrollerPseudoElement"sv, CSS::pseudo_element_name(static_cast<CSS::PseudoElement>(scroller->pseudo_element_type)));
-}
-
-static JsonValue node_id_or_null(Optional<UniqueNodeID> node_id)
-{
-    if (!node_id.has_value())
-        return {};
-    return node_id->value();
-}
-
-static JsonArray take_input_trace(HTML::Window& window)
-{
-    auto records = take_input_trace_records(window);
-    JsonArray array;
-    for (auto const& record : records) {
-        JsonObject object;
-        object.set("id"sv, record.input_event_id);
-        object.set("stage"sv, input_trace_stage_name(record.stage));
-        object.set("decision"sv, input_routing_decision_name(record.decision));
-        set_scroller_properties(object, record.scroller);
-        object.set("target"sv, node_id_or_null(record.dom_target));
-        array.must_append(move(object));
-    }
-    return array;
-}
-
-static JsonObject first_wheel_step_route_report(Compositing::FirstWheelStepRouteForTesting const& result)
-{
-    JsonObject object;
-    object.set("decision"sv, input_routing_decision_name(result.route.decision));
-    set_scroller_properties(object, result.route.scroller);
-    object.set("document"sv, node_id_or_null(result.document_id));
-    return object;
-}
-
-static JsonObject compositor_wheel_target_at(HTML::Window& window, double x, double y, double delta_x, double delta_y)
-{
-    let_compositor_take_in_every_rendered_frame(window);
-    Optional<Compositing::FirstWheelStepRouteForTesting> result;
-    if (auto* compositor_context = compositor_context_routing_input_for(window)) {
-        auto position = window.page().css_to_device_point(window.navigable()->to_page_position({ x, y }));
-        result = compositor_context->route_first_wheel_step_for_testing(device_position_as_float_point(position), { static_cast<float>(delta_x), static_cast<float>(delta_y) });
-    }
-    return first_wheel_step_route_report(result.value_or({ .route = { InputRoutingDecision::NoAnswerFromCompositor }, .document_id = {} }));
 }
 
 static void record_display_list_for_testing(HTML::Window& window, bool paint_overlay, bool cold, bool finest_runs)
@@ -1235,110 +1134,6 @@ static Utf16String heap_census()
     auto& heap = GC::Heap::the();
     heap.collect_garbage();
     return dump_string_to_utf16(heap.census().serialized());
-}
-
-static Utf16String dump_session_history(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    auto navigable = document.navigable();
-    if (!navigable)
-        return "(no navigable)"_utf16;
-
-    auto serialized_history = document.page().client().page_did_make_request_for_testing("ui-process-session-history"sv, {});
-    auto parsed_history = JsonValue::from_string(serialized_history);
-    if (parsed_history.is_error() || !parsed_history.value().is_object())
-        return "(invalid UI process session history)"_utf16;
-
-    auto const& history = parsed_history.value().as_object();
-    auto top_level_entries = history.get_array("entries"sv);
-    auto used_steps = history.get_array("usedSteps"sv);
-    if (!top_level_entries.has_value() || !used_steps.has_value())
-        return "(invalid UI process session history)"_utf16;
-
-    Optional<i32> current_step;
-    for (auto const& step : used_steps->values()) {
-        if (!step.is_object())
-            continue;
-        auto const& step_object = step.as_object();
-        if (step_object.get_bool("current"sv).value_or(false)) {
-            current_step = step_object.get_i32("step"sv);
-            break;
-        }
-    }
-
-    auto const* entries = &*top_level_entries;
-    if (!navigable->is_traversable()) {
-        auto navigable_id = MUST(String::formatted("{}", navigable->id()));
-        Function<JsonArray const*(JsonArray const&)> find_entries =
-            [&](JsonArray const& candidate_entries) -> JsonArray const* {
-            for (auto const& candidate_entry : candidate_entries.values()) {
-                if (!candidate_entry.is_object())
-                    continue;
-                auto nested_histories = candidate_entry.as_object().get_array("nestedHistories"sv);
-                if (!nested_histories.has_value())
-                    continue;
-                for (auto const& nested_history : nested_histories->values()) {
-                    if (!nested_history.is_object())
-                        continue;
-                    auto const& nested_history_object = nested_history.as_object();
-                    auto nested_entries = nested_history_object.get_array("entries"sv);
-                    if (!nested_entries.has_value())
-                        continue;
-                    if (auto nested_history_id = nested_history_object.get_string("id"sv);
-                        nested_history_id.has_value()
-                        && *nested_history_id == navigable_id) {
-                        return &*nested_entries;
-                    }
-                    if (auto const* result = find_entries(*nested_entries))
-                        return result;
-                }
-            }
-            return nullptr;
-        };
-        entries = find_entries(*top_level_entries);
-        if (!entries)
-            return "(no canonical session history entries)"_utf16;
-    }
-
-    // Find the minimum step to use as a base offset, so output is stable across test runs.
-    Optional<int> min_step;
-    for (auto const& entry : entries->values()) {
-        if (!entry.is_object())
-            continue;
-        auto step = entry.as_object().get_i32("step"sv);
-        if (step.has_value()
-            && (!min_step.has_value() || *step < *min_step)) {
-            min_step = *step;
-        }
-    }
-
-    StringBuilder builder;
-    for (auto const& entry : entries->values()) {
-        if (!entry.is_object())
-            continue;
-        auto const& entry_object = entry.as_object();
-        auto step = entry_object.get_i32("step"sv);
-        auto serialized_url = entry_object.get_string("url"sv);
-        if (!step.has_value() || !serialized_url.has_value())
-            continue;
-        auto url = URL::Parser::basic_parse(*serialized_url);
-        if (!url.has_value())
-            continue;
-        auto filename = url->basename();
-        StringBuilder display_builder;
-        display_builder.append(filename);
-        if (url->query().has_value())
-            display_builder.appendff("?{}", *url->query());
-        if (url->fragment().has_value())
-            display_builder.appendff("#{}", *url->fragment());
-        auto display = display_builder.to_string_without_validation();
-        auto is_current = current_step == step;
-        auto relative_step = min_step.has_value()
-            ? String::number(*step - *min_step)
-            : "pending"_string;
-        builder.appendff("  step {} {}{}\n", relative_step, display, is_current ? " (current)"sv : ""sv);
-    }
-    return dump_string_to_utf16(builder.to_string_without_validation());
 }
 
 static bool has_populated_document(HTML::Window& window, HTML::HTMLIFrameElement& iframe)
@@ -1799,40 +1594,6 @@ static void request_reentrant_animation_style_flush_for_testing(HTML::Window& wi
     window.associated_document().request_reentrant_animation_style_flush_for_testing(node);
 }
 
-static JsonObject compare_layout_tree_with_full_rebuild(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-
-    auto snapshot_layout_tree = [&]() {
-        Layout::ForcedReadScope read { document };
-        document.update_layout(DOM::UpdateLayoutReason::Debugging);
-        // NB: The dump goes into the documents that this one hosts, and reads their layout trees too.
-        if (auto navigable = document.navigable())
-            navigable->update_layout_of_hosted_inclusive_descendant_documents(DOM::UpdateLayoutReason::Debugging);
-        VERIFY(document.layout_node(read));
-
-        StringBuilder builder;
-        Web::dump_tree(builder, *document.layout_node(read));
-        return builder.to_string_without_validation();
-    };
-
-    auto incremental_tree = snapshot_layout_tree();
-
-    // Deliberately tear down every layout node. The next snapshot is therefore produced by the
-    // builder's full-tree path and acts as an oracle for the incremental result above.
-    document.invalidate_layout_tree(DOM::InvalidateLayoutTreeReason::InternalsFullRebuildComparison);
-    auto full_tree = snapshot_layout_tree();
-
-    JsonObject object;
-    auto matches = incremental_tree == full_tree;
-    object.set("matches"sv, matches);
-    if (!matches) {
-        object.set("incremental"sv, move(incremental_tree));
-        object.set("full"sv, move(full_tree));
-    }
-    return object;
-}
-
 static void request_full_layout_tree_update(HTML::Window& window)
 {
     window.associated_document().set_needs_full_layout_tree_update();
@@ -1982,47 +1743,6 @@ static String viewport_overflow_x(HTML::Window& window)
     VERIFY_NOT_REACHED();
 }
 
-namespace {
-
-// The bytes of a stream from create_stream_pulling_from_bytes() that it has not pulled yet.
-struct UnpulledBytes final : public RefCounted<UnpulledBytes> {
-    GC_HOLDS_NO_CELL_EDGES;
-
-    explicit UnpulledBytes(ByteBuffer bytes)
-        : bytes(move(bytes))
-    {
-    }
-
-    ByteBuffer bytes;
-};
-
-}
-
-static GC::Ref<Streams::ReadableStream> create_stream_pulling_from_bytes(HTML::Window& window, ReadonlyBytes bytes, WebIDL::UnsignedLong pull_size)
-{
-    auto& settings_object = HTML::relevant_settings_object(window);
-    auto stream = Streams::ReadableStream::create(settings_object);
-    auto unpulled = make_ref_counted<UnpulledBytes>(MUST(ByteBuffer::copy(bytes)));
-
-    auto pull_algorithm = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { settings_object }, stream, unpulled, pull_size), [](auto& settings_object, auto& stream, auto& unpulled, auto& pull_size) {
-        auto& remaining = unpulled->bytes;
-        auto size = min(remaining.size(), static_cast<size_t>(pull_size));
-        if (auto view_byte_length = stream->current_byob_request_view_byte_length(); view_byte_length.has_value())
-            size = min(size, static_cast<size_t>(*view_byte_length));
-
-        if (size > 0) {
-            MUST(stream->pull_from_bytes(remaining.bytes().trim(size)));
-            remaining = MUST(remaining.slice(size, remaining.size() - size));
-        }
-        if (remaining.is_empty())
-            stream->close();
-        return WebIDL::create_resolved_promise_for(*settings_object);
-    });
-
-    stream->set_up_with_byte_reading_support(pull_algorithm);
-    return stream;
-}
-
 static StringView context_menu_kind_to_string(Page::ContextMenuRequest::Kind kind)
 {
     switch (kind) {
@@ -2106,10 +1826,7 @@ using DevToolsPropertiesSteps = DevToolsPropertiesError (*)(void* context, WebVi
 
 // The reports of Internals that Bindings/Rust/src/internals/internals.rs lends to script as objects without a prototype.
 extern "C" {
-void web_internals_compare_layout_tree_with_full_rebuild(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_compositor_scroll_state(HTML::Window&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
-void web_internals_take_input_trace(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_compositor_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
 void web_internals_take_context_menu_request(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, void* context, WebDriver::JSONNodeSteps);
 void web_internals_active_media_session_state(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
@@ -2160,25 +1877,10 @@ bool web_internals_window_has_destroyed_document(Bindings::Wrappable& global)
 
 extern "C" {
 
-void web_internals_compare_layout_tree_with_full_rebuild(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
-{
-    WebDriver::lend_json_nodes(compare_layout_tree_with_full_rebuild(window), context, steps);
-}
-
 void web_internals_compositor_scroll_state(HTML::Window& window, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps steps)
 {
     if (auto report = compositor_scroll_state(window, scroller ? &as<DOM::Element>(*scroller) : nullptr); report.is_object())
         WebDriver::lend_json_nodes(report, context, steps);
-}
-
-void web_internals_take_input_trace(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
-{
-    WebDriver::lend_json_nodes(take_input_trace(window), context, steps);
-}
-
-void web_internals_compositor_wheel_target_at(HTML::Window& window, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps steps)
-{
-    WebDriver::lend_json_nodes(compositor_wheel_target_at(window, x, y, delta_x, delta_y), context, steps);
 }
 
 void web_internals_take_context_menu_request(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
@@ -2309,7 +2011,6 @@ FlatPtr web_internals_dump_layout_tree(GC::Cell& node);
 FlatPtr web_internals_dump_gc_graph();
 void web_internals_disconnect_image_decoder();
 FlatPtr web_internals_heap_census();
-FlatPtr web_internals_dump_session_history(HTML::Window&);
 bool web_internals_has_populated_document(HTML::Window&, GC::Cell& iframe);
 void web_internals_documents_in_this_process(void* urls, void (*append)(void*, FlatPtr));
 WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window&);
@@ -2326,6 +2027,10 @@ void web_internals_note_animated_content_moved_under_pointer(HTML::Window&, doub
 u64 web_internals_queue_mouse_move(HTML::Window&, double x, double y, u32 buttons);
 FlatPtr web_internals_frame_scheduler_state();
 void web_internals_synchronize_compositor(HTML::Window&);
+void web_internals_tear_down_layout_tree(HTML::Window&);
+void web_internals_did_receive_reference_test_metadata(HTML::Window&, void* context, WebDriver::JSONCloneSteps);
+void web_internals_take_input_trace(HTML::Window&, void* context, void (*append)(void* context, InternalsInputTraceRecord const&));
+void web_internals_compositor_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, InternalsInputTraceRecord& result);
 GC::ForeignCell* web_internals_dispatch_pointer_input(DOM::Document&, WebDriver::PointerInput const&, Compositing::AsyncScrollOperationID& operation_id);
 void web_internals_send_key_input_through_ui_process(DOM::Document&, WebDriver::KeyInput const&);
 void web_internals_hold_next_frame(bool layout);
@@ -2351,7 +2056,6 @@ void web_internals_set_force_dark_enabled(HTML::Window&, bool enabled);
 void web_internals_set_show_line_box_borders(HTML::Window&, bool enabled);
 void web_internals_set_force_dark_thresholds(HTML::Window&, i32 foreground, i32 background);
 void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML::Window&);
-bool web_internals_load_reference_test_metadata(DOM::RustFFI::HookException*, HTML::Window&);
 bool web_internals_has_pending_image_loads(HTML::Window&);
 u64 web_internals_discard_pixels_of_still_images(HTML::Window&, bool includes_needed_pixels);
 void web_internals_set_delay_before_decoding_still_images_smaller(HTML::Window&, u32 milliseconds);
@@ -2410,7 +2114,6 @@ MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::Ru
 GC::ForeignCell* web_internals_connect_virtual_gamepad(HTML::Window&);
 void web_internals_trigger_now_playing_action_for_testing(HTML::Window&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
 void web_internals_trigger_media_session_action(HTML::Window&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
-Streams::ReadableStream* web_internals_create_stream_pulling_from_bytes(HTML::Window&, ReadonlyBytes bytes, u32 pull_size);
 }
 
 void web_internals_pinch(HTML::Window& window, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers)
@@ -2735,11 +2438,6 @@ FlatPtr web_internals_heap_census()
     return heap_census().into_raw();
 }
 
-FlatPtr web_internals_dump_session_history(HTML::Window& window)
-{
-    return dump_session_history(window).into_raw();
-}
-
 bool web_internals_has_populated_document(HTML::Window& window, GC::Cell& iframe)
 {
     return has_populated_document(window, as<HTML::HTMLIFrameElement>(iframe));
@@ -2828,6 +2526,36 @@ FlatPtr web_internals_frame_scheduler_state()
 void web_internals_synchronize_compositor(HTML::Window& window)
 {
     synchronize_compositor(window);
+}
+
+// Deliberately tears down every layout node, so that the builder's full-tree path makes the next ones.
+void web_internals_tear_down_layout_tree(HTML::Window& window)
+{
+    window.associated_document().invalidate_layout_tree(DOM::InvalidateLayoutTreeReason::InternalsFullRebuildComparison);
+}
+
+void web_internals_did_receive_reference_test_metadata(HTML::Window& window, void* context, WebDriver::JSONCloneSteps steps)
+{
+    window.page().client().page_did_receive_reference_test_metadata(WebDriver::json_clone(context, steps).release_value());
+}
+
+void web_internals_take_input_trace(HTML::Window& window, void* context, void (*append)(void* context, InternalsInputTraceRecord const&))
+{
+    for (auto const& record : take_input_trace_records(window))
+        append(context, internals_input_trace_record(record));
+}
+
+void web_internals_compositor_wheel_target_at(HTML::Window& window, double x, double y, double delta_x, double delta_y, InternalsInputTraceRecord& result)
+{
+    let_compositor_take_in_every_rendered_frame(window);
+    auto* compositor_context = compositor_context_routing_input_for(window);
+    if (!compositor_context)
+        return;
+    auto position = window.page().css_to_device_point(window.navigable()->to_page_position({ x, y })).to_type<int>().to_type<float>();
+    auto route = compositor_context->route_first_wheel_step_for_testing(position, { static_cast<float>(delta_x), static_cast<float>(delta_y) });
+    if (!route.has_value())
+        return;
+    result = internals_input_trace_record({ .decision = route->route.decision, .scroller = route->route.scroller, .dom_target = route->document_id });
 }
 
 GC::ForeignCell* web_internals_dispatch_pointer_input(DOM::Document& document, WebDriver::PointerInput const& input, Compositing::AsyncScrollOperationID& operation_id)
@@ -3007,11 +2735,6 @@ void web_internals_set_force_dark_thresholds(HTML::Window& window, i32 foregroun
 void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML::Window& window)
 {
     send_mismatched_visual_context_tree_update_to_compositor(window);
-}
-
-bool web_internals_load_reference_test_metadata(DOM::RustFFI::HookException* exception, HTML::Window& window)
-{
-    return DOM::completed_normally(*exception, load_reference_test_metadata(window));
 }
 
 u64 web_internals_discard_pixels_of_still_images(HTML::Window& window, bool includes_needed_pixels)
@@ -3354,11 +3077,6 @@ void web_internals_trigger_now_playing_action_for_testing(HTML::Window& window, 
 void web_internals_trigger_media_session_action(HTML::Window& window, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek)
 {
     trigger_media_session_action(window, action, optional_double(seek_offset), optional_double(seek_time), optional_bool(fast_seek));
-}
-
-Streams::ReadableStream* web_internals_create_stream_pulling_from_bytes(HTML::Window& window, ReadonlyBytes bytes, u32 pull_size)
-{
-    return create_stream_pulling_from_bytes(window, bytes, pull_size).ptr();
 }
 
 }
