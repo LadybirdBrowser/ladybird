@@ -37,7 +37,7 @@ Core::AnonymousBuffer share_encoded_data(ReadonlyBytes encoded_data)
     return buffer.release_value();
 }
 
-NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(Core::AnonymousBuffer encoded_data, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit)
+NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(Core::AnonymousBuffer encoded_data, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size, Optional<u64> still_frame_byte_limit)
 {
     verify_event_loop();
     auto promise = Core::Promise<DecodedImage>::construct();
@@ -52,7 +52,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(Core::AnonymousB
     }
 
     auto may_leave_out_frame = still_frame_byte_limit.has_value() ? MayLeaveOutFrame::Yes : MayLeaveOutFrame::No;
-    async_decode_image(move(encoded_data), ideal_size, mime_type, still_frame_byte_limit, m_decodes.track([this, promise, may_leave_out_frame](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+    async_decode_image(move(encoded_data), ideal_size, still_frame_byte_limit, m_decodes.track([this, promise, may_leave_out_frame](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
         if (response.is_error()) {
             promise->reject(Error::from_string_literal("ImageDecoder disconnected"));
             return;
@@ -69,13 +69,13 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(Core::AnonymousB
     return promise;
 }
 
-ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data, Optional<ByteString> mime_type)
+ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_data)
 {
     verify_event_loop();
     if (!encoded_data.is_valid())
         return Error::from_string_literal("No encoded data");
 
-    auto response_or_error = try_decode_first_frame_synchronously(move(encoded_data), move(mime_type));
+    auto response_or_error = try_decode_first_frame_synchronously(move(encoded_data));
     if (response_or_error.is_error())
         return Error::from_string_literal("ImageDecoder disconnected");
     auto response = response_or_error.release_value();

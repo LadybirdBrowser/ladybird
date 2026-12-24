@@ -103,7 +103,7 @@ bool ConnectionFromWebContent::decode_still_image(Compositing::ImageFrameResourc
     VERIFY(image);
     auto decode = make<IPC::ReplyScope>();
     auto size = Gfx::reduced_size(image->natural_size(), reduction_denominator);
-    m_image_decoder->async_decode_image(image->encoded_data(), size, {}, {}, decode->track([this, id, size](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+    m_image_decoder->async_decode_image(image->encoded_data(), size, {}, decode->track([this, id, size](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
         still_image_was_decoded(id, size, move(response));
     }));
     m_still_image_decodes.set(id, move(decode));

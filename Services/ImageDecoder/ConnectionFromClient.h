@@ -63,8 +63,8 @@ private:
     };
     explicit ConnectionFromClient(NonnullOwnPtr<IPC::Transport>, IsFrameClient = IsFrameClient::No);
 
-    virtual void decode_image(IPC::BufferCopiedOnReceipt, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult>) override;
-    virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt, Optional<ByteString> mime_type) override;
+    virtual void decode_image(IPC::BufferCopiedOnReceipt, Optional<Gfx::IntSize> ideal_size, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult>) override;
+    virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt) override;
     virtual void open_animation(u64 animation_id, IPC::BufferCopiedOnReceipt) override;
     virtual void close_animation(u64 animation_id) override;
     virtual void decode_animation_frames(u64 animation_id, u32 start_frame_index, u32 count, u8 reduction_denominator, IPC::Reply<FrameResult>) override;

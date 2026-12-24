@@ -44,7 +44,7 @@ private:
         Optional<Gfx::ShareableBitmap> bitmap;
     };
 
-    void decode(u64 load_serial, ByteBuffer data, Optional<ByteString> mime_type);
+    void decode(u64 load_serial, ByteBuffer data);
     void did_finish(u64 load_serial, Optional<Gfx::ShareableBitmap>);
     void release_decoder_if_idle();
 
