@@ -29,6 +29,8 @@ pub struct FfiFontMetrics {
     pub cap_height: f64,
     pub zero_advance: f64,
     pub line_height: f64,
+    /// https://drafts.csswg.org/css-values-4/#ic
+    pub ideographic_advance: f64,
 }
 
 impl FfiFontMetrics {
@@ -43,7 +45,18 @@ impl FfiFontMetrics {
             cap_height: fixed_point(cap_height),
             zero_advance: fixed_point(zero_advance),
             line_height,
+            // NB: Where the advance of the CJK water ideograph cannot be determined, it is assumed to be 1em.
+            ideographic_advance: font_size,
         }
+    }
+
+    /// The metrics with `ideographic_advance`, the advance of the CJK water ideograph in the font that renders it,
+    /// where some font has a glyph for it.
+    pub fn with_ideographic_advance(mut self, ideographic_advance: Option<f32>) -> Self {
+        if let Some(advance) = ideographic_advance {
+            self.ideographic_advance = CssPixels::nearest_value_for_f32(advance).to_double();
+        }
+        self
     }
 
     /// The metrics corresponding to the initial values of the font and line-height properties.
@@ -188,6 +201,7 @@ pub enum FontMetricSelector {
     CapHeight,
     ZeroAdvance,
     LineHeight,
+    IdeographicAdvance,
 }
 
 #[derive(Clone, Copy)]
@@ -254,14 +268,20 @@ pub fn length_unit_kinds() -> &'static [LengthUnitKind] {
             .zip(LENGTH_UNIT_CANONICAL_PX_RATIOS)
             .map(|(&name, ratio)| match name {
                 "px" => LengthUnitKind::Px,
-                // NB: ic and ric use the font size until the CJK water ideograph
-                //     advance is available, matching the C++ FIXME.
-                "em" | "ic" => LengthUnitKind::FontRelative {
+                "em" => LengthUnitKind::FontRelative {
                     metric: FontMetricSelector::FontSize,
                     root: false,
                 },
-                "rem" | "ric" => LengthUnitKind::FontRelative {
+                "rem" => LengthUnitKind::FontRelative {
                     metric: FontMetricSelector::FontSize,
+                    root: true,
+                },
+                "ic" => LengthUnitKind::FontRelative {
+                    metric: FontMetricSelector::IdeographicAdvance,
+                    root: false,
+                },
+                "ric" => LengthUnitKind::FontRelative {
+                    metric: FontMetricSelector::IdeographicAdvance,
                     root: true,
                 },
                 "ex" => LengthUnitKind::FontRelative {
@@ -381,6 +401,7 @@ pub fn select_font_metric(metrics: &FfiFontMetrics, metric: FontMetricSelector) 
         FontMetricSelector::CapHeight => metrics.cap_height,
         FontMetricSelector::ZeroAdvance => metrics.zero_advance,
         FontMetricSelector::LineHeight => metrics.line_height,
+        FontMetricSelector::IdeographicAdvance => metrics.ideographic_advance,
     }
 }
 
@@ -635,7 +656,7 @@ pub(crate) fn viewport_length_unit_axes(unit: u8) -> u8 {
 }
 
 /// Which metrics of a first available font the lengths in `value` read: whether one is an `lh`,
-/// relative to a line height, and whether one is an `ex`, `cap` or `ch`, relative to a glyph metric.
+/// relative to a line height, and whether one is an `ex`, `cap`, `ch` or `ic`, relative to a glyph metric.
 pub fn font_metric_length_reads(value: &StyleValueData) -> (bool, bool) {
     fn read_unit(unit: u8, reads: &mut (bool, bool)) {
         if let Some(LengthUnitKind::FontRelative { metric, root: false }) = length_unit_kinds().get(usize::from(unit)) {
@@ -685,7 +706,7 @@ pub enum RootFontReads {
     /// Its font size, as zoomed, through `rem` or `ric`. As a move, the size moved, and with it
     /// what every root-relative length resolves against.
     FontSize,
-    /// A metric of its first available font, through `rex`, `rcap`, `rch` or `rlh`, which a load
+    /// A metric of its first available font, through `rex`, `rcap`, `rch`, `ric` or `rlh`, which a load
     /// of one of its faces moves without its size. As a move, only those metrics moved.
     Metrics,
 }

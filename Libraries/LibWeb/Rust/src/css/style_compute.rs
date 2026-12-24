@@ -57,6 +57,7 @@ pub(crate) fn font_metrics_of(font: &crate::css::computed_value_types::FontValue
         ],
         font.line_height_used().to_double(),
     )
+    .with_ideographic_advance(font.ideographic_advance())
 }
 
 /// The context for a value of `document` that is not of an element.
@@ -2111,6 +2112,7 @@ impl DriveZoom {
             cap_height: metrics.cap_height * factor,
             zero_advance: metrics.zero_advance * factor,
             line_height: metrics.line_height * factor,
+            ideographic_advance: metrics.ideographic_advance * factor,
         };
         let mut context = *context;
         let own_zoom = self.own_zoom();

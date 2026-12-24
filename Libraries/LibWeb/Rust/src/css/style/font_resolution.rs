@@ -296,7 +296,8 @@ impl HeldResolvedFont {
             x_height: metrics.x_height,
             cap_height: metrics.cap_height,
             zero_advance: metrics.advance_of_ascii_zero,
-            font_size_adjust_from_font,
+            ideographic_advance_or_nan: cascade.live_ideographic_advance().unwrap_or(f32::NAN),
+            font_size_adjust_from_font: font_size_adjust_from_font as f32,
             font_cascade_list: FfiHostHandle::from_pointer(Arc::into_raw(cascade).cast()),
         })
     }

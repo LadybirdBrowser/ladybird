@@ -604,6 +604,7 @@ impl RetainedState {
                 root.cap_height *= root_zoom;
                 root.zero_advance *= root_zoom;
                 root.line_height *= root_zoom;
+                root.ideographic_advance *= root_zoom;
             }
             // A container-relative length in the query resolves against the container's own query
             // container, the nearest above it eligible for the axis, or the viewport.

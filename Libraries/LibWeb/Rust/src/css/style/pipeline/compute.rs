@@ -30,7 +30,7 @@ type ElementDeclarationBlocks<'a> = [Option<ElementDeclarations<'a>>; ElementDec
 /// for the values. The viewport-dependence bit matters even when today's metrics agree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in crate::css::style) struct RootFontInputs {
-    metrics: [u64; 5],
+    metrics: [u64; 6],
     depends_on_viewport: bool,
     /// https://drafts.csswg.org/css-viewport/#effective-zoom
     /// The bits of the effective zoom of the document element, which the metrics are zoomed by.
@@ -38,13 +38,14 @@ pub(in crate::css::style) struct RootFontInputs {
 }
 
 impl RootFontInputs {
-    fn metric_bits(metrics: FfiFontMetrics) -> [u64; 5] {
+    fn metric_bits(metrics: FfiFontMetrics) -> [u64; 6] {
         [
             metrics.font_size,
             metrics.x_height,
             metrics.cap_height,
             metrics.zero_advance,
             metrics.line_height,
+            metrics.ideographic_advance,
         ]
         .map(f64::to_bits)
     }
@@ -67,7 +68,14 @@ impl RootFontInputs {
 
     /// The metrics a `rem` resolves against, and whether they read the viewport.
     pub(in crate::css::style) fn font_metrics(self) -> (FfiFontMetrics, bool) {
-        let [font_size, x_height, cap_height, zero_advance, line_height] = self.metrics.map(f64::from_bits);
+        let [
+            font_size,
+            x_height,
+            cap_height,
+            zero_advance,
+            line_height,
+            ideographic_advance,
+        ] = self.metrics.map(f64::from_bits);
         (
             FfiFontMetrics {
                 font_size,
@@ -75,6 +83,7 @@ impl RootFontInputs {
                 cap_height,
                 zero_advance,
                 line_height,
+                ideographic_advance,
             },
             self.depends_on_viewport,
         )
@@ -2035,7 +2044,7 @@ pub(in crate::css::style) struct GroupCache {
 
 /// What an element's groups are built from beside their values, but for the color they resolve
 /// `currentcolor` against, which only some read.
-pub(in crate::css::style) type GroupInputs = [u64; 17];
+pub(in crate::css::style) type GroupInputs = [u64; 19];
 
 struct GroupCacheEntry {
     group: usize,
@@ -2186,11 +2195,12 @@ impl GroupCache {
                 metrics.cap_height,
                 metrics.zero_advance,
                 metrics.line_height,
+                metrics.ideographic_advance,
             ]
             .map(f64::to_bits)
         };
-        let [a, b, c, d, e] = metrics(&length.font_metrics);
-        let [f, g, h, i, j] = metrics(&length.root_font_metrics);
+        let [a, b, c, d, e, k] = metrics(&length.font_metrics);
+        let [f, g, h, i, j, l] = metrics(&length.root_font_metrics);
         let facts = values.facts();
         let inputs = [
             u64::from(scheme),
@@ -2212,6 +2222,8 @@ impl GroupCache {
             h,
             i,
             j,
+            k,
+            l,
         ];
         let mut hasher = crate::fast_hash::fast_hasher();
         inputs.hash(&mut hasher);
