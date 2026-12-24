@@ -1408,6 +1408,12 @@ impl Procedures<'_> {
             return;
         };
         if self.animation.borrow().normalized_attachment_interval == Some(interval) {
+            // NB: The timeline can move its named timeline ranges, and the keyframes attached to them, without moving
+            //     the attachment range.
+            let effect = self.animation.borrow().effect().cloned();
+            if effect.is_some_and(|effect| effect.borrow_mut().place_named_range_keyframes(self.timeline.as_ref())) {
+                self.invalidate_effect();
+            }
             return;
         }
         self.normalize_effect_timing();
@@ -2258,6 +2264,7 @@ mod tests {
             },
             duration: None,
             attachment_interval: None,
+            view_metrics: None,
             is_progress_based: false,
         }
     }
@@ -2437,6 +2444,7 @@ mod tests {
         effect.borrow_mut().set_target_element(Some(target));
         let keyframe = |key| ProcessedKeyframe {
             key,
+            named_range_offset: None,
             composite: CompositeOperationOrAuto::Auto,
             easing: None,
             declarations: properties

@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 153 tests
 
-152 Pass
-1 Fail
+153 Pass
 Pass	Element.animate() creates an Animation object
 Pass	Element.animate() creates an Animation object in the relevant realm of the target element
 Pass	Element.animate() creates an Animation object with a KeyframeEffect
@@ -67,7 +66,7 @@ Pass	Element.animate() accepts a two property four keyframe sequence
 Pass	Element.animate() accepts a single keyframe sequence with omitted offset
 Pass	Element.animate() accepts a single keyframe sequence with null offset
 Pass	Element.animate() accepts a single keyframe sequence with string offset
-Fail	Element.animate() accepts a single keyframe sequence with a single calc() offset
+Pass	Element.animate() accepts a single keyframe sequence with a single calc() offset
 Pass	Element.animate() accepts a one property keyframe sequence with some omitted offsets
 Pass	Element.animate() accepts a one property keyframe sequence with some null offsets
 Pass	Element.animate() accepts a two property keyframe sequence with some omitted offsets

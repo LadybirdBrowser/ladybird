@@ -763,6 +763,7 @@ fn is_active_at(main_thread: &MainThread<'_>, element: NodeRef, time: f64) -> bo
 fn keyframe(offset: f64, declarations: impl IntoIterator<Item = (u16, StyleValueArc)>) -> ProcessedKeyframe {
     ProcessedKeyframe {
         key: key_of_offset(offset),
+        named_range_offset: None,
         composite: CompositeOperationOrAuto::Auto,
         easing: None,
         declarations: declarations
@@ -1409,7 +1410,7 @@ impl TransformAnimation {
         underlying: Option<Transform>,
     ) -> Transform {
         let frames = set.keyframes();
-        let (start, end) = crate::css::animation::keyframe_interval(frames.len(), key, |i| frames[i].key as i64);
+        let (start, end) = crate::css::animation::keyframe_interval(frames.len(), key, |i| frames[i].key);
         let mut progress = if start == end {
             0.0
         } else {

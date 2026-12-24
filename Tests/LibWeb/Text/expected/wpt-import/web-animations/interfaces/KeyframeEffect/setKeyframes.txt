@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 80 tests
 
-79 Pass
-1 Fail
+80 Pass
 Pass	Keyframes can be replaced with an empty keyframe
 Pass	Keyframes can be replaced with a one property two value property-indexed keyframes specification
 Pass	Keyframes can be replaced with a one shorthand property two value property-indexed keyframes specification
@@ -61,7 +60,7 @@ Pass	Keyframes can be replaced with a two property four keyframe sequence
 Pass	Keyframes can be replaced with a single keyframe sequence with omitted offset
 Pass	Keyframes can be replaced with a single keyframe sequence with null offset
 Pass	Keyframes can be replaced with a single keyframe sequence with string offset
-Fail	Keyframes can be replaced with a single keyframe sequence with a single calc() offset
+Pass	Keyframes can be replaced with a single keyframe sequence with a single calc() offset
 Pass	Keyframes can be replaced with a one property keyframe sequence with some omitted offsets
 Pass	Keyframes can be replaced with a one property keyframe sequence with some null offsets
 Pass	Keyframes can be replaced with a two property keyframe sequence with some omitted offsets
