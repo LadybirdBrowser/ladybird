@@ -8,15 +8,18 @@
 //! out as a static assertion that the crate compiles, since the offsets are computed here with stand-ins for the types
 //! outside the layout module.
 
+use core::cell::Cell;
 use std::fmt::Write;
 
 use crate::layout::accessor::*;
 use crate::layout::buffer::*;
+use crate::layout::cell::Gc;
 use crate::layout::environment::*;
 use crate::layout::executable::*;
 use crate::layout::execution_context::*;
 use crate::layout::feedback::*;
 use crate::layout::function_object::*;
+use crate::layout::member::{Member, NullableMember, RecordedCell, ValueStorageSlot};
 use crate::layout::object::*;
 use crate::layout::primitive_string::*;
 use crate::layout::property_lookup_cache::*;
@@ -84,26 +87,29 @@ impl LayoutWriter {
         let _ = writeln!(self.text, "const {name} = 0x{value:X}");
     }
 
-    fn field(&mut self, field: &str, flap_type: &str, offset: &str, storage: &str, representation: &str) {
-        let _ = writeln!(
-            self.text,
-            "field {field} {flap_type} {offset} {storage} {representation}"
-        );
-    }
-
-    fn paired_field(
+    #[allow(clippy::too_many_arguments)]
+    fn field(
         &mut self,
         field: &str,
         flap_type: &str,
         offset: &str,
         storage: &str,
         representation: &str,
-        pair: &str,
+        pair: Option<&str>,
+        recorded: bool,
     ) {
-        let _ = writeln!(
+        let _ = write!(
             self.text,
-            "field {field} {flap_type} {offset} {storage} {representation} {pair}"
+            "field {field} {flap_type} {offset} {storage} {representation}"
         );
+        if let Some(pair) = pair {
+            let _ = write!(self.text, " {pair}");
+        }
+        // NB: flapc rejects every store into a compressed field.
+        if recorded && representation != "compressed" {
+            self.text.push_str(" recorded");
+        }
+        self.text.push('\n');
     }
 
     fn assert_offset(&mut self, type_path: &str, field_path: &str, offset: usize) {
@@ -118,6 +124,62 @@ impl LayoutWriter {
             self.static_assertions,
             "const _: () = assert!(size_of::<{type_path}>() == {size});"
         );
+    }
+}
+
+/// Tells from the Rust type of a field whether every store into it takes a write barrier. The interpreter may not store
+/// into such a field: flapc rejects it.
+struct FieldStores<F>(core::marker::PhantomData<F>);
+
+fn stores_of_field<T, F>(_: fn(&T) -> &F) -> FieldStores<F> {
+    FieldStores(core::marker::PhantomData)
+}
+
+/// The answer for the types that record nothing. A type that is in neither list has no `are_recorded()`, and does not
+/// compile as the type of a field.
+trait PlainFieldStores {
+    fn are_recorded(&self) -> bool {
+        false
+    }
+}
+
+// NB: A type that wraps one of the recorded types below must not be here.
+impl<T> PlainFieldStores for FieldStores<Cell<T>> {}
+impl<T> PlainFieldStores for FieldStores<Option<Gc<T>>> {}
+impl<T> PlainFieldStores for FieldStores<&T> {}
+impl<T> PlainFieldStores for FieldStores<*const T> {}
+impl<T> PlainFieldStores for FieldStores<BlockSlice<T>> {}
+
+macro_rules! plain_field_types {
+    ($($type:ty),+) => {
+        $(impl PlainFieldStores for FieldStores<$type> {})+
+    };
+}
+
+plain_field_types!(u8, u16, u32, u64, FieldKind, PropertyLookupCacheEntryType);
+
+macro_rules! recorded_field_types {
+    ($($type:ident),+) => {
+        $(impl<T> FieldStores<$type<T>> {
+            fn are_recorded(&self) -> bool {
+                true
+            }
+        })+
+    };
+}
+
+recorded_field_types!(Member, NullableMember, RecordedCell);
+
+impl FieldStores<ScriptOrModuleSlot> {
+    fn are_recorded(&self) -> bool {
+        true
+    }
+}
+
+#[allow(dead_code, reason = "the interpreter reads no field of this type yet")]
+impl FieldStores<ValueStorageSlot> {
+    fn are_recorded(&self) -> bool {
+        true
     }
 }
 
@@ -153,7 +215,8 @@ macro_rules! field {
             $field
         );
         offset!($writer, $name, $type, $($member).+);
-        $writer.field($field, $flap_type, $name, $storage, $representation);
+        let recorded = stores_of_field(|object: &$type| &object.$($member).+).are_recorded();
+        $writer.field($field, $flap_type, $name, $storage, $representation, None, recorded);
     }};
     ($writer:expr, $name:literal, $field:literal, $flap_type:literal, $type:path, $member:ident, $size:expr, $storage:literal, $representation:literal, $pair:literal) => {{
         assert_eq!(
@@ -163,7 +226,8 @@ macro_rules! field {
             $field
         );
         offset!($writer, $name, $type, $member);
-        $writer.paired_field($field, $flap_type, $name, $storage, $representation, $pair);
+        let recorded = stores_of_field(|object: &$type| &object.$member).are_recorded();
+        $writer.field($field, $flap_type, $name, $storage, $representation, Some($pair), recorded);
     }};
 }
 
@@ -524,9 +588,9 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
 
     w.section("ECMAScriptFunctionObject layout");
     w.constant("ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA", ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA_OFFSET);
-    w.field("ECMAScriptFunctionObject.shared_data", "SharedFunctionInstanceData", "ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA", "nonnull", "compressed");
+    w.field("ECMAScriptFunctionObject.shared_data", "SharedFunctionInstanceData", "ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA", "nonnull", "compressed", None, true);
     w.constant("ECMASCRIPT_FUNCTION_OBJECT_ENVIRONMENT", ECMASCRIPT_FUNCTION_OBJECT_ENVIRONMENT_OFFSET);
-    w.field("ECMAScriptFunctionObject.environment", "Environment", "ECMASCRIPT_FUNCTION_OBJECT_ENVIRONMENT", "nullable", "compressed");
+    w.field("ECMAScriptFunctionObject.environment", "Environment", "ECMASCRIPT_FUNCTION_OBJECT_ENVIRONMENT", "nullable", "compressed", None, true);
     field!(w, "ECMASCRIPT_FUNCTION_OBJECT_PRIVATE_ENVIRONMENT", "ECMAScriptFunctionObject.private_environment", "PrivateEnvironment", EcmascriptFunctionObjectWithRareData, private_environment, 4, "nullable", "compressed");
     w.constant("ECMASCRIPT_FUNCTION_FLAG_HAS_RARE_DATA", ecmascript_function_flags::HAS_RARE_DATA);
 

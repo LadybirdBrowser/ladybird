@@ -186,6 +186,8 @@ impl From<&str> for RegisterReference {
     }
 }
 
+// NB: HeapSlots are the values of an object or environment, which are in a heap cell. Storing into one makes the write
+//     barrier, see StatementKind::IndexAssign in hir.
 define_named_types! {
     shared {
         I8 => "i8", Some(1), false;
@@ -227,7 +229,7 @@ define_named_types! {
         DirectGetterFunction => "DirectGetterFunction", Some(8), true;
         DirectGetter => "DirectGetter", Some(8), true;
         SharedFunctionInstanceData => "SharedFunctionInstanceData", Some(8), true;
-        PropertyStorage => "PropertyStorage", Some(8), true;
+        HeapSlots => "HeapSlots", Some(8), true;
     }
     source {
         F64 => "f64", Some(8), false;
@@ -354,7 +356,7 @@ impl Type {
             return Self::from_layout_type_name(element).map(|element| Self::Sequence(Box::new(element)));
         }
         Some(match name {
-            "IndexedElements" | "BindingValues" => Self::Sequence(Box::new(Self::Value)),
+            "PropertyStorage" | "IndexedElements" | "BindingValues" => Self::HeapSlots,
             "GlobalVariableCaches" => Self::Sequence(Box::new(Self::GlobalVariableCache)),
             "PropertyLookupCaches" => Self::Sequence(Box::new(Self::PropertyLookupCache)),
             _ => Self::from_layout_name(name)?,

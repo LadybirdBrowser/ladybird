@@ -513,9 +513,14 @@ impl<'a> Parser<'a> {
             None
         };
         let mut profiling = false;
+        let mut write_barrier = false;
         while self.current().kind == TokenKind::At {
             self.advance();
             let (annotation, span) = self.consume_identifier("inline function annotation")?;
+            if annotation == "write_barrier" {
+                write_barrier = true;
+                continue;
+            }
             if annotation != "profiling" {
                 return Err(Diagnostic::new(
                     self.filename,
@@ -542,6 +547,7 @@ impl<'a> Parser<'a> {
             parameters,
             return_type,
             profiling,
+            write_barrier,
             span: SourceSpan {
                 start,
                 end: body.span.end,

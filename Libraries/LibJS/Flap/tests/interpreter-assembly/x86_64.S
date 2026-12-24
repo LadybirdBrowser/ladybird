@@ -3289,7 +3289,7 @@ asm_handler_InitializeLexicalBinding:
     test eax, eax
     cmovnz rax, r11
     test rax, rax
-    jz .Lasm_InitializeLexicalBinding.assert_predicate_failure_28
+    jz .Lasm_InitializeLexicalBinding.assert_predicate_failure_30
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_InitializeLexicalBinding.ssa_block_3
@@ -3404,7 +3404,7 @@ asm_handler_SetLexicalBinding:
     test eax, eax
     cmovnz rax, r11
     test rax, rax
-    jz .Lasm_SetLexicalBinding.assert_predicate_failure_32
+    jz .Lasm_SetLexicalBinding.assert_predicate_failure_35
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_SetLexicalBinding.ssa_block_4
@@ -3460,7 +3460,7 @@ asm_handler_SetInitializedBinding:
     test eax, eax
     cmovnz rax, r11
     test rax, rax
-    jz .Lasm_SetInitializedBinding.assert_predicate_failure_28
+    jz .Lasm_SetInitializedBinding.assert_predicate_failure_30
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_SetInitializedBinding.ssa_block_3
@@ -5179,7 +5179,7 @@ asm_handler_PutById:
     jz .Lasm_PutById.ssa_block_1
     and rdx, -4
     test rdx, rdx
-    jz .Lasm_PutById.assert_predicate_failure_71
+    jz .Lasm_PutById.assert_predicate_failure_72
     mov rdi, QWORD PTR [rdx + 24]
     mov rsi, QWORD PTR [rdx + 32]
     cmp rdi, rax
@@ -19452,7 +19452,7 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_InitializeLexicalBinding.assert_predicate_failure_10:
     ud2
-.Lasm_InitializeLexicalBinding.assert_predicate_failure_28:
+.Lasm_InitializeLexicalBinding.assert_predicate_failure_30:
     ud2
 .Lasm_InitializeLexicalBinding.assert_predicate_failure_13:
     ud2
@@ -19470,7 +19470,7 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_SetLexicalBinding.assert_predicate_failure_10:
     ud2
-.Lasm_SetLexicalBinding.assert_predicate_failure_32:
+.Lasm_SetLexicalBinding.assert_predicate_failure_35:
     ud2
 .Lasm_SetLexicalBinding.assert_predicate_failure_14:
     ud2
@@ -19480,7 +19480,7 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_SetInitializedBinding.assert_predicate_failure_10:
     ud2
-.Lasm_SetInitializedBinding.assert_predicate_failure_28:
+.Lasm_SetInitializedBinding.assert_predicate_failure_30:
     ud2
 .Lasm_SetInitializedBinding.assert_predicate_failure_13:
     ud2
@@ -19588,7 +19588,7 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_PutById.assert_failure_1:
     ud2
-.Lasm_PutById.assert_predicate_failure_71:
+.Lasm_PutById.assert_predicate_failure_72:
     ud2
 .Lasm_PutById.assert_failure_2:
     ud2

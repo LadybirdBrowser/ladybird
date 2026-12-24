@@ -37,6 +37,8 @@ pub(crate) struct InlineFunctionDeclaration {
     pub(crate) return_type: Option<Type>,
     /// Only the profiling variant of the interpreter runs the body.
     pub(crate) profiling: bool,
+    /// Stores a value into heap slots and records it. Every store into heap slots calls it.
+    pub(crate) write_barrier: bool,
     pub(crate) body: Block,
     pub(crate) span: SourceSpan,
 }
