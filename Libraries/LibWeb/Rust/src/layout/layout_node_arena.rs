@@ -1528,6 +1528,9 @@ pub(crate) struct LayoutNodeArena {
     /// Whether a child entered or left the child list of a box since the last layout tree build, whose change of the
     /// list invalidates the layout it reaches.
     pub(crate) child_list_changes_await_build: bool,
+    /// A display: contents element has affected counters since the last full build.
+    /// Its old style cannot be read from a box when dropping its containing subtree.
+    pub(super) may_have_counters_without_boxes: bool,
     /// The position option each box with position options was last laid out with.
     /// https://drafts.csswg.org/css-anchor-position-1/#fallback-apply
     position_options_in_use: CowMap<NodeSlotId, super::abspos_inputs::PositionOptionChoice>,
@@ -1736,6 +1739,7 @@ impl LayoutNodeArena {
             layout_update_flag_node_indices: Default::default(),
             confined_abspos_layout_inputs: Default::default(),
             child_list_changes_await_build: false,
+            may_have_counters_without_boxes: false,
             position_options_in_use: (Default::default()),
             last_successful_position_options: (Default::default()),
             first_letter_parent_styles: Default::default(),

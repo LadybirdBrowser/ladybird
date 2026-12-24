@@ -23,6 +23,7 @@ pub(super) fn build_document_descendants(
     viewport: LayoutNode,
     document: StyleNodeID,
 ) {
+    host.arena_mut().may_have_counters_without_boxes = false;
     let (layout_node, identity) = (viewport, document);
     let free_slots = host.arena_mut().take_free_slots();
     let arena = host.arena();
@@ -613,6 +614,7 @@ pub(super) fn run_post_commit_events(host: &mut TreeBuilderHost<'_>, plan: &Subt
 /// Does what `event` of `plan` asks for.
 fn run_event(host: &mut TreeBuilderHost<'_>, plan: &SubtreePlan, event: &PlanEvent) {
     match *event {
+        PlanEvent::CounterWithoutBox => host.arena_mut().may_have_counters_without_boxes = true,
         PlanEvent::ResolveCounters {
             element,
             may_change_counters,
