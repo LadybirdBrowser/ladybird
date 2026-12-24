@@ -93,6 +93,16 @@ extern "C" fn gc_marker_visit_owned_member(_marker: *mut GCMarker, _slot: *const
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn gc_marker_visit_owned_cell_pointer(_marker: *mut GCMarker, _slot: *const usize) {
+    unreachable!("a recording visitor has no marker");
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn gc_marker_visit_interior_pointer(_marker: *mut GCMarker, _slot: *const usize, _cell: *mut c_void) {
+    unreachable!("a recording visitor has no marker");
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn gc_marker_visit_owned_values(_marker: *mut GCMarker, _values: *const u64, _count: usize) {
     unreachable!("a recording visitor has no marker");
 }
