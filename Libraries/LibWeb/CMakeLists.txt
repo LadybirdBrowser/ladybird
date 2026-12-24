@@ -106,7 +106,6 @@ set(SOURCES
     DOM/NodeIdentity.cpp
     DOM/NodeList.cpp
     DOM/NodeObjects.cpp
-    DOM/ParentNode.cpp
     DOM/Position.cpp
     DOM/PseudoElement.cpp
     DOM/QualifiedName.cpp
@@ -559,6 +558,7 @@ generate_rust_ffi_headers(
         DOM/DocumentType.h
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
+        DOM/ParentNode.h
         DOM/ProcessingInstruction.h
         DOM/ShadowRoot.h
         DOM/Text.h

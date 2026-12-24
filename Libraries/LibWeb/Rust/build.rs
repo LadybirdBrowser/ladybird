@@ -664,9 +664,13 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
         // NB: A C++ class with members of its own is constructed over the prefix that libweb_rust makes.
         let has_derived_class_with_payload = base_has_no_payload
             && classes.iter().enumerate().any(|(derived_index, derived)| {
-                derived.parent == Some(index) && !is_memberless_element_class(classes, derived_index)
+                derived.parent == Some(index)
+                    && match is_element {
+                        true => !is_memberless_element_class(classes, derived_index),
+                        false => derived.shell.is_none(),
+                    }
             });
-        let payload_constructor = if has_derived_class_with_payload && is_element {
+        let payload_constructor = if has_derived_class_with_payload {
             format!(
                 "    explicit {name}(DOM::RustMadePrefix prefix)\n        \
                  : {base_class}(prefix)\n    \

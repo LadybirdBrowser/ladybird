@@ -462,7 +462,7 @@ impl NodePrefix {
 }
 
 impl ParentNodePrefix {
-    /// The prefix of a new ParentNode that starts with `node`, as the constructor of DOM::ParentNode makes it.
+    /// The prefix of a new ParentNode that starts with `node`.
     #[inline(always)]
     pub(super) fn new(node: NodePrefix) -> Self {
         Self { node }
