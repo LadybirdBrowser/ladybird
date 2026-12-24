@@ -83,12 +83,24 @@ private:
 
     using FrameDecodeResult = Vector<Gfx::ImageFrameDescriptor>;
 
+    // An animation that the client opened. Its decoder is made along with the first frames that are asked for.
+    struct Animation : public AtomicRefCounted<Animation> {
+        ErrorOr<Gfx::BitmapSequence> decode_frames(PendingJob const&, u32 start_frame_index, u32 count);
+
+        Core::AnonymousBuffer encoded_data;
+        Mutex mutex;
+        RefPtr<Gfx::ImageDecoder> decoder;
+    };
+
     explicit ConnectionFromClient(NonnullOwnPtr<IPC::Transport>, RefPtr<ClientGroup> = nullptr);
 
     virtual void decode_image(IPC::BufferCopiedOnReceipt, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, Optional<u64> still_frame_byte_limit, IPC::Reply<ImageResult>) override;
     virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt, Optional<ByteString> mime_type) override;
     virtual void request_animation_frames(i64 session_id, u32 start_frame_index, u32 count, IPC::Reply<FrameResult>) override;
     virtual void stop_animation_decode(i64 session_id) override;
+    virtual void open_animation(u64 animation_id, IPC::BufferCopiedOnReceipt) override;
+    virtual void close_animation(u64 animation_id) override;
+    virtual void decode_animation_frames(u64 animation_id, u32 start_frame_index, u32 count, IPC::Reply<FrameResult>) override;
     virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override;
 
     void disconnect_frame_clients();
@@ -103,6 +115,7 @@ private:
 
     NonnullRefPtr<ClientGroup> m_group;
     HashMap<i64, NonnullRefPtr<PendingJob>> m_pending_frame_jobs;
+    HashMap<u64, NonnullRefPtr<Animation>> m_animations;
 };
 
 }

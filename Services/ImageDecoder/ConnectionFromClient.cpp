@@ -351,6 +351,73 @@ void ConnectionFromClient::stop_animation_decode(i64 session_id)
     m_group->animation_sessions.remove(session_id);
 }
 
+void ConnectionFromClient::open_animation(u64 animation_id, IPC::BufferCopiedOnReceipt encoded_data)
+{
+    auto animation = make_ref_counted<Animation>();
+    animation->encoded_data = encoded_data.buffer();
+    m_animations.set(animation_id, move(animation));
+}
+
+void ConnectionFromClient::close_animation(u64 animation_id)
+{
+    m_animations.remove(animation_id);
+}
+
+ErrorOr<Gfx::BitmapSequence> ConnectionFromClient::Animation::decode_frames(PendingJob const& job, u32 start_frame_index, u32 count)
+{
+    MutexLocker locker { mutex };
+    if (job.is_canceled())
+        return Gfx::BitmapSequence {};
+    if (!decoder) {
+        decoder = TRY(Gfx::ImageDecoder::try_create_for_raw_bytes(encoded_data.bytes()));
+        if (!decoder)
+            return Error::from_string_literal("Could not find suitable image decoder plugin for data");
+    }
+
+    auto frame_count = decoder->frame_count();
+    if (start_frame_index >= frame_count)
+        return Error::from_string_literal("No such frame");
+
+    Vector<RefPtr<Gfx::Bitmap>> bitmaps;
+    for (size_t i = 0; i < min<size_t>(count, frame_count - start_frame_index) && !job.is_canceled(); ++i) {
+        auto frame = decoder->frame(start_frame_index + i);
+        if (frame.is_error()) {
+            if (bitmaps.is_empty())
+                return frame.release_error();
+            break;
+        }
+        frame.value().image->set_alpha_type_destructive(Gfx::AlphaType::Premultiplied);
+        bitmaps.append(move(frame.value().image));
+    }
+    return Gfx::BitmapSequence { move(bitmaps) };
+}
+
+void ConnectionFromClient::decode_animation_frames(u64 animation_id, u32 start_frame_index, u32 count, IPC::Reply<FrameResult> reply)
+{
+    auto animation = m_animations.find(animation_id);
+    if (animation == m_animations.end()) {
+        reply("No such animation"_string);
+        return;
+    }
+
+    auto job = make_ref_counted<PendingJob>();
+    reply.on_cancelled([job] { job->cancel(); });
+
+    auto& main_thread_event_loop = Core::EventLoop::current();
+    Threading::ThreadPool::the().submit(
+        [strong_this = NonnullRefPtr(*this), animation = animation->value, job = move(job), reply = move(reply), &main_thread_event_loop, start_frame_index, count]() mutable {
+            auto result = animation->decode_frames(*job, start_frame_index, count);
+            main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply), result = move(result)] mutable {
+                if (!strong_this->is_open())
+                    return;
+                if (result.is_error())
+                    reply(MUST(String::formatted("Frame decode failed: {}", result.error())));
+                else
+                    reply(result.release_value());
+            });
+        });
+}
+
 void ConnectionFromClient::connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client)
 {
     // NB: The new connection keeps itself alive in s_connections until it dies.
