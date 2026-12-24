@@ -41,6 +41,14 @@ impl KeyframeSelector {
     }
 }
 
+/// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+/// The named timeline range, in the host's `TimelineRangeName` numbering, that a `<timeline-range-name> <percentage>`
+/// keyframe selector `source` names, and the source text of the value after it, left to be parsed as a percentage.
+#[must_use]
+pub fn split_named_range_keyframe_selector(source: &[u16]) -> Option<(u8, Vec<u16>)> {
+    crate::css::parser::syntax_parser::split_named_range_keyframe_selector(source.into())
+}
+
 pub struct KeyframeData {
     pub keys: StaticSlice<KeyframeSelector>,
     pub declarations: SharedDeclarationBlock,

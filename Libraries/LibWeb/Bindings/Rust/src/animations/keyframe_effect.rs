@@ -22,7 +22,7 @@ use libweb_rust::web_animations::{
     KeyframeSetRef, PROPERTY_ID_CUSTOM, PROPERTY_ID_FLOAT, PROPERTY_ID_OFFSET, ParsedEasing, ParsedPseudoElement,
     StyleValue, camel_case_property_name, clone_property_value, is_animatable_property, parse_easing_function,
     parse_property_value, parse_pseudo_element_selector, property_id_from_camel_case, serialize_property_value,
-    timeline_range_name_from_string, timeline_range_name_to_string,
+    split_named_range_keyframe_selector, timeline_range_name_from_string, timeline_range_name_to_string,
 };
 
 use super::animation_effect::{
@@ -256,11 +256,11 @@ fn parse_keyframe_offset(vm: &Vm, text: &Utf16String) -> WebIdlResult<KeyframeOf
         ));
     }
     // <timeline-range-name> <percentage>
-    let (name, percentage) = text
-        .split_once(|c: char| c.is_ascii_whitespace())
+    // NB: The range name is read as a CSS identifier, so comments and escapes count, and the value after it is parsed
+    //     like a lone percentage, so calculations count too.
+    let (name, percentage) = split_named_range_keyframe_selector(&Utf16String::from_utf8(text).to_utf16())
         .ok_or_else(invalid_keyframe_offset)?;
-    let name = timeline_range_name_from_string(&name.to_ascii_lowercase()).ok_or_else(invalid_keyframe_offset)?;
-    let percentage = numeric_value(percentage).ok_or_else(invalid_keyframe_offset)?;
+    let percentage = numeric_value(&String::from_utf16_lossy(&percentage)).ok_or_else(invalid_keyframe_offset)?;
     Ok(KeyframeOffset::of_percentage(
         Some(name),
         percentage_of_numeric_value(vm, percentage)?,
