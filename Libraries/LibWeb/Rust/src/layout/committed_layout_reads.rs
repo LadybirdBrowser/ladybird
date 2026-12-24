@@ -41,9 +41,14 @@ pub(crate) enum CommittedRect {
     HoldsInScrolledDocument,
 }
 
-/// The most siblings one walk of a proof visits before it gives up and lets the read lay out. A read that the
-/// committed layout answers leaves the layout pending, so the next read walks again. Without a limit, a script that
-/// reads every box of a long list would walk the list once for each read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GeometryNeeded {
+    Sizes(SizeHeld),
+    PlaceAndSizes,
+}
+
+/// Limit how many siblings a proof visits before falling back to layout. Reading every box of a long list
+/// could otherwise walk the list once for each box while layout remains pending.
 const MOST_SIBLINGS_A_PROOF_WALKS: u32 = 1024;
 
 impl LayoutNodeArena {
@@ -57,7 +62,9 @@ impl LayoutNodeArena {
     /// Notes that a change is pending in the box `row`: a change of the box itself, or of its child list. A change of
     /// the child list marks no box until the layout tree build finds what it attaches or drops.
     pub(crate) fn note_layout_change_pending_in_row(&mut self, row: NodeSlotId) {
-        set_row_bit(&mut self.rows_with_changes_of_their_own, row);
+        if !set_row_bit(&mut self.rows_with_changes_of_their_own, row) {
+            self.last_proven_geometry = None;
+        }
         let mut inside_of = row;
         // NB: A row that has the bit got it together with its ancestors, so the walk stops there. Only a layout tree
         //     build moves a row to other ancestors, and no read goes by the committed layout after one (see
@@ -69,6 +76,7 @@ impl LayoutNodeArena {
 
     /// Forgets every pending change. A layout round that left layout up to date took them all in.
     pub(crate) fn forget_rows_marked_for_layout_themselves(&mut self) {
+        self.last_proven_geometry = None;
         self.rows_marked_for_layout_themselves.clear();
         self.rows_with_rows_marked_for_layout_inside.clear();
         self.rows_with_changes_of_their_own.clear();
@@ -103,7 +111,7 @@ impl LayoutNodeArena {
     /// the committed layout have to be theirs. The viewport has to have the size that the last complete layout used,
     /// and has to keep its scroll offset (see [`Self::viewport_scroll_offset_holds`]).
     pub(crate) fn committed_box_size_holds(
-        &self,
+        &mut self,
         node: NodeSlotId,
         chain: &[u32],
         viewport_size: (i32, i32),
@@ -115,9 +123,8 @@ impl LayoutNodeArena {
         } else {
             SizeHeld::INLINE
         };
-        // NB: A box that keeps its place with nothing changed in it keeps its sizes too.
         self.committed_boxes_are_those_of(node, chain, viewport_size)
-            && (self.box_holds(node, Needed::Sizes(sizes)) || self.box_keeps_place_and_sizes(node))
+            && self.committed_geometry_holds(node, GeometryNeeded::Sizes(sizes))
             && self.viewport_scroll_offset_holds(node, viewport_size, viewport_scroll_offset)
     }
 
@@ -125,7 +132,7 @@ impl LayoutNodeArena {
     /// work is pending. No ancestor but the viewport may transform or scroll the box. See
     /// [`Self::committed_box_size_holds`].
     pub(crate) fn committed_box_rect_holds(
-        &self,
+        &mut self,
         node: NodeSlotId,
         chain: &[u32],
         viewport_size: (i32, i32),
@@ -136,7 +143,8 @@ impl LayoutNodeArena {
         let holds_in_document = self.committed_boxes_are_those_of(node, chain, viewport_size)
             && can_compute_client_rects_without_visual_context_update(self, node, true)
             && fragment_count(self, node) == 1
-            && (self.unchanged_shape_in_isolated_svg(node) || self.box_keeps_place_and_sizes(node));
+            && (self.unchanged_shape_in_isolated_svg(node)
+                || self.committed_geometry_holds(node, GeometryNeeded::PlaceAndSizes));
         // NB: Script can see a scroll offset that a layout update changed, whatever it reads.
         if !holds_in_document || !self.viewport_scroll_offset_holds(node, viewport_size, viewport_scroll_offset) {
             return CommittedRect::DoesNotHold;
@@ -160,6 +168,34 @@ impl LayoutNodeArena {
         } else {
             CommittedRect::DoesNotHold
         }
+    }
+
+    /// The proof depends only on committed placements, tree links and which boxes have pending changes.
+    /// Editing the same text again leaves those inputs unchanged. The caller still checks the element chain,
+    /// pending tree build and viewport on each read.
+    fn committed_geometry_holds(&mut self, node: NodeSlotId, needed: GeometryNeeded) -> bool {
+        let cached = self.last_proven_geometry == Some((node, needed));
+        if cached && !self.verifies_reused_layouts() {
+            return true;
+        }
+
+        #[cfg(test)]
+        {
+            self.geometry_proof_walks += 1;
+        }
+        let holds = match needed {
+            // A box that keeps its place with nothing changed in it keeps its sizes too.
+            GeometryNeeded::Sizes(sizes) => {
+                self.box_holds(node, Needed::Sizes(sizes)) || self.box_keeps_place_and_sizes(node)
+            }
+            GeometryNeeded::PlaceAndSizes => self.box_keeps_place_and_sizes(node),
+        };
+        if holds {
+            self.last_proven_geometry = Some((node, needed));
+        } else {
+            assert!(!cached, "stale proof of committed geometry");
+        }
+        holds
     }
 
     /// An outer SVG viewport is a replaced box. Its contents cannot change its intrinsic
@@ -594,4 +630,44 @@ fn set_row_bit(bits: &mut Vec<u64>, row: NodeSlotId) -> bool {
 fn row_bit(bits: &[u64], row: NodeSlotId) -> bool {
     let index = row.slot_index() as usize;
     bits.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_edits_after_a_box_reuse_its_position_proof() {
+        use crate::layout::fragment_tree::{FragmentLink, LinkPlacement};
+
+        let mut arena = LayoutNodeArena::new();
+        let viewport = arena.allocate_for_test().slot;
+        arena.write_shape(viewport).set_kind(NodeKind::Viewport);
+        let [before, target, after] = [(); 3].map(|()| {
+            let child = arena.allocate_for_test().slot;
+            arena.write_shape(child).set_kind(NodeKind::BlockContainer);
+            arena.insert_child(viewport, child, NodeSlotId::INVALID);
+            child
+        });
+        let mut link = FragmentLink::for_test(target);
+        let mut shown_as = link.placement.shown_as();
+        shown_as.facts.size_held = SizeHeld::PLACE_IN_FLOW;
+        link.placement = LinkPlacement::new(Default::default(), shown_as, None, None, None, viewport);
+        arena.set_committed_fragment_link(target, link, None);
+
+        let needed = GeometryNeeded::PlaceAndSizes;
+        for _ in 0..2 {
+            arena.note_layout_change_pending_in_row(after);
+            assert!(arena.committed_geometry_holds(target, needed));
+        }
+        assert_eq!(arena.geometry_proof_walks, 1);
+
+        arena.note_layout_commit();
+        assert!(arena.committed_geometry_holds(target, needed));
+        assert_eq!(arena.geometry_proof_walks, 2);
+
+        arena.note_layout_change_pending_in_row(before);
+        assert!(!arena.committed_geometry_holds(target, needed));
+        assert_eq!(arena.geometry_proof_walks, 3);
+    }
 }

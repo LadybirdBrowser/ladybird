@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; line-height: 20px; }
+    div { white-space: pre; }
+    #target { width: 100px; }
+</style>
+<div id="before">first</div>
+<div id="target">middle</div>
+<div id="after">last</div>
+<script>
+    test(() => {
+        const before = document.getElementById("before");
+        const target = document.getElementById("target");
+        const after = document.getElementById("after");
+        // Printing during the edits would add unrelated changes to the document.
+        const answers = [];
+        internals.verifyReusedLayouts();
+        internals.updateLayoutForTesting();
+
+        // Edits below the target leave it in place. A new edit above it moves it.
+        for (const text of ["one", "two", "three"]) {
+            after.firstChild.data = text;
+            answers.push(target.getBoundingClientRect().top);
+        }
+        before.firstChild.data = "first\nsecond";
+        answers.push(target.getBoundingClientRect().top);
+
+        // A width that still holds says nothing about a new height.
+        after.firstChild.data = "four";
+        answers.push(target.offsetHeight);
+        after.firstChild.data = "five";
+        answers.push(target.offsetHeight);
+        target.firstChild.data = "middle\nline";
+        answers.push(target.offsetWidth);
+        answers.push(target.offsetHeight);
+
+        // A position check for the target cannot answer a read of a different box.
+        after.firstChild.data = "six";
+        answers.push(target.getBoundingClientRect().top);
+        after.firstChild.data = "six\nseven";
+        answers.push(after.getBoundingClientRect().height);
+
+        // Leave layout pending again before removing the preceding sibling.
+        after.firstChild.data = "eight";
+        answers.push(target.getBoundingClientRect().top);
+        before.remove();
+        answers.push(target.getBoundingClientRect().top);
+
+        answers.forEach(answer => println(answer));
+    });
+</script>

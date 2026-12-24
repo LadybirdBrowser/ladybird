@@ -163,7 +163,7 @@ fn committed_layout_answers_read(
     host: &DocumentHost,
     read: &BegunRead,
     inherited_from: &[u32],
-    holds: impl FnOnce(&LayoutNodeArena) -> bool,
+    holds: impl FnOnce(&mut LayoutNodeArena) -> bool,
 ) -> bool {
     if !host.read_marks(|marks| marks.chain_allows_box_reuse(inherited_from)) {
         return false;
