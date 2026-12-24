@@ -130,9 +130,13 @@ pub(crate) mod drag_event;
 #[cfg(not(test))]
 pub(crate) mod element_internals;
 #[cfg(not(test))]
+pub(crate) mod embedder_policy;
+#[cfg(not(test))]
 pub(crate) mod environments;
 #[cfg(not(test))]
 pub(crate) mod error_event;
+#[cfg(not(test))]
+pub(crate) mod event_loop;
 #[cfg(not(test))]
 pub(crate) mod event_source;
 #[cfg(not(test))]

@@ -303,14 +303,6 @@ pub(crate) enum GlobalScopeObject {
     ServiceWorker = 8,
 }
 
-/// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum GlobalScopeString {
-    WindowName = 0,
-    WorkerName = 1,
-}
-
 unsafe extern "C" {
     fn web_html_global_scope_object(
         exception: *mut HookException,
@@ -319,7 +311,6 @@ unsafe extern "C" {
         which: GlobalScopeObject,
         result: *mut ObjectToWrap,
     ) -> bool;
-    fn web_html_global_scope_string(global_scope: *mut c_void, which: GlobalScopeString) -> usize;
 }
 
 /// The global scope that a binding runs on, as LibWeb's exports for the bindings take it: the start of its cell.
@@ -377,16 +368,6 @@ pub(crate) fn global_scope_object(
     let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
     // SAFETY: The bindings return a live wrapper.
     Ok(Value::from_object(unsafe { Gc::from_non_null(wrapper) }))
-}
-
-/// The string of the global scope.
-pub(crate) fn global_scope_string(
-    this: &DomEventTarget,
-    _: &BrandedCallContext<'_>,
-    which: GlobalScopeString,
-) -> Utf16String {
-    // SAFETY: The global scope is live, and LibWeb returns an owned string.
-    unsafe { Utf16String::from_raw_owned(web_html_global_scope_string(global_scope_cell(this), which)) }
 }
 
 /// The relevant settings object of the Window or the WorkerGlobalScope, that of the realm of its wrapper in the main

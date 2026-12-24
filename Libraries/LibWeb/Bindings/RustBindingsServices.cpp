@@ -156,8 +156,6 @@ bool web_bindings_environment_settings_object_is_secure_context(HTML::Environmen
 bool web_bindings_environment_settings_object_cross_origin_isolated_capability(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject*, u64* agent_cluster);
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject*, void* ctx, void (*on_id)(void*, ReadonlyBytes));
-bool web_bindings_worker_global_scope_is_closing(HTML::WorkerGlobalScope*);
-URL::FFI::RustUrl web_bindings_worker_global_scope_url(HTML::WorkerGlobalScope*);
 void web_bindings_environment_settings_object_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_bindings_environment_settings_object_creation_url(HTML::EnvironmentSettingsObject*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 bool web_bindings_environment_settings_object_top_level_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -477,16 +475,6 @@ HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable
     return wrappable ? as_if<HTML::WorkerGlobalScope>(*wrappable) : nullptr;
 }
 
-bool web_bindings_worker_global_scope_is_closing(HTML::WorkerGlobalScope* worker_global_scope)
-{
-    return worker_global_scope->is_closing();
-}
-
-URL::FFI::RustUrl web_bindings_worker_global_scope_url(HTML::WorkerGlobalScope* worker_global_scope)
-{
-    return worker_global_scope->url().to_rust();
-}
-
 bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject* settings_object, u64* agent_cluster)
 {
     auto id = settings_object->agent_cluster_id();
@@ -521,7 +509,8 @@ bool web_bindings_environment_settings_object_top_level_origin(HTML::Environment
 
 void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSettingsObject* settings_object, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
 {
-    auto rust_url = settings_object->api_base_url().to_rust();
+    auto api_base_url = settings_object->api_base_url();
+    auto rust_url = api_base_url.to_rust();
     on_url(url, &rust_url);
 }
 

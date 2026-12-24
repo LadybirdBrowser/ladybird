@@ -21,12 +21,13 @@ use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::callback_map::CallbackMap;
+use crate::html::dedicated_worker_global_scope::web_html_dedicated_worker_global_scope_is_supported;
+use crate::html::worker_global_scope::WorkerGlobalScope;
 
 unsafe extern "C" {
     fn web_html_run_animation_frame_steps(steps: *mut c_void, now: f64);
     fn web_html_window_did_request_animation_frame(window: *mut c_void, callback_count: usize);
     fn web_html_window_did_cancel_animation_frame(window: *mut c_void, callback_count: usize);
-    fn web_html_dedicated_worker_global_scope_is_supported(global_scope: *mut c_void) -> bool;
     fn web_html_dedicated_worker_global_scope_will_request_animation_frame(global_scope: *mut c_void) -> bool;
 }
 
@@ -265,7 +266,7 @@ pub(crate) unsafe fn cancel_animation_frame(
 
     // 1. If this is not supported, then throw a "NotSupportedError" DOMException.
     // SAFETY: Guaranteed by the caller.
-    if !unsafe { web_html_dedicated_worker_global_scope_is_supported(global_scope.as_ptr()) } {
+    if !web_html_dedicated_worker_global_scope_is_supported(unsafe { WorkerGlobalScope::of(global_scope.as_ptr()) }) {
         return Err(not_supported_error("cancelAnimationFrame"));
     }
 

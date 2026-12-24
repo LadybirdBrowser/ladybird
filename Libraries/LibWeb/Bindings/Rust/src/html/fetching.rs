@@ -1094,7 +1094,7 @@ impl EmbedderValue for ClassicWorkerImportedScriptFetch {
 
 /// Returns the script, or none if the algorithm throws a "NetworkError" DOMException.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-imported-script
-fn fetch_a_classic_worker_imported_script(
+pub(crate) fn fetch_a_classic_worker_imported_script(
     vm: &Vm,
     url: &Url,
     settings_object: &CppEnvironmentSettingsObject,
@@ -1209,29 +1209,6 @@ pub extern "C" fn web_html_classic_worker_imported_script_has_response(fetch: No
     // SAFETY: LibWeb passes the cell that fetch_a_classic_worker_imported_script() gave it, which is live.
     let fetch = unsafe { Gc::from_non_null(fetch.cast::<EmbedderCell<ClassicWorkerImportedScriptFetch>>()) };
     fetch.response.borrow().is_some()
-}
-
-/// Fetches a classic worker-imported script, for C++, which passes a perform the fetch hook or null. Returns null if the
-/// algorithm throws a "NetworkError" DOMException.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-imported-script
-///
-/// # Safety
-///
-/// `url` must be a valid URL.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_fetch_a_classic_worker_imported_script(
-    url: &RustUrl,
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    perform_fetch: Option<&LentCppCell<cpp_class::Cell>>,
-) -> *mut c_void {
-    fetch_a_classic_worker_imported_script(
-        settings_object.vm(),
-        // SAFETY: The caller lends a valid URL.
-        &unsafe { url.to_url() },
-        &CppEnvironmentSettingsObject::from_lent(settings_object),
-        perform_fetch.map(CppCell::from_lent).as_ref(),
-    )
-    .map_or(core::ptr::null_mut(), |script| script.as_ptr())
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-worklet/module-worker-script-graph

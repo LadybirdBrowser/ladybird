@@ -14,30 +14,28 @@ use libjs_rust::api::{MarkedVec, Value, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_event_target::DomEventTarget;
-use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::structured_serialize::TransferListEntry;
-use crate::html::window_or_worker_global_scope::{GlobalScopeString, global_scope_cell, global_scope_string};
+use crate::html::window_or_worker_global_scope::global_scope_cell;
 pub(crate) use crate::html::window_or_worker_global_scope::{cancel_animation_frame, request_animation_frame};
+use crate::html::worker_global_scope::{Owner, WorkerGlobalScope, WorkerGlobalScopeRef, worker_global_scope};
 
 unsafe extern "C" {
-    fn web_html_dedicated_worker_global_scope_internal_port(global_scope: *mut c_void) -> *mut c_void;
     fn web_html_worker_global_scope_close(global_scope: *mut c_void, is_dedicated: bool);
 }
 
 /// Enables the port message queue of the inside port of `global_scope`, a DedicatedWorkerGlobalScope, as its onmessage
 /// setter does.
 pub(crate) fn enable_internal_port(vm: &Vm, global_scope: *mut c_void) {
-    // SAFETY: The global scope is live, and LibWeb returns its live inside port.
-    let port: Ref<MessagePort> =
-        unsafe { cell_from_abi(web_html_dedicated_worker_global_scope_internal_port(global_scope)) };
-    MessagePort::enable(port, vm);
+    // SAFETY: The global scope is live.
+    MessagePort::enable(unsafe { WorkerGlobalScope::of(global_scope) }.internal_port(), vm);
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-name
-pub(crate) fn name(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    Ok(global_scope_string(this, cx, GlobalScopeString::WorkerName))
+pub(crate) fn name(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // The name getter steps are to return this's name.
+    Ok(worker_global_scope(this).name())
 }
 
 /// The postMessage(message, transfer) and postMessage(message, options) methods on DedicatedWorkerGlobalScope objects
@@ -49,13 +47,7 @@ fn post_message_steps(
     message: Value,
     transfer: &[impl TransferListEntry],
 ) -> WebIdlResult<()> {
-    // SAFETY: The global scope is live, and LibWeb returns its live inside port.
-    let port: Ref<MessagePort> = unsafe {
-        cell_from_abi(web_html_dedicated_worker_global_scope_internal_port(global_scope_cell(
-            this,
-        )))
-    };
-    MessagePort::post_message_steps(port, cx, message, transfer)
+    MessagePort::post_message_steps(worker_global_scope(this).internal_port(), cx, message, transfer)
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage
@@ -83,4 +75,20 @@ pub(crate) fn close(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdl
     // SAFETY: The global scope is live.
     unsafe { web_html_worker_global_scope_close(global_scope_cell(this), true) };
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#concept-AnimationFrameProvider-supported
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_dedicated_worker_global_scope_is_supported(global_scope: WorkerGlobalScopeRef) -> bool {
+    // An AnimationFrameProvider provider is considered supported if any of the following are true:
+    global_scope.owner_set().iter().any(|owner| match owner {
+        // - provider is a Window.
+        // NOTE: provider is this DedicatedWorkerGlobalScope.
+
+        // - provider's owner set contains a Document object.
+        Owner::Document(_) => true,
+
+        // - Any of the DedicatedWorkerGlobalScope objects in provider's owner set are supported.
+        Owner::WorkerGlobalScope(worker) => worker.is_supported_animation_frame_provider,
+    })
 }

@@ -16,6 +16,13 @@
 
 namespace Web::HTML {
 
+extern "C" {
+// Called by Bindings/Rust/src/html/policy_container.rs.
+PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch::Infrastructure::ResponseView const&, Environment&);
+EmbedderPolicyValue web_html_policy_container_embedder_policy_value(PolicyContainer const&);
+void web_html_policy_container_inherit_insecure_requests_policy(PolicyContainer&, PolicyContainer const& context);
+}
+
 // https://html.spec.whatwg.org/multipage/browsers.html#creating-a-policy-container-from-a-fetch-response
 NonnullRefPtr<PolicyContainer> create_a_policy_container_from_a_fetch_response(GC::Ref<Fetch::Infrastructure::ResponseView const> response, GC::Ptr<Environment> environment)
 {
@@ -35,6 +42,21 @@ NonnullRefPtr<PolicyContainer> create_a_policy_container_from_a_fetch_response(G
     if (environment)
         environment_is_a_non_secure_context = is_non_secure_context(*environment);
     return create_a_policy_container_from_a_fetch_response(*response->record(), move(blob_url_entry_environment_policy_container), environment_is_a_non_secure_context);
+}
+
+PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch::Infrastructure::ResponseView const& response, Environment& environment)
+{
+    return &create_a_policy_container_from_a_fetch_response(response, environment).leak_ref();
+}
+
+EmbedderPolicyValue web_html_policy_container_embedder_policy_value(PolicyContainer const& policy_container)
+{
+    return policy_container.embedder_policy.value;
+}
+
+void web_html_policy_container_inherit_insecure_requests_policy(PolicyContainer& policy_container, PolicyContainer const& context)
+{
+    policy_container.inherit_insecure_requests_policy(context.insecure_requests_policy(), context.upgrade_insecure_navigations_set());
 }
 
 }

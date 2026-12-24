@@ -63,7 +63,7 @@ void WorkerHost::run_closing_steps()
     Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_worker_global_scope));
 
     // 18. Empty worker global scope's owner set.
-    m_worker_global_scope->owner_set().clear();
+    m_worker_global_scope->clear_owner_set();
 
     // AD-HOC: As a document does when it is destroyed, the worker leaves the owner sets of the workers it owns.
     m_inside_settings->release_owned_worker_agents();
@@ -137,7 +137,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
     // AD-HOC: We need to do this slightly out of order compared to the spec. We initialize
     //         web interfaces as part of step 7, which checks SecureContext for interface
     //         exposure which itself requires owner set to be populated.
-    worker_global_scope->owner_set().append(owner);
+    worker_global_scope->append_to_owner_set(owner);
 
     // 7. Set up a worker environment settings object with realm execution context, outside settings, and
     //    unsafeWorkerCreationTime, and let inside settings be the result.
@@ -406,7 +406,7 @@ void WorkerHost::connect_shared_worker_impl(Web::HTML::TransferDataEncoder messa
     // 11.5.8. Append the relevant owner to add given outsideSettings to workerGlobalScope's owner set.
     if (should_append_owner == ShouldAppendOwner::Yes) {
         auto owner = relevant_owner_to_add(outside_settings);
-        m_worker_global_scope->owner_set().append(owner);
+        m_worker_global_scope->append_to_owner_set(owner);
     }
 }
 

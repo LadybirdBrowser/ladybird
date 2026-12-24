@@ -24,8 +24,10 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
 size_t web_html_global_scope_run_the_animation_frame_callbacks(DOM::EventTarget&, double now);
 
+// Defined in Bindings/Rust/src/html/dedicated_worker_global_scope.rs.
+bool web_html_dedicated_worker_global_scope_is_supported(GC::ForeignCell&);
+
 // Called by Bindings/Rust/src/html/animation_frame_callbacks.rs.
-bool web_html_dedicated_worker_global_scope_is_supported(DOM::EventTarget&);
 bool web_html_dedicated_worker_global_scope_will_request_animation_frame(DOM::EventTarget&);
 }
 
@@ -49,21 +51,7 @@ void DedicatedWorkerGlobalScope::close()
 // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#concept-AnimationFrameProvider-supported
 bool DedicatedWorkerGlobalScope::is_supported() const
 {
-    // An AnimationFrameProvider provider is considered supported if any of the following are true:
-    for (auto const& owner : owner_set()) {
-        // - provider is a Window.
-        // NOTE: provider is this DedicatedWorkerGlobalScope.
-
-        // - provider's owner set contains a Document object.
-        if (owner.has<SerializedDocument>()) {
-            return true;
-        }
-
-        // - Any of the DedicatedWorkerGlobalScope objects in provider's owner set are supported.
-        if (owner.get<SerializedWorkerGlobalScope>().is_supported_animation_frame_provider)
-            return true;
-    }
-    return false;
+    return web_html_dedicated_worker_global_scope_is_supported(state());
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model
@@ -142,11 +130,6 @@ void DedicatedWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_rendering_update_timer);
-}
-
-bool web_html_dedicated_worker_global_scope_is_supported(DOM::EventTarget& target)
-{
-    return static_cast<DedicatedWorkerGlobalScope&>(target).is_supported();
 }
 
 // Whether the DedicatedWorkerGlobalScope is supported, and if it is, schedules its rendering update to run an animation
