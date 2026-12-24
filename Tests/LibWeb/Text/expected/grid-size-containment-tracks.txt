@@ -2,3 +2,5 @@ lanes: 100x0
 lanes-with-stacking-template: 100x0
 vertical-in-vertical: 80x30
 vertical-in-horizontal: 40x30
+size containment with intrinsic width: 80
+inline size containment with intrinsic width: 40

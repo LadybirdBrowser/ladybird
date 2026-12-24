@@ -530,10 +530,13 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     fn auto_content_size(&self, node: Node) -> formatting_context::ReplacedIntrinsicSize {
         let facts = self.facts(node);
         let mut size = facts.auto_content_size();
+        if !facts.node_has_size_containment() {
+            return size;
+        }
         // https://drafts.csswg.org/css-contain-2/#containment-size
         // NB: A size-contained grid sized as if it had no content still has its explicit tracks, so its formatting
         //     context measures it in each axis that has no explicit intrinsic inner size.
-        if self.measures_tracks_under_size_containment(node) && facts.node_has_size_containment() {
+        if self.measures_tracks_under_size_containment(node) {
             // NB: Both the style and the auto content size are in the frame of the pass.
             if facts.explicit_intrinsic_inner_width().is_none() {
                 size.width = None;
@@ -541,14 +544,11 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             if facts.explicit_intrinsic_inner_height().is_none() {
                 size.height = None;
             }
+            return size;
         }
         // NB: A size-contained drop-down box sizes as if it had no options, but it still shows its chevron icon, which
         //     takes up space beside the empty label in the box's own inline axis.
-        // NB: A select that is a size-contained grid still measures its explicit tracks.
-        if facts.is_drop_down_select_box()
-            && facts.node_has_size_containment()
-            && !self.measures_tracks_under_size_containment(node)
-        {
+        if facts.is_drop_down_select_box() {
             let style = facts.style();
             if style.appearance() != crate::css::css_enums::appearance::NONE {
                 let chevron_space =
@@ -3520,20 +3520,20 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
 
     fn size_contained_content_inline_size(&self, node: Node) -> Option<CssPixels> {
         let facts = self.facts(node);
-        // NB: A grid without content still has its explicit tracks, so its formatting context measures them, unless
-        //     it has an explicit intrinsic inline size.
-        // NB: Under full size containment, an orthogonal grid measures the rows that its inline size in this context
-        //     comes from too.
-        if self.measures_tracks_under_size_containment(node)
-            && (facts.node_has_size_containment() || !self.establishes_orthogonal_flow(node))
-            && facts.explicit_intrinsic_inner_width().is_none()
-        {
+        // NB: An orthogonal box's inline axis is this context's block axis.
+        let contained = facts.node_has_size_containment()
+            || (facts.node_has_inline_size_containment() && !self.establishes_orthogonal_flow(node));
+        if !contained {
             return None;
         }
-        // NB: An orthogonal box's inline axis is this context's block axis.
-        (facts.node_has_size_containment()
-            || (facts.node_has_inline_size_containment() && !self.establishes_orthogonal_flow(node)))
-        .then(|| clamp_to_max_dimension_value(formatting_context::explicit_intrinsic_inner_inline_size(&facts)))
+        // NB: A grid still measures its explicit tracks unless it has an explicit intrinsic inline size.
+        //     Under full size containment this includes the rows of an orthogonal grid.
+        if self.measures_tracks_under_size_containment(node) && facts.explicit_intrinsic_inner_width().is_none() {
+            return None;
+        }
+        Some(clamp_to_max_dimension_value(
+            formatting_context::explicit_intrinsic_inner_inline_size(&facts),
+        ))
     }
 
     // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-size-transfers
