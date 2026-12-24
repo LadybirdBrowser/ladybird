@@ -32,12 +32,6 @@ enum class Nonceable {
 // "Allowed" unless otherwise specified.
 Directive::Result inline_check(Directive const&, GC::Ptr<DOM::Element const>, Directive::InlineType, Policy const&, Utf16View source);
 
-// https://w3c.github.io/webappsec-csp/#directive-initialization
-// An initialization, which takes a Document or global object and a policy as arguments. This algorithm is executed
-// during § 4.2.1 Run CSP initialization for a Document and § 4.2.6 Run CSP initialization for a global object. Unless
-// otherwise specified, it has no effect and it returns "Allowed".
-Directive::Result initialization(Directive const&, Variant<GC::Ref<DOM::Document const>, GC::Ref<HTML::WorkerGlobalScope const>>, Policy const&);
-
 // https://w3c.github.io/webappsec-csp/#directive-pre-navigation-check
 // A pre-navigation check, which takes a request, a navigation type string ("form-submission" or "other") and a policy
 // as arguments, and is executed during § 4.2.4 Should navigation request of type be blocked by Content Security
