@@ -136,6 +136,10 @@ impl CppElement {
         attributes::element_local_name(self.on_main_thread(), self.cell())
     }
 
+    pub(crate) fn namespace_uri(&self) -> Option<Utf16FlyString> {
+        attributes::element_namespace(self.on_main_thread(), self.cell())
+    }
+
     pub(crate) fn get_attribute_ns(
         &self,
         namespace: Option<&Utf16FlyString>,
@@ -177,6 +181,15 @@ impl CppElement {
     pub(crate) fn get_attribute(&self, name: &Utf16FlyString) -> Option<Utf16String> {
         // SAFETY: The element is live, and this runs on the main thread.
         unsafe { attributes::element_get_attribute_by_fly_name(self.cell(), name) }
+    }
+
+    /// Whether the shadow-including root of the element is the document.
+    /// https://dom.spec.whatwg.org/#concept-shadow-including-root
+    pub(crate) fn shadow_including_root_is(&self, document: &CppDocument) -> bool {
+        core::ptr::eq(
+            dom_bindings::get_root_node(self.on_main_thread(), self.cell(), true).cell(),
+            document.cell(),
+        )
     }
 
     /// https://dom.spec.whatwg.org/#concept-node-document

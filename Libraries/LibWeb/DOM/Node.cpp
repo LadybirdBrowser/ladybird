@@ -120,7 +120,6 @@
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
@@ -3371,6 +3370,12 @@ void web_html_invoke_custom_element_form_associated_callback(Node* element, void
 void web_html_invoke_custom_element_form_disabled_callback(Node* element, void* callback, bool is_disabled);
 }
 
+// Defined in Bindings/Rust/src/content_security_policy/blocking_algorithms.rs.
+extern "C" bool web_rust_content_security_policy_inline_behavior_is_blocked(Node* element, RustFFI::InlineType, size_t source);
+
+// Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
+extern "C" bool web_rust_trusted_types_get_trusted_type_compliant_script_text(Node* element, size_t script_text, bool sink_is_html, size_t* compliant_string);
+
 extern "C" {
 // Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
 bool web_clipboard_script_may_access_clipboard(Node* document);
@@ -3580,6 +3585,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_media_error = HTML::HTMLMediaElement::rust_set_media_error,
         .image_step = HTML::run_image_step,
         .image_request_step = HTML::run_image_request_step,
+        .inline_behavior_is_blocked = web_rust_content_security_policy_inline_behavior_is_blocked,
+        .trusted_type_compliant_script_text = web_rust_trusted_types_get_trusted_type_compliant_script_text,
         .queue_image_continuation = HTML::web_rust_html_image_queue_continuation,
         .invoke_image_lazy_load_resumption_steps = HTML::web_rust_html_image_invoke_lazy_load_resumption_steps,
         .settle_image_decode = HTML::web_rust_html_image_element_settle_decode,

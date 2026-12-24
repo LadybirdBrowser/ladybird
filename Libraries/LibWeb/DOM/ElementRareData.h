@@ -63,13 +63,6 @@ struct Element::RareData : Node::RareData {
 
     Optional<Utf16FlyString> name;
 
-    // https://w3c.github.io/webappsec-csp/#is-element-nonceable
-    // AD-HOC: We need to know the element had a duplicate attribute when it was created from the HTML parser.
-    //         However, there currently isn't any specified way to do this, so we store a flag on the token, which is
-    //         then passed down to here. This is used by Content Security Policy to disable the nonce attribute if this
-    //         flag is set.
-    bool had_duplicate_attribute_during_tokenization { false };
-
     // NB: Among the bools, where it takes no padding of its own.
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element;
 

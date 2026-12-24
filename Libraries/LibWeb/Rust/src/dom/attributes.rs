@@ -2095,6 +2095,15 @@ pub unsafe extern "C" fn rust_dom_write_attribute_value_without_change_steps(
 // NB: The functions below are entry points for libweb_bindings_rust, which links libweb_rust and calls them as Rust
 //     functions rather than through C++.
 
+/// The namespace of the element.
+pub fn element_namespace(cx: impl OnMainThread, element: &NodeCell) -> Option<ak::Utf16FlyString> {
+    let (_, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let core = element.element_core().expect("the node is an element");
+    core.qualified_name()
+        .namespace()
+        .map(|namespace| namespace.to_fly_string())
+}
+
 /// The local name of the element.
 pub fn element_local_name(cx: impl OnMainThread, element: &NodeCell) -> ak::Utf16FlyString {
     let (_, element) = crate::dom::bindings::main_thread_and_node(cx, element);

@@ -21,7 +21,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 
 namespace Web::DOM {
 

@@ -1,0 +1,100 @@
+script under default-src 'none'
+    blocked, violates script-src-elem of inline at SCRIPT, sample ""
+script under default-src 'unsafe-inline'
+    allowed
+script under script-src 'none'; default-src 'unsafe-inline'
+    blocked, violates script-src-elem of inline at SCRIPT, sample ""
+script under script-src-elem 'UNSAFE-inline'; script-src-attr 'none'
+    allowed
+script under script-src-elem 'none'; script-src-attr 'unsafe-inline'; script-src 'none'
+    blocked, violates script-src-elem of inline at SCRIPT, sample ""
+script under script-src 'unsafe-inline' 'nonce-secret' 'report-sample'
+    blocked, violates script-src-elem of inline at SCRIPT, sample "parent.applied = true;"
+script under script-src 'sha256-LnW9Yb/CtCP7h/+/IzdaRtXIR3/Cms9SOPT3jkE45LU='
+    allowed
+script under script-src 'unsafe-hashes' 'sha384-CMzX2WdJcQ+N+BRF7o2iObDWik83grV6JR81TU0084txhFGE2LMP0UlOZQtVnqrv'
+    allowed
+script under script-src 'unsafe-hashes' 'SHA512-6YA22dbS7vpZgv6MZEMjP1AKi8A6tLrjhAQ2k-Ynmm59k2gfzQk3iWjAeNCF8kscG_AIu1Oj14XuogoDjvSt3Q=='
+    allowed
+script under script-src 'unsafe-inline' 'strict-dynamic'
+    allowed
+script attribute under default-src 'none'
+    blocked, violates script-src-attr of inline at BODY, sample ""
+script attribute under default-src 'unsafe-inline'
+    allowed
+script attribute under script-src 'none'; default-src 'unsafe-inline'
+    blocked, violates script-src-attr of inline at BODY, sample ""
+script attribute under script-src-elem 'UNSAFE-inline'; script-src-attr 'none'
+    blocked, violates script-src-attr of inline at BODY, sample ""
+script attribute under script-src-elem 'none'; script-src-attr 'unsafe-inline'; script-src 'none'
+    allowed
+script attribute under script-src 'unsafe-inline' 'nonce-secret' 'report-sample'
+    blocked, violates script-src-attr of inline at BODY, sample "parent.applied = true;"
+script attribute under script-src 'sha256-LnW9Yb/CtCP7h/+/IzdaRtXIR3/Cms9SOPT3jkE45LU='
+    blocked, violates script-src-attr of inline at BODY, sample ""
+script attribute under script-src 'unsafe-hashes' 'sha384-CMzX2WdJcQ+N+BRF7o2iObDWik83grV6JR81TU0084txhFGE2LMP0UlOZQtVnqrv'
+    allowed
+script attribute under script-src 'unsafe-hashes' 'SHA512-6YA22dbS7vpZgv6MZEMjP1AKi8A6tLrjhAQ2k-Ynmm59k2gfzQk3iWjAeNCF8kscG_AIu1Oj14XuogoDjvSt3Q=='
+    allowed
+script attribute under script-src 'unsafe-inline' 'strict-dynamic'
+    blocked, violates script-src-attr of inline at BODY, sample ""
+style under default-src 'none'
+    blocked, violates style-src-elem of inline at STYLE, sample ""
+style under default-src 'unsafe-inline'
+    allowed
+style under style-src 'none'; default-src 'unsafe-inline'
+    blocked, violates style-src-elem of inline at STYLE, sample ""
+style under style-src-elem 'UNSAFE-inline'; style-src-attr 'none'
+    allowed
+style under style-src-elem 'none'; style-src-attr 'unsafe-inline'; style-src 'none'
+    blocked, violates style-src-elem of inline at STYLE, sample ""
+style under style-src 'unsafe-inline' 'nonce-secret' 'report-sample'
+    blocked, violates style-src-elem of inline at STYLE, sample "p { color: rgb(1, 2, 3); }"
+style under style-src 'sha256-o+ZIzVXzLVSxNBlV1wMi2LQKWaqryjRP9W8rQV8AkJk='
+    allowed
+style under style-src 'unsafe-hashes' 'sha384-8Ut2aoGV2ULIseQoJKdY+YZXIH5kmJmVRwKw8yFdpiXKoNog81UU2u97+Uoao1Hp'
+    allowed
+style under style-src 'unsafe-hashes' 'SHA512-vonelp6h2Ga5fndD5Fwm6NADp3G_mSPiBp5Uje4ve_y2NhlUioahVvrou0szCk8H1zvvXuNPDLPZvOyC7bkbsw=='
+    allowed
+style under style-src 'unsafe-inline' 'strict-dynamic'
+    allowed
+style attribute under default-src 'none'
+    blocked, violates style-src-attr of inline at P, sample ""
+style attribute under default-src 'unsafe-inline'
+    allowed
+style attribute under style-src 'none'; default-src 'unsafe-inline'
+    blocked, violates style-src-attr of inline at P, sample ""
+style attribute under style-src-elem 'UNSAFE-inline'; style-src-attr 'none'
+    blocked, violates style-src-attr of inline at P, sample ""
+style attribute under style-src-elem 'none'; style-src-attr 'unsafe-inline'; style-src 'none'
+    allowed
+style attribute under style-src 'unsafe-inline' 'nonce-secret' 'report-sample'
+    blocked, violates style-src-attr of inline at P, sample "color: rgb(1, 2, 3);"
+style attribute under style-src 'sha256-C9dVM/Dv45NxCejjqzyAhMhMNrWb3cQJ/8EaBtyTO1M='
+    blocked, violates style-src-attr of inline at P, sample ""
+style attribute under style-src 'unsafe-hashes' 'sha384-0gQyFXTgyae35OG+8HgRbZRCC5og15/UqlpnmVtk73keBBpSpREpnw37E7krSj+c'
+    allowed
+style attribute under style-src 'unsafe-hashes' 'SHA512-Pj-FEVvw6su8rdxWboN7KYrHQxgxXyCGdv3mVnzZOYaX6ypwUp0cfhhOyW-mAkOeHD0Dlt30EhfcPkbOfzFc9g=='
+    allowed
+style attribute under style-src 'unsafe-inline' 'strict-dynamic'
+    allowed
+navigation under default-src 'none'
+    blocked, violates script-src-elem of inline at #document, sample ""
+navigation under default-src 'unsafe-inline'
+    allowed
+navigation under script-src 'none'; default-src 'unsafe-inline'
+    blocked, violates script-src-elem of inline at #document, sample ""
+navigation under script-src-elem 'UNSAFE-inline'; script-src-attr 'none'
+    allowed
+navigation under script-src-elem 'none'; script-src-attr 'unsafe-inline'; script-src 'none'
+    blocked, violates script-src-elem of inline at #document, sample ""
+navigation under script-src 'unsafe-inline' 'nonce-secret' 'report-sample'
+    blocked, violates script-src-elem of inline at #document, sample ""
+navigation under script-src 'sha256-b+Rr6ia4l50xNnUR8SHetyuW/xzH4UHiwRPwfWJtkcQ='
+    blocked, violates script-src-elem of inline at #document, sample ""
+navigation under script-src 'unsafe-hashes' 'sha384-4YJ9bLFY0+mcdKsZTolA0V+uBuSbAcPCWFV6ZJS/hkbwJ43m4Oes8srEfrSGJWm3'
+    allowed
+navigation under script-src 'unsafe-hashes' 'SHA512-c9n-QxVInLViPs-VOBSL9bcA2zb7VLMYkzgYUFYvX5cvivX1ESv8AbEdq7wN64Gc3WyRVDQUZvTbJEJLP3wW1A=='
+    allowed
+navigation under script-src 'unsafe-inline' 'strict-dynamic'
+    blocked, violates script-src-elem of inline at #document, sample ""

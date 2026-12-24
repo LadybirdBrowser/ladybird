@@ -14,7 +14,6 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -521,13 +520,6 @@ void StyleSheetState::set_parent_css_style_sheet(StyleSheetState* parent)
 namespace Web {
 
 // NB: What the style elements ask of C++, see Rust/src/html/style_element.rs.
-bool DOM::RustFFI::web_html_style_element_inline_behavior_is_blocked_by_csp(DOM::Node* element, size_t source_text)
-{
-    using ContentSecurityPolicy::Directives::Directive;
-    auto source = Utf16String::from_raw(source_text);
-    return ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(as<DOM::Element>(*element), Directive::InlineType::Style, source.utf16_view()) == Directive::Result::Blocked;
-}
-
 void* DOM::RustFFI::web_html_style_element_parse_a_style_sheet(DOM::Node* element, size_t text)
 {
     auto source = Utf16String::from_raw(text);

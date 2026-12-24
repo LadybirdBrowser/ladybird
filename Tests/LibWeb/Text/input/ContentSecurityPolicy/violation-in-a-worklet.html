@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const report = await server.createEcho("POST", `/violation-in-a-worklet-${crypto.randomUUID()}`, {
+            status: 204,
+            headers: { "Cache-Control": "no-store" },
+        });
+        // The worklet inherits the policy of the page. Its module registers a processor named after the outcome.
+        const page = await server.createEcho("GET", `/violation-in-a-worklet-page-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: {
+                "Cache-Control": "no-store",
+                "Content-Type": "text/html",
+                "Content-Security-Policy": `script-src 'unsafe-inline' 'report-sample' blob:; report-uri ${report}`,
+            },
+            body: `<!DOCTYPE html><script>
+                (async () => {
+                    let events = 0;
+                    document.addEventListener("securitypolicyviolation", () => ++events);
+                    const source = \`
+                        let outcome = "allowed";
+                        try { eval("'the source'"); } catch (error) { outcome = error.name; }
+                        registerProcessor(outcome, class extends AudioWorkletProcessor {});
+                    \`;
+                    const context = new OfflineAudioContext(1, 128, 44100);
+                    await context.audioWorklet.addModule(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+                    for (const outcome of ["allowed", "EvalError"]) {
+                        try {
+                            new AudioWorkletNode(context, outcome);
+                            parent.postMessage("eval() in the worklet: " + outcome, "*");
+                        } catch {}
+                    }
+                    addEventListener("message", () => parent.postMessage("events at the document: " + events, "*"));
+                })().catch(error => parent.postMessage(String(error), "*"));
+            <\/script>`,
+        });
+
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const frame = document.createElement("iframe");
+        frame.src = page;
+        const outcome = nextMessage();
+        document.body.append(frame);
+        println(await outcome);
+
+        // The report is sent right after the event would be fired.
+        let response;
+        while ((response = await fetch(server.recordedRequestBodyURL(report)).catch(() => null))?.ok !== true)
+            await new Promise(resolve => setTimeout(resolve, 10));
+        const body = JSON.parse(await response.text())["csp-report"];
+        const events = nextMessage();
+        frame.contentWindow.postMessage("", "*");
+        println(await events);
+        for (const key of ["document-uri", "referrer", "blocked_uri", "effective-directive", "disposition", "script-sample"])
+            println(`${key}: ${JSON.stringify(body[key])}`);
+        frame.remove();
+    });
+</script>

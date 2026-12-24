@@ -763,6 +763,16 @@ pub struct ElementStepHooks {
         number: f64,
         document: RawNullableNodeRef,
     ) -> usize,
+    /// See [`inline_behavior_is_blocked`].
+    pub inline_behavior_is_blocked:
+        unsafe extern "C" fn(element: RawNodeRef, inline_type: InlineType, source: usize) -> bool,
+    /// See [`trusted_type_compliant_script_text`].
+    pub trusted_type_compliant_script_text: unsafe extern "C" fn(
+        element: RawNodeRef,
+        script_text: usize,
+        sink_is_html: bool,
+        compliant_string: &mut usize,
+    ) -> bool,
     /// See [`queue_image_continuation`].
     pub queue_image_continuation:
         unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState) -> u64,
@@ -2609,6 +2619,57 @@ pub(crate) fn image_request_step(
     // SAFETY: The callback is called on the main thread with a live img element, a cell that it keeps alive, a live
     //         string and a live document.
     unsafe { (hooks(main_thread).element_steps.image_request_step)(img, step, cell, string, number, document.into()) }
+}
+
+/// The type of an inline check, https://w3c.github.io/webappsec-csp/#directive-inline-check
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InlineType {
+    Navigation,
+    Script,
+    ScriptAttribute,
+    Style,
+    StyleAttribute,
+}
+
+/// Whether the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked" when
+/// executed upon `element`, `inline_type`, and the string whose raw word is `source`, which the Rust bindings run.
+/// https://w3c.github.io/webappsec-csp/#should-block-inline
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn inline_behavior_is_blocked(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    inline_type: InlineType,
+    source: usize,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element and a string the caller holds a reference
+    //         to.
+    unsafe { (hooks(main_thread).element_steps.inline_behavior_is_blocked)(element, inline_type, source) }
+}
+
+/// The Trusted Type compliant string for `script_text`, which is to run as the script of `element`, or none where the
+/// steps threw. The sink is "HTMLScriptElement text" where `sink_is_html` says so, and otherwise "SVGScriptElement
+/// text". Can run script.
+/// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text
+pub(crate) fn trusted_type_compliant_script_text(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    script_text: &ak::Utf16String,
+    sink_is_html: bool,
+) -> Option<ak::Utf16String> {
+    let mut compliant_string = 0;
+    // SAFETY: The callback is called on the main thread with a live element and a live string, and passes a reference to
+    //         the compliant string where it returns true.
+    unsafe {
+        (hooks(main_thread).element_steps.trusted_type_compliant_script_text)(
+            element,
+            script_text.raw_identity(),
+            sink_is_html,
+            &mut compliant_string,
+        )
+        .then(|| ak::Utf16String::from_raw_owned(compliant_string))
+    }
 }
 
 /// A point at which an algorithm of an img element continues later, see [`queue_image_continuation`]. The Rust

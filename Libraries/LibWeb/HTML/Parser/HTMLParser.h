@@ -47,7 +47,6 @@ HTMLParser* rust_html_active_parser(DOM::Document const&);
 extern "C" {
 void web_html_parser_did_run(DOM::Document&);
 void web_html_parser_did_create_media_element(HTMLMediaElement&);
-void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 }
 
 // An HTML parser, which Rust/src/html/parser.rs lays out and allocates.
@@ -100,7 +99,6 @@ public:
 
 private:
     friend void web_html_parser_did_run(DOM::Document&);
-    friend void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 
     // The badge that the functions above that set up the C++ state of nodes for the parser show.
     static Badge<HTMLParser> badge() { return {}; }

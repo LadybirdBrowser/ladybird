@@ -191,8 +191,6 @@ unsafe extern "C" {
         value: Option<NonNull<c_void>>,
         other_world: Option<NonNull<c_void>>,
     ) -> RawEventListenerRef;
-    /// See [`inline_event_handler_is_blocked`].
-    fn web_dom_inline_event_handler_is_blocked(element: RawNodeRef, value: usize) -> bool;
     /// See [`window_of_document`].
     fn web_dom_window_of_document(document: RawNodeRef, which: WindowOfDocument) -> RawNullableEventTargetRef;
     /// See [`relevant_window`].
@@ -530,21 +528,6 @@ pub(super) fn create_event_handler_listener(
     // SAFETY: The callback is called on the main thread with a live target, a name the caller holds a reference to, and
     //         a live callback and world, if given.
     unsafe { web_dom_create_event_handler_listener(target, name, value, other_world) }
-}
-
-/// Whether the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked" when
-/// executed upon `element`, "script attribute", and the string whose raw word is `value`, which C++ runs.
-/// https://w3c.github.io/webappsec-csp/#should-block-inline
-///
-/// Runs no script, and leaves the tree as it is.
-pub(super) fn inline_event_handler_is_blocked(
-    _main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    value: usize,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element and a value the caller holds a reference
-    //         to.
-    unsafe { web_dom_inline_event_handler_is_blocked(element, value) }
 }
 
 /// The Window of `document` that `which` asks for, if any, which C++ keeps.

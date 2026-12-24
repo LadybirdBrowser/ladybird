@@ -7,16 +7,13 @@
 
 //! SecurityPolicyViolationEvent, https://w3c.github.io/webappsec-csp/#securitypolicyviolationevent
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
@@ -44,26 +41,6 @@ pub(crate) struct SecurityPolicyViolationEventInit {
     pub(crate) status_code: u16,
     pub(crate) line_number: u32,
     pub(crate) column_number: u32,
-}
-
-/// The members of SecurityPolicyViolationEventInit that C++ lends to create an event.
-#[repr(C)]
-pub struct FfiSecurityPolicyViolationEventInit {
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
-    document_uri: usize,
-    referrer: usize,
-    blocked_uri: usize,
-    violated_directive: usize,
-    effective_directive: usize,
-    original_policy: usize,
-    source_file: usize,
-    sample: usize,
-    disposition: SecurityPolicyViolationEventDisposition,
-    status_code: u16,
-    line_number: u32,
-    column_number: u32,
 }
 
 struct SecurityPolicyViolationEventAttributes {
@@ -184,42 +161,4 @@ impl SecurityPolicyViolationEvent {
     pub(crate) fn column_number(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.attributes.column_number)
     }
-}
-
-/// # Safety
-///
-/// The type and the strings of the dictionary are lent for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_security_policy_violation_event_create(
-    time_stamp: f64,
-    r#type: LentUtf16FlyString<'_>,
-    event_init: &FfiSecurityPolicyViolationEventInit,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller lends each string for the call.
-    let string = |raw| unsafe { Utf16String::from_raw_borrowed(raw) };
-    let usv_string = |raw| UsvString::from_utf16_string(&string(raw));
-    let event_init = SecurityPolicyViolationEventInit {
-        parent: EventInit {
-            bubbles: event_init.bubbles,
-            cancelable: event_init.cancelable,
-            composed: event_init.composed,
-        },
-        document_uri: usv_string(event_init.document_uri),
-        referrer: usv_string(event_init.referrer),
-        blocked_uri: usv_string(event_init.blocked_uri),
-        violated_directive: string(event_init.violated_directive),
-        effective_directive: string(event_init.effective_directive),
-        original_policy: string(event_init.original_policy),
-        source_file: usv_string(event_init.source_file),
-        sample: string(event_init.sample),
-        disposition: event_init.disposition,
-        status_code: event_init.status_code,
-        line_number: event_init.line_number,
-        column_number: event_init.column_number,
-    };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    cell_into_abi(SecurityPolicyViolationEvent::create(
-        vm, time_stamp, &r#type, event_init,
-    ))
 }

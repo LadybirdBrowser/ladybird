@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Set by the script of each javascript: URL that the policies let run.
+    var ran = "nothing";
+
+    promiseTest(async () => {
+        const addPolicy = (doc, policy) => {
+            const meta = doc.createElement("meta");
+            meta.httpEquiv = "Content-Security-Policy";
+            meta.content = policy;
+            doc.head.append(meta);
+        };
+        // The default policy runs as a check walks the policies, or right before one does, and adds many policies.
+        const makeFrame = createScript => {
+            const frame = document.createElement("iframe");
+            document.body.append(frame);
+            const doc = frame.contentDocument;
+            addPolicy(doc, "require-trusted-types-for 'script'");
+            addPolicy(doc, "require-trusted-types-for 'script'; img-src 'none'");
+            let calls = 0;
+            frame.contentWindow.trustedTypes.createPolicy("default", {
+                createScript: () => {
+                    ++calls;
+                    if (calls === 1) {
+                        for (let i = 0; i < 20; ++i)
+                            addPolicy(doc, "require-trusted-types-for 'script'; script-src 'none'");
+                    }
+                    return createScript();
+                },
+            });
+            const violations = {};
+            let violationCount = 0;
+            doc.addEventListener("securitypolicyviolation", event => {
+                const key = `${event.effectiveDirective} of ${event.blockedURI}`;
+                violations[key] = (violations[key] ?? 0) + 1;
+                ++violationCount;
+            });
+            // Each violation has a task of its own.
+            const waitFor = async condition => {
+                while (!condition(violationCount)) await new Promise(resolve => setTimeout(resolve, 0));
+            };
+            const report = () => {
+                println(`    calls of the default policy: ${calls}`);
+                for (const [key, count] of Object.entries(violations)) println(`    violations: ${key}, ${count}`);
+            };
+            return { frame, doc, waitFor, report };
+        };
+
+        for (const method of ["form", "link"]) {
+            println(`javascript: URL of a ${method}, whose check walks the policies from before the default policy ran`);
+            const { frame, doc, waitFor, report } = makeFrame(() => "parent.ran='the converted source';void 0");
+            const navigate = () => {
+                const element = doc.createElement(method === "form" ? "form" : "a");
+                if (method === "form") {
+                    element.method = "post";
+                    element.action = "javascript:parent.ran='the original source';void 0";
+                } else {
+                    element.href = "javascript:parent.ran='the original source';void 0";
+                }
+                doc.body.append(element);
+                method === "form" ? element.submit() : element.click();
+            };
+            for (const attempt of ["first", "second"]) {
+                ran = "nothing";
+                navigate();
+                await waitFor(violationCount => ran !== "nothing" || violationCount === 20);
+                println(`  ${attempt} navigation ran ${ran}`);
+                report();
+            }
+            frame.remove();
+        }
+
+        println("text of a script, whose check walks the policies from after the default policy ran");
+        const { frame, doc, waitFor, report } = makeFrame(() => null);
+        try {
+            doc.createElement("script").text = "parent.ran = 'the script'";
+            println("  allowed");
+        } catch (error) {
+            println(`  ${error.name}`);
+        }
+        await waitFor(violationCount => violationCount === 22);
+        report();
+        frame.remove();
+    });
+</script>

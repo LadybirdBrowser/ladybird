@@ -3666,6 +3666,30 @@ pub fn nonce(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     html_or_svg_element::nonce(node(cx, this))
 }
 
+/// The [[CryptographicNonce]] of the script element, where the element is nonceable.
+/// https://w3c.github.io/webappsec-csp/#is-element-nonceable
+pub fn cryptographic_nonce_if_nonceable(cx: impl OnMainThread, this: &NodeCell) -> Option<ak::Utf16String> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    script::cryptographic_nonce_if_nonceable(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#parser-inserted
+pub fn script_element_is_parser_inserted(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    script::is_parser_inserted(&mut main_thread, element)
+}
+
+/// Whether the element is in a shadow tree whose content is that of the user agent, which the shadow tree of a use
+/// element is not, as it holds clones of content of the document.
+pub fn is_in_shadow_tree_with_user_agent_content(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    super::queries::containing_shadow_root(node(cx, this)).is_some_and(|shadow_root| {
+        shadow_root.is_user_agent_internal_shadow_root()
+            && shadow_root
+                .host()
+                .is_none_or(|host| !host.class_id().is_a(NodeClassId::SVGUseElement))
+    })
+}
+
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce
 pub fn set_nonce(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);

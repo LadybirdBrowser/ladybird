@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-YWJj'; style-src 'unsafe-inline'">
+<script nonce="YWJj" src="../include.js"></script>
+<script nonce="YWJj">
+    test(() => {
+        // A script element with "<script" in an attribute is not nonceable. The style attribute is among those looked
+        // at, with what script made of the style last.
+        let ran = false;
+        window.scriptRan = () => {
+            ran = true;
+        };
+        const runWithStyle = (description, changeStyle) => {
+            const script = document.createElement("script");
+            script.setAttribute("nonce", "YWJj");
+            document.body.append(script);
+            changeStyle(script);
+            ran = false;
+            script.append("scriptRan()");
+            println(`${description}: ${ran ? "runs" : "blocked"}`);
+            script.remove();
+        };
+
+        runWithStyle("no style", () => {});
+        runWithStyle("markup in the style attribute", script => {
+            script.setAttribute("style", `--x: "<script"`);
+        });
+        runWithStyle("markup removed through CSSOM", script => {
+            script.setAttribute("style", `--x: "<script"`);
+            script.style.removeProperty("--x");
+        });
+        runWithStyle("markup added through CSSOM", script => {
+            script.style.setProperty("--x", `"<script"`);
+        });
+        runWithStyle("markup added to a style attribute through CSSOM", script => {
+            script.setAttribute("style", "color: red");
+            script.style.setProperty("--x", `"<script"`);
+        });
+    });
+</script>

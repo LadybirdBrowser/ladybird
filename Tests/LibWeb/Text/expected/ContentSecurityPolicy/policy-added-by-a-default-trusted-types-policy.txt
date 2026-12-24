@@ -1,0 +1,16 @@
+javascript: URL of a form, whose check walks the policies from before the default policy ran
+  first navigation ran the converted source
+    calls of the default policy: 2
+  second navigation ran nothing
+    calls of the default policy: 24
+    violations: script-src-elem of inline, 20
+javascript: URL of a link, whose check walks the policies from before the default policy ran
+  first navigation ran the converted source
+    calls of the default policy: 2
+  second navigation ran nothing
+    calls of the default policy: 24
+    violations: script-src-elem of inline, 20
+text of a script, whose check walks the policies from after the default policy ran
+  TypeError
+    calls of the default policy: 1
+    violations: require-trusted-types-for of trusted-types-sink, 22
