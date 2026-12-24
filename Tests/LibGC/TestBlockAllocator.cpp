@@ -117,7 +117,6 @@ TEST_CASE(decommitted_block_can_be_reused)
     EXPECT(contents_match);
 
     // One block is still in the pool after the worker discarded it. Return it together with a freshly freed block.
-    reused_block[0] = 0xab;
     allocator.deallocate_block(reused_block, GC::DeferDecommit::No);
     allocator.return_freed_blocks_to_system();
     EXPECT_EQ(allocator.block_count(), 2u);
@@ -125,12 +124,6 @@ TEST_CASE(decommitted_block_can_be_reused)
     auto* first = static_cast<u8*>(allocator.allocate_block("decommit"));
     auto* second = static_cast<u8*>(allocator.allocate_block("decommit"));
     EXPECT((first == block && second == second_block) || (first == second_block && second == block));
-#if defined(AK_OS_LINUX)
-    if (static_cast<size_t>(PAGE_SIZE) <= GC::HeapBlock::BLOCK_SIZE) {
-        EXPECT_EQ(first[0], 0);
-        EXPECT_EQ(second[0], 0);
-    }
-#endif
     allocator.deallocate_block(first, GC::DeferDecommit::No);
     allocator.deallocate_block(second, GC::DeferDecommit::No);
 }

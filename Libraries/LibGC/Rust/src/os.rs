@@ -144,23 +144,6 @@ mod platform {
 
     /// # Safety
     ///
-    /// The range must be committed memory whose contents nothing needs any more.
-    pub unsafe fn return_to_system(address: NonNull<u8>, size: usize) {
-        // NB: As in discard().
-        let Some((address, size)) = whole_pages_within(address, size) else {
-            return;
-        };
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        madvise(address, size, libc::MADV_DONTNEED, "madvise(MADV_DONTNEED)");
-        // SAFETY: Forwarded from the caller.
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
-        unsafe {
-            discard(address, size);
-        }
-    }
-
-    /// # Safety
-    ///
     /// The range must be committed memory that was discarded.
     pub unsafe fn reuse(address: NonNull<u8>, size: usize) {
         #[cfg(target_os = "macos")]
@@ -227,14 +210,6 @@ mod platform {
         // SAFETY: The range consists of whole, unused blocks aligned to page boundaries.
         let decommitted = unsafe { VirtualFree(address.as_ptr().cast(), size, MEM_DECOMMIT) };
         assert!(decommitted != 0, "VirtualFree(MEM_DECOMMIT) failed");
-    }
-
-    /// # Safety
-    ///
-    /// The range must consist of whole, committed blocks whose contents nothing needs any more.
-    pub unsafe fn return_to_system(address: NonNull<u8>, size: usize) {
-        // SAFETY: Forwarded from the caller.
-        unsafe { discard(address, size) }
     }
 
     /// # Safety
@@ -310,22 +285,11 @@ pub unsafe fn discard(address: NonNull<u8>, size: usize) {
     unsafe { platform::discard(address, size) }
 }
 
-/// Gives the pages of a committed range back to the system right away, where the system can tell that apart from
-/// discard().
-///
-/// # Safety
-///
-/// The range must consist of whole, committed blocks whose contents nothing needs any more.
-pub unsafe fn return_to_system(address: NonNull<u8>, size: usize) {
-    // SAFETY: Forwarded from the caller.
-    unsafe { platform::return_to_system(address, size) }
-}
-
 /// Makes discarded blocks usable again, recommitting their pages on Windows.
 ///
 /// # Safety
 ///
-/// The range must consist of blocks previously given to discard() or return_to_system().
+/// The range must consist of blocks previously given to discard().
 pub unsafe fn reuse(address: NonNull<u8>, size: usize) {
     // SAFETY: Forwarded from the caller.
     unsafe { platform::reuse(address, size) }

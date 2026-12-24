@@ -335,9 +335,6 @@ impl FreeRuns {
 struct PoolState {
     /// Blocks whose pages were discarded, which the system may have taken back.
     blocks: FreeRuns,
-    /// Blocks returned explicitly, e.g. when a heap went away. Reuse these last, as their pages have to be
-    /// faulted in again.
-    returned_blocks: FreeRuns,
     /// Blocks that were freed but not discarded yet. They are the first ones to reuse, with no system call at all.
     freshly_freed: FreeRuns,
     /// Whether the pool is one of large cells, which hands out runs of several blocks, and joins its free runs when
@@ -358,14 +355,11 @@ impl PoolState {
         let mut runs = self.freshly_freed.take_all();
         if mode == Reclamation::Background {
             self.in_decommit_registry = false;
-        } else if cfg!(any(target_os = "linux", target_os = "android")) {
-            // NB: MADV_FREE can leave previously discarded pages resident until the kernel needs them.
-            runs.extend(self.blocks.take_all());
         }
         if page_size > BLOCK_SIZE {
             // A previous batch may have freed only part of a page. Take its blocks out of circulation
             // too, up to the page boundary, so the system can reclaim the page once it is all free.
-            let mut take = |address| self.blocks.take_neighbor(address) || self.returned_blocks.take_neighbor(address);
+            let mut take = |address| self.blocks.take_neighbor(address);
             for run in &mut runs {
                 while !run.start.is_multiple_of(page_size) && take(run.start - BLOCK_SIZE) {
                     run.start -= BLOCK_SIZE;
@@ -389,10 +383,7 @@ impl BlockPool {
     /// large cells does this before it takes any blocks, so that every run the pool ever has is joined.
     pub(crate) fn join_runs(&self) {
         let mut state = lock(&self.state);
-        debug_assert!(
-            state.joins_runs
-                || (state.freshly_freed.is_empty() && state.blocks.is_empty() && state.returned_blocks.is_empty())
-        );
+        debug_assert!(state.joins_runs || (state.freshly_freed.is_empty() && state.blocks.is_empty()));
         state.joins_runs = true;
     }
 
@@ -428,8 +419,6 @@ impl BlockPool {
                 (Some(run), false)
             } else if let Some(run) = state.blocks.take(count, at) {
                 (Some(run), true)
-            } else if let Some(run) = state.returned_blocks.take(count, at) {
-                (Some(run), true)
             } else {
                 (None, false)
             }
@@ -437,7 +426,7 @@ impl BlockPool {
         let run = run.or_else(|| region().take_unused_run(count, at))?;
         let size = count * BLOCK_SIZE;
         if needs_reuse {
-            // SAFETY: The blocks were discarded or returned to the system after they were freed.
+            // SAFETY: The blocks were discarded after they were freed.
             unsafe { os::reuse(block_pointer(run), size) };
         }
         sanitizer::unpoison(run, size);
@@ -485,12 +474,7 @@ impl BlockPool {
         let mut calls = 0;
         for_each_contiguous_range(&mut runs, |run| {
             // SAFETY: All the blocks of the range are free, so nothing needs their contents.
-            unsafe {
-                match mode {
-                    Reclamation::Background => os::discard(block_pointer(run.start), run.size()),
-                    Reclamation::Immediate => os::return_to_system(block_pointer(run.start), run.size()),
-                }
-            }
+            unsafe { os::discard(block_pointer(run.start), run.size()) };
             calls += 1;
             if calls == 64 {
                 std::thread::yield_now();
@@ -501,12 +485,8 @@ impl BlockPool {
         let mut state = lock(&self.state);
         // When blocks share a page, even a pool of single blocks needs to find free neighbors by address.
         let join = state.joins_runs || page_size > BLOCK_SIZE;
-        let blocks = match mode {
-            Reclamation::Background => &mut state.blocks,
-            Reclamation::Immediate => &mut state.returned_blocks,
-        };
         for run in runs {
-            blocks.add(run, join);
+            state.blocks.add(run, join);
         }
     }
 }
@@ -753,11 +733,11 @@ pub unsafe extern "C" fn rust_gc_block_pool_block_count(pool: *const BlockPool) 
     abort_on_panic(|| {
         // SAFETY: Forwarded from the caller.
         let state = lock(&unsafe { pool_from(pool) }.state);
-        state.blocks.block_count() + state.returned_blocks.block_count()
+        state.blocks.block_count()
     })
 }
 
-/// Gives the pages of the pool's free blocks back to the system right away.
+/// Discards the pages of the pool's freed blocks right away, without the wait that leaves them for reuse.
 ///
 /// # Safety
 ///
@@ -785,12 +765,11 @@ mod tests {
         };
         // Only the two middle blocks of the second page are newly free.
         state.blocks.add(run(0, 5), true);
-        state.returned_blocks.add(run(7, 5), true);
+        state.blocks.add(run(7, 5), true);
         state.freshly_freed.add(run(5, 2), true);
         let runs = state.take_for_reclamation(Reclamation::Background, page_size);
         assert_eq!(runs, [run(4, 4)]);
-        assert_eq!(state.blocks.take_all(), [run(0, 4)]);
-        assert_eq!(state.returned_blocks.take_all(), [run(8, 4)]);
+        assert_eq!(state.blocks.take_all(), [run(0, 4), run(8, 4)]);
 
         // A live block between free ones still prevents that page from being discarded.
         state.blocks.add(run(4, 1), true);

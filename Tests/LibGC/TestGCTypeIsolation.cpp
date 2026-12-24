@@ -87,14 +87,6 @@ TEST_CASE(blocks_stay_with_their_type_after_their_heap_dies)
     });
     EXPECT_EQ(blocks_of_a.size(), BLOCK_COUNT);
 
-#if defined(AK_OS_LINUX) && !defined(HAS_ADDRESS_SANITIZER)
-    // The pages went back with the heap: a page that is still there holds the block's header.
-    for (auto block : blocks_of_a) {
-        FlatPtr first_word = *bit_cast<FlatPtr volatile*>(block);
-        EXPECT_EQ(first_word, 0u);
-    }
-#endif
-
     run_on_a_new_thread([&] {
         GC::Heap heap([](auto&) { });
         EXPECT(!have_a_block_in_common(blocks_of_a, allocate_blocks<B>(heap)));
