@@ -31,6 +31,10 @@ impl Wrappable for Plugin {
 }
 
 impl Plugin {
+    pub(crate) fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
+        self.window.pdf_viewer_supported() && PDF_VIEWER_MIME_TYPES.into_iter().any(|entry| name == entry)
+    }
+
     pub(crate) fn create(vm: &Vm, window: CppWindow, name: Utf16String) -> Ref<Self> {
         allocate(vm, |_| Self { window, name })
     }

@@ -976,6 +976,20 @@ pub fn constraint_validation_report_validity(cx: impl OnMainThread, this: &NodeC
     constraint_validation::report_validity_steps(&mut main_thread, element)
 }
 
+pub fn html_all_collection_has_name(cx: impl OnMainThread, collection: &Collection, name: &ak::Utf16String) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let mut main_thread = main_thread(cx);
+    for index in 0..collection::length(&mut main_thread, collection) {
+        let element = collection::item(&mut main_thread, collection, index).expect("the index is less than the length");
+        if all_collection::matches_name(&main_thread, element, name.as_units()) {
+            return true;
+        }
+    }
+    false
+}
+
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface:supported-property-names
 pub fn html_all_collection_supported_property_names(
     cx: impl OnMainThread,

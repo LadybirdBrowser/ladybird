@@ -38,6 +38,10 @@ pub(crate) struct HTMLAllCollection {
 impl Wrappable for HTMLAllCollection {}
 
 impl HTMLAllCollection {
+    pub(crate) fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
+        dom_bindings::html_all_collection_has_name(cx, &self.collection, name)
+    }
+
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface:supported-property-names
     pub(crate) fn supported_property_names(&self, cx: &BrandedCallContext<'_>) -> Vec<Utf16String> {
         dom_bindings::html_all_collection_supported_property_names(cx, &self.collection)

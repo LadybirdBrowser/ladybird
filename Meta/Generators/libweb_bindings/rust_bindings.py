@@ -2419,10 +2419,7 @@ def write_rust_named_properties(
         let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
         let implementation = {implementation};
         let cx = CallContext::new(vm, realm);
-        cx.with_brand(|cx| {{
-            <Implementation as crate::bindings::interface::Wrappable>::is_supported_property_name(&implementation, cx, &name)
-                .unwrap_or_else(|| Implementation::supported_property_names(&implementation, cx).contains(&name))
-        }})
+        cx.with_brand(|cx| Implementation::is_supported_property_name(&implementation, cx, &name))
     }}
 """
     )

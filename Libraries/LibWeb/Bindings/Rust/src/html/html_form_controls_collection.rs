@@ -38,11 +38,7 @@ pub(crate) struct HTMLFormControlsCollection {
 
 const _: () = assert!(offset_of!(HTMLFormControlsCollection, parent) == 0);
 
-impl Wrappable for HTMLFormControlsCollection {
-    fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> Option<bool> {
-        self.parent.is_supported_property_name(cx, name)
-    }
-}
+impl Wrappable for HTMLFormControlsCollection {}
 
 impl Inherits<HTMLCollection> for HTMLFormControlsCollection {
     const PARENT_IS_AT_START: bool = offset_of!(Self, parent) == 0;
@@ -53,6 +49,10 @@ impl Inherits<HTMLCollection> for HTMLFormControlsCollection {
 }
 
 impl HTMLFormControlsCollection {
+    pub(crate) fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> bool {
+        self.parent.is_supported_property_name(cx, name)
+    }
+
     pub(crate) fn new(collection: Collection) -> Self {
         Self {
             parent: HTMLCollection::new(collection),
