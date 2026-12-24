@@ -190,9 +190,18 @@ void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data,
         return;
     }
 
+    // NB: A client that shows many images can lose interest in one before its turn comes.
+    auto job = make_ref_counted<PendingJob>();
+    reply.on_cancelled([job] { job->cancel(); });
+
     auto& main_thread_event_loop = Core::EventLoop::current();
     Threading::ThreadPool::the().submit(
-        [strong_this = NonnullRefPtr(*this), reply = move(reply), &main_thread_event_loop, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), mime_type = move(mime_type), still_frame_byte_limit]() mutable {
+        [strong_this = NonnullRefPtr(*this), job = move(job), reply = move(reply), &main_thread_event_loop, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), mime_type = move(mime_type), still_frame_byte_limit]() mutable {
+            if (job->is_canceled()) {
+                // NB: The reply and the connection go on the thread they belong to.
+                main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply)] { });
+                return;
+            }
             auto result = decode_image_to_details(move(encoded_buffer), ideal_size, mime_type, still_frame_byte_limit);
 
             main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply), result = move(result)] mutable {
