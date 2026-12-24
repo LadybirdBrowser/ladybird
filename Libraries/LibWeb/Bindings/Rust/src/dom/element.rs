@@ -12,7 +12,7 @@ use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Utf16View};
-use libweb_rust::dom::cssom_view::{ElementScroll, LayoutMetric, element_scroll};
+use libweb_rust::dom::cssom_view::{self, ElementScroll, LayoutMetric, ScrollLayoutUpdate, element_scroll};
 
 use super::document::CppDocument;
 pub(crate) use super::document_or_shadow_root::{
@@ -977,12 +977,12 @@ pub(crate) fn scroll_into_view(
     let (behavior, block, inline, container) = match arg {
         BooleanOrScrollIntoViewOptions::Boolean(align_to_top) => (
             ScrollBehavior::Auto,
-            if align_to_top {
+            Some(if align_to_top {
                 ScrollLogicalPosition::Start
             } else {
                 ScrollLogicalPosition::End
-            },
-            ScrollLogicalPosition::Nearest,
+            }),
+            Some(ScrollLogicalPosition::Nearest),
             ScrollIntoViewContainer::All,
         ),
         BooleanOrScrollIntoViewOptions::ScrollIntoViewOptions(options) => (
@@ -998,11 +998,27 @@ pub(crate) fn scroll_into_view(
         ScrollLogicalPosition::End => ScrollIntoViewAlignment::End,
         ScrollLogicalPosition::Nearest => ScrollIntoViewAlignment::Nearest,
     };
+    // INTEROP: Where the options leave block or inline out, the element's scroll-snap-align in that axis decides it,
+    //          as in other engines, and otherwise block is "start" and inline is "nearest".
+    let (snap_block, snap_inline) = if block.is_none() || inline.is_none() {
+        cssom_view::update_layout_for_scroll(this.on_main_thread(), this.cell(), ScrollLayoutUpdate::ScrollIntoView);
+        cssom_view::scroll_snap_align_positions(this.on_main_thread(), this.cell())
+    } else {
+        (None, None)
+    };
+    let block = block
+        .map(alignment)
+        .or(snap_block)
+        .unwrap_or(ScrollIntoViewAlignment::Start);
+    let inline = inline
+        .map(alignment)
+        .or(snap_inline)
+        .unwrap_or(ScrollIntoViewAlignment::Nearest);
     scroll_element_into_view(
         this.cell(),
         behavior.into(),
-        alignment(block),
-        alignment(inline),
+        block,
+        inline,
         matches!(container, ScrollIntoViewContainer::Nearest),
         Some(promise),
         ScrollIntoViewMode::Always,

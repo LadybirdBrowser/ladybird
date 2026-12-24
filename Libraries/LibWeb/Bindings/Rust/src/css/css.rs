@@ -98,9 +98,9 @@ pub(crate) enum ScrollIntoViewContainer {
 /// https://drafts.csswg.org/cssom-view/#dictdef-scrollintoviewoptions
 pub(crate) struct ScrollIntoViewOptions {
     pub(crate) parent: ScrollOptions,
-    pub(crate) block: ScrollLogicalPosition,
+    pub(crate) block: Option<ScrollLogicalPosition>,
     pub(crate) container: ScrollIntoViewContainer,
-    pub(crate) inline: ScrollLogicalPosition,
+    pub(crate) inline: Option<ScrollLogicalPosition>,
 }
 
 /// https://drafts.csswg.org/cssom-view/#dictdef-checkvisibilityoptions

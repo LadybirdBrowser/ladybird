@@ -36,6 +36,7 @@ use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::html::input_shadow_tree;
 pub use crate::html::key_input::KeyScroll;
+use crate::html::scroll_into_view::ScrollIntoViewAlignment;
 use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
@@ -2578,6 +2579,35 @@ pub fn update_layout_for_scroll(cx: impl OnMainThread, document: &NodeCell, upda
 pub fn has_layout_box(cx: impl OnMainThread, node: &NodeCell) -> bool {
     let (main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
     node.read(&main_thread).core().has_layout_box()
+}
+
+/// The positions that the scroll-snap-align of `element` asks for in its block and inline axes, where it has one.
+// INTEROP: A scrollIntoView() call that leaves block or inline out aligns the element by its scroll-snap-align in that
+//          axis, as other engines do, even when its scroll container does not snap.
+pub fn scroll_snap_align_positions(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+) -> (Option<ScrollIntoViewAlignment>, Option<ScrollIntoViewAlignment>) {
+    use crate::css::css_enums::scroll_snap_align;
+    let (main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let Some(style) = element
+        .read(&main_thread)
+        .as_element()
+        .and_then(|element| element.installed_style())
+    else {
+        return (None, None);
+    };
+    let position = |align: u8| match align {
+        scroll_snap_align::START => Some(ScrollIntoViewAlignment::Start),
+        scroll_snap_align::CENTER => Some(ScrollIntoViewAlignment::Center),
+        scroll_snap_align::END => Some(ScrollIntoViewAlignment::End),
+        _ => None,
+    };
+    let misc = style.computed_values().misc_interaction();
+    (
+        position(misc.scroll_snap_align_block),
+        position(misc.scroll_snap_align_inline),
+    )
 }
 
 /// Whether the layout of `document` is up to date and not being updated, so that a snap position can be selected.
