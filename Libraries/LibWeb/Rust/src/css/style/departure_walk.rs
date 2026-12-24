@@ -440,31 +440,25 @@ fn record_heading_levels_in_subtree(main_thread: &MainThread<'_>, host: &Documen
 /// Records that `element` moved without leaving the tree, from `old_parent` between `old_previous_sibling` and
 /// `old_next_sibling`, assigned to `old_assigned_slot`. A move keeps the element's state and its identity, so nothing
 /// disconnects and nothing connects, and only its relations move.
-///
-/// # Safety
-///
-/// `element` must be a live element, and each other node live or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_moved(
-    element: EntryNode<'_>,
-    old_parent: Option<&NodeCell>,
-    old_previous_sibling: Option<&NodeCell>,
-    old_next_sibling: Option<&NodeCell>,
-    old_assigned_slot: Option<&NodeCell>,
+pub(crate) fn record_element_moved(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    old_parent: NodeRef,
+    old_previous_sibling: Option<NodeRef>,
+    old_next_sibling: Option<NodeRef>,
+    old_assigned_slot: Option<NodeRef>,
 ) {
-    let (mut main_thread, element) = element.enter();
     let Some(host) = arrival_walk::identified_host(&element) else {
         return;
     };
     identify_style_tree_parent_of(host, element);
-    let node = |cell: Option<&NodeCell>| cell.map(|cell| NodeRef::from_cell(cell, &main_thread));
     let old_place = OldPlace {
-        parent: node(old_parent).map(|node| node.read(&main_thread)),
-        previous_sibling: node(old_previous_sibling).map(|node| node.read(&main_thread)),
-        next_sibling: node(old_next_sibling).map(|node| node.read(&main_thread)),
-        assigned_slot: arrival_walk::style_node_of(node(old_assigned_slot)),
+        parent: Some(old_parent.read(main_thread)),
+        previous_sibling: old_previous_sibling.map(|node| node.read(main_thread)),
+        next_sibling: old_next_sibling.map(|node| node.read(main_thread)),
+        assigned_slot: arrival_walk::style_node_of(old_assigned_slot),
     };
-    let read = element.read(&main_thread).as_element().expect("the node is an element");
+    let read = element.read(main_thread).as_element().expect("the node is an element");
     let delta = dom_inputs::element_move(read, assigned_slot_identity_of(element), &old_place);
     let (previous, relations) = (&delta.old_relations, &delta.new_relations);
     if previous.parent == relations.parent
@@ -477,12 +471,12 @@ pub unsafe extern "C" fn style_engine_record_element_moved(
 
     // A heading's level counts the heading offset its ancestors declare, so moving under a different ancestor can
     // change it without the element itself changing at all.
-    record_heading_levels_in_subtree(&main_thread, host, element);
+    record_heading_levels_in_subtree(main_thread, host, element);
 
     if previous.parent != relations.parent {
         // Language and directionality resolve through the parent chain, but are published facts rather than computed
         // values. Republish them for the moved subtree from its new place.
-        super::language_inputs::invalidate_style_after_parent_change(&mut main_thread, element);
+        super::language_inputs::invalidate_style_after_parent_change(main_thread, element);
         // SAFETY: The element is live.
         unsafe { web_css_republish_context_of_moved_subtree(element.cell()) };
 
@@ -500,13 +494,13 @@ pub unsafe extern "C" fn style_engine_record_element_moved(
                     .arrivals
                     .request_frame_for_first_recorded_input(host, descendant.document(), true);
                 let read = descendant
-                    .read(&main_thread)
+                    .read(main_thread)
                     .as_element()
                     .expect("the node is an element");
                 dom_inputs::stage_element_relinked(host, read, assigned_slot, assigned_slot, Some(previous.tree_scope));
             }
             // The hosts an element and those below it are exposed to as parts are those of the tree it stands in.
-            element_parts::record_parts_of_subtree_changed(&mut main_thread, element);
+            element_parts::record_parts_of_subtree_changed(main_thread, element);
         }
     }
 

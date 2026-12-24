@@ -24,8 +24,6 @@ public:
 
     GC::Ptr<Element> first_element_child();
 
-    WebIDL::ExceptionOr<void> move_before(GC::Ref<Node> node, GC::Ptr<Node> child);
-
     GC::Ptr<Element> get_element_by_id(Utf16View id) const;
 
 protected:

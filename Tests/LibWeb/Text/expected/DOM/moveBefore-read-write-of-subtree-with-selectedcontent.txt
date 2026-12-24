@@ -1,0 +1,2 @@
+Before: rgb(0, 128, 0), 5 elements
+After: rgb(255, 0, 0), 7 elements

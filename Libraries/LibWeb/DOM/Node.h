@@ -612,9 +612,9 @@ private:
     void report_removal_to_style_engine();
     void update_layout_tree_for_removal(Node& parent);
 
-    void begin_move(MoveScope&, Node& old_parent, Node& old_parent_root, Node& new_parent);
-    void after_move_link(MoveScope&, Node& old_parent, Node& old_parent_root, Node& new_parent);
-    void end_move(MoveScope&, Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling);
+    bool begin_move(Node& old_parent, Node& old_parent_root, Node& new_parent);
+    void after_move_link(Node& old_parent_root, Node& new_parent, GC::Ptr<Node> old_flat_tree_parent);
+    void end_move(Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling);
 
     mutable OwnPtr<RareData> m_rare_data;
 };

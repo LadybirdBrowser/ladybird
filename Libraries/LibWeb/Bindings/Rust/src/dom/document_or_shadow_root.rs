@@ -12,12 +12,12 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ChildCollection, Collection, CollectionRecipe, HookException, InvalidSelectors, KeptObject,
+    self as dom_bindings, ChildCollection, Collection, CollectionRecipe, InvalidSelectors, KeptObject, MoveValidity,
     OnMainThread,
 };
 
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::{DomNode, dom_exception, hook_exception, kept_object};
+use crate::bindings::dom_node::{DomNode, dom_exception, kept_object};
 use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
@@ -40,12 +40,6 @@ pub(crate) enum NodeObject {
 unsafe extern "C" {
     fn web_dom_active_element(document_or_shadow_root: *mut c_void) -> *mut c_void;
     pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
-    fn web_dom_parent_node_move_before(
-        exception: *mut HookException,
-        parent: *mut c_void,
-        node: *mut c_void,
-        child: *mut c_void,
-    ) -> bool;
 }
 
 /// The collection `which` of the node, which the node keeps. `T` must be the interface of the collection.
@@ -165,20 +159,19 @@ pub(crate) fn move_before(
     node: DomNode,
     child: Option<DomNode>,
 ) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, the nodes are live, and this is a parent node.
-    let completed = unsafe {
-        web_dom_parent_node_move_before(
-            &raw mut exception,
-            this.as_ptr(),
-            node.as_ptr(),
-            child.map_or(core::ptr::null_mut(), |child| child.as_ptr()),
-        )
+    let child = child.as_ref().map(DomNode::cell);
+    let (name, message) = match dom_bindings::move_before(cx, this.cell(), node.cell(), child) {
+        MoveValidity::Valid => return Ok(()),
+        MoveValidity::NotInTheSameShadowIncludingRoot => {
+            ("HierarchyRequestError", "New parent is not in the same shadow tree")
+        }
+        MoveValidity::NodeIsAnAncestorOfNewParent => {
+            ("HierarchyRequestError", "New parent is an ancestor of this node")
+        }
+        MoveValidity::ChildIsNotAChildOfNewParent => ("NotFoundError", "Child does not belong to the new parent"),
+        MoveValidity::InvalidNodeType => ("HierarchyRequestError", "Invalid node type for insertion"),
     };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(())
+    Err(dom_exception(name, message))
 }
 
 /// The exception for a selectors string that does not parse.

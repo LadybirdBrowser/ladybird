@@ -7,24 +7,23 @@
 //! Moving a node into a new parent, which keeps the state that removing and inserting it would lose.
 //! https://dom.spec.whatwg.org/#move
 
+use super::editability::is_in_editable_subtree;
 use super::element::is_custom;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
-use super::hooks::MoveScope;
 use super::id_map;
 use super::links;
 use super::mutation_observers::add_transient_registered_observers;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::Node;
-use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::pre_insert::is_character_data;
 use super::pre_insert::is_doctype;
 use super::pre_insert::is_text;
 use super::range::adjust_live_ranges_for_insertion;
 use super::range::live_range_pre_remove_steps;
+use super::rooted_nodes::RootedNodes;
 use super::slots::assign_slots_after_linking;
 use super::slots::assign_slots_after_unlinking;
 use super::steps::moving_steps_do_nothing;
@@ -32,14 +31,19 @@ use super::traversal::run_node_iterator_pre_remove_steps;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
-use crate::dom::entry_node::EntryNode;
+use crate::css::element_states::element_matches_state;
+use crate::css::state_invalidation::{
+    invalidate_after_focused_element_keyboard_input_change, invalidate_after_read_write_state_change,
+};
+use crate::css::style::departure_walk::record_element_moved;
+use crate::css::style::input_types::StateFact;
+use crate::css::style::language_inputs::invalidate_style_after_text_change_under;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::named_properties;
 use crate::stage::MainThread;
 
 /// Whether a node can be moved, or else which DOMException to throw and why.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveValidity {
     Valid,
@@ -126,14 +130,14 @@ fn ensure_move_validity_of(
 
 /// https://dom.spec.whatwg.org/#move
 ///
-/// `scope` is the C++ state the callbacks keep across the move. Answers which DOMException to throw where the pre-move
-/// validity checks throw one.
+/// `elements` is an empty list, which roots the elements whose `:read-write` state the move can change. Answers which
+/// DOMException to throw where the pre-move validity checks throw one.
 pub(crate) fn move_node(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     new_parent: NodeRef,
     child: Option<NodeRef>,
-    scope: &mut MoveScope,
+    elements: &mut RootedNodes<'_>,
 ) -> MoveValidity {
     // To move a node node into a node newParent before null or a node child:
 
@@ -153,7 +157,25 @@ pub(crate) fn move_node(
 
     // NB: The callback does what the move does for the page, the style engine, layout, slots and the C++ state that
     //     follows the children of oldParent while the subtree still stands where it did, see hooks::begin_move().
-    hooks::begin_move(main_thread, scope, node, old_parent, old_parent_root, new_parent);
+    let holds_a_propagating_state_source =
+        hooks::begin_move(main_thread, node, old_parent, old_parent_root, new_parent);
+    // NB: The moving steps can change the subtree, as those of an option element update a selectedcontent element.
+    if is_in_editable_subtree(main_thread, old_parent) != is_in_editable_subtree(main_thread, new_parent) {
+        for element in node
+            .inclusive_descendants()
+            .filter(|descendant| descendant.is_element())
+        {
+            elements.push(element);
+        }
+    }
+    let previous_read_write_states: Vec<bool> = elements
+        .as_slice()
+        .iter()
+        .map(|&element| element_matches_state(main_thread, element, StateFact::ReadWrite))
+        .collect();
+    let old_previous_element_sibling = node.previous_element_sibling();
+    let old_next_element_sibling = node.next_element_sibling();
+    let old_assigned_slot = node.assigned_slot();
 
     // 9. Run the live range pre-remove steps, given node.
     live_range_pre_remove_steps(main_thread, node);
@@ -216,9 +238,27 @@ pub(crate) fn move_node(
     }
 
     crate::css::style::arrival_walk::record_node_moved(main_thread, node, old_parent, new_parent);
-    // NB: The callback does the rest of what the move does for the style engine and layout, see
+    if node.is_element() {
+        record_element_moved(
+            main_thread,
+            node,
+            old_parent,
+            old_previous_element_sibling,
+            old_next_element_sibling,
+            old_assigned_slot,
+        );
+    } else if is_text(node.read(main_thread)) {
+        if old_parent.is_element() && old_parent.is_connected() {
+            invalidate_style_after_text_change_under(main_thread, old_parent);
+        }
+        if new_parent.is_element() && new_parent != old_parent {
+            invalidate_style_after_text_change_under(main_thread, new_parent);
+        }
+    }
+    // NB: The callback does what the move does for layout, and for a subtree that holds the focused or hovered node, see
     //     hooks::after_move_link().
-    hooks::after_move_link(main_thread, scope, node, old_parent, old_parent_root, new_parent);
+    let old_flat_tree_parent = holds_a_propagating_state_source.then(|| old_assigned_slot.unwrap_or(old_parent));
+    hooks::after_move_link(main_thread, node, old_parent_root, new_parent, old_flat_tree_parent);
 
     // 22. If newParent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable, then
     //     assign a slot for node.
@@ -270,39 +310,20 @@ pub(crate) fn move_node(
     // 27. Queue a tree mutation record for newParent with « node », « », newPreviousSibling, and child.
     queue_a_tree_mutation_record(main_thread, new_parent, &[node], &[], new_previous_sibling, child);
 
-    // NB: The callback does what the move does for the styles it changed, and for a media element parent, see
-    //     hooks::end_move().
-    hooks::end_move(main_thread, scope, node, old_parent, new_parent, old_previous_sibling);
+    if !elements.is_empty() {
+        for (&element, was_read_write) in elements.as_slice().iter().zip(previous_read_write_states) {
+            invalidate_after_read_write_state_change(main_thread, element, was_read_write);
+        }
+        invalidate_after_focused_element_keyboard_input_change(node.document());
+    }
+
+    // NB: The callback does what the move does for a media element parent, see hooks::end_move().
+    hooks::end_move(main_thread, node, old_parent, new_parent, old_previous_sibling);
 
     bump_dom_tree_version(main_thread, old_parent);
     bump_dom_tree_version(main_thread, new_parent);
 
     MoveValidity::Valid
-}
-
-/// The moveBefore(node, child) method steps on `this`, for DOM::ParentNode, with `scope`, the C++ state the callbacks
-/// keep across the move, which answer which DOMException to throw if they throw one.
-/// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_move_before(
-    this: EntryNode<'_>,
-    node: &NodeCell,
-    child: RawNullableNodeRef,
-    scope: &mut MoveScope,
-) -> MoveValidity {
-    let (mut main_thread, this) = this.enter();
-    let node = NodeRef::from_cell(node, &main_thread);
-
-    // 1. Let referenceChild be child.
-    let mut reference_child: Option<NodeRef> = child.into();
-
-    // 2. If referenceChild is node, then set referenceChild to node’s next sibling.
-    if reference_child == Some(node) {
-        reference_child = node.next_sibling();
-    }
-
-    // 3. Move node into this before referenceChild.
-    move_node(&mut main_thread, node, this, reference_child, scope)
 }
 
 #[cfg(test)]

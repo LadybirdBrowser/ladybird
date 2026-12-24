@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+    p { color: rgb(255, 0, 0); }
+    p:read-write { color: rgb(0, 128, 0); }
+</style>
+<script src="../include.js"></script>
+<div contenteditable><div id="content"><selectedcontent></selectedcontent><option><b>One</b><i>Two</i></option><p>Text</p></div></div>
+<select></select>
+<script>
+    test(() => {
+        const content = document.querySelector("#content");
+        const select = document.querySelector("select");
+        const paragraph = document.querySelector("p");
+
+        println(`Before: ${getComputedStyle(paragraph).color}, ${content.querySelectorAll("*").length} elements`);
+        select.moveBefore(content, null);
+        println(`After: ${getComputedStyle(paragraph).color}, ${content.querySelectorAll("*").length} elements`);
+    });
+</script>

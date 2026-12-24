@@ -95,6 +95,8 @@ pub use super::hooks::TokenListAttribute;
 use super::id_map::get_an_element_by_id;
 use super::insert::parser_insert;
 use super::insert::with_nodes_to_insert;
+pub use super::move_node::MoveValidity;
+use super::move_node::move_node;
 use super::node::NodeCell;
 use super::node::decompress;
 use super::node_class::NodeClassId;
@@ -853,6 +855,25 @@ pub fn assigned_slot(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> 
     find_a_slot(node(cx, this), true)
 }
 
+/// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
+pub fn move_before(cx: impl OnMainThread, this: &NodeCell, node: &NodeCell, child: Option<&NodeCell>) -> MoveValidity {
+    let reference = |cell| self::node(cx, cell);
+    let (this, node) = (reference(this), reference(node));
+
+    // 1. Let referenceChild be child.
+    let mut reference_child = child.map(reference);
+
+    // 2. If referenceChild is node, then set referenceChild to node’s next sibling.
+    if reference_child == Some(node) {
+        reference_child = node.next_sibling();
+    }
+
+    // 3. Move node into this before referenceChild.
+    with_rooted_nodes(&mut main_thread(cx), |main_thread, elements| {
+        move_node(main_thread, node, this, reference_child, elements)
+    })
+}
+
 /// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
 #[inline(always)]
 pub fn first_element_child(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
@@ -885,8 +906,7 @@ pub fn previous_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Optio
     let node = node(cx, this);
     // The previousElementSibling getter steps are to return the first preceding sibling that is an element; otherwise
     // null.
-    core::iter::successors(node.previous_sibling(), |sibling| sibling.previous_sibling())
-        .find(|sibling| sibling.is_element())
+    node.previous_element_sibling()
 }
 
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-nextelementsibling
@@ -895,7 +915,7 @@ pub fn next_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Option<No
     let node = node(cx, this);
     // The nextElementSibling getter steps are to return the first following sibling that is an element; otherwise
     // null.
-    core::iter::successors(node.next_sibling(), |sibling| sibling.next_sibling()).find(|sibling| sibling.is_element())
+    node.next_element_sibling()
 }
 
 /// https://dom.spec.whatwg.org/#dom-text-wholetext
