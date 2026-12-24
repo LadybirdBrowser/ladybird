@@ -53,7 +53,7 @@ namespace Web::Compositor {
 // An image a display list draws, which Rust holds while C++ reads this. One of the pointers is null.
 struct FfiDrawnImage {
     Gfx::DecodedImageFrame const* frame;
-    StillImage const* still_image;
+    EncodedImage const* encoded_image;
 };
 
 // Shared memory made for a message that Rust writes and posts.
@@ -126,7 +126,7 @@ public:
     void ensure_video_presentation_channel();
     void ensure_image_decoder_channel();
     // Has the compositor decode the image, at the reduction unless a display list draws it, and tells whether it could.
-    void decode_still_image(StillImage const&, u8 reduction_denominator, Function<void(bool is_decoded)> on_done);
+    void decode_still_image(EncodedImage const&, u8 reduction_denominator, Function<void(bool is_decoded)> on_done);
     Gfx::IntSize still_image_pixels_for_testing(u64 image_id);
     bool still_images_await_pixels_for_testing();
     u64 discard_pixels_of_still_images_for_testing(bool includes_needed_pixels);

@@ -24,13 +24,13 @@ use std::time::{Duration, Instant};
 use libgfx_rust::image_frame::ImageFrameHandle;
 
 use super::decoded_image::{DecodedImageKind, ImageClients, facts_of};
-use crate::painting::drawn_image::StillImageHandle;
+use crate::painting::drawn_image::EncodedImageHandle;
 
 unsafe extern "C" {
-    /// Decodes the first frame of the Web::Compositor::StillImage at its full size while the caller waits, and returns it, with
+    /// Decodes the first frame of the Web::Compositor::EncodedImage at its full size while the caller waits, and returns it, with
     /// the id `id` unless that is 0, allocated with new for the caller to take over, or null if it could not be had.
     fn web_html_bitmap_image_decode_synchronously(image: *const c_void, id: u64) -> *mut c_void;
-    /// Has the compositor of the element's page decode the Web::Compositor::StillImage, at 1/`reduction_denominator` of its
+    /// Has the compositor of the element's page decode the Web::Compositor::EncodedImage, at 1/`reduction_denominator` of its
     /// natural size unless a display list draws it, and then runs `steps` with `decoded` or, if the image cannot be decoded,
     /// with `failed`, cells that it keeps alive until then.
     fn web_html_still_image_decode(
@@ -104,7 +104,7 @@ pub struct BitmapImage {
     reduction_denominator: Cell<u8>,
     /// The image with its encoded data, from which the decoded frame may be decoded again. It is discarded while it is not
     /// in use.
-    still_image: Option<StillImageHandle>,
+    still_image: Option<EncodedImageHandle>,
     /// Whether display lists draw the still image. Otherwise, the clients draw the frame.
     is_drawn_as_still_image: bool,
     /// The id of the last frame the image had, or 0 before it had any.
@@ -119,7 +119,7 @@ pub struct BitmapImage {
 
 impl BitmapImage {
     /// The image to decode the frame from again, unless that has failed for good.
-    fn still_image_to_decode(&self) -> Option<&StillImageHandle> {
+    fn still_image_to_decode(&self) -> Option<&EncodedImageHandle> {
         self.still_image
             .as_ref()
             .filter(|_| self.failed_attempts_to_decode_again.get() < MAX_FAILED_ATTEMPTS_TO_DECODE_AGAIN)
@@ -264,7 +264,7 @@ impl BitmapImage {
     }
 
     /// What display lists draw the image as, or none for one whose clients draw its frame.
-    pub(crate) fn still_image(&self) -> Option<&StillImageHandle> {
+    pub(crate) fn still_image(&self) -> Option<&EncodedImageHandle> {
         self.still_image.as_ref().filter(|_| self.is_drawn_as_still_image)
     }
 
@@ -357,7 +357,10 @@ impl BitmapImage {
     }
 
     pub fn external_memory_size(&self) -> usize {
-        let encoded = self.still_image.as_ref().map_or(0, StillImageHandle::encoded_data_size);
+        let encoded = self
+            .still_image
+            .as_ref()
+            .map_or(0, EncodedImageHandle::encoded_data_size);
         encoded.saturating_add(self.frame_size_in_bytes())
     }
 
@@ -512,7 +515,7 @@ pub unsafe fn create(
         && (frame.is_none() || frame_is_reduced || natural_size_in_bytes >= MINIMUM_DISCARDABLE_FRAME_SIZE);
     // SAFETY: Guaranteed by the caller.
     let still_image = keeps_encoded_data.then(|| unsafe {
-        StillImageHandle::new(
+        EncodedImageHandle::new(
             natural_size,
             can_decode_at_reduced_sizes,
             encoded_data,
@@ -572,7 +575,7 @@ pub unsafe extern "C" fn rust_bitmap_image_default_frame(image: &BitmapImage) ->
 /// The image must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_bitmap_image_still_image_id(image: &BitmapImage) -> u64 {
-    image.still_image().map_or(0, StillImageHandle::id)
+    image.still_image().map_or(0, EncodedImageHandle::id)
 }
 
 /// Runs what is due of the discards of idle frames and of the decodes that were held off, as the timer of the images

@@ -71,7 +71,7 @@ struct RemoteInputEventTarget;
 namespace Web::Compositor {
 
 class CompositorConnection;
-class StillImage;
+class EncodedImage;
 class CompositorContextHandle;
 class CompositorHost;
 class NavigablePresenter;

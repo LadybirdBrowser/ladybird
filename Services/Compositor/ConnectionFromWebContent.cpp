@@ -257,18 +257,18 @@ void ConnectionFromWebContent::register_image_frames(Vector<Compositing::Display
         m_registered_image_frames.register_image_frame(move(image_frame));
 }
 
-void ConnectionFromWebContent::register_still_images(Vector<Compositing::StillImageResource> still_images)
+void ConnectionFromWebContent::register_encoded_images(Vector<Compositing::EncodedImageResource> images)
 {
-    for (auto& still_image : still_images) {
+    for (auto& image : images) {
         Optional<u8> reduction_denominator_of_pixels;
-        if (still_image.pixels.has_value())
-            reduction_denominator_of_pixels = Gfx::reduction_denominator_giving(still_image.pixels->size(), still_image.natural_size);
-        if (!still_image.encoded_data.is_valid() || reduction_denominator_of_pixels.has_value() != still_image.pixels.has_value()) {
-            did_misbehave("WebContent registered a still image without its data or with pixels of another one");
+        if (image.pixels.has_value())
+            reduction_denominator_of_pixels = Gfx::reduction_denominator_giving(image.pixels->size(), image.natural_size);
+        if (!image.encoded_data.is_valid() || reduction_denominator_of_pixels.has_value() != image.pixels.has_value()) {
+            did_misbehave("WebContent registered an encoded image without its data or with pixels of another one");
             return;
         }
-        m_compositor_state->register_still_image(*this, still_image, reduction_denominator_of_pixels);
-        m_registered_image_frames.register_still_image(move(still_image));
+        m_compositor_state->register_still_image(*this, image, reduction_denominator_of_pixels);
+        m_registered_image_frames.register_encoded_image(move(image));
     }
 }
 

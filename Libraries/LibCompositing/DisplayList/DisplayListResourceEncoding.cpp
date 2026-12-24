@@ -120,7 +120,7 @@ ErrorOr<Compositing::DisplayListImageFrameResource> decode(Decoder& decoder)
 }
 
 template<>
-ErrorOr<void> encode(Encoder& encoder, Compositing::StillImageResource const& resource)
+ErrorOr<void> encode(Encoder& encoder, Compositing::EncodedImageResource const& resource)
 {
     TRY(encoder.encode(resource.id));
     TRY(encoder.encode(resource.natural_size));
@@ -131,17 +131,17 @@ ErrorOr<void> encode(Encoder& encoder, Compositing::StillImageResource const& re
 }
 
 template<>
-ErrorOr<Compositing::StillImageResource> decode(Decoder& decoder)
+ErrorOr<Compositing::EncodedImageResource> decode(Decoder& decoder)
 {
     auto id = TRY(decoder.decode<Compositing::ImageFrameResourceId>());
     auto natural_size = TRY(decoder.decode<Gfx::IntSize>());
     if (natural_size.is_empty())
-        return Error::from_string_literal("IPC: Invalid natural size of a still image");
+        return Error::from_string_literal("IPC: Invalid natural size of an encoded image");
     auto can_decode_at_reduced_sizes = TRY(decoder.decode<bool>());
     auto encoded_data = TRY(decoder.decode<Core::AnonymousBuffer>());
     auto pixels = TRY(decoder.decode<Optional<Gfx::DecodedImageFrame>>());
 
-    return Compositing::StillImageResource {
+    return Compositing::EncodedImageResource {
         .id = id,
         .natural_size = natural_size,
         .can_decode_at_reduced_sizes = can_decode_at_reduced_sizes,

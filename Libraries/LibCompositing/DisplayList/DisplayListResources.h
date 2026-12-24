@@ -51,7 +51,7 @@ struct DisplayListImageFrameResource {
 };
 
 // A still image, which the compositor has decoded while its display lists draw it.
-struct StillImageResource {
+struct EncodedImageResource {
     ImageFrameResourceId id;
     // The size of the image in its own pixels, of which the pixels it has at the time may be a reduction.
     Gfx::IntSize natural_size;
@@ -90,8 +90,8 @@ template<>
 COMPOSITING_API ErrorOr<Compositing::DisplayListImageFrameResource> decode(Decoder&);
 
 template<>
-COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::StillImageResource const&);
+COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::EncodedImageResource const&);
 template<>
-COMPOSITING_API ErrorOr<Compositing::StillImageResource> decode(Decoder&);
+COMPOSITING_API ErrorOr<Compositing::EncodedImageResource> decode(Decoder&);
 
 }

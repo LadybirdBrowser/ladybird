@@ -6,7 +6,7 @@
 
 #include <AK/QuickSort.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
-#include <LibWeb/Compositor/StillImage.h>
+#include <LibWeb/Compositor/EncodedImage.h>
 
 #include <AK/Debug.h>
 #include <AK/Mutex.h>
@@ -104,13 +104,13 @@ void CompositorConnection::destroy_context(Web::CompositorContextId context_id)
 // of them, so image frames are registered in messages of at most this many image frames each.
 static constexpr size_t max_image_frames_per_message = 100;
 static_assert(max_image_frames_per_message <= IPC::MAX_MESSAGE_FD_COUNT);
-// A still image carries the descriptor of its data, and may carry that of its pixels.
-static constexpr size_t max_still_images_per_message = max_image_frames_per_message / 2;
+// An encoded image carries the descriptor of its data, and may carry that of its pixels.
+static constexpr size_t max_encoded_images_per_message = max_image_frames_per_message / 2;
 
 struct ResourcesRegisteredWithCompositor {
     HashTable<u64> typeface_ids;
     HashMap<u64, Gfx::DecodedImageFrame::SharedIdentity const*> image_frame_identities_by_id;
-    HashTable<u64> still_image_ids;
+    HashTable<u64> encoded_image_ids;
 };
 
 struct ResourcesRegisteredWithCompositors {
@@ -152,7 +152,7 @@ static void unregister_destroyed_image_frame(Gfx::DecodedImageFrame::SharedIdent
     }
 }
 
-StillImage::StillImage(Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer encoded_data)
+EncodedImage::EncodedImage(Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer encoded_data)
     : m_resource {
         .id = Compositing::ImageFrameResourceId { Gfx::DecodedImageFrame::allocate_id() },
         .natural_size = natural_size,
@@ -163,19 +163,19 @@ StillImage::StillImage(Gfx::IntSize natural_size, bool can_decode_at_reduced_siz
 {
 }
 
-StillImage::~StillImage()
+EncodedImage::~EncodedImage()
 {
     auto& registry = resources_registered_with_compositors();
     MutexLocker locker(registry.mutex);
     for (auto& [poster, resources] : registry.resources_by_poster) {
-        if (!resources.still_image_ids.remove(id()))
+        if (!resources.encoded_image_ids.remove(id()))
             continue;
         auto encoded_message = MUST(Messages::CompositorWebContentServer::UnregisterImageFrame::static_encode(m_resource.id));
         (void)poster->try_post(encoded_message);
     }
 }
 
-void StillImage::set_pixels(Optional<Gfx::DecodedImageFrame> pixels)
+void EncodedImage::set_pixels(Optional<Gfx::DecodedImageFrame> pixels)
 {
     MutexLocker locker(resources_registered_with_compositors().mutex);
     // NB: The old frame unregisters itself as it is destroyed, which takes the lock, so it outlasts the locker.
@@ -230,23 +230,23 @@ static bool register_images_with_compositor(IPC::ThreadSafeMessagePoster& poster
         return false;
     auto& registered_identities = resources->value.image_frame_identities_by_id;
     Vector<Compositing::DisplayListImageFrameResource> frames;
-    Vector<Compositing::StillImageResource> still_images;
+    Vector<Compositing::EncodedImageResource> encoded_images;
     auto post_frames = [&] {
         auto encoded_message = MUST(Messages::CompositorWebContentServer::RegisterImageFrames::static_encode(frames));
         frames.clear();
         return poster.try_post(encoded_message);
     };
-    auto post_still_images = [&] {
-        auto encoded_message = MUST(Messages::CompositorWebContentServer::RegisterStillImages::static_encode(still_images));
-        still_images.clear();
+    auto post_encoded_images = [&] {
+        auto encoded_message = MUST(Messages::CompositorWebContentServer::RegisterEncodedImages::static_encode(encoded_images));
+        encoded_images.clear();
         return poster.try_post(encoded_message);
     };
     for (auto const& image : images) {
-        if (auto const* still_image = image.still_image) {
-            if (resources->value.still_image_ids.set(still_image->id()) != AK::HashSetResult::InsertedNewEntry)
+        if (auto const* encoded_image = image.encoded_image) {
+            if (resources->value.encoded_image_ids.set(encoded_image->id()) != AK::HashSetResult::InsertedNewEntry)
                 continue;
-            still_images.append(still_image->resource_while_registry_is_locked());
-            if (still_images.size() == max_still_images_per_message && !post_still_images())
+            encoded_images.append(encoded_image->resource_while_registry_is_locked());
+            if (encoded_images.size() == max_encoded_images_per_message && !post_encoded_images())
                 return false;
             continue;
         }
@@ -258,7 +258,7 @@ static bool register_images_with_compositor(IPC::ThreadSafeMessagePoster& poster
         if (frames.size() == max_image_frames_per_message && !post_frames())
             return false;
     }
-    if (!still_images.is_empty() && !post_still_images())
+    if (!encoded_images.is_empty() && !post_encoded_images())
         return false;
     return frames.is_empty() || post_frames();
 }
@@ -811,9 +811,9 @@ void CompositorConnection::request_image_decoder_channel()
     ensure_image_decoder_channel();
 }
 
-void CompositorConnection::decode_still_image(StillImage const& image, u8 reduction_denominator, Function<void(bool is_decoded)> on_done)
+void CompositorConnection::decode_still_image(EncodedImage const& image, u8 reduction_denominator, Function<void(bool is_decoded)> on_done)
 {
-    FfiDrawnImage const images[] { { .frame = nullptr, .still_image = &image } };
+    FfiDrawnImage const images[] { { .frame = nullptr, .encoded_image = &image } };
     if (!can_send_message_to_compositor() || !register_images_with_compositor(*m_poster, images)) {
         on_done(true);
         return;
@@ -1029,7 +1029,7 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
     Vector<Compositing::ImageFrameResourceId> staged_image_frame_ids;
     staged_image_frame_ids.ensure_capacity(staged_images.size());
     for (auto const& image : staged_images)
-        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image.still_image ? image.still_image->id() : image.frame->id() });
+        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image.encoded_image ? image.encoded_image->id() : image.frame->id() });
     Optional<Gfx::ShareableBitmap> target;
     if (target_bitmap)
         target = Gfx::ShareableBitmap { const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap)), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
@@ -1037,23 +1037,23 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
     return message_poster.try_post(encoded_message);
 }
 
-extern "C" WEB_API Web::Compositor::StillImage* web_still_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id);
-extern "C" WEB_API void web_still_image_destroy(Web::Compositor::StillImage*);
-extern "C" WEB_API void web_still_image_set_pixels(Web::Compositor::StillImage*, Gfx::DecodedImageFrame const*);
+extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id);
+extern "C" WEB_API void web_encoded_image_destroy(Web::Compositor::EncodedImage*);
+extern "C" WEB_API void web_encoded_image_set_pixels(Web::Compositor::EncodedImage*, Gfx::DecodedImageFrame const*);
 
-extern "C" WEB_API Web::Compositor::StillImage* web_still_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id)
+extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer const& encoded_data, u64* id)
 {
-    auto* image = new Web::Compositor::StillImage({ natural_width, natural_height }, can_decode_at_reduced_sizes, encoded_data);
+    auto* image = new Web::Compositor::EncodedImage({ natural_width, natural_height }, can_decode_at_reduced_sizes, encoded_data);
     *id = image->id();
     return image;
 }
 
-extern "C" WEB_API void web_still_image_destroy(Web::Compositor::StillImage* image)
+extern "C" WEB_API void web_encoded_image_destroy(Web::Compositor::EncodedImage* image)
 {
     delete image;
 }
 
-extern "C" WEB_API void web_still_image_set_pixels(Web::Compositor::StillImage* image, Gfx::DecodedImageFrame const* frame)
+extern "C" WEB_API void web_encoded_image_set_pixels(Web::Compositor::EncodedImage* image, Gfx::DecodedImageFrame const* frame)
 {
     image->set_pixels(frame ? Optional<Gfx::DecodedImageFrame> { *frame } : OptionalNone {});
 }

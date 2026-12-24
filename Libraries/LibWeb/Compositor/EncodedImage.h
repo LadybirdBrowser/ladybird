@@ -20,15 +20,15 @@ namespace Web::Compositor {
 // A still image that can be decoded again from its data. A compositor whose display lists draw it by its id has it decoded
 // itself, so its pixels come and go without this process. painting/drawn_image.rs owns it, on whichever threads hold a display
 // list that draws it.
-class StillImage {
-    AK_MAKE_NONCOPYABLE(StillImage);
-    AK_MAKE_NONMOVABLE(StillImage);
+class EncodedImage {
+    AK_MAKE_NONCOPYABLE(EncodedImage);
+    AK_MAKE_NONMOVABLE(EncodedImage);
 
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    StillImage(Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer encoded_data);
-    ~StillImage();
+    EncodedImage(Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes, Core::AnonymousBuffer encoded_data);
+    ~EncodedImage();
 
     u64 id() const { return m_resource.id.value(); }
     Gfx::IntSize natural_size() const { return m_resource.natural_size; }
@@ -38,10 +38,10 @@ public:
     // The pixels the image has in this process, if any, which a compositor starts out with.
     void set_pixels(Optional<Gfx::DecodedImageFrame>);
     // Only while the registry of what the compositors have registered is locked, which guards the pixels.
-    Compositing::StillImageResource const& resource_while_registry_is_locked() const { return m_resource; }
+    Compositing::EncodedImageResource const& resource_while_registry_is_locked() const { return m_resource; }
 
 private:
-    Compositing::StillImageResource m_resource;
+    Compositing::EncodedImageResource m_resource;
 };
 
 }
