@@ -51,6 +51,7 @@
 #include <LibWeb/HTML/VideoTrack.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/InvalidateDisplayList.h>
@@ -514,7 +515,7 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
     }
 
     // NB: The element's relevant global follows its node document, so the old document's global stops keeping it alive.
-    relevant_window_or_worker_global_scope(old_document).set_has_pending_activity(*this, false);
+    set_has_pending_activity(old_document.relevant_settings_object(), *this, false);
 
     // NB: The became-inactive transition synthesized when moving into a document that is not fully active stops any
     //     in-flight fetch, and the became-active transition synthesized when moving back into a fully active document
@@ -2816,7 +2817,7 @@ void HTMLMediaElement::set_delaying_the_load_event(bool delaying)
 
 void HTMLMediaElement::update_pending_activity()
 {
-    relevant_window_or_worker_global_scope(*this).set_has_pending_activity(*this, DOM::RustFFI::rust_html_media_should_be_kept_alive(this));
+    set_has_pending_activity(document().relevant_settings_object(), *this, DOM::RustFFI::rust_html_media_should_be_kept_alive(this));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#allowed-to-play

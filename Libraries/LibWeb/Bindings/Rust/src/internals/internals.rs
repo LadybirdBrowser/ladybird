@@ -237,11 +237,11 @@ unsafe extern "C" {
     ) -> NonNull<c_void>;
 
     /// Whether the wrappable is an event target that has pending activity in the window of the document, if it is not
-    /// null, or else in the relevant global, the Window or WorkerGlobalScope of the realm of its wrapper.
+    /// null, or else in the global object of the settings object of its wrapper's realm.
     fn web_internals_has_pending_activity(
         wrappable: NonNull<c_void>,
         document: *mut c_void,
-        relevant_global: NonNull<c_void>,
+        relevant_settings_object: *mut c_void,
     ) -> bool;
 
     /// The HTML::Window of the HTML::WindowProxy, if it is not null, or else the wrappable if it is a Window, or null.
@@ -1565,7 +1565,7 @@ impl Internals {
     /// or else in its relevant global object.
     pub(crate) fn has_pending_activity<'w>(
         &self,
-        _cx: &mut BrandedCallContext<'w>,
+        cx: &mut BrandedCallContext<'w>,
         object: world::Object<'w>,
         document: Option<CppInterface>,
     ) -> WebIdlResult<bool> {
@@ -1574,11 +1574,10 @@ impl Internals {
             return Ok(false);
         };
         let document = document.map_or(core::ptr::null_mut(), |document| document.cell_ptr().as_ptr());
-        let relevant_global = wrappable_of(&object.shape().realm().global_object())
-            .expect("the global object of a realm of LibWeb is a wrapper");
-        // SAFETY: The wrapper keeps its wrappable alive, the wrapper of the document its document, and the realm its global
-        //         object.
-        Ok(unsafe { web_internals_has_pending_activity(wrappable, document, relevant_global) })
+        let relevant_settings_object = settings_object_of_realm(cx.vm(), object.shape().realm());
+        // SAFETY: The wrapper keeps its wrappable alive, the wrapper of the document its document, and the realm its
+        //         settings object.
+        Ok(unsafe { web_internals_has_pending_activity(wrappable, document, relevant_settings_object.as_ptr()) })
     }
 
     /// Whether both values are ECMAScript functions that run the same compiled code.

@@ -81,6 +81,7 @@
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
@@ -2999,7 +3000,7 @@ FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
 FlatPtr web_internals_devtools_properties_text(void* context, DevToolsPropertiesSteps, bool with_prototype);
 GC::Cell* web_internals_world_realm_execution_context(HTML::Window&, FlatPtr world_name);
 GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject&, GC::Cell& world_realm, FlatPtr source);
-bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, Bindings::Wrappable& relevant_global);
+bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, HTML::EnvironmentSettingsObject&);
 HTML::Window* web_internals_window_of(HTML::WindowProxy*, Bindings::Wrappable*);
 bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
 }
@@ -3016,14 +3017,14 @@ GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject& set
     return HTML::ClassicScript::create({}, Utf16String::adopt_raw(source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm).ptr();
 }
 
-bool web_internals_has_pending_activity(Bindings::Wrappable& wrappable, DOM::Document* document, Bindings::Wrappable& relevant_global)
+bool web_internals_has_pending_activity(Bindings::Wrappable& wrappable, DOM::Document* document, HTML::EnvironmentSettingsObject& relevant_settings_object)
 {
     auto* target = as_if<DOM::EventTarget>(wrappable);
     if (!target)
         return false;
     if (document)
-        return document->window() && document->window()->has_pending_activity(*target);
-    return HTML::relevant_window_or_worker_global_scope(as<DOM::EventTarget>(relevant_global)).has_pending_activity(*target);
+        return document->window() && HTML::has_pending_activity(document->window()->relevant_settings_object(), *target);
+    return HTML::has_pending_activity(relevant_settings_object, *target);
 }
 
 HTML::Window* web_internals_window_of(HTML::WindowProxy* window_proxy, Bindings::Wrappable* wrappable)
