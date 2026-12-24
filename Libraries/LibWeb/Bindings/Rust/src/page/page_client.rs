@@ -46,6 +46,15 @@ type ReceiveRumbleEffects =
 
 unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
+    fn web_page_client_maximum_frames_per_second(page_client: *mut c_void) -> f64;
+    fn web_page_client_wait_for_display_tick(page_client: *mut c_void) -> bool;
+    fn web_page_client_page_did_report_worker_exception(
+        page_client: *mut c_void,
+        message: usize,
+        filename: usize,
+        lineno: u32,
+        colno: u32,
+    );
     fn web_page_client_page_did_close_shared_worker(page_client: *mut c_void);
     fn web_page_client_set_virtual_gamepad_button(page_client: *mut c_void, handle: u32, button: i32, down: bool);
     fn web_page_client_set_virtual_gamepad_axis(page_client: *mut c_void, handle: u32, axis: i32, value: i16);
@@ -145,6 +154,36 @@ impl CppPageClient {
     pub(crate) fn id(&self) -> u64 {
         // SAFETY: The page client is live.
         unsafe { web_page_client_id(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn maximum_frames_per_second(&self) -> f64 {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_maximum_frames_per_second(self.0.as_ptr()) }
+    }
+
+    /// Whether the dedicated worker of the client will hear of a display tick, or of a refusal to wait for one.
+    pub(crate) fn wait_for_display_tick(&self) -> bool {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_wait_for_display_tick(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn page_did_report_worker_exception(
+        &self,
+        message: &Utf16String,
+        filename: &Utf16String,
+        lineno: u32,
+        colno: u32,
+    ) {
+        // SAFETY: The page client is live, and the strings are lent for the call.
+        unsafe {
+            web_page_client_page_did_report_worker_exception(
+                self.0.as_ptr(),
+                message.raw_identity(),
+                filename.raw_identity(),
+                lineno,
+                colno,
+            );
+        }
     }
 
     pub(crate) fn page_did_close_shared_worker(&self) {

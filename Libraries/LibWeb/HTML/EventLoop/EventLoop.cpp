@@ -56,6 +56,7 @@ namespace Web::HTML {
 extern "C" {
 // Called by Bindings/Rust/src/html/event_loop.rs.
 EventLoop* web_html_responsible_event_loop(EnvironmentSettingsObject&);
+bool web_html_event_loop_execution_paused(EventLoop&);
 void web_html_event_loop_remove_all_tasks(EventLoop&);
 void web_html_event_loop_discard_further_tasks(EventLoop&);
 void web_html_event_loop_destroy_once_script_has_finished(EventLoop&);
@@ -2302,6 +2303,11 @@ void EventLoop::unpause(Badge<PauseHandle>, EnvironmentSettingsObject const& glo
 EventLoop* web_html_responsible_event_loop(EnvironmentSettingsObject& settings_object)
 {
     return &settings_object.responsible_event_loop();
+}
+
+bool web_html_event_loop_execution_paused(EventLoop& event_loop)
+{
+    return event_loop.execution_paused();
 }
 
 void web_html_event_loop_remove_all_tasks(EventLoop& event_loop)

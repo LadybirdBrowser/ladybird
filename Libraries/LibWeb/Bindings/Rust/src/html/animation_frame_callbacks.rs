@@ -21,14 +21,12 @@ use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::callback_map::CallbackMap;
-use crate::html::dedicated_worker_global_scope::web_html_dedicated_worker_global_scope_is_supported;
-use crate::html::worker_global_scope::WorkerGlobalScope;
+use crate::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScope;
 
 unsafe extern "C" {
     fn web_html_run_animation_frame_steps(steps: *mut c_void, now: f64);
     fn web_html_window_did_request_animation_frame(window: *mut c_void, callback_count: usize);
     fn web_html_window_did_cancel_animation_frame(window: *mut c_void, callback_count: usize);
-    fn web_html_dedicated_worker_global_scope_will_request_animation_frame(global_scope: *mut c_void) -> bool;
 }
 
 /// A callback that runs when the animation frame callbacks run.
@@ -225,12 +223,14 @@ pub(crate) unsafe fn request_animation_frame(
     //        animation frame callbacks'.
 
     // 1. If this is not supported, then throw a "NotSupportedError" DOMException.
-    // NB: A supported DedicatedWorkerGlobalScope schedules its rendering update as well, which runs the callback added
-    //     below as it comes later.
     // SAFETY: Guaranteed by the caller.
-    if !unsafe { web_html_dedicated_worker_global_scope_will_request_animation_frame(global_scope.as_ptr()) } {
+    let dedicated_worker_global_scope = unsafe { DedicatedWorkerGlobalScope::of(global_scope.as_ptr()) };
+    if !dedicated_worker_global_scope.is_supported() {
         return Err(not_supported_error("requestAnimationFrame"));
     }
+
+    // NB: The rendering update comes later, and runs the callback that is added below.
+    DedicatedWorkerGlobalScope::schedule_rendering_update(dedicated_worker_global_scope);
 
     // 2. Let target be this's target object.
     // NB: For a DedicatedWorkerGlobalScope, the target object is the DedicatedWorkerGlobalScope itself.
@@ -266,7 +266,7 @@ pub(crate) unsafe fn cancel_animation_frame(
 
     // 1. If this is not supported, then throw a "NotSupportedError" DOMException.
     // SAFETY: Guaranteed by the caller.
-    if !web_html_dedicated_worker_global_scope_is_supported(unsafe { WorkerGlobalScope::of(global_scope.as_ptr()) }) {
+    if !unsafe { DedicatedWorkerGlobalScope::of(global_scope.as_ptr()) }.is_supported() {
         return Err(not_supported_error("cancelAnimationFrame"));
     }
 
@@ -299,11 +299,18 @@ pub extern "C" fn web_html_global_scope_run_the_animation_frame_callbacks(
     global_scope: &LentCppCell<cpp_class::EventTarget>,
     now: f64,
 ) -> usize {
-    let vm = global_scope.vm();
     // SAFETY: C++ lends a live Window or DedicatedWorkerGlobalScope.
-    let Some(animation_frame_callbacks) =
-        (unsafe { animation_frame_callbacks_if_any(NonNull::from(global_scope).cast()) })
-    else {
+    unsafe { run_the_animation_frame_callbacks(global_scope.vm(), NonNull::from(global_scope).cast(), now) }
+}
+
+/// See web_html_global_scope_run_the_animation_frame_callbacks().
+///
+/// # Safety
+///
+/// `global_scope` must be the start of the cell of a live Window or DedicatedWorkerGlobalScope.
+pub(crate) unsafe fn run_the_animation_frame_callbacks(vm: &Vm, global_scope: NonNull<c_void>, now: f64) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let Some(animation_frame_callbacks) = (unsafe { animation_frame_callbacks_if_any(global_scope) }) else {
         return 0;
     };
 

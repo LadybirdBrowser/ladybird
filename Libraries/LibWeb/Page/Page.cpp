@@ -2272,9 +2272,13 @@ void web_page_client_request_extension_change_for_testing(HTML::Window& window, 
 
 // Called by Bindings/Rust/src/page/page.rs.
 PageClient* web_page_client(Page&);
+void web_page_prepare_canvas_contexts_for_compositing(Page&);
 
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
+double web_page_client_maximum_frames_per_second(PageClient const&);
+bool web_page_client_wait_for_display_tick(PageClient&);
+void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
 void web_page_client_page_did_close_shared_worker(PageClient&);
 void web_page_client_set_virtual_gamepad_button(PageClient&, Gamepad::GamepadHandle, i32 button, bool down);
 void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandle, i32 axis, i16 value);
@@ -2340,9 +2344,29 @@ PageClient* web_page_client(Page& page)
     return &page.client();
 }
 
+void web_page_prepare_canvas_contexts_for_compositing(Page& page)
+{
+    page.prepare_canvas_contexts_for_compositing();
+}
+
 u64 web_page_client_id(PageClient const& page_client)
 {
     return page_client.id().value();
+}
+
+double web_page_client_maximum_frames_per_second(PageClient const& page_client)
+{
+    return page_client.maximum_frames_per_second();
+}
+
+bool web_page_client_wait_for_display_tick(PageClient& page_client)
+{
+    return page_client.wait_for_display_tick();
+}
+
+void web_page_client_page_did_report_worker_exception(PageClient& page_client, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno)
+{
+    page_client.page_did_report_worker_exception(Utf16String::from_raw(message), Utf16String::from_raw(filename), lineno, colno);
 }
 
 void web_page_client_page_did_close_shared_worker(PageClient& page_client)
