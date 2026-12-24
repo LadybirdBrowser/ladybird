@@ -16,7 +16,7 @@ use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
 use crate::gc::sweep::Sweep;
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::gc::weak::GcWeak;
 use crate::interpreter::vm::Vm;
 use crate::jit::dependencies::{CellId, Dependency};
@@ -88,6 +88,11 @@ unsafe impl Trace for DictionaryPropertyTable {
         for property_key in unsafe { self.table.borrow_for_trace() }.keys() {
             property_key.trace(visitor);
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: Every change of the table borrows the GcRefCell mutably or dirties the table.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 
@@ -397,6 +402,11 @@ unsafe impl Trace for ShapeStorage {
             extra.trace(visitor);
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: Whatever changes the extra, which is outside the heap, dirties the shape.
+        unsafe { EdgeStores::assume_recorded() }
+    }
 }
 
 // SAFETY: Visits the keys.
@@ -442,18 +452,19 @@ unsafe impl Trace for RareData {
 
 define_cell!(Shape, Other);
 
-// SAFETY: Visits the realm, the prototype, the validity, the previous shape, the descriptors or property table and what
-// the storage owns.
-unsafe impl Trace for Shape {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.realm.trace(visitor);
-        self.prototype.trace(visitor);
-        self.prototype_chain_validity.trace(visitor);
-        self.previous.trace(visitor);
-        self.property_storage.trace(visitor);
-        self.storage.trace(visitor);
-    }
-}
+// SAFETY: The other fields are numbers and flags.
+libgc_api::trace_fields!(unsafe Shape {
+    realm,
+    prototype,
+    prototype_chain_validity,
+    previous,
+    property_storage,
+    storage;
+    untraced: header,
+    flags,
+    property_count,
+    dictionary_generation,
+});
 
 fn prototype_address(prototype: Option<Gc<Object>>) -> usize {
     prototype.map_or(0, |prototype| prototype.as_ptr().addr())

@@ -9,7 +9,7 @@
 use core::cell::{Cell, RefCell};
 
 use crate::gc::class::{GcCell, define_cell};
-use crate::gc::visitor::{Trace, Visitor};
+use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::gc::weak::GcWeak;
 use crate::interpreter::vm::Vm;
 use crate::jit::dependencies::{CellId, Dependency};
@@ -63,6 +63,11 @@ define_cell!(WatchpointSet, Other);
 // SAFETY: A watchpoint set only holds weak references to what watches it.
 unsafe impl Trace for WatchpointSet {
     fn trace(&self, _: &mut Visitor) {}
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: See above.
+        unsafe { EdgeStores::assume_no_edges() }
+    }
 }
 
 impl WatchpointSet {

@@ -66,9 +66,9 @@ unsafe impl Trace for EventTargetDataField {
         }
     }
 
-    // NB: The data is outside the heap. ensure() and record_change() dirty the target for what changes in it.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The data is outside the heap, and ensure() and record_change() dirty the target for what changes in it.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

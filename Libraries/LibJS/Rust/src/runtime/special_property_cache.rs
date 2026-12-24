@@ -16,9 +16,10 @@
 
 use core::cell::Cell;
 
+use libgc_api::Trace;
+
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{Class, GcCell, define_cell};
-use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::RecordedCell;
@@ -87,9 +88,11 @@ enum DefaultConversion {
 }
 
 #[repr(C)]
+#[derive(Trace)]
 pub struct SpecialPropertyCache {
     header: CellHeader,
     /// The class of the objects the cache knows of, since objects of different classes can have the same shape.
+    #[gc(untraced)]
     class: Cell<Option<&'static Class>>,
     /// Whether objects of more than one class had the shape, which the cache gives up on.
     gave_up: Cell<bool>,
@@ -103,26 +106,11 @@ pub struct SpecialPropertyCache {
     /// What %Object.prototype.toString% gives for the objects, while that is known.
     object_to_string: RecordedCell<Option<Gc<PrimitiveString>>>,
     /// Whether ToPrimitive gives object_to_string with the preferred type string, and with the others.
+    #[gc(untraced)]
     default_conversions: [Cell<DefaultConversion>; 2],
 }
 
 define_cell!(SpecialPropertyCache, Other);
-
-// SAFETY: Visits the values and the string the cache knows, and the validity it watches.
-unsafe impl Trace for SpecialPropertyCache {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        // NB: The fields are visited in place, so that a collection that moves their cells rewrites them here rather
-        //     than keeping the cells where they are.
-        self.watched_prototype_chain_validity.trace(visitor);
-        self.values.trace(visitor);
-        self.object_to_string.trace(visitor);
-    }
-
-    // NB: Every field it visits is a recorded cell.
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
-    }
-}
 
 impl SpecialPropertyCache {
     fn create(vm: &Vm) -> Gc<SpecialPropertyCache> {

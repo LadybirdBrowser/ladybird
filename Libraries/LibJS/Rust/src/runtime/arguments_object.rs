@@ -11,11 +11,10 @@ use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
-use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::environment::Environment;
-use crate::layout::member::{NullableMember, RecordedCell};
+use crate::layout::member::{NullableMember, RecordedCell, ValueStorageSlot};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -28,7 +27,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 use crate::runtime::value::same_value;
-use crate::runtime::value_storage;
 
 const ARGUMENTS_OBJECT_NAMED_PROPERTY_COUNT: usize = 3;
 
@@ -51,33 +49,16 @@ const _: () = assert!(!core::mem::needs_drop::<ArgumentsObject>());
 /// The [[ParameterMap]] of an arguments object: the indices below `mapped_count` map to the parameters that the mapped
 /// argument names of the function's shared data give them, which every arguments object of the function shares, except
 /// the indices it no longer maps.
+#[derive(Trace)]
 struct ParameterMap {
     shared_data: NullableMember<SharedFunctionInstanceData>,
     mapped_count: Cell<u32>,
     /// A bit for each mapped index that no longer maps, 32 to an Int32 value, in value storage, or null while every
     /// index maps.
-    unmapped: Cell<*mut Value>,
+    unmapped: ValueStorageSlot,
 }
 
 const UNMAPPED_BITS_PER_VALUE: usize = 32;
-
-// SAFETY: Visits the shared data, and the cell of the unmapped bits, whose values are numbers.
-unsafe impl Trace for ParameterMap {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.shared_data.trace(visitor);
-        let unmapped = self.unmapped.get();
-        if !unmapped.is_null() {
-            // SAFETY: The unmapped bits are storage that value_storage::allocate() returned.
-            let storage = unsafe { value_storage::cell(unmapped) };
-            visitor.visit_interior_pointer(&self.unmapped, storage);
-        }
-    }
-
-    // NB: The shared data is a member, and unmap() records the storage of the unmapped bits.
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
-    }
-}
 
 impl ParameterMap {
     fn is_unmapped(&self, index: usize) -> bool {
@@ -102,10 +83,7 @@ impl ParameterMap {
         if self.unmapped.get().is_null() {
             let words = (self.mapped_count.get() as usize).div_ceil(UNMAPPED_BITS_PER_VALUE);
             let words = u32::try_from(words).expect("the mapped count fits in u32");
-            let unmapped = value_storage::allocate(vm.heap(), words, Value::from_i32(0));
-            // SAFETY: The parameter map is in its arguments object, a live cell of the heap of this thread.
-            unsafe { libgc_api::member::remember(self) };
-            self.unmapped.set(unmapped);
+            self.unmapped.allocate(vm.heap(), words, Value::from_i32(0));
         }
         // SAFETY: As in is_unmapped().
         unsafe {
@@ -164,7 +142,7 @@ impl ArgumentsObject {
             parameter_map: ParameterMap {
                 shared_data: NullableMember::null(),
                 mapped_count: Cell::new(0),
-                unmapped: Cell::new(core::ptr::null_mut()),
+                unmapped: ValueStorageSlot::null(),
             },
         })
     }

@@ -44,9 +44,9 @@ unsafe impl Trace for HeapFunction {
         unsafe { (self.trace)(&raw const self.storage, visitor) };
     }
 
-    // NB: The captures are Copy, so nothing changes them in place, and a call only gets a copy of them.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
+        // SAFETY: The captures are Copy, so nothing changes them in place, and a call only gets a copy of them.
+        unsafe { EdgeStores::assume_immutable() }
     }
 }
 

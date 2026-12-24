@@ -254,7 +254,8 @@ unsafe impl Trace for PropertyKey {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
+        // SAFETY: A key has no interior mutability.
+        unsafe { EdgeStores::assume_immutable() }
     }
 }
 

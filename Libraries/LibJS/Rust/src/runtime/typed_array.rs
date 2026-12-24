@@ -12,7 +12,6 @@ use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
 use crate::gc::root::MarkedVec;
-use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::member::RecordedCell;
@@ -162,16 +161,7 @@ pub static TYPED_ARRAY_BASE_METHODS: ObjectMethods = ObjectMethods {
 define_cell!(TypedArrayBase, Object, extends: [Object], methods: TYPED_ARRAY_BASE_METHODS);
 
 // SAFETY: The viewed buffer in the storage is the only cell a TypedArrayBase adds to its Object.
-unsafe impl Trace for TypedArrayBase {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-        self.storage.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::of_parts([Object::edge_stores(), TypedArrayBaseStorage::edge_stores()])
-    }
-}
+libgc_api::trace_fields!(unsafe TypedArrayBase { base, storage; untraced: window, kind, element_size });
 
 impl Deref for TypedArrayBase {
     type Target = Object;

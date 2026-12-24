@@ -14,7 +14,7 @@ use libjs_abi::Builtin;
 use libjs_abi::direct_getter::{DirectGetter, FieldKind, WrapperLink};
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
-use crate::gc::visitor::{EdgeStores, Visitor};
+use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
@@ -69,17 +69,16 @@ pub static NATIVE_FUNCTION_METHODS: ObjectMethods = ObjectMethods {
 
 define_cell!(NativeFunction, Object, extends: [FunctionObject, Object], methods: NATIVE_FUNCTION_METHODS);
 
-// SAFETY: The realm is the only cell a NativeFunction adds to its FunctionObject; the names are strings.
-unsafe impl Trace for NativeFunction {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-        self.realm.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::of_parts([FunctionObject::edge_stores(), Member::<Realm>::edge_stores()])
-    }
-}
+// SAFETY: The realm is the only cell a NativeFunction adds to its FunctionObject; the names are strings, and the Object
+//         traces the inline storage.
+libgc_api::trace_fields!(unsafe NativeFunction {
+    base,
+    realm;
+    untraced: inline_named_storage,
+    name,
+    initial_name,
+    raw_native_function_index,
+});
 
 impl Deref for NativeFunction {
     type Target = FunctionObject;
@@ -851,15 +850,7 @@ define_cell!(
 );
 
 // SAFETY: The index is a number; everything else is the NativeFunction's.
-unsafe impl Trace for RawNativeFunction {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        NativeFunction::edge_stores()
-    }
-}
+libgc_api::trace_fields!(unsafe RawNativeFunction { base });
 
 impl Deref for RawNativeFunction {
     type Target = NativeFunction;
@@ -992,15 +983,7 @@ define_cell!(
 );
 
 // SAFETY: The offsets are numbers; everything else is the RawNativeFunction's.
-unsafe impl Trace for DirectGetterFunction {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        RawNativeFunction::edge_stores()
-    }
-}
+libgc_api::trace_fields!(unsafe DirectGetterFunction { base; untraced: descriptor });
 
 impl Deref for DirectGetterFunction {
     type Target = RawNativeFunction;

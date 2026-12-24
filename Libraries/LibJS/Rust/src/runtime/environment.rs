@@ -20,7 +20,6 @@ use ak::Utf16FlyString;
 
 use crate::gc::class::{Class, Extends, GcCell, class_of, define_cell};
 use crate::gc::class_id::ClassId;
-use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::environment::DeclarativeEnvironment;
@@ -111,16 +110,15 @@ pub const ENVIRONMENT_METHODS: EnvironmentMethods = EnvironmentMethods {
 define_cell!(Environment, Other);
 
 // SAFETY: The outer environment and the shape of a declarative environment are the cells an Environment holds.
-unsafe impl Trace for Environment {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.outer.trace(visitor);
-        self.shape.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
-    }
-}
+libgc_api::trace_fields!(unsafe Environment {
+    outer,
+    shape;
+    untraced: header,
+    this_binding_status,
+    permanently_screwed_by_eval,
+    declarative,
+    inline_binding_capacity,
+});
 
 impl Environment {
     /// The Environment part of a new environment of `class`.

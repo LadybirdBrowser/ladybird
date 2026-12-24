@@ -160,10 +160,10 @@ unsafe impl Trace for SharedFunctionInstanceData {
         self.storage.trace(visitor);
     }
 
-    // NB: The storage and the other fields record their stores. The rare data is outside the heap, so rare_data()
-    //     dirties the shared data. Only full collections flush code, which trace every cell.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The storage and the other fields record their stores. The rare data is outside the heap, so rare_data()
+        //         dirties the shared data. Only full collections flush code, which trace every cell.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 
@@ -192,7 +192,8 @@ unsafe impl Trace for CallEnvironmentTemplate {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
+        // SAFETY: Nothing writes the words once the template is made.
+        unsafe { EdgeStores::assume_immutable() }
     }
 }
 

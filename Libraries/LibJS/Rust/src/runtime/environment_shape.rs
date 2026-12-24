@@ -11,7 +11,7 @@ use libgc_api::Trace;
 
 use crate::bytecode::executable_data::EnvironmentLayout;
 use crate::gc::class::{GcCell, define_cell};
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::environment::BINDING_FLAG_INITIALIZED_TO_UNDEFINED;
@@ -26,6 +26,11 @@ define_cell!(EnvironmentShape, Other);
 // SAFETY: The immutable layout holds names and flags, and no cells.
 unsafe impl Trace for EnvironmentShape {
     fn trace(&self, _: &mut Visitor) {}
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: See above.
+        unsafe { EdgeStores::assume_no_edges() }
+    }
 }
 
 impl EnvironmentShape {

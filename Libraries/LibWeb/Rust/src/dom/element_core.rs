@@ -52,9 +52,9 @@ unsafe impl Trace for ElementDataField {
         }
     }
 
-    // NB: The list is outside the heap. The functions that change it dirty the element.
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: The list is outside the heap, and the functions that change it dirty the element.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

@@ -13,7 +13,7 @@ use libgc_api::Trace;
 use smallvec::SmallVec;
 
 use crate::gc::class::{Class, ExternalMemorySize, GcCell, class_of, define_cell};
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::{CHARACTERS_TO_ATOM_CACHE_SIZE, StringToAtomCacheEntry, Vm};
 use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::member::Member;
@@ -105,6 +105,12 @@ unsafe impl Trace for PrimitiveString {
             DeferredKind::None | DeferredKind::Inline => {}
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: A string starts with its edges and only loses them, when it resolves, which dirties it as its external
+        //         memory changes.
+        unsafe { EdgeStores::assume_recorded() }
+    }
 }
 
 #[repr(C)]
@@ -134,11 +140,7 @@ pub struct Substring {
 const _: () = assert!(size_of::<Substring>() == 16);
 
 // SAFETY: The characters hold no cells.
-unsafe impl Trace for InlineString {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-    }
-}
+libgc_api::trace_fields!(unsafe InlineString { base; untraced: characters });
 
 /// OPTIMIZATION: Copies the at most INLINE_STRING_CAPACITY bytes of `source` to the start of `destination` with two
 ///               overlapping moves of a fixed size, which is cheaper than a call to memcpy for so few bytes.

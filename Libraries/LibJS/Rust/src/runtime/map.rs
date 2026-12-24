@@ -14,7 +14,7 @@ use libgc_api::Trace;
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::visitor::Visitor;
+use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -137,6 +137,11 @@ unsafe impl<V: StoredValue> Trace for Storage<V> {
                 entry.value.trace_owned(visitor);
             }
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: The entries only change through a GcRefCell that is borrowed mutably, and which dirties the cell.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 

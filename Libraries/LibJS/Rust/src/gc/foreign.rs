@@ -57,7 +57,8 @@ unsafe impl Trace for ForeignCellSlot {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: set() records every store.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 
@@ -93,6 +94,6 @@ unsafe impl Trace for ForeignCellMember {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        Member::<ForeignCell>::edge_stores()
     }
 }

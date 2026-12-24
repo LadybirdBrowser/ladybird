@@ -9,7 +9,6 @@ use core::ops::Deref;
 use ak::Utf16FlyString;
 
 use crate::gc::class::{GcCell, define_cell};
-use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 pub use crate::layout::environment::GlobalEnvironment;
@@ -28,20 +27,8 @@ use crate::runtime::property_key::PropertyKey;
 
 define_cell!(GlobalEnvironment, Other, extends: [Environment]);
 
-// SAFETY: Visits the outer environment and the three records a global environment holds.
-unsafe impl Trace for GlobalEnvironment {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-        self.object_record.trace(visitor);
-        self.global_this_value.trace(visitor);
-        self.declarative_record.trace(visitor);
-    }
-
-    // NB: The three records are in recorded cells.
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
-    }
-}
+// SAFETY: The outer environment and the three records are the cells a global environment holds.
+libgc_api::trace_fields!(unsafe GlobalEnvironment { base, object_record, global_this_value, declarative_record });
 
 impl Deref for GlobalEnvironment {
     type Target = Environment;

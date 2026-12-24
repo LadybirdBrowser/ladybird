@@ -77,7 +77,8 @@ unsafe impl Trace for crate::layout::cell::CellHeader {
     fn trace(&self, _: &mut Visitor<'_>) {}
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::NoEdges
+        // SAFETY: The header is numbers.
+        unsafe { EdgeStores::assume_no_edges() }
     }
 }
 
@@ -91,7 +92,8 @@ unsafe impl<T> Trace for Gc<T> {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
+        // SAFETY: A Gc has no interior mutability.
+        unsafe { EdgeStores::assume_immutable() }
     }
 }
 
@@ -107,7 +109,10 @@ unsafe impl Trace for crate::layout::execution_context::ScriptOrModule {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
+        EdgeStores::of_parts([
+            Gc::<crate::script::Script>::edge_stores(),
+            Gc::<crate::runtime::module::Module>::edge_stores(),
+        ])
     }
 }
 
@@ -119,7 +124,8 @@ unsafe impl<T> Trace for Member<T> {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: store_member() records every store.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 
@@ -131,7 +137,8 @@ unsafe impl<T> Trace for NullableMember<T> {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Recorded
+        // SAFETY: store_member() records every store.
+        unsafe { EdgeStores::assume_recorded() }
     }
 }
 
@@ -148,7 +155,8 @@ unsafe impl Trace for Value {
     }
 
     fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
+        // SAFETY: A Value has no interior mutability.
+        unsafe { EdgeStores::assume_immutable() }
     }
 }
 

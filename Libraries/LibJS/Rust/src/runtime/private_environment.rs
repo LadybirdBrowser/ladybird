@@ -9,7 +9,6 @@ use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
-use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 pub use crate::layout::environment::PrivateEnvironment;
@@ -19,7 +18,7 @@ use crate::runtime::symbol::Symbol;
 
 /// A Private Name, whose private elements are the properties an object stores under its symbol, which nothing outside
 /// the engine ever sees.
-#[derive(Clone)]
+#[derive(Clone, Trace)]
 pub struct PrivateName {
     pub symbol: Gc<Symbol>,
     pub description: Utf16FlyString,
@@ -57,17 +56,6 @@ impl PrivateName {
     }
 }
 
-// SAFETY: The symbol is the only cell a private name holds.
-unsafe impl Trace for PrivateName {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.symbol.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::Immutable
-    }
-}
-
 /// The parts of a private environment the interpreter does not read.
 #[derive(Trace)]
 pub struct PrivateEnvironmentStorage {
@@ -79,20 +67,8 @@ const _: () = assert!(size_of::<PrivateEnvironment>() == 48);
 
 define_cell!(PrivateEnvironment, Other);
 
-// SAFETY: Visits the outer environment and the names.
-unsafe impl Trace for PrivateEnvironment {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.outer.trace(visitor);
-        self.storage.trace(visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::of_parts([
-            NullableMember::<PrivateEnvironment>::edge_stores(),
-            PrivateEnvironmentStorage::edge_stores(),
-        ])
-    }
-}
+// SAFETY: The outer environment and the names hold all its cells.
+libgc_api::trace_fields!(unsafe PrivateEnvironment { outer, storage; untraced: header });
 
 impl PrivateEnvironment {
     /// The constructor, which only NewPrivateEnvironment calls.

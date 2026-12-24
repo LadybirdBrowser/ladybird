@@ -64,7 +64,6 @@ use super::prefix::NodePrefix;
 use super::prefix::ParentNodePrefix;
 use super::qualified_name::QualifiedNameImpl;
 use super::trace::configure_write_barriers;
-use super::trace::edge_stores_of_field;
 use crate::stage::MainThread;
 use crate::svg::svg_element::SvgElementState;
 
@@ -185,7 +184,7 @@ macro_rules! element_object {
             }
 
             fn edge_stores() -> EdgeStores {
-                edge_stores_of_field(|object: &Self| &object.$field)
+                EdgeStores::of_field(|object: &Self| &object.$field)
             }
         }
 
@@ -603,7 +602,7 @@ fn type_info_of_class(class_id: NodeClassId, layout: NodeClassId) -> CellTypeInf
 fn edge_stores_of_class(class_id: NodeClassId, layout: NodeClassId) -> EdgeStores {
     let flags = class_id.facts().flags;
     if flags & (NODE_OBJECT_PAYLOAD_HAS_EDGES | NODE_OBJECT_PAYLOAD_HAS_EXTERNAL_MEMORY) != 0 {
-        return EdgeStores::Unrecorded;
+        return EdgeStores::UNRECORDED;
     }
     match (element_steps::payload_class(class_id), layout) {
         (Some(payload), _) => (payload.edge_stores)(),

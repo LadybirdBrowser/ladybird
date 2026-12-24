@@ -64,7 +64,6 @@ use super::qualified_name::QualifiedNameImpl;
 use super::shadow_root;
 use super::slots::ShadowRootCore;
 use super::trace::configure_write_barriers;
-use super::trace::edge_stores_of_field;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -487,7 +486,7 @@ macro_rules! node_object {
             }
 
             fn edge_stores() -> EdgeStores {
-                EdgeStores::of_parts([$(edge_stores_of_field(|object: &Self| &object.$field)),+])
+                EdgeStores::of_parts([$(EdgeStores::of_field(|object: &Self| &object.$field)),+])
             }
         }
 
