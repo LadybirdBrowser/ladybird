@@ -30,7 +30,6 @@ use super::media_stream_constraints::{
 use super::media_stream_track::{AnyMediaStreamTrack, DisplayCaptureSurface, MediaStreamTrack, MediaStreamTrackKind};
 use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::DOMStringOrDOMStringSequence;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::CppWindow;
@@ -829,7 +828,7 @@ fn take_list<'vm, T: Trace + Clone + 'static>(vm: &'vm Vm, list: &GcRefCell<Vec<
 }
 
 impl MediaDevices {
-    fn create(vm: &Vm, window: CppWindow) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, window: CppWindow) -> Ref<Self> {
         let media_devices = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             window,
@@ -2729,11 +2728,6 @@ fn platform_device_id(track: &MediaStreamTrack) -> Option<Utf16String> {
         let device_id = web_media_devices_platform_device_id(track.media().as_ptr());
         (device_id != 0).then(|| Utf16String::from_raw_owned(device_id))
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_devices_create(window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
-    cell_into_abi(MediaDevices::create(window.vm(), CppWindow::from_lent(window)))
 }
 
 #[unsafe(no_mangle)]

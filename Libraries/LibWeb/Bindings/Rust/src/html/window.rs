@@ -9,24 +9,26 @@
 
 //! The members of Window that are implemented in Rust, https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-window-object
 
+use core::cell::Cell;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, PropertyDescriptor, PropertyKey, Realm, Trace, Value,
-    Vm, is_host_instance_of,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, PropertyDescriptor, PropertyKey, Realm,
+    Trace, Value, Vm, is_host_instance_of,
 };
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 use libweb_rust::NativeMediaList;
 use libweb_rust::computed_style_read::computed_style_declarations;
-use libweb_rust::dom::bindings::{HookException, OnMainThreadByContract};
+use libweb_rust::dom::bindings::{CloseWatcherManager, HookException, OnMainThreadByContract};
 use libweb_rust::dom::find_in_page;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::conversions::{window_proxy_in_realm, window_proxy_object};
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -34,10 +36,10 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{
-    Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks, wrap,
+    Interface, Ref, cell_into_abi, implementation_of, with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::realm_data::{realm_data, wrapper_world_of};
+use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -47,6 +49,7 @@ use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
 use crate::css::screen::Screen;
 use crate::css::visual_viewport::VisualViewport;
+use crate::dom::event::AnyEvent;
 use crate::html::bar_prop::BarProp;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::external::External;
@@ -55,6 +58,7 @@ use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSou
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
 use crate::html::navigable_scrolling::{ScrollBehavior, window_scroll};
+use crate::html::navigation::Navigation;
 use crate::html::navigator::Navigator;
 use crate::html::plugin::Plugin;
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
@@ -64,10 +68,166 @@ use crate::html::structured_serialize::{
 use crate::html::window_or_worker_global_scope::{
     GlobalScopeObject, global_scope_object, objects_of_global_scope, wrapped_global_scope_object,
 };
+use crate::media_capture::media_devices::MediaDevices;
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;
 use crate::speech::speech_synthesis::SpeechSynthesis;
+
+unsafe extern "C" {
+    fn web_html_window_state(window: *mut c_void) -> NonNull<c_void>;
+}
+
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window
+#[derive(Trace)]
+pub(crate) struct Window {
+    window: CppWindow,
+
+    // https://dom.spec.whatwg.org/#window-current-event
+    current_event: Cell<Option<AnyEvent>>,
+    // AD-HOC: The current event of each world other than the main one, as script of a world sees an event only while a
+    //         listener of its own world runs. At least one other browser keeps the current event for each world too.
+    current_event_of_other_worlds: GcRefCell<Vec<(CppCell, AnyEvent)>>,
+
+    // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
+    media_devices: Cell<Option<Ref<MediaDevices>>>,
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
+    close_watcher_manager: CloseWatcherManager,
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
+    navigation: Cell<Option<Ref<Navigation>>>,
+
+    // The system clipboard data that the paste event this window is dispatching pastes, if it pastes the clipboard.
+    #[gc(untraced)]
+    system_clipboard_data_being_pasted: Cell<*const c_void>,
+
+    // https://w3c.github.io/largest-contentful-paint/#has-dispatched-scroll-event
+    // Each Window has has dispatched scroll event, a boolean which is initially set to false.
+    has_dispatched_scroll_event: Cell<bool>,
+}
+
+pub(crate) type WindowRef = Gc<EmbedderCell<Window>>;
+
+static WINDOW_CLASS: EmbedderClass<Window> = EmbedderClass::new("WindowState");
+
+impl EmbedderValue for Window {
+    const CLASS: &'static EmbedderClass<Self> = &WINDOW_CLASS;
+}
+
+impl Window {
+    /// The state of the Window.
+    ///
+    /// # Safety
+    ///
+    /// `window` must be the start of the cell of a live Window.
+    pub(crate) unsafe fn of(window: *mut c_void) -> WindowRef {
+        // SAFETY: Guaranteed by the caller, and LibWeb returns the live cell that it holds.
+        unsafe { Gc::from_non_null(web_html_window_state(window).cast()) }
+    }
+
+    pub(crate) fn current_event(&self, world: WrapperWorld) -> Option<AnyEvent> {
+        if world.is_main_world() {
+            return self.current_event.get();
+        }
+        self.current_event_of_other_worlds
+            .borrow()
+            .iter()
+            .find(|(other_world, _)| other_world.as_ptr() == world.as_ptr())
+            .map(|(_, event)| *event)
+    }
+
+    pub(crate) fn set_current_event(&self, vm: &Vm, world: WrapperWorld, event: Option<AnyEvent>) {
+        if world.is_main_world() {
+            self.current_event.set(event);
+            return;
+        }
+        let mut events = self.current_event_of_other_worlds.borrow_mut(vm);
+        events.retain(|(other_world, _)| other_world.as_ptr() != world.as_ptr());
+        if let Some(event) = event {
+            // SAFETY: The world is live.
+            events.push((unsafe { CppCell::from_raw(world.as_ptr()) }, event));
+        }
+    }
+
+    // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
+    pub(crate) fn media_devices(&self, vm: &Vm) -> Ref<MediaDevices> {
+        self.media_devices.get().unwrap_or_else(|| {
+            let media_devices = MediaDevices::create(vm, self.window.clone());
+            self.media_devices.set(Some(media_devices));
+            media_devices
+        })
+    }
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
+    pub(crate) fn navigation(&self, vm: &Vm) -> Ref<Navigation> {
+        // Upon creation of the Window object, its navigation API must be set
+        // to a new Navigation object created in the Window object's relevant realm.
+        let navigation = self.navigation.get().unwrap_or_else(|| {
+            let navigation = Navigation::create(vm, self.window.clone());
+            self.navigation.set(Some(navigation));
+            navigation
+        });
+
+        // The navigation getter steps are to return this's navigation API.
+        navigation
+    }
+
+    pub(crate) fn system_clipboard_data_being_pasted(&self) -> *const c_void {
+        self.system_clipboard_data_being_pasted.get()
+    }
+
+    /// Sets the data, a Vector<SystemClipboardItem> or null, and returns the previous data.
+    pub(crate) fn replace_system_clipboard_data_being_pasted(&self, data: *const c_void) -> *const c_void {
+        self.system_clipboard_data_being_pasted.replace(data)
+    }
+
+    pub(crate) fn has_dispatched_scroll_event(&self) -> bool {
+        self.has_dispatched_scroll_event.get()
+    }
+}
+
+/// The Window that the event target is.
+fn window_state(this: &DomEventTarget) -> WindowRef {
+    // SAFETY: The bindings run the members of a Window on a live one.
+    unsafe { Window::of(window_cell(this)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_create(window: &LentCppCell<cpp_class::Window>) -> WindowRef {
+    WINDOW_CLASS.allocate(window.vm(), |_| Window {
+        window: CppWindow::from_lent(window),
+        current_event: Cell::new(None),
+        current_event_of_other_worlds: GcRefCell::new(Vec::new()),
+        media_devices: Cell::new(None),
+        close_watcher_manager: CloseWatcherManager::default(),
+        navigation: Cell::new(None),
+        system_clipboard_data_being_pasted: Cell::new(core::ptr::null()),
+        has_dispatched_scroll_event: Cell::new(false),
+    })
+}
+
+/// The MediaDevices of the Window, or null if it has not been created.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_media_devices_if_created(window: WindowRef) -> *mut c_void {
+    window.media_devices.get().map_or(core::ptr::null_mut(), cell_into_abi)
+}
+
+/// The close watcher manager, which the Window keeps.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_close_watcher_manager(window: WindowRef) -> *const CloseWatcherManager {
+    &raw const window.close_watcher_manager
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_navigation(window: WindowRef) -> *mut c_void {
+    cell_into_abi(window.navigation(Vm::of_this_thread()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_window_did_dispatch_scroll_event(window: WindowRef) {
+    window.has_dispatched_scroll_event.set(true);
+}
 
 type ReceiveOrigin = unsafe extern "C" fn(*mut c_void, *const FfiOrigin);
 
@@ -584,16 +744,24 @@ macro_rules! object_attributes {
 object_attributes! {
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history
     history => History,
-    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
-    navigation => Navigation,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frameelement
     frame_element => FrameElement,
-    /// https://dom.spec.whatwg.org/#dom-window-event
-    event => Event,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-localstorage
     local_storage => LocalStorage,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-sessionstorage
     session_storage => SessionStorage,
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
+pub(crate) fn navigation(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
+    Ok(Value::from_object(wrap(cx, window_state(this).navigation(cx.vm()))))
+}
+
+/// https://dom.spec.whatwg.org/#dom-window-event
+pub(crate) fn event(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
+    // The event getter steps are to return this’s current event.
+    let current_event = window_state(this).current_event(wrapper_world_of(cx.vm(), cx.realm()));
+    Ok(current_event.map_or(Value::UNDEFINED, |event| Value::from_object(event.wrap(cx))))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-visualviewport

@@ -61,6 +61,8 @@ public:
 
     ~Window();
 
+    GC::Ref<GC::ForeignCell> state() const { return m_state; }
+
     EnvironmentSettingsObject& relevant_settings_object() const;
     void set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject&);
 
@@ -94,9 +96,6 @@ public:
     };
     WebIDL::ExceptionOr<OpenedWindow> window_open_steps_internal(Utf16View url, Utf16View target, Utf16View features);
 
-    DOM::Event* current_event(Bindings::WrapperWorld const&) const;
-    void set_current_event(Bindings::WrapperWorld&, DOM::Event* event);
-
     CSS::Parser::ValueParserFFI::MediaFeatureEnvironment media_feature_environment() const;
 
     void fire_a_page_transition_event(Utf16FlyString const& event_name, bool persisted);
@@ -122,7 +121,7 @@ public:
     void close();
     bool closed() const;
     GC::Ref<History> history() const;
-    GC::Ref<Navigation> navigation();
+    GC::Ref<Navigation> navigation() const;
     bool origin_agent_cluster() const;
     void stop();
     void focus();
@@ -136,16 +135,13 @@ public:
     GC::Ptr<DOM::Element const> frame_element() const;
     WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> open(Optional<Utf16String> const& url, Optional<Utf16String> const& target, Optional<Utf16String> const& features);
 
-    GC::Ref<MediaCapture::MediaDevices> media_devices();
-    GC::Ptr<MediaCapture::MediaDevices> media_devices_if_created() const { return m_media_devices; }
+    GC::Ptr<MediaCapture::MediaDevices> media_devices_if_created() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
-    DOM::RustFFI::CloseWatcherManagerField& close_watcher_manager() { return m_close_watcher_manager; }
+    DOM::RustFFI::CloseWatcherManager& close_watcher_manager() const;
 
     void print();
 
     void queue_posted_message(SerializedTransferRecord, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source);
-
-    Variant<GC::Ref<DOM::Event>, Empty> event(Bindings::WrapperWorld const&) const;
 
     void update_layout_that_sizes_viewport();
     i32 inner_width() const;
@@ -183,10 +179,6 @@ public:
 
     void consume_history_action_user_activation();
 
-    // The system clipboard data that the paste event this window is dispatching pastes, if it pastes the clipboard.
-    Vector<Clipboard::SystemClipboardItem> const* system_clipboard_data_being_pasted() const { return m_system_clipboard_data_being_pasted; }
-    void set_system_clipboard_data_being_pasted(Vector<Clipboard::SystemClipboardItem> const* data) { m_system_clipboard_data_being_pasted = data; }
-
     // Steps 4 and 5 of both consumptions for the windows a page hosts. The UI process runs this in every page of the
     // tab, since the navigables of top's active document span its pages.
     static void consume_user_activation_of_windows_hosted_by(Page&, UserActivationConsumption);
@@ -203,32 +195,17 @@ public:
 
     static void for_each_active(Function<IterationDecision(Window&)> callback);
 
-    // https://w3c.github.io/largest-contentful-paint/#has-dispatched-scroll-event
-    bool has_dispatched_scroll_event() const { return m_has_dispatched_scroll_event; }
-    void set_has_dispatched_scroll_event() { m_has_dispatched_scroll_event = true; }
-
 private:
     Window();
 
     virtual void visit_edges(Cell::Visitor&) override;
-    virtual void finalize() override;
 
     // https://html.spec.whatwg.org/multipage/window-object.html#concept-document-window
     GC::Ptr<DOM::Document> m_associated_document;
     GC::Ptr<WindowEnvironmentSettingsObject> m_environment_settings_object;
 
-    GC::Ptr<DOM::Event> m_current_event;
-    // AD-HOC: The current event of each world other than the main one, as script of a world sees an event only while a
-    //         listener of its own world runs. At least one other browser keeps the current event for each world too.
-    HashMap<GC::Ref<Bindings::WrapperWorld>, GC::Ref<DOM::Event>> m_current_event_of_other_worlds;
-
-    // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
-    GC::Ptr<MediaCapture::MediaDevices> m_media_devices;
-
-    DOM::RustFFI::CloseWatcherManagerField m_close_watcher_manager {};
-
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
-    GC::Ptr<Navigation> m_navigation;
+    // The Window of Bindings/Rust/src/html/window.rs.
+    GC::Ref<GC::ForeignCell> m_state;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-data-model
     HighResolutionTime::DOMHighResTimeStamp m_last_activation_timestamp { AK::Infinity<double> };
@@ -238,15 +215,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/interaction.html#has-sticky-activation
     bool m_has_sticky_activation { false };
-
-    Vector<Clipboard::SystemClipboardItem> const* m_system_clipboard_data_being_pasted { nullptr };
-
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
-    // When the Window object is created, the attribute must be set to the empty string. It does not do anything else.
-
-    // https://w3c.github.io/largest-contentful-paint/#has-dispatched-scroll-event
-    // Each Window has has dispatched scroll event, a boolean which is initially set to false.
-    bool m_has_dispatched_scroll_event { false };
 };
 
 }

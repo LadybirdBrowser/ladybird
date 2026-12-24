@@ -40,11 +40,6 @@ unsafe extern "C" {
         on_data: unsafe extern "C" fn(*const c_void, ak::Span<'_, u8>, ak::Span<'_, u8>),
         on_file: unsafe extern "C" fn(*const c_void, ak::Span<'_, u8>, NativeFileBytes, LentUtf16String<'_>),
     );
-    /// Notes what the window is pasting, a Vector<SystemClipboardItem> or null, and answers what it was pasting.
-    fn web_clipboard_set_system_clipboard_data_being_pasted(
-        window: *mut c_void,
-        system_clipboard_data: *const c_void,
-    ) -> *const c_void;
 }
 
 /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
@@ -276,9 +271,8 @@ pub unsafe extern "C" fn web_clipboard_perform_paste_action(
     // NB: Pasting the system clipboard is the user's interaction with the user agent's "Paste" control, so script
     //     running as a result of the paste event may read the data being pasted. A paste of handed-over content lets
     //     the page see only that content.
-    // SAFETY: The window is live, and what it pastes is noted only for as long as it is, see below.
-    let data_being_pasted =
-        unsafe { web_clipboard_set_system_clipboard_data_being_pasted(window.as_ptr(), system_clipboard_data) };
+    let window = window.state();
+    let data_being_pasted = window.replace_system_clipboard_data_being_pasted(system_clipboard_data);
 
     // 2. Fire a clipboard event named paste.
     let event_was_not_canceled = key_input::clipboard_event_target_of_document(on_main_thread(), document.cell())
@@ -286,8 +280,7 @@ pub unsafe extern "C" fn web_clipboard_perform_paste_action(
             // SAFETY: The target is live, and the conservative scan finds it on the stack.
             fire_a_clipboard_event(unsafe { target.as_ref() }, "paste", &store)
         });
-    // SAFETY: As above.
-    unsafe { web_clipboard_set_system_clipboard_data_being_pasted(window.as_ptr(), data_being_pasted) };
+    window.replace_system_clipboard_data_being_pasted(data_being_pasted);
     store.set_mode(Mode::Protected);
 
     // 3. If the event was not canceled, then: if there is a selection or cursor in an editable context where

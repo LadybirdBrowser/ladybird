@@ -59,7 +59,6 @@ use crate::webidl::quota_exceeded_error;
 use crate::xhr::form_data::FormData;
 
 unsafe extern "C" {
-    fn web_html_window_navigation(window: *mut c_void) -> *mut c_void;
     fn web_html_navigation_must_be_a_replace(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_can_have_its_url_rewritten(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_navigate(
@@ -276,9 +275,8 @@ impl GetTheParent for Navigation {
 }
 
 /// The navigation API of the Window, https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
-pub(crate) fn navigation_of_window(_vm: &Vm, window: &CppWindow) -> Ref<Navigation> {
-    // SAFETY: The Window is live, and LibWeb returns the cell of its live Navigation.
-    unsafe { cell_from_abi::<Navigation>(web_html_window_navigation(window.as_ptr())) }
+pub(crate) fn navigation_of_window(vm: &Vm, window: &CppWindow) -> Ref<Navigation> {
+    window.state().navigation(vm)
 }
 
 /// Whether the document can have its URL rewritten to the URL,
@@ -2252,13 +2250,6 @@ impl Navigation {
 }
 
 // What follows is the interface of the navigation API for LibWeb's C++ code.
-
-/// A new Navigation, the navigation API of the Window.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_create(window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
-    let vm = window.vm();
-    cell_into_abi(Navigation::create(vm, CppWindow::from_lent(window)))
-}
 
 /// Calls the callback with each session history entry of the entries of the Navigation, which are none if it has
 /// entries and events disabled.

@@ -18,8 +18,6 @@ class MediaDevices final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(MediaDevices, media_devices)
 
 public:
-    [[nodiscard]] static GC::Ref<MediaDevices> create(HTML::Window&);
-
     HTML::Window& window() const;
 
     // Ends every live track whose device the document may no longer use: the microphone's, the camera's, or both. A

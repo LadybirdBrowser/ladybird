@@ -17,7 +17,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Ref, Wrappable, cell_from_abi};
+use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::realm_data::WrapperWorld;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::principal_realm_of_window;
@@ -27,12 +27,13 @@ use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
 use crate::html::navigable::CppBrowsingContext;
+use crate::html::window::{Window, WindowRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::html::worker_global_scope::{WorkerGlobalScope, WorkerGlobalScopeRef};
 use crate::media_capture::media_devices::MediaDevices;
 use crate::page::page_client::CppPageClient;
 use crate::service_worker::service_worker_global_scope::{ServiceWorkerGlobalScope, ServiceWorkerGlobalScopeRef};
-use libweb_rust::dom::bindings::{EventCell, OnMainThread};
+use libweb_rust::dom::bindings::OnMainThread;
 
 unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
@@ -41,15 +42,12 @@ unsafe extern "C" {
     fn web_bindings_window_browsing_context(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
     fn web_bindings_window_is_webdriver_active(window: *mut c_void) -> bool;
-    fn web_bindings_window_media_devices(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_has_sticky_activation(window: *mut c_void) -> bool;
     fn web_bindings_window_has_transient_activation(window: *mut c_void) -> bool;
     fn web_bindings_window_consume_user_activation(window: *mut c_void);
     fn web_bindings_window_give_transient_activation(window: *mut c_void);
     fn web_bindings_wrappable_is_dedicated_worker_global_scope(wrappable: *mut c_void) -> bool;
     fn web_bindings_wrappable_is_service_worker_global_scope(wrappable: *mut c_void) -> bool;
-    fn web_html_window_current_event<'a>(window: *mut c_void, world: *mut c_void) -> Option<&'a EventCell>;
-    fn web_html_window_set_current_event(window: *mut c_void, world: *mut c_void, event: Option<&EventCell>);
     fn web_bindings_wrappable_as_worker_global_scope(wrappable: *mut c_void) -> *mut c_void;
 }
 
@@ -190,6 +188,11 @@ impl CppWindow {
         self.0.as_ptr()
     }
 
+    pub(crate) fn state(&self) -> WindowRef {
+        // SAFETY: The Window is live.
+        unsafe { Window::of(self.0.as_ptr()) }
+    }
+
     // https://w3c.github.io/event-timing/#sec-modifications-HTML
     pub(crate) fn event_timing_state(&self, vm: &Vm) -> WindowEventTimingStateRef {
         let data = realm_data(vm, self.realm());
@@ -248,8 +251,7 @@ impl CppWindow {
 
     /// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
     pub(crate) fn media_devices(&self) -> Ref<MediaDevices> {
-        // SAFETY: The Window is live, and LibWeb returns its live MediaDevices.
-        unsafe { cell_from_abi(web_bindings_window_media_devices(self.0.as_ptr())) }
+        self.state().media_devices(Vm::of_this_thread())
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
@@ -292,16 +294,12 @@ impl CppWindow {
 
     /// The current event of the Window in the world. https://dom.spec.whatwg.org/#window-current-event
     pub(crate) fn current_event(&self, world: &WrapperWorld) -> Option<AnyEvent> {
-        // SAFETY: The Window and the world are live, and the Window keeps its current event alive.
-        unsafe { web_html_window_current_event(self.0.as_ptr(), world.as_ptr()) }.map(AnyEvent::of_cell)
+        self.state().current_event(*world)
     }
 
     /// Sets the current event of the Window in the world. https://dom.spec.whatwg.org/#window-current-event
     pub(crate) fn set_current_event(&self, world: &WrapperWorld, event: Option<AnyEvent>) {
-        // SAFETY: The Window, the world and the event are live.
-        unsafe {
-            web_html_window_set_current_event(self.0.as_ptr(), world.as_ptr(), event.as_ref().map(AnyEvent::cell));
-        }
+        self.state().set_current_event(Vm::of_this_thread(), *world, event);
     }
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window

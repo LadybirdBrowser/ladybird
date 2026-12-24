@@ -215,6 +215,7 @@ use crate::html::autocomplete as html_autocomplete;
 use crate::html::button;
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
+pub use crate::html::close_watcher::CloseWatcherManager;
 pub use crate::html::close_watcher::CloseWatcherScriptOps;
 pub use crate::html::close_watcher::close_for_script as close_watcher_close;
 pub use crate::html::close_watcher::destroy_for_script as close_watcher_destroy;

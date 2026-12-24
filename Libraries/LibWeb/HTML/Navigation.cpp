@@ -26,7 +26,6 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/navigation.rs.
-void* web_rust_navigation_create(Window* window);
 void web_rust_navigation_for_each_entry(void* navigation, void* context, void (*callback)(void*, SessionHistoryEntry*));
 bool web_rust_navigation_has_entries_and_events_disabled(void* navigation);
 bool web_rust_navigation_has_ongoing_navigate_event(void* navigation);
@@ -58,7 +57,6 @@ bool web_html_session_history_entry_request_referrer_policy_hides_url(SessionHis
 bool web_html_session_history_entry_origin_is_same_origin_with(SessionHistoryEntry*, DOM::Document*);
 
 // Called by Bindings/Rust/src/html/navigation.rs and Bindings/Rust/src/html/navigate_event.rs.
-void* web_html_window_navigation(Window*);
 bool web_html_navigation_must_be_a_replace(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, URL::FFI::RustUrl const*, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
@@ -94,11 +92,6 @@ static URL::URL url_from_rust(URL::FFI::RustUrl const* rust_url)
 static StorageSerializationRecord storage_serialization_record_from(ReadonlyBytes bytes)
 {
     return StorageSerializationRecord { MUST(ByteBuffer::copy(bytes)) };
-}
-
-GC::Ref<Navigation> Navigation::create(Window& window)
-{
-    return *static_cast<Navigation*>(web_rust_navigation_create(&window));
 }
 
 void Navigation::for_each_entry(Function<void(SessionHistoryEntry&)> const& callback) const
@@ -280,11 +273,6 @@ bool web_html_session_history_entry_origin_is_same_origin_with(SessionHistoryEnt
 {
     auto origin = entry->document_state()->origin();
     return origin.has_value() && origin->is_same_origin(document->origin());
-}
-
-void* web_html_window_navigation(Window* window)
-{
-    return window->navigation().ptr();
 }
 
 bool web_html_navigation_must_be_a_replace(DOM::Document* document, URL::FFI::RustUrl const* url)

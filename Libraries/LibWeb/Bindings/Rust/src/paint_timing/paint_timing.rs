@@ -34,10 +34,6 @@ use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::resize_observer::resize_observation::element_node_cell;
 
-unsafe extern "C" {
-    fn web_paint_timing_has_dispatched_scroll_event(window: *mut c_void) -> bool;
-}
-
 /// https://html.spec.whatwg.org/multipage/images.html#image-request
 /// NB: What paint timing needs to know about an image request.
 #[derive(Clone, Default, Trace)]
@@ -126,9 +122,7 @@ fn window_serves(window: &CppWindow, document: &CppDocument) -> bool {
 /// Whether the Window has dispatched a scroll event or an input event, after which largest contentful paint reports
 /// nothing.
 pub(crate) fn has_dispatched_scroll_or_input_event(vm: &Vm, window: &CppWindow) -> bool {
-    // SAFETY: The Window is live.
-    (unsafe { web_paint_timing_has_dispatched_scroll_event(window.as_ptr()) })
-        || window.event_timing_state(vm).has_dispatched_input_event()
+    window.state().has_dispatched_scroll_event() || window.event_timing_state(vm).has_dispatched_input_event()
 }
 
 // NB: Largest contentful paint is the only user of the images pending rendering and of the text nodes that are

@@ -54,9 +54,7 @@ enum class WindowMetric : u8 {
 
 enum class GlobalScopeObject : u8 {
     History,
-    Navigation,
     FrameElement,
-    Event,
     LocalStorage,
     SessionStorage,
     Document,
@@ -90,8 +88,7 @@ static WorkerGlobalScope& as_worker_global_scope(DOM::EventTarget* target)
 }
 
 // NB: An object that the Rust bindings wrap: the cell of a Bindings::GCAllocatedWrappable, or that of an object of an
-//     interface implemented in Rust, which they wrap as an object of the interface it names. A null cell is null,
-//     or for the event of a Window, undefined.
+//     interface implemented in Rust, which they wrap as an object of the interface it names. A null cell is null.
 struct ObjectToWrap {
     void* cell { nullptr };
     bool is_rust_interface_object { false };
@@ -117,7 +114,7 @@ static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
 
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
-bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
+bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, GlobalScopeObject, ObjectToWrap* result);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
 FlatPtr web_html_window_name(DOM::EventTarget*);
 void web_html_window_set_name(DOM::EventTarget*, FlatPtr);
@@ -140,6 +137,7 @@ Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
+GC::ForeignCell* web_html_window_state(DOM::EventTarget*);
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget*);
 GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget*);
 GC::ForeignCell* web_html_service_worker_global_scope_state(DOM::EventTarget*);
@@ -174,22 +172,14 @@ double web_html_window_metric(DOM::EventTarget* target, WindowMetric metric)
     VERIFY_NOT_REACHED();
 }
 
-bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, Bindings::WrapperWorld* wrapper_world, GlobalScopeObject which, ObjectToWrap* result)
+bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, GlobalScopeObject which, ObjectToWrap* result)
 {
     auto value = [&]() -> WebIDL::ExceptionOr<ObjectToWrap> {
         switch (which) {
         case GlobalScopeObject::History:
             return object_to_wrap(as_window(target).history());
-        case GlobalScopeObject::Navigation:
-            return object_to_wrap(as_window(target).navigation());
         case GlobalScopeObject::FrameElement:
             return object_to_wrap(GC::Ptr { const_cast<DOM::Element*>(as_window(target).frame_element().ptr()) });
-        case GlobalScopeObject::Event: {
-            auto event = as_window(target).event(*wrapper_world);
-            if (!event.has<GC::Ref<DOM::Event>>())
-                return ObjectToWrap {};
-            return object_to_wrap(event.get<GC::Ref<DOM::Event>>());
-        }
         case GlobalScopeObject::LocalStorage:
             return object_to_wrap(TRY(as_window(target).local_storage()));
         case GlobalScopeObject::SessionStorage:
@@ -381,6 +371,11 @@ void web_html_window_did_cancel_animation_frame(DOM::EventTarget* target, size_t
 void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)
 {
     steps.function()(now);
+}
+
+GC::ForeignCell* web_html_window_state(DOM::EventTarget* target)
+{
+    return as_window(target).state().ptr();
 }
 
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget* target)

@@ -46,7 +46,7 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
 use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
-use crate::html::close_watcher::CloseWatcherManagerField;
+use crate::html::close_watcher::CloseWatcherManager;
 use crate::html::custom_element_registry::{
     DefinitionFlag, DefinitionName, LifecycleCallback, RawCustomElementDefinition, RawCustomElementRegistry,
 };
@@ -681,7 +681,7 @@ pub struct ElementStepHooks {
         source: RawNullableNodeRef,
     ) -> bool,
     /// See [`close_watcher_manager`].
-    pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManagerField>,
+    pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManager>,
     /// See [`window_step`].
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`update_layout_if_needed_for_node`].
@@ -1613,14 +1613,14 @@ pub(crate) fn fire_beforetoggle_event(
     (hooks(main_thread).element_steps.fire_beforetoggle_event)(element, cancelable, old_state_is_open, source.into())
 }
 
-/// The close watcher manager field of `window`, a Window, see html/close_watcher.rs.
+/// The close watcher manager of `window`, a Window, see html/close_watcher.rs.
 ///
 /// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn close_watcher_manager(
     main_thread: &mut MainThread<'_>,
     window: EventTargetRef,
-) -> NonNull<CloseWatcherManagerField> {
+) -> NonNull<CloseWatcherManager> {
     // SAFETY: The callback is called on the main thread with a live window.
     unsafe { (hooks(main_thread).element_steps.close_watcher_manager)(window) }
 }

@@ -31,8 +31,6 @@ class Navigation final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(Navigation, navigation)
 
 public:
-    [[nodiscard]] static GC::Ref<Navigation> create(Window&);
-
     // Calls the callback with the session history entry of each of the entries, which are none if the navigation has
     // entries and events disabled.
     void for_each_entry(Function<void(SessionHistoryEntry&)> const&) const;

@@ -86,7 +86,6 @@ PageClient* web_bindings_window_page_client(HTML::Window*);
 HTML::BrowsingContext* web_bindings_window_browsing_context(HTML::Window*);
 bool web_bindings_window_pdf_viewer_supported(HTML::Window*);
 bool web_bindings_window_is_webdriver_active(HTML::Window*);
-MediaCapture::MediaDevices* web_bindings_window_media_devices(HTML::Window*);
 bool web_bindings_window_has_sticky_activation(HTML::Window*);
 bool web_bindings_window_has_transient_activation(HTML::Window*);
 void web_bindings_window_consume_user_activation(HTML::Window*);
@@ -143,7 +142,6 @@ HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
 bool web_bindings_document_is_decoded_svg(DOM::Document*);
-bool web_paint_timing_has_dispatched_scroll_event(HTML::Window*);
 void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
 void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
 NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const*);
@@ -237,11 +235,6 @@ bool web_bindings_window_pdf_viewer_supported(HTML::Window* window)
 bool web_bindings_window_is_webdriver_active(HTML::Window* window)
 {
     return window->page().is_webdriver_active();
-}
-
-MediaCapture::MediaDevices* web_bindings_window_media_devices(HTML::Window* window)
-{
-    return window->media_devices().ptr();
 }
 
 bool web_bindings_window_has_sticky_activation(HTML::Window* window)
@@ -412,11 +405,6 @@ void web_bindings_policy_container_unref(HTML::PolicyContainer const* policy_con
 bool web_bindings_document_is_decoded_svg(DOM::Document* document)
 {
     return document->is_decoded_svg();
-}
-
-bool web_paint_timing_has_dispatched_scroll_event(HTML::Window* window)
-{
-    return window->has_dispatched_scroll_event();
 }
 
 void web_bindings_document_load_timing_info(DOM::Document const* document, DOM::DocumentLoadTimingInfo* load_timing_info)
