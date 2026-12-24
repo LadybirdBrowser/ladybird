@@ -54,9 +54,6 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     // 7. Set realm's [[HostDefined]] field to settings object.
     Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
 
-    global_scope->set_settings_object({}, *settings_object);
-    global_scope->set_url(settings_object->m_api_base_url);
-
     // AD-HOC: Worklet global scopes are execution-ready as soon as the realm exists; no script fetch
     //         precedes readiness (module fetching happens per addModule() call).
     settings_object->execution_ready = true;

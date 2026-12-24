@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibURL/URL.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -24,20 +23,8 @@ class WEB_API WorkletGlobalScope : public DOM::EventTarget {
 public:
     virtual ~WorkletGlobalScope() override;
 
-    EnvironmentSettingsObject& settings_object() const;
-    void set_settings_object(Badge<WorkletEnvironmentSettingsObject>, GC::Ref<EnvironmentSettingsObject>);
-
-    URL::URL const& url() const { return m_url; }
-    void set_url(URL::URL url) { m_url = move(url); }
-
 protected:
     WorkletGlobalScope();
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-private:
-    GC::Ptr<EnvironmentSettingsObject> m_settings_object;
-    URL::URL m_url;
 };
 
 }
