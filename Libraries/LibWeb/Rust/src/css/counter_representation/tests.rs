@@ -233,6 +233,103 @@ fn the_pad_descriptor_counts_the_negative_sign() {
 }
 
 #[test]
+fn a_representation_that_repeats_too_much_falls_back() {
+    let registry = CounterStyleRegistry::default();
+    let symbolic = |symbol: &str| {
+        style(
+            "symbolic",
+            Algorithm::Generic {
+                system: GenericSystem::Symbolic,
+                symbols: symbols(&[symbol]),
+            },
+        )
+    };
+    for (symbol, longest) in [("*", 150), ("ab", 75), ("\u{1F600}", 75)] {
+        let style = symbolic(symbol);
+        let representation = symbol.repeat(longest as usize);
+        assert_eq!(generate(&registry, &style, longest), representation);
+        assert_eq!(generate(&registry, &style, -longest), format!("-{representation}"));
+        assert_eq!(generate(&registry, &style, longest + 1), (longest + 1).to_string());
+        assert_eq!(generate(&registry, &style, -longest - 1), (-longest - 1).to_string());
+        assert_eq!(generate(&registry, &style, i32::MAX), i32::MAX.to_string());
+        assert_eq!(generate(&registry, &style, i32::MIN), i32::MIN.to_string());
+    }
+    // Only repetition is limited, not a symbol that is long by itself.
+    assert_eq!(generate(&registry, &symbolic(&"x".repeat(151)), 1), "x".repeat(151));
+    assert_eq!(generate(&registry, &symbolic(&"x".repeat(151)), 2), "2");
+    // Copies of an empty symbol take no space.
+    assert_eq!(generate(&registry, &symbolic(""), i32::MAX), "");
+
+    // The symbols of every weight count together.
+    let additive = style(
+        "additive",
+        Algorithm::Additive(vec![(5, symbol("ab")), (1, symbol("i"))]),
+    );
+    assert_eq!(generate(&registry, &additive, 369), format!("{}iiii", "ab".repeat(73)));
+    assert_eq!(generate(&registry, &additive, 374), "374");
+    assert_eq!(generate(&registry, &additive, 375), "ab".repeat(75));
+    assert_eq!(generate(&registry, &additive, 380), "380");
+    assert_eq!(generate(&registry, &additive, i32::MIN), i32::MIN.to_string());
+}
+
+#[test]
+fn a_representation_that_is_padded_too_much_falls_back() {
+    let digits = symbols(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+    let padded = |name: &str, pad_symbol: &str, pad_minimum_length: i32| {
+        let mut padded = style(
+            name,
+            Algorithm::Generic {
+                system: GenericSystem::Numeric,
+                symbols: digits.clone(),
+            },
+        );
+        padded.pad_minimum_length = pad_minimum_length;
+        padded.pad_symbol = symbol(pad_symbol);
+        padded
+    };
+    let registry = CounterStyleRegistry::default();
+    for (pad_symbol, longest) in [("0", 150), ("ab", 75), ("\u{1F600}", 75)] {
+        let padding = pad_symbol.repeat(longest as usize);
+        let style = padded("padded", pad_symbol, longest + 1);
+        assert_eq!(generate(&registry, &style, 7), format!("{padding}7"));
+        let style = padded("padded", pad_symbol, longest + 2);
+        assert_eq!(generate(&registry, &style, 7), "7");
+        // The negative sign takes one unit of the length to pad to.
+        assert_eq!(generate(&registry, &style, -7), format!("-{padding}7"));
+        let style = padded("padded", pad_symbol, longest + 3);
+        assert_eq!(generate(&registry, &style, -7), "-7");
+        let style = padded("padded", pad_symbol, i32::MAX);
+        assert_eq!(generate(&registry, &style, i32::MIN), i32::MIN.to_string());
+    }
+
+    // The symbols that a style repeats don't count toward its padding.
+    let mut symbolic = style(
+        "symbolic",
+        Algorithm::Generic {
+            system: GenericSystem::Symbolic,
+            symbols: symbols(&["*"]),
+        },
+    );
+    symbolic.pad_minimum_length = 250;
+    symbolic.pad_symbol = symbol("0");
+    assert_eq!(
+        generate(&registry, &symbolic, 100),
+        format!("{}{}", "0".repeat(150), "*".repeat(100))
+    );
+
+    // Styles that are all too long, in a chain that loops, end in decimal.
+    let mut first = padded("first", "0", i32::MAX);
+    first.fallback = Some(symbol("second"));
+    let mut second = padded("second", "0", i32::MAX);
+    second.fallback = Some(symbol("first"));
+    let registry = registry_with(vec![first, second]);
+    assert_eq!(
+        generate(&registry, registry.lookup(0, &symbol("first")).unwrap(), -7),
+        "-7"
+    );
+}
+
+#[test]
 fn a_name_resolves_through_the_host_scope() {
     let mut registry = CounterStyleRegistry::default();
     registry.publish_scope(
@@ -354,6 +451,21 @@ fn a_marker_that_leaves_values_to_the_fallback_depends_on_the_value() {
     );
     stars_for_two.range = vec![RangeEntry { start: 1, end: 2 }];
     assert!(depends_on_value(stars_for_two));
+
+    // Too much padding leaves every value to the fallback.
+    for (pad_minimum_length, falls_back) in [(151, false), (152, true)] {
+        let mut padded_star = style(
+            "padded-star",
+            Algorithm::Generic {
+                system: GenericSystem::Cyclic,
+                symbols: symbols(&["*"]),
+            },
+        );
+        padded_star.pad_minimum_length = pad_minimum_length;
+        padded_star.pad_symbol = symbol("0");
+        assert_eq!(padded_star.representation_is_constant(), !falls_back);
+        assert_eq!(depends_on_value(padded_star), falls_back);
+    }
 
     // No symbol for 1, 2 or 3: those are all the fallback's text, but 7 and 8 are not.
     assert!(depends_on_value(style(

@@ -1,0 +1,13 @@
+symbolic 2147483647: true,true,true
+symbolic -2147483647: true,true,true
+additive 2147483647: true,true,true
+additive -2147483647: true,true,true
+padded 2147483647: true,true,true
+padded -2147483647: true,true,true
+first 2147483647: true,true,true
+first -2147483647: true,true,true
+symbols(symbolic '*') 2147483647: true,true,true
+symbols(symbolic '*') -2147483647: true,true,true
+symbolic 150: false,false,false
+symbolic 151: true,true,true
+renumbered: true
