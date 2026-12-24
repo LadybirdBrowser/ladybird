@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .target { transform: translate(50%, 10px) scale(2); transform-origin: 25% 10px; width: 50%; margin: 10%; padding: 10%; top: 10%; }
+</style>
+<svg>
+    <text>
+        <g class="target"></g>
+        <rect class="target" width="10" height="10"/>
+        <foreignObject class="target" width="10" height="10"></foreignObject>
+        <svg class="target"></svg>
+        <tspan><g class="target"></g></tspan>
+    </text>
+</svg>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll(".target")) {
+            const style = getComputedStyle(element);
+            const { transform, transformOrigin, perspectiveOrigin, width, marginTop, paddingTop, top } = style;
+            println(`${element.parentNode.localName} > ${element.localName}: ${transform}`);
+            println(`    ${[transformOrigin, perspectiveOrigin, width, marginTop, paddingTop, top].join(", ")}`);
+        }
+    });
+</script>
