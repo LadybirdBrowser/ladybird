@@ -99,6 +99,25 @@ pub(crate) struct StyleInstallation {
     pub(crate) cleared_descendants: Vec<u32>,
 }
 
+/// The pins of one installation all last until the host finishes with it.
+/// Siblings often share a record, so remember a few pins to avoid holding and
+/// releasing the same record for every sibling. A collision just takes another pin.
+#[derive(Default)]
+pub(crate) struct RecentStylePins([u64; 32]);
+
+impl RecentStylePins {
+    pub(crate) fn pin(&mut self, record: u64, pins: &mut Vec<u64>, hold: impl FnOnce(u64)) {
+        debug_assert_ne!(record, 0);
+        let index = record as usize % self.0.len();
+        let recent = &mut self.0[index];
+        if *recent != record {
+            hold(record);
+            pins.push(record);
+            *recent = record;
+        }
+    }
+}
+
 impl StyleInstallation {
     /// The effects of `node`, where its style moves.
     #[cfg(test)]
@@ -307,6 +326,7 @@ impl RetainedState {
         installation.effects.reserve(first_styles);
         let mut rows = Vec::with_capacity(ordered.len());
         let mut recent_effects = [(0, bridge::MainEffects::NONE); 32];
+        let mut recent_pins = RecentStylePins::default();
         for (index, &(node, parent)) in ordered.iter().enumerate() {
             if let Some(ahead) = ordered
                 .get(index + super::records::RECORDS_AHEAD)
@@ -377,8 +397,9 @@ impl RetainedState {
             // of: an animation overlay no one else holds, as below an element that was display:none, would go with
             // it. It stays pinned until the host ends the transaction. A record the element keeps stays assigned.
             if old != 0 && old != new_record.raw() {
-                self.computed_group_sets.pin_style_record(old);
-                installation.pinned_records.push(old);
+                recent_pins.pin(old, &mut installation.pinned_records, |record| {
+                    self.computed_group_sets.pin_style_record(record);
+                });
             }
             // The installation is final: the main thread installs what the render side did, and nothing takes
             // it back.
@@ -503,8 +524,9 @@ impl RetainedState {
                             // The pseudo-element's move reads the record it moves from, which the assignment lets go
                             // of, as the element's does.
                             if old_pseudo != 0 && old_pseudo != new_pseudo_record.raw() {
-                                self.computed_group_sets.pin_style_record(old_pseudo);
-                                installation.pinned_records.push(old_pseudo);
+                                recent_pins.pin(old_pseudo, &mut installation.pinned_records, |record| {
+                                    self.computed_group_sets.pin_style_record(record);
+                                });
                             }
                             self.computed_group_sets
                                 .assign_installed_pseudo_record(node, kind, new_pseudo_record);
@@ -649,8 +671,9 @@ impl RetainedState {
                                 &self.record_in_environment(pseudo_record, pseudo_environment);
                             let new_pseudo_record = self.install_record(pseudo_record, &mut scratch.installed);
                             if old_pseudo != 0 && old_pseudo != new_pseudo_record.raw() {
-                                self.computed_group_sets.pin_style_record(old_pseudo);
-                                installation.pinned_records.push(old_pseudo);
+                                recent_pins.pin(old_pseudo, &mut installation.pinned_records, |record| {
+                                    self.computed_group_sets.pin_style_record(record);
+                                });
                             }
                             self.computed_group_sets
                                 .assign_installed_pseudo_record_of(node, target, new_pseudo_record);
@@ -1148,6 +1171,20 @@ mod tests {
     use super::super::super::custom_property_environments::environment_identity;
     use super::super::test_support::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn temporary_pins_compare_the_full_style_record_identity() {
+        let mut recent = super::RecentStylePins::default();
+        let mut held = Vec::new();
+        let mut to_release = Vec::new();
+        let first = 1;
+        let next_generation = first + (1u64 << 32);
+        for record in [first, first, next_generation, next_generation, first] {
+            recent.pin(record, &mut to_release, |record| held.push(record));
+        }
+        assert_eq!(held, [first, next_generation, first]);
+        assert_eq!(to_release, held);
+    }
 
     #[test]
     fn only_a_fieldset_rebuilds_its_content_box_for_the_same_alignment_change() {
