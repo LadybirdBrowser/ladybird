@@ -148,3 +148,24 @@ TEST_CASE(cpu_time_counts)
     MUST(Core::Platform::update_process_statistics(statistics));
     EXPECT(statistics.processes[0]->cpu_percent > 0.0f);
 }
+
+#if defined(AK_OS_LINUX)
+TEST_CASE(memory_in_use_leaves_out_lazily_freed_memory)
+{
+    auto in_use = [] { return Core::Platform::attributed_memory_in_use_bytes(Core::System::getpid()).value(); };
+    auto* mapping = static_cast<u8*>(mmap(nullptr, mapping_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    VERIFY(mapping != MAP_FAILED);
+    for (size_t offset = 0; offset < mapping_size; offset += 4096)
+        mapping[offset] = 1;
+    auto with_mapping = in_use();
+
+    VERIFY(madvise(mapping, mapping_size, MADV_FREE) == 0);
+    EXPECT(in_use() <= with_mapping - mapping_size / 2);
+
+    // A page that is written again is in use again.
+    for (size_t offset = 0; offset < mapping_size; offset += 4096)
+        mapping[offset] = 2;
+    EXPECT(in_use() > with_mapping - mapping_size / 2);
+    VERIFY(munmap(mapping, mapping_size) == 0);
+}
+#endif
