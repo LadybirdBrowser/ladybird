@@ -10,7 +10,6 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/UniversalGlobalScope.h>
 
 namespace Web::HTML {
 
@@ -18,17 +17,12 @@ namespace Web::HTML {
 // NOTE: The IDL interface does not inherit from EventTarget; deriving from DOM::EventTarget here is
 //       internal plumbing so worklet scopes fit the machinery that types "a global" as an event
 //       target (MessagePort creation, relevant-global helpers). No EventTarget API is exposed.
-class WEB_API WorkletGlobalScope
-    : public DOM::EventTarget
-    , public UniversalGlobalScopeMixin {
+class WEB_API WorkletGlobalScope : public DOM::EventTarget {
     WEB_WRAPPABLE(WorkletGlobalScope, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(WorkletGlobalScope);
 
 public:
     virtual ~WorkletGlobalScope() override;
-
-    virtual DOM::EventTarget& this_impl() override { return *this; }
-    virtual DOM::EventTarget const& this_impl() const override { return *this; }
 
     EnvironmentSettingsObject& settings_object() const;
     void set_settings_object(Badge<WorkletEnvironmentSettingsObject>, GC::Ref<EnvironmentSettingsObject>);
