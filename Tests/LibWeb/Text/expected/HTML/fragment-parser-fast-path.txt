@@ -13,4 +13,5 @@ Text parents: true, true
 Text siblings: true, true, true, true
 Element siblings: true, true
 Text roots: true, true
+Repeated rows after GC: 256, true
 Customized input: true, custom

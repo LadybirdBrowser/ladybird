@@ -25,6 +25,7 @@ use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_uncustomized_element;
 use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_interface::html_element_interface;
+use crate::dom::element_objects::ElementConstructor;
 use crate::dom::insert::insert;
 use crate::dom::insert::parser_insert;
 use crate::dom::links::append_new_child_for_parser;
@@ -34,6 +35,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
 use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
+use crate::dom::node_objects::ParserAllocations;
 use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
@@ -197,9 +199,10 @@ fn make_string(input: Utf16View<'_>, start: u32, length: u32, is_ascii: bool) ->
 }
 
 /// What making the elements of a tag name of the fragment takes.
-struct TagInterface {
+struct TagInterface<'a> {
     qualified_name: NonNull<QualifiedNameImpl>,
-    interface: NodeClassId,
+    constructor: ElementConstructor<'a>,
+    is_input: bool,
     resettable: bool,
     repeated_attributes: Option<RepeatedAttributes>,
 }
@@ -235,6 +238,7 @@ fn build(
     // NB: The list keeps every open element alive, directly or through an ancestor. The parent links
     //     we set as we go are also the stack of open elements.
     let mut parent = initial_parent;
+    let allocations = ParserAllocations::new(&document);
 
     let mut recent_long_strings = RecentLongStrings::default();
     let mut find_or_make_string = |start: u32, length: u32, is_ascii: bool| match input {
@@ -268,7 +272,8 @@ fn build(
         let interface = html_element_interface(local_name);
         tag_interfaces.push(TagInterface {
             qualified_name,
-            interface,
+            constructor: ElementConstructor::for_parser(interface, &allocations),
+            is_input: interface == NodeClassId::HTMLInputElement,
             resettable: is_resettable_html_element_class(interface),
             repeated_attributes: None,
         });
@@ -282,11 +287,11 @@ fn build(
                 // SAFETY: The name is held.
                 let name = unsafe { tag_interface.qualified_name.as_ref() };
                 let element =
-                    create_an_uncustomized_element(main_thread, document, tag_interface.interface, name, registry);
+                    create_an_uncustomized_element(main_thread, document, tag_interface.constructor, name, registry);
                 if operation.length > 0 {
                     // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
                     //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
-                    let is_input = tag_interface.interface == NodeClassId::HTMLInputElement;
+                    let is_input = tag_interface.is_input;
                     if is_input {
                         text_control_core(&element).set(INPUT_PARSER_IS_APPENDING_ATTRIBUTES, true);
                     }
@@ -393,7 +398,7 @@ fn build(
                 // OPTIMIZATION: Text in an element is made and appended to it in one step.
                 match parent {
                     None => top_level_nodes.push(create_text(main_thread, document, data)),
-                    Some(parent) => append_new_text_for_parser(main_thread, parent, data),
+                    Some(parent) => append_new_text_for_parser(main_thread, &allocations, parent, data),
                 }
             }
         }
@@ -411,6 +416,7 @@ fn build(
     for known in known_attribute_names {
         release_qualified_name(main_thread, known.qualified_name);
     }
+    allocations.finish(main_thread);
 }
 
 fn can_parse_in_context(context: NodeRef) -> bool {
