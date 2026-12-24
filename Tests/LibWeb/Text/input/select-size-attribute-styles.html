@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    function describe(select) {
+        const style = getComputedStyle(select);
+        const isListBox = select.options[1].getBoundingClientRect().height > 0;
+        const clips = style.overflow === "clip";
+        const hasListBoxStyle = style.verticalAlign === "text-bottom";
+        return `${isListBox ? "list box" : "drop-down"}, ${clips ? "clipped" : "not clipped"}, ${hasListBoxStyle ? "list box" : "drop-down"} style`;
+    }
+
+    function createSelect() {
+        const select = document.createElement("select");
+        select.append(new Option("one"), new Option("two"), new Option("three"));
+        return select;
+    }
+
+    test(() => {
+        const sizes = [
+            null, "", "0", "1", "2", "00", "01", "02", "+1", "+2", " 1", " 2", "1 ", "1.5", "2.5", "-1", "-2", "abc",
+            "1abc", "2abc",
+        ];
+        const changed = createSelect();
+        document.body.append(changed);
+        for (const size of sizes) {
+            const inserted = createSelect();
+            for (const select of [inserted, changed]) {
+                if (size === null)
+                    select.removeAttribute("size");
+                else
+                    select.setAttribute("size", size);
+            }
+            document.body.append(inserted);
+            println(`${JSON.stringify(size)}: ${describe(inserted)}`);
+            if (describe(changed) !== describe(inserted))
+                println(`${JSON.stringify(size)}, once changed: ${describe(changed)}`);
+            inserted.remove();
+        }
+
+        changed.setAttribute("size", "01");
+        changed.multiple = true;
+        println(`"01", multiple: ${describe(changed)}`);
+        const { backgroundColor, color } = getComputedStyle(changed);
+        changed.disabled = true;
+        const disabledStyle = getComputedStyle(changed);
+        println(`Disabled list box keeps its colors: ${disabledStyle.backgroundColor === backgroundColor && disabledStyle.color === color}`);
+        changed.disabled = false;
+        const rect = changed.getBoundingClientRect();
+        internals.mouseDown(rect.x + 2, rect.y + 2);
+        println(`Pressed list box keeps its colors: ${changed.matches(":active:hover") && getComputedStyle(changed).backgroundColor === backgroundColor}`);
+        internals.mouseUp(rect.x + 2, rect.y + 2);
+        changed.multiple = false;
+        println(`"01", no longer multiple: ${describe(changed)}`);
+        changed.remove();
+
+        try {
+            document.querySelector(":-libweb-list-box");
+            println("Pages can use :-libweb-list-box");
+        } catch (e) {
+            println(`:-libweb-list-box: ${e.name}`);
+        }
+    });
+</script>

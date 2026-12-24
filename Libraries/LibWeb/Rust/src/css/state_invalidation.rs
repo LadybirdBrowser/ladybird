@@ -266,6 +266,10 @@ fn record_states_implied_by_attribute(
         || (named(ak::fly_string_raw!("value")) && element.class_id().is_a(NodeClassId::HTMLProgressElement))
     {
         record_current_state(main_thread, element, FfiStateFact::Indeterminate);
+    } else if named(ak::fly_string_raw!("size")) || named(ak::fly_string_raw!("multiple")) {
+        if element.class_id().is_a(NodeClassId::HTMLSelectElement) {
+            record_current_state(main_thread, element, FfiStateFact::LibwebListBox);
+        }
     } else if named(ak::fly_string_raw!("selected")) && element.class_id().is_a(NodeClassId::HTMLOptionElement) {
         invalidate_after_default_state_change(main_thread, element, had_old_value);
     }

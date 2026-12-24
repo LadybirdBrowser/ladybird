@@ -812,7 +812,11 @@ impl<'a> SelectorParser<'a> {
             return Err(());
         }
         let (pseudo_class, function_values) = Self::pseudo_class_named(stream.next().ok_or(())?)?;
-        if pseudo_class == PseudoClassType::LibwebHtmlDocument && !self.is_ua_style_sheet {
+        if matches!(
+            pseudo_class,
+            PseudoClassType::LibwebHtmlDocument | PseudoClassType::LibwebListBox
+        ) && !self.is_ua_style_sheet
+        {
             return Err(());
         }
         let Some(function_values) = function_values else {

@@ -78,7 +78,7 @@ html|textarea {
         padding: 2px 8px;
     }
 
-    html|select:is([multiple], [size]:not([size="0"], [size="1"])) {
+    html|select:-libweb-list-box {
         padding: 1px 0;
     }
 
@@ -153,13 +153,12 @@ html|button, html|input[type=submit], html|input[type=button], html|input[type=r
 /* https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
  * NB: A select that renders as a list box looks like a text field holding its options, which have their own padding.
  */
-html|select:is([multiple], [size]:not([size="0"], [size="1"])) {
+html|select:-libweb-list-box {
     vertical-align: text-bottom;
-    background-color: Field;
-    color: FieldText;
 
-    &:hover, &:active:hover {
+    &, &:hover, &:active:hover:not(:disabled), &:disabled {
         background-color: Field;
+        color: FieldText;
     }
 }
 
@@ -221,7 +220,7 @@ option, optgroup {
     display: block;
 }
 
-html|select:is([multiple], [size]:not([size="0"], [size="1"])) {
+html|select:-libweb-list-box {
     & option, & optgroup::before {
         min-block-size: 1.2em;
         line-height: 1.2em;
@@ -928,7 +927,7 @@ html|select {
     white-space: pre;
 }
 
-html|select:not([multiple], [size]:not([size="0"], [size="1"])) {
+html|select:not(:-libweb-list-box) {
     overflow: clip !important;
     overflow-clip-margin: 0 !important;
 }
