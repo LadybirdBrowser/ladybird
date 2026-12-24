@@ -2,15 +2,15 @@ Harness status: OK
 
 Found 14 tests
 
-7 Pass
-7 Fail
+9 Pass
+5 Fail
 Pass	'0%' should be a valid keyframe selector
 Pass	'10%' should be a valid keyframe selector
 Pass	'100%' should be a valid keyframe selector
 Pass	'from' should be a valid keyframe selector
 Pass	'to' should be a valid keyframe selector
-Fail	'entry 10%' should be a valid keyframe selector
-Fail	'exit 60%' should be a valid keyframe selector
+Pass	'entry 10%' should be a valid keyframe selector
+Pass	'exit 60%' should be a valid keyframe selector
 Fail	'calc(10%)' should be a valid keyframe selector
 Fail	'calc(10% * sibling-index())' should be a valid keyframe selector
 Fail	'calc(10% * sign(1em - 1px))' should be a valid keyframe selector

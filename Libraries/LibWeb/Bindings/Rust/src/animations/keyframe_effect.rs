@@ -135,8 +135,8 @@ pub(crate) struct ProcessedKeyframe {
 impl From<CssKeyframeValues> for ProcessedKeyframe {
     fn from(keyframe: CssKeyframeValues) -> Self {
         Self {
-            offset: Some(keyframe.offset),
-            named_range_offset: None,
+            offset: keyframe.named_range_offset.is_none().then_some(keyframe.offset),
+            named_range_offset: keyframe.named_range_offset,
             computed_offset: keyframe.offset,
             easing: keyframe.easing,
             composite: keyframe.composite,
@@ -1309,16 +1309,20 @@ impl KeyframeEffect {
 
         // NB: The keyframes of a CSS animation or transition are those its style sheet or style change declares, as
         //     they compute over the style of the target.
-        let css_keyframes: Vec<ProcessedKeyframe> = if self.effect.record().keyframes_from_css() {
-            self.effect
-                .record()
-                .computed_css_keyframes()
-                .into_iter()
-                .map(ProcessedKeyframe::from)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let (css_keyframes, css_computed_offsets): (Vec<ProcessedKeyframe>, Vec<Option<f64>>) =
+            if self.effect.record().keyframes_from_css() {
+                self.effect
+                    .record()
+                    .computed_css_keyframes()
+                    .into_iter()
+                    .map(|keyframe| {
+                        let computed_offset = keyframe.computed_offset;
+                        (ProcessedKeyframe::from(keyframe), computed_offset)
+                    })
+                    .unzip()
+            } else {
+                (Vec::new(), Vec::new())
+            };
 
         // NB: The keyframes are read before any script runs, as setting a property of a new object can call a setter
         //     on its prototype that changes them.
@@ -1336,6 +1340,7 @@ impl KeyframeEffect {
                 offset: keyframe.offset,
                 named_range_offset: keyframe.named_range_offset,
                 computed_offset: match keyframe.named_range_offset {
+                    Some(_) if !css_computed_offsets.is_empty() => css_computed_offsets[index],
                     Some(_) => record.named_range_keyframe_offset(index),
                     None => Some(keyframe.computed_offset),
                 },

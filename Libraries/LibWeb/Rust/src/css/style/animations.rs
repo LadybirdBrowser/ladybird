@@ -867,10 +867,15 @@ mod tests {
         assert_eq!(animation.key_at(AnimationTimelineSamples::at_tick(5000.0, &[])), None);
     }
 
+    /// The key of a keyframe at `percentage` percent of an iteration.
+    fn percent_key(percentage: f64) -> f64 {
+        percentage * crate::animations::keyframes::KEY_SCALE_FACTOR
+    }
+
     #[test]
     fn a_key_is_where_the_host_sampled_the_timeline() {
         let timing = timing_at(500.0);
-        assert_eq!(timing.timing.key(&timing.easing), Some(50_000.0));
+        assert_eq!(timing.timing.key(&timing.easing), Some(percent_key(50.0)));
         let mut unresolved = timing_at(500.0);
         unresolved.change(|timing| timing.timeline.current_time = OptionalTimeValue::UNRESOLVED);
         assert_eq!(key(&unresolved), Some(None), "an inactive timeline samples nothing");
@@ -887,12 +892,12 @@ mod tests {
         };
         assert_eq!(
             key(&on_scroll_timeline),
-            Some(Some(25_000.0)),
+            Some(Some(percent_key(25.0))),
             "where the host sampled it"
         );
         assert_eq!(
             on_scroll_timeline.key_at(AnimationTimelineSamples::at_tick(1000.0, &scrolled(7))),
-            Some(Some(60_000.0))
+            Some(Some(percent_key(60.0)))
         );
         assert_eq!(
             on_scroll_timeline.key_at(AnimationTimelineSamples::at_tick(1000.0, &scrolled(8))),
@@ -904,7 +909,7 @@ mod tests {
         finished.change(|timing| timing.effect.fill_mode = FillMode::Both);
         assert_eq!(
             finished.key_at(AnimationTimelineSamples::at_tick(1000.0, &scrolled(7))),
-            Some(Some(60_000.0)),
+            Some(Some(percent_key(60.0))),
             "a finished animation runs again as a tick scrolls back before its end"
         );
         let mut finished_in_reverse = on_scroll_timeline.clone();
@@ -914,7 +919,7 @@ mod tests {
         finished_in_reverse.change(|timing| timing.effect.fill_mode = FillMode::Both);
         assert_eq!(
             finished_in_reverse.key_at(AnimationTimelineSamples::at_tick(1000.0, &scrolled(7))),
-            Some(Some(40_000.0)),
+            Some(Some(percent_key(40.0))),
             "an animation finished in reverse runs again as a tick scrolls back after its start"
         );
         let mut paused = finished.clone();
@@ -923,7 +928,7 @@ mod tests {
         assert!(paused.is_paused());
         assert_eq!(
             paused.key_at(AnimationTimelineSamples::at_tick(1000.0, &scrolled(7))),
-            Some(Some(40_000.0)),
+            Some(Some(percent_key(40.0))),
             "a paused animation holds"
         );
     }
@@ -934,7 +939,7 @@ mod tests {
         let mut timing = scroll_timing_at(45.0);
         timing.change(|timing| timing.effect.iteration_duration = TimeValue::percentage(50.0));
         timing.change(|timing| timing.playback.start_time = percent(20.0));
-        assert_eq!(key(&timing), Some(Some(50_000.0)));
+        assert_eq!(key(&timing), Some(Some(percent_key(50.0))));
     }
 
     #[test]

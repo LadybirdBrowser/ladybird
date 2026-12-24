@@ -10,6 +10,7 @@ use super::{
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::ffi_support::FfiUtf16View;
+use crate::css::keyframes::KeyframeSelector;
 use crate::css::parser::query_parser::css_query_evaluate_supports;
 use crate::css::parser::syntax::{SyntaxNode, SyntaxType};
 use crate::css::rule::{NativeRuleList, NativeRuleType};
@@ -260,7 +261,10 @@ fn keyframe_mutation_preserves_exposed_declarations_and_snapshots() {
         unreachable!()
     };
     let data = sheet.rule(first).keyframe().unwrap();
-    assert_eq!(&*data.keys, [0.0, 50.0]);
+    assert_eq!(
+        &*data.keys,
+        [KeyframeSelector::offset(0.0), KeyframeSelector::offset(50.0)]
+    );
     assert_eq!(data.declarations.properties().len(), 1);
     assert_eq!(
         data.declarations.properties().get(0).unwrap().property_id,

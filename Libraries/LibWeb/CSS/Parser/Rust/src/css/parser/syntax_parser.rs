@@ -22,7 +22,7 @@ use crate::css::font_feature_values::{FontFeatureValuesData, FontFeatureValuesRu
 use crate::css::font_palette_values::{FONT_PALETTE_VALUES_AT_RULE, FfiFontPaletteValues, FontPaletteValuesData};
 use crate::css::function_signature::{FunctionParameterData, FunctionSignature};
 use crate::css::import_rule::ImportRuleData;
-use crate::css::keyframes::{FfiKeyframe, KeyframeData};
+use crate::css::keyframes::{FfiKeyframe, KeyframeData, KeyframeSelector};
 use crate::css::layer_names::LayerNames;
 use crate::css::media_list::{MediaList, MediaListData};
 use crate::css::namespace_rule::NamespaceRuleData;
@@ -220,7 +220,7 @@ enum ParsedRulePrelude {
     Empty,
     Name(ParserString),
     Names(Vec<ParserString>),
-    KeyframeSelectors(Vec<f64>),
+    KeyframeSelectors(Vec<KeyframeSelector>),
     Namespace {
         prefix: Option<ParserString>,
         uri: ParserString,
@@ -360,10 +360,31 @@ fn parse_layer_prelude(values: &[ComponentValue], has_block: bool) -> ParsedRule
     }
 }
 
+/// The host's `TimelineRangeName` of the named timeline range `value` names, if it is the identifier of one.
+fn timeline_range_name_of(value: &ComponentValue) -> Option<u8> {
+    let name = value.ident()?;
+    let range = KeyframeSelector::RANGE_NAMES
+        .iter()
+        .position(|range_name| equals_ascii_case_insensitive(name, range_name.as_bytes()))?;
+    Some(u8::try_from(range + 1).expect("there are few timeline range names"))
+}
+
 fn parse_keyframe_selectors(values: &[ComponentValue]) -> ParsedRulePrelude {
     let mut selectors = Vec::new();
     for selector in values.split(ComponentValue::is_comma) {
         let selector = non_whitespace(selector);
+        // https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+        // <keyframe-selector> = from | to | <percentage [0,100]> | <timeline-range-name> <percentage>
+        if let [name, percentage] = selector.as_slice()
+            && let Some(range) = timeline_range_name_of(name)
+            && let ComponentKind::Token(ParserTokenKind::Percentage { value, .. }) = &percentage.kind
+        {
+            selectors.push(KeyframeSelector {
+                range,
+                percentage: *value,
+            });
+            continue;
+        }
         let Some(value) = selector.as_slice().first() else {
             return ParsedRulePrelude::Invalid;
         };
@@ -388,7 +409,7 @@ fn parse_keyframe_selectors(values: &[ComponentValue]) -> ParsedRulePrelude {
         if !(0.0..=100.0).contains(&percentage) {
             return ParsedRulePrelude::Invalid;
         }
-        selectors.push(percentage);
+        selectors.push(KeyframeSelector::offset(percentage));
     }
     if selectors.is_empty() {
         ParsedRulePrelude::Invalid
@@ -4232,7 +4253,7 @@ pub(crate) fn parse_declaration_block_contents(
     }))
 }
 
-pub(crate) fn parse_keyframe_selector_list(source: TokenizerInput<'_>) -> Option<Vec<f64>> {
+pub(crate) fn parse_keyframe_selector_list(source: TokenizerInput<'_>) -> Option<Vec<KeyframeSelector>> {
     let prelude = consume_a_list_of_component_values(tokenize_for_parser(source)).ok()?;
     match parse_keyframe_selectors(&prelude) {
         ParsedRulePrelude::KeyframeSelectors(selectors) => Some(selectors),
@@ -4781,7 +4802,7 @@ mod tests {
         let values = consume_a_list_of_component_values(tokenize_for_parser(b"50% /*".as_slice())).unwrap();
         assert_eq!(
             parse_keyframe_selectors(&values),
-            ParsedRulePrelude::KeyframeSelectors(vec![50.0])
+            ParsedRulePrelude::KeyframeSelectors(vec![crate::css::keyframes::KeyframeSelector::offset(50.0)])
         );
     }
 

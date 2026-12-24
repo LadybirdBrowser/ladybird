@@ -18,8 +18,8 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use std::ops::Range;
 use std::sync::Arc;
 
-/// What keyframe offsets, as percentages, are scaled by to key a keyframe, which keys an offset of 100% at 100000.
-pub(crate) const KEY_SCALE_FACTOR: f64 = 1000.0;
+/// What keyframe offsets, as percentages, are scaled by to key a keyframe, which keys an offset of 100% at 10^11.
+pub(crate) const KEY_SCALE_FACTOR: f64 = 1_000_000_000.0;
 
 /// The key of a keyframe at an offset of 0%.
 pub(crate) const INITIAL_KEY: i64 = 0;
@@ -57,6 +57,27 @@ fn key_of_scaled_offset(scaled_offset: f64) -> i64 {
     let key = scaled_offset as i64;
     if key == INITIAL_KEY && scaled_offset > 0.0 {
         INITIAL_KEY + 1
+    } else {
+        key
+    }
+}
+
+/// The key of a keyframe a timeline places at `offset`, a fraction of an iteration. That offset is computed, not given,
+/// so it is rounded to the nearest key rather than truncated, which keeps a keyframe the timeline places at a point it
+/// samples exactly there. Only an offset of exactly 0% or 100% still gets the initial or final key.
+fn key_of_placed_offset(offset: f64) -> i64 {
+    let scaled_offset = scaled_offset(offset);
+    #[expect(clippy::cast_precision_loss)]
+    let final_key = FINAL_KEY as f64;
+    if !(0.0..=final_key).contains(&scaled_offset) {
+        return key_of_scaled_offset(scaled_offset);
+    }
+    #[expect(clippy::cast_possible_truncation)]
+    let key = scaled_offset.round() as i64;
+    if key == INITIAL_KEY && scaled_offset > 0.0 {
+        INITIAL_KEY + 1
+    } else if key == FINAL_KEY && scaled_offset < final_key {
+        FINAL_KEY - 1
     } else {
         key
     }
@@ -174,6 +195,8 @@ pub(crate) enum KeyframeOrigin {
 pub(crate) struct DeclaredKeyframe {
     /// The keyframe's offset, scaled by [`KEY_SCALE_FACTOR`].
     pub(crate) key: i64,
+    /// The point of a named timeline range the block attaches the keyframe to, in place of its key, if any.
+    pub(crate) named_range_offset: Option<NamedRangeKeyframeOffset>,
     pub(crate) composite: CompositeOperationOrAuto,
     /// The `animation-timing-function` the block declares where it names an easing without substituting anything;
     /// a block that declares none, or one that substitutes, runs its animation's.
@@ -210,6 +233,8 @@ enum KeyframeSource {
     StyleSheet {
         resource_context: Option<ResourceContext>,
         declared_keyframes: Option<DeclaredKeyframes>,
+        /// The keyframes as given, where some are attached to named timeline ranges.
+        unplaced: Option<UnplacedKeyframes>,
     },
     Smil {
         accumulate: bool,
@@ -225,11 +250,16 @@ impl KeyframeSource {
                 Self::StyleSheet {
                     resource_context,
                     declared_keyframes,
+                    unplaced,
                 } => {
                     resource_context
                         .as_ref()
                         .map_or(0, |context| crate::heap_size::ARC_HEADER_BYTES + context.base_url.len())
                         + declared_keyframes.as_ref().map_or(0, DeclaredKeyframes::heap_size)
+                        + unplaced.as_ref().map_or(0, |unplaced| {
+                            unplaced.keyframes.capacity()
+                                * size_of::<(Option<NamedRangeKeyframeOffset>, PendingKeyframe)>()
+                        })
                 }
                 Self::Smil { transform, .. } => transform.as_ref().map_or(0, |transform| transform.heap_size()),
             }
@@ -271,11 +301,15 @@ pub(crate) type KeyframeAsGiven = (
 type PendingDeclaration = (KeyframeProperty, KeyframeValue);
 
 /// A keyframe as a builder collects it, before the set lays its declarations out.
+#[derive(Clone)]
 struct PendingKeyframe<D = Vec<PendingDeclaration>> {
     key: i64,
     composite: CompositeOperationOrAuto,
     easing: KeyframeEasing,
     declarations: D,
+    /// Whether the keyframe is attached to a named timeline range, so it is never the initial or final keyframe the
+    /// values of properties no keyframe declares are added to.
+    named_range: bool,
 }
 
 impl PendingKeyframe {
@@ -285,6 +319,7 @@ impl PendingKeyframe {
             composite: CompositeOperationOrAuto::Auto,
             easing: KeyframeEasing::None,
             declarations: Vec::new(),
+            named_range: false,
         }
     }
 
@@ -394,13 +429,26 @@ impl KeyframeSet {
     ///
     /// Loosely based on https://drafts.csswg.org/css-animations-2/#keyframe-processing
     pub(crate) fn from_keyframes_rule<'a>(
-        blocks: impl IntoIterator<Item = (&'a [f64], &'a crate::css::declaration_block::DeclarationBlockHeader)>,
+        blocks: impl IntoIterator<
+            Item = (
+                &'a [libweb_css_parser::css::keyframes::KeyframeSelector],
+                &'a crate::css::declaration_block::DeclarationBlockHeader,
+            ),
+        >,
         resource_context: Option<ResourceContext>,
     ) -> Self {
         use crate::css::css_enums::keyword;
         use crate::css::property_metadata::property_id;
 
         let mut keyframes: Vec<PendingKeyframe> = Vec::new();
+        // https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+        // NB: Keyframes attached to named timeline ranges are kept in the order declared, each with the easing it
+        //     declared, if any, as a timeline places them only once an effect runs them.
+        let mut named_range_keyframes: Vec<(
+            NamedRangeKeyframeOffset,
+            Option<RetainedStyleValueData>,
+            PendingKeyframe,
+        )> = Vec::new();
         let mut animated_properties = AnimatedProperties::default();
         let mut declared_keyframes = Vec::new();
         let mut declared_declarations = Vec::new();
@@ -488,10 +536,58 @@ impl KeyframeSet {
                     .filter_map(|(property, value)| Some((property.clone(), value.declared()?.clone_retained()))),
             );
             let declarations = first_declaration..declaration_index(declared_declarations.len());
-            for &key in keys {
-                let key = key_of_percentage(key);
+            for &selector in keys {
+                if selector.range != 0 {
+                    let offset = NamedRangeKeyframeOffset {
+                        name: selector.range,
+                        percentage: selector.percentage,
+                    };
+                    declared_keyframes.push(DeclaredKeyframe {
+                        key: INITIAL_KEY,
+                        named_range_offset: Some(offset),
+                        composite: resolved_keyframe.composite,
+                        easing: declared_easing.as_ref().map(RetainedStyleValueData::clone_retained),
+                        declarations: declarations.clone(),
+                    });
+                    // NB: A block of the same point, composite operation and easing cascades onto an earlier one, and
+                    //     takes its place in the order.
+                    // NB: An easing still to be substituted is compared as declared, so different ones stay apart.
+                    let easing = match &resolved_keyframe.easing {
+                        KeyframeEasing::Value(value) => Some(value.clone_retained()),
+                        KeyframeEasing::None | KeyframeEasing::Easing(_) => {
+                            declared_easing.as_ref().map(RetainedStyleValueData::clone_retained)
+                        }
+                    };
+                    let mut keyframe = resolved_keyframe.clone();
+                    if let Some(index) =
+                        named_range_keyframes
+                            .iter()
+                            .position(|(earlier_offset, earlier_easing, earlier)| {
+                                *earlier_offset == offset
+                                    && earlier.composite == keyframe.composite
+                                    && match (earlier_easing, &easing) {
+                                        (None, None) => true,
+                                        (Some(earlier_easing), Some(easing)) => {
+                                            crate::css::style_value::retained_style_values_equal(earlier_easing, easing)
+                                        }
+                                        _ => false,
+                                    }
+                            })
+                    {
+                        let (_, _, earlier) = named_range_keyframes.remove(index);
+                        let mut merged = earlier;
+                        for (property, value) in keyframe.declarations {
+                            merged.set(property, value);
+                        }
+                        keyframe.declarations = merged.declarations;
+                    }
+                    named_range_keyframes.push((offset, easing, keyframe));
+                    continue;
+                }
+                let key = key_of_percentage(selector.percentage);
                 declared_keyframes.push(DeclaredKeyframe {
                     key,
+                    named_range_offset: None,
                     composite: resolved_keyframe.composite,
                     easing: declared_easing.as_ref().map(RetainedStyleValueData::clone_retained),
                     declarations: declarations.clone(),
@@ -513,12 +609,28 @@ impl KeyframeSet {
                         composite: resolved_keyframe.composite,
                         easing: resolved_keyframe.easing.clone(),
                         declarations: resolved_keyframe.declarations.clone(),
+                        named_range: false,
                     }),
                 }
             }
         }
 
-        let mut set = Self::with_initial_and_final_frames(keyframes, &animated_properties, None);
+        let unplaced = (!named_range_keyframes.is_empty()).then(|| UnplacedKeyframes {
+            keyframes: keyframes
+                .iter()
+                .cloned()
+                .map(|keyframe| (None, keyframe))
+                .chain(
+                    named_range_keyframes
+                        .into_iter()
+                        .map(|(offset, _, keyframe)| (Some(offset), keyframe)),
+                )
+                .collect(),
+        });
+        let mut set = match &unplaced {
+            Some(unplaced) => unplaced.placed(&[], None),
+            None => Self::with_initial_and_final_frames(keyframes, &animated_properties, None),
+        };
         set.origin = KeyframeOrigin::KeyframesRule;
         set.source = Some(Box::new(KeyframeSource::StyleSheet {
             resource_context,
@@ -526,6 +638,7 @@ impl KeyframeSet {
                 keyframes: declared_keyframes.into(),
                 declarations: declared_declarations.into(),
             }),
+            unplaced,
         }));
         set
     }
@@ -536,53 +649,74 @@ impl KeyframeSet {
         keyframes: Vec<ProcessedKeyframe>,
         resource_context: Option<ResourceContext>,
     ) -> Self {
-        Self::from_keyed_processed_keyframes(
-            keyframes.into_iter().map(|keyframe| (keyframe.key, keyframe)),
-            resource_context,
-        )
+        let keyframes: Vec<_> = keyframes
+            .into_iter()
+            .map(|keyframe| {
+                let mut pending = PendingKeyframe::new(keyframe.key);
+                pending.composite = keyframe.composite;
+                pending.easing = keyframe.easing.map_or(KeyframeEasing::None, KeyframeEasing::Easing);
+                for (property, value) in keyframe.declarations {
+                    pending.set(property, KeyframeValue::Declared(value));
+                }
+                (keyframe.named_range_offset, pending)
+            })
+            .collect();
+        if keyframes.iter().any(|(offset, _)| offset.is_some()) {
+            let unplaced = UnplacedKeyframes { keyframes };
+            let mut set = unplaced.placed(&[], resource_context.clone());
+            set.source = Some(Box::new(KeyframeSource::StyleSheet {
+                resource_context,
+                declared_keyframes: None,
+                unplaced: Some(unplaced),
+            }));
+            return set;
+        }
+        let keyframes: Vec<_> = keyframes.into_iter().map(|(_, keyframe)| keyframe).collect();
+        let animated_properties = animated_properties_of(&keyframes);
+        Self::with_initial_and_final_frames(keyframes, &animated_properties, resource_context)
+    }
+
+    /// Whether some of the keyframes are attached to named timeline ranges, which a timeline places.
+    #[must_use]
+    pub(crate) fn has_named_range_keyframes(&self) -> bool {
+        self.unplaced().is_some()
+    }
+
+    fn unplaced(&self) -> Option<&UnplacedKeyframes> {
+        match self.source.as_deref()? {
+            KeyframeSource::StyleSheet { unplaced, .. } => unplaced.as_ref(),
+            KeyframeSource::Smil { .. } => None,
+        }
     }
 
     /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
-    /// The keyframes of `keyframes`, each keyed by the key it has once those attached to named timeline ranges are
-    /// placed where `offsets` gives, at their own index. A keyframe attached to a range the timeline does not have is
-    /// ignored.
-    pub(crate) fn from_named_range_keyframes(keyframes: &NamedRangeKeyframes, offsets: &[Option<f64>]) -> Self {
-        Self::from_keyed_processed_keyframes(
-            keyframes
+    /// The computed keyframe offset of each keyframe as given, at its own index, where it is attached to a named
+    /// timeline range that `timeline` places: none for the other keyframes.
+    #[must_use]
+    pub(crate) fn named_range_keyframe_offsets(&self, timeline: Option<&TimelineState>) -> Vec<Option<f64>> {
+        self.unplaced().map_or_else(Vec::new, |unplaced| {
+            unplaced
                 .keyframes
                 .iter()
-                .zip(offsets)
-                .filter_map(|(keyframe, offset)| match keyframe.named_range_offset {
-                    None => Some((keyframe.key, keyframe.clone())),
-                    Some(_) => Some((key_of_offset((*offset)?), keyframe.clone())),
-                }),
-            keyframes.resource_context.clone(),
-        )
+                .map(|(offset, _)| {
+                    let offset = (*offset)?;
+                    timeline?.offset_of_named_range_keyframe(offset.name, offset.percentage)
+                })
+                .collect()
+        })
     }
 
-    fn from_keyed_processed_keyframes(
-        keyframes: impl Iterator<Item = (i64, ProcessedKeyframe)>,
-        resource_context: Option<ResourceContext>,
-    ) -> Self {
-        let mut animated_properties = AnimatedProperties::default();
-        let keyframes = keyframes
-            .map(|(key, keyframe)| {
-                let mut resolved_keyframe = PendingKeyframe::new(key);
-                resolved_keyframe.composite = keyframe.composite;
-                resolved_keyframe.easing = keyframe.easing.map_or(KeyframeEasing::None, KeyframeEasing::Easing);
-                for (property, value) in keyframe.declarations {
-                    match &property {
-                        KeyframeProperty::Custom(_) => animated_properties.insert(property.clone()),
-                        &KeyframeProperty::Id(property_id) => expanded_longhands(property_id, &value, |longhand, _| {
-                            animated_properties.insert(KeyframeProperty::Id(longhand));
-                        }),
-                    }
-                    resolved_keyframe.set(property, KeyframeValue::Declared(value));
-                }
-                resolved_keyframe
-            })
-            .collect();
-        Self::with_initial_and_final_frames(keyframes, &animated_properties, resource_context)
+    /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+    /// The keyframes, with those attached to named timeline ranges placed at the computed keyframe offsets `offsets`
+    /// gives, at their own index. A keyframe attached to a range the timeline does not have is ignored.
+    #[must_use]
+    pub(crate) fn placed(&self, offsets: &[Option<f64>]) -> Self {
+        let unplaced = self
+            .unplaced()
+            .expect("only keyframes attached to named timeline ranges are placed");
+        let mut set = unplaced.placed(offsets, self.resource_context().cloned());
+        set.origin = self.origin;
+        set
     }
 
     /// The keyframes of a computation of the values `frames` declare over an element, each property by its id, keyed
@@ -624,6 +758,7 @@ impl KeyframeSet {
             composite: CompositeOperationOrAuto::Auto,
             easing: KeyframeEasing::None,
             declarations: [(property.clone(), KeyframeValue::Declared(value))],
+            named_range: false,
         };
         let mut set = Self::laid_out(
             [keyframe(INITIAL_KEY, start), keyframe(FINAL_KEY, end)],
@@ -651,6 +786,7 @@ impl KeyframeSet {
                     composite,
                     easing,
                     declarations,
+                    named_range: false,
                 }
             })
             .collect::<Vec<_>>();
@@ -737,6 +873,7 @@ impl KeyframeSet {
                 Box::new(KeyframeSource::StyleSheet {
                     resource_context: Some(resource_context),
                     declared_keyframes: None,
+                    unplaced: None,
                 })
             }),
             target_properties: target_properties.into(),
@@ -926,42 +1063,64 @@ pub(crate) struct ProcessedKeyframe {
 }
 
 /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
-/// Keyframes script gave a `KeyframeEffect` as it gave them, some of which are attached to named timeline ranges, from
-/// a style sheet with `resource_context` where they were copied from keyframes of CSS.
-pub(crate) struct NamedRangeKeyframes {
-    pub(crate) keyframes: Vec<ProcessedKeyframe>,
-    pub(crate) resource_context: Option<ResourceContext>,
+/// The keyframes of a set as given, each with the point of a named timeline range it is attached to, if any, which the
+/// set is laid out from again wherever a timeline places those.
+struct UnplacedKeyframes {
+    keyframes: Vec<(Option<NamedRangeKeyframeOffset>, PendingKeyframe)>,
 }
 
-impl NamedRangeKeyframes {
-    /// The computed keyframe offset of each keyframe attached to a named timeline range, at its own index, on
-    /// `timeline`, where it has that range: none for the other keyframes.
-    pub(crate) fn computed_offsets(&self, timeline: Option<&TimelineState>) -> Vec<Option<f64>> {
-        self.keyframes
+impl UnplacedKeyframes {
+    /// The set of the keyframes, those attached to named timeline ranges placed at the computed keyframe offsets
+    /// `offsets` gives, at their own index, from a style sheet with `resource_context`. A keyframe that is not placed is
+    /// ignored, and animates nothing the initial and final keyframes generate values for.
+    fn placed(&self, offsets: &[Option<f64>], resource_context: Option<ResourceContext>) -> KeyframeSet {
+        let keyframes: Vec<_> = self
+            .keyframes
             .iter()
-            .map(|keyframe| {
-                let offset = keyframe.named_range_offset?;
-                timeline?.offset_of_named_range_keyframe(offset.name, offset.percentage)
+            .enumerate()
+            .filter_map(|(index, (named_range_offset, keyframe))| {
+                let key = match named_range_offset {
+                    None => keyframe.key,
+                    Some(_) => key_of_placed_offset(offsets.get(index).copied().flatten()?),
+                };
+                Some(PendingKeyframe {
+                    key,
+                    named_range: named_range_offset.is_some(),
+                    ..keyframe.clone()
+                })
             })
-            .collect()
+            .collect();
+        let animated_properties = animated_properties_of(&keyframes);
+        KeyframeSet::with_initial_and_final_frames(keyframes, &animated_properties, resource_context)
     }
+}
+
+/// The longhands and custom properties `keyframes` declare, with any shorthand expanded.
+fn animated_properties_of(keyframes: &[PendingKeyframe]) -> AnimatedProperties {
+    let mut animated_properties = AnimatedProperties::default();
+    for keyframe in keyframes {
+        for (property, value) in &keyframe.declarations {
+            match (property, value) {
+                (KeyframeProperty::Custom(_), _) => animated_properties.insert(property.clone()),
+                (&KeyframeProperty::Id(property_id), KeyframeValue::Declared(value)) => {
+                    expanded_longhands(property_id, value, |longhand, _| {
+                        animated_properties.insert(KeyframeProperty::Id(longhand));
+                    });
+                }
+                (KeyframeProperty::Id(_), KeyframeValue::ElementValue) => animated_properties.insert(property.clone()),
+            }
+        }
+    }
+    animated_properties
 }
 
 // https://drafts.csswg.org/css-animations-2/#keyframe-processing
 fn generate_initial_and_final_frames(keyframes: &mut Vec<PendingKeyframe>, animated_properties: &AnimatedProperties) {
     // 1. Find or create the initial keyframe, a keyframe with a keyframe offset of 0%, default timing function
     //    as its keyframe timing function, and default composite as its keyframe composite.
-    // NB: Keyframes attached to a named timeline range can come before 0% or after 100%.
-    let initial_index = keyframes
-        .iter()
-        .position(|keyframe| keyframe.key >= INITIAL_KEY)
-        .unwrap_or(keyframes.len());
-    if keyframes
-        .get(initial_index)
-        .is_none_or(|keyframe| keyframe.key != INITIAL_KEY)
-    {
-        keyframes.insert(initial_index, PendingKeyframe::new(INITIAL_KEY));
-    }
+    // NB: Keyframes attached to a named timeline range can come before 0% or after 100%, and are never the initial
+    //     keyframe, as they keep their own timing function.
+    let initial_index = find_or_create_endpoint(keyframes, INITIAL_KEY);
 
     // 2. For any property in animated properties that is not otherwise present in a keyframe with an offset of
     //    0% or one that would be positioned earlier in the used keyframe order, add the computed value of that
@@ -988,14 +1147,7 @@ fn generate_initial_and_final_frames(keyframes: &mut Vec<PendingKeyframe>, anima
 
     // 4. Repeat for final keyframe, using an offset of 100%, considering keyframes positioned later in the used
     //    keyframe order, and appending to keyframes.
-    let final_index = match keyframes.iter().rposition(|keyframe| keyframe.key <= FINAL_KEY) {
-        Some(index) if keyframes[index].key == FINAL_KEY => index,
-        last_not_later => {
-            let index = last_not_later.map_or(0, |index| index + 1);
-            keyframes.insert(index, PendingKeyframe::new(FINAL_KEY));
-            index
-        }
-    };
+    let final_index = find_or_create_endpoint(keyframes, FINAL_KEY);
     let final_or_later = keyframes
         .iter()
         .position(|keyframe| keyframe.key >= FINAL_KEY)
@@ -1013,6 +1165,29 @@ fn generate_initial_and_final_frames(keyframes: &mut Vec<PendingKeyframe>, anima
     for property in missing {
         keyframes[final_index].set(property, KeyframeValue::ElementValue);
     }
+}
+
+/// The index of the first keyframe at the initial key, or the last at the final one, not attached to a named timeline
+/// range, inserted ahead of any that are if there is none.
+fn find_or_create_endpoint(keyframes: &mut Vec<PendingKeyframe>, key: i64) -> usize {
+    let first_at_key = keyframes
+        .iter()
+        .position(|keyframe| keyframe.key >= key)
+        .unwrap_or(keyframes.len());
+    let mut at_key = keyframes[first_at_key..]
+        .iter()
+        .enumerate()
+        .take_while(|(_, keyframe)| keyframe.key == key)
+        .filter(|(_, keyframe)| !keyframe.named_range)
+        .map(|(offset, _)| first_at_key + offset);
+    let existing = match key {
+        INITIAL_KEY => at_key.next(),
+        _ => at_key.last(),
+    };
+    existing.unwrap_or_else(|| {
+        keyframes.insert(first_at_key, PendingKeyframe::new(key));
+        first_at_key
+    })
 }
 
 #[cfg(test)]

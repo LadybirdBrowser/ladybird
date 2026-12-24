@@ -24,7 +24,7 @@ pub mod ua_stylesheets {
     pub use crate::css::css_string::{CssString, CssStringList, StaticCssString};
     pub use crate::css::declaration_block::{DeclarationEntry, SharedDeclarationBlock, StaticDeclarationBlock};
     pub use crate::css::descriptor_block::{DescriptorBlockData, DescriptorData};
-    pub use crate::css::keyframes::KeyframeData;
+    pub use crate::css::keyframes::{KeyframeData, KeyframeSelector};
     pub use crate::css::layer_names::LayerNames;
     pub use crate::css::media_list::MediaListData;
     pub use crate::css::namespace_rule::NamespaceRuleData;

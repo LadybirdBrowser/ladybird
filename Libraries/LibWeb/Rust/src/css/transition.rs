@@ -2015,11 +2015,13 @@ mod tests {
         let easing = RetainedStyleValueData::from_owned(StyleValueData::Keyword {
             keyword: crate::css::css_enums::keyword::LINEAR,
         });
+        // NB: Keys are percentages of an iteration, scaled.
+        let key_of = |percentage: f64| percentage * crate::animations::keyframes::KEY_SCALE_FACTOR;
         for (kind, local_time, key, next_key) in [
-            (Kind::None, 600.0, 50_000.0, 75_000.0),
-            (Kind::Start, 0.0, 0.0, 15_000.0),
-            (Kind::RemoveAndStart, 0.0, 0.0, 15_000.0),
-            (Kind::CancelRemoveAndStart, 0.0, 0.0, 15_000.0),
+            (Kind::None, 600.0, key_of(50.0), key_of(75.0)),
+            (Kind::Start, 0.0, 0.0, key_of(15.0)),
+            (Kind::RemoveAndStart, 0.0, 0.0, key_of(15.0)),
+            (Kind::CancelRemoveAndStart, 0.0, 0.0, key_of(15.0)),
         ] {
             let action = FfiTransitionAction {
                 property_id: crate::css::property_metadata::property_id::OPACITY,

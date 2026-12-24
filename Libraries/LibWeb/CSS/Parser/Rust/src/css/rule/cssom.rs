@@ -526,7 +526,7 @@ impl NativeRule {
         })
     }
 
-    pub fn keyframe_keys(&self) -> Vec<f64> {
+    pub fn keyframe_keys(&self) -> Vec<crate::css::keyframes::KeyframeSelector> {
         let RulePayload::Keyframe(frame) = &self.payload else {
             unreachable!("expected a keyframe rule")
         };

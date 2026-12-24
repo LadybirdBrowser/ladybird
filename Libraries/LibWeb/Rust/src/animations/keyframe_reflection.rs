@@ -12,8 +12,10 @@ use super::animation::AnimationKind;
 use super::bindings_api::ParsedEasing;
 use super::effect::AnimationEffectRecord;
 use super::keyframes::{
-    CompositeOperationOrAuto, KeyframeOrigin, KeyframeProperty, KeyframeSet, ResourceContext, offset_of_key,
+    CompositeOperationOrAuto, KeyframeOrigin, KeyframeProperty, KeyframeSet, NamedRangeKeyframeOffset, ResourceContext,
+    offset_of_key,
 };
+use super::timeline_state::TimelineState;
 use crate::css::style_compute::{FfiReflectedKeyframeProperty, FfiStyleSheetResourceContext};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use std::ffi::c_void;
@@ -23,6 +25,12 @@ use std::sync::Arc;
 /// A keyframe of CSS as script reads it.
 pub(crate) struct CssKeyframe {
     pub(crate) offset: f64,
+    /// https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes
+    /// The point of a named timeline range the keyframe is attached to, in place of its offset, if any.
+    pub(crate) named_range_offset: Option<NamedRangeKeyframeOffset>,
+    /// The computed keyframe offset, which a keyframe attached to a named timeline range only has where the timeline
+    /// places it.
+    pub(crate) computed_offset: Option<f64>,
     pub(crate) easing: ParsedEasing,
     pub(crate) composite: CompositeOperationOrAuto,
     pub(crate) properties: Vec<(KeyframeProperty, RetainedStyleValueData)>,
@@ -41,6 +49,8 @@ impl CssKeyframe {
 /// What reading the keyframes of CSS of an effect reads of it, which holds no borrow of its record.
 pub(crate) struct ReflectedEffect {
     keyframes: Option<Arc<KeyframeSet>>,
+    /// The timeline of the associated animation as it sees it, which places keyframes attached to named timeline ranges.
+    timeline: Option<TimelineState>,
     /// https://drafts.csswg.org/css-animations-2/#keyframes
     /// The easing a keyframe of the effect that declares none of its own runs: the `animation-timing-function` of its
     /// CSS animation, and `linear` for any other.
@@ -66,7 +76,10 @@ impl ReflectedEffect {
                     .unwrap_or_else(ParsedEasing::ease)
             });
         Self {
-            keyframes: effect.keyframes().cloned(),
+            keyframes: effect.given_keyframes().cloned(),
+            timeline: effect
+                .associated_animation()
+                .and_then(|animation| animation.borrow().timeline_state()),
             default_easing,
             target: effect.target_element(),
             pseudo_element: effect.pseudo_element().map(|pseudo_element| pseudo_element.kind),
@@ -83,8 +96,10 @@ fn declared_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
     };
 
     let default_easing = &effect.default_easing;
+    let timeline = effect.timeline.as_ref();
     let mut append_frame =
         |key: i64,
+         named_range_offset: Option<NamedRangeKeyframeOffset>,
          easing: Option<&RetainedStyleValueData>,
          composite: CompositeOperationOrAuto,
          declarations: &mut dyn Iterator<Item = (KeyframeProperty, &RetainedStyleValueData)>| {
@@ -94,15 +109,31 @@ fn declared_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
             let easing = easing
                 .and_then(ParsedEasing::of_timing_function)
                 .unwrap_or_else(|| default_easing.clone());
-            let index = match frames.iter().position(|frame| {
-                frame.offset == offset
+            let matching = frames.iter().position(|frame| {
+                frame.named_range_offset == named_range_offset
+                    && (named_range_offset.is_some() || frame.offset == offset)
                     && frame.easing.serialization() == easing.serialization()
                     && frame.composite == composite
-            }) {
-                Some(index) => index,
-                None => {
+            });
+            let index = match (matching, named_range_offset) {
+                (Some(index), None) => index,
+                // NB: A block attached to a named timeline range merges into an earlier one of the same point, easing
+                //     and composite operation, which takes its place in the order.
+                (Some(index), Some(_)) => {
+                    let frame = frames.remove(index);
+                    frames.push(frame);
+                    frames.len() - 1
+                }
+                (None, _) => {
                     frames.push(CssKeyframe {
                         offset,
+                        named_range_offset,
+                        computed_offset: match named_range_offset {
+                            Some(named) => timeline.and_then(|timeline| {
+                                timeline.offset_of_named_range_keyframe(named.name, named.percentage)
+                            }),
+                            None => Some(offset),
+                        },
                         easing,
                         composite,
                         properties: Vec::new(),
@@ -122,6 +153,7 @@ fn declared_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
             for keyframe in declared.keyframes() {
                 append_frame(
                     keyframe.key,
+                    keyframe.named_range_offset,
                     keyframe.easing.as_ref(),
                     keyframe.composite,
                     &mut declared
@@ -148,6 +180,7 @@ fn declared_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
                 append_frame(
                     keyframe.key,
                     None,
+                    None,
                     keyframe.composite,
                     &mut declarations.chain(custom_declarations),
                 );
@@ -161,7 +194,7 @@ fn declared_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
 /// transition unscaled by the effective zoom they were computed at.
 pub(crate) fn css_keyframes_of_copy(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
     let mut frames = declared_css_keyframes(effect);
-    frames.sort_by(|first, second| first.offset.total_cmp(&second.offset));
+    sort_in_computed_order(&mut frames);
     if let Some(set) = effect.keyframes.as_deref()
         && set.origin() == KeyframeOrigin::Transition
     {
@@ -173,6 +206,20 @@ pub(crate) fn css_keyframes_of_copy(effect: &ReflectedEffect) -> Vec<CssKeyframe
 /// The style sheet the keyframes of the effect come from, which a copy of it resolves URLs against.
 pub(crate) fn resource_context(effect: &AnimationEffectRecord) -> Option<ResourceContext> {
     effect.keyframes()?.resource_context().cloned()
+}
+
+/// https://drafts.csswg.org/css-animations-2/#keyframes
+/// Step 4: shifts the keyframes whose offset was a <percentage>, from or to to the front of the list, stably sorted by
+/// their offsets, leaving those attached to named timeline ranges after them in the order they were declared.
+fn sort_in_computed_order(frames: &mut [CssKeyframe]) {
+    frames.sort_by(
+        |first, second| match (first.named_range_offset, second.named_range_offset) {
+            (None, None) => first.offset.total_cmp(&second.offset),
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some(_), Some(_)) => std::cmp::Ordering::Equal,
+        },
+    );
 }
 
 /// https://drafts.csswg.org/css-animations-2/#keyframes
@@ -213,7 +260,16 @@ pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyfram
             let mut present: Vec<u16> = Vec::new();
             let mut destination = None;
             for (index, frame) in frames.iter().enumerate() {
-                if frame.offset != offset {
+                // NB: A keyframe attached to a named timeline range counts as positioned at or before 0%, or at or
+                //     after 100%, where the timeline places it so, but never takes the values of an implicit endpoint.
+                let at_endpoint = match (frame.named_range_offset, frame.computed_offset) {
+                    (Some(_), Some(computed)) => {
+                        (offset == 0.0 && computed <= 0.0) || (offset == 1.0 && computed >= 1.0)
+                    }
+                    (Some(_), None) => false,
+                    (None, _) => frame.offset == offset,
+                };
+                if !at_endpoint {
                     continue;
                 }
                 present.extend(frame.properties.iter().filter_map(|(property, _)| match property {
@@ -223,6 +279,7 @@ pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyfram
                 // AD-HOC: Step 3.1 uses the default composite. Underlying-value endpoints use "replace", even for an
                 //         additive effect, so their values aren't added to themselves.
                 if destination.is_none()
+                    && frame.named_range_offset.is_none()
                     && frame.easing.serialization() == default_easing.serialization()
                     && matches!(
                         frame.composite,
@@ -232,9 +289,20 @@ pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyfram
                     destination = Some(index);
                 }
             }
+            // NB: Only the properties of keyframes the timeline places, or that are not attached to named timeline
+            //     ranges, are animated properties.
+            let reachable = |property_id: u16| {
+                frames.iter().any(|frame| {
+                    frame.computed_offset.is_some()
+                        && frame
+                            .properties
+                            .iter()
+                            .any(|(property, _)| *property == KeyframeProperty::Id(property_id))
+                })
+            };
             let missing: Vec<_> = underlying_values
                 .iter()
-                .filter(|(property_id, _)| !present.contains(property_id))
+                .filter(|(property_id, _)| !present.contains(property_id) && reachable(*property_id))
                 .map(|(property_id, value)| (KeyframeProperty::Id(*property_id), value.clone_retained()))
                 .collect();
             // AD-HOC: Custom properties contribute keyframe offsets and implicit endpoints, but their values are
@@ -256,6 +324,8 @@ pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyfram
                     //         endpoints follow explicitly declared frames at the same offset.
                     frames.push(CssKeyframe {
                         offset,
+                        named_range_offset: None,
+                        computed_offset: Some(offset),
                         easing: default_easing.clone(),
                         composite: CompositeOperationOrAuto::Replace,
                         properties: missing,
@@ -268,7 +338,7 @@ pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyfram
     //    keyframes whose offset was specified as a <percentage>, from keyword, or to keyword to the front of the list
     //    (after the generated initial keyframe, if any), and performing a stable sort on these keyframes by their
     //    keyframe offsets.
-    frames.sort_by(|first, second| first.offset.total_cmp(&second.offset));
+    sort_in_computed_order(&mut frames);
     let zoom = target.map_or(1.0, |target| {
         // SAFETY: The effect keeps its target alive.
         unsafe { web_animation_effective_zoom_of_target(target, pseudo_element.is_some(), pseudo_element.unwrap_or(0)) }

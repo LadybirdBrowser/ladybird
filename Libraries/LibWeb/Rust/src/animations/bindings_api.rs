@@ -21,9 +21,7 @@ use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
 use super::ffi::{
     invalidate, perform_host_effects, run_procedure, run_procedure_on, web_animation_perform_host_effect,
 };
-use super::keyframes::{
-    KeyframeProperty, KeyframeSet, NamedRangeKeyframeOffset, NamedRangeKeyframes, ProcessedKeyframe, key_of_offset,
-};
+use super::keyframes::{KeyframeProperty, KeyframeSet, NamedRangeKeyframeOffset, ProcessedKeyframe, key_of_offset};
 use super::procedures::{self, AnimationError};
 use super::timeline::{TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimelineInsetEdge};
 use super::timing::{AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
@@ -203,6 +201,12 @@ pub struct KeyframeSetInput<'a> {
 /// A keyframe of CSS as script reads it: its offset, easing and composite operation, and the properties it declares.
 pub struct CssKeyframeValues {
     pub offset: f64,
+    /// The named timeline range, the host's `TimelineRangeName`, and the percentage of it the keyframe is attached to,
+    /// in place of its offset, if any.
+    pub named_range_offset: Option<(u8, f64)>,
+    /// The computed keyframe offset, which a keyframe attached to a named timeline range only has where the timeline
+    /// places it.
+    pub computed_offset: Option<f64>,
     pub easing: ParsedEasing,
     pub composite: CompositeOperationOrAuto,
     pub properties: Vec<(KeyframePropertyName, StyleValue)>,
@@ -212,6 +216,10 @@ impl From<super::keyframe_reflection::CssKeyframe> for CssKeyframeValues {
     fn from(keyframe: super::keyframe_reflection::CssKeyframe) -> Self {
         Self {
             offset: keyframe.offset,
+            named_range_offset: keyframe
+                .named_range_offset
+                .map(|offset| (offset.name, offset.percentage)),
+            computed_offset: keyframe.computed_offset,
             easing: keyframe.easing,
             composite: keyframe.composite,
             properties: keyframe
@@ -231,14 +239,8 @@ impl From<super::keyframe_reflection::CssKeyframe> for CssKeyframeValues {
     }
 }
 
-/// The keyframe set the style engine runs of keyframes script gave a KeyframeEffect, or the keyframes it is made of
-/// once a timeline places those attached to named timeline ranges.
-pub struct KeyframeSetRef(KeyframeSetSource);
-
-enum KeyframeSetSource {
-    Set(Arc<KeyframeSet>),
-    NamedRanges(NamedRangeKeyframes),
-}
+/// The keyframe set the style engine runs of keyframes script gave a KeyframeEffect.
+pub struct KeyframeSetRef(Arc<KeyframeSet>);
 
 impl KeyframeSetRef {
     pub fn from_keyframes(keyframes: &[KeyframeSetInput<'_>]) -> Self {
@@ -258,7 +260,7 @@ impl KeyframeSetRef {
         keyframes: &[KeyframeSetInput<'_>],
         resource_context: Option<super::keyframes::ResourceContext>,
     ) -> Self {
-        let keyframes: Vec<_> = keyframes
+        let keyframes = keyframes
             .iter()
             .map(|keyframe| ProcessedKeyframe {
                 key: key_of_offset(keyframe.computed_offset),
@@ -282,16 +284,10 @@ impl KeyframeSetRef {
                     .collect(),
             })
             .collect();
-        if keyframes.iter().any(|keyframe| keyframe.named_range_offset.is_some()) {
-            return Self(KeyframeSetSource::NamedRanges(NamedRangeKeyframes {
-                keyframes,
-                resource_context,
-            }));
-        }
-        Self(KeyframeSetSource::Set(Arc::new(KeyframeSet::from_processed_keyframes(
+        Self(Arc::new(KeyframeSet::from_processed_keyframes(
             keyframes,
             resource_context,
-        ))))
+        )))
     }
 }
 
@@ -396,26 +392,15 @@ impl EffectRecordRef {
 
     /// Sets the keyframes the effect runs, invalidating the style it produces where they change.
     pub fn set_keyframe_set(&self, keyframe_set: KeyframeSetRef) {
-        match keyframe_set.0 {
-            KeyframeSetSource::Set(keyframe_set) => {
-                if self
-                    .0
-                    .borrow()
-                    .keyframes()
-                    .is_some_and(|keyframes| Arc::ptr_eq(keyframes, &keyframe_set))
-                {
-                    return;
-                }
-                self.0.borrow_mut().set_keyframes(Some(keyframe_set));
-            }
-            KeyframeSetSource::NamedRanges(keyframes) => {
-                let animation = self.0.borrow().associated_animation();
-                let timeline = animation.and_then(|animation| animation.borrow().timeline_state());
-                self.0
-                    .borrow_mut()
-                    .set_named_range_keyframes(keyframes, timeline.as_ref());
-            }
+        if self
+            .0
+            .borrow()
+            .given_keyframes()
+            .is_some_and(|keyframes| Arc::ptr_eq(keyframes, &keyframe_set.0))
+        {
+            return;
         }
+        self.0.borrow_mut().set_keyframes(Some(keyframe_set.0));
         if let Some(target) = self.target_element() {
             note_attr_names_read_by_keyframes(&self.0, target);
         }
