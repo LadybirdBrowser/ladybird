@@ -4156,13 +4156,7 @@ static LexicalPath unique_download_path(ByteString const& downloads_directory, S
 
 ErrorOr<LexicalPath> Application::default_path_for_downloaded_file(ByteString const& file) const
 {
-    auto downloads_directory = Core::StandardPaths::downloads_directory();
-
-    if (!FileSystem::is_directory(downloads_directory)) {
-        dbgln("Unable to find download folder, please ensure {} is a directory or use the XDG_DOWNLOAD_DIR environment variable to set a new download directory", downloads_directory);
-        return Error::from_errno(ENOENT);
-    }
-
+    auto downloads_directory = TRY(ensure_downloads_directory());
     return unique_download_path(downloads_directory, Web::sanitize_suggested_download_filename(file));
 }
 
@@ -4176,12 +4170,12 @@ NonnullRefPtr<Core::Promise<LexicalPath>> Application::path_for_downloaded_file(
     }
 
     // NB: Suggest an absolute path whose name is free in the downloads directory, so that accepting the suggestion does
-    //     not replace an existing file, and so that the dialog opens in the directory that was checked.
-    auto suggested_file = Web::sanitize_suggested_download_filename(file).to_byte_string();
-    if (auto download_path = default_path_for_downloaded_file(file); !download_path.is_error()) {
-        if (auto absolute_path = FileSystem::absolute_path(download_path.value().string()); !absolute_path.is_error())
-            suggested_file = absolute_path.release_value();
-    }
+    //     not replace an existing file, and so that the dialog opens in the directory that was checked. A missing
+    //     directory is not created for a suggestion, as the user may cancel or choose another one.
+    auto suggested_filename = Web::sanitize_suggested_download_filename(file);
+    auto suggested_file = suggested_filename.to_byte_string();
+    if (auto downloads_directory = existing_downloads_directory(); !downloads_directory.is_error())
+        suggested_file = unique_download_path(downloads_directory.value(), suggested_filename).string();
 
     return ask_user_for_download_path(suggested_file)->map<LexicalPath>([](auto& download_path) {
         return LexicalPath { download_path };
