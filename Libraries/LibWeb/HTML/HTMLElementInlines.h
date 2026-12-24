@@ -30,18 +30,6 @@ inline bool has_category(HTMLElement const& element, u8 category)
     return ladybird_html_element_categories.data()[to_underlying(element.node_class_id())] & category;
 }
 
-enum class ContentEditableState : u8 {
-    True,
-    False,
-    PlaintextOnly,
-    Inherit,
-};
-
-inline ContentEditableState content_editable_state(HTMLElement const& element)
-{
-    return static_cast<ContentEditableState>(element.html_element_state() & DOM::RustFFI::HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK);
-}
-
 inline bool popover_is_showing(HTMLElement const& element)
 {
     return element.html_element_state() & DOM::RustFFI::HTML_ELEMENT_STATE_POPOVER_SHOWING;

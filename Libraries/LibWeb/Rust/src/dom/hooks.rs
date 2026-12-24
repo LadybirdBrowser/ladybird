@@ -244,8 +244,6 @@ pub struct SlotHooks {
 /// The callbacks of one kind of insertion, see InsertionKind.
 #[repr(C)]
 pub struct InsertionHooks {
-    /// See [`run_insertion_steps`].
-    pub run_insertion_steps: extern "C" fn(node: RawNodeRef),
     /// See [`end_insertion`].
     pub end_insertion: extern "C" fn(parent: RawNodeRef, node: RawNodeRef, nodes: ak::Span<'_, NodeRef>),
 }
@@ -301,14 +299,6 @@ pub struct DomHooks {
         extern "C" fn(node: RawNodeRef, parent: RawNodeRef, old_assigned_slot: RawNullableNodeRef, facts: RemovalFacts),
     /// See [`finish_removal`].
     pub finish_removal: extern "C" fn(node: RawNodeRef, parent: RawNodeRef, old_previous_sibling: RawNullableNodeRef),
-    /// See [`run_removing_steps`].
-    pub run_removing_steps: extern "C" fn(
-        node: RawNodeRef,
-        is_subtree_root: IsSubtreeRoot,
-        parent: RawNodeRef,
-        parent_root: RawNodeRef,
-        was_tracked_by_style_engine: bool,
-    ),
     /// See [`preserve_main_world_wrapper`].
     pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
     /// The callbacks of moving a node.
@@ -3030,14 +3020,6 @@ pub(crate) fn inserted_into_connected_children(
     }
 }
 
-/// Runs the insertion steps with `node`.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn run_insertion_steps<I: Inserter>(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    (insertion_hooks::<I>(main_thread).run_insertion_steps)(node);
-}
-
 /// Step 9 of inserting `node`, whose nodes are `nodes`, into `parent`: runs the children changed steps for `parent`.
 /// Then marks the layout tree for the inserted nodes.
 ///
@@ -3179,23 +3161,6 @@ pub(crate) fn finish_removal(
         return;
     }
     (hooks(main_thread).finish_removal)(node, parent, old_previous_sibling.into());
-}
-
-/// Runs the removing steps with `node`, `is_subtree_root` and `parent`, as Node::removed_from() does, after cancelling
-/// the CSS animations and transitions of an element the style engine tracked.
-/// https://dom.spec.whatwg.org/#concept-node-remove-ext
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn run_removing_steps(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    is_subtree_root: IsSubtreeRoot,
-    parent: NodeRef,
-    parent_root: NodeRef,
-    was_tracked_by_style_engine: bool,
-) {
-    (hooks(main_thread).run_removing_steps)(node, is_subtree_root, parent, parent_root, was_tracked_by_style_engine);
 }
 
 /// Preserves the wrapper of `node` in the main world, so that the node keeps the realm it was created in.

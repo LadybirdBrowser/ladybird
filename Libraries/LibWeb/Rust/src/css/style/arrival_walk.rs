@@ -1204,13 +1204,6 @@ pub(super) fn cancel_deferred_element_initial_features(host: &DocumentHost, elem
 /// Has `shadow_root`, which connected, retake its place: a scope's root bounds a sheet attached to the scope, and an
 /// empty shadow tree has no child whose relations would ask for it. Its host's shadow tree takes the place of the
 /// host's children in the flat tree, so children that waited below the host arrive.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_shadow_root_connected(shadow_root: EntryNode<'_>) {
-    let (_, shadow_root) = shadow_root.enter();
-    record_shadow_root_connected(shadow_root);
-}
-
-/// See [`style_engine_record_shadow_root_connected`].
 pub(crate) fn record_shadow_root_connected(shadow_root: NodeRef) {
     if !shadow_root.is_connected() {
         return;

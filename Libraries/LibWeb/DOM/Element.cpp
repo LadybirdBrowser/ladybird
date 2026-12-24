@@ -1494,19 +1494,6 @@ void Element::clone_inline_style_from(Element const& source)
     set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
 }
 
-void Element::inserted()
-{
-    Base::inserted();
-    // NB: Keep in sync with connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
-    RustFFI::rust_dom_element_insertion_steps(this);
-}
-
-void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
-{
-    Base::removed_from(is_subtree_root, old_ancestor, old_root);
-    RustFFI::rust_dom_element_removing_steps(this, is_subtree_root, old_ancestor, &old_root);
-}
-
 void RustFFI::web_dom_element_mark_style_attribute_dirty(Node* element)
 {
     element->document().mark_style_attribute_dirty(as<Element>(*element));
@@ -1524,6 +1511,11 @@ void RustFFI::web_dom_element_require_namespace_style_sheet(Node* node)
 void RustFFI::web_dom_element_play_or_cancel_animations(Node* element)
 {
     as<Element>(*element).play_or_cancel_animations_after_display_property_change();
+}
+
+void RustFFI::web_dom_element_cancel_css_animations_and_transitions(Node* element)
+{
+    as<Element>(*element).cancel_css_animations_and_transitions();
 }
 
 void RustFFI::web_dom_element_unregister_anchor_names(Node* element, Node* tree_root)

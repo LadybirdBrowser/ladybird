@@ -17,6 +17,7 @@ use super::attributes::HTML_NAMESPACE;
 use super::bindings::main_thread_and_node;
 use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootList;
+use super::element_steps::run_removing_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::layout_invalidation::LayoutTreeUpdateReason;
@@ -513,13 +514,12 @@ fn set_shadow_root(main_thread: &mut MainThread<'_>, element: NodeRef, shadow_ro
     //     connected in the first place)
     if let Some(old_shadow_root) = old_connected_shadow_root {
         for_each_shadow_including_descendant(old_shadow_root, &mut |descendant| {
-            hooks::run_removing_steps(
+            run_removing_steps(
                 main_thread,
                 descendant,
                 IsSubtreeRoot::No,
                 old_shadow_root,
                 old_shadow_root,
-                false,
             );
         });
     }

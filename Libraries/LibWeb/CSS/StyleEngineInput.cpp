@@ -540,19 +540,6 @@ Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Eleme
     return style_engine ? style_engine->host() : nullptr;
 }
 
-void record_element_emptiness_changed(DOM::Element& element, DOM::Node const& changing_child, bool counted_before, bool counts_after)
-{
-    if (counted_before == counts_after || element.style_node_id() == no_style_node)
-        return;
-    // The engine reads an element's element children from its tree, so what it holds here is whether the element has
-    // text: an element child that comes or goes beside the text leaves it as it is.
-    for (GC::Ptr<DOM::Node const> child = element.first_child(); child; child = child->next_sibling()) {
-        if (GC::Ptr<DOM::Text const> text = as_if<DOM::Text>(*child); text && child.ptr() != &changing_child && !DOM::data_of(*text).is_empty())
-            return;
-    }
-    StyleEngineFFI::style_engine_record_element_emptiness(&element, !counts_after);
-}
-
 // An element can arrive with a style attribute already written, so this is published on arrival as
 // well as when the block is edited.
 static void record_element_inline_style_properties(DOM::Element& element)

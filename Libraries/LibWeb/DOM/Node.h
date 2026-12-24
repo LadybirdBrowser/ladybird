@@ -330,7 +330,6 @@ public:
     bool is_closed_shadow_hidden_from(Node const& other) const { return RustFFI::rust_dom_is_closed_shadow_hidden_from(this, &other); }
 
     bool is_connected() const { return m_core.flags & RustFFI::NODE_IS_CONNECTED; }
-    void set_is_connected(bool is_connected) { set_core_flag(RustFFI::NODE_IS_CONNECTED, is_connected); }
 
     bool is_tracked_by_style_engine() const;
 
@@ -363,10 +362,8 @@ public:
     GC::Ptr<Element> parent_element();
     GC::Ptr<Element const> parent_element() const;
 
-    MUST_UPCALL virtual void inserted();
     virtual void post_connection();
     using IsSubtreeRoot = RustFFI::IsSubtreeRoot;
-    MUST_UPCALL virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root);
     MUST_UPCALL virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor);
 
     struct ChildrenChangedMetadata {
@@ -672,10 +669,6 @@ struct CellConstructionHook<T> {
         using IsSubtreeRoot = Node::IsSubtreeRoot;
         // NB: libweb_rust adds the steps of a form-associated element to those of each form-associated class.
         u16 steps = 0;
-        if (!IsOneOf<decltype(&T::inserted), void (Node::*)(), void (DOM::Element::*)()>)
-            steps |= NODE_CLASS_HAS_INSERTION_STEPS;
-        if (!IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&)>)
-            steps |= NODE_CLASS_HAS_REMOVING_STEPS;
         if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>)>)
             steps |= NODE_CLASS_HAS_MOVING_STEPS;
         if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)

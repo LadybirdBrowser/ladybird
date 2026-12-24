@@ -1047,7 +1047,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-removing-steps
 pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_ancestor: Option<NodeRef>) {
-    // NB: Node::removed_from() performs steps 1 and 2, which fix up focus for all namespaces.
+    // NB: node::removing_steps() performs steps 1 and 2, which fix up focus for all namespaces.
 
     // 3. If removedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
     //    removing steps for removedNode's local name, then run the corresponding HTML element removing steps given
