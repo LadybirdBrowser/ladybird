@@ -193,6 +193,12 @@ pub(crate) trait GeometryRead: Sized {
 /// The reads the display list recording makes of a document beyond a box's geometry: the shape of
 /// the layout tree and the style of its nodes.
 pub(crate) trait PaintRead: GeometryRead {
+    /// A snapshot lacks the arena's style facts, so it must check the subtree for
+    /// descendants that require isolation.
+    fn may_need_isolation_for_descendants(&self) -> bool {
+        true
+    }
+
     /// The node whose style the row carries, if the row is still live.
     fn node_style_node(&self, id: NodeSlotId) -> Option<StyleNodeID>;
 
@@ -513,6 +519,10 @@ impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> GeometryRead for Live {
 }
 
 impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> PaintRead for Live {
+    fn may_need_isolation_for_descendants(&self) -> bool {
+        self.as_ref().may_have_blending_or_backdrop_filters()
+    }
+
     fn node_style_node(&self, id: NodeSlotId) -> Option<StyleNodeID> {
         self.as_ref().node_style_node(id)
     }
