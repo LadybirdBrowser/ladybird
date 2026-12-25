@@ -38,7 +38,10 @@ addEventListener("message", async event => {
     lines.push(`register: ${await describe(registering)}`);
     lines.push(`color: ${await colorOfPage()}`);
     const script = await registering;
-    lines.push(`unregister: ${await describe(script.unregister())}`);
+    const first = describe(script.unregister());
+    const second = describe(script.unregister());
+    lines.push(`unregister: ${await first}`);
+    lines.push(`unregister while pending: ${await second}`);
     lines.push(`unregister again: ${await describe(script.unregister())}`);
     lines.push(`color after unregister: ${await colorOfPage()}`);
 

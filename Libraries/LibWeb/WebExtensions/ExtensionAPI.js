@@ -1783,12 +1783,6 @@
         };
     }
 
-    // The unregister() of a registered script's handle isn't a schema function: Outside the chrome namespace, it
-    // ignores its arguments.
-    function handleFunction(isChrome, makePromise) {
-        return isChrome ? promiseFunction(true, makePromise) : () => makePromise([]);
-    }
-
     // Makes the functions of the namespace that the Hub runs, which send the first of their arguments unless
     // normalizeArguments makes others of them.
     function hubFunctions(namespaceName, sendRequest = request) {
@@ -2560,53 +2554,31 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts
-    // NB: The Hub forgets a script that a page registered when the page goes away.
-    function buildContentScripts(isChrome) {
-        return {
-            register: promiseFunction(isChrome, args => {
-                const id = request("contentScripts", "register", firstArgument(args));
-                return call(PromisePrototypeThen, id, id => {
-                    let isUnregistered = false;
-                    return {
-                        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/RegisteredContentScript/unregister
-                        unregister: handleFunction(isChrome, () => {
-                            if (isUnregistered)
-                                return new PromiseConstructor((_, reject) =>
-                                    reject(new ErrorConstructor("Content script already unregistered"))
-                                );
-                            return call(PromisePrototypeThen, request("contentScripts", "unregister", [id]), () => {
-                                isUnregistered = true;
-                            });
-                        }),
-                    };
-                });
-            }),
-        };
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy
+    // The Hub forgets a script when its page goes away. Until then its handle can unregister it once, even
+    // while the first call is still waiting for the Hub.
+    function registerScript(namespace, args, isChrome) {
+        return call(PromisePrototypeThen, request(namespace, "register", firstArgument(args)), id => {
+            let isUnregistered = false;
+            const unregister = async () => {
+                if (isUnregistered) {
+                    const name = namespace === "contentScripts" ? "Content script" : "User script";
+                    throw new ErrorConstructor(`${name} already unregistered`);
+                }
+                isUnregistered = true;
+                await request(namespace, "unregister", [id]);
+            };
+            // Outside the chrome namespace, unregister() ignores its arguments.
+            return { unregister: isChrome ? promiseFunction(true, unregister) : unregister };
+        });
     }
 
-    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy
-    // NB: The Hub forgets a user script that a page registered when the page goes away.
+    function buildContentScripts(isChrome) {
+        return { register: promiseFunction(isChrome, args => registerScript("contentScripts", args, isChrome)) };
+    }
+
     function buildUserScripts(isChrome) {
-        return {
-            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/register
-            register: promiseFunction(takesCallbacks, args => {
-                const id = request("userScripts", "register", firstArgument(args));
-                return call(PromisePrototypeThen, id, id => {
-                    let isUnregistered = false;
-                    return {
-                        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/RegisteredUserScript/unregister
-                        unregister: handleFunction(isChrome, () => {
-                            if (isUnregistered)
-                                return new PromiseConstructor((_, reject) =>
-                                    reject(new ErrorConstructor("User script already unregistered"))
-                                );
-                            isUnregistered = true;
-                            return call(PromisePrototypeThen, request("userScripts", "unregister", [id]), () => {});
-                        }),
-                    };
-                });
-            }),
-        };
+        return { register: promiseFunction(takesCallbacks, args => registerScript("userScripts", args, isChrome)) };
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
