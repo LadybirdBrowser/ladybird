@@ -13,9 +13,9 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/WebView/HostDisplay.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/AutocompleteMuxer.h>
-#include <LibWebView/HostDisplay.h>
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/URL.h>
 

@@ -8,10 +8,10 @@
 
 #include <AK/String.h>
 #include <LibURL/Host.h>
-#include <LibWebView/Forward.h>
+#include <LibWebCommon/Export.h>
 
 namespace WebView {
 
-WEBVIEW_API String host_for_display(URL::Host const&);
+WEBCOMMON_API String host_for_display(URL::Host const&);
 
 }
