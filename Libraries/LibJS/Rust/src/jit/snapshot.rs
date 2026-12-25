@@ -157,6 +157,19 @@ fn instruction_count(executable: &Executable, limit: u32) -> u32 {
     count
 }
 
+/// The function `target` if JIT code could inline it by its size, but does not yet as it still warms up, which leaves
+/// it without feedback.
+pub(super) fn small_callee_without_feedback(vm: &Vm, target: Gc<CellHeader>) -> Option<Gc<EcmascriptFunctionObject>> {
+    let limit = vm.jit.options.inline_max_size;
+    ecmascript_function(Some(target)).filter(|function| {
+        function.can_inline_call() && {
+            let executable = function.inline_call_executable();
+            executable.interpreter_tier() == super::InterpreterTier::WarmingUp
+                && instruction_count(&executable, limit) <= limit
+        }
+    })
+}
+
 pub(crate) fn ecmascript_function(cell: Option<Gc<CellHeader>>) -> Option<Gc<EcmascriptFunctionObject>> {
     as_ecmascript_function_object(cell?.downcast::<Object>()?)
 }
@@ -291,7 +304,7 @@ fn prototype_property_value(entry: &PropertyLookupCacheEntryData) -> Option<Valu
 /// The function of the accessor an entry calls: for a GetPropertyInPrototypeChain
 /// entry, the getter of the accessor its prototype holds in the property, for a ChangePropertyInPrototypeChain entry
 /// its setter, and for a GetOwnProperty entry the getter the interpreter last called.
-fn entry_accessor_function(entry: &PropertyLookupCacheEntryData) -> Option<Gc<FunctionObject>> {
+pub(super) fn entry_accessor_function(entry: &PropertyLookupCacheEntryData) -> Option<Gc<FunctionObject>> {
     let (accessor, setter) = match entry.entry_type {
         PropertyLookupCacheEntryType::GetOwnProperty if entry.key == 0 => return entry.getter,
         entry_type => {

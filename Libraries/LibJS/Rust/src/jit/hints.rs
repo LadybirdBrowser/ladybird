@@ -33,12 +33,14 @@ use libjs_jit::bytecode::feedback_slots_at;
 use libjs_jit::code::ExitKind;
 
 use super::code::CompileState;
+use super::snapshot::{entry_accessor_function, small_callee_without_feedback};
 use crate::bytecode::executable::{Executable, PropertyLookupCache, PropertyLookupCacheTier};
 use crate::bytecode::feedback::{ExecutableFeedback, call_feedback_flags, keyed_feedback_bits, tier_up_costs};
 use crate::interpreter::vm::Vm;
 use crate::jit::InterpreterTier;
 use crate::jit_hints::{self, JitHint, MAX_MEGAMORPHIC_CACHES, RefusalReason, function_key};
-use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
+use crate::layout::cell::Gc;
+use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 
 /// What the hints did in a VM, for the "hint-stats" option.
@@ -154,20 +156,12 @@ pub(crate) fn attach(vm: &Vm, executable: &Executable, shared_data: &SharedFunct
     }
 }
 
-/// Has the running executable, which is done warming up and starts collecting feedback, find the hint of its function.
-pub(crate) fn note_warmed_up(vm: &Vm, executable: &Executable) {
-    if !vm.jit.options.uses_hints() {
-        return;
+/// Has `executable`, of `function`, which is done warming up and starts collecting feedback, find the hint of its
+/// function.
+pub(super) fn note_warmed_up(vm: &Vm, executable: &Executable, function: Gc<EcmascriptFunctionObject>) {
+    if vm.jit.options.uses_hints() {
+        start(vm, executable, &function.shared_data());
     }
-    let Some(function) = vm
-        .running_execution_context_ref()
-        .function
-        .get()
-        .and_then(as_ecmascript_function_object)
-    else {
-        return;
-    };
-    start(vm, executable, &function.shared_data());
 }
 
 /// Gives `executable`, of the function of `shared_data`, its `ExecutableHint` if its script has a hint key, and has it
@@ -324,9 +318,32 @@ fn feedback_fingerprint(executable: &Executable) -> u16 {
     (hash >> (u32::BITS - jit_hints::FEEDBACK_BITS)) as u16
 }
 
+/// Has the interpreter collect feedback for the small getters and setters that `executable` calls and that still warm
+/// up. Returns whether there were any.
+fn end_warmup_of_accessors(vm: &Vm, executable: &Executable) -> bool {
+    let mut ended_any = false;
+    for entry in executable
+        .property_lookup_caches()
+        .iter()
+        .flat_map(PropertyLookupCache::entries)
+    {
+        if let Some(function) = entry_accessor_function(&entry.get())
+            && let Some(function) = small_callee_without_feedback(vm, function.upcast())
+        {
+            super::tier_up::start_profiling(vm, &function.inline_call_executable(), Some(function));
+            ended_any = true;
+        }
+    }
+    ended_any
+}
+
 /// Try the first compile once the feedback resembles the last successful compile, or when the regular
 /// budget runs out. Check only at tier-up, so recording feedback costs nothing extra.
-pub(crate) fn keep_profiling(executable: &Executable) -> bool {
+///
+/// NB: Code calls small functions without feedback out of line for as long as it lives, which is slow for getters and
+///     setters. An early compile can come before they are warm, so it has them collect feedback at once, and waits a
+///     few calls for it.
+pub(crate) fn keep_profiling(vm: &Vm, executable: &Executable) -> bool {
     let Some(hint) = hint_of(executable) else {
         return false;
     };
@@ -349,7 +366,12 @@ pub(crate) fn keep_profiling(executable: &Executable) -> bool {
         regular,
         tier_up_costs::FUNCTION_ENTRY,
     ) else {
-        return false;
+        let left = regular.saturating_sub(spent);
+        if left <= 0 || !end_warmup_of_accessors(vm, executable) {
+            return false;
+        }
+        replace_profiling_budget(executable, left.min(4 * tier_up_costs::FUNCTION_ENTRY));
+        return true;
     };
     if spent.saturating_add(next) < regular {
         hint.expected_feedback.set(Some(expected));
