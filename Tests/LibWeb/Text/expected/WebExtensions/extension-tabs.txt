@@ -18,8 +18,9 @@ muted: true, query true
 onUpdated mutedInfo: {"muted":true}
 onUpdated properties: complete true, only status true
 onUpdated current window: true
-onUpdated filters: combined, store, tab, window
+onUpdated filters: combined, store, tab, url, window
 onUpdated invalid property: TypeError, registered false
+onUpdated invalid URL: TypeError, registered false
 duplicate: true, ID second
 discard: error: tabs.discard() is not supported, warmup: undefined
 detectLanguage: und
@@ -29,6 +30,7 @@ saveAsPDF: not_saved, hide: undefined
 print: error: tabs.print() is not supported, moveInSuccession: error: tabs.moveInSuccession() is not supported
 hidden: url false, title false, status complete
 hidden updates: false
+hidden URL matched an onUpdated filter: false
 hidden query: false
 removed: false,false,false,false
 get removed: error: Invalid tab ID: N

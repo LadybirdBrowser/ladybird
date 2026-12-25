@@ -26,7 +26,8 @@
     encodeMessage,
     decodeMessage,
     requestSites,
-    currentWindowId
+    currentWindowId,
+    compileTabUrlFilter
 ) {
     "use strict";
 
@@ -261,12 +262,17 @@
         if (filter == null) return listener;
         if (typeof filter !== "object" || ArrayIsArray(filter))
             throw new TypeErrorConstructor("The filter must be an object");
-        const { tabId, windowId, cookieStoreId, properties } = filter;
+        const { tabId, windowId, cookieStoreId, properties, urls } = filter;
         if (tabId != null && !NumberIsInteger(tabId)) throw new TypeErrorConstructor("The tab ID is not an integer");
         if (windowId != null && !NumberIsInteger(windowId))
             throw new TypeErrorConstructor("The window ID is not an integer");
         if (cookieStoreId != null && typeof cookieStoreId !== "string")
             throw new TypeErrorConstructor("The cookie store ID is not a string");
+        let matchesURL = null;
+        if (urls != null) {
+            if (!ArrayIsArray(urls)) throw new TypeErrorConstructor("urls is not an array");
+            matchesURL = compileTabUrlFilter(urls, new URLConstructor(bootstrap.baseURL).hostname);
+        }
         let wanted = null;
         if (properties != null) {
             if (!ArrayIsArray(properties)) throw new TypeErrorConstructor("properties is not an array");
@@ -283,6 +289,7 @@
             if (windowId != null && (windowId === windowIdCurrent ? currentWindowId() : windowId) !== tab.windowId)
                 return;
             if (cookieStoreId != null && cookieStoreId !== tab.cookieStoreId) return;
+            if (matchesURL !== null && (tab.url === undefined || !matchesURL(tab.url))) return;
             if (wanted === null) return call(listener, undefined, id, changes, tab);
             const keys = ObjectKeys(changes);
             const filtered = {};
