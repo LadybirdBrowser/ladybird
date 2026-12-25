@@ -10,6 +10,7 @@
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::paint_read::GeometryRead;
+use crate::painting::paintable_data::FfiPixelBox;
 use crate::painting::paintable_geometry;
 
 /// The rects an inline box's pieces unite to, relative to the content box of its line root's fragment that holds the
@@ -38,18 +39,41 @@ fn unite(target: &mut Option<CssPixelRect>, rect: CssPixelRect) {
 /// The unions of the pieces of the inline box `inline_box`, or None where it has no line root or no pieces.
 pub(crate) fn unions(arena: &impl GeometryRead, inline_box: NodeSlotId) -> Option<InlineBoxUnions> {
     let root = arena.inline_pieces_root(inline_box)?;
-    let root_positions = (paintable_geometry::fragment_count(arena, root) > 1)
-        .then(|| paintable_geometry::LineRootPositions::new(arena, root));
+    let side = arena.committed_side_data(root);
+    let indices = side.inline_box_piece_indices(inline_box);
+    let (padding_widths, border_widths) = arena.with_committed_fragment_link(inline_box, |link| {
+        link.map_or_else(Default::default, |link| {
+            let sides = &link.fragment.sides;
+            (FfiPixelBox::from(sides.padding), FfiPixelBox::from(sides.border))
+        })
+    });
+    let fragmented_root = paintable_geometry::fragment_count(arena, root) > 1;
+    // Without padding or borders the three rects coincide, even for
+    // placeholders. With a single root fragment all pieces are already
+    // in the same coordinate space.
+    if !fragmented_root && padding_widths == Default::default() && border_widths == Default::default() {
+        let mut rect = None;
+        for &index in indices {
+            unite(
+                &mut rect,
+                side.inline_box_pieces()[index as usize].border_box_rect.into(),
+            );
+        }
+        let rect = rect?;
+        return Some(InlineBoxUnions {
+            content: rect,
+            padding: rect,
+            border: rect,
+        });
+    }
+    let root_positions = fragmented_root.then(|| paintable_geometry::LineRootPositions::new(arena, root));
     let origin = root_positions
         .as_ref()
         .map(|positions| positions.of_fragment(arena.committed_side_data(inline_box).containing_block_fragment));
-    let padding_widths = paintable_geometry::committed_padding(arena, inline_box);
-    let border_widths = paintable_geometry::committed_border(arena, inline_box);
-    let side = arena.committed_side_data(root);
     let mut content_union = None;
     let mut padding_union = None;
     let mut border_union = None;
-    for piece_index in side.inline_box_piece_indices(inline_box) {
+    for piece_index in indices {
         let piece = &side.inline_box_pieces()[*piece_index as usize];
         let root_fragment_offset =
             root_positions
