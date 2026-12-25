@@ -292,6 +292,7 @@ void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, b
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 void web_extensions_control_response_filter(ExtensionContext&, u8 command, double filter_id, double argument, ReadonlyBytes data);
 u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
+u64 web_extensions_current_window_id(ExtensionContext&);
 void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, u64 document_namespace_id, u64 document_local_id));
 }
 
@@ -409,6 +410,11 @@ u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, 
     return answer(InvalidHostname);
 }
 
+u64 web_extensions_current_window_id(ExtensionContext& context)
+{
+    return context.document().page().extension_window_id().value_or(0);
+}
+
 // https://developer.chrome.com/docs/extensions/reference/api/extension#method-getViews
 // The Windows of the top-level pages of the extension in this process that are of the type, in the tab, if it is not
 // negative, and in the window, if it is not -1, where -2 is the window of the context's page, which the context's
@@ -426,7 +432,7 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, i6
     //     that acts from no window, as when there is none, has none whose views it could ask for.
     Optional<u64> wanted_window;
     if (window_id == -2)
-        wanted_window = context.document().page().extension_window_id().value_or(0);
+        wanted_window = web_extensions_current_window_id(context);
     else if (window_id >= 0)
         wanted_window = static_cast<u64>(window_id);
     // NB: The WindowProxy of each view is at the same index of the rooted list, which keeps it alive while the callbacks

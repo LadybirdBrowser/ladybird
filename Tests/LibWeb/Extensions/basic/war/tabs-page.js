@@ -141,6 +141,20 @@ addEventListener("message", async event => {
             browser.tabs.setZoomSettings(tab.id, { mode: "manual" })
         )}`
     );
+    const matchingUpdates = new Set();
+    const listen = (name, filter) =>
+        browser.tabs.onUpdated.addListener((tabId, changes) => {
+            if (tabId === tab.id && changes.mutedInfo) matchingUpdates.add(name);
+        }, filter);
+    listen("tab", { tabId: tab.id });
+    listen("other tab", { tabId: current.id });
+    listen("current window", { windowId: browser.windows.WINDOW_ID_CURRENT });
+    listen("window", { windowId: tab.windowId });
+    listen("other window", { windowId: tab.windowId + 1 });
+    listen("store", { cookieStoreId: tab.cookieStoreId });
+    listen("other store", { cookieStoreId: "firefox-private" });
+    listen("combined", { tabId: tab.id, windowId: tab.windowId, properties: ["mutedInfo"] });
+    listen("wrong property", { tabId: tab.id, properties: ["status"] });
     const muted = await browser.tabs.update(tab.id, { muted: true });
     const mutedTabs = await browser.tabs.query({ muted: true });
     report(`muted: ${muted.mutedInfo.muted}, query ${mutedTabs.some(each => each.id === tab.id)}`);
@@ -152,6 +166,10 @@ addEventListener("message", async event => {
     report(
         `onUpdated properties: complete ${statusUpdates.some(change => change.status === "complete")}, only status ${statusUpdates.every(change => Object.keys(change).join() === "status")}`
     );
+    report(
+        `onUpdated current window: ${matchingUpdates.delete("current window") === (current.windowId === tab.windowId)}`
+    );
+    report(`onUpdated filters: ${[...matchingUpdates].sort().join(", ")}`);
     browser.tabs.onUpdated.removeListener(onStatus);
     try {
         browser.tabs.onUpdated.addListener(onStatus, { properties: ["bogus"] });

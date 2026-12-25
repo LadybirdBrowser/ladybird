@@ -17,6 +17,8 @@ zoom settings: {"mode":"automatic","scope":"per-origin","defaultZoomFactor":1}, 
 muted: true, query true
 onUpdated mutedInfo: {"muted":true}
 onUpdated properties: complete true, only status true
+onUpdated current window: true
+onUpdated filters: combined, store, tab, window
 onUpdated invalid property: TypeError, registered false
 duplicate: true, ID second
 discard: error: tabs.discard() is not supported, warmup: undefined
