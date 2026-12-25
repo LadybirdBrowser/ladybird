@@ -96,6 +96,16 @@ pub(crate) fn drop_table(tables: &mut StackingContextEntryColumn, index: usize) 
     tables.set(index, None);
 }
 
+/// Where an entry goes in a sorted list, after those that `comes_before` it.
+fn insertion_position<T>(entries: &[T], comes_before: impl Fn(&T) -> bool) -> usize {
+    // OPTIMIZATION: The boxes of a subtree arrive in document order, so most entries go at the end.
+    if entries.last().is_none_or(&comes_before) {
+        entries.len()
+    } else {
+        entries.partition_point(comes_before)
+    }
+}
+
 impl LayoutNodeArena {
     pub(crate) fn stacking_context_entries(&self, root: NodeSlotId) -> Option<&StackingContextEntries> {
         if !self.paintable_row_is_populated(root) {
@@ -143,7 +153,7 @@ impl LayoutNodeArena {
         };
         // Find the box's place in order-modified document order before writing the table.
         let nonzero_z_index_insertion = facts.nonzero_z_index_child_contribution().map(|z_index| {
-            let position = entries.child_contexts_with_nonzero_z_index.partition_point(|entry| {
+            let position = insertion_position(&entries.child_contexts_with_nonzero_z_index, |entry| {
                 entry
                     .z_index
                     .cmp(&z_index)
@@ -154,9 +164,9 @@ impl LayoutNodeArena {
         });
         let stack_level_zero_position =
             (nonzero_z_index_insertion.is_none() && facts.contributes_to_stack_level_zero()).then(|| {
-                entries
-                    .stack_level_zero_boxes
-                    .partition_point(|entry| self.compare_order_modified_document_order(*entry, slot).is_lt())
+                insertion_position(&entries.stack_level_zero_boxes, |entry| {
+                    self.compare_order_modified_document_order(*entry, slot).is_lt()
+                })
             });
         let Some(mut table) = table_mut(&mut self.paintable_rows.stacking_context_entries, enclosing) else {
             return;
