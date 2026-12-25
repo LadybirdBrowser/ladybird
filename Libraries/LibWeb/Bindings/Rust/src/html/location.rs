@@ -545,7 +545,7 @@ impl Location {
         };
 
         // 3. Return "#", followed by this's url's fragment.
-        Ok(UsvString::from_utf8(&format!("#{fragment}")))
+        Ok(UsvString::from_utf8(&["#", fragment].concat()))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hash
