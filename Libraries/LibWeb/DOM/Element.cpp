@@ -1212,7 +1212,7 @@ bool Element::is_focused() const
 
 bool Element::is_target() const
 {
-    return document().target_element() == this;
+    return document().target_element().ptr() == this;
 }
 
 // https://dom.spec.whatwg.org/#document-element

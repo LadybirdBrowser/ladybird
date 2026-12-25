@@ -3480,7 +3480,7 @@ void LocalNavigable::re_snap_scroll_containers_after_layout_change(Layout::Begun
         auto const* snap_container = document->layout_node_arena().node_if_live(read, snap_container_slot);
         if (!snap_container)
             continue;
-        any_snap_container_deferred |= web_navigable_scrolling_re_snap(scrolling(), *document, snap_container_slot.index, document->focused_area().ptr(), document->target_element());
+        any_snap_container_deferred |= web_navigable_scrolling_re_snap(scrolling(), *document, snap_container_slot.index, document->focused_area().ptr(), document->target_element().ptr());
     }
 
     // A deferred snap container re-snaps once the scroll that owns it completes and settlement runs this again.
