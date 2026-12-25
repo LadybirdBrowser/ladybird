@@ -336,6 +336,13 @@ pub(crate) fn children_changed_steps(
     update_shadow_tree_slots(main_thread, details);
 }
 
+/// Whether `node` is slotted into the second slot of `details`, a details element.
+pub(super) fn is_slotted_into_second_slot(node: NodeRef, details: NodeRef) -> bool {
+    // SAFETY: The element keeps its slot alive.
+    let descendants_slot = unsafe { NodeRef::from_member(&details_core(&details).descendants_slot) };
+    descendants_slot.is_some() && node.assigned_slot() == descendants_slot
+}
+
 /// Assigns the first summary element child of `details` to the summary slot of its internal shadow tree, and its other
 /// children to the descendants slot.
 fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) {

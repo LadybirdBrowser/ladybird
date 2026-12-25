@@ -324,13 +324,13 @@ fn is_shadow_including_descendant_of(node: Node<'_>, ancestor: Node<'_>) -> bool
     false
 }
 
-pub(super) fn is_in_namespace(element: Element<'_>, namespace: &str) -> bool {
+fn is_in_namespace(element: Element<'_>, namespace: &str) -> bool {
     element
         .namespace()
         .is_some_and(|element_namespace| units_equal_ascii(element_namespace.units(), namespace))
 }
 
-pub(super) fn local_name_is(element: Element<'_>, local_name: &str) -> bool {
+fn local_name_is(element: Element<'_>, local_name: &str) -> bool {
     units_equal_ascii(element.local_name().units(), local_name)
 }
 
