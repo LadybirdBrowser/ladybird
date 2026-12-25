@@ -9,7 +9,6 @@
 //! values as `i32`), runs no code, and returns what its `HelperResult` says, in 64 bits: the empty value where it
 //! declines, having done nothing observable.
 
-use crate::layout::cell::CellHeader;
 use crate::layout_forward::RawNativeFunctionPointer;
 use ak::Utf16String;
 use libjs_abi::Builtin;
@@ -23,6 +22,7 @@ use crate::gc::class::{Extends, GcCell};
 use crate::interpreter::slow_paths::property_access::try_get_indexed_element_without_lookup;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::function_object::NativeFunction;
 use crate::layout::object::{Object, TypedArrayBase};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
@@ -159,8 +159,8 @@ macro_rules! jit_intrinsics {
         }
 
         /// The intrinsic the compiler knows a constructor as, if any.
-        pub(super) fn constructor_intrinsic(cell: Gc<CellHeader>) -> Option<Intrinsic> {
-            $($(if cell.downcast::<$constructor>().is_some() {
+        pub(super) fn constructor_intrinsic(function: Gc<NativeFunction>) -> Option<Intrinsic> {
+            $($(if function.downcast::<$constructor>().is_some() {
                 return Some(Intrinsic::$variant);
             })?)*
             None
