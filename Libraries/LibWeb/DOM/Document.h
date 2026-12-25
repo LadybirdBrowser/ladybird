@@ -657,8 +657,6 @@ public:
 
     void tear_down_layout_tree_for_svg_image_document();
 
-    virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const override;
-
     Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;
     Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
 

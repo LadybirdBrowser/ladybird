@@ -279,7 +279,6 @@ public:
     WebIDL::ExceptionOr<GC::Ref<Node>> replace_child(GC::Ref<Node> node, GC::Ref<Node> child);
 
     WebIDL::ExceptionOr<GC::Ref<Node>> clone_node(GC::Ptr<Document> document = nullptr, bool subtree = false, GC::Ptr<Node> parent = nullptr, GC::Ptr<HTML::CustomElementRegistry> fallback_registry = nullptr) const;
-    WebIDL::ExceptionOr<GC::Ref<Node>> clone_single_node(Document&) const;
 
     // NOTE: This is intended for the JS bindings.
     bool has_child_nodes() const { return has_children(); }
@@ -362,7 +361,6 @@ public:
     GC::Ptr<Element const> parent_element() const;
 
     virtual void adopted_from(Document&) { }
-    virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const { return {}; }
 
     Layout::Node const* layout_node(Layout::BegunRead const& read) const;
     Layout::Node* layout_node(Layout::BegunRead const& read);
@@ -669,8 +667,7 @@ struct CellConstructionHook<T> {
             && IsSame<decltype(&T::visit_edges), decltype(&L::visit_edges)>
             && IsSame<decltype(&T::finalize), decltype(&L::finalize)>
             && IsSame<decltype(&T::external_memory_size), decltype(&L::external_memory_size)>
-            && keeps_initialize_element
-            && IsSame<decltype(&T::cloned), decltype(&L::cloned)>;
+            && keeps_initialize_element;
     }
 
     // The RustFFI::NODE_OBJECT_* bits of T, a class of nodes with a payload after the prefix of L, its layout class:

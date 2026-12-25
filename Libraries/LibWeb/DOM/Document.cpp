@@ -81,6 +81,7 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/Utils.h>
+#include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
 #include <LibWeb/Editing/EditingHistory.h>
@@ -1195,15 +1196,68 @@ void Document::set_origin(URL::Origin const& origin)
     }
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#the-document-object:concept-node-clone-ext
-WebIDL::ExceptionOr<void> Document::cloned(Node& copy, bool subtree) const
+// https://dom.spec.whatwg.org/#clone-a-single-node
+Node* RustFFI::web_dom_document_clone_single_document(Node* document, Node* node)
 {
-    TRY(Base::cloned(copy, subtree));
+    // 1. Let copy be null.
+    // 2. If node is an element: ...
 
+    // 3. Otherwise, if node is a document, set copy to the result of creating a document that implements the same
+    //    interfaces as node, given document’s relevant realm.
+    auto& target_document = as<Document>(*document);
+    auto& source = as<Document>(*node);
+    auto copy = [&] -> GC::Ref<Document> {
+        switch (source.document_type()) {
+        case Document::Type::XML:
+            return Document::create<XMLDocument>(target_document.page(), target_document.relevant_global_event_target(), source.url());
+        case Document::Type::HTML:
+            return Document::create<HTML::HTMLDocument>(target_document.page(), target_document.relevant_global_event_target(), source.url());
+        default:
+            return Document::create(target_document.page(), target_document.relevant_global_event_target(), source.url());
+        }
+    }();
+
+    // 4. Otherwise, set copy to the result of creating a node that implements the same interfaces as node, given
+    //    document.
+    // 5. Fulfill these additional requirements, switching on the interface node implements:
+    //    -> Document
+    //       1. Set copy’s encoding, content type, URL, origin, type, mode, and allow declarative shadow roots, to those
+    //          of node.
+    copy->set_encoding(source.encoding());
+    copy->set_content_type(source.content_type());
+    copy->set_url(source.url());
+    copy->set_origin(source.origin());
+    copy->set_document_type(source.document_type());
+    copy->set_quirks_mode(source.mode());
+    copy->set_allow_declarative_shadow_roots(source.allow_declarative_shadow_roots());
+
+    //       2. Set copy’s base URL override to the result of running node’s get the base URL.
+    copy->set_base_url_override(source.get_the_base_url());
+
+    //       3. If node’s custom element registry’s is scoped is true, then set copy’s custom element registry to
+    //          node’s custom element registry.
+    if (auto registry = source.custom_element_registry(); registry && registry->is_scoped())
+        copy->set_custom_element_registry(registry);
+
+    //    -> Otherwise
+    //       Do nothing.
+
+    // 6. Assert: copy is a node.
+    // 7. If node is a document, then set document to copy.
+    // 8. Set copy’s node document to document.
+    // NB: The copy was created with it.
+    VERIFY(&copy->document() == copy.ptr());
+
+    // 9. Return copy.
+    return copy.ptr();
+}
+
+// https://html.spec.whatwg.org/multipage/dom.html#the-document-object:concept-node-clone-ext
+void RustFFI::web_dom_document_run_cloning_steps(Node* node, Node* copy)
+{
     // The cloning steps for Document nodes given node, copy, and subtree are to set copy's about base URL to node's
     // about base URL.
-    as<Document>(copy).set_about_base_url(m_about_base_url);
-    return {};
+    as<Document>(*copy).set_about_base_url(as<Document>(*node).about_base_url());
 }
 
 Element* Document::document_element()

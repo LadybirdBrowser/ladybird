@@ -174,7 +174,7 @@ pub(crate) type LegacyActivationStep = fn(&mut MainThread<'_>, NodeRef);
 /// reach it.
 pub(crate) type CreationStep = fn(&mut MainThread<'_>, NodeRef);
 
-/// The cloning steps of a class, which run after those of C++ for every element, with the node, the copy, subtree, the
+/// The cloning steps of a class, which run after those of every element, with the node, the copy, subtree, the
 /// clone they are part of, and the list of nodes the clone roots, which they leave as they found it unless they fail.
 /// https://dom.spec.whatwg.org/#concept-node-clone-ext
 pub(crate) type CloningStep =
@@ -253,8 +253,7 @@ pub(crate) struct ElementSteps {
     /// The adopting steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class that
     /// Rust has none for are those of its C++ class.
     pub(crate) adopting_steps: Option<AdoptingStep>,
-    /// The cloning steps of a class, which the clone runs itself. Those of a class that Rust has none for are those of
-    /// its C++ class.
+    /// The cloning steps of a class.
     pub(crate) cloning_steps: Option<CloningStep>,
     /// The creation steps of a class, which Rust runs as it makes an element of the class. C++ has none for a class
     /// whose objects Rust defines.
