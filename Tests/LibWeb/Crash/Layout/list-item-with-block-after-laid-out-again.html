@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<style>
+    li::after {
+        content: "";
+        display: block;
+        clear: both;
+    }
+</style>
+<ul><a><li>text</li></a></ul>
+<script>
+    document.body.offsetHeight;
+    document.querySelector("ul").append("more");
+    document.body.offsetHeight;
+</script>

@@ -71,6 +71,10 @@ impl PlannedBox<'_> {
         self.has_fact(box_fact::FLEX_OR_GRID_INSIDE) || self.has_in_flow_block_children()
     }
 
+    fn is_outside_list_item_marker(&self) -> bool {
+        self.kind() == NodeKind::ListItemMarkerBox && !self.has_flag(NodeFlag::ListMarkerIsInside)
+    }
+
     fn lays_out_each_child_as_its_own_box(&self) -> bool {
         // NB: Flex, grid and MathML layout lay out each of their children as its own box.
         self.has_fact(box_fact::FLEX_OR_GRID_INSIDE | box_fact::MATH_INSIDE)
@@ -277,8 +281,16 @@ impl PlanTree {
                 self.wrap_run_in_anonymous_wrapper(new_parent, run_start, NodeSlotId::INVALID);
             }
         } else {
-            let first_child = self.node(new_parent).first_child();
-            self.wrap_run_in_anonymous_wrapper(new_parent, first_child, NodeSlotId::INVALID);
+            // https://drafts.csswg.org/css-lists-3/#list-style-position-outside
+            // "the marker box is a block container and is placed outside the principal block box"
+            // NB: So an outside marker stays a child of its list item, before the wrapper of the item's inline content.
+            let mut first_child = self.node(new_parent).first_child();
+            if !first_child.is_invalid() && self.node(first_child).is_outside_list_item_marker() {
+                first_child = self.node(first_child).next_sibling();
+            }
+            if !first_child.is_invalid() {
+                self.wrap_run_in_anonymous_wrapper(new_parent, first_child, NodeSlotId::INVALID);
+            }
         }
         self.set_flag(new_parent, NodeFlag::ChildrenAreInline, false);
     }
