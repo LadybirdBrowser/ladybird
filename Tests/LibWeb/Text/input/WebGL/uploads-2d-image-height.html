@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // UNPACK_IMAGE_HEIGHT and UNPACK_SKIP_IMAGES apply only to 3D uploads.
+    const height = 64;
+    const formats = [
+        ["DEPTH_COMPONENT32F", "DEPTH_COMPONENT", "FLOAT", Float32Array, row => (row % 256) / 255],
+        ["DEPTH_COMPONENT24", "DEPTH_COMPONENT", "UNSIGNED_INT", Uint32Array, row => (row % 256) * 0x01010101],
+        ["DEPTH_COMPONENT16", "DEPTH_COMPONENT", "UNSIGNED_SHORT", Uint16Array, row => (row % 256) * 0x0101],
+        ["R32F", "RED", "FLOAT", Float32Array, row => (row % 256) / 255],
+        ["R8", "RED", "UNSIGNED_BYTE", Uint8Array, row => row % 256],
+    ];
+
+    const vertexSource = `#version 300 es
+        void main() {
+            gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
+        }`;
+    const fragmentSource = `#version 300 es
+        precision highp float;
+        uniform highp sampler2D source;
+        out vec4 color;
+        void main() {
+            color = texelFetch(source, ivec2(gl_FragCoord.xy), 0);
+        }`;
+
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = height;
+        const gl = canvas.getContext("webgl2");
+
+        const program = gl.createProgram();
+        for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            gl.attachShader(program, shader);
+        }
+        gl.linkProgram(program);
+        gl.useProgram(program);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+        function wrongRows(shift) {
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            const pixels = new Uint8Array(height * 4);
+            gl.readPixels(0, 0, 1, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            let count = 0;
+            for (let row = 0; row < height; ++row) {
+                if (Math.abs(pixels[row * 4] - (row + shift) % 256) > 1)
+                    ++count;
+            }
+            return count;
+        }
+
+        function upload(source, data, callback) {
+            if (source === "buffer") {
+                gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, gl.createBuffer());
+                gl.bufferData(gl.PIXEL_UNPACK_BUFFER, data, gl.STATIC_DRAW);
+            }
+            callback(source === "buffer" ? 0 : data);
+            gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+            return gl.getError();
+        }
+
+        for (const [internalFormat, format, type, ArrayType, valueForRow] of formats) {
+            const [data, shiftedData] = [0, 100].map(shift =>
+                ArrayType.from({ length: height }, (_, row) => valueForRow(row + shift)));
+            for (const source of ["buffer", "array"]) {
+                for (const [imageHeight, skipImages] of [[0, 0], [16, 0], [80, 0], [0x7fffffff, 0], [16, 3]]) {
+                    const texture = gl.createTexture();
+                    gl.bindTexture(gl.TEXTURE_2D, texture);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+                    gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, imageHeight);
+                    gl.pixelStorei(gl.UNPACK_SKIP_IMAGES, skipImages);
+                    const imageError = upload(source, data, pixels =>
+                        gl.texImage2D(gl.TEXTURE_2D, 0, gl[internalFormat], 1, height, 0, gl[format], gl[type], pixels));
+                    const imageRows = wrongRows(0);
+                    const updateError = upload(source, shiftedData, pixels =>
+                        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, height, gl[format], gl[type], pixels));
+                    const updateRows = wrongRows(100);
+                    println(`${internalFormat} from ${source}, image height ${imageHeight}, skipped images ${skipImages}: `
+                        + `errors ${imageError} ${updateError}, wrong rows ${imageRows} ${updateRows}`);
+                }
+            }
+        }
+    });
+</script>
