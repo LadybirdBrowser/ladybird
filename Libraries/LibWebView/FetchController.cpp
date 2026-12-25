@@ -411,7 +411,8 @@ void NetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& requ
 
     // NB: The UI process reads the file off its main thread, and answers on the loop the fetch runs on.
     auto path = request.url()->file_path();
-    Threading::ThreadPool::the().submit([path = move(path), event_loop = Core::EventLoop::current_weak(), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+    auto is_shared_worker = request.destination() == Web::Fetch::Infrastructure::Request::Destination::SharedWorker;
+    Threading::ThreadPool::the().submit([path = move(path), is_shared_worker, event_loop = Core::EventLoop::current_weak(), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
         struct LocalFile {
             ByteBuffer contents;
             time_t modified_time { 0 };
@@ -421,7 +422,23 @@ void NetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& requ
             if (TRY(Core::Directory::is_valid_directory(file->handle())))
                 return Error::from_errno(EISDIR);
             auto stat = TRY(file->stat());
-            return LocalFile { TRY(file->read_until_eof()), stat.st_mtime };
+            if (!is_shared_worker)
+                return LocalFile { TRY(file->read_until_eof()), stat.st_mtime };
+
+            if (static_cast<u64>(stat.st_size) > maximum_worker_script_size)
+                return Error::from_errno(EFBIG);
+
+            // NB: The file may grow while we read it.
+            ByteBuffer contents;
+            TRY(contents.try_ensure_capacity(stat.st_size));
+            Array<u8, 16 * KiB> buffer;
+            while (!file->is_eof()) {
+                auto bytes = TRY(file->read_some(buffer));
+                if (bytes.size() > maximum_worker_script_size - contents.size())
+                    return Error::from_errno(EFBIG);
+                TRY(contents.try_append(bytes));
+            }
+            return LocalFile { move(contents), stat.st_mtime };
         };
         auto local_file = read_local_file();
         event_loop->deferred_invoke([path = move(path), local_file = move(local_file), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
@@ -555,10 +572,17 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
 
     auto& url_list = request->url_list();
     for (size_t i = 0; i < url_list.size(); ++i) {
-        if (i == 0)
-            fetch_params->set_blob_url_entry(rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i], &controller->m_blob_content_script_precursor));
-        else
+        if (i == 0) {
+            auto entry = rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i], &controller->m_blob_content_script_precursor);
+            // NB: Scheme fetch copies the blob into the response body.
+            if (entry.has_value() && request->destination() == Web::Fetch::Infrastructure::Request::Destination::SharedWorker) {
+                if (auto const* blob = entry->object.get_pointer<Web::FileAPI::SerializedBlobURLEntry::Blob>(); blob && blob->data.size() > maximum_worker_script_size)
+                    entry.clear();
+            }
+            fetch_params->set_blob_url_entry(move(entry));
+        } else {
             (void)rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]);
+        }
     }
 
     // 17. Run main fetch given fetchParams.

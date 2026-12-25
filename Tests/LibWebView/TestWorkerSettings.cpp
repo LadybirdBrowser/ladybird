@@ -196,6 +196,15 @@ TEST_CASE(worker_settings_are_the_hubs)
     auto shared_worker_start = receive_from_hub<Messages::WebWorkerServer::StartWorker>(*shared_transport);
     expect_hub_records(shared_worker_start->outside_settings(), document);
 
+    // The URL that the shared worker's process claims does not count.
+    WebView::WorkerAgentManager::the().for_each_agent_environment([&](WebView::WebWorkerClient& client, auto const& settings, auto const*, auto agent_type) {
+        if (agent_type != Web::HTML::AgentType::SharedWorker)
+            return;
+        client.did_set_execution_ready_flag(server.url("localhost"sv, "/forged-worker.js"sv));
+        EXPECT(settings.execution_ready_flag());
+        EXPECT(settings.creation_url() == worker_url);
+    });
+
     auto shared_connect = stub.start_worker_agent(page.id(), worker_start_request(worker_url, Web::HTML::AgentType::SharedWorker, forged_window_settings(environment_id), 3));
     VERIFY(shared_connect.agent_id() == shared_start.agent_id());
     auto shared_worker_connect = receive_from_hub<Messages::WebWorkerServer::ConnectSharedWorker>(*shared_transport);

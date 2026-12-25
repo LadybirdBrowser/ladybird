@@ -31,7 +31,9 @@ const worker = new SharedWorker(parameters.get("script") ?? "/worker.js", {
     extendedLifetime: parameters.has("extended"),
 });
 const pings = setInterval(() => worker.port.postMessage("ping"), 5);
+let errors = 0;
 worker.onerror = () => {
+    ++errors;
     clearInterval(pings);
     document.title = "error";
 };
@@ -39,6 +41,7 @@ worker.port.onmessage = event => {
     if (document.title !== "error")
         document.title = event.data;
 };
+document.title = "waiting";
 </script>)html"sv;
 
 constexpr auto worker_script = R"js(
@@ -61,14 +64,17 @@ onconnect = event => {
 
 constexpr auto cross_origin_isolation_headers = "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"sv;
 
-Test::PageResponse respond(StringView path)
+Test::PageResponse respond(StringView path, bool held_script_is_missing)
 {
     auto is_script = path.starts_with("/worker"sv) || path.starts_with("/isolated-worker"sv);
     auto is_isolated = path.starts_with("/isolated"sv);
+    auto is_held = path == "/worker-held.js"sv;
     return {
+        .status = is_held && held_script_is_missing ? "404 Not Found"sv : "200 OK"sv,
         .content_type = is_script ? "text/javascript"sv : "text/html"sv,
         .headers = is_isolated ? cross_origin_isolation_headers : ""sv,
         .body = is_script ? worker_script : page,
+        .hold = is_held,
     };
 }
 
@@ -93,13 +99,24 @@ public:
         };
     }
 
-    Test::PageServer const& server() const { return m_server; }
+    Test::PageServer& server() { return m_server; }
+
+    // Whether the server answers the requests for the held script that it gets from here on with an error.
+    void set_held_script_is_missing(bool is_missing) { m_held_script_is_missing = is_missing; }
 
     Tab open(URL::URL const& url, WebView::IsPrivate is_private = WebView::IsPrivate::No)
     {
         auto tab = WebView::HeadlessWebView::create(m_theme, { 800, 600 }, is_private);
         tab->load_from_browser_ui(url);
         (void)worker_status_of(*tab);
+        return tab;
+    }
+
+    Tab open_while_the_worker_script_is_held(URL::URL const& url)
+    {
+        auto tab = WebView::HeadlessWebView::create(m_theme, { 800, 600 }, WebView::IsPrivate::No);
+        tab->load_from_browser_ui(url);
+        Core::EventLoop::current().spin_until([&] { return m_server.holds_a_response() && tab->title() == "waiting"sv; });
         return tab;
     }
 
@@ -152,7 +169,8 @@ public:
 
 private:
     Core::AnonymousBuffer m_theme;
-    Test::PageServer m_server { respond };
+    bool m_held_script_is_missing { false };
+    Test::PageServer m_server { [this](StringView path) { return respond(path, m_held_script_is_missing); } };
     HashMap<pid_t, Optional<int>> m_exit_statuses;
 };
 
@@ -392,6 +410,78 @@ static void process_without_a_page_for_a_worker_has_the_session_of_its_owner(Bro
     browser.wait_for_no_workers();
 }
 
+static void last_owner_leaves_while_the_script_is_fetched(Browser& browser)
+{
+    auto tab = browser.open(browser.server().url("127.0.0.1"sv, "/page?name=stays"sv));
+    auto pid = tab->web_content_pid();
+    tab->run_javascript(R"js(
+        const frame = document.createElement("iframe");
+        frame.src = "/page?name=leaves&script=/worker-held.js";
+        document.body.append(frame);
+    )js"_string);
+    Core::EventLoop::current().spin_until([&] { return browser.server().holds_a_response(); });
+    EXPECT_EQ(worker_count(), 2u);
+
+    tab->run_javascript("frame.remove();"_string);
+    Core::EventLoop::current().spin_until([] { return worker_count() == 1; });
+    Core::EventLoop::current().spin_until([&] { return browser.server().held_requests_were_cancelled(); });
+
+    browser.expect_worker_answers(*tab);
+    EXPECT_EQ(tab->web_content_pid(), pid);
+
+    browser.close(move(tab));
+    browser.expect_clean_exit(pid);
+}
+
+static void owner_connects_while_the_script_is_fetched(Browser& browser)
+{
+    auto url = browser.server().url("127.0.0.1"sv, "/page?name=held&script=/worker-held.js"sv);
+    auto first_tab = browser.open_while_the_worker_script_is_held(url);
+    auto second_tab = browser.open_while_the_worker_script_is_held(url);
+    EXPECT_EQ(worker_count(), 1u);
+
+    browser.server().send_held_responses();
+    EXPECT_EQ(browser.worker_status_of(*first_tab).id, browser.worker_status_of(*second_tab).id);
+    Core::EventLoop::current().spin_until([&] { return browser.worker_status_of(*first_tab).owners == 2; });
+
+    browser.close(move(first_tab));
+    browser.close(move(second_tab));
+    browser.wait_for_no_workers();
+}
+
+static void script_fails_to_load_with_two_owners(Browser& browser)
+{
+    auto url = browser.server().url("127.0.0.1"sv, "/page?name=missing&script=/worker-held.js"sv);
+    browser.set_held_script_is_missing(true);
+    auto first_tab = browser.open_while_the_worker_script_is_held(url);
+    auto second_tab = browser.open_while_the_worker_script_is_held(url);
+    EXPECT_EQ(worker_count(), 1u);
+
+    browser.set_held_script_is_missing(false);
+    browser.server().send_held_responses();
+    Core::EventLoop::current().spin_until([&] { return first_tab->title() == "error"sv && second_tab->title() == "error"sv; });
+
+    // The same constructor call starts another worker.
+    first_tab->run_javascript(R"js(
+        const nextWorker = new SharedWorker("/worker-held.js", { name: "missing" });
+        nextWorker.onerror = () => { document.title = "the next worker failed"; };
+        nextWorker.port.onmessage = () => { document.title = `the next worker answers after ${errors} error`; };
+        nextWorker.port.postMessage("ping");
+    )js"_string);
+    Core::EventLoop::current().spin_until([&] { return browser.server().holds_a_response(); });
+    browser.server().send_held_responses();
+    Core::EventLoop::current().spin_until([&] { return first_tab->title() != "error"sv; });
+    EXPECT_EQ(first_tab->title(), "the next worker answers after 1 error"sv);
+
+    second_tab->run_javascript("document.title = `${errors} error`;"_string);
+    Core::EventLoop::current().spin_until([&] { return second_tab->title() != "error"sv; });
+    EXPECT_EQ(second_tab->title(), "1 error"sv);
+
+    browser.close(move(first_tab));
+    browser.close(move(second_tab));
+    browser.wait_for_no_workers();
+}
+
 TEST_CASE(shared_worker_host)
 {
     Test::HeadlessTestEnvironment environment { "TestSharedWorkerHost"sv, 120 };
@@ -406,6 +496,9 @@ TEST_CASE(shared_worker_host)
     same_url_stays_apart_in_private_and_normal_sessions(browser);
     same_url_stays_apart_in_private_sessions_either_side_of_a_restart(browser);
     cross_site_pages_never_share_a_process(browser);
+    last_owner_leaves_while_the_script_is_fetched(browser);
+    owner_connects_while_the_script_is_fetched(browser);
+    script_fails_to_load_with_two_owners(browser);
     cross_origin_isolated_owner_gets_a_process_without_a_page_for_its_worker(browser);
     process_without_a_page_for_a_worker_has_the_session_of_its_owner(browser);
     extended_lifetime_ends_with_the_private_session(browser);

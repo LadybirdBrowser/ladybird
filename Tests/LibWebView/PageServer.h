@@ -65,6 +65,11 @@ public:
         }
     }
 
+    bool holds_a_response() const
+    {
+        return any_of(m_connections, [](auto const& connection) { return connection->held_response.has_value() && !connection->closed; });
+    }
+
     // Whether the client closed every connection whose response is held.
     bool held_requests_were_cancelled() const
     {

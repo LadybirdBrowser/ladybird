@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `let workerRequest = null;
+            self.addEventListener("fetch", event => {
+                const url = new URL(event.request.url);
+                switch (url.searchParams.get("kind")) {
+                case "worker":
+                    workerRequest = { clientId: event.clientId, resultingClientId: event.resultingClientId, destination: event.request.destination, mode: event.request.mode };
+                    event.respondWith(new Response(
+                        "onconnect = async event => event.ports[0].postMessage(await (await fetch(location.href.replace('kind=worker', 'kind=from-worker'))).json());",
+                        { headers: { "Content-Type": "text/javascript" } }));
+                    break;
+                case "from-worker":
+                    event.respondWith(Response.json(event.clientId === workerRequest.resultingClientId));
+                    break;
+                case "from-frame":
+                    event.respondWith(Response.json({ clientIdIsFrame: event.clientId === workerRequest.clientId, destination: workerRequest.destination, mode: workerRequest.mode }));
+                    break;
+                }
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><p>In scope</p>",
+        });
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+
+        const sharedWorker = new frame.contentWindow.SharedWorker(`${frameURL}?kind=worker`);
+        const workerIsResultingClient = await new Promise((resolve, reject) => {
+            sharedWorker.port.onmessage = event => resolve(event.data);
+            sharedWorker.onerror = () => reject(new Error("The shared worker failed to load"));
+        });
+        const request = await (await frame.contentWindow.fetch(`${frameURL}?kind=from-frame`)).json();
+        println(`Request destination and mode: ${request.destination}, ${request.mode}`);
+        println(`clientId is the frame's: ${request.clientIdIsFrame}`);
+        println(`resultingClientId is the worker's, which is controlled: ${workerIsResultingClient}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

@@ -315,6 +315,12 @@ Optional<ServiceWorkerRegistry::HubFetchEventId> ServiceWorkerRegistry::handle_f
 }
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+Optional<ServiceWorkerRegistry::HubFetchEventId> ServiceWorkerRegistry::handle_fetch_of_worker_script(CanonicalWorkerEnvironmentSettingsObject const& reserved_client, Web::Fetch::Infrastructure::Request const& request, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
+{
+    return handle_fetch(partition_of(reserved_client), reserved_client.id(), request, {}, move(on_complete));
+}
+
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
 Optional<ServiceWorkerRegistry::HubFetchEventId> ServiceWorkerRegistry::handle_fetch(Optional<Partition> const& partition, Web::HTML::EnvironmentId const& reserved_client, Web::Fetch::Infrastructure::Request const& request, NavigationFrame frame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
 {
     // 9.5. Let storage key be the result of running obtain a storage key given reservedClient.
@@ -641,6 +647,17 @@ void ServiceWorkerRegistry::client_has_no_active_service_worker(Web::HTML::Envir
 {
     for (auto* registry : live_registries())
         registry->handle_service_worker_client_unload(client_id);
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-active-service-worker
+Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::active_service_worker_of_client(Web::HTML::EnvironmentId const& client_id)
+{
+    for (auto* registry : live_registries()) {
+        auto client = registry->m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == client_id; });
+        if (client != registry->m_controlled_clients.end())
+            return registry->descriptor_of(client->active_service_worker);
+    }
+    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
