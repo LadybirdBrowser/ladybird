@@ -9,6 +9,7 @@ import http.server
 import json
 import runpy
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -127,6 +128,24 @@ def run_test(webdriver_binary):
                 )
                 assert saved_preset == preset
                 assert json.loads((config / "Settings.json").read_text())["tabs"]["horizontalTabSize"] == preset
+
+            default_autoscroll = sys.platform != "linux"
+            assert script("return document.querySelector('#enable-autoscroll').checked;") is default_autoscroll
+            for enabled in (not default_autoscroll, default_autoscroll):
+                saved = script("""
+                    return new Promise(resolve => {
+                        document.addEventListener('WebUIMessage', function onSettings({ detail }) {
+                            if (detail.name !== 'loadSettings' || !detail.data.browsingBehavior) return;
+                            document.removeEventListener('WebUIMessage', onSettings);
+                            resolve(detail.data.browsingBehavior.enableAutoscroll);
+                        });
+                        document.querySelector('#enable-autoscroll').click();
+                    });
+                """)
+                assert saved is enabled
+                behavior = json.loads((config / "Settings.json").read_text())["browsingBehavior"]
+                assert behavior["enableAutoscroll"] is enabled
+                assert behavior["autoscrollChosenByUser"] is True
 
             # No enabled lists means no download starts, and no loadSettings message is needed.
             assert command(

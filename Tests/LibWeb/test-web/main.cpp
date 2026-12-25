@@ -1660,6 +1660,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto app = TRY(TestWeb::Application::create(arguments, OptionalNone {}));
 #endif
     app->invocation_command_line = MUST(String::join(' ', arguments.strings));
+    app->settings().apply_changes(R"({"browsingBehavior":{"enableAutoscroll":true,"autoscrollChosenByUser":true}})"sv);
 
     if (app->repeat_count > 1 && app->rebaseline) {
         warnln("Error: --repeat cannot be used together with --rebaseline.");

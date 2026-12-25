@@ -193,6 +193,15 @@ pub struct BrowsingBehavior {
     pub enable_primary_paste: bool,
 }
 
+impl Default for BrowsingBehavior {
+    fn default() -> Self {
+        Self {
+            enable_autoscroll: cfg!(not(target_os = "linux")),
+            enable_primary_paste: true,
+        }
+    }
+}
+
 /// As in Web::HTML::AutoplayPolicy.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -288,6 +297,8 @@ pub struct Values {
     pub force_dark_per_host: BTreeMap<String, bool>,
     pub tabs: TabSettings,
     pub browsing_behavior: BrowsingBehavior,
+    /// If the user ever changed whether autoscroll is enabled, rather than leaving it at the default.
+    pub is_autoscroll_chosen_by_user: bool,
 
     /// The name of one of the engines.
     pub search_engine: Option<String>,
@@ -338,10 +349,8 @@ impl Values {
             enable_force_dark: false,
             force_dark_per_host: BTreeMap::new(),
             tabs: TabSettings::default(),
-            browsing_behavior: BrowsingBehavior {
-                enable_autoscroll: true,
-                enable_primary_paste: true,
-            },
+            browsing_behavior: BrowsingBehavior::default(),
+            is_autoscroll_chosen_by_user: false,
             search_engine: None,
             search_suggestions: false,
             search_engines: BUILTIN_SEARCH_ENGINES
@@ -448,6 +457,13 @@ impl Values {
             tabs.vertical_tabs_expanded = true;
         }
         self.tabs = tabs;
+    }
+
+    pub fn set_browsing_behavior(&mut self, browsing_behavior: BrowsingBehavior) {
+        if browsing_behavior.enable_autoscroll != self.browsing_behavior.enable_autoscroll {
+            self.is_autoscroll_chosen_by_user = true;
+        }
+        self.browsing_behavior = browsing_behavior;
     }
 
     pub fn set_dns_server(&mut self, server: Option<DnsServer>, is_automatic: bool) {

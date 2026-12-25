@@ -404,7 +404,9 @@ impl SettingsPage {
                 values.enable_force_dark = data.bool("enableForceDark").unwrap_or(false);
             })),
             "setBrowsingBehavior" => {
-                self.did_change(settings.change(|values| values.browsing_behavior = BrowsingBehavior::from_json(data)));
+                self.did_change(
+                    settings.change(|values| values.set_browsing_behavior(BrowsingBehavior::from_json(data))),
+                );
             }
             "setConfigVariable" => {
                 if let (Some(name), Some(value)) = (data.string("name"), data.member("value"))

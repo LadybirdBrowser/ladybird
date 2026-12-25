@@ -197,6 +197,70 @@ fn scrollbars_are_always_shown_by_platform_unless_a_boolean_says_otherwise() {
 }
 
 #[test]
+fn autoscroll_is_enabled_by_platform_unless_the_user_chose_otherwise() {
+    let default = cfg!(not(target_os = "linux"));
+    let is_enabled = |settings: &Settings| settings.values.browsing_behavior.enable_autoscroll;
+    for json in [
+        "{}",
+        r#"{"browsingBehavior":{"enableAutoscroll":true,"enablePrimaryPaste":true}}"#,
+        r#"{"browsingBehavior":{"enableAutoscroll":"false"}}"#,
+        r#"{"browsingBehavior":{"enableAutoscroll":true,"autoscrollChosenByUser":1}}"#,
+        r#"{"browsingBehavior":1}"#,
+    ] {
+        assert_eq!(is_enabled(&load_json(json)), default, "{json}");
+    }
+    for enabled in [false, true] {
+        let json = format!(r#"{{"browsingBehavior":{{"enableAutoscroll":{enabled},"autoscrollChosenByUser":true}}}}"#);
+        assert_eq!(is_enabled(&load_json(&json)), enabled);
+    }
+
+    // A file that disables autoscroll keeps doing so, without a mark that the user chose that.
+    let directory = TemporaryDirectory::new("settings-autoscroll-disabled");
+    directory.write("Settings.json", r#"{"browsingBehavior":{"enableAutoscroll":false}}"#);
+    let mut settings = load_from(&directory);
+    assert!(settings.change(|values| values.enable_force_dark = true).persisted);
+    assert!(!is_enabled(&load_from(&directory)));
+}
+
+#[test]
+fn a_choice_of_autoscroll_survives_other_changes_and_the_hub() {
+    let directory = TemporaryDirectory::new("settings-autoscroll-choice");
+    let mut hub = load_from(&directory);
+    let mut ui = copy_of(&hub);
+    let default = ui.values.browsing_behavior;
+
+    let mut send_to_hub = |ui: &mut Settings| {
+        let (id, changes) = ui.take_changes_for_hub().unwrap();
+        let _ = hub.apply_changes_from_ui(&serde_json::from_str(&changes).unwrap());
+        assert_eq!(ui.follow_hub(hub.to_json(), id), SettingsChanges::default());
+        load_from(&directory)
+    };
+
+    let _ = ui.change(|values| {
+        values.set_browsing_behavior(BrowsingBehavior {
+            enable_primary_paste: false,
+            ..default
+        });
+    });
+    assert!(!send_to_hub(&mut ui).values.is_autoscroll_chosen_by_user);
+
+    for enable_autoscroll in [!default.enable_autoscroll, default.enable_autoscroll] {
+        let behavior = BrowsingBehavior {
+            enable_autoscroll,
+            ..default
+        };
+        assert!(
+            ui.change(|values| values.set_browsing_behavior(behavior))
+                .browsing_behavior
+        );
+        let _ = ui.change(|values| values.restore_previous_session = enable_autoscroll);
+        let saved = send_to_hub(&mut ui);
+        assert_eq!(saved.values.browsing_behavior, behavior);
+        assert!(saved.values.is_autoscroll_chosen_by_user);
+    }
+}
+
+#[test]
 fn a_change_tells_what_it_changed_and_nothing_else() {
     let mut settings = load_json("{}");
     let changes = settings.change(|values| values.tabs.vertical_tabs_enabled = true);
@@ -820,6 +884,20 @@ fn a_page_leaves_alone_what_it_does_not_control() {
     assert_eq!(page.settings.values.zoom_per_host.len(), 1);
     page.send("resetHostSetting", json!({ "setting": "zoom" }));
     assert!(page.settings.values.zoom_per_host.is_empty());
+
+    let mut browsing_behavior = page.settings.to_json()["browsingBehavior"].clone();
+    browsing_behavior["enablePrimaryPaste"] = false.into();
+    page.send("setBrowsingBehavior", browsing_behavior.clone());
+    assert!(!page.settings.values.browsing_behavior.enable_primary_paste);
+    assert!(!page.settings.values.is_autoscroll_chosen_by_user);
+    let enable_autoscroll = !page.settings.values.browsing_behavior.enable_autoscroll;
+    browsing_behavior["enableAutoscroll"] = enable_autoscroll.into();
+    page.send("setBrowsingBehavior", browsing_behavior);
+    assert_eq!(
+        page.settings.values.browsing_behavior.enable_autoscroll,
+        enable_autoscroll
+    );
+    assert!(page.settings.values.is_autoscroll_chosen_by_user);
 }
 
 #[test]

@@ -275,10 +275,13 @@ impl TabSettings {
 
 impl BrowsingBehavior {
     pub fn from_json(json: &Value) -> Self {
-        Self {
-            enable_autoscroll: json.bool("enableAutoscroll").unwrap_or(true),
-            enable_primary_paste: json.bool("enablePrimaryPaste").unwrap_or(true),
-        }
+        let mut browsing_behavior = Self::default();
+        set(&mut browsing_behavior.enable_autoscroll, json.bool("enableAutoscroll"));
+        set(
+            &mut browsing_behavior.enable_primary_paste,
+            json.bool("enablePrimaryPaste"),
+        );
+        browsing_behavior
     }
 }
 
@@ -406,10 +409,9 @@ impl Values {
             self.load_content(content);
         }
         set(&mut self.tabs, json.get("tabs").map(TabSettings::from_json));
-        set(
-            &mut self.browsing_behavior,
-            json.get("browsingBehavior").map(BrowsingBehavior::from_json),
-        );
+        if let Some(browsing_behavior) = json.get("browsingBehavior") {
+            self.load_browsing_behavior(browsing_behavior);
+        }
 
         if let Some(search_engine) = json.object("searchEngine") {
             for engine in search_engine.array("custom").filter_map(SearchEngine::from_json) {
@@ -490,6 +492,18 @@ impl Values {
         }
     }
 
+    fn load_browsing_behavior(&mut self, json: &Value) {
+        self.browsing_behavior = BrowsingBehavior::from_json(json);
+        set(
+            &mut self.is_autoscroll_chosen_by_user,
+            json.bool("autoscrollChosenByUser"),
+        );
+        // NB: A change to any setting saves all of them, so the file can enable autoscroll without the user's doing.
+        if self.browsing_behavior.enable_autoscroll && !self.is_autoscroll_chosen_by_user {
+            self.browsing_behavior.enable_autoscroll = BrowsingBehavior::default().enable_autoscroll;
+        }
+    }
+
     fn load_content_blockers(&mut self, json: &Map<String, Value>) {
         set(&mut self.content_blocker_enabled, json.bool("enabled"));
         let sites = json.array("disabledSites").filter_map(Value::as_str);
@@ -556,13 +570,14 @@ impl Values {
             }),
         );
         insert("tabs", self.tabs.to_json());
-        insert(
-            "browsingBehavior",
-            json!({
-                "enableAutoscroll": self.browsing_behavior.enable_autoscroll,
-                "enablePrimaryPaste": self.browsing_behavior.enable_primary_paste,
-            }),
-        );
+        let mut browsing_behavior = json!({
+            "enableAutoscroll": self.browsing_behavior.enable_autoscroll,
+            "enablePrimaryPaste": self.browsing_behavior.enable_primary_paste,
+        });
+        if self.is_autoscroll_chosen_by_user {
+            browsing_behavior["autoscrollChosenByUser"] = true.into();
+        }
+        insert("browsingBehavior", browsing_behavior);
 
         let mut search_engine = json!({ "engine": self.search_engine, "suggestions": self.search_suggestions });
         let custom_engines = self.custom_search_engines().iter().map(SearchEngine::to_json);
