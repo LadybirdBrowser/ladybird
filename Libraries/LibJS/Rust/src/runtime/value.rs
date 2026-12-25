@@ -713,9 +713,19 @@ impl Value {
             return Ok(self.as_string().property_key(vm));
         }
 
-        // OPTIMIZATION: The name of undefined is a static string, so there is no string to make and intern.
+        // OPTIMIZATION: The names of these values are constant strings, so there is no string to make and intern.
         if self.is_undefined() {
             return Ok(NAMES.undefined.clone());
+        }
+        if self.is_null() {
+            return Ok(PropertyKey::from_constant_string("null"));
+        }
+        if self.is_boolean() {
+            return Ok(if self.as_bool() {
+                PropertyKey::from_constant_string("true")
+            } else {
+                PropertyKey::from_constant_string("false")
+            });
         }
 
         // 1. Let key be ? ToPrimitive(argument, string).
