@@ -190,7 +190,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // The cell, per the allocation contract.
         self.emit_check_heap_threshold(rope.cell_size, cell, other, allocate);
         let new_rope = self.emit_pop_free_list(rope.allocator, cell, other, allocate);
-        self.emit_count_allocation(rope.cell_size, rope.cell_size, other, false);
+        self.emit_count_allocation(rope.cell_size, other, false);
 
         let mut fields = self.spare_fields.take();
         template_fields(

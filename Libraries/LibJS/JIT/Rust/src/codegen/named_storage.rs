@@ -199,15 +199,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .add64_imm(object, object, i64::from(info.storage_values_offset));
         self.masm.move_imm64(scratch, objects.heap);
-        for offset in [
-            objects.heap_allocated_bytes_offset,
-            objects.heap_total_allocated_bytes_offset,
-        ] {
-            let counter = StoreAddress::outside_heap(at(scratch, offset));
-            self.masm.load64(storage, &counter);
-            self.masm.add64(storage, storage, object);
-            self.masm.store64(&counter, storage);
-        }
+        let counter = StoreAddress::outside_heap(at(scratch, objects.heap_allocated_bytes_offset));
+        self.masm.load64(storage, &counter);
+        self.masm.add64(storage, storage, object);
+        self.masm.store64(&counter, storage);
 
         // The header, then the values: undefined beyond the old ones.
         for (index, word) in snapshot[info.storage_template].iter().enumerate() {

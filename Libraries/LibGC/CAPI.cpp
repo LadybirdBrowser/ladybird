@@ -110,7 +110,6 @@ struct CAPI {
             .local_stride_offset = offsetof(CellAllocator::LocalFreeCells, stride),
             .heap_allocated_bytes_since_last_gc_offset = offsetof(Heap, m_allocated_bytes_since_last_gc),
             .heap_gc_bytes_threshold_offset = offsetof(Heap, m_gc_bytes_threshold),
-            .heap_total_allocated_bytes_offset = offsetof(Heap, m_total_allocated_bytes),
             .block_size = HeapBlockBase::BLOCK_SIZE,
             .block_foreign_type_offset = offsetof(HeapBlockBase, m_foreign_type),
             .heap_region_offset_mask = HEAP_REGION_OFFSET_MASK,
@@ -149,7 +148,6 @@ struct CAPI {
 
     static_assert(sizeof(Heap::m_allocated_bytes_since_last_gc) == sizeof(size_t));
     static_assert(sizeof(Heap::m_gc_bytes_threshold) == sizeof(size_t));
-    static_assert(sizeof(Heap::m_total_allocated_bytes) == sizeof(size_t));
 
     // Foreign code reads the local allocation cursor, end and stride as pointer-sized words.
     static_assert(min_cell_size > sizeof(FlatPtr));

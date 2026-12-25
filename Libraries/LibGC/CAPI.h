@@ -92,7 +92,6 @@ typedef struct GCLayout {
     uint32_t local_stride_offset;
     uint32_t heap_allocated_bytes_since_last_gc_offset;
     uint32_t heap_gc_bytes_threshold_offset;
-    uint32_t heap_total_allocated_bytes_offset;
     // A cell's block starts at the cell's address rounded down to a multiple of block_size, and holds the foreign
     // type the cell's allocator was created with at block_foreign_type_offset.
     uint32_t block_size;
@@ -223,9 +222,9 @@ GC_API bool gc_heap_try_resize_large_storage_cell(GCHeap*, GCCell*, size_t new_s
 //   All of this bookkeeping is outside the heap region.
 // - Before taking a cell of N bytes (the cell size of the allocator), such code checks that the heap's
 //   allocated_bytes_since_last_gc + N stays within its gc_bytes_threshold, and allocates through the heap otherwise
-//   (which may collect garbage). After taking it, it adds N to allocated_bytes_since_last_gc and total_allocated_bytes;
-//   storage cells (see gc_heap_allocate_storage_cell()) skip the check but add N to both as well. These
-//   are size_t fields of the heap, at the offsets gc_get_layout() reports.
+//   (which may collect garbage). After taking it, it adds N to allocated_bytes_since_last_gc; storage cells
+//   (see gc_heap_allocate_storage_cell()) skip the check but add N as well. These are size_t fields of the heap, at
+//   the offsets gc_get_layout() reports.
 // - It then writes every byte of the cell, as after gc_heap_allocate_cell().
 // The returned address stays valid as long as the heap. The range is always empty while the heap collects
 // on every allocation. Returns null if cells must always be allocated through the heap, as in builds

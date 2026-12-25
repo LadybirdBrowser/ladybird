@@ -150,7 +150,6 @@ pub fn allocation_infos<'d>(
         heap: heap_address,
         heap_allocated_bytes_offset: heap_offset(inline.allocated_bytes_since_last_gc),
         heap_threshold_offset: heap_offset(inline.gc_bytes_threshold),
-        heap_total_allocated_bytes_offset: heap_offset(inline.total_allocated_bytes),
         local_cursor_offset: offset(inline.local_cursor_offset),
         local_end_offset: offset(inline.local_end_offset),
         local_stride_offset: offset(inline.local_stride_offset),

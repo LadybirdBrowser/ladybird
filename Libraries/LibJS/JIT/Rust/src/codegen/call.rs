@@ -1382,7 +1382,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let allocated = self.masm.new_label();
         self.emit_check_heap_threshold(template.cell_size, temp, cell, no_room);
         let new_cell = self.emit_pop_free_list(template.allocator, cell, temp, no_room);
-        self.emit_count_allocation(template.cell_size, template.cell_size, temp, false);
+        self.emit_count_allocation(template.cell_size, temp, false);
 
         let overwritten = [
             Some(template.binding_values_offset),

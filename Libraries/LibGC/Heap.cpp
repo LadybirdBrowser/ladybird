@@ -636,7 +636,7 @@ void Heap::enable_stats()
 void Heap::add_stats(AK::JsonObject& values) const
 {
     VERIFY(m_stats);
-    values.set("gc.allocated_bytes_total"sv, m_total_allocated_bytes);
+    values.set("gc.allocated_bytes_total"sv, total_allocated_bytes());
     values.set("gc.allocated_bytes_since_gc"sv, m_allocated_bytes_since_last_gc);
     values.set("gc.heap_blocks"sv, block_count());
     values.set("gc.heap_block_bytes"sv, block_bytes());
@@ -690,7 +690,7 @@ Heap::CollectionType Heap::collection_type_for_allocation() const
         return CollectionType::CollectGarbage;
     if (old_generation_growth() >= m_old_generation_budget)
         return CollectionType::CollectGarbage;
-    auto allocated_since_full_collection = m_total_allocated_bytes - m_total_allocated_bytes_at_last_full_collection;
+    auto allocated_since_full_collection = total_allocated_bytes() - m_total_allocated_bytes_at_last_full_collection;
     if (m_minor_collections_since_full >= GC_MAX_MINOR_COLLECTIONS && allocated_since_full_collection >= m_full_collection_budget)
         return CollectionType::CollectGarbage;
     return CollectionType::CollectYoungGarbage;
@@ -708,7 +708,7 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
     //     keep gigabytes of dead storage before its few other allocations reached the threshold.
     if (m_block_sweeps_in_progress == 0 && triggers_collection == TriggersCollection::Yes) {
         if (should_collect_on_every_allocation() || m_allocated_bytes_since_last_gc + size > m_gc_bytes_threshold) {
-            m_allocated_bytes_since_last_gc = 0;
+            set_allocated_bytes_since_last_gc(0);
             // NB: A heap that allocates this much is not quiet.
             m_reducing_memory = false;
             m_compacted_since_activity = false;
@@ -722,7 +722,6 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
     }
 
     m_allocated_bytes_since_last_gc += size;
-    m_total_allocated_bytes += size;
     pace_sweeping_and_schedule_collections(triggers_collection);
 }
 
@@ -776,7 +775,7 @@ bool Heap::try_resize_large_storage_cell(Cell& cell, size_t new_size)
     if (new_block_capacity > old_block_capacity)
         will_allocate(new_block_capacity - old_block_capacity, TriggersCollection::No);
     else if (!was_marked)
-        m_allocated_bytes_since_last_gc = AK::saturating_sub(m_allocated_bytes_since_last_gc, old_block_capacity - new_block_capacity);
+        set_allocated_bytes_since_last_gc(AK::saturating_sub(m_allocated_bytes_since_last_gc, old_block_capacity - new_block_capacity));
 
     // NB: The cell keeps its generation. Charge growth of an old cell against the old generation's
     //     budget too, using the same block capacity as the marker.
@@ -796,11 +795,11 @@ void Heap::did_allocate_external_memory(size_t size)
 void Heap::did_free_external_memory(size_t size)
 {
     if (size > m_allocated_bytes_since_last_gc) {
-        m_allocated_bytes_since_last_gc = 0;
+        set_allocated_bytes_since_last_gc(0);
         return;
     }
 
-    m_allocated_bytes_since_last_gc -= size;
+    set_allocated_bytes_since_last_gc(m_allocated_bytes_since_last_gc - size);
 }
 
 static double allocation_budget_for_gc_cost(double allocation_bytes_per_second, i64 collection_duration_ns)
@@ -1415,7 +1414,7 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         }
 
         if (report) {
-            print_gc_report(collection_measurement_timer.elapsed_time().to_microseconds(), block_bytes(), scan_stack, is_minor_collection(), m_marked_cell_bytes, m_total_allocated_bytes - m_total_allocated_bytes_at_last_collection, *m_compaction_stats);
+            print_gc_report(collection_measurement_timer.elapsed_time().to_microseconds(), block_bytes(), scan_stack, is_minor_collection(), m_marked_cell_bytes, total_allocated_bytes() - m_total_allocated_bytes_at_last_collection, *m_compaction_stats);
             if (dump_allocators_too)
                 dump_allocators();
         }
@@ -1431,10 +1430,10 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         g_next_incremental_sweep_should_report = false;
 
     m_last_collection_end_ns = MonotonicTime::now().nanoseconds();
-    m_total_allocated_bytes_at_last_collection = m_total_allocated_bytes;
+    m_total_allocated_bytes_at_last_collection = total_allocated_bytes();
     // NB: Whatever started this collection, what was allocated before it is no longer garbage that the idle timer or
     //     the allocation threshold should count.
-    m_allocated_bytes_since_last_gc = 0;
+    set_allocated_bytes_since_last_gc(0);
 
     if (m_stats) {
         m_stats->pause_duration_ns = m_last_collection_end_ns - mark_start_ns;
@@ -1447,7 +1446,7 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
     // A minor collection leaves the old generation for the idle policy to collect. Keep the peak allocation
     // rate over the whole episode so that it still notices when allocation slows down.
     if (!is_minor_collection())
-        m_idle_collection_policy.reset(m_total_allocated_bytes);
+        m_idle_collection_policy.reset(total_allocated_bytes());
     m_idle_collection_postponed = false;
 
     // Marking is synchronous, so this collection has already seen any graph the timer was waiting to collect.
@@ -1791,15 +1790,15 @@ void Heap::did_start_collection()
 {
     // NB: The sweep of the collection before this one is over, so these now describe this collection until its own
     //     sweep ends, see update_gc_bytes_threshold().
-    m_allocated_bytes_before_last_collection = m_total_allocated_bytes - m_total_allocated_bytes_at_start_of_last_collection;
-    m_total_allocated_bytes_at_start_of_last_collection = m_total_allocated_bytes;
+    m_allocated_bytes_before_last_collection = total_allocated_bytes() - m_total_allocated_bytes_at_start_of_last_collection;
+    m_total_allocated_bytes_at_start_of_last_collection = total_allocated_bytes();
 }
 
 void Heap::update_allocation_rate()
 {
     auto now_ns = MonotonicTime::now().nanoseconds();
     if (now_ns > m_last_collection_end_ns)
-        m_allocation_bytes_per_second = static_cast<double>(m_total_allocated_bytes - m_total_allocated_bytes_at_last_collection) * 1e9 / static_cast<double>(now_ns - m_last_collection_end_ns);
+        m_allocation_bytes_per_second = static_cast<double>(total_allocated_bytes() - m_total_allocated_bytes_at_last_collection) * 1e9 / static_cast<double>(now_ns - m_last_collection_end_ns);
 }
 
 void Heap::set_should_collect_on_every_allocation(bool should_collect)
@@ -2694,7 +2693,7 @@ void Heap::sweep_in_step_with_allocation()
         ? GC_MIN_YOUNG_BUDGET
         : max(static_cast<size_t>(static_cast<double>(m_marked_cell_bytes) * GC_MIN_GROWTH_FACTOR), GC_MIN_BYTES_THRESHOLD);
     auto allowance = max(smallest_threshold / GC_SWEEP_ALLOCATION_SHARE_DENOMINATOR, static_cast<size_t>(1));
-    auto allocated = min(static_cast<size_t>(m_total_allocated_bytes - m_total_allocated_bytes_at_last_collection), allowance);
+    auto allocated = min(static_cast<size_t>(total_allocated_bytes() - m_total_allocated_bytes_at_last_collection), allowance);
     auto blocks_due = static_cast<size_t>(static_cast<double>(m_blocks_to_sweep) * static_cast<double>(allocated) / static_cast<double>(allowance));
     // NB: Once every block is due, the sweep goes on until it finds nothing left to sweep, which finishes it.
     auto is_ahead = [&] { return m_blocks_swept >= blocks_due && blocks_due < m_blocks_to_sweep; };
@@ -2780,7 +2779,7 @@ void Heap::start_idle_gc_timer()
             idle_gc_on_timer();
         });
     }
-    m_idle_collection_policy.reset(m_total_allocated_bytes);
+    m_idle_collection_policy.reset(total_allocated_bytes());
     m_idle_gc_timer->start();
 }
 
@@ -2804,7 +2803,7 @@ void Heap::idle_gc_on_timer()
     auto garbage = m_allocated_bytes_since_last_gc;
     if (m_minor_collections_since_full)
         garbage = max(AK::saturating_add(garbage, old_generation_growth()), static_cast<size_t>(1));
-    auto decision = m_idle_collection_policy.evaluate(m_total_allocated_bytes, garbage, m_gc_bytes_threshold, steady_budget);
+    auto decision = m_idle_collection_policy.evaluate(total_allocated_bytes(), garbage, m_gc_bytes_threshold, steady_budget);
     switch (decision) {
     case IdleCollectionPolicy::Decision::KeepWaiting:
         // NB: A heap that went quiet with little garbage still has the holes that its last sweep left, which
@@ -2837,7 +2836,7 @@ void Heap::idle_gc_on_timer()
         // schedule_compaction_if_worthwhile().
         m_reducing_memory = may_reduce_memory && m_idle_collection_policy.last_tick_was_quiet();
         m_compacted_since_activity = false;
-        m_allocated_bytes_since_last_gc = 0;
+        set_allocated_bytes_since_last_gc(0);
         collect_garbage_from_timer(decision == IdleCollectionPolicy::Decision::Collect ? CollectionTrigger::IdlePolicy : CollectionTrigger::SteadyBudget);
         m_idle_gc_timer->stop();
         return;
@@ -2879,8 +2878,8 @@ void Heap::gap_collection_on_timer()
     // second check only comes after it ran.
     auto& event_queue = Core::ThreadEventQueue::current();
     bool is_quiet = !event_queue.has_pending_events() && !event_queue.has_undispatched_events();
-    auto allocated_since_last_check = m_total_allocated_bytes - m_total_allocated_bytes_at_last_gap_check;
-    m_total_allocated_bytes_at_last_gap_check = m_total_allocated_bytes;
+    auto allocated_since_last_check = total_allocated_bytes() - m_total_allocated_bytes_at_last_gap_check;
+    m_total_allocated_bytes_at_last_gap_check = total_allocated_bytes();
     bool was_quiet = exchange(m_last_gap_check_was_quiet, is_quiet);
     if (!was_quiet || !is_quiet || allocated_since_last_check > GC_GAP_QUIET_BYTES) {
         wait_for_quiet();
@@ -2908,7 +2907,7 @@ void Heap::gap_collection_on_timer()
     m_compacted_since_activity = false;
     m_should_compact = false;
     m_last_gap_check_was_quiet = false;
-    m_allocated_bytes_since_last_gc = 0;
+    set_allocated_bytes_since_last_gc(0);
     collect_garbage_from_timer(CollectionTrigger::EventLoopGap, collection_type);
 
     // OPTIMIZATION: The sweep would otherwise wait for its timer, and whatever the program does next would pay for it
@@ -2971,7 +2970,7 @@ void Heap::on_abandoned_object_graph_timer()
         return;
     }
 
-    m_allocated_bytes_since_last_gc = 0;
+    set_allocated_bytes_since_last_gc(0);
     collect_garbage_from_timer(CollectionTrigger::AbandonedObjectGraph);
 }
 

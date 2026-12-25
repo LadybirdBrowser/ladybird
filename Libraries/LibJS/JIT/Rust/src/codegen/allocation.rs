@@ -145,7 +145,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         self.emit_check_heap_threshold(size_class.cell_size, cell, heap, entry);
         let new_cell = self.emit_pop_free_list(size_class.allocator, cell, next, entry);
-        self.emit_count_allocation(size_class.cell_size, size_class.cell_size, heap, true);
+        self.emit_count_allocation(size_class.cell_size, heap, true);
 
         // The template, with the shape, the inline capacity and every inline
         // value undefined. The pointer to the inline storage is stored last.
@@ -325,35 +325,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch64_memory(Condition::GreaterThan, &Address::new(heap, allocated), temp, slow);
     }
 
-    /// Counts cells taken from local free lists: `collected_bytes` towards
-    /// the next collection, and `total_bytes` in the heap's total. `heap`
-    /// holds the heap if `emit_check_heap_threshold()` left it there, and
-    /// is clobbered otherwise.
-    pub(super) fn emit_count_allocation(
-        &mut self,
-        collected_bytes: u32,
-        total_bytes: u32,
-        heap: Gpr,
-        heap_loaded: bool,
-    ) {
+    /// Counts cells of `bytes` bytes taken from local free lists towards the
+    /// next collection. `heap` holds the heap if
+    /// `emit_check_heap_threshold()` left it there, and is clobbered
+    /// otherwise.
+    pub(super) fn emit_count_allocation(&mut self, bytes: u32, heap: Gpr, heap_loaded: bool) {
         let info = &self.runtime.object_allocation;
-        let (heap_address, allocated, total) = (
-            info.heap,
-            info.heap_allocated_bytes_offset as i32,
-            info.heap_total_allocated_bytes_offset as i32,
-        );
-        let byte_count = |bytes: u32| i32::try_from(bytes).expect("cells are smaller than 2 GiB");
+        let (heap_address, allocated) = (info.heap, info.heap_allocated_bytes_offset as i32);
+        let bytes = i32::try_from(bytes).expect("cells are smaller than 2 GiB");
         if !heap_loaded {
             self.masm.move_imm64(heap, heap_address);
         }
-        self.masm.add64_to_memory_imm(
-            &StoreAddress::outside_heap(Address::new(heap, allocated)),
-            byte_count(collected_bytes),
-        );
-        self.masm.add64_to_memory_imm(
-            &StoreAddress::outside_heap(Address::new(heap, total)),
-            byte_count(total_bytes),
-        );
+        self.masm
+            .add64_to_memory_imm(&StoreAddress::outside_heap(Address::new(heap, allocated)), bytes);
     }
 
     /// Takes a local free cell of `allocator` into `cell`, or branches to
@@ -473,12 +457,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.emit_pop_free_list_with_new_cell(size_class.allocator, [storage, temp], entry, &mut new_array);
             (size_class, new_storage)
         });
-        self.emit_count_allocation(
-            info.cell_size + storage_cell_size,
-            info.cell_size + storage_cell_size,
-            temp,
-            false,
-        );
+        self.emit_count_allocation(info.cell_size + storage_cell_size, temp, false);
 
         // The array, with its packed elements if it has any.
         let mut fields = self.spare_fields.take();
@@ -577,7 +556,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         self.emit_check_heap_threshold(template.cell_size, environment, temp, entry);
         let new_environment = self.emit_pop_free_list(template.allocator, environment, temp, entry);
-        self.emit_count_allocation(template.cell_size, template.cell_size, temp, false);
+        self.emit_count_allocation(template.cell_size, temp, false);
 
         let mut fields = self.spare_fields.take();
         template_fields(
@@ -655,7 +634,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch_test64(Condition::NonZero, private_environment, u64::MAX, entry);
         self.emit_check_heap_threshold(info.cell_size, function, temp, entry);
         let new_function = self.emit_pop_free_list(info.allocator, function, temp, entry);
-        self.emit_count_allocation(info.cell_size, info.cell_size, temp, false);
+        self.emit_count_allocation(info.cell_size, temp, false);
 
         let mut fields = self.spare_fields.take();
         template_fields(
