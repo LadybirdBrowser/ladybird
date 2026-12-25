@@ -53,7 +53,7 @@ TEST_CASE(export_bitmap_to_byte_buffer)
             { 0x00FFFFFF, 0x55FFFFFF, 0xAAFFFFFF, 0xFFFFFFFF },
             Gfx::ExportFormat::Luminance8,
             { Premultiplied::No },
-            { 0x00, 0xFF, 0xFF, 0xFF },
+            { 0xFF, 0xFF, 0xFF, 0xFF },
         },
         {
             alpha_bitmap_formats,
@@ -116,7 +116,15 @@ TEST_CASE(export_bitmap_to_byte_buffer)
             { Premultiplied::No },
             { 0x33FFFFFF, 0x66FFFFFF, 0x99FFFFFF, 0xCCFFFFFF },
             Gfx::ExportFormat::RGB565,
-            { Premultiplied::No, Premultiplied::Yes },
+            { Premultiplied::No },
+            { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },
+        },
+        {
+            alpha_bitmap_formats,
+            { Premultiplied::No },
+            { 0x33FFFFFF, 0x66FFFFFF, 0x99FFFFFF, 0xCCFFFFFF },
+            Gfx::ExportFormat::RGB565,
+            { Premultiplied::Yes },
             { 0xA6, 0x31, 0x2C, 0x63, 0xD3, 0x9C, 0x59, 0xCE },
         },
         {

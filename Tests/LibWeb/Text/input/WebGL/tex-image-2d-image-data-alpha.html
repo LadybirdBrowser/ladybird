@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="resources/texture-pixels.js"></script>
+<script>
+    test(() => {
+        const data = imageDataWithAlpha();
+        printTexture("RGBA", data);
+        printTexture("premultiply", data, { premultiply: true });
+        printTexture("texSubImage2D flipped", data, { subImage: true, flip: true });
+        printTexture("RGB", data, { format: gl.RGB });
+        printTexture("RGB565", data, { format: gl.RGB, type: gl.UNSIGNED_SHORT_5_6_5 });
+        printTexture("RGBA4444", data, { type: gl.UNSIGNED_SHORT_4_4_4_4 });
+    });
+</script>
