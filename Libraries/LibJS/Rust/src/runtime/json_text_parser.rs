@@ -630,6 +630,9 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         Ok(value)
     }
 
+    /// OPTIMIZATION: Most values are strings, numbers and literals. This is inlined where objects and arrays read their
+    ///               values, so that only the objects and arrays in them need a call and a stack frame.
+    #[inline(always)]
     fn parse_value(&mut self) -> ThrowCompletionOr<Value> {
         self.skip_whitespace();
         match self.peek() {
@@ -662,6 +665,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_object(&mut self) -> ThrowCompletionOr<Value> {
         // NB: Deeply nested texts would otherwise run out of stack.
         if self.vm.did_reach_stack_space_limit() {
@@ -829,6 +833,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         (object, None)
     }
 
+    #[inline(never)]
     fn parse_array(&mut self) -> ThrowCompletionOr<Value> {
         // NB: Deeply nested texts would otherwise run out of stack.
         if self.vm.did_reach_stack_space_limit() {
