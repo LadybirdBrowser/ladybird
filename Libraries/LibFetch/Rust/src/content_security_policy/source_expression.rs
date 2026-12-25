@@ -81,11 +81,7 @@ pub fn equals(units: Utf16StringUnits<'_>, string: &[u8]) -> bool {
 
 /// The code units of `part` of `units`.
 pub fn units_of(units: Utf16StringUnits<'_>, part: Part) -> Utf16StringUnits<'_> {
-    match units {
-        Utf16StringUnits::Ascii(units) => Utf16StringUnits::Ascii(&units[part.start..part.end]),
-        Utf16StringUnits::Latin1(units) => Utf16StringUnits::Latin1(&units[part.start..part.end]),
-        Utf16StringUnits::Utf16(units) => Utf16StringUnits::Utf16(&units[part.start..part.end]),
-    }
+    units.substring(part.start..part.end)
 }
 
 /// https://w3c.github.io/webappsec-csp/#source-expression

@@ -59,6 +59,7 @@ pub use zone_bit_set::ZoneBitSet;
 pub use zone_map::{ZoneMap, ZoneSet};
 
 use core::mem::MaybeUninit;
+use core::ops::Range;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -108,7 +109,7 @@ pub enum Utf16StringUnits<'a> {
     Utf16(&'a [u16]),
 }
 
-impl Utf16StringUnits<'_> {
+impl<'a> Utf16StringUnits<'a> {
     #[inline]
     pub fn len(self) -> usize {
         match self {
@@ -127,6 +128,21 @@ impl Utf16StringUnits<'_> {
         match self {
             Self::Ascii(units) | Self::Latin1(units) => u16::from(units[index]),
             Self::Utf16(units) => units[index],
+        }
+    }
+
+    pub fn substring(self, range: Range<usize>) -> Utf16StringUnits<'a> {
+        match self {
+            Self::Ascii(units) => Self::Ascii(&units[range]),
+            Self::Latin1(units) => {
+                let units = &units[range];
+                if units.is_ascii() {
+                    Self::Ascii(units)
+                } else {
+                    Self::Latin1(units)
+                }
+            }
+            Self::Utf16(units) => Self::Utf16(&units[range]),
         }
     }
 
@@ -1515,6 +1531,14 @@ mod tests {
     #[unsafe(no_mangle)]
     extern "C" fn ladybird_utf16_string_unref(_raw: usize) {
         unreachable!("the tests of the ak crate make no string with a reference count");
+    }
+
+    #[test]
+    fn substring_of_latin1_units_without_non_ascii_units_is_ascii() {
+        let units = Utf16StringUnits::Latin1(b"caf\xe9s");
+        assert!(matches!(units.substring(0..3), Utf16StringUnits::Ascii(b"caf")));
+        assert!(matches!(units.substring(3..5), Utf16StringUnits::Latin1(b"\xe9s")));
+        assert!(units.substring(5..5).is_empty());
     }
 
     #[test]
