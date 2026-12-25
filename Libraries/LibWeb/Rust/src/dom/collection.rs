@@ -43,6 +43,7 @@ use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::WeakImpl;
 use libgc_api::member::store_member;
+use libgc_api::visitor::EdgeStores;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 use super::child_index::element_children_stamp;
@@ -358,6 +359,13 @@ unsafe impl Trace for CollectionCore {
                 unsafe { visitor.visit_owned_member(node) };
             }
         }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: new_static() fills the list of a static collection before it is in a cell. Other collections do not
+        //         keep the nodes of theirs alive.
+        let list = unsafe { EdgeStores::assume_immutable() };
+        EdgeStores::of_parts([EdgeStores::of_field(|core: &Self| &core.root), list])
     }
 }
 

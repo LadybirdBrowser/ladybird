@@ -74,6 +74,11 @@ pub(crate) trait Wrappable {
     /// implementation object.
     const OWNS_EXTERNAL_MEMORY: bool = false;
 
+    /// Whether every change to external_memory_size() dirties a card of the object, so that minor collections need not
+    /// ask for it again. This is so if it only reads fields that never change, that are in a GcRefCell or a
+    /// RecordedCell, or whose every change calls remember(), and not if it reads state that something else can change.
+    const RECORDS_EXTERNAL_MEMORY_SIZE: bool = false;
+
     /// Whether the memory outside the heap that the object owns was made with it, so that allocating the object counts
     /// it towards the next collection. Not so for an object that reports memory another object holds as well, as a CSS
     /// rule does the rule its style sheet holds: counting it each time a new one is made would start collections that
@@ -240,7 +245,10 @@ pub(crate) const fn wrapper_host_class<T: Wrappable>(mut host: JSHostClass) -> J
 
 /// The class of the cells of the objects of an interface, which the generated bindings of the interface define once.
 pub(crate) const fn cell_class<T: Wrappable + Trace + 'static>(name: &'static str) -> EmbedderClass<Wrapped<T>> {
-    let class = if T::OWNS_EXTERNAL_MEMORY {
+    let class = if T::OWNS_EXTERNAL_MEMORY && T::RECORDS_EXTERNAL_MEMORY_SIZE {
+        // SAFETY: The interface says so, see Wrappable::RECORDS_EXTERNAL_MEMORY_SIZE.
+        unsafe { EmbedderClass::new_with_recorded_external_memory_size(name) }
+    } else if T::OWNS_EXTERNAL_MEMORY {
         EmbedderClass::new_with_external_memory_size(name)
     } else {
         EmbedderClass::new(name)

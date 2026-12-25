@@ -9,7 +9,7 @@
 
 //! https://dom.spec.whatwg.org/#interface-domtokenlist
 
-use core::cell::{Cell, RefCell};
+use core::cell::{Cell, RefCell, RefMut};
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -37,6 +37,7 @@ pub(crate) struct DOMTokenList {
 
 impl Wrappable for DOMTokenList {
     const OWNS_EXTERNAL_MEMORY: bool = true;
+    const RECORDS_EXTERNAL_MEMORY_SIZE: bool = true;
 
     fn external_memory_size(&self) -> usize {
         let token_set = self.token_set.borrow();
@@ -49,6 +50,15 @@ impl Wrappable for DOMTokenList {
 }
 
 impl DOMTokenList {
+    /// The token set, to change it. Every change goes through this, as the size of the set is external memory of the
+    /// list, see Wrappable::RECORDS_EXTERNAL_MEMORY_SIZE.
+    fn token_set_mut(&self) -> RefMut<'_, Vec<Utf16String>> {
+        // SAFETY: The list is in a live cell of the heap of this thread, as it is borrowed. Nothing allocates a cell
+        //         while the set is borrowed, so no collection comes between the record and the change.
+        unsafe { libgc_api::member::remember(&raw const self.token_set) };
+        self.token_set.borrow_mut()
+    }
+
     // https://dom.spec.whatwg.org/#ref-for-domtokenlist%E2%91%A0%E2%91%A2
     fn new(associated_element: CppElement, associated_attribute: Utf16FlyString) -> Self {
         // When a DOMTokenList object set is created:
@@ -74,7 +84,7 @@ impl DOMTokenList {
         let value = self
             .associated_element
             .get_attribute_ns(None, &self.associated_attribute);
-        let mut token_set = self.token_set.borrow_mut();
+        let mut token_set = self.token_set_mut();
         // 1. If localName is set’s attribute name, namespace is null, and value is null, then empty token set.
         // 2. Otherwise, if localName is set’s attribute name and namespace is null, then set set’s token set to value,
         //    parsed.
@@ -137,7 +147,7 @@ impl DOMTokenList {
 
         // 2. For each token of tokens: append token to this’s token set.
         for token in tokens {
-            append_to_ordered_set(&mut self.token_set.borrow_mut(), Utf16View::of_string(token));
+            append_to_ordered_set(&mut self.token_set_mut(), Utf16View::of_string(token));
         }
 
         // 3. Run the update steps.
@@ -162,7 +172,7 @@ impl DOMTokenList {
 
         // 2. For each token of tokens: remove token from this’s token set.
         for token in tokens {
-            remove_from_ordered_set(&mut self.token_set.borrow_mut(), Utf16View::of_string(token));
+            remove_from_ordered_set(&mut self.token_set_mut(), Utf16View::of_string(token));
         }
 
         // 3. Run the update steps.
@@ -191,7 +201,7 @@ impl DOMTokenList {
         if self.token_set.borrow().contains(&token) {
             // a. If force is either not given or is false, then remove token from this’s token set, run the update steps and return false.
             if force != Some(true) {
-                remove_from_ordered_set(&mut self.token_set.borrow_mut(), Utf16View::of_string(&token));
+                remove_from_ordered_set(&mut self.token_set_mut(), Utf16View::of_string(&token));
                 self.run_update_steps();
                 return Ok(false);
             }
@@ -202,7 +212,7 @@ impl DOMTokenList {
 
         // 4. Otherwise, if force not given or is true, append token to this’s token set, run the update steps, and return true.
         if force != Some(false) {
-            append_to_ordered_set(&mut self.token_set.borrow_mut(), Utf16View::of_string(&token));
+            append_to_ordered_set(&mut self.token_set_mut(), Utf16View::of_string(&token));
             self.run_update_steps();
             return Ok(true);
         }
@@ -235,7 +245,7 @@ impl DOMTokenList {
 
         // 4. Replace token in this’s token set with newToken.
         replace_in_ordered_set(
-            &mut self.token_set.borrow_mut(),
+            &mut self.token_set_mut(),
             Utf16View::of_string(&token),
             Utf16View::of_string(&new_token),
         );
