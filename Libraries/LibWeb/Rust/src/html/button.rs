@@ -14,6 +14,7 @@
 
 use ak::Utf16StringUnits;
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::BUTTON_TYPE_STATE_AUTO;
@@ -119,7 +120,7 @@ pub(crate) fn attribute_change_steps(
                 .expect("a button element is an element")
                 .set_class_state(state);
             // NB: The type decides whether the button is a candidate for constraint validation.
-            hooks::invalidate_style_after_validity_change(main_thread, button);
+            invalidate_after_validity_change(main_thread, button);
         }
         b"popovertarget" => {
             // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext

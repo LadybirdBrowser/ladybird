@@ -40,14 +40,14 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNodeRef;
-use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::units_hash;
+use crate::dom::subtree_insertion_scope::nearest_inclusive_form_ancestor_of_parent_of_inserted_subtree;
+use crate::dom::subtree_insertion_scope::parent_of_inserted_subtree;
 use crate::html::custom_element_reactions::enqueue_a_form_associated_callback_reaction;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_controls::update_face_disabled_state;
@@ -425,13 +425,6 @@ fn has_form_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
         .is_some_and(|element| has_attribute(element, ak::fly_string_raw!("form")))
 }
 
-unsafe extern "C" {
-    /// The parent of the subtree of `document` whose insertion steps are running, if any are.
-    fn web_dom_subtree_insertion_parent(document: RawNodeRef) -> RawNullableNodeRef;
-    /// The nearest inclusive ancestor of that parent that is a form element, if it has one.
-    fn web_dom_nearest_inclusive_form_ancestor_of_subtree_insertion_parent(document: RawNodeRef) -> RawNullableNodeRef;
-}
-
 /// The parent of a subtree whose insertion steps are running, and the nearest inclusive ancestor of it that is a form
 /// element, if it has one.
 #[derive(Clone, Copy)]
@@ -693,18 +686,12 @@ pub(crate) fn reposition_associated_elements_after_move(main_thread: &mut MainTh
 
 pub(crate) fn form_associated_element_was_inserted(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let document = element.document();
-    // SAFETY: The document is live.
-    let subtree_insertion =
-        Option::<NodeRef>::from(unsafe { web_dom_subtree_insertion_parent(document) }).map(|parent| {
-            SubtreeInsertion {
-                parent,
-                // SAFETY: As above.
-                nearest_inclusive_form_ancestor_of_parent: unsafe {
-                    web_dom_nearest_inclusive_form_ancestor_of_subtree_insertion_parent(document)
-                }
-                .into(),
-            }
-        });
+    let subtree_insertion = parent_of_inserted_subtree(document).map(|parent| SubtreeInsertion {
+        parent,
+        nearest_inclusive_form_ancestor_of_parent: nearest_inclusive_form_ancestor_of_parent_of_inserted_subtree(
+            document,
+        ),
+    });
     insertion_steps(main_thread, element, subtree_insertion);
     update_face_disabled_state(main_thread, element);
 }

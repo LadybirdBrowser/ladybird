@@ -20,6 +20,7 @@ use std::collections::HashSet;
 
 use libgc_api::Trace;
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
@@ -283,7 +284,7 @@ pub(crate) fn update_radio_button_group_registration(main_thread: &mut MainThrea
         add_button(main_thread, scope, input);
     }
 
-    hooks::invalidate_style_after_validity_change(main_thread, input);
+    invalidate_after_validity_change(main_thread, input);
 }
 
 fn add_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
@@ -415,7 +416,7 @@ fn update_group_suffering_from_being_missing(
     // state changes which validity pseudo-classes match on all of them.
     let groups = groups.borrow();
     for &member in &groups[&name].members {
-        hooks::invalidate_style_after_validity_change(main_thread, node(member));
+        invalidate_after_validity_change(main_thread, node(member));
     }
 }
 
@@ -451,7 +452,7 @@ pub(crate) fn set_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef, 
     let root = input.root();
     for_each_input_in_inclusive_subtree(root, |element| {
         if element != input && is_in_same_radio_button_group(main_thread, input, element) {
-            hooks::invalidate_style_after_validity_change(main_thread, element);
+            invalidate_after_validity_change(main_thread, element);
         }
         true
     });

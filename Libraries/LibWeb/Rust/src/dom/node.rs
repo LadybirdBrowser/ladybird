@@ -360,7 +360,7 @@ pub(super) fn insertion_steps(
     //     in steps.rs in sync with these steps.
     // OPTIMIZATION: The DOM's insertions into a connected parent run the insertion steps of the subtree they connect in
     //               a SubtreeInsertionScope, and the page hears of the change from the root of the subtree alone, which
-    //               RustDOMHooks::inserted_into_connected_children() tells it of before these steps run.
+    //               inserted_into_connected_children() in insert.rs tells it of before these steps run.
     //               What the page checks for a node below the root, it has checked for the root already:
     //               - Its scroll target is below the node only if it is below the root.
     //               - The node is not in the event path it took, which holds only nodes that were connected then, and
@@ -388,7 +388,7 @@ pub(super) fn insertion_steps(
     blocking_wheel_handlers::derive_state_after_tree_change(main_thread, inserted_node);
 
     // OPTIMIZATION: The root of a subtree whose insertion steps a SubtreeInsertionScope serves was recorded as waiting
-    //               to arrive as it connected, see RustDOMHooks::inserted_into_connected_children(). Recording it again
+    //               to arrive as it connected, see inserted_into_connected_children() in insert.rs. Recording it again
     //               would note an arrival again, list the root again, and mark the path to it again, which changes
     //               nothing while it still waits to arrive, the style engine still notes arrivals and has no deferred
     //               geometry transaction to flush, and no children wait in a display:none subtree, which the root could

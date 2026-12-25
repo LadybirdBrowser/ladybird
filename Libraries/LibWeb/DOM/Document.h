@@ -710,9 +710,6 @@ public:
     // NB: The flag is in the document's core, where libweb_rust reads it.
     bool has_form_or_fieldset_element() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT; }
 
-    SubtreeInsertionScope* subtree_insertion_scope() const { return m_subtree_insertion_scope; }
-    void set_subtree_insertion_scope(Badge<SubtreeInsertionScope>, SubtreeInsertionScope* scope) { m_subtree_insertion_scope = scope; }
-
     bool parser_cannot_change_the_mode() const { return m_parser_cannot_change_the_mode; }
     void set_parser_cannot_change_the_mode(bool parser_cannot_change_the_mode) { m_parser_cannot_change_the_mode = parser_cannot_change_the_mode; }
 
@@ -1727,7 +1724,6 @@ private:
     // Attach each namespace's user-agent sheet when its first element connects. Keep it
     // even if the element leaves, as changing the set invalidates every scope's rule cache.
     CSS::NamespaceStyleSheets m_namespace_style_sheets { CSS::NamespaceStyleSheets::None };
-    SubtreeInsertionScope* m_subtree_insertion_scope { nullptr };
 
     bool m_parser_cannot_change_the_mode { false };
 

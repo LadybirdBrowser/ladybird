@@ -12,6 +12,7 @@
 //! The moves of the selection end of a text control that the user makes with the keyboard and the mouse live here too.
 
 use crate::css::css_pixels::CssPixels;
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::character_data::word_segmenter;
 use crate::dom::cssom_view::{self, LayoutMetric, ScrollBox, host_of};
@@ -416,7 +417,7 @@ pub(crate) fn will_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, 
     }
 
     // AD-HOC: Editing the value may change which validity pseudo-classes match.
-    hooks::invalidate_style_after_validity_change(main_thread, control);
+    invalidate_after_validity_change(main_thread, control);
 }
 
 /// Finishes a user edit of the text control `control` after its input event fired.

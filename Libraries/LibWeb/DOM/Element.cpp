@@ -523,6 +523,11 @@ void RustFFI::web_layout_restamp_table_spans(Node* element)
         Layout::RustFFI::render_state_restamp_table_spans(layout_node->document_host(), Layout::Node::slot_id(layout_node));
 }
 
+bool RustFFI::web_dom_content_blocker_has_cosmetic_rules()
+{
+    return ContentBlocker::the().has_cosmetic_rules();
+}
+
 void RustFFI::web_dom_element_invalidate_content_blocker_style_if_needed(Node* element)
 {
     invalidate_content_blocker_style_if_needed(as<Element>(*element));

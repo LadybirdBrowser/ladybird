@@ -67,6 +67,8 @@ use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use super::remove::DescendantRemoval;
+use super::subtree_insertion_scope::is_outside_forms_and_fieldsets;
+use crate::css::state_invalidation::invalidate_after_form_control_left;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
@@ -214,11 +216,7 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
     true
 }
 
-/// What the tests for the nodes of a subtree that has just connected inside the scope of the callback for the DOM's
-/// insertions into a connected parent (see RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp) read that
-/// is the same for every node of the subtree: what the content blocker has, facts of
-/// the node document, which every node of the subtree shares, and whether the arrival of the subtree's root is
-/// recorded.
+/// What is the same for every node of a subtree that inserted_into_connected_children() in insert.rs connects.
 ///
 /// NB: The insertion steps of a node can change the facts of the document, so the walk over the subtree works them out
 ///     again after them, see run_insertion_steps_for_subtree() in insert.rs.
@@ -232,7 +230,7 @@ pub(super) struct ConnectingSubtreeFacts {
     /// Whether an element with auto directionality has ever been connected in the document.
     document_has_element_with_auto_directionality: bool,
     /// Whether the document has no style engine or the subtree root was already recorded as waiting to arrive.
-    /// See RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp.
+    /// See inserted_into_connected_children() in insert.rs.
     subtree_root_needs_no_arrival: bool,
 }
 
@@ -268,14 +266,12 @@ pub(super) enum ConnectionMode {
     PlainPrefix,
 }
 
-/// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose
-/// insertion steps the callback for the DOM's insertions into a connected parent serves (see
-/// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do for a text or comment node.
-/// `facts` are those of the subtree.
+/// Whether the insertion steps with `node`, which is in a subtree that inserted_into_connected_children() in insert.rs
+/// connects, have nothing to do for a text or comment node. `facts` are those of the subtree.
 ///
 /// Both have the steps of node::insertion_steps(). What insert.rs does besides is for elements and shadow roots.
 ///
-/// - The callback already told the page about the root, even where this node is the root.
+/// - The page already heard of the root, even where this node is the root.
 /// - The editable flag is recomputed where the node or its parent is in an editable subtree, and the blocking wheel
 ///   event handler state is only worked out in a document that may have such a handler.
 /// - In a document with a style engine, text without an identity records its arrival unless it waits with its parent, an
@@ -333,9 +329,6 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
 
 unsafe extern "C" {
     pub(super) fn web_dom_element_run_pointer_lock_removing_steps(element: NonNull<NodeCell>);
-
-    /// Whether the subtree joined a parent with no inclusive form or fieldset ancestor.
-    fn web_dom_subtree_is_outside_forms_and_fieldsets(subtree_root: &NodeCell) -> bool;
 }
 
 /// Whether `node` is a button or input with no previous form owner or radio group to update.
@@ -364,8 +357,7 @@ fn can_skip_form_control_insertion_steps(node: NodeRef, subtree_root: NodeRef) -
     if node.is_connected() {
         return false;
     }
-    // SAFETY: The subtree root is live for the walk. The scope only reads the tree.
-    unsafe { web_dom_subtree_is_outside_forms_and_fieldsets(subtree_root.cell()) }
+    is_outside_forms_and_fieldsets(subtree_root)
 }
 
 // html_input_element::removing_steps() also closes any open data list suggestions.
@@ -375,17 +367,16 @@ fn is_unowned_control_with_no_removing_steps(node: NodeRef) -> bool {
         && (node.class_id() != NodeClassId::HTMLInputElement || !text_control_core(&node).has(INPUT_PICKER_IS_OPEN))
 }
 
-/// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose insertion steps the
-/// callback for the DOM's insertions into a connected parent serves (see
-/// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do because it is a plain HTML
-/// element. `facts` are those of the subtree rooted at `subtree_root`, see ConnectingSubtreeFacts.
+/// Whether the insertion steps with `node`, which is in a subtree that inserted_into_connected_children() in insert.rs
+/// connects, have nothing to do because it is a plain HTML element. `facts` are those of the subtree rooted at
+/// `subtree_root`, see ConnectingSubtreeFacts.
 ///
 /// The insertion steps of an HTML element whose class has none of its own are those of DOM::Node, DOM::Element,
 /// HTML::HTMLOrSVGOrMathMLElement and HTML::HTMLElement, after which insert.rs does the steps of custom
 /// elements. They do the same for the root of such a subtree as for an element below it, but for the page and
 /// the arrival, as said below. For a connected HTML element in such a subtree:
 ///
-/// - The page hears of the change from the callback, for the root alone, before the insertion steps would run.
+/// - The page hears of the change for the root alone, before the insertion steps would run.
 /// - The editable flag is recomputed where the element or its parent is in an editable subtree, or the element's
 ///   contenteditable attribute is in a state other than "inherit", and the blocking wheel event handler state is only
 ///   worked out in a document that may have such a handler.
@@ -563,7 +554,7 @@ pub(super) fn try_finish_element_removing_steps(
     }
     // Even an unowned control can have contributed to an ancestor fieldset's validity.
     if is_control && document.has_form_or_fieldset_element() {
-        super::hooks::invalidate_style_after_form_control_left(main_thread, old_parent);
+        invalidate_after_form_control_left(main_thread, old_parent);
     }
     true
 }

@@ -10,6 +10,8 @@
 //! of heading elements, and the steps that every HTML element runs before those of its class.
 //! https://html.spec.whatwg.org/multipage/dom.html#htmlelement
 
+use crate::css::state_invalidation::invalidate_after_form_control_left;
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_disabled_state;
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
@@ -1033,7 +1035,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
         form_owner::form_associated_element_was_inserted(main_thread, inserted_node);
 
         // NB: The constraints of a control decide the :valid and :invalid states of its form and fieldset ancestors.
-        hooks::invalidate_style_after_validity_change(main_thread, inserted_node);
+        invalidate_after_validity_change(main_thread, inserted_node);
     }
 
     // 4. If insertedNode is an Element with an ID, then reset the form owners with a form attribute given
@@ -1116,7 +1118,7 @@ pub(crate) fn moving_steps(
         // NB: A move can take the control out of a datalist or into one, which bars it from constraint validation, and
         //     its constraints move between forms and fieldsets like on a removal and an insertion.
         invalidate_style_after_form_control_left(main_thread, moved_node, old_ancestor);
-        hooks::invalidate_style_after_validity_change(main_thread, moved_node);
+        invalidate_after_validity_change(main_thread, moved_node);
     }
 
     // NB: A disabled fieldset, optgroup or select element disables elements under it, which a move can change.
@@ -1136,6 +1138,6 @@ pub(crate) fn moving_steps(
 
 fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, control: NodeRef, old_ancestor: NodeRef) {
     if control.document_core().has_form_or_fieldset_element() {
-        hooks::invalidate_style_after_form_control_left(main_thread, old_ancestor);
+        invalidate_after_form_control_left(main_thread, old_ancestor);
     }
 }

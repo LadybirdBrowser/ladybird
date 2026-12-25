@@ -69,38 +69,6 @@ pub enum IsSubtreeRoot {
     Yes,
 }
 
-/// What inserts nodes, which decides the steps of inserting that are left out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum InsertionKind {
-    /// The DOM's algorithms, which run every step.
-    Dom,
-    /// The HTML or XML parser, which inserts one node it has just created into a tree the style engine does not track.
-    /// Script can hold such a tree, so observers, live ranges, collection caches and the post-connection steps are
-    /// served, but the editing history, deferred style change events, the style engine's records, custom element
-    /// reactions, layout tree marks and list numbering have nothing to do until the tree is tracked. The tree mutation
-    /// record is queued only for an observer of tree mutations, DevTools or an assistive technology.
-    Parser,
-}
-
-/// The kind of insertion code is compiled for.
-pub(crate) trait Inserter {
-    const KIND: InsertionKind;
-}
-
-/// See InsertionKind::Dom.
-pub(crate) enum DomInserter {}
-
-impl Inserter for DomInserter {
-    const KIND: InsertionKind = InsertionKind::Dom;
-}
-
-/// See InsertionKind::Parser.
-pub(crate) enum ParserInserter {}
-
-impl Inserter for ParserInserter {
-    const KIND: InsertionKind = InsertionKind::Parser;
-}
-
 /// What the C++ side of removing a node found before the node left its parent's children, which the steps after need.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -216,26 +184,6 @@ pub struct SlotHooks {
 /// where a RawNullableNodeRef may be.
 #[repr(C)]
 pub struct DomHooks {
-    /// See [`begin_insertion`].
-    pub begin_insertion: extern "C" fn(parent: RawNodeRef, node: RawNullableNodeRef),
-    /// See [`with_subtree_insertion_scope`].
-    pub with_subtree_insertion_scope: unsafe extern "C" fn(
-        parent: RawNodeRef,
-        context: *mut c_void,
-        steps: unsafe extern "C" fn(
-            context: *mut c_void,
-            scope: NonNull<c_void>,
-            content_blocker_has_cosmetic_rules: bool,
-        ),
-    ),
-    /// See [`inserted_into_connected_children`].
-    pub inserted_into_connected_children: unsafe extern "C" fn(
-        scope: *mut c_void,
-        content_blocker_has_cosmetic_rules: bool,
-        parent: RawNodeRef,
-        node: RawNodeRef,
-        any_node_has_post_connection_steps: &mut bool,
-    ),
     /// See [`schedule_list_item_renumbering`].
     pub schedule_list_item_renumbering: extern "C" fn(list_item: RawNodeRef),
     /// See [`schedule_list_item_renumbering_for_list_owner`].
@@ -554,10 +502,6 @@ pub struct ElementStepHooks {
     pub hyperlink_activation_facts: extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
     /// See [`repaint_images_associated_with_area`].
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
-    /// See [`invalidate_style_after_validity_change`].
-    pub invalidate_style_after_validity_change: extern "C" fn(element: RawNodeRef),
-    /// See [`invalidate_style_after_form_control_left`].
-    pub invalidate_style_after_form_control_left: extern "C" fn(old_parent: RawNodeRef),
     /// See [`is_fully_active`].
     pub is_fully_active: extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`set_associated_shadow_host_pseudo_element`].
@@ -798,7 +742,7 @@ static HOOKS: RegisteredHooks = RegisteredHooks(UnsafeCell::new(None));
 /// Tells the editing history of `document`, if it has one, of a mutation, and answers whether its style engine may have
 /// deferred a style change event to consume before one.
 #[inline(always)]
-fn notify_editing_history_and_check_deferred_style_change_event(document: NodeRef) -> bool {
+pub(super) fn notify_editing_history_and_check_deferred_style_change_event(document: NodeRef) -> bool {
     // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
     if document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0 {
         crate::editing::history::notify_dom_mutation(document);
@@ -1050,31 +994,6 @@ pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
     }
 }
 
-/// What the DOM's algorithms do as they insert `node` into `parent`, before step 4.2, after step 4.1 has emptied a
-/// DocumentFragment: tell the editing history of the document of `parent` of the mutation, and consume the deferred
-/// style change events of the documents of `parent` and `node`. The parser's insertions leave this out, see
-/// InsertionKind::Parser.
-///
-/// `node` is null for nodes that are inserted as the children of a DocumentFragment no one can observe, which is not
-/// made.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn begin_insertion(main_thread: &mut MainThread<'_>, parent: NodeRef, node: Option<NodeRef>) {
-    // OPTIMIZATION: The document flags tell when there is neither an editing history to tell nor a deferred style
-    //               change event to consume.
-    let parent_document = parent.document();
-    let node_document = node
-        .map(|node| node.document())
-        .filter(|&document| document != parent_document);
-    if !notify_editing_history_and_check_deferred_style_change_event(parent_document)
-        && !node_document.is_some_and(|document| document.document_core().may_have_deferred_style_change_event())
-    {
-        return;
-    }
-    (hooks(main_thread).begin_insertion)(parent, node.into());
-}
-
 /// Schedules renumbering for the first li element in a DOM insertion.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -1123,24 +1042,6 @@ pub(crate) fn click_labeled_control(
     control: NodeRef,
 ) -> bool {
     (hooks(main_thread).element_steps.click_labeled_control)(label, event, control)
-}
-
-/// Has the style engine restyle `element`, whose validity may have changed, and the elements whose style depends on it.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn invalidate_style_after_validity_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).element_steps.invalidate_style_after_validity_change)(element);
-}
-
-/// Record validity changes for forms and fieldsets at and above `old_parent` after a control left.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, old_parent: NodeRef) {
-    (hooks(main_thread)
-        .element_steps
-        .invalidate_style_after_form_control_left)(old_parent);
 }
 
 /// Whether `document` is fully active.
@@ -2869,85 +2770,6 @@ pub(crate) fn first_base_elements_changed(
         first_base_element_with_target.into(),
         href_of_first_base_element_with_href_changed,
     );
-}
-
-/// The C++ scope that serves the insertion steps of the subtrees that join the children of one connected parent in one
-/// insertion, DOM::SubtreeInsertionScope, which lives in the C++ frame below the Rust code that inserts them, see
-/// with_subtree_insertion_scope(). It remembers the form and fieldset ancestors of the parent as they are first asked
-/// for, and says whether the content blocker has cosmetic rules, which it reads as it opens.
-#[derive(Clone, Copy)]
-pub(crate) struct SubtreeInsertionScope {
-    scope: NonNull<c_void>,
-    content_blocker_has_cosmetic_rules: bool,
-}
-
-/// The callback of with_subtree_insertion_scope() that runs its steps, whose closure, of type `C`, is the context.
-///
-/// # Safety
-///
-/// The context must point to a live closure of type `C`, which nothing else uses for the call.
-unsafe extern "C" fn run_steps_in_subtree_insertion_scope<C: FnMut(SubtreeInsertionScope)>(
-    context: *mut c_void,
-    scope: NonNull<c_void>,
-    content_blocker_has_cosmetic_rules: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let steps = unsafe { &mut *context.cast::<C>() };
-    steps(SubtreeInsertionScope {
-        scope,
-        content_blocker_has_cosmetic_rules,
-    });
-}
-
-/// The callback that runs the closure `steps` with its scope, see run_steps_in_subtree_insertion_scope().
-fn subtree_insertion_scope_steps_of<C: FnMut(SubtreeInsertionScope)>(
-    _steps: &C,
-) -> unsafe extern "C" fn(context: *mut c_void, scope: NonNull<c_void>, content_blocker_has_cosmetic_rules: bool) {
-    run_steps_in_subtree_insertion_scope::<C>
-}
-
-/// Runs `steps` once, inside a C++ scope that serves the insertion steps of the subtrees that join the children of
-/// `parent`, which is connected, see inserted_into_connected_children(). The scope serves no other steps.
-///
-/// Can run script, allocate and change the tree, as `steps` can.
-pub(crate) fn with_subtree_insertion_scope<'host>(
-    main_thread: &mut MainThread<'host>,
-    parent: NodeRef,
-    mut steps: impl FnMut(&mut MainThread<'host>, SubtreeInsertionScope),
-) {
-    let hooks = hooks(main_thread);
-    let mut run_steps = |scope: SubtreeInsertionScope| steps(main_thread, scope);
-    let callback = subtree_insertion_scope_steps_of(&run_steps);
-    // SAFETY: The callback is called on the main thread with a live node, and calls `callback` once, with the closure
-    //         as the context, which lives for the call, and a scope that lives for that call.
-    unsafe { (hooks.with_subtree_insertion_scope)(parent, (&raw mut run_steps).cast(), callback) }
-}
-
-/// What the DOM's insertions do for `node` after steps 7.2 to 7.6, which have inserted it into the children of `parent`,
-/// which is connected, or not where `parent` does not allow it: brings the state of the focused area to the ancestors
-/// of a subtree that holds it, records the arrival of the subtree for the style engine, and runs step 7.7 through
-/// rust_dom_run_insertion_steps(). Without a shared `scope`, the callback opens one for just this subtree.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn inserted_into_connected_children(
-    main_thread: &mut MainThread<'_>,
-    scope: Option<SubtreeInsertionScope>,
-    parent: NodeRef,
-    node: NodeRef,
-    any_node_has_post_connection_steps: &mut bool,
-) {
-    // SAFETY: The callback is called on the main thread with live nodes. A shared scope
-    //         lives for the enclosing callback. Null asks the host to open its own scope.
-    unsafe {
-        (hooks(main_thread).inserted_into_connected_children)(
-            scope.map_or(std::ptr::null_mut(), |scope| scope.scope.as_ptr()),
-            scope.is_some_and(|scope| scope.content_blocker_has_cosmetic_rules),
-            parent,
-            node,
-            any_node_has_post_connection_steps,
-        );
-    }
 }
 
 /// The steps of removing all children of `parent` that concern only `parent`, and so run once before the first child

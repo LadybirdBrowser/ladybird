@@ -351,7 +351,6 @@ class PseudoElement;
 class Range;
 class ShadowRoot;
 class StaticRange;
-class SubtreeInsertionScope;
 class SyntheticPseudoElement;
 class Text;
 class XMLDocument;

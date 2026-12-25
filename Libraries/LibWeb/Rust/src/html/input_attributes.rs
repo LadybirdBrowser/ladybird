@@ -15,6 +15,7 @@ use ak::Utf16StringUnits;
 use crate::css::element_states::element_matches_state;
 use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::css::state_invalidation::invalidate_after_read_write_state_change;
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_current_state;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -350,7 +351,7 @@ pub(crate) fn attribute_change_steps(
     //         invalidation in that case.
     // OPTIMIZATION: The branches above already told these attributes apart, which spares comparing the name again.
     if may_change_validity && value_changed {
-        hooks::invalidate_style_after_validity_change(main_thread, input);
+        invalidate_after_validity_change(main_thread, input);
     }
 }
 

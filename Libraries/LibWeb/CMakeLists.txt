@@ -105,7 +105,6 @@ set(SOURCES
     DOM/Range.cpp
     DOM/RootedNodeList.cpp
     DOM/StaticRange.cpp
-    DOM/SubtreeInsertionScope.cpp
     DOM/Utils.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp
