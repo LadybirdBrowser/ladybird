@@ -101,7 +101,7 @@ pub mod code {
         Installed,
     }
 
-    #[derive(Default)]
+    #[derive(Default, libgc_api::Trace)]
     pub struct ExecutableJitState;
 
     impl Executable {

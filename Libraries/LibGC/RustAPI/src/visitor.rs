@@ -635,18 +635,31 @@ impl<'c> Visitor<'c> {
 ///
 /// `#[derive(Trace)]` and trace_fields!() work it out from the types of the fields, so only the types that make the
 /// stores, or that hide what they hold, say it themselves. Saying anything but `UNRECORDED` is a promise that a
-/// collection relies on, so it takes one of the unsafe functions below.
+/// collection relies on. The functions that make one from nothing are unsafe, and those that turn the stores into one
+/// value into those into another are for unsafe implementations of Trace, which vouch for the result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdgeStores(Stores);
 
-/// Ordered from the least to the most that a value asks of a collection, so that a value made of several parts has the
-/// maximum of theirs.
+/// Ordered from the least to the most that a value asks of a collection. A value made of several parts has the maximum of
+/// theirs, except where parts need different cells or slots to record their stores, see and().
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Stores {
     NoEdges,
     Immutable,
     Recorded,
+    /// Recorded by the slot of the cell that owns the memory outside the heap that the value is in, and nowhere else.
+    RecordedByOwner,
     Unrecorded,
+}
+
+impl Stores {
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            // NB: The one records nothing outside the heap, the other nothing in a cell.
+            (Self::Recorded, Self::RecordedByOwner) | (Self::RecordedByOwner, Self::Recorded) => Self::Unrecorded,
+            _ => self.max(other),
+        }
+    }
 }
 
 impl EdgeStores {
@@ -685,7 +698,7 @@ impl EdgeStores {
 
     /// The stores into a value that is made of `parts`.
     pub fn of_parts(parts: impl IntoIterator<Item = Self>) -> Self {
-        Self(parts.into_iter().map(|part| part.0).max().unwrap_or(Stores::NoEdges))
+        Self(parts.into_iter().map(|part| part.0).fold(Stores::NoEdges, Stores::and))
     }
 
     /// The stores into the field of a `T` that `field` borrows.
@@ -697,7 +710,27 @@ impl EdgeStores {
     /// own is lost there, since that memory has no cards.
     pub fn outside_the_heap(self) -> Self {
         match self.0 {
-            Stores::NoEdges | Stores::Immutable => self,
+            Stores::NoEdges | Stores::Immutable | Stores::RecordedByOwner => self,
+            Stores::Recorded | Stores::Unrecorded => Self::UNRECORDED,
+        }
+    }
+
+    /// The stores into a slot in memory that a cell owns outside the heap, which only the slot of the cell that owns the
+    /// memory can change, and that holds values with these stores.
+    pub fn in_slot_of_owned_state(self) -> Self {
+        match self.0 {
+            Stores::NoEdges => self,
+            Stores::Immutable => Self(Stores::RecordedByOwner),
+            _ => Self::UNRECORDED,
+        }
+    }
+
+    /// The stores into a slot of a cell that owns a value with these stores outside the heap, and that dirties its own
+    /// card whenever it makes the value or changes one of the slots that in_slot_of_owned_state() is about.
+    pub fn in_owned_state(self) -> Self {
+        match self.0 {
+            Stores::NoEdges => self,
+            Stores::Immutable | Stores::RecordedByOwner => Self(Stores::Recorded),
             Stores::Recorded | Stores::Unrecorded => Self::UNRECORDED,
         }
     }
@@ -707,6 +740,8 @@ impl EdgeStores {
     pub fn in_recording_slot(self) -> Self {
         match self.0 {
             Stores::Immutable => Self(Stores::Recorded),
+            // NB: Replacing the value dirties the slot, not the cell that owns the memory that the slot would be in.
+            Stores::RecordedByOwner => Self::UNRECORDED,
             _ => self,
         }
     }
@@ -721,7 +756,7 @@ impl EdgeStores {
 
     /// Whether a minor collection may skip an old cell of such a value while its cards are clean.
     pub fn are_recorded(self) -> bool {
-        self != Self::UNRECORDED
+        !matches!(self.0, Stores::RecordedByOwner | Stores::Unrecorded)
     }
 }
 

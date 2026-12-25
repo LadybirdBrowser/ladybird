@@ -29,6 +29,10 @@ pub struct StringStorage(u64);
 #[repr(transparent)]
 pub struct RawNativeFunctionPointer(usize);
 
+#[derive(Default)]
+#[repr(transparent)]
+pub struct OwnedSlot<T>(core::cell::Cell<T>);
+
 pub struct DescriptorArray;
 pub struct ShapeStorage;
 pub struct WatchpointSetStorage;

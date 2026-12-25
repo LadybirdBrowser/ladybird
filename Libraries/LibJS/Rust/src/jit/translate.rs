@@ -30,8 +30,8 @@ use libjs_jit::snapshot::CellId;
 
 use super::allocation::{clone_function, sample_in};
 use super::code::{
-    CompileState, EXIT_COUNT_BEFORE_DISCARD, FRUITLESS_LOOP_CHECKS_AFTER_EXIT, FrameState, InlinedFunction, JitCode,
-    Site,
+    BuiltinExitSite, CompileState, EXIT_COUNT_BEFORE_DISCARD, FRUITLESS_LOOP_CHECKS_AFTER_EXIT, FrameState,
+    InlinedFunction, JitCode, Site,
 };
 use super::{executable_of, frame_of, visit_frames_above};
 use crate::bytecode::executable::Executable;
@@ -807,7 +807,14 @@ pub(super) fn exit(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, ind
     ) {
         false
     } else if matches!(snapshot_executable.function, Some(InlinedFunction::Builtin(_))) {
-        let index = compiled_executable.add_jit_builtin_exit_site((executable, frame_state.pc(), kind));
+        let index = compiled_executable.add_jit_builtin_exit_site(
+            vm,
+            BuiltinExitSite {
+                builtin: executable,
+                pc: frame_state.pc(),
+                kind,
+            },
+        );
         index >= code.snapshot_executable(0).known_builtin_exit_sites
     } else {
         // NB: Sites in inlined callees are their executables', but the compiled code learns from them too.

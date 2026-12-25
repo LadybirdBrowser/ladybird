@@ -13,6 +13,7 @@ use libgc_api::layout::{CELL_IDENTITY_HASH_STATE_OFFSET, IDENTITY_HASH_HASHED, I
 
 pub use crate::gc::class::Class;
 pub use crate::gc::foreign::ForeignCellSlot;
+pub use crate::gc::owned::OwnedSlot;
 pub use crate::runtime::descriptor_array::DescriptorArray;
 pub use crate::runtime::primitive_string::StringStorage;
 pub use crate::runtime::private_environment::PrivateEnvironmentStorage;

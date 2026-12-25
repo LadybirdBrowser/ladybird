@@ -26,6 +26,7 @@ use super::executable_memory::ExecutableMemory;
 use crate::bytecode::executable::{Executable, PropertyLookupCache, PropertyLookupCacheTier};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::ref_cell_for_trace;
+use crate::gc::owned::{OwnedRefCell, borrow_owned_mut};
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
@@ -368,6 +369,8 @@ impl JitCode {
             allocation,
             object,
         });
+        // NB: The first executable is the one the code is attached to.
+        self.snapshot_executable(0).executable.record_jit_code_change();
     }
 
     /// Forgets the objects created for `frame`, which no longer runs the code.
@@ -782,7 +785,7 @@ pub struct ExecutableJitState {
     /// Places in builtins written in JavaScript where the executable's JIT code exited while running them inlined,
     /// by the builtin's executable. Builtins are inlined into all their callers, so these are kept per caller: what
     /// failed in one caller says nothing about the others.
-    builtin_exit_sites: RefCell<Vec<(Gc<Executable>, u32, ExitKind)>>,
+    builtin_exit_sites: OwnedRefCell<Vec<BuiltinExitSite>>,
     /// How often the executable's code was discarded.
     discard_count: Cell<u32>,
     /// How often in a row the executable's code was discarded without its exits having been at a site the code did not
@@ -806,16 +809,19 @@ pub struct ExecutableJitState {
 }
 
 // SAFETY: The executables of the builtins are the only cells the state keeps.
-unsafe impl Trace for ExecutableJitState {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        // NB: The executables of the builtins are visited as owned slots, so that a collection that moves one rewrites
-        //     it where it is.
-        // SAFETY: Only exits add to the sites, which never run in a collection, and only the executable's destructor
-        //         frees them.
-        for (executable, _, _) in unsafe { &*self.builtin_exit_sites.as_ptr() } {
-            unsafe { visitor.visit_owned(executable) };
-        }
-    }
+libgc_api::trace_fields!(unsafe ExecutableJitState {
+    builtin_exit_sites;
+    untraced: exit_sites, shape_exit_cache_sizes, discard_count, fruitless_discard_count, learned_exit_site,
+    refused_once_detached, uncounted_discard, captured_binding_loads, import_loads, hint
+});
+
+/// A place in a builtin where JIT code that inlined it exited.
+#[derive(Clone, Copy, PartialEq, Trace)]
+pub struct BuiltinExitSite {
+    pub builtin: Gc<Executable>,
+    pub pc: u32,
+    #[gc(untraced)]
+    pub kind: ExitKind,
 }
 
 /// The imports that an executable reads, each once.
@@ -935,9 +941,6 @@ impl Executable {
         if let Some(code) = self.jit_code(Vm::of_cell(self)) {
             code.trace(visitor);
         }
-        if let Some(state) = self.jit_state_if_created() {
-            state.trace(visitor);
-        }
     }
 
     /// Keeps the cells that the executable's attached JIT code embeds alive, for an executable that a frame runs in JIT
@@ -1051,10 +1054,7 @@ impl Executable {
     /// which must not run code or allocate.
     pub fn map_jit_builtin_exit_sites<T>(&self, mut map: impl FnMut(Gc<Executable>, u32, ExitKind) -> T) -> Vec<T> {
         let sites = self.jit_state().builtin_exit_sites.borrow();
-        sites
-            .iter()
-            .map(|&(builtin, pc, kind)| map(builtin, pc, kind))
-            .collect()
+        sites.iter().map(|site| map(site.builtin, site.pc, site.kind)).collect()
     }
 
     pub fn jit_builtin_exit_site_count(&self) -> usize {
@@ -1062,11 +1062,17 @@ impl Executable {
     }
 
     /// Records a site where JIT code exited in an inlined builtin, and returns its index among those sites.
-    pub fn add_jit_builtin_exit_site(&self, site: (Gc<Executable>, u32, ExitKind)) -> usize {
-        let mut sites = self.jit_state().builtin_exit_sites.borrow_mut();
-        if let Some(index) = sites.iter().position(|recorded| *recorded == site) {
+    pub fn add_jit_builtin_exit_site(&self, vm: &Vm, site: BuiltinExitSite) -> usize {
+        let state = self.jit_state();
+        if let Some(index) = state
+            .builtin_exit_sites
+            .borrow()
+            .iter()
+            .position(|recorded| *recorded == site)
+        {
             return index;
         }
+        let mut sites = borrow_owned_mut!(vm, self.jit => builtin_exit_sites);
         sites.push(site);
         sites.len() - 1
     }
@@ -1079,6 +1085,13 @@ impl Executable {
     /// recompile learns from (see `MAX_FRUITLESS_DISCARD_COUNT`).
     pub fn note_learned_jit_exit_site(&self) {
         self.jit_state().learned_exit_site.set(true);
+    }
+
+    /// Has the next minor collection visit the executable, which holds the cells of its attached JIT code, for code that
+    /// changes which cells these are.
+    pub(super) fn record_jit_code_change(&self) {
+        // SAFETY: The executable is a live cell of the heap of this thread, as it is borrowed.
+        unsafe { libgc_api::member::remember(self) };
     }
 
     /// Makes new frames of the executable run in its JIT code. Frames of it that run in the interpreter count down

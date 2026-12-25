@@ -13,7 +13,7 @@
 use core::cell::Cell;
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 
-use super::visitor::{Trace, Visitor};
+use super::visitor::{EdgeStores, Trace, Visitor};
 use crate::layout::buffer::{BlockSlice, InterpreterBuffer, ThinSlice};
 use crate::layout::value::Value;
 use crate::slice_block::THIN_SLICE_HEADER_SIZE;
@@ -295,11 +295,19 @@ unsafe impl<T: Trace> Trace for ThinSlice<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         T::trace_slice(self.as_slice(), visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().outside_the_heap()
+    }
 }
 
 // SAFETY: Visits every element.
 unsafe impl<T: Trace> Trace for BlockSlice<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         T::trace_slice(self.as_slice(), visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().outside_the_heap()
     }
 }

@@ -26,6 +26,7 @@ use crate::bytecode::operand::UNCACHED_SITE;
 use crate::bytecode::source_map::{SourceMapEntries, SourceMapEntry, SourceOffset};
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
+use crate::gc::owned::{Owned, store_owned};
 use crate::gc::root::MarkedVec;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::{EdgeStores, Visitor};
@@ -1373,20 +1374,26 @@ impl ObjectPropertyIteratorCacheData {
     }
 }
 
+// SAFETY: The cache has no other fields.
+libgc_api::trace_fields!(unsafe ObjectPropertyIteratorCache { data });
+
 /// The parts of an executable that few executables need.
-#[derive(Default)]
+#[derive(Default, Trace)]
 struct ExecutableRareData {
     /// Annex B assignments enabled when this script or eval was instantiated. Each evaluation links its own executable.
+    #[gc(untraced)]
     enabled_block_functions: RefCell<Vec<bool>>,
     /// The global variable caches of the dynamic binding accesses that found their binding in the global environment,
     /// indexed like the environment coordinate caches. Made when the first such access needs one.
+    #[gc(untraced = "the caches do not keep what they remember alive")]
     dynamic_global_variable_caches: OnceCell<Box<[GlobalVariableCache]>>,
     /// The breakpoints of the debugger at the offsets of the instructions it pauses before.
+    #[gc(untraced)]
     debugger_breakpoint_sites: RefCell<HashMap<u32, DebuggerBreakpointSite, foldhash::fast::RandomState>>,
     template_object_caches: ThinSlice<Gc<TemplateObjectCache>>,
     object_property_iterator_caches: ThinSlice<ObjectPropertyIteratorCache>,
     class_blueprints: ThinSlice<ClassBlueprint>,
-    environment_shapes: ThinSlice<NullableMember<EnvironmentShape>>,
+    environment_shapes: ThinSlice<Option<Gc<EnvironmentShape>>>,
     /// Whether LIBJS_JIT=dump-feedback printed the executable's feedback already.
     has_dumped_feedback: Cell<bool>,
 }
@@ -1400,10 +1407,10 @@ pub struct Executable {
     /// What the interpreter observed running the bytecode, for the optimizing JIT. Only executables that left the
     /// plain tier collect feedback, so it is made when the executable first does, and the part that only the profiling
     /// tier collects when the executable gets there.
-    feedback: OnceCell<Box<ExecutableFeedback>>,
+    feedback: Owned<ExecutableFeedback>,
     /// The executable's JIT code and what its exits taught the JIT. Made when the JIT first looks at the executable.
-    jit: OnceCell<Box<ExecutableJitState>>,
-    rare_data: OnceCell<Box<ExecutableRareData>>,
+    pub(crate) jit: Owned<ExecutableJitState>,
+    rare_data: Owned<ExecutableRareData>,
     /// Which interpreter handlers the executable's frames run with, see `head.dispatch_table_index`.
     interpreter_tier: Cell<InterpreterTier>,
     /// The property keys, made once, since turning a string into a property key checks whether it is an array index.
@@ -1501,6 +1508,12 @@ impl Executable {
 
     pub fn object_shape_cache(&self, index: u32) -> &ObjectShapeCache {
         &self.head.object_shape_caches[index as usize]
+    }
+
+    /// Has the for-in site with the cache `index` remember `data`.
+    pub fn set_object_property_iterator_cache(&self, index: u32, data: Gc<ObjectPropertyIteratorCacheData>) {
+        let index = index as usize;
+        store_owned!(self.rare_data => object_property_iterator_caches[index].data, Some(data));
     }
 
     pub fn object_property_iterator_cache(&self, index: u32) -> &ObjectPropertyIteratorCache {
@@ -1609,9 +1622,9 @@ impl Executable {
         };
         Self {
             head,
-            feedback: OnceCell::new(),
-            jit: OnceCell::new(),
-            rare_data: OnceCell::new(),
+            feedback: Owned::empty(),
+            jit: Owned::empty(),
+            rare_data: Owned::empty(),
             interpreter_tier: Cell::new(InterpreterTier::Plain),
             property_keys,
             shared_function_data,
@@ -1755,10 +1768,10 @@ impl Executable {
                 .collect(),
         };
         let object_property_iterator_caches = data.object_property_iterator_cache_count();
-        let environment_shapes: ThinSlice<NullableMember<EnvironmentShape>> = data
+        let environment_shapes: ThinSlice<Option<Gc<EnvironmentShape>>> = data
             .environment_layouts()
             .iter()
-            .map(|layout| NullableMember::new(layout.as_ref().map(|layout| EnvironmentShape::create(vm, layout))))
+            .map(|layout| layout.as_ref().map(|layout| EnvironmentShape::create(vm, layout)))
             .collect();
 
         let mut executable =
@@ -1777,7 +1790,7 @@ impl Executable {
         }
         if object_property_iterator_caches != 0 {
             executable.rare_data_mut().object_property_iterator_caches = (0..object_property_iterator_caches)
-                .map(|_| ObjectPropertyIteratorCache { data: Cell::new(None) })
+                .map(|_| ObjectPropertyIteratorCache::default())
                 .collect();
         }
         executable.source_code = source_code.cloned();
@@ -2035,12 +2048,11 @@ impl Executable {
     }
 
     fn rare_data_mut(&mut self) -> &mut ExecutableRareData {
-        self.rare_data.get_or_init(Box::default);
-        self.rare_data.get_mut().expect("the rare data was just made")
+        self.rare_data.get_mut_or_init(ExecutableRareData::default)
     }
 
     fn rare_data(&self) -> &ExecutableRareData {
-        self.rare_data.get_or_init(Box::default)
+        self.rare_data.get_or_init(ExecutableRareData::default)
     }
 
     pub fn add_debugger_breakpoint(&self, bytecode_offset: u32, breakpoint_id: BreakpointID) {
@@ -2192,11 +2204,9 @@ impl Executable {
             call: cache_counts.call_feedback,
             keyed: cache_counts.keyed_feedback,
         };
-        let feedback = Box::new(ExecutableFeedback::new(slot_counts, property_lookup_cache_count));
-        if self.feedback.set(feedback).is_err() {
-            unreachable!("the feedback is made once");
-        }
-        let feedback = self.feedback.get().expect("the feedback was just made");
+        let feedback = self
+            .feedback
+            .get_or_init(|| ExecutableFeedback::new(slot_counts, property_lookup_cache_count));
         self.head.call_caches.set(feedback.call_caches().as_ptr());
         self.point_interpreter_at_feedback(feedback);
         feedback
@@ -2234,19 +2244,19 @@ impl Executable {
     /// What the interpreter observed running the bytecode, indexed by the feedback slots of its instructions, if the
     /// executable ever left the plain tier.
     pub fn feedback(&self) -> Option<&ExecutableFeedback> {
-        self.feedback.get().map(Box::as_ref)
+        self.feedback.get()
     }
 
     /// The JIT state, if anything created it.
     pub fn jit_state_if_created(&self) -> Option<&ExecutableJitState> {
-        self.jit.get().map(|state| &**state)
+        self.jit.get()
     }
 
     pub fn jit_state(&self) -> &ExecutableJitState {
-        self.jit.get_or_init(Box::default)
+        self.jit.get_or_init(ExecutableJitState::default)
     }
 
-    fn environment_shapes(&self) -> &[NullableMember<EnvironmentShape>] {
+    fn environment_shapes(&self) -> &[Option<Gc<EnvironmentShape>>] {
         self.rare_data
             .get()
             .map_or(&[], |rare_data| &rare_data.environment_shapes)
@@ -2257,7 +2267,7 @@ impl Executable {
     }
 
     pub fn environment_shape(&self, index: u32) -> Option<Gc<EnvironmentShape>> {
-        self.environment_shapes()[index as usize].get()
+        self.environment_shapes()[index as usize]
     }
 
     pub fn name(&self) -> Utf16FlyString {
@@ -2441,9 +2451,9 @@ fn dump_metadata(
         let _ = write!(output, "  {GREEN}Function environment{RESET}:");
         dump_environment(output, function.function_environment_shape());
     }
-    for (index, shape) in executable.environment_shapes().iter().enumerate() {
+    for (index, &shape) in executable.environment_shapes().iter().enumerate() {
         let _ = write!(output, "  {GREEN}Environment layout {index}{RESET}:");
-        dump_environment(output, shape.get());
+        dump_environment(output, shape);
     }
 
     if !executable.head.constants.is_empty() {
@@ -2562,26 +2572,36 @@ fn constant_value(vm: &Vm, constant: &ConstantValue) -> Value {
 // alive.
 unsafe impl Trace for ExecutableHead {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // NB: This names every field, so that a new one does not go unnoticed. List one that is traced in edge_stores().
+        let Self {
+            constants,
+            registers_and_locals_count: _,
+            registers_and_locals_and_constants_count: _,
+            header: _,
+            dispatch_table_index: _,
+            tier_up_budget: _,
+            bytecode_data: _,
+            jit_entry_slot: _,
+            jit_compile_state: _,
+            idle_collection_count: _,
+            feedback: _,
+            property_lookup_caches: _,
+            global_variable_caches: _,
+            environment_coordinate_caches: _,
+            call_caches: _,
+            call_metadata: _,
+            object_shape_caches: _,
+        } = self;
         // NB: The constants are visited as owned values, so that a collection that moves their cells rewrites them where
         //     they are. They are in the tables of the executable, which nothing writes once it is built, and only its
         //     destructor frees. JIT code that embeds a constant lists its cell among the cells it embeds, which keeps
         //     the cell where it is while the code lives.
         // SAFETY: See above.
-        unsafe { visitor.visit_owned_values(&self.constants) };
+        unsafe { visitor.visit_owned_values(constants) };
     }
-}
 
-// SAFETY: Visits the template object caches, the for-in key snapshots, the literal values of classes and the environment
-// shapes. The dynamic
-// global variable caches do not keep what they remember alive, and the breakpoint sites hold no cells.
-unsafe impl Trace for ExecutableRareData {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.template_object_caches.trace(visitor);
-        for cache in &self.object_property_iterator_caches {
-            cache.data.trace(visitor);
-        }
-        self.class_blueprints.trace(visitor);
-        self.environment_shapes.trace(visitor);
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_field(|head: &Self| &head.constants)
     }
 }
 
@@ -2590,15 +2610,43 @@ unsafe impl Trace for ExecutableRareData {
 // alive so far. The inline caches do not keep the shapes and objects they remember alive.
 unsafe impl Trace for Executable {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.head.trace(visitor);
-        self.property_keys.trace(visitor);
+        // NB: This names every field, so that a new one does not go unnoticed. List one that is traced in edge_stores().
+        let Self {
+            head,
+            property_keys,
+            shared_function_data,
+            rare_data,
+            jit,
+            code: _,
+            feedback: _,
+            interpreter_tier: _,
+            name: _,
+            source_code: _,
+            tables: _,
+        } = self;
+        head.trace(visitor);
+        property_keys.trace(visitor);
         // NB: The shared data of the functions the bytecode creates and the rare data are visited as owned slots, so
         //     that a collection that moves their cells rewrites them where they are.
-        // SAFETY: As in trace_what_outlives_a_flush(). The caches in the rare data are written by the mutator alone.
+        // SAFETY: As in trace_what_outlives_a_flush().
         unsafe {
-            visitor.visit_owned_slots(&self.shared_function_data);
-            visitor.visit_owned_slots(&self.rare_data);
+            visitor.visit_owned_slots(shared_function_data);
         }
+        rare_data.trace(visitor);
+        jit.trace(visitor);
         self.trace_jit_code(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // NB: The attached JIT code is no field, so its changes call record_jit_code_change(). Nothing records that the
+        //     executable became the last holder of its code, which its external memory size then only counts from the
+        //     next full collection on.
+        EdgeStores::of_parts([
+            EdgeStores::of_field(|executable: &Self| &executable.head),
+            EdgeStores::of_field(|executable: &Self| &executable.property_keys),
+            EdgeStores::of_field(|executable: &Self| &executable.shared_function_data),
+            EdgeStores::of_field(|executable: &Self| &executable.rare_data),
+            EdgeStores::of_field(|executable: &Self| &executable.jit),
+        ])
     }
 }
