@@ -32,19 +32,16 @@ pub(crate) struct RuleSource {
     pub(crate) declarations: SharedDeclarationBlock,
 }
 
-/// The rules that match one element, one per rule and target with the greatest specificity among
-/// its matching selectors, in the order the cascade applies them. User agent rules are left out
-/// unless `include_user_agent` says otherwise.
-fn matched_rules(
+/// What matches one element and its pseudo-elements, whatever the container conditions say.
+pub(super) fn matches_of(
     state: &RetainedState,
-    index: &RuleIndex,
     matcher: &mut Matcher<'_>,
     node: StyleNodeID,
-    include_user_agent: bool,
-) -> Result<Vec<(RuleID, u8)>, Incomplete> {
+) -> Result<Vec<ElementMatch>, Incomplete> {
     let projection = &state.projection;
+    let mut matches = Vec::new();
     let Some(facts) = projection.facts(node) else {
-        return Ok(Vec::new());
+        return Ok(matches);
     };
     let mut filter = AncestorFilter::new();
     for ancestor_row in projection
@@ -55,9 +52,21 @@ fn matched_rules(
             filter.insert(key);
         }
     }
-    let mut matches: Vec<ElementMatch> = Vec::new();
     matcher.match_element(node, facts, &filter, &mut matches)?;
+    Ok(matches)
+}
 
+/// The rules that match one element, one per rule and target with the greatest specificity among
+/// its matching selectors, in the order the cascade applies them. User agent rules are left out
+/// unless `include_user_agent` says otherwise.
+fn matched_rules(
+    state: &RetainedState,
+    index: &RuleIndex,
+    matcher: &mut Matcher<'_>,
+    node: StyleNodeID,
+    include_user_agent: bool,
+) -> Result<Vec<(RuleID, u8)>, Incomplete> {
+    let matches = matches_of(state, matcher, node)?;
     // NB: Container conditions are not applied: the rules behind them are reported as matching,
     //     whatever the container they ask about says.
     let mut merged: Vec<(RuleID, u8, TreeScopeID, Specificity, u32, u32)> = Vec::new();

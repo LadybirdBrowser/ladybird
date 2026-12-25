@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @property --registered { syntax: "<length>"; inherits: false; initial-value: 7px }
+    #container { color: rgb(10, 20, 30); font-size: 10px; }
+    #container > * { color: rgb(100, 110, 120); margin: 3px; font-weight: 300; display: flex; --registered: 9px; }
+    dialog::backdrop { background-color: rgb(1, 2, 3); position: absolute; }
+    @keyframes shorthand { from, to { margin: revert; } }
+    @keyframes substituted { from, to { margin-top: var(--none, revert); font-weight: var(--none, revert); } }
+    @keyframes halfway { from { margin-top: revert; } to { margin-top: 30px; } }
+    .shorthand { animation: shorthand 1s paused; }
+    .substituted { animation: substituted 1s paused; }
+    .halfway { animation: halfway 1s -0.5s linear paused; }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const add = tag => container.appendChild(document.createElement(tag));
+        const show = (label, element, properties, pseudo) => {
+            const style = getComputedStyle(element, pseudo);
+            println(`${label}: ${properties.map(property => `${property}: ${style.getPropertyValue(property)}`).join(", ")}`);
+        };
+        const pausedAt = (element, keyframes, time = 0) => {
+            const animation = element.animate(keyframes, { duration: 1000, fill: "both" });
+            animation.pause();
+            animation.currentTime = time;
+            return animation;
+        };
+        const both = value => [value, value];
+        const all = ["color", "margin-top", "margin-left", "font-weight", "display", "--registered"];
+
+        for (const keyword of ["revert", "revert-layer"]) {
+            for (const tag of ["div", "p", "h1", "b", "blockquote"]) {
+                const element = add(tag);
+                pausedAt(element, Object.fromEntries(all.map(property => [property.replace(/-t/, "T").replace(/-l/, "L").replace(/-w/, "W"), both(keyword)])));
+                show(`${keyword} on ${tag}`, element, all);
+                element.remove();
+            }
+        }
+
+        for (const name of ["shorthand", "substituted", "halfway"]) {
+            const element = add("p");
+            element.className = name;
+            show(name, element, ["margin-top", "margin-left", "font-weight"]);
+            element.remove();
+        }
+
+        const logical = add("p");
+        pausedAt(logical, { marginBlockStart: both("revert") });
+        show("logical", logical, ["margin-top", "margin-bottom"]);
+        logical.remove();
+
+        const hint = add("p");
+        hint.align = "right";
+        show("presentational hint", hint, ["text-align"]);
+        pausedAt(hint, { textAlign: both("revert") });
+        show("without the presentational hint", hint, ["text-align"]);
+        hint.remove();
+
+        const dialog = document.body.appendChild(document.createElement("dialog"));
+        dialog.showModal();
+        show("pseudo-element", dialog, ["background-color", "position"], "::backdrop");
+        const onBackdrop = dialog.animate({ backgroundColor: both("revert"), position: both("revert") },
+            { duration: 1000, fill: "both", pseudoElement: "::backdrop" });
+        onBackdrop.pause();
+        show("reverted pseudo-element", dialog, ["background-color", "position"], "::backdrop");
+        dialog.remove();
+
+        const important = add("p");
+        important.style.setProperty("margin-top", "5px", "important");
+        pausedAt(important, { marginTop: both("revert") });
+        show("important", important, ["margin-top"]);
+        important.remove();
+
+        // Below the author styles lie the user ones, through which the property may roll back further.
+        const user = [
+            ["a declaration", "p { margin-top: 11px; }"],
+            ["a declaration that reverts", "p { margin-top: revert; }"],
+            ["a substituted declaration", "p { margin-top: var(--none, 12px); }"],
+            ["a declaration substituting to revert", "p { margin-top: var(--none, revert); }"],
+            ["a substituted shorthand", "p { margin: var(--none, 13px 14px); }"],
+            ["an invalid substitution", "p { margin-top: var(--none); }"],
+            ["a layer that reverts", "p { margin-top: 16px; } #container > p { margin-top: revert-layer; }"],
+            ["a container that does not match", "@container (min-width: 20000px) { p { margin-top: 17px; } }"],
+            ["a container that matches", "body { container-type: inline-size; } @container (min-width: 1px) { p { margin-top: 18px; } }"],
+            ["a starting style", "@starting-style { p { margin-top: 19px; } }"],
+        ];
+        const reverting = add("p");
+        for (const [label, css] of user) {
+            const handle = internals.insertCSS(css, "user");
+            const animation = pausedAt(reverting, { marginTop: both("revert") });
+            show(`user style sheet with ${label}`, reverting, ["margin-top"]);
+            animation.cancel();
+            internals.removeCSSByHandle(handle);
+        }
+        reverting.remove();
+
+        const sheet = internals.insertCSS(`.sized { container-type: inline-size; }
+            @container (min-width: 200px) { p { margin-top: 21px; } }`, "user");
+        const sized = add("section");
+        sized.className = "sized";
+        sized.style.width = "300px";
+        const inSized = sized.appendChild(document.createElement("p"));
+        pausedAt(inSized, { marginTop: both("revert") });
+        show("in a wide container", inSized, ["margin-top"]);
+        sized.style.width = "100px";
+        show("in a narrow container", inSized, ["margin-top"]);
+        sized.style.width = "300px";
+        show("in a wide container again", inSized, ["margin-top"]);
+        sized.remove();
+        internals.removeCSSByHandle(sheet);
+
+        const inherit = internals.insertCSS("p { margin-top: inherit; }", "user");
+        const parent = add("section");
+        parent.style.margin = "20px 0 0 30px";
+        const vertical = parent.appendChild(document.createElement("p"));
+        vertical.style.writingMode = "vertical-rl";
+        pausedAt(vertical, { marginInlineStart: both("revert") });
+        show("inheriting in another writing mode", vertical, ["margin-top"]);
+        parent.remove();
+        internals.removeCSSByHandle(inherit);
+
+        const select = add("select");
+        select.style.padding = "1px";
+        pausedAt(select, { paddingLeft: both("revert") });
+        show("select", select, ["padding-left"]);
+        select.style.backgroundColor = "green";
+        show("select without its native appearance", select, ["padding-left"]);
+        select.style.backgroundColor = "revert";
+        show("select with a background that reverts", select, ["padding-left"]);
+        select.remove();
+
+        const changing = add("div");
+        const animation = pausedAt(changing, { display: both("revert") });
+        show("shown", changing, ["display"]);
+        changing.hidden = true;
+        animation.currentTime = 500;
+        show("hidden", changing, ["display"]);
+        changing.hidden = false;
+        animation.currentTime = 0;
+        show("shown again", changing, ["display"]);
+        animation.cancel();
+        show("not animated any more", changing, ["display"]);
+
+        const reflected = pausedAt(changing, { marginTop: both("revert") });
+        println(`keyframes: ${reflected.effect.getKeyframes().map(keyframe => keyframe.marginTop).join(", ")}`);
+        changing.remove();
+    });
+</script>

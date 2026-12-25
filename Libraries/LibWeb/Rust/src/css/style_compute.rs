@@ -6594,6 +6594,7 @@ fn finish_animation_sample(
         && !resolved.uses_tree_counting_function
         && resolved.container_relative_length_unit_mask == 0
         && !resolved.needs_document_base_url
+        && !resolved.reverts_author_styles
         && resolved.unfixed_random_sharings.is_empty();
 
     let has_non_custom_property_animation = resolved.properties.iter().any(|property| property.custom_name_id == 0);

@@ -1,0 +1,41 @@
+revert on div: color: rgb(10, 20, 30), margin-top: 0px, margin-left: 0px, font-weight: 400, display: block, --registered: 7px
+revert on p: color: rgb(10, 20, 30), margin-top: 10px, margin-left: 0px, font-weight: 400, display: block, --registered: 7px
+revert on h1: color: rgb(10, 20, 30), margin-top: 13.4px, margin-left: 0px, font-weight: 700, display: block, --registered: 7px
+revert on b: color: rgb(10, 20, 30), margin-top: 0px, margin-left: 0px, font-weight: 700, display: inline, --registered: 7px
+revert on blockquote: color: rgb(10, 20, 30), margin-top: 10px, margin-left: 40px, font-weight: 400, display: block, --registered: 7px
+revert-layer on div: color: rgb(100, 110, 120), margin-top: 3px, margin-left: 3px, font-weight: 300, display: flex, --registered: 9px
+revert-layer on p: color: rgb(100, 110, 120), margin-top: 3px, margin-left: 3px, font-weight: 300, display: flex, --registered: 9px
+revert-layer on h1: color: rgb(100, 110, 120), margin-top: 3px, margin-left: 3px, font-weight: 300, display: flex, --registered: 9px
+revert-layer on b: color: rgb(100, 110, 120), margin-top: 3px, margin-left: 3px, font-weight: 300, display: flex, --registered: 9px
+revert-layer on blockquote: color: rgb(100, 110, 120), margin-top: 3px, margin-left: 3px, font-weight: 300, display: flex, --registered: 9px
+shorthand: margin-top: 10px, margin-left: 0px, font-weight: 300
+substituted: margin-top: 10px, margin-left: 3px, font-weight: 400
+halfway: margin-top: 20px, margin-left: 3px, font-weight: 300
+logical: margin-top: 10px, margin-bottom: 3px
+presentational hint: text-align: right
+without the presentational hint: text-align: start
+pseudo-element: background-color: rgb(1, 2, 3), position: absolute
+reverted pseudo-element: background-color: rgba(0, 0, 0, 0.1), position: fixed
+important: margin-top: 5px
+user style sheet with a declaration: margin-top: 11px
+user style sheet with a declaration that reverts: margin-top: 10px
+user style sheet with a substituted declaration: margin-top: 12px
+user style sheet with a declaration substituting to revert: margin-top: 10px
+user style sheet with a substituted shorthand: margin-top: 13px
+user style sheet with an invalid substitution: margin-top: 0px
+user style sheet with a layer that reverts: margin-top: 10px
+user style sheet with a container that does not match: margin-top: 10px
+user style sheet with a container that matches: margin-top: 18px
+user style sheet with a starting style: margin-top: 10px
+in a wide container: margin-top: 21px
+in a narrow container: margin-top: 10px
+in a wide container again: margin-top: 21px
+inheriting in another writing mode: margin-top: 20px
+select: padding-left: 8px
+select without its native appearance: padding-left: 0px
+select with a background that reverts: padding-left: 8px
+shown: display: block
+hidden: display: none
+shown again: display: block
+not animated any more: display: flex
+keyframes: revert, revert
