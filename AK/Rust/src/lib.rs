@@ -1391,6 +1391,17 @@ pub const fn has_short_ascii_storage(raw: usize) -> bool {
     raw & STATIC_STRING_TAG == SHORT_STRING_FLAG
 }
 
+/// The first ASCII byte of a raw string that holds its bytes inline in the word, or 0 if it is empty.
+#[inline]
+pub const fn first_byte_of_short_ascii_storage(raw: usize) -> u8 {
+    debug_assert!(has_short_ascii_storage(raw));
+    if cfg!(target_endian = "little") {
+        raw.to_ne_bytes()[1]
+    } else {
+        raw.to_ne_bytes()[0]
+    }
+}
+
 /// Whether a raw string is a static string, which has no reference count and has its data in the table of static
 /// strings.
 #[inline]

@@ -158,6 +158,7 @@ impl<'a> Utf16View<'a> {
         Self::from_units(string.as_units())
     }
 
+    #[inline]
     pub fn of_fly_string(string: &'a Utf16FlyString) -> Self {
         Self::from_units(string.as_units())
     }
