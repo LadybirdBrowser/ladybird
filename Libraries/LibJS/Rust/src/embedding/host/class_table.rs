@@ -11,6 +11,7 @@
 
 use crate::embedding::abi_types::{completion_from_abi, optional_cell_from_abi};
 use crate::interpreter::vm::Vm;
+use crate::jit::dependencies::note_htmldda_object;
 use crate::layout::cell::Gc;
 use crate::layout::host_class::{
     JS_HOST_CLASS_ARRAY, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_IMMUTABLE_PROTOTYPE,
@@ -23,7 +24,7 @@ use crate::layout::host_class::{
     JS_PROPERTY_LOOKUP_PHASE_PROTOTYPE_CHAIN, JSCompletion, JSGetCacheMetadata, JSHostArrayHooks, JSHostClass,
     JSHostFunctionHooks, JSHostModuleHooks, JSHostObjectHooks, JSObject, JSSetCacheMetadata,
 };
-use crate::layout::object::Object;
+use crate::layout::object::{Object, object_flag};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, PropertyLookupPhase, SetResult,
@@ -207,25 +208,36 @@ impl JSHostClass {
     }
 }
 
-/// Gives a host object the flags of its class that the engine keeps in every object.
-pub fn copy_host_class_flags_into_object(vm: &Vm, table: &JSHostClass, object: &Object) {
-    if table.has_flag(JS_HOST_CLASS_IS_PLATFORM_OBJECT) {
-        object.set_is_platform_object();
-    }
-    if table.has_flag(JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY) {
-        object.set_requires_slow_add_own_property();
-    }
-    if table.has_flag(JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS) {
-        object.set_may_interfere_with_indexed_property_access();
-    }
-    if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE) {
-        object.set_has_properties_beyond_shape();
-    }
-    if table.has_flag(JS_HOST_CLASS_IS_HTMLDDA) {
-        object.set_is_htmldda(vm);
-    }
-    if table.has_flag(JS_HOST_CLASS_IS_GLOBAL_OBJECT) {
-        object.set_global_object_flag();
+/// The flags of a host class that the engine keeps in every object of the class, as object flags.
+pub fn object_flags_of_host_class(table: &JSHostClass) -> u16 {
+    [
+        (JS_HOST_CLASS_IS_PLATFORM_OBJECT, object_flag::IS_PLATFORM_OBJECT),
+        (
+            JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY,
+            object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY,
+        ),
+        (
+            JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS,
+            object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS,
+        ),
+        (
+            JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
+            object_flag::HAS_PROPERTIES_BEYOND_SHAPE,
+        ),
+        (JS_HOST_CLASS_IS_HTMLDDA, object_flag::IS_HTMLDDA),
+        (JS_HOST_CLASS_IS_GLOBAL_OBJECT, object_flag::IS_GLOBAL_OBJECT),
+    ]
+    .into_iter()
+    .filter(|&(class_flag, _)| table.has_flag(class_flag))
+    .fold(0, |flags, (_, object_flag)| flags | object_flag)
+}
+
+/// Gives a new host object `flags`, the object flags of its class.
+#[inline]
+pub fn add_host_class_flags_to_object(vm: &Vm, flags: u16, object: &Object) {
+    object.flags.set(object.flags.get() | flags);
+    if flags & object_flag::IS_HTMLDDA != 0 {
+        note_htmldda_object(vm);
     }
 }
 
