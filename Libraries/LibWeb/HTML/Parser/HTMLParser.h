@@ -50,7 +50,7 @@ class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
     static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
     static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding, EncodingConfidence = EncodingConfidence::Certain);
-    static GC::Ref<HTMLParser> create_for_decoded_string(DOM::Document&, Utf16View input, ParserScriptingMode, Utf16View encoding);
+    static GC::Ref<HTMLParser> create_for_decoded_string(DOM::Document&, Utf16String const& input, ParserScriptingMode, Utf16View encoding);
 
     void run();
     void run_and_record_source();
@@ -73,7 +73,7 @@ public:
     // Parses a document from markup whose content is in the subset of in-body markup that the fragment fast path takes
     // without a parser, then runs "the end". Returns false without changing anything when the markup is not in that
     // subset.
-    static bool try_parse_document_fast(DOM::Document&, Utf16View);
+    static bool try_parse_document_fast(DOM::Document&, Utf16String const&);
 
     void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots);
 
