@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #columns { columns: 2; column-gap: 20px; font: 10px/10px Ahem; }
+    p { margin: 0; break-inside: avoid-column; }
+</style>
+<div id="columns">
+    <p>A <span>XX YY</span></p>
+    <p>A <span>XX YY</span></p>
+    <p>A <span>XX YY</span></p>
+    <p>A <span>XX YY</span></p>
+</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const columns = document.getElementById("columns");
+        for (const width of [160, 100, 160]) {
+            columns.style.width = width + "px";
+            const origin = columns.getBoundingClientRect();
+            println(`height ${origin.height}`);
+            for (const span of columns.querySelectorAll("span")) {
+                const pieces = Array.from(span.getClientRects(), rect =>
+                    `${rect.left - origin.left},${rect.top - origin.top} ${rect.width}x${rect.height}`);
+                println(pieces.join(" + "));
+            }
+        }
+    });
+</script>

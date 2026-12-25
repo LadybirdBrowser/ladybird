@@ -3695,6 +3695,17 @@ impl InlineLevelIterator {
         let iterator = context
             .prepare_inline_content()
             .resolve_items_for_run(context, AtomicInlineSizing::Layout);
+        // The column measurement keeps whole block layouts. If the lines
+        // can't split, the next pass normally places that block directly.
+        // Leave the smaller prepared text in the cache and avoid copying
+        // every word to a second buffer in case we have to rewrap it.
+        if iterator.prepared.can_resolve_text_directly
+            && context.parent.keeps_column_box_layouts()
+            && !context.parent.allows_unforced_breaks()
+            && !context.pass.is_discarded_run()
+        {
+            return iterator;
+        }
         if !iterator.items.as_slice().iter().all(|item| item.type_.stays_on_lines()) {
             return iterator;
         }

@@ -4515,10 +4515,12 @@ impl<'context> InlineFormattingContext<'context> {
             line_builder.did_introduce_clearance(self.block_axis_float_clearance.get());
             self.reset_parent_margin_state();
         }
-        let consumed_item_nodes = (self.run.fragmentainer.is_some()
+        let place_inline_boxes = self.run.fragmentainer.is_some()
             && self.run.fragments.is_some()
-            && !iterator.entered_inline_boxes().is_empty())
-        .then(Vec::new);
+            && !iterator.entered_inline_boxes().is_empty();
+        // Only a split can leave some of the boxes for another fragment.
+        let consumed_item_nodes =
+            (place_inline_boxes && (self.fragments_lines.get() || blocks.is_some())).then(Vec::new);
         let BrokenLines {
             mut absolute_boxes,
             state_at_clamp_point,
@@ -4738,11 +4740,11 @@ impl<'context> InlineFormattingContext<'context> {
                 self.fragmentainer_stop_token.replace(stop_token);
             }
         }
-        if let Some(consumed_item_nodes) = consumed_item_nodes {
-            let present_inline_boxes = (lines_are_fragmented || blocks.is_some()).then(|| {
+        if place_inline_boxes {
+            let present_inline_boxes = consumed_item_nodes.as_ref().map(|nodes| {
                 self.inline_boxes_present_in_lines(
                     iterator.entered_inline_boxes(),
-                    &consumed_item_nodes,
+                    nodes,
                     kept_lines_end,
                     resume.is_none(),
                 )
