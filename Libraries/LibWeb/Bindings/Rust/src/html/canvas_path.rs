@@ -371,7 +371,12 @@ pub(crate) fn ellipse(
         clippy::cast_possible_truncation,
         reason = "the angles of an arc of a path are floats"
     )]
-    let (start_angle, end_angle) = ((start_angle as f32) % tau, (end_angle as f32) % tau);
+    let angle_within_full_turn = |angle: f64| {
+        let angle = angle as f32;
+        // OPTIMIZATION: Most angles are within a full turn already, which the remainder takes many instructions to tell.
+        if angle.abs() < tau { angle } else { angle % tau }
+    };
+    let start_angle = angle_within_full_turn(start_angle);
 
     // Then, figure out where the ends of the arc are.
     // To do so, we can pretend that the center of this ellipse is at (0, 0), and the whole coordinate system is
@@ -446,6 +451,7 @@ pub(crate) fn ellipse(
         return Ok(());
     }
 
+    let end_angle = angle_within_full_turn(end_angle);
     let end_point = resolve_point_with_angle(end_angle);
 
     // NB: Both angles are within a full turn of zero, on either side of it, so they can differ by almost two turns.
