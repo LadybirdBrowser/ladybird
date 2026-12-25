@@ -12,6 +12,10 @@ navigate: true
 request seen by: allowed, incognito true
 content script of: allowed, inIncognitoContext true
 denied heard: false
+query "firefox-default": {"normal":true,"private":false}
+query "firefox-private": {"normal":false,"private":true}
+query ["other","firefox-private"]: {"normal":false,"private":true}
+query ["firefox-default","firefox-private"]: {"normal":true,"private":true}
 move to normal window: 0
 move to private window: 0
 open options page: true

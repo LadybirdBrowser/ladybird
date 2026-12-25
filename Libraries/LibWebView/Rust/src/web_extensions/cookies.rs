@@ -289,7 +289,7 @@ impl Store {
     }
 }
 
-fn store_id(is_private: bool) -> &'static str {
+pub(super) fn store_id(is_private: bool) -> &'static str {
     if is_private { PRIVATE_STORE_ID } else { DEFAULT_STORE_ID }
 }
 

@@ -78,6 +78,10 @@
             await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"], current: 0 }))
         );
         const normalTab = normal.tabs[0];
+        for (const cookieStoreId of ["firefox-default", "firefox-private", ["other", "firefox-private"], ["firefox-default", "firefox-private"]]) {
+            const result = await call(allowedPage, "queryStore", { cookieStoreId, normalTab, privateTab });
+            println(`query ${JSON.stringify(cookieStoreId)}: ${result}`);
+        }
         const normalWindow = JSON.parse(await call(allowedPage, "windowOf", normalTab));
         const privateWindow = JSON.parse(await call(allowedPage, "windowOf", privateTab));
         println(
