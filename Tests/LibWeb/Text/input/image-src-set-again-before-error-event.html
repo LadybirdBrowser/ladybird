@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    asyncTest(async done => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const good = canvas.toDataURL();
+        const invalid = "http://[";
+        const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+        const eventsAfter = async (...sources) => {
+            const image = new Image();
+            const events = [];
+            image.onload = () => events.push("load");
+            image.onerror = () => events.push("error");
+            for (const source of sources) {
+                if (source === null)
+                    image.removeAttribute("src");
+                else
+                    image.src = source;
+                await null;
+            }
+            await nextTask();
+            await image.decode().catch(() => {});
+            await nextTask();
+            return events.join(", ") || "no event";
+        };
+        println(`empty, good: ${await eventsAfter("", good)}`);
+        println(`removed, good: ${await eventsAfter(null, good)}`);
+        println(`good, removed, good: ${await eventsAfter(good, null, good)}`);
+        println(`invalid, good: ${await eventsAfter(invalid, good)}`);
+        println(`empty: ${await eventsAfter("")}`);
+        println(`invalid: ${await eventsAfter(invalid)}`);
+        println(`good, empty: ${await eventsAfter(good, "")}`);
+        println(`empty, empty: ${await eventsAfter("", "")}`);
+        println(`empty, removed: ${await eventsAfter("", null)}`);
+        println(`invalid, removed: ${await eventsAfter(invalid, null)}`);
+        println(`removed, empty: ${await eventsAfter(null, "")}`);
+        done();
+    });
+</script>

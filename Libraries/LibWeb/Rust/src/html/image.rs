@@ -85,6 +85,8 @@ pub(super) struct ImageCore {
     /// The number of times "update the image data" started for the img element, which tells an instance of it whether
     /// another one started after it.
     update_the_image_data_count: Cell<u64>,
+    /// The count of the update of the image data whose task is to fire an error event, or zero.
+    update_that_owes_error_event: Cell<u64>,
     /// https://html.spec.whatwg.org/multipage/images.html#last-selected-source
     last_selected_source: RefCell<Option<ak::Utf16String>>,
     /// The current request, or none before the img element has one.
@@ -167,6 +169,7 @@ impl RustPayload for ImageCore {
     fn new() -> Self {
         Self {
             update_the_image_data_count: Cell::new(0),
+            update_that_owes_error_event: Cell::new(0),
             last_selected_source: RefCell::new(None),
             current_request: RefCell::new(None),
             pending_request: RefCell::new(None),
@@ -838,6 +841,7 @@ fn update_the_image_data_once_fully_active(
             //         the task below runs must still reflect it (otherwise, reftest screenshots can capture the old
             //         image).
             if use_available_image(main_thread, image, LoadEventDelay::Keep, &url_string, 1.0) {
+                image.core.update_that_owes_error_event.set(0);
                 // 6. Queue an element task on the DOM manipulation task source given element and the following steps:
                 let mut state = continuation_state(update_the_image_data_count, flags);
                 state.url = raw(&url_string);
@@ -937,6 +941,15 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         //         request is broken it renders its alt text instead.
         image.image_data_changed(main_thread);
 
+        if element_has_attribute(main_thread, image.img, ak::fly_string_raw!("src"))
+            || uses_srcset_or_picture(main_thread, image.img)
+        {
+            image
+                .core
+                .update_that_owes_error_event
+                .set(state.update_the_image_data_count);
+        }
+
         // 2. Queue an element task on the DOM manipulation task source given element and the following steps:
         image.queue(
             main_thread,
@@ -983,11 +996,16 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         let mut task_state = continuation_state(state.update_the_image_data_count, state.flags);
         task_state.previous_url = raw(&previous_url);
         task_state.selected_source = raw(&selected_source);
+        image
+            .core
+            .update_that_owes_error_event
+            .set(state.update_the_image_data_count);
         image.queue(main_thread, ImageContinuation::InvalidSelectedSourceTask, &task_state);
 
         // 5. Return.
         return;
     };
+    image.core.update_that_owes_error_event.set(0);
 
     // INTEROP: The cache shortcut in step 7 cannot handle responsive images because their source is not selected until
     //          step 10. Reuse an already decoded selected source here so that replacing an img element does not make
@@ -1215,8 +1233,9 @@ fn no_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, s
     //    - element has a src attribute or it uses srcset or picture; and
     //    - maybe omit events is not set or previousURL is not the empty string
     //    then fire an event named error at element.
-    if (element_has_attribute(main_thread, image.img, ak::fly_string_raw!("src"))
-        || uses_srcset_or_picture(main_thread, image.img))
+    // INTEROP: Like other engines, check the first condition as this task is queued, and fire no event if a later update
+    //          of the image data has found a source to load, or is to fire the event itself.
+    if image.core.update_that_owes_error_event.get() == state.update_the_image_data_count
         && (!state.has(IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS) || !current_request.current_url().is_empty())
     {
         image.fire_error_event(main_thread);
@@ -1239,7 +1258,10 @@ fn invalid_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'
 
     // 2. If maybe omit events is not set or previousURL is not equal to selected source, then fire an event named error
     //    at element.
-    if !state.has(IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS) || state_string(state.previous_url) != selected_source {
+    // INTEROP: As in no_selected_source_task(), a later update of the image data can take the event back.
+    if image.core.update_that_owes_error_event.get() == state.update_the_image_data_count
+        && (!state.has(IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS) || state_string(state.previous_url) != selected_source)
+    {
         image.fire_error_event(main_thread);
     }
 }

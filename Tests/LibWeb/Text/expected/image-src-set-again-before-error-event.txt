@@ -1,0 +1,11 @@
+empty, good: load
+removed, good: load
+good, removed, good: load
+invalid, good: load
+empty: error
+invalid: error
+good, empty: error
+empty, empty: error
+empty, removed: error
+invalid, removed: error
+removed, empty: error
