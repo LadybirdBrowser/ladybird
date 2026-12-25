@@ -190,7 +190,7 @@ thread_local! {
 
 /// As parse_presentation_attribute(), sharing the value with the other attributes that hold the same.
 // OPTIMIZATION: Every copy of an icon repeats its presentation attributes.
-fn shared_presentation_attribute_value(quirks: bool, property: u16, value: &[u16]) -> Option<StyleValueArc> {
+pub(super) fn shared_presentation_attribute_value(quirks: bool, property: u16, value: &[u16]) -> Option<StyleValueArc> {
     // NB: A CSS function may parse differently in another document of the same mode.
     let depends_on_document =
         !matches!(property, property_id::D | property_id::TRANSFORM) && value.contains(&u16::from(b'('));
