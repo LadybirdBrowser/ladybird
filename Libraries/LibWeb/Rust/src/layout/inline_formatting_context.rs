@@ -3668,7 +3668,6 @@ impl<'context> InlineFormattingContext<'context> {
             && !self.parent.has_line_clamp()
             && !float_fit_trial
             && line_limit.is_none()
-            && consumed_item_nodes.is_none()
             && !self.pass.is_discarded_run();
         let mut last_text_style = None;
         loop {
@@ -4223,6 +4222,8 @@ impl<'context> InlineFormattingContext<'context> {
                     line_builder.append_text_item(&mut item, iterator.prepared_content(), style);
                     // The last word leaves the same state as this one, including the opportunity
                     // for a break after overflow-breakable text.
+                    // NB: For fragmentation, any prefix that keeps a word in the batch also keeps
+                    //     the entry we already added to consumed_item_nodes for this text node.
                     if can_append_fitting_words && wrapping_word && iterator.items().len() >= 2 {
                         self.append_fitting_words(iterator, line_builder, item.node, style, item_index);
                     }

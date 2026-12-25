@@ -1,0 +1,15 @@
+height 40
+ee at 123,5
+kk at 173,5
+mm at 233,5
+tt at 293,25
+height 60
+ee at 3,25
+kk at 63,45
+mm at 143,5
+tt at 233,25
+height 40
+ee at 123,5
+kk at 173,5
+mm at 233,5
+tt at 293,25
