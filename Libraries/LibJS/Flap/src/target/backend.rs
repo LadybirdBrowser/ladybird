@@ -18,8 +18,8 @@
 
 use super::description::ArchitectureOpcode;
 use super::description::{
-    BinaryOperation, FloatCondition, FloatingPointOperation, IntegerWidth, MemoryWidth, Operation, OverflowOperation,
-    PairWidth, ShiftOperation, SignCondition, ZeroCondition,
+    BinaryOperation, EqualityCondition, FloatCondition, FloatingPointOperation, IntegerWidth, MemoryWidth, Operation,
+    OverflowOperation, PairWidth, ShiftOperation, SignCondition, ZeroCondition,
 };
 use super::finalize_support::Emit;
 use super::ir::AllocatedOperand;
@@ -257,6 +257,14 @@ pub(crate) trait Backend: Sync {
         emit: &mut Emit<'_>,
         width: PairWidth,
         indexed: bool,
+        operands: &[AllocatedOperand],
+    ) -> Result<(), CompileError>;
+
+    fn finalize_all_bits_branch(
+        &self,
+        emit: &mut Emit<'_>,
+        width: IntegerWidth,
+        condition: EqualityCondition,
         operands: &[AllocatedOperand],
     ) -> Result<(), CompileError>;
 

@@ -441,6 +441,9 @@ fn finalize_instruction(
         Operation::StorePairIndexed(width) => {
             backend.finalize_pair_store(emit, width, true, operands)?;
         }
+        Operation::AllBitsBranch { width, condition } => {
+            backend.finalize_all_bits_branch(emit, width, condition, operands)?;
+        }
         Operation::Or32Branch(condition) => {
             backend.finalize_or32_branch(emit, condition, operands)?;
         }
