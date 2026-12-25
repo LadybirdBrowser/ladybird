@@ -20,7 +20,12 @@ impl Hash for ValueTraitsKey {
         let value = self.0;
         assert!(!value.is_empty());
         if value.is_string() {
-            value.as_string().utf16_string_view().hash(state);
+            let string = value.as_string();
+            // OPTIMIZATION: A string of a few ASCII characters is mostly stored as one word, which is quick to hash.
+            match string.short_ascii_word() {
+                Some(word) => state.write_u64(word),
+                None => string.utf16_string_view().hash(state),
+            }
             return;
         }
 

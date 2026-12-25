@@ -213,6 +213,30 @@ impl PrimitiveString {
         has_short_ascii_storage(string).then_some(string)
     }
 
+    /// The word that stores the string where it is short enough and all ASCII, whatever storage it has now: equal
+    /// strings have the same word.
+    pub(crate) fn short_ascii_word(&self) -> Option<u64> {
+        if let Some(string) = self.short_flat_string() {
+            return Some(string.raw_identity() as u64);
+        }
+        let view = self.utf16_string_view();
+        let length = view.length_in_code_units();
+        if length >= size_of::<usize>() {
+            return None;
+        }
+        let mut characters = [0; size_of::<usize>()];
+        for (index, character) in characters[..length].iter_mut().enumerate() {
+            let code_unit = view.code_unit_at(index);
+            if !is_ascii(code_unit) {
+                return None;
+            }
+            *character = code_unit as u8;
+        }
+        let string = Utf16String::from_ascii(&characters[..length]);
+        debug_assert!(has_short_ascii_storage(&string));
+        Some(string.raw_identity() as u64)
+    }
+
     fn try_create_short_flat_concatenated_string(
         vm: &Vm,
         lhs: &PrimitiveString,
