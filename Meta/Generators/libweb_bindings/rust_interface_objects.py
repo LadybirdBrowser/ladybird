@@ -731,6 +731,7 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
         JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE, JS_HOST_CLASS_OBJECT,
         JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSHostClass,
     };
+    use libweb_rust::dom::event_target;
     use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
     use crate::bindings::interface::wrapper_host_class;
@@ -785,7 +786,7 @@ def write_rust_wrapper_classes(
         f"""
 /// The host classes of the wrappers of the interfaces and of the default iterator objects of the interfaces implemented
 /// in Rust, the table by which crate::bindings::intrinsics creates the wrappers of the interfaces implemented in C++,
-/// and the tables by which crate::bindings::wrapper finds the interface of a node.
+/// and the tables by which crate::bindings::wrapper finds the interface of a node or a global.
 #[allow(
     clippy::too_many_lines,
     unused_imports,
@@ -838,4 +839,18 @@ pub(crate) static CPP_WRAPPER_CLASSES: [Option<&JSHostClass>; {len(entries)}] = 
         [interface for interface in node_interfaces if wrapper_is_only_created_with_kept_shape(context, interface)],
         values,
     )
-    out.write("}\n")
+    rows = "".join(
+        f"    (event_target::EVENT_TARGET_IS_{title_case_to_snake_case(name).upper()}, {values[name]}),\n"
+        for name in GLOBAL_EXPOSURE_TABLES
+    )
+    out.write(
+        f"""
+/// The EVENT_TARGET_* flag of the global objects of each interface, with its Web::Bindings::InterfaceName.
+pub(crate) static GLOBAL_INTERFACE_NAMES: [(u8, u16); {len(GLOBAL_EXPOSURE_TABLES)}] = [
+{rows}];
+
+/// The value of Web::Bindings::InterfaceName of EventTarget.
+pub(crate) const EVENT_TARGET_INTERFACE_NAME: u16 = {values["EventTarget"]};
+}}
+"""
+    )

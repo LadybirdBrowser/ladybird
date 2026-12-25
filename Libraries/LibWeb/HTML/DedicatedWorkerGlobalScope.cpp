@@ -26,7 +26,7 @@ DedicatedWorkerGlobalScope::DedicatedWorkerGlobalScope(GC::Ref<Web::Page> page)
     static_assert(offsetof(DedicatedWorkerGlobalScope, m_core) == offsetof(DOM::RustFFI::DedicatedWorkerGlobalScopePrefix, core));
     static_assert(offsetof(DedicatedWorkerGlobalScope, m_core) >= sizeof(WorkerGlobalScope));
 
-    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE);
+    set_event_target_core_flag(event_target_core_flag);
     m_core.state = *web_html_dedicated_worker_global_scope_create(*this, state());
 }
 

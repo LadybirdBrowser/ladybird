@@ -27,7 +27,7 @@ use crate::bindings::realm_data::WrapperWorld;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::principal_realm_of_window;
 #[cfg(web_idl_bindings)]
-use crate::bindings::wrapper::web_bindings_wrappable_interface_name;
+use crate::bindings::wrapper::interface_name_of_wrappable;
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
@@ -51,7 +51,7 @@ pub(crate) struct CppWindow(CppCell);
 pub(crate) fn interface_name_of_global_object(global_object: Gc<Object>) -> u16 {
     let wrappable = wrappable_of(&global_object).expect("the global object wraps a global");
     // SAFETY: The global object keeps the wrappable alive.
-    unsafe { web_bindings_wrappable_interface_name(wrappable.as_ptr()) }
+    unsafe { interface_name_of_wrappable(wrappable) }
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-global

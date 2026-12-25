@@ -12,7 +12,7 @@ GC_DEFINE_ALLOCATOR(WorkletGlobalScope);
 
 WorkletGlobalScope::WorkletGlobalScope()
 {
-    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WORKLET_GLOBAL_SCOPE);
+    set_event_target_core_flag(event_target_core_flag);
 }
 
 WorkletGlobalScope::~WorkletGlobalScope() = default;

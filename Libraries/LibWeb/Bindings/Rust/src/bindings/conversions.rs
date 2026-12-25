@@ -19,18 +19,19 @@ use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, DataView, ErrorKind, ErrorType, FunctionObject, Gc,
     GcRefCell, IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, Promise, PromiseCapability, PropertyKey,
     Realm, ThrowCompletionOr, Trace, TypedArrayBase, TypedArrayKind, Value, Vm, create_typed_array_on_buffer,
-    get_iterator_from_method_impl, get_view_byte_length, host_class_of, host_data_of, is_typed_array_out_of_bounds,
-    is_view_out_of_bounds, iterated_array_like_element, iterator_step_value, make_data_view_with_buffer_witness_record,
-    make_typed_array_with_buffer_witness_record, packed_array_iteration_is_unobservable, to_well_formed,
-    typed_array_byte_length, wrappable_of,
+    get_iterator_from_method_impl, get_view_byte_length, host_class_of, host_data_of, is_host_instance_of,
+    is_typed_array_out_of_bounds, is_view_out_of_bounds, iterated_array_like_element, iterator_step_value,
+    make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record,
+    packed_array_iteration_is_unobservable, to_well_formed, typed_array_byte_length, wrappable_of,
 };
 
 use crate::ak_format::ak_formatted;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Interface, Ref, create_dictionary_object, wrap};
+use crate::bindings::intrinsics::cpp_wrapper_class;
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
-use crate::bindings::services::{web_bindings_window_proxy_in_world, web_bindings_wrappable_implements_interface};
+use crate::bindings::services::web_bindings_window_proxy_in_world;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -1535,10 +1536,7 @@ impl CppInterface {
 /// Whether the object is a wrapper of an object that implements the interface, which LibWeb implements in C++ and
 /// knows by the value of its Web::Bindings::InterfaceName.
 pub(crate) fn implements_cpp_interface(object: Gc<Object>, interface_name: u16) -> bool {
-    wrappable_of(&object).is_some_and(|wrappable| {
-        // SAFETY: The wrappable of a live wrapper is live.
-        unsafe { web_bindings_wrappable_implements_interface(wrappable.as_ptr(), interface_name) }
-    })
+    is_host_instance_of(&object, cpp_wrapper_class(interface_name))
 }
 
 /// An object of an interface that LibWeb implements in C++ converted from a JS value,

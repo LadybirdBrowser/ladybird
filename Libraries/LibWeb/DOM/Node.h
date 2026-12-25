@@ -175,7 +175,7 @@ bool completed_normally(RustFFI::HookException& exception, WebIDL::ExceptionOr<T
 
 class WEB_API Node : public EventTarget
     , public TreeNode<Node> {
-    WEB_WRAPPABLE(Node, EventTarget);
+    GC_CELL(Node, EventTarget);
 
 public:
     ParentNode* parent_or_shadow_host();

@@ -64,7 +64,7 @@ Window::Window()
     //     where only the Itanium ABI could.
     static_assert(offsetof(Window, m_core) >= sizeof(DOM::EventTarget));
 
-    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WINDOW);
+    set_event_target_core_flag(event_target_core_flag);
     m_core.state = *web_html_window_create(*this);
 }
 

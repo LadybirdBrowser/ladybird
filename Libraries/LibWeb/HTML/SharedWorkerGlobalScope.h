@@ -13,10 +13,12 @@ namespace Web::HTML {
 
 class WEB_API SharedWorkerGlobalScope
     : public WorkerGlobalScope {
-    WEB_WRAPPABLE(SharedWorkerGlobalScope, WorkerGlobalScope);
+    GC_CELL(SharedWorkerGlobalScope, WorkerGlobalScope);
     GC_DECLARE_ALLOCATOR(SharedWorkerGlobalScope);
 
 public:
+    static constexpr u8 event_target_core_flag = DOM::RustFFI::EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE;
+
     virtual ~SharedWorkerGlobalScope() override;
 
 private:

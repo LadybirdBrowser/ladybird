@@ -8,14 +8,9 @@
 // expected-no-diagnostics
 
 #include <LibJS/Heap/Cell.h>
-#include <LibWeb/Bindings/Wrappable.h>
 
 class TestCellClass : JS::Cell {
     GC_CELL(TestCellClass, JS::Cell);
-};
-
-class TestWrappableClass : Web::Bindings::Wrappable {
-    WEB_NON_IDL_WRAPPABLE(TestWrappableClass, Web::Bindings::Wrappable);
 };
 
 // Nested classes

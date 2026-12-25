@@ -13,10 +13,12 @@ namespace Web::HTML {
 
 class WEB_API DedicatedWorkerGlobalScope
     : public WorkerGlobalScope {
-    WEB_WRAPPABLE(DedicatedWorkerGlobalScope, WorkerGlobalScope);
+    GC_CELL(DedicatedWorkerGlobalScope, WorkerGlobalScope);
     GC_DECLARE_ALLOCATOR(DedicatedWorkerGlobalScope);
 
 public:
+    static constexpr u8 event_target_core_flag = DOM::RustFFI::EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE;
+
     virtual ~DedicatedWorkerGlobalScope() override;
 
     // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#concept-AnimationFrameProvider-supported

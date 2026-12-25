@@ -20,10 +20,12 @@ WEB_API GC::Ref<Fetch::Infrastructure::ResponseView> response_from_script_resour
 
 // https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope
 class WEB_API ServiceWorkerGlobalScope : public HTML::WorkerGlobalScope {
-    WEB_WRAPPABLE(ServiceWorkerGlobalScope, HTML::WorkerGlobalScope);
+    GC_CELL(ServiceWorkerGlobalScope, HTML::WorkerGlobalScope);
     GC_DECLARE_ALLOCATOR(ServiceWorkerGlobalScope);
 
 public:
+    static constexpr u8 event_target_core_flag = DOM::RustFFI::EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE;
+
     virtual ~ServiceWorkerGlobalScope() override;
 
     void set_service_worker(ServiceWorkerDescriptor const&);

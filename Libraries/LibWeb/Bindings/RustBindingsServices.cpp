@@ -38,17 +38,6 @@
 
 namespace Web::Bindings {
 
-// NB: The exports for the C++ callers that need the wrapper of a wrappable, and for the Rust bindings, which wrap it,
-//     declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
-extern "C" {
-u16 web_bindings_wrappable_interface_name(Wrappable*);
-}
-
-u16 web_bindings_wrappable_interface_name(Wrappable* wrappable)
-{
-    return to_underlying(wrappable->interface_name());
-}
-
 extern "C" {
 
 void* web_bindings_wrapper_world(HostDefined*, bool* is_main_world);
@@ -128,7 +117,6 @@ void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSett
 double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject*);
 void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-bool web_bindings_wrappable_implements_interface(Wrappable*, u16 interface_name);
 HTML::WindowProxy* web_bindings_window_proxy_in_world(HTML::WindowProxy* window_proxy, WrapperWorld* wrapper_world);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
@@ -411,11 +399,6 @@ void web_bindings_environment_settings_object_encoding_parse_url(HTML::Environme
         return;
     auto rust_url = result->to_rust();
     on_url(parsed_url, &rust_url);
-}
-
-bool web_bindings_wrappable_implements_interface(Wrappable* wrappable, u16 interface_name)
-{
-    return wrappable->implements_interface(static_cast<InterfaceName>(interface_name));
 }
 
 // The WindowProxy whose object scripts of the wrapper world see for the WindowProxy, or null if it is null.

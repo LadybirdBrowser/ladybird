@@ -58,7 +58,7 @@ impl NodeClassId {
     }
 
     /// The id whose index into tables by class is `index`.
-    pub(super) const fn from_index(index: usize) -> Self {
+    pub const fn from_index(index: usize) -> Self {
         assert!(index < NODE_CLASS_ID_COUNT);
         Self(index as u16)
     }

@@ -6,17 +6,11 @@
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/String.h>
 #include <AK/TypeCasts.h>
-#include <AK/Utf16FlyString.h>
-#include <AK/Vector.h>
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Weak.h>
-#include <LibURL/Origin.h>
-#include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/DOM/NodeClassId.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -29,42 +23,13 @@ extern "C" {
 void* web_bindings_main_world_wrapper_settings_object(Wrappable const*);
 void web_bindings_preserve_main_world_wrapper_of_node(DOM::Node*);
 // Sets up the web interfaces of a global other than a window in the realm of its wrapper in the main world, whose
-// global object that wrapper is: the interfaces exposed to it and the members of its interface, whose InterfaceName is
-// `interface_name`.
-void web_bindings_initialize_web_interfaces(Wrappable*, u16 interface_name);
+// global object that wrapper is: the interfaces exposed to it and the members of its interface.
+void web_bindings_initialize_web_interfaces(Wrappable*);
 }
 
-#ifndef WEB_WRAPPABLE
-#    define WEB_WRAPPABLE(class_, base_class)                                               \
-        GC_CELL(class_, base_class)                                                         \
-    public:                                                                                 \
-        static constexpr auto s_interface_name = Bindings::InterfaceName::class_;           \
-        virtual Bindings::InterfaceName interface_name() const override                     \
-        {                                                                                   \
-            return s_interface_name;                                                        \
-        }                                                                                   \
-        virtual bool implements_interface(Bindings::InterfaceName interface) const override \
-        {                                                                                   \
-            if (interface == s_interface_name)                                              \
-                return true;                                                                \
-            return Base::implements_interface(interface);                                   \
-        }                                                                                   \
-        virtual bool implements_interface(                                                  \
-            String const& interface) const override                                         \
-        {                                                                                   \
-            if (interface == #class_)                                                       \
-                return true;                                                                \
-            return Base::implements_interface(interface);                                   \
-        }                                                                                   \
-                                                                                            \
-    public:
-#endif
-
-#ifndef WEB_NON_IDL_WRAPPABLE
-#    define WEB_NON_IDL_WRAPPABLE(class_, base_class) \
-        GC_CELL(class_, base_class)                   \
-    public:
-#endif
+// The classes of the global objects, whose EVENT_TARGET_* flag tells their objects apart.
+template<typename T>
+concept HasEventTargetCoreFlag = requires { T::event_target_core_flag; };
 
 // Base class for internal implementation objects that can be reflected into JS
 // by a wrapper, a host object that holds the implementation object in its wrappable slot.
@@ -76,23 +41,18 @@ public:
 
     virtual ~Wrappable() override = default;
 
-    [[nodiscard]] virtual Bindings::InterfaceName interface_name() const { VERIFY_NOT_REACHED(); }
-    [[nodiscard]] virtual bool implements_interface(Bindings::InterfaceName) const { return false; }
-    [[nodiscard]] virtual bool implements_interface(String const&) const { return false; }
-
     template<typename T>
-    requires(IsBaseOf<Wrappable, T> && requires { T::s_interface_name; })
+    requires(DOM::HasNodeClassId<T> || HasEventTargetCoreFlag<T>)
     bool fast_is() const
     {
-        // NB: The class id of a node tells its class without a virtual call. See DOM/NodeClassId.h.
         if constexpr (DOM::HasNodeClassId<T>)
             return DOM::node_class_id_is_a<T>(node_class_id());
         else
-            return implements_interface(T::s_interface_name);
+            return T::wrappable_has_event_target_core_flag(*this, T::event_target_core_flag);
     }
 
     template<typename T>
-    requires(IsBaseOf<Wrappable, T> && requires { T::s_interface_name; })
+    requires(DOM::HasNodeClassId<T> || HasEventTargetCoreFlag<T>)
     T* fast_as()
     {
         if (!fast_is<T>())
@@ -101,7 +61,7 @@ public:
     }
 
     template<typename T>
-    requires(IsBaseOf<Wrappable, T> && requires { T::s_interface_name; })
+    requires(DOM::HasNodeClassId<T> || HasEventTargetCoreFlag<T>)
     T const* fast_as() const
     {
         if (!fast_is<T>())
@@ -141,7 +101,7 @@ static_assert(sizeof(Wrappable) == 24);
 // and its preservation flags in a separate base lets classes migrate to other
 // ownership models individually.
 class WEB_API GCAllocatedWrappable : public Wrappable {
-    WEB_NON_IDL_WRAPPABLE(GCAllocatedWrappable, Wrappable);
+    GC_CELL(GCAllocatedWrappable, Wrappable);
 
 public:
     virtual ~GCAllocatedWrappable() override = default;

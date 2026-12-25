@@ -97,7 +97,7 @@ class WEB_API AK_COMPACT_EMPTY_BASES Element
     , public ChildNode<Element>
     , public NonDocumentTypeChildNode<Element>
     , public Animations::Animatable {
-    WEB_WRAPPABLE(Element, ParentNode);
+    GC_CELL(Element, ParentNode);
 
 public:
     Utf16FlyString const& qualified_name() const { return m_element_core.qualified_name.as_string(); }

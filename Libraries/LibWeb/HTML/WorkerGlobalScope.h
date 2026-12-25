@@ -36,10 +36,12 @@ namespace Web::HTML {
 // WorkerGlobalScope is the base class of each real WorkerGlobalScope that will be created when the
 // user agent runs the run a worker algorithm.
 class WEB_API WorkerGlobalScope : public DOM::EventTarget {
-    WEB_WRAPPABLE(WorkerGlobalScope, DOM::EventTarget);
+    GC_CELL(WorkerGlobalScope, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(WorkerGlobalScope);
 
 public:
+    static constexpr u8 event_target_core_flag = DOM::RustFFI::EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE;
+
     using Owner = Variant<SerializedDocument, SerializedWorkerGlobalScope>;
 
     virtual ~WorkerGlobalScope() override;
