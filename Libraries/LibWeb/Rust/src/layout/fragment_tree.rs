@@ -354,28 +354,18 @@ impl PendingPayload {
         self.payload = Some(std::sync::Arc::new(payload));
     }
 
-    fn variant_mut<Variant>(
-        &mut self,
-        empty: fn() -> FcPayload,
-        variant: fn(&mut FcPayload) -> Option<&mut Variant>,
-    ) -> &mut Variant {
+    pub(crate) fn svg_mut(&mut self) -> &mut SvgPayload {
+        let empty = || FcPayload::Svg(Default::default());
         let payload = std::sync::Arc::make_mut(self.payload.get_or_insert_with(|| std::sync::Arc::new(empty())));
-        let holds_other_kind = variant(payload).is_none();
-        debug_assert!(!holds_other_kind, "the fragment of a box gets payloads of two kinds");
-        if holds_other_kind {
+        let holds_svg = matches!(payload, FcPayload::Svg(_));
+        debug_assert!(holds_svg, "the fragment of a box gets payloads of two kinds");
+        if !holds_svg {
             *payload = empty();
         }
-        variant(payload).expect("the payload is of the kind just made")
-    }
-
-    pub(crate) fn svg_mut(&mut self) -> &mut SvgPayload {
-        self.variant_mut(
-            || FcPayload::Svg(Default::default()),
-            |payload| match payload {
-                FcPayload::Svg(svg) => Some(std::sync::Arc::make_mut(svg)),
-                _ => None,
-            },
-        )
+        let FcPayload::Svg(svg) = payload else {
+            unreachable!("the payload is of the kind just made");
+        };
+        std::sync::Arc::make_mut(svg)
     }
 }
 
