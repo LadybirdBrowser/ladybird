@@ -51,7 +51,8 @@ use crate::bindings::promise::{OnceSteps, promise_from_abi, promise_object};
 use crate::bindings::world::{
     self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds, with_call_context,
 };
-use crate::bindings::world_realms::principal_realm_of_window;
+use crate::bindings::world_realms::{principal_realm_of_window, realm_execution_context_of_world_for_window};
+use crate::bindings::wrapper_world::extension_world;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
 use crate::dom::document::CppDocument;
@@ -68,7 +69,6 @@ use crate::geometry::dom_rect::DOMRect;
 use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
 use crate::html::console_input_completion;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
-use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::message_port::MessagePort;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
@@ -233,10 +233,6 @@ unsafe extern "C" {
         cell: *mut c_void,
         on_answer: unsafe extern "C" fn(*mut c_void, usize),
     );
-
-    /// The RealmExecutionContext cell of the realm that the window of the Internals object has in the world of the
-    /// name, which the window keeps alive.
-    fn web_internals_world_realm_execution_context(window: *mut c_void, world_name: usize) -> NonNull<c_void>;
 
     /// A classic script of the source, an AK::Utf16String that the caller gives up, of the realm, which the global
     /// object of the settings object has in a wrapper world other than the main one.
@@ -1773,17 +1769,16 @@ impl Internals {
         source: Utf16String,
     ) -> WebIdlResult<ValueOfOtherWorlds> {
         let vm = cx.vm();
-        // SAFETY: The window is live, and the name is lent for the call.
-        let cell =
-            unsafe { web_internals_world_realm_execution_context(self.window.as_ptr(), world_name.raw_identity()) };
-        // SAFETY: LibWeb returns the RealmExecutionContext cell of the world, which the window of the Internals object
-        // keeps
-        //         alive.
-        let execution_context = unsafe { realm_execution_context_of_cell(cell) };
-        // SAFETY: The window keeps the context and its realm alive.
-        let realm = unsafe { execution_context.as_ref() }
-            .realm()
-            .expect("a realm execution context has a realm");
+        // SAFETY: The window is live.
+        let realm_execution_context = unsafe {
+            realm_execution_context_of_world_for_window(
+                vm,
+                extension_world(vm, &world_name),
+                NonNull::new_unchecked(self.window.as_ptr()),
+            )
+        };
+        let execution_context = realm_execution_context.context();
+        let realm = realm_execution_context.realm();
         // NB: The script is a classic script of the world, as the content script of an extension is, which is the
         //     referencing script of what it imports.
         let settings_object = settings_object_of_realm(vm, realm);

@@ -6,6 +6,7 @@
 
 use core::ffi::c_void;
 use core::hash::BuildHasherDefault;
+use core::ptr::NonNull;
 
 use ak::{FastHasher, Utf16FlyString, Utf16String};
 use indexmap::IndexMap;
@@ -73,6 +74,7 @@ unsafe extern "C" {
     fn web_html_navigable_viewport_rect(navigable: *mut c_void, viewport_rect: &mut FfiCssPixelRect);
     /// The active document of the browsing context, or null if it has none.
     fn web_html_browsing_context_active_document(browsing_context: *mut c_void) -> *mut c_void;
+    fn web_html_browsing_context_window_proxy(browsing_context: *mut c_void) -> NonNull<c_void>;
     fn web_html_browsing_context_set_is_popup(browsing_context: *mut c_void, is_popup: bool);
     fn web_html_browsing_context_opener_browsing_context_window_proxy(browsing_context: *mut c_void) -> *mut c_void;
     /// Sets the opener browsing context to `opener`, which may be null.
@@ -456,6 +458,12 @@ impl CppBrowsingContext {
         let document = unsafe { web_html_browsing_context_active_document(self.0.as_ptr()) };
         // SAFETY: The document is live.
         (!document.is_null()).then(|| unsafe { CppDocument::from_raw(document) })
+    }
+
+    /// The HTML::WindowProxy of the browsing context, that of the main world.
+    pub(crate) fn window_proxy(&self) -> NonNull<c_void> {
+        // SAFETY: The browsing context is live.
+        unsafe { web_html_browsing_context_window_proxy(self.0.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-popup

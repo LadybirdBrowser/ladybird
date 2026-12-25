@@ -8,6 +8,7 @@
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>

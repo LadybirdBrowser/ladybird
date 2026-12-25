@@ -4,12 +4,10 @@ set(SOURCES
     Animations/Animatable.cpp
     Animations/AnimationEffect.cpp
     Animations/RecordHandles.cpp
-    Bindings/HostDefined.cpp
     Bindings/MainThreadVM.cpp
     Bindings/RustBindingsServices.cpp
     Bindings/RustEventTarget.cpp
     Bindings/Testing.cpp
-    Bindings/PrincipalHostDefined.cpp
     Bindings/Wrappable.cpp
     Bindings/WrapperWorld.cpp
     Clipboard/Clipboard.cpp

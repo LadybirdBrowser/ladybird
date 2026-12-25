@@ -55,7 +55,6 @@ class Element;
 
 namespace Web::Bindings {
 
-class WrapperWorld;
 enum class ScrollBehavior : u8;
 enum class ScrollLogicalPosition : u8;
 

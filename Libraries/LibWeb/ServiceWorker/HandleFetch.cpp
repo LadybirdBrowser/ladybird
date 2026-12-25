@@ -11,7 +11,6 @@
 #include <LibFetch/ServiceWorker/FetchEventChannel.h>
 #include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Root.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>

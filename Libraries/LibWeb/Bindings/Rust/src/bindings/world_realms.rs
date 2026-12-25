@@ -19,30 +19,22 @@ use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libweb_rust::html::environments::CrossOriginIsolationMode;
 
-use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_of};
+use crate::bindings::global_object::CppWindow;
+use crate::bindings::realm_data::realm_data;
 use crate::bindings::wrapper::main_world_wrapper;
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::html::environments::{
-    RealmExecutionContext, initialize_window_web_interfaces, realm_execution_context_of_cell,
+    RealmExecutionContext, create_a_new_javascript_realm, initialize_window_web_interfaces,
+    set_host_defined_of_new_realm,
 };
-use crate::html::window_proxy::follow_window_of_global_this_value;
-
-unsafe extern "C" {
-    /// Creates a new realm of the Web::Bindings::WrapperWorld, a world other than the main one, for the Window, given as
-    /// its Bindings::Wrappable. Returns its RealmExecutionContext cell. Setting the host defined data of the realm up
-    /// registers it, see register_realm_of_world().
-    fn web_bindings_create_a_realm_of_wrapper_world_for_window(
-        window: NonNull<c_void>,
-        wrapper_world: *mut c_void,
-    ) -> NonNull<c_void>;
-}
+use crate::html::window_proxy::{follow_window_of_global_this_value, window_proxy_for};
 
 /// The realm that a Window has in a wrapper world other than the main one, which the data of the principal realm of the
 /// Window keeps.
 #[derive(Trace)]
 pub(crate) struct WorldRealm {
-    /// NB: The realm keeps its world alive.
-    #[gc(untraced)]
     world: WrapperWorld,
     execution_context: Gc<EmbedderCell<RealmExecutionContext>>,
 }
@@ -96,24 +88,42 @@ fn find_world_realm(
         .map(|world_realm| world_realm.execution_context)
 }
 
-/// Registers the new realm of the realm execution context, a RealmExecutionContext cell, with the Window that its global
-/// object wraps, if the realm is of a world other than the main one, once LibWeb set the host defined data of the realm
-/// up. The Window keeps the realm alive from now on, and before LibWeb sets up the web interfaces in the realm, so that
-/// the wrappers that doing so creates find the realm.
-pub(crate) fn register_realm_of_world(vm: &Vm, realm: Gc<Realm>, execution_context: NonNull<c_void>) {
-    let world = wrapper_world_of(vm, realm);
-    if world.is_main_world() {
-        return;
-    }
-    let window = wrappable_of(&realm.global_object()).expect("the global object of a realm of LibWeb wraps a global");
-    // SAFETY: A realm of a world other than the main one is the realm of a Window, which its global object keeps alive.
-    let principal_realm = unsafe { principal_realm_of_window(window) };
+/// Creates a new realm of the world, a world other than the main one, for the Window, which has none in it. The Window
+/// keeps the realm alive.
+///
+/// # Safety
+///
+/// `window` must be the start of the cell of a live Window.
+unsafe fn create_a_realm_of_world_for_window(
+    vm: &Vm,
+    world: WrapperWorld,
+    window: NonNull<c_void>,
+) -> Gc<EmbedderCell<RealmExecutionContext>> {
+    // SAFETY: Guaranteed by the caller.
+    let cpp_window = unsafe { CppWindow::from_raw(window.as_ptr()) };
+    let settings_object = cpp_window.relevant_settings_object();
+    let window_proxy = cpp_window
+        .associated_document_if_any()
+        .and_then(|document| document.browsing_context())
+        // SAFETY: The browsing context keeps its WindowProxy alive.
+        .map(|browsing_context| unsafe { window_proxy_for(browsing_context.window_proxy(), world) });
+    // SAFETY: The Window and the WindowProxy are live.
+    let execution_context = unsafe {
+        create_a_new_javascript_realm(
+            vm,
+            settings_object.core().agent_cluster_cross_origin_isolation_mode() == CrossOriginIsolationMode::None,
+            window,
+            window_proxy,
+        )
+    };
+    set_host_defined_of_new_realm(vm, execution_context, &settings_object, world);
+
+    let principal_realm = cpp_window.realm();
     assert!(
         find_world_realm(vm, principal_realm, world).is_none(),
         "a Window has one realm in a wrapper world"
     );
-    // SAFETY: LibWeb passes the live RealmExecutionContext cell of the realm.
-    let execution_context = unsafe { Gc::from_non_null(execution_context.cast()) };
+    // NB: Setting up the web interfaces in the realm creates wrappers, which find the realm here.
     realm_data(vm, principal_realm)
         .world_realms
         .borrow_mut(vm)
@@ -121,6 +131,10 @@ pub(crate) fn register_realm_of_world(vm: &Vm, realm: Gc<Realm>, execution_conte
             world,
             execution_context,
         });
+    let realm = execution_context.realm();
+    initialize_window_web_interfaces(realm);
+    follow_window_of_global_this_value(vm, realm);
+    execution_context
 }
 
 /// The realm execution context, a RealmExecutionContext cell, of the realm that the Window, given as its
@@ -143,15 +157,8 @@ pub(crate) unsafe fn realm_execution_context_of_world_for_window(
     if let Some(execution_context) = find_world_realm(vm, principal_realm, world) {
         return execution_context;
     }
-    // SAFETY: Guaranteed by the caller, and the world is live.
-    let execution_context = unsafe { web_bindings_create_a_realm_of_wrapper_world_for_window(window, world.as_ptr()) };
-    // SAFETY: LibWeb returns the live RealmExecutionContext cell of the new realm.
-    let realm = unsafe { realm_execution_context_of_cell(execution_context).as_ref() }
-        .realm()
-        .expect("a realm execution context has a realm");
-    initialize_window_web_interfaces(realm);
-    follow_window_of_global_this_value(vm, realm);
-    find_world_realm(vm, principal_realm, world).expect("creating a realm of a world for a Window registers it")
+    // SAFETY: Guaranteed by the caller.
+    unsafe { create_a_realm_of_world_for_window(vm, world, window) }
 }
 
 /// The realm that the Window, given as its Bindings::Wrappable, has in the world, a world other than the main one,
@@ -162,19 +169,15 @@ pub(crate) unsafe fn realm_execution_context_of_world_for_window(
 /// `window` must be the start of the cell of a live Window.
 pub(crate) unsafe fn realm_of_world_for_window(vm: &Vm, world: WrapperWorld, window: NonNull<c_void>) -> Gc<Realm> {
     // SAFETY: Guaranteed by the caller.
-    let execution_context = unsafe { realm_execution_context_of_world_for_window(vm, world, window) };
-    // SAFETY: The cell is live, and keeps the context and its realm alive.
-    unsafe { realm_execution_context_of_cell(execution_context.as_non_null().cast()).as_ref() }
-        .realm()
-        .expect("a realm execution context has a realm")
+    unsafe { realm_execution_context_of_world_for_window(vm, world, window) }.realm()
 }
 
 /// realm_execution_context_of_world_for_window(), for C++.
 ///
 /// # Safety
 ///
-/// `window` must be the start of the cell of a live Window, and `wrapper_world` a live Web::Bindings::WrapperWorld
-/// other than the main one.
+/// `window` must be the start of the cell of a live Window, and `wrapper_world` the live cell of a wrapper
+/// world other than the main one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_bindings_realm_execution_context_of_wrapper_world_for_window(
     window: NonNull<c_void>,
@@ -182,7 +185,7 @@ pub unsafe extern "C" fn web_bindings_realm_execution_context_of_wrapper_world_f
 ) -> NonNull<c_void> {
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
-    unsafe { realm_execution_context_of_world_for_window(vm, WrapperWorld::other_than_main(wrapper_world), window) }
+    unsafe { realm_execution_context_of_world_for_window(vm, WrapperWorld::from_cell(wrapper_world), window) }
         .as_non_null()
         .cast()
 }
@@ -191,8 +194,8 @@ pub unsafe extern "C" fn web_bindings_realm_execution_context_of_wrapper_world_f
 ///
 /// # Safety
 ///
-/// `window` must be the start of the cell of a live Window, and `wrapper_world` a live Web::Bindings::WrapperWorld
-/// other than the main one.
+/// `window` must be the start of the cell of a live Window, and `wrapper_world` the live cell of a wrapper
+/// world other than the main one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_bindings_realm_of_wrapper_world_for_window(
     window: NonNull<c_void>,
@@ -200,7 +203,7 @@ pub unsafe extern "C" fn web_bindings_realm_of_wrapper_world_for_window(
 ) -> NonNull<c_void> {
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
-    unsafe { realm_of_world_for_window(vm, WrapperWorld::other_than_main(wrapper_world), window) }
+    unsafe { realm_of_world_for_window(vm, WrapperWorld::from_cell(wrapper_world), window) }
         .as_non_null()
         .cast()
 }

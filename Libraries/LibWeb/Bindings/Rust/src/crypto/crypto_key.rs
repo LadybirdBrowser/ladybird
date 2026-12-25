@@ -17,10 +17,11 @@ use libjs_rust::api::{
 
 use crate::bindings::conversions::create_uint8_array;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, create_dictionary_object};
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::crypto::crypto_algorithms::hybrid_kem_kind_from_name;
 
@@ -119,7 +120,6 @@ impl InternalAlgorithmData {
 /// keeps the realm of the object alive, and with it the world.
 #[derive(Trace)]
 struct CachedAlgorithmObject {
-    #[gc(untraced)]
     world: WrapperWorld,
     object: StoredValue,
 }

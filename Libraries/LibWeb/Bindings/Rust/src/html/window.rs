@@ -51,10 +51,11 @@ use crate::bindings::interface::{
 };
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_of};
+use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::wrapper::main_world_wrapper;
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::css::css::ScrollToOptions;
@@ -113,7 +114,7 @@ pub(crate) struct Window {
     current_event: Cell<Option<AnyEvent>>,
     // AD-HOC: The current event of each world other than the main one, as script of a world sees an event only while a
     //         listener of its own world runs. At least one other browser keeps the current event for each world too.
-    current_event_of_other_worlds: GcRefCell<Vec<(CppCell, AnyEvent)>>,
+    current_event_of_other_worlds: GcRefCell<Vec<(WrapperWorld, AnyEvent)>>,
 
     // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
     media_devices: Cell<Option<Ref<MediaDevices>>>,
@@ -183,7 +184,7 @@ impl Window {
         self.current_event_of_other_worlds
             .borrow()
             .iter()
-            .find(|(other_world, _)| other_world.as_ptr() == world.as_ptr())
+            .find(|(other_world, _)| *other_world == world)
             .map(|(_, event)| *event)
     }
 
@@ -193,10 +194,9 @@ impl Window {
             return;
         }
         let mut events = self.current_event_of_other_worlds.borrow_mut(vm);
-        events.retain(|(other_world, _)| other_world.as_ptr() != world.as_ptr());
+        events.retain(|(other_world, _)| *other_world != world);
         if let Some(event) = event {
-            // SAFETY: The world is live.
-            events.push((unsafe { CppCell::from_raw(world.as_ptr()) }, event));
+            events.push((world, event));
         }
     }
 

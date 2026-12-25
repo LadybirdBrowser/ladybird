@@ -29,7 +29,6 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Testing.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/Crypto/CryptoKey.h>
 #include <LibWeb/Crypto/CryptoKeySerializationTags.h>
 #include <LibWeb/DOM/Document.h>

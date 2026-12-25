@@ -771,7 +771,7 @@ pub(crate) unsafe fn create_wrapper_of_cpp_interface(
     // SAFETY: The caller supplies a live realm and a wrappable of the given interface.
     let wrapper = unsafe {
         if host_class.has_flag(JS_HOST_CLASS_IS_GLOBAL_OBJECT) {
-            // NB: A new realm sets up its global object's prototype after installing the host-defined data.
+            // NB: A new realm sets up its global object's prototype after its [[HostDefined]] is set.
             if realm.host_defined().is_none() {
                 return HostObject::create(vm, realm, host_class, None, Some(wrappable), None);
             }

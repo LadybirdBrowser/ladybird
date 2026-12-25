@@ -49,6 +49,7 @@ void web_html_navigable_stop_loading(LocalNavigable&);
 void web_html_navigable_report_opener_browsing_context(LocalNavigable&);
 void web_html_navigable_viewport_rect(LocalNavigable const&, CSSPixelRect&);
 DOM::Document* web_html_browsing_context_active_document(BrowsingContext const&);
+WindowProxy* web_html_browsing_context_window_proxy(BrowsingContext&);
 void web_html_browsing_context_set_is_popup(BrowsingContext&, bool);
 WindowProxy* web_html_browsing_context_opener_browsing_context_window_proxy(BrowsingContext const&);
 void web_html_browsing_context_set_opener_browsing_context(BrowsingContext&, BrowsingContext* opener);
@@ -208,6 +209,11 @@ bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& net
         return false;
     network_transport->post_stop();
     return true;
+}
+
+WindowProxy* web_html_browsing_context_window_proxy(BrowsingContext& browsing_context)
+{
+    return browsing_context.window_proxy();
 }
 
 void web_html_browsing_context_set_is_popup(BrowsingContext& browsing_context, bool is_popup)

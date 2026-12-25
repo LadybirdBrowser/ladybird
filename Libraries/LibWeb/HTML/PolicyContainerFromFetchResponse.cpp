@@ -7,7 +7,6 @@
 
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibFetch/HTML/PolicyContainerFromFetchResponse.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/PolicyContainerFromFetchResponse.h>

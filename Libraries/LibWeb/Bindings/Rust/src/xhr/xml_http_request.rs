@@ -50,8 +50,9 @@ use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, inherits, realm_is_window, with_temporary_execution_context, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::Event;
@@ -59,6 +60,7 @@ use crate::dom::event::EventInit;
 use crate::domurl::url_search_params::URLSearchParams;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, new_stream_with_byte_reading_support, safely_extract_body};
+use crate::fetch::fetch_method::give_request_origin_of_wrapper_world;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::{CppRequest, InfrastructureRequest, materialize};
@@ -73,7 +75,6 @@ unsafe extern "C" {
     fn web_xhr_document_as_body(stream: *mut c_void, document: *mut c_void) -> *mut c_void;
     fn web_xhr_fetch(
         settings_object: *mut c_void,
-        host_defined: *mut c_void,
         request: *mut c_void,
         xhr: *mut c_void,
         sync_send: *mut c_void,
@@ -260,7 +261,6 @@ unsafe impl Trace for ResponseObject {
 
 #[derive(Trace)]
 struct CachedResponseObject {
-    #[gc(untraced)]
     wrapper_world: WrapperWorld,
     /// NB: The object is of the wrapper world, which only reads it back as it is, with StoredValue::raw().
     object: StoredValue,
@@ -1558,15 +1558,11 @@ impl XMLHttpRequest {
             // NB: See process_response().
 
             // 10. Set this’s fetch controller to the result of fetching req with processRequestBodyChunkLength set to processRequestBodyChunkLength, processRequestEndOfBody set to processRequestEndOfBody, and processResponse set to processResponse.
-            // SAFETY: The settings object, the host defined data, the request and this are live, and LibWeb returns a live
-            //         fetch controller.
+            give_request_origin_of_wrapper_world(vm, &request, associated_realm);
+            // SAFETY: The settings object, the request and this are live, and LibWeb returns a live fetch controller.
             let fetch_controller = unsafe {
                 CppFetchController::from_raw(web_xhr_fetch(
                     settings_object_of_realm(vm, associated_realm).as_ptr(),
-                    associated_realm
-                        .host_defined()
-                        .expect("a realm of LibWeb has host defined data")
-                        .as_ptr(),
                     request.as_ptr(),
                     cell_into_abi(*this),
                     core::ptr::null_mut(),
@@ -1598,15 +1594,12 @@ impl XMLHttpRequest {
             // NB: See process_response_consume_body().
 
             // 3. Set this’s fetch controller to the result of fetching req with processResponseConsumeBody set to processResponseConsumeBody and useParallelQueue set to true.
-            // SAFETY: The settings object, the host defined data, the request, this and the flags are live, and LibWeb
-            //         returns a live fetch controller.
+            give_request_origin_of_wrapper_world(vm, &request, associated_realm);
+            // SAFETY: The settings object, the request, this and the flags are live, and LibWeb returns a live fetch
+            //         controller.
             let fetch_controller = unsafe {
                 CppFetchController::from_raw(web_xhr_fetch(
                     settings_object_of_realm(vm, associated_realm).as_ptr(),
-                    associated_realm
-                        .host_defined()
-                        .expect("a realm of LibWeb has host defined data")
-                        .as_ptr(),
                     request.as_ptr(),
                     cell_into_abi(*this),
                     sync_send.as_ptr().cast(),

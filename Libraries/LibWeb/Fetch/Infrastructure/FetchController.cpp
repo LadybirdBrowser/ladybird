@@ -9,7 +9,6 @@
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/Task.h>

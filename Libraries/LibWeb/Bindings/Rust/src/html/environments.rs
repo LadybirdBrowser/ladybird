@@ -9,10 +9,10 @@
 //! state of the surrounding agent that they keep. C++ callers reach these algorithms, and those of the environment
 //! settings objects, through the exports at the end of the module.
 
-use core::cell::{OnceCell, RefCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -31,8 +31,8 @@ use crate::bindings::environment_settings_object::{
 use crate::bindings::global_object::{CppWindow, global_object_is_window, window_from_global_object};
 use crate::bindings::intrinsics::css_style_sheet_is_exposed;
 use crate::bindings::realm_data::realm_data;
-use crate::bindings::world_realms::register_realm_of_world;
 use crate::bindings::wrapper::{create_wrapper, remember_global_object_wrapper};
+use crate::bindings::wrapper_world::{WrapperWorld, main_world};
 use crate::dom::mutation_observer::MutationObserversOfAgent;
 use crate::html::microtask_queue::{EventLoopOfAgent, Microtask, perform_a_microtask_checkpoint};
 use crate::html::window_proxy::ensure_window_proxy_object;
@@ -45,8 +45,8 @@ unsafe extern "C" {
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
 ///
-/// The realm execution context of a new realm, which C++ keeps in this cell, as the environment settings object of the
-/// realm, or else the owner of a realm of a wrapper world, does. Only these bindings read it.
+/// The realm execution context of a new realm, which the environment settings object of the realm keeps in this cell,
+/// or for a realm of a wrapper world other than the main one, its Window.
 #[derive(Trace)]
 pub(crate) struct RealmExecutionContext {
     context: OwnedExecutionContext,
@@ -59,6 +59,16 @@ impl EmbedderValue for RealmExecutionContext {
     const CLASS: &'static EmbedderClass<Self> = &REALM_EXECUTION_CONTEXT_CLASS;
 }
 
+impl RealmExecutionContext {
+    pub(crate) fn realm(&self) -> Gc<Realm> {
+        self.context.realm().expect("a realm execution context has a realm")
+    }
+
+    pub(crate) fn context(&self) -> NonNull<ExecutionContext> {
+        self.context.as_non_null()
+    }
+}
+
 /// The realm execution context in the RealmExecutionContext cell that C++ passes.
 ///
 /// # Safety
@@ -67,7 +77,7 @@ impl EmbedderValue for RealmExecutionContext {
 pub(crate) unsafe fn realm_execution_context_of_cell(cell: NonNull<c_void>) -> NonNull<ExecutionContext> {
     // SAFETY: Guaranteed by the caller.
     let cell = unsafe { Gc::<EmbedderCell<RealmExecutionContext>>::from_non_null(cell.cast()) };
-    cell.context.as_non_null()
+    cell.context()
 }
 
 /// The realm of the realm execution context in the RealmExecutionContext cell that C++ passes.
@@ -109,6 +119,13 @@ pub(crate) struct AgentData {
     /// remember them for their realm, see wrapper.rs. The agent keeps them, so that a realm whose set up never
     /// finishes leaves nothing behind that outlives the heap of its VM.
     pub(crate) global_object_wrappers_of_realms_being_set_up: GcRefCell<Vec<Gc<Object>>>,
+    /// Main-world wrapper identity is shared by all realms that can directly observe each other's object graphs. For
+    /// windows that boundary is the similar-origin window agent, not Page; workers naturally get their own worker agent
+    /// and therefore their own main world. Cross-origin windows in one WebContent process currently share the process's
+    /// SimilarOriginWindowAgent; proper agent-cluster separation is future work.
+    pub(crate) main_world: Cell<Option<WrapperWorld>>,
+    /// The wrapper worlds other than the main one, by name.
+    pub(crate) extension_worlds: GcRefCell<HashMap<Utf16String, WrapperWorld>>,
     /// The hashes of the date strings that the agent logged it could not parse, see diagnostic_hooks.rs.
     #[gc(untraced)]
     pub(crate) logged_unrecognized_date_string_hashes: RefCell<HashSet<u64>>,
@@ -541,20 +558,18 @@ pub extern "C" fn web_html_is_secure_context(settings: &LentCppCell<cpp_class::E
 /// NB: agent is given as whether its agent cluster's cross-origin isolation mode is "none", which is all these steps read
 ///     of it, and is the agent of the current thread. The customizations are given as the Bindings::Wrappable that the
 ///     global object wraps and, for a browsing context, the WindowProxy that is the global this binding, whose exotic
-///     object this creates in the new realm if it has none yet. The realm execution context is returned in a new
-///     RealmExecutionContext cell, which the caller keeps alive.
+///     object this creates in the new realm if it has none yet.
 ///
 /// # Safety
 ///
 /// `global` must be the start of the cell of a live Bindings::Wrappable, and `window_proxy` null or a live
 /// HTML::WindowProxy.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
+pub(crate) unsafe fn create_a_new_javascript_realm(
+    vm: &Vm,
     cross_origin_isolation_mode_is_none: bool,
     global: NonNull<c_void>,
     window_proxy: Option<NonNull<c_void>>,
-) -> NonNull<c_void> {
-    let vm = Vm::of_this_thread();
+) -> Gc<EmbedderCell<RealmExecutionContext>> {
     let cell = REALM_EXECUTION_CONTEXT_CLASS.allocate(vm, |_| RealmExecutionContext {
         context: OwnedExecutionContext::create(0, 0, 0),
     });
@@ -563,8 +578,8 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     let create_global_object = |realm: Gc<Realm>| -> Gc<Object> {
         // SAFETY: The realm is live, and the caller guarantees that the global is.
         let wrapper = unsafe { create_wrapper(vm, realm, global) };
-        // NB: Until the bindings remember the global object wrapper for its realm, which waits for C++ to set up the
-        //     realm's [[HostDefined]], the realm is reachable only through the realm execution context, which the GC
+        // NB: Until the bindings remember the global object wrapper for its realm, which waits for the realm's
+        //     [[HostDefined]] to be set, the realm is reachable only through the realm execution context, which the GC
         //     does not see once it is off the execution context stack, and the wrapper keeps the realm alive through
         //     its shape. The agent keeps the wrapper alive until then.
         agent_data(vm)
@@ -613,27 +628,61 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     //     the same order. The intrinsic remains available to WebAssembly.
 
     // 6. Return realm execution context.
-    cell.as_non_null().cast()
+    cell
 }
 
-/// Sets the [[HostDefined]] field of the realm of the realm execution context, a new RealmExecutionContext cell, to
-/// the host defined data, a Bindings::HostDefined, and makes the world of the realm remember its global object.
+/// create_a_new_javascript_realm(), for C++, which keeps the RealmExecutionContext cell that this returns alive.
 ///
 /// # Safety
 ///
-/// `realm_execution_context` must be a live RealmExecutionContext cell, and `host_defined` a live cell.
+/// As for create_a_new_javascript_realm().
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
+    cross_origin_isolation_mode_is_none: bool,
+    global: NonNull<c_void>,
+    window_proxy: Option<NonNull<c_void>>,
+) -> NonNull<c_void> {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { create_a_new_javascript_realm(vm, cross_origin_isolation_mode_is_none, global, window_proxy) }
+        .as_non_null()
+        .cast()
+}
+
+/// Sets the [[HostDefined]] field of the new realm of the realm execution context to the settings object, which for a
+/// realm of a wrapper world other than the main one is that of its principal realm, and lets the wrapper world remember
+/// the global object of the realm as the wrapper of its global.
+pub(crate) fn set_host_defined_of_new_realm(
+    vm: &Vm,
+    realm_execution_context: Gc<EmbedderCell<RealmExecutionContext>>,
+    settings_object: &CppEnvironmentSettingsObject,
+    wrapper_world: WrapperWorld,
+) {
+    let realm = realm_execution_context.realm();
+    // SAFETY: The settings object is a live cell of the heap that the realm is in.
+    unsafe { realm.set_host_defined(NonNull::new(settings_object.as_ptr())) };
+    realm_data(vm, realm).wrapper_world.set(Some(wrapper_world));
+    remember_global_object_wrapper(vm, realm);
+}
+
+/// set_host_defined_of_new_realm(), for the principal realm of the settings object.
+///
+/// # Safety
+///
+/// `realm_execution_context` must be a live RealmExecutionContext cell.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_set_host_defined_of_new_realm(
     realm_execution_context: NonNull<c_void>,
-    host_defined: NonNull<c_void>,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
 ) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let realm = unsafe { realm_of_cell(realm_execution_context) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { realm.set_host_defined(Some(host_defined)) };
-    remember_global_object_wrapper(vm, realm);
-    register_realm_of_world(vm, realm, realm_execution_context);
+    let vm = settings_object.vm();
+    set_host_defined_of_new_realm(
+        vm,
+        // SAFETY: Guaranteed by the caller.
+        unsafe { Gc::from_non_null(realm_execution_context.cast()) },
+        &CppEnvironmentSettingsObject::from_lent(settings_object),
+        main_world(vm),
+    );
 }
 
 /// The Bindings::Wrappable that the global object of the realm of the realm execution context, a RealmExecutionContext
@@ -651,7 +700,7 @@ pub unsafe extern "C" fn web_html_global_of_realm_execution_context(
     wrappable_of(&global_object).expect("the global object of a realm of LibWeb wraps a global")
 }
 
-/// The realm must have its host defined data.
+/// The [[HostDefined]] of the realm must be set.
 pub(crate) fn initialize_window_web_interfaces(realm: Gc<Realm>) {
     crate::bindings::intrinsics::initialize_window_global_object(Vm::of_this_thread(), realm);
     // The pages of an extension and its content scripts get the extension API's chrome object instead.
@@ -673,28 +722,11 @@ pub(crate) fn initialize_window_web_interfaces(realm: Gc<Realm>) {
 
 /// # Safety
 ///
-/// `realm_execution_context` must be a live RealmExecutionContext cell whose realm has its host defined data.
+/// `realm_execution_context` must be a live RealmExecutionContext cell whose realm has its [[HostDefined]] set.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(realm_execution_context: NonNull<c_void>) {
     // SAFETY: Guaranteed by the caller.
     initialize_window_web_interfaces(unsafe { realm_of_cell(realm_execution_context) });
-}
-
-/// The [[HostDefined]] field of the realm of the realm execution context, a RealmExecutionContext cell: the
-/// Web::Bindings::HostDefined that LibWeb set, or null if it set none yet.
-///
-/// # Safety
-///
-/// `realm_execution_context` must be a live RealmExecutionContext cell.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_host_defined_of_realm_execution_context(
-    realm_execution_context: NonNull<c_void>,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let realm = unsafe { realm_of_cell(realm_execution_context) };
-    realm
-        .host_defined()
-        .map_or(core::ptr::null_mut(), |host_defined| host_defined.as_ptr())
 }
 
 /// Pushes the realm execution context, a RealmExecutionContext cell, onto the execution context stack.

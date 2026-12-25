@@ -23,7 +23,8 @@
 
 use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Value, Vm};
 
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_if_set_up};
+use crate::bindings::realm_data::wrapper_world_if_set_up;
+use crate::bindings::wrapper_world::WrapperWorld;
 
 /// raw_native!() for a native function of LibWeb that script calls: the function that it makes checks that what the
 /// native function returns or throws is of the wrapper world of the realm of the function, which is the current realm.

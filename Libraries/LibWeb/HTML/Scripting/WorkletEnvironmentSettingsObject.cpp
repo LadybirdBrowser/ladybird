@@ -7,7 +7,6 @@
 #include <LibGC/Heap.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/Scripting/WorkletEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/WorkletGlobalScope.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
@@ -38,7 +37,7 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     //    - The policy container: inheritedPolicyContainer.
     //    - The cross-origin isolated capability: outsideSettings's cross-origin isolated capability.
     //    - The time origin: outsideSettings's time origin.
-    auto settings_object = GC::Heap::the().allocate<WorkletEnvironmentSettingsObject>(execution_context, *global_scope,
+    auto settings_object = GC::Heap::the().allocate<WorkletEnvironmentSettingsObject>(page, execution_context, *global_scope,
         inherited_api_base_url, inherited_policy_container, outside_settings);
 
     // 6. Set settings object's id to a new unique opaque string, creation URL to inheritedAPIBaseURL, top-level
@@ -49,7 +48,7 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     settings_object->set_top_level_origin(outside_settings.top_level_origin());
 
     // 7. Set realm's [[HostDefined]] field to settings object.
-    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
+    Bindings::set_host_defined_of_new_realm(execution_context, settings_object);
 
     // AD-HOC: Worklet global scopes are execution-ready as soon as the realm exists; no script fetch
     //         precedes readiness (module fetching happens per addModule() call).
@@ -69,8 +68,8 @@ static DOM::RustFFI::EnvironmentSettingsObjectState* create_state(URL::URL const
     return state;
 }
 
-WorkletEnvironmentSettingsObject::WorkletEnvironmentSettingsObject(GC::Ref<GC::Cell> execution_context, WorkletGlobalScope& global_scope, URL::URL const& api_base_url, NonnullRefPtr<PolicyContainer> policy_container, EnvironmentSettingsObject& outside_settings)
-    : EnvironmentSettingsObject(execution_context, global_scope, create_state(api_base_url, outside_settings), outside_settings.agent_cluster_id(), outside_settings.agent_cluster_cross_origin_isolation_mode())
+WorkletEnvironmentSettingsObject::WorkletEnvironmentSettingsObject(GC::Ref<Page> page, GC::Ref<GC::Cell> execution_context, WorkletGlobalScope& global_scope, URL::URL const& api_base_url, NonnullRefPtr<PolicyContainer> policy_container, EnvironmentSettingsObject& outside_settings)
+    : EnvironmentSettingsObject(page, execution_context, global_scope, create_state(api_base_url, outside_settings), outside_settings.agent_cluster_id(), outside_settings.agent_cluster_cross_origin_isolation_mode())
     , m_policy_container(move(policy_container))
 {
 }

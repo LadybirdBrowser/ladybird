@@ -25,12 +25,6 @@
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 
-namespace Web::Bindings {
-
-class PrincipalHostDefined;
-
-}
-
 namespace Web::HTML {
 
 enum class RunScriptDecision {
@@ -107,8 +101,6 @@ public:
     double time_origin() const;
 
     Page& page();
-    // NB: The [[HostDefined]] field of the principal realm, which every realm of a wrapper world for the global names.
-    Bindings::PrincipalHostDefined& principal_host_defined();
     // The object that the global object wraps, which is the same in every world.
     Bindings::Wrappable& global_object_impl();
     Bindings::Wrappable const& global_object_impl() const;
@@ -130,12 +122,14 @@ public:
 
 protected:
     // NB: The settings object takes ownership of the state.
-    EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context, GC::Ref<DOM::EventTarget> global_scope, DOM::RustFFI::EnvironmentSettingsObjectState*, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode);
+    EnvironmentSettingsObject(GC::Ref<Page>, GC::Ref<GC::Cell> realm_execution_context, GC::Ref<DOM::EventTarget> global_scope, DOM::RustFFI::EnvironmentSettingsObjectState*, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
 private:
     EnvironmentSettingsObjectAddress m_address;
+
+    GC::Ref<Page> m_page;
 
     GC::Ptr<EventLoop> m_responsible_event_loop;
 

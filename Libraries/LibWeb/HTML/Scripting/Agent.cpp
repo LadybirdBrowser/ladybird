@@ -4,31 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 
 namespace Web::HTML {
-
-Bindings::WrapperWorld& Agent::main_world()
-{
-    if (!m_main_world)
-        m_main_world = GC::Heap::the().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Main);
-    return *m_main_world;
-}
-
-Bindings::WrapperWorld const& Agent::main_world() const
-{
-    return const_cast<Agent&>(*this).main_world();
-}
-
-Bindings::WrapperWorld& Agent::extension_world(Utf16String const& name)
-{
-    return *m_extension_worlds.ensure(name, [] {
-        return GC::make_root(GC::Heap::the().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Extension));
-    });
-}
 
 Agent::~Agent() = default;
 

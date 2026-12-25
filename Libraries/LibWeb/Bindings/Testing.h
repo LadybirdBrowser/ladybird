@@ -56,20 +56,21 @@ WEB_API ScriptResultForTesting evaluate_script_for_testing(HTML::EnvironmentSett
 // realm of the settings object, whose value is what the script completes with.
 WEB_API ScriptResultForTesting evaluate_script_into_global_for_testing(HTML::EnvironmentSettingsObject&, Utf16String const& source, Utf16FlyString const& name);
 
-// The same, in the realm of a realm execution context from create_a_realm_of_wrapper_world_for_window(), such as one of
-// a world other than the main one, with the context pushed onto the execution context stack while the script runs.
+// The same, in the realm of a realm execution context from realm_execution_context_of_wrapper_world_for_window(), such as
+// one of a world other than the main one, with the context pushed onto the execution context stack while the script
+// runs.
 WEB_API ScriptResultForTesting evaluate_script_in_realm_for_testing(GC::Cell& realm_execution_context, Utf16String const& source);
 
 // Defines a property of the name on the global object of the realm of the settings object, whose value is the wrapper
 // of the wrappable in that realm.
 WEB_API void define_global_for_testing(HTML::EnvironmentSettingsObject&, Utf16FlyString const& name, Wrappable&);
 
-// The same, in the realm of a realm execution context from create_a_realm_of_wrapper_world_for_window().
+// The same, in the realm of a realm execution context from realm_execution_context_of_wrapper_world_for_window().
 WEB_API void define_global_in_realm_for_testing(GC::Cell& realm_execution_context, Utf16FlyString const& name, Wrappable&);
 
 // Whether the wrappable has a wrapper in the realm of the settings object, or of a realm execution context from
-// create_a_realm_of_wrapper_world_for_window(), without creating one. Unlike a WeakRef, which keeps the identity of the
-// wrapper of its target, this lets a test see that a wrapper that nothing references is collected.
+// realm_execution_context_of_wrapper_world_for_window(), without creating one. Unlike a WeakRef, which keeps the
+// identity of the wrapper of its target, this lets a test see that a wrapper that nothing references is collected.
 WEB_API bool has_wrapper_for_testing(HTML::EnvironmentSettingsObject&, Wrappable&);
 WEB_API bool has_wrapper_in_realm_for_testing(GC::Cell& realm_execution_context, Wrappable&);
 

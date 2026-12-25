@@ -56,6 +56,7 @@ pub(crate) mod world_boundary;
 pub(crate) mod world_realms;
 mod world_value;
 pub(crate) mod wrapper;
+pub(crate) mod wrapper_world;
 
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, Gc, Realm, Throw, ThrowCompletionOr, Value, Vm};

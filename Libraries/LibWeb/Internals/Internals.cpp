@@ -32,7 +32,6 @@
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetState.h>
@@ -1144,17 +1143,9 @@ void web_internals_active_media_session_state(HTML::Window&, void* context, WebD
 void web_internals_now_playing_state_for_testing(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
 FlatPtr web_internals_devtools_properties_text(void* context, DevToolsPropertiesSteps, bool with_prototype);
-GC::Cell* web_internals_world_realm_execution_context(HTML::Window&, FlatPtr world_name);
 GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject&, GC::Cell& world_realm, FlatPtr source);
 bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, HTML::EnvironmentSettingsObject&);
 bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
-}
-
-// The realm execution context of the realm that the window has in the world of the name, made on first use.
-GC::Cell* web_internals_world_realm_execution_context(HTML::Window& window, FlatPtr world_name)
-{
-    auto& wrapper_world = HTML::relevant_agent(window).extension_world(Utf16String::from_raw(world_name));
-    return Bindings::realm_execution_context_of_wrapper_world_for_window(window, wrapper_world).ptr();
 }
 
 // A classic script of the source, which the caller gives up, of the realm that the global object of the settings object

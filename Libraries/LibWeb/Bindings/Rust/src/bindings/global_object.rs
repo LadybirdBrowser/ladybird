@@ -24,11 +24,11 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable};
-use crate::bindings::realm_data::WrapperWorld;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::principal_realm_of_window;
 #[cfg(web_idl_bindings)]
 use crate::bindings::wrapper::interface_name_of_wrappable;
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};

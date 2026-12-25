@@ -20,13 +20,11 @@ use libwebcommon_rust::high_resolution_time::clocks::coarsen_time;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::realm_data::realm_data;
 use crate::html::environments::realm_execution_context;
 use crate::html::worker_global_scope::{WorkerGlobalScope, WorkerGlobalScopeRef};
 use crate::html::{window_environment_settings_object, worker_environment_settings_object};
 
 unsafe extern "C" {
-    fn web_bindings_principal_realm_settings_object(host_defined: *mut c_void) -> *mut c_void;
     /// The steps of is_secure_context() that LibWebCommon runs. A null origin is null.
     fn web_html_is_secure_context_given_top_level(
         top_level_creation_url: &RustUrl,
@@ -57,21 +55,12 @@ pub(crate) fn relevant_settings_object(global_object: Gc<Object>) -> CppEnvironm
     settings_object_of_realm(Vm::of_this_thread(), global_object.shape().realm())
 }
 
-/// The settings object of the realm, https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object,
-/// which LibWeb is asked for once per realm.
-pub(crate) fn settings_object_of_realm(vm: &Vm, realm: Gc<Realm>) -> CppEnvironmentSettingsObject {
-    let data = realm_data(vm, realm);
-    if let Some(settings_object) = data.settings_object() {
-        return settings_object;
-    }
-    let host_defined = realm.host_defined().expect("a realm of LibWeb has host defined data");
-    // SAFETY: The host defined data of a realm of LibWeb is a live Web::Bindings::HostDefined, and LibWeb returns the
-    //         live settings object of the realm.
-    let settings_object = CppEnvironmentSettingsObject(unsafe {
-        CppCell::from_raw(web_bindings_principal_realm_settings_object(host_defined.as_ptr()))
-    });
-    data.set_settings_object(&settings_object);
-    settings_object
+/// https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object
+pub(crate) fn settings_object_of_realm(_vm: &Vm, realm: Gc<Realm>) -> CppEnvironmentSettingsObject {
+    // A realm has a [[HostDefined]] field, which contains the realm's settings object.
+    let host_defined = realm.host_defined().expect("a realm of LibWeb has a settings object");
+    // SAFETY: The [[HostDefined]] of a realm of LibWeb is a live settings object, which the realm keeps alive.
+    unsafe { CppEnvironmentSettingsObject::from_raw(host_defined.as_ptr()) }
 }
 
 /// The VM and the realm of a settings object that LibWeb's C++ passes an entry point.

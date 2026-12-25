@@ -8,7 +8,6 @@
 #include <LibAudio/SpscAudioFrameRing.h>
 #include <LibCore/EventLoop.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/WebAudio/RustFFI.h>
 

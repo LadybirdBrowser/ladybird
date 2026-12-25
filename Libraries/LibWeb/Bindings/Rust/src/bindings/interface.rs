@@ -44,13 +44,14 @@ use crate::bindings::intrinsics::{
     ensure_interface_object, ensure_interface_prototype_object, interface_prototype_in_table,
 };
 use crate::bindings::platform_object::preserve_identity_of_wrapper;
-use crate::bindings::realm_data::{world_data, wrapper_world_of};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::{
     web_bindings_relevant_settings_object_of_node_document, web_bindings_settings_object_exposes_experimental_member,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world_realms::{realm_of_world_for_window, window_of_realm};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
     run_in_realm_of_world,
@@ -560,7 +561,7 @@ pub(crate) fn wrap<T: Interface>(cx: &BrandedCallContext<'_>, object: Ref<T>) ->
         return wrapper.upcast();
     }
 
-    if let Some(wrapper) = world_data(vm, realm).wrappers.wrapper_for(cell_header_of(object)) {
+    if let Some(wrapper) = wrapper_world.wrappers().wrapper_for(cell_header_of(object)) {
         return wrapper;
     }
     // NB: The wrapper is in the realm that the relevant global object of the object, if that is a Window, has in the
@@ -574,12 +575,12 @@ pub(crate) fn wrap<T: Interface>(cx: &BrandedCallContext<'_>, object: Ref<T>) ->
         });
     // NB: Creating the realm of the Window in the world sets up its web interfaces, which may have wrapped the object.
     if wrapper_realm != realm
-        && let Some(wrapper) = world_data(vm, realm).wrappers.wrapper_for(cell_header_of(object))
+        && let Some(wrapper) = wrapper_world.wrappers().wrapper_for(cell_header_of(object))
     {
         return wrapper;
     }
     let wrapper = create_wrapper(vm, wrapper_realm, object);
-    register_wrapper_outside_main_world(vm, wrapper_realm, object, wrapper);
+    register_wrapper_outside_main_world(vm, wrapper_world, object, wrapper);
     wrapper.upcast()
 }
 
@@ -608,10 +609,11 @@ pub(crate) fn construct_wrapper<T: Interface>(
     );
     let wrapper = create_wrapper(vm, realm, object);
     wrapper.set_prototype(vm, Some(prototype));
-    if wrapper_world_of(vm, realm).is_main_world() {
+    let wrapper_world = wrapper_world_of(vm, realm);
+    if wrapper_world.is_main_world() {
         object.main_world_wrapper.set(Some(wrapper));
     } else {
-        register_wrapper_outside_main_world(vm, realm, object, wrapper);
+        register_wrapper_outside_main_world(vm, wrapper_world, object, wrapper);
     }
     wrapper
 }
@@ -682,12 +684,12 @@ fn cell_header_of<T: Interface>(object: Ref<T>) -> Gc<CellHeader> {
 
 fn register_wrapper_outside_main_world<T: Interface>(
     vm: &Vm,
-    realm: Gc<Realm>,
+    wrapper_world: WrapperWorld,
     object: Ref<T>,
     wrapper: Gc<HostObject>,
 ) {
-    world_data(vm, realm)
-        .wrappers
+    wrapper_world
+        .wrappers()
         .set_wrapper(vm, cell_header_of(object), wrapper.upcast());
 }
 

@@ -8,8 +8,6 @@
 #include <AK/Diagnostics.h>
 #include <AK/HashMap.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
