@@ -75,8 +75,7 @@ pub fn enter_jit_code(vm: &Vm, frame: NonNull<ExecutionContext>) -> JitResult {
     let executable = executable_of(frame_ref);
     // NB: The executable keeps its code attached while JIT code may run frames of it, even if it is discarded
     //     meanwhile (see Executable::detach_discarded_jit_code_if_unused()).
-    let entry = executable.jit_code(vm).expect("the executable has JIT code").entry();
-    enter_from_native_code(vm, frame, entry)
+    enter_from_native_code(vm, frame, executable.jit_entry(vm))
 }
 
 /// Continues the running frame, which the interpreter is running at the loop back edge `pc`, in its executable's JIT

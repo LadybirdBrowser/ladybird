@@ -7,7 +7,6 @@
 //! Installed JIT code and the JIT state of an executable.
 
 use core::cell::{Cell, OnceCell, RefCell};
-use core::ffi::c_void;
 use core::ops::ControlFlow;
 
 use ak::Zone;
@@ -933,6 +932,17 @@ impl Executable {
         drop(code);
     }
 
+    /// Where new frames of the executable enter its installed JIT code, or if it has none, what has the interpreter run
+    /// them. `vm` is the VM whose heap the executable lives in.
+    ///
+    /// OPTIMIZATION: Calls in JIT code go through the same entry, so it is likely in the CPU caches, unlike the JitCode.
+    pub fn jit_entry(&self, vm: &Vm) -> JitEntry {
+        let (table, slot) = self
+            .jit_entry_table_slot(vm)
+            .expect("the executable has a JIT entry slot");
+        table.entry(slot)
+    }
+
     /// The executable's attached JIT code, if any. `vm` is the VM whose heap the executable lives in.
     pub fn jit_code<'vm>(&self, vm: &'vm Vm) -> Option<&'vm JitCode> {
         let (table, slot) = self.jit_entry_table_slot(vm)?;
@@ -1104,7 +1114,7 @@ impl Executable {
             .jit_entry_table_slot(vm)
             .expect("only executables with a JIT entry slot are compiled");
         self.measure_hinted_shape_exits(&code.snapshot_executable(0).property_cache_sizes);
-        table.set_entry(slot, Some(code.entry() as *const c_void));
+        table.set_entry(slot, Some(code.entry()));
         table.attach_code(slot, code, defer_gc);
         self.set_jit_compile_state(CompileState::Installed);
         self.head.tier_up_budget.set(tier_up_budget);
