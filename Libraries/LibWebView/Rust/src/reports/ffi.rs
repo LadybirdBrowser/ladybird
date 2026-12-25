@@ -12,6 +12,7 @@ use crate::ffi_bytes::{FfiBytes, OnBytes};
 use crate::rust_panic::abort_on_panic;
 
 use super::ReportDetail;
+use super::crash_report::{CapturedCrash, Crash, Frame, ModuleFile, SignalContext, TerminationKind};
 use super::crash_report_list::{CrashReportList, FailedAttempt, PendingReport};
 use super::diagnostics::CrashReportDiagnostics;
 use super::submission::{
@@ -31,6 +32,139 @@ unsafe fn hand_over_details(details: &[ReportDetail], context: *mut c_void, on_d
         // SAFETY: The caller gives a callback that takes the context.
         unsafe { on_detail(context, label, value, detail.is_code) };
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FfiCrashFrame {
+    pub is_valid: bool,
+    pub binary: FfiBytes,
+    pub address: u64,
+    pub description: FfiBytes,
+}
+
+impl FfiCrashFrame {
+    /// # Safety
+    /// The fields lend their bytes for `'a`.
+    unsafe fn to_frame<'a>(self) -> Frame<'a> {
+        // SAFETY: The caller lends the bytes.
+        let (binary, description) = unsafe { (self.binary.as_slice(), self.description.as_slice()) };
+        Frame {
+            is_valid: self.is_valid,
+            binary,
+            address: self.address,
+            description,
+        }
+    }
+}
+
+#[repr(C)]
+pub struct FfiCrashModuleFile {
+    pub binary: FfiBytes,
+    pub path: FfiBytes,
+}
+
+#[repr(C)]
+pub struct FfiCrashSignalContext {
+    pub program_counter: FfiCrashFrame,
+    pub return_address: FfiCrashFrame,
+    pub return_address_is_candidate: bool,
+    pub has_fault_address: bool,
+    pub fault_address: u64,
+}
+
+/// What a crash handler recorded. The pointers are null for what it did not.
+#[repr(C)]
+pub struct FfiCapturedCrash {
+    pub signal: i32,
+    pub code: i32,
+    pub context: *const FfiCrashSignalContext,
+    pub failure_kind: u32,
+    pub failure_message: FfiBytes,
+    pub failure_message_is_truncated: bool,
+    pub executable: *const FfiBytes,
+}
+
+#[repr(C)]
+pub struct FfiCrash {
+    pub browser_name: FfiBytes,
+    pub process: FfiBytes,
+    pub crashed_at: i64,
+    pub description: FfiBytes,
+    pub platform_features: FfiBytes,
+    pub vulkan_device: FfiBytes,
+    pub webgl_render_node: FfiBytes,
+    pub webgl_renderer: FfiBytes,
+    pub termination_kind: TerminationKind,
+    pub termination_value: i32,
+    /// Null if the process left no record.
+    pub captured: *const FfiCapturedCrash,
+    pub stack: *const FfiCrashFrame,
+    pub stack_size: usize,
+    pub module_files: *const FfiCrashModuleFile,
+    pub module_file_count: usize,
+}
+
+/// Hands `on_text` the text of the report of a crash.
+///
+/// # Safety
+/// `crash` must lend what it points to for the call, and `on_text` must accept `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn webview_write_crash_report(crash: &FfiCrash, context: *mut c_void, on_text: OnBytes) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the crash, and gives a callback that takes the context.
+        unsafe {
+            let [browser_name, process, description, platform_features] = [
+                crash.browser_name,
+                crash.process,
+                crash.description,
+                crash.platform_features,
+            ]
+            .map(|bytes| bytes.to_string_lossy());
+            let captured = crash.captured.as_ref().map(|captured| CapturedCrash {
+                signal: captured.signal,
+                code: captured.code,
+                context: captured.context.as_ref().map(|context| SignalContext {
+                    program_counter: context.program_counter.to_frame(),
+                    return_address: context.return_address.to_frame(),
+                    return_address_is_candidate: context.return_address_is_candidate,
+                    fault_address: context.has_fault_address.then_some(context.fault_address),
+                }),
+                failure_kind: captured.failure_kind,
+                failure_message: captured.failure_message.as_slice(),
+                failure_message_is_truncated: captured.failure_message_is_truncated,
+                executable: captured.executable.as_ref().map(|executable| executable.as_slice()),
+            });
+            let text = Crash {
+                browser_name: &browser_name,
+                process: &process,
+                crashed_at: crash.crashed_at,
+                description: &description,
+                platform_features: &platform_features,
+                devices: [
+                    ("Compositor Vulkan device", crash.vulkan_device.as_slice()),
+                    ("WebGL EGL render node", crash.webgl_render_node.as_slice()),
+                    ("WebGL GL_RENDERER", crash.webgl_renderer.as_slice()),
+                ],
+                termination_kind: crash.termination_kind,
+                termination_value: crash.termination_value,
+                captured,
+                stack: ak::slice_from_raw_parts(crash.stack, crash.stack_size)
+                    .iter()
+                    .map(|frame| frame.to_frame())
+                    .collect(),
+                module_files: ak::slice_from_raw_parts(crash.module_files, crash.module_file_count)
+                    .iter()
+                    .map(|file| ModuleFile {
+                        binary: file.binary.as_slice(),
+                        path: file.path.as_slice(),
+                    })
+                    .collect(),
+            }
+            .write_report();
+            on_text(context, FfiBytes::from_slice(text.as_bytes()));
+        }
+    });
 }
 
 /// Hands over the time of the crash, in seconds since the Unix epoch, if the report says when that was, and then what
