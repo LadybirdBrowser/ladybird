@@ -909,6 +909,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     case Task::FinishSeeking:
     case Task::PauseIfEndedPlayback:
     case Task::NotifyAboutTextTrackChange:
+    case Task::ApplyAudibility:
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
         }),
