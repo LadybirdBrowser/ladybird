@@ -887,8 +887,9 @@ function(_rust_crate_add_tests)
             list(GET test 1 binary)
             set(run "${binary}")
             if (APPLE)
-                # cargo test raises the limit on open files, which on macOS is too low for some of the tests.
-                set(run /bin/sh -c "ulimit -n 10240 2>/dev/null; exec \"$0\"" "${binary}")
+                # cargo test raises the limit on open files, which on macOS is too low for some of the tests. CMake
+                # would split the command at a semicolon.
+                set(run /bin/sh -c "ulimit -n 10240 2>/dev/null || true && exec \"$0\"" "${binary}")
             endif()
             add_test(NAME Rust/${crate}/${name} COMMAND ${run} WORKING_DIRECTORY "${package_dir}")
             # Like cargo test, which runs each test binary on its own with as many threads as there are cores.
@@ -899,6 +900,7 @@ function(_rust_crate_add_tests)
         add_custom_target(${crate}-test ${run_commands}
             WORKING_DIRECTORY "${package_dir}"
             USES_TERMINAL
+            VERBATIM
         )
         add_dependencies(${crate}-test ${crate}-test-binaries)
     endforeach()
