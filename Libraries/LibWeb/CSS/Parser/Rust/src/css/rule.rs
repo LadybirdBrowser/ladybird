@@ -772,7 +772,7 @@ impl NativeRuleList {
         let mut namespaces = Vec::new();
         let _ = self.visit_rules(&mut |rule| {
             match rule.rule_type() {
-                NativeRuleType::Import => {}
+                NativeRuleType::Import | NativeRuleType::LayerStatement => {}
                 NativeRuleType::Namespace => namespaces.push(rule.namespace().unwrap()),
                 _ => return std::ops::ControlFlow::Break(()),
             }
