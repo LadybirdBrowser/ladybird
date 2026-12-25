@@ -816,9 +816,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((entries, index)) = self.accessor_call_entries(cache, AccessorPart::Getter) else {
             return Ok(None);
         };
-        if !self.may_inline_callee_case(index) {
-            return Ok(None);
-        }
         let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
         self.try_inline_getter_call(index, getter, InlineValue::Node(object), dst)
     }
