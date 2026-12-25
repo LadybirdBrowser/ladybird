@@ -2216,11 +2216,7 @@ void Element::set_custom_property_data(Optional<CSS::PseudoElement> pseudo_eleme
         }
         if (current->parent() == data)
             return;
-        OrderedHashMap<Utf16FlyString, CSS::StyleProperty> animated_values;
-        current->for_each_declared_value([&](Utf16FlyString const& name, CSS::StyleProperty const& property) {
-            animated_values.set(name, property);
-        });
-        install_custom_property_data(read, pseudo_element, CSS::CustomPropertyData::create_animation_overlay(move(animated_values), move(data)), CSS::IsAnimationOverlay::Yes);
+        install_custom_property_data(read, pseudo_element, current->animation_overlay_laid_over(data), CSS::IsAnimationOverlay::Yes);
         return;
     }
     install_custom_property_data(read, pseudo_element, move(data), CSS::IsAnimationOverlay::No);

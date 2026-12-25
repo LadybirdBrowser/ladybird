@@ -610,7 +610,8 @@ impl StyleEngine {
     /// Has the values of `overlay`, a sample of the animations of `node`, or of its pseudo-element of `pseudo_kind`,
     /// over its record `record`, follow the font it animates: each value that the animations leave alone and that
     /// computes to another one against that font, such as an `em` length, joins the overlay as it computes against it.
-    /// Answers whether the engine could compute them.
+    /// Answers the element's own custom properties that compute to another value against it, or none where the engine
+    /// could not compute them.
     ///
     /// NB: The record keeps the values its own font gives, which the transitions of those properties end at.
     pub(crate) fn follow_animated_font(
@@ -619,7 +620,7 @@ impl StyleEngine {
         pseudo_kind: Option<u8>,
         record: &Arc<Record>,
         overlay: &mut crate::css::animated_overlay::AnimatedOverlay,
-    ) -> bool {
+    ) -> Option<Vec<(usize, crate::css::custom_properties::CustomPropertyEntry)>> {
         use crate::css::animated_overlay::overlay_wins;
         use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, property_id};
 
@@ -641,7 +642,7 @@ impl StyleEngine {
         }
         // NB: The style of an element computes against the animated font it inherits already.
         if !animates_font {
-            return true;
+            return Some(Vec::new());
         }
         let font = super::drive::AnimatedFontValues {
             target: computed::ComputedStyleTarget::new(node, pseudo_kind.unwrap_or(u8::MAX)),
@@ -655,10 +656,8 @@ impl StyleEngine {
             engine.retained.live_style = Some(live);
             computed.transpose()
         });
-        let Some(Some(followed)) = followed else {
-            return false;
-        };
-        let followed = computed::ViewLonghands::of_record(&followed);
+        let followed_record = followed??;
+        let followed = computed::ViewLonghands::of_record(&followed_record);
         for property in FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID {
             // NB: An animation of the property wins over what the font makes of it, but where an important declaration
             //     wins over the animation. An inherited value is the parent's, whatever the element's font.
@@ -677,7 +676,26 @@ impl StyleEngine {
                 overlay.set_following_animated_font(property, value.clone(), result_of_transition);
             }
         }
-        true
+        let (Some(followed), Some(base)) = (followed_record.custom_properties(), record.custom_properties()) else {
+            return Some(Vec::new());
+        };
+        if Arc::ptr_eq(followed, base) {
+            return Some(Vec::new());
+        }
+        // NB: What an element inherits is its parent's, whatever its own font.
+        Some(
+            followed
+                .own_values
+                .iter()
+                .filter(|(name_raw, entry)| {
+                    entry.declared.is_some()
+                        && base
+                            .get(*name_raw)
+                            .is_some_and(|beneath| beneath.value.data() != entry.value.data())
+                })
+                .map(|(name_raw, entry)| (name_raw, entry.clone()))
+                .collect(),
+        )
     }
 
     /// Answer a read of `node`'s style, or of one of its pseudo-elements', for a document live style

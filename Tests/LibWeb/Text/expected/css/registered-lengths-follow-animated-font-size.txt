@@ -1,0 +1,36 @@
+plain before: font-size: 10px, --own: 10px, --down: 20px, --chain: 20px, margin-left: 10px; child --down: 20px, margin-left: 20px
+plain at half: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+plain later: font-size: 25px, --own: 25px, --down: 50px, --chain: 50px, margin-left: 25px; child --down: 50px, margin-left: 50px
+plain with --own animated: font-size: 25px, --own: 150px, --down: 50px, --chain: 50px, margin-left: 150px; child --down: 50px, margin-left: 50px
+plain with only the font moved: font-size: 20px, --own: 150px, --down: 40px, --chain: 40px, margin-left: 150px; child --down: 40px, margin-left: 40px
+plain with --own no longer animated: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+plain with --down declared anew: font-size: 20px, --own: 20px, --down: 60px, --chain: 60px, margin-left: 20px; child --down: 60px, margin-left: 60px
+plain back at the start: font-size: 10px, --own: 10px, --down: 30px, --chain: 30px, margin-left: 10px; child --down: 30px, margin-left: 30px
+plain at half again: font-size: 20px, --own: 20px, --down: 60px, --chain: 60px, margin-left: 20px; child --down: 60px, margin-left: 60px
+plain after: font-size: 10px, --own: 10px, --down: 30px, --chain: 30px, margin-left: 10px; child --down: 30px, margin-left: 30px
+important before: font-size: 10px, --own: 10px, --down: 20px, --chain: 20px, margin-left: 10px; child --down: 20px, margin-left: 20px
+important at half: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+important later: font-size: 25px, --own: 25px, --down: 50px, --chain: 50px, margin-left: 25px; child --down: 50px, margin-left: 50px
+important with --own animated: font-size: 25px, --own: 25px, --down: 50px, --chain: 50px, margin-left: 25px; child --down: 50px, margin-left: 50px
+important with only the font moved: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+important with --own no longer animated: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+important with --down declared anew: font-size: 20px, --own: 20px, --down: 60px, --chain: 60px, margin-left: 20px; child --down: 60px, margin-left: 60px
+important back at the start: font-size: 10px, --own: 10px, --down: 30px, --chain: 30px, margin-left: 10px; child --down: 30px, margin-left: 30px
+important at half again: font-size: 20px, --own: 20px, --down: 60px, --chain: 60px, margin-left: 20px; child --down: 60px, margin-left: 60px
+important after: font-size: 10px, --own: 10px, --down: 30px, --chain: 30px, margin-left: 10px; child --down: 30px, margin-left: 30px
+transition before: font-size: 10px, --own: 10px, --down: 20px, --chain: 20px, margin-left: 10px; child --down: 20px, margin-left: 20px
+transition started: font-size: 10px, --own: 10px, --down: 20px, --chain: 20px, margin-left: 10px; child --down: 20px, margin-left: 20px
+transition at half: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+transition restyled: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+transitions: font-size, margin-left
+transition finished: font-size: 30px, --own: 30px, --down: 60px, --chain: 60px, margin-left: 30px; child --down: 60px, margin-left: 60px
+font from --down at 200: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+font from --down at 300: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+font from --down at 400: font-size: 20px, --own: 20px, --down: 40px, --chain: 40px, margin-left: 20px; child --down: 40px, margin-left: 40px
+composing over its own: font-size: 20px, --own: 100px, --down: 40px, --chain: , margin-left: 0px; child --down: 40px, margin-left: 40px
+composing over none: font-size: 20px, --own: 100px, --down: 0px, --chain: , margin-left: 0px; child --down: 0px, margin-left: 0px
+composing over none at 600: font-size: 20px, --own: 120px, --down: 0px, --chain: , margin-left: 0px; child --down: 0px, margin-left: 0px
+composing over none at 500: font-size: 20px, --own: 100px, --down: 0px, --chain: , margin-left: 0px; child --down: 0px, margin-left: 0px
+with only the font animated: font-size: 20px, --own: 0px, --down: 0px, --chain: , margin-left: 0px; child --down: 0px, margin-left: 0px
+pseudo-element --own: 20px
+pseudo-element --own after: 10px
