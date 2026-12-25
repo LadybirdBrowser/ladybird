@@ -13,6 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::adopt::adopt;
 use super::attr::GetOrRemove;
@@ -4640,6 +4641,21 @@ pub fn document_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_r
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
 pub fn document_fallback_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_rust::Url {
     node(cx, document).document_object().fallback_base_url()
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#cookie-averse-document-object
+pub fn document_is_cookie_averse(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    super::document::is_cookie_averse(node(cx, document))
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
+pub fn document_has_browsing_context(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    node(cx, document).document_core().has_browsing_context()
+}
+
+/// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
+pub fn document_active_sandboxing_flag_set(cx: impl OnMainThread, document: &NodeCell) -> SandboxingFlagSet {
+    super::document::active_sandboxing_flag_set(node(cx, document))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-compatmode

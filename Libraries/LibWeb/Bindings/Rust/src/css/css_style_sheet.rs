@@ -205,7 +205,9 @@ impl CSSStyleSheet {
     pub(crate) fn css_rules(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSRuleList>> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
-            return Err(security_error("Can't access the rules of cross-origin stylesheets."));
+            return Err(Exception::security_error(
+                "Can't access the rules of cross-origin stylesheets.",
+            ));
         }
 
         // 2. Return a read-only, live CSSRuleList object representing the CSS rules.
@@ -222,7 +224,9 @@ impl CSSStyleSheet {
     pub(crate) fn insert_rule(&self, cx: &BrandedCallContext<'_>, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
-            return Err(security_error("Can't call insert_rule() on cross-origin stylesheets."));
+            return Err(Exception::security_error(
+                "Can't call insert_rule() on cross-origin stylesheets.",
+            ));
         }
 
         // 2. If the disallow modification flag is set, throw a NotAllowedError DOMException.
@@ -268,7 +272,9 @@ impl CSSStyleSheet {
     pub(crate) fn delete_rule(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
-            return Err(security_error("Can't call delete_rule() on cross-origin stylesheets."));
+            return Err(Exception::security_error(
+                "Can't call delete_rule() on cross-origin stylesheets.",
+            ));
         }
 
         // 2. If the disallow modification flag is set, throw a NotAllowedError DOMException.
@@ -446,10 +452,6 @@ impl CSSStyleSheet {
         // The removeRule(index) method must run the same steps as deleteRule().
         self.delete_rule(cx, index.unwrap_or(0))
     }
-}
-
-fn security_error(message: &str) -> Exception {
-    Exception::Dom("SecurityError", Utf16String::from_utf8(message))
 }
 
 fn not_allowed_error(message: &str) -> Exception {

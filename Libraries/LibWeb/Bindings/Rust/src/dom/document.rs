@@ -10,7 +10,10 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
-use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
+use libjs_rust::api::{
+    MarkedVec, Trace, Value, Vm, date_from_time, hour_from_time, local_time, min_from_time, month_from_time,
+    sec_from_time, year_from_time,
+};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
@@ -26,6 +29,7 @@ use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
 use libweb_rust::web_animations::TimelineRecordRef;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::collection::new_collection;
 use super::dom_implementation::DOMImplementation;
@@ -64,6 +68,7 @@ use crate::dom::event::{AnyEvent, Event};
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node_list::NodeList;
 use crate::dom::range::Range;
+use crate::file_api::file::File;
 use crate::html::before_unload_event::create_before_unload_event_for_create_event;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::dom_string_list::DOMStringList;
@@ -1022,9 +1027,7 @@ enum DocumentString {
     CharacterSet = 1,
     ContentType = 2,
     Referrer = 3,
-    LastModified = 4,
-    DesignMode = 5,
-    Domain = 6,
+    DesignMode = 4,
 }
 
 /// The booleans of a document that web_dom_document_boolean() reads.
@@ -1033,15 +1036,6 @@ enum DocumentString {
 enum DocumentBoolean {
     HasFocus = 0,
     PictureInPictureEnabled = 1,
-}
-
-/// The strings of a document that web_dom_document_set_string() sets.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum DocumentSetString {
-    Domain = 0,
-    Cookie = 1,
-    DesignMode = 2,
 }
 
 /// The objects of a document that web_dom_document_object() reads.
@@ -1054,13 +1048,10 @@ enum DocumentObject {
 
 unsafe extern "C" {
     fn web_dom_document_string(document: *mut c_void, which: DocumentString) -> usize;
-    fn web_dom_document_cookie(exception: *mut HookException, document: *mut c_void, result: *mut usize) -> bool;
-    fn web_dom_document_set_string(
-        exception: *mut HookException,
-        document: *mut c_void,
-        which: DocumentSetString,
-        value: usize,
-    ) -> bool;
+    fn web_dom_document_last_modified(document: *mut c_void, milliseconds_since_epoch: *mut i64) -> bool;
+    fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
+    fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
+    fn web_dom_document_set_design_mode(exception: *mut HookException, document: *mut c_void, value: usize) -> bool;
     fn web_dom_document_boolean(document: *mut c_void, which: DocumentBoolean) -> bool;
     pub(crate) fn web_dom_document_scrolling_element(document: *mut c_void) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
@@ -1126,7 +1117,40 @@ pub(crate) fn referrer(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResu
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-lastmodified
 pub(crate) fn last_modified(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    document_string(this, DocumentString::LastModified)
+    // The lastModified attribute, on getting, must return the date and time of the Document's source file's last
+    // modification, in the user's local time zone, in the following format:
+
+    // 1. The month component of the date.
+    // 2. A U+002F SOLIDUS character (/).
+    // 3. The day component of the date.
+    // 4. A U+002F SOLIDUS character (/).
+    // 5. The year component of the date.
+    // 6. A U+0020 SPACE character.
+    // 7. The hours component of the time.
+    // 8. A U+003A COLON character (:).
+    // 9. The minutes component of the time.
+    // 10. A U+003A COLON character (:).
+    // 11. The seconds component of the time.
+
+    // The Document's source file's last modification date and time must be derived from relevant features of the
+    // networking protocols used, e.g. from the value of the HTTP `Last-Modified` header of the document, or from
+    // metadata in the file system for local files. If the last modification date and time are not known, the attribute
+    // must return the current date and time in the above format.
+    let mut milliseconds_since_epoch = 0;
+    // SAFETY: The node is a live document.
+    if !unsafe { web_dom_document_last_modified(document_ptr(this), &raw mut milliseconds_since_epoch) } {
+        milliseconds_since_epoch = File::default_last_modified();
+    }
+    let time = local_time(milliseconds_since_epoch as f64);
+    Ok(Utf16String::from_utf8(&format!(
+        "{:02}/{:02}/{} {:02}:{:02}:{:02}",
+        month_from_time(time) + 1,
+        date_from_time(time),
+        year_from_time(time),
+        hour_from_time(time),
+        min_from_time(time),
+        sec_from_time(time)
+    )))
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hidden
@@ -1256,14 +1280,6 @@ pub(super) fn registry_pointer(registry: Option<Ref<CustomElementRegistry>>) -> 
     registry.map_or(core::ptr::null_mut(), cell_into_abi)
 }
 
-fn set_document_string(this: &DomNode, which: DocumentSetString, value: &Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the string is lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_set_string(exception, document_ptr(this), which, value.raw_identity())
-    })?;
-    Ok(())
-}
-
 /// https://dom.spec.whatwg.org/#dom-document-implementation
 pub(crate) fn implementation(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMImplementation>> {
     Ok(kept_object(this, cx, KeptObject::Implementation, |vm| {
@@ -1305,33 +1321,114 @@ pub(crate) fn fragment_directive(this: &DomNode, cx: &BrandedCallContext<'_>) ->
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain
 pub(crate) fn domain(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
+    // 1. Let effectiveDomain be this's origin's effective domain.
+    // SAFETY: The node is a live document.
+    let origin = unsafe { CppDocument::from_raw(document_ptr(this)) }.origin();
+    let effective_domain = origin.effective_domain();
+
+    // 2. If effectiveDomain is null, then return the empty string.
+    let Some(effective_domain) = effective_domain else {
+        return Ok(UsvString::from_ascii_string(Utf16String::default()));
+    };
+
+    // 3. Return effectiveDomain, serialized.
     // NB: The serialization of a host is ASCII.
-    Ok(UsvString::from_ascii_string(document_string(
-        this,
-        DocumentString::Domain,
-    )?))
+    Ok(UsvString::from_ascii_string(Utf16String::from_utf8(
+        &effective_domain.serialization,
+    )))
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain
-pub(crate) fn set_domain(this: &DomNode, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
-    set_document_string(this, DocumentSetString::Domain, value.as_utf16_string())
-}
+pub(crate) fn set_domain(this: &DomNode, cx: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
+    // 1. If this's browsing context is null, then throw a "SecurityError" DOMException.
+    if !dom_bindings::document_has_browsing_context(cx, this.cell()) {
+        return Err(Exception::security_error(
+            "Document.domain setter requires a browsing context",
+        ));
+    }
 
-/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
-pub(crate) fn cookie(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    let mut cookie = 0;
+    // 2. If this's active sandboxing flag set has its sandboxed document.domain browsing context flag set, then throw a
+    //    "SecurityError" DOMException.
+    if dom_bindings::document_active_sandboxing_flag_set(cx, this.cell())
+        .contains(SandboxingFlagSet::SANDBOXED_DOCUMENT_DOMAIN)
+    {
+        return Err(Exception::security_error("Document.domain setter is sandboxed"));
+    }
+
+    // 3. Let effectiveDomain be this's origin's effective domain.
     // SAFETY: The node is a live document.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_cookie(exception, document_ptr(this), &raw mut cookie)
-    })?;
-    // SAFETY: LibWeb wrote an owned string where the call completed normally.
-    // NB: The cookie string is converted to a JS value as is, as the C++ bindings did.
-    Ok(unsafe { Utf16String::from_raw_owned(cookie) })
+    let origin = unsafe { CppDocument::from_raw(document_ptr(this)) }.origin();
+    let effective_domain = origin.effective_domain();
+
+    // 4. If effectiveDomain is null, then throw a "SecurityError" DOMException.
+    let Some(effective_domain) = effective_domain else {
+        return Err(Exception::security_error(
+            "Document.domain setter called on a Document with a null effective domain",
+        ));
+    };
+
+    // 5. If the given value is not a registrable domain suffix of and is not equal to effectiveDomain, then throw a
+    //    "SecurityError" DOMException.
+    if !is_a_registrable_domain_suffix_of_or_is_equal_to(value.as_utf16_string(), effective_domain) {
+        return Err(Exception::security_error(
+            "Document.domain setter called for an invalid domain",
+        ));
+    }
+
+    // FIXME: 6. If the surrounding agent's agent cluster's is origin-keyed is true, then return.
+
+    // FIXME: 7. Set this's origin's domain to the result of parsing the given value.
+
+    ak::dbgln!("(STUBBED) Document::set_domain(domain='{}')", value.to_utf8());
+    Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
-pub(crate) fn set_cookie(this: &DomNode, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
-    set_document_string(this, DocumentSetString::Cookie, value.as_utf16_string())
+pub(crate) fn cookie(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // On getting, if the document is a cookie-averse Document object, then the user agent must return the empty string.
+    if dom_bindings::document_is_cookie_averse(cx, this.cell()) {
+        return Ok(Utf16String::default());
+    }
+
+    // Otherwise, if the Document's origin is an opaque origin, the user agent must throw a "SecurityError" DOMException.
+    // SAFETY: The node is a live document.
+    if unsafe { CppDocument::from_raw(document_ptr(this)) }
+        .origin()
+        .is_opaque()
+    {
+        return Err(Exception::security_error("Document origin is opaque"));
+    }
+
+    // Otherwise, the user agent must return the cookie-string for the document's URL for a "non-HTTP" API, decoded using
+    // UTF-8 decode without BOM.
+    // SAFETY: The node is a live document, and LibWeb returns an owned string.
+    // NB: The cookie string is converted to a JS value as is, as the C++ bindings did.
+    Ok(unsafe { Utf16String::from_raw_owned(web_dom_document_cookie_string(document_ptr(this))) })
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
+pub(crate) fn set_cookie(this: &DomNode, cx: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
+    // On setting, if the document is a cookie-averse Document object, then the user agent must do nothing.
+    if dom_bindings::document_is_cookie_averse(cx, this.cell()) {
+        return Ok(());
+    }
+
+    // Otherwise, if the Document's origin is an opaque origin, the user agent must throw a "SecurityError" DOMException.
+    // SAFETY: The node is a live document.
+    if unsafe { CppDocument::from_raw(document_ptr(this)) }
+        .origin()
+        .is_opaque()
+    {
+        return Err(Exception::security_error("Document origin is opaque"));
+    }
+
+    // Otherwise, the user agent must act as it would when receiving a set-cookie-string for the document's URL via a
+    // "non-HTTP" API, consisting of the new value encoded as UTF-8.
+    // SAFETY: The node is a live document, and the string is lent for the call.
+    unsafe {
+        web_dom_document_receive_set_cookie_string(document_ptr(this), value.as_utf16_string().raw_identity());
+    };
+    Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-readystate
@@ -1360,7 +1457,10 @@ pub(crate) fn design_mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlR
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
 pub(crate) fn set_design_mode(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    set_document_string(this, DocumentSetString::DesignMode, &value)
+    // SAFETY: The node is a live document, and the string is lent for the call.
+    run_document_steps(this, |exception| unsafe {
+        web_dom_document_set_design_mode(exception, document_ptr(this), value.raw_identity())
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-visibilitystate

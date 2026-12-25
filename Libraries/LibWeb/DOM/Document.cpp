@@ -3263,39 +3263,6 @@ void Document::notify_of_readiness()
     WebExtensions::run_content_scripts_whose_time_came(*this);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-lastmodified
-Utf16String Document::last_modified() const
-{
-    // The lastModified attribute, on getting, must return the date and time of the Document's source file's
-    // last modification, in the user's local time zone, in the following format:
-
-    // 1. The month component of the date.
-    // 2. A U+002F SOLIDUS character (/).
-    // 3. The day component of the date.
-    // 4. A U+002F SOLIDUS character (/).
-    // 5. The year component of the date.
-    // 6. A U+0020 SPACE character.
-    // 7. The hours component of the time.
-    // 8. A U+003A COLON character (:).
-    // 9. The minutes component of the time.
-    // 10. A U+003A COLON character (:).
-    // 11. The seconds component of the time.
-
-    // The Document's source file's last modification date and time must be derived from relevant features
-    // of the networking protocols used, e.g. from the value of the HTTP `Last-Modified` header of the document,
-    // or from metadata in the file system for local files. If the last modification date and time are not known,
-    // the attribute must return the current date and time in the above format.
-    constexpr auto format_string = "%m/%d/%Y %H:%M:%S"sv;
-
-    if (m_last_modified.has_value()) {
-        auto last_modified = MUST(m_last_modified.value().to_string(format_string));
-        return Utf16String::from_ascii_without_validation(last_modified.bytes());
-    }
-
-    auto now = MUST(AK::UnixDateTime::now().to_string(format_string));
-    return Utf16String::from_ascii_without_validation(now.bytes());
-}
-
 Page& Document::page()
 {
     return m_page;
@@ -3326,19 +3293,8 @@ void Document::completely_finish_loading()
     RustFFI::rust_html_completely_finish_loading(this);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
-WebIDL::ExceptionOr<Utf16String> Document::cookie()
+Utf16String Document::cookie_string()
 {
-    // On getting, if the document is a cookie-averse Document object, then the user agent must return the empty string.
-    if (is_cookie_averse())
-        return Utf16String {};
-
-    // Otherwise, if the Document's origin is an opaque origin, the user agent must throw a "SecurityError" DOMException.
-    if (origin().is_opaque())
-        return WebIDL::SecurityError::create("Document origin is opaque"_utf16);
-
-    // Otherwise, the user agent must return the cookie-string for the document's URL for a "non-HTTP" API, decoded using
-    // UTF-8 decode without BOM.
     if (m_cookie_version_index.has_value()) {
         if (m_cookie_version == page().client().page_did_request_document_cookie_version(*m_cookie_version_index))
             return m_cookie;
@@ -3355,42 +3311,18 @@ WebIDL::ExceptionOr<Utf16String> Document::cookie()
     return Utf16String::from_utf8(cookie);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
-WebIDL::ExceptionOr<void> Document::set_cookie(Utf16View cookie_string)
+void Document::receive_set_cookie_string(Utf16View set_cookie_string)
 {
-    // On setting, if the document is a cookie-averse Document object, then the user agent must do nothing.
-    if (is_cookie_averse())
-        return {};
-
-    // Otherwise, if the Document's origin is an opaque origin, the user agent must throw a "SecurityError" DOMException.
-    if (origin().is_opaque())
-        return WebIDL::SecurityError::create("Document origin is opaque"_utf16);
-
-    // Otherwise, the user agent must act as it would when receiving a set-cookie-string for the document's URL via a
-    // "non-HTTP" API, consisting of the new value encoded as UTF-8.
-    auto cookie_string_utf8 = MUST(cookie_string.to_utf8());
-    if (auto cookie = HTTP::Cookie::parse_cookie(url(), cookie_string_utf8); cookie.has_value()) {
+    auto set_cookie_string_utf8 = MUST(set_cookie_string.to_utf8());
+    if (auto cookie = HTTP::Cookie::parse_cookie(url(), set_cookie_string_utf8); cookie.has_value()) {
         page().client().page_did_set_cookie(relevant_settings_object().id, m_url, cookie.value(), HTTP::Cookie::Source::NonHttp);
         reset_cookie_version();
     }
-
-    return {};
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#cookie-averse-document-object
 bool Document::is_cookie_averse() const
 {
-    // A Document object that falls into one of the following conditions is a cookie-averse Document object:
-
-    // * A Document object whose browsing context is null.
-    if (!browsing_context())
-        return true;
-
-    // * A Document whose URL's scheme is not an HTTP(S) scheme.
-    if (!url().scheme().is_one_of("http"sv, "https"sv))
-        return true;
-
-    return false;
+    return RustFFI::rust_dom_document_is_cookie_averse(this);
 }
 
 Utf16String Document::dump_dom_tree_as_json() const
@@ -3935,50 +3867,6 @@ GC::Ref<HTML::History> Document::history()
 GC::Ref<HTML::History> Document::history() const
 {
     return const_cast<Document*>(this)->history();
-}
-
-// https://html.spec.whatwg.org/multipage/origin.html#dom-document-domain
-Utf16String Document::domain() const
-{
-    // 1. Let effectiveDomain be this's origin's effective domain.
-    auto effective_domain = origin().effective_domain();
-
-    // 2. If effectiveDomain is null, then return the empty string.
-    if (!effective_domain.has_value())
-        return Utf16String {};
-
-    // 3. Return effectiveDomain, serialized.
-    return utf16_string_from_url_ascii(effective_domain->serialize());
-}
-
-// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain
-WebIDL::ExceptionOr<void> Document::set_domain(Utf16View domain)
-{
-    // 1. If this's browsing context is null, then throw a "SecurityError" DOMException.
-    if (!m_browsing_context)
-        return WebIDL::SecurityError::create("Document.domain setter requires a browsing context"_utf16);
-
-    // 2. If this's active sandboxing flag set has its sandboxed document.domain browsing context flag set, then throw a "SecurityError" DOMException.
-    if (has_flag(active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedDocumentDomain))
-        return WebIDL::SecurityError::create("Document.domain setter is sandboxed"_utf16);
-
-    // 3. Let effectiveDomain be this's origin's effective domain.
-    auto effective_domain = origin().effective_domain();
-
-    // 4. If effectiveDomain is null, then throw a "SecurityError" DOMException.
-    if (!effective_domain.has_value())
-        return WebIDL::SecurityError::create("Document.domain setter called on a Document with a null effective domain"_utf16);
-
-    // 5. If the given value is not a registrable domain suffix of and is not equal to effectiveDomain, then throw a "SecurityError" DOMException.
-    if (!is_a_registrable_domain_suffix_of_or_is_equal_to(domain, effective_domain.value()))
-        return WebIDL::SecurityError::create("Document.domain setter called for an invalid domain"_utf16);
-
-    // FIXME: 6. If the surrounding agent's agent cluster's is origin-keyed is true, then return.
-
-    // FIXME: 7. Set this's origin's domain to the result of parsing the given value.
-
-    dbgln("(STUBBED) Document::set_domain(domain='{}')", domain);
-    return {};
 }
 
 HTML::SandboxingFlagSet Document::active_sandboxing_flag_set() const
