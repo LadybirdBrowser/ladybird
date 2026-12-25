@@ -14,6 +14,7 @@
 overwrite: error: conflictAction overwrite is not supported
 file URL: error: Access denied for URL file:///etc/passwd
 blob of the page: error: Access denied for URL
+search with limit 0: 1
 erase: true
 onErased: true
 search after erase: 0

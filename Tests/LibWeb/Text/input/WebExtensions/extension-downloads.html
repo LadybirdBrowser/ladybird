@@ -78,6 +78,7 @@
         const pageBlob = URL.createObjectURL(new Blob(["page bytes"]));
         println(`blob of the page: ${await call(page, "download", { url: pageBlob, filename: `${token}-page.txt` })}`);
 
+        println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
         println(`erase: ${JSON.stringify(await call(page, "erase", { id: first })) === JSON.stringify([first])}`);
         const erased = await nextMessage(message => message.data.event === "onErased");
         println(`onErased: ${erased.data.argument === first}`);
@@ -97,7 +98,7 @@
         const canceled = (await ended(held)).data.argument;
         println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);
         await fetch(`${server.baseURL}/unblock/${holdToken}`);
-        println(`erase canceled: ${JSON.stringify(await call(page, "erase", { id: held })) === JSON.stringify([held])}`);
+        println(`erase canceled: ${JSON.stringify(await call(page, "erase", { id: held, limit: 0 })) === JSON.stringify([held])}`);
 
         println(`open: ${await call(page, "open", 1)}`);
 

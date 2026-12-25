@@ -307,7 +307,10 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         filename: text("filename")?,
         state: text("state")?,
         exists: optional_bool(details, "exists")?,
-        limit: number("limit")?.map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
+        // A limit of zero asks for all matching downloads.
+        limit: number("limit")?
+            .filter(|&limit| limit != 0)
+            .map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
     })
 }
 
