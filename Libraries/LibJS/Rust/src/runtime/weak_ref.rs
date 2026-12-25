@@ -5,11 +5,11 @@
  */
 
 use core::cell::Cell;
-use core::ptr::NonNull;
+
+use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::sweep::Sweep;
-use crate::gc::visitor::{Trace, Visitor};
 use crate::gc::weak_container::WeakContainer;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -20,28 +20,16 @@ use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJ
 use crate::runtime::realm::Realm;
 
 #[repr(C)]
+#[derive(Trace)]
 pub struct WeakRef {
     base: Object,
-    /// The object or symbol the WeakRef refers to, which is empty once it died.
+    /// The object or symbol the WeakRef refers to, which is empty once it died. It is held weakly, and
+    /// remove_dead_cells() hands its slot to a collection that moves cells.
+    #[gc(untraced = "remove_dead_cells() clears it once the target dies")]
     value: Cell<Value>,
-    last_execution_generation: Cell<u32>,
-    /// The execution generation of the VM, which visiting reads.
-    vm_execution_generation: NonNull<Cell<u32>>,
-}
-
-// SAFETY: Visits the target while the execution generation it was last used in is current, which keeps it alive for
-// the rest of the job as AddToKeptObjects does. Otherwise it is held weakly, and remove_dead_cells() forgets it once
-// it dies, or hands its slot to a collection that moves cells.
-unsafe impl Trace for WeakRef {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.base.trace(visitor);
-
-        // SAFETY: The VM owns the heap and destroys it before anything else, so it outlives every WeakRef.
-        let execution_generation = unsafe { self.vm_execution_generation.as_ref() }.get();
-        if execution_generation == self.last_execution_generation.get() {
-            self.value.trace(visitor);
-        }
-    }
+    /// The execution generation in which the WeakRef last added its target to the kept objects of the VM.
+    #[gc(untraced)]
+    last_execution_generation: Cell<u64>,
 }
 
 define_object_class!(WeakRef, extends: [Object], methods: {
@@ -54,6 +42,7 @@ impl WeakRef {
     pub fn new(vm: &Vm, realm: Gc<Realm>, value: Value, prototype: Gc<Object>) -> WeakRef {
         assert!(value.is_object() || value.is_symbol());
         preserve_identity_of_value_held_weakly(value);
+        vm.add_to_kept_objects(value);
         WeakRef {
             base: Object::new_with_prototype(
                 vm,
@@ -64,7 +53,6 @@ impl WeakRef {
             ),
             value: Cell::new(value),
             last_execution_generation: Cell::new(vm.head.execution_generation.get()),
-            vm_execution_generation: NonNull::from(&vm.head.execution_generation),
         }
     }
 
@@ -79,13 +67,28 @@ impl WeakRef {
         vm.register_weak_container(WeakContainer::new(object.as_gc(), WeakRef::remove_dead_cells));
     }
 
-    /// The target, or empty once it died.
+    /// The target, or empty once it died, without keeping it alive for the rest of the job as deref_target() does.
     pub fn value(&self) -> Value {
         self.value.get()
     }
 
-    pub fn update_execution_generation(&self, vm: &Vm) {
-        self.last_execution_generation.set(vm.head.execution_generation.get());
+    // 26.1.4.1 WeakRefDeref ( weakRef ), https://tc39.es/ecma262/#sec-weakrefderef
+    /// The target, or empty once it died.
+    pub fn deref_target(&self, vm: &Vm) -> Value {
+        // 1. Let target be weakRef.[[WeakRefTarget]].
+        let target = self.value.get();
+
+        // 2. If target is not empty, then
+        // NB: The WeakRef adds its target only once in a job, so that a loop does not grow the list.
+        let execution_generation = vm.head.execution_generation.get();
+        if !target.is_empty() && self.last_execution_generation.replace(execution_generation) != execution_generation {
+            // a. Perform AddToKeptObjects(target).
+            vm.add_to_kept_objects(target);
+        }
+
+        // b. Return target.
+        // 3. Return undefined.
+        target
     }
 
     fn remove_dead_cells(object: &Object, sweep: &Sweep<'_>) {

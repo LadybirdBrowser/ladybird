@@ -77,12 +77,10 @@ fn offsets() -> RuntimeOffsets {
         ecmascript_function_private_environment: 8,
         object_class_bits: 40,
         ecmascript_function_flag_has_rare_data: 8,
-        vm_execution_generation: 8 * VM_EXECUTION_GENERATION_WORD as u32,
     }
 }
 
 /// Words of the fake VM.
-const VM_EXECUTION_GENERATION_WORD: usize = 6;
 const VM_CURRENT_REALM_WORD: usize = 7;
 const VM_WORDS: usize = 9;
 #[cfg(target_arch = "x86_64")]
@@ -3948,7 +3946,6 @@ mod direct_calls {
             assert_ne!(machine.slot(r(5)), value::int32(99));
             assert_eq!(machine.vm[0], machine.frame.as_ptr() as u64);
             assert_eq!(machine.vm[3], callee.interpreter_stack.as_ptr() as u64);
-            assert_eq!(machine.vm[VM_EXECUTION_GENERATION_WORD], 1);
             assert_eq!(machine.program_counter(), program.offsets[1]);
             assert!(state.direct.finishes.is_empty());
             assert_eq!(state.generic_calls, 0);

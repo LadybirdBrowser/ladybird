@@ -2613,8 +2613,6 @@ pub struct RuntimeOffsets {
     /// The bit of `Object::class_bits` of an ECMAScript function that has
     /// a private environment field.
     pub ecmascript_function_flag_has_rare_data: u32,
-    /// `VmHead::execution_generation` (u32).
-    pub vm_execution_generation: u32,
 }
 
 /// How much one compile job inlines, in bytecode instructions of the callees.
