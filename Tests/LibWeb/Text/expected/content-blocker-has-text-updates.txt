@@ -1,0 +1,23 @@
+initial none records 0 attributes class
+sheet 0 supports false
+SyntaxError
+SyntaxError
+SyntaxError
+replace block
+restore none
+data block
+data none
+class block
+class none
+class block
+attribute none
+attribute block
+forced 100 runs 1
+added none
+reinserted block
+resize observer none
+iframe none
+replaced block
+restored none
+before URL change none
+after URL change block

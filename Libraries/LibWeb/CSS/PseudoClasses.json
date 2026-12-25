@@ -1,4 +1,8 @@
 {
+  "-libweb-content-blocked": {
+    "argument": "",
+    "style-engine-state": true
+  },
   "-libweb-html-document": {
     "argument": ""
   },

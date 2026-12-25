@@ -39,6 +39,7 @@ using ValueParsingContext = Variant<PropertyID, SpecialContext>;
 
 enum class ParsingMode {
     Normal,
+    ContentBlocker,
     SVGPresentationAttribute, // See https://svgwg.org/svg2-draft/types.html#presentation-attribute-css-value
 };
 

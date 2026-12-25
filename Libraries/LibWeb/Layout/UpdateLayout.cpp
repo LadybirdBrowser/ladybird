@@ -164,7 +164,7 @@ Layout::RustFFI::FfiLayoutUpdateInputs Document::first_layout_round_inputs() con
 // that wait to be renumbered and the top layer changes first, as the layout update's first round does.
 bool Document::let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker)
 {
-    if (blocker != Layout::RustFFI::FfiFlightBlocker::None)
+    if (blocker != Layout::RustFFI::FfiFlightBlocker::None || has_content_blocker_text_filters())
         return false;
     // The round views the style records the style update leaves it as a layout update does, inside an epoch that spans
     // both and ends behind the round.
