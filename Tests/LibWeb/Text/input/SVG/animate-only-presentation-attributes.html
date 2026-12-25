@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="200" height="100"></svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        for (const [target, property, value] of [
+            ["rect", "fill", "rgb(1, 2, 3)"],
+            ["rect", "letter-spacing", "4px"],
+            ["rect", "font-stretch", "50%"],
+            ["rect", "x", "4px"],
+            ["circle", "x", "4px"],
+            ["circle", "r", "4px"],
+            ["rect", "r", "4px"],
+            ["rect", "translate", "4px"],
+            ["rect", "rotate", "4deg"],
+            ["rect", "scale", "4"],
+            ["rect", "transform", "translate(4px)"],
+            ["rect", "transform-origin", "4px 4px"],
+            ["rect", "text-overflow", "ellipsis"],
+            ["rect", "white-space", "pre"],
+            ["rect", "margin-left", "4px"],
+            ["rect", "background-color", "rgb(1, 2, 3)"],
+        ]) {
+            const results = [];
+            for (const name of ["animate", "set"]) {
+                const element = document.createElementNS("http://www.w3.org/2000/svg", target);
+                svg.append(element);
+                const base = getComputedStyle(element)[property];
+                const animation = document.createElementNS("http://www.w3.org/2000/svg", name);
+                animation.setAttribute("attributeName", property);
+                animation.setAttribute("from", value);
+                animation.setAttribute("to", value);
+                animation.setAttribute("dur", "10s");
+                element.append(animation);
+                svg.setCurrentTime(5);
+                results.push(`${name}: ${getComputedStyle(element)[property] !== base}`);
+                element.remove();
+            }
+            println(`${property} of ${target}: ${results.join(", ")}`);
+        }
+        done();
+    });
+</script>

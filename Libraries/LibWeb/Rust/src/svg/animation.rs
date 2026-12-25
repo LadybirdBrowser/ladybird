@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ak::Utf16StringUnits;
+use ak::{Utf16FlyString, Utf16StringUnits};
 use libcompositing_rust::easing::Easing;
 use libgc_api::Trace;
 use libgfx_rust::path::PathVertex;
@@ -27,7 +27,7 @@ use super::attribute_parser::{
 };
 use super::path_parser::parse_utf16_path;
 use super::style_references::decode_fragment_identifier;
-use super::svg_element::parse_presentation_attribute;
+use super::svg_element::{parse_presentation_attribute, presentation_attribute_property};
 use crate::animations::animation::{AnimationHandle, AnimationKind, SmilHolder};
 use crate::animations::bindings_api::{parse_easing_function, set_effect_target_element};
 use crate::animations::easing::CompactEasing;
@@ -41,7 +41,7 @@ use crate::animations::procedures::Invalidate;
 use crate::animations::timeline_host::default_document_timeline;
 use crate::animations::timing::{FillMode, PlaybackDirection, SpecifiedEffectTiming, SpecifiedIterationDuration};
 use crate::css::calc::ANGLE_UNIT_NAMES;
-use crate::css::property_metadata::{property_id, property_id_from_name};
+use crate::css::property_metadata::property_id;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style_compute::{LENGTH_UNIT_CANONICAL_PX_RATIOS, px_length_unit};
 use crate::css::style_value::{
@@ -616,11 +616,17 @@ fn target_property(main_thread: &MainThread<'_>, element: NodeRef, target: NodeR
 
     // That is, when determining if ‘attributeName’ corresponds to an attribute name or a CSS property name, the
     // implementation must first search through the list of CSS properties for a matching property name.
-    // NB: Neither custom properties nor properties that cannot be animated have an animation.
-    let property_id = property_id_from_name(&attribute_name)?;
+    // AD-HOC: On the web, only the properties that the target has a presentation attribute for are animated this way,
+    //         and of those, not the ones below.
+    let attribute_name = Utf16FlyString::from_utf16(&attribute_name);
+    let property_id = presentation_attribute_property(target.class_id(), attribute_name.raw_identity())?;
     // FIXME: If no matching property is found, the implementation must search for a matching attribute on the target
     //        element.
-    (property_id != property_id::CUSTOM && is_animatable_property(property_id)).then_some(property_id)
+    (!matches!(
+        property_id,
+        property_id::TEXT_OVERFLOW | property_id::TRANSFORM | property_id::TRANSFORM_ORIGIN | property_id::WHITE_SPACE
+    ) && is_animatable_property(property_id))
+    .then_some(property_id)
 }
 
 // https://svgwg.org/specs/animations/#DurAttribute

@@ -74,7 +74,7 @@ fn state(element: &NodeRef) -> &SvgElementState {
 /// The property that the attribute whose qualified name is `name` sets on an element of the class `class`, if it is a
 /// presentation attribute there.
 /// https://svgwg.org/svg2-draft/styling.html#PresentationAttributes
-fn presentation_attribute_property(class: NodeClassId, name: usize) -> Option<u16> {
+pub(super) fn presentation_attribute_property(class: NodeClassId, name: usize) -> Option<u16> {
     let is_ellipse_or_circle = matches!(class, NodeClassId::SVGCircleElement | NodeClassId::SVGEllipseElement);
     let is_ellipse_or_rect = matches!(class, NodeClassId::SVGEllipseElement | NodeClassId::SVGRectElement);
     let is_gradient = class.is_a(NodeClassId::SVGGradientElement);
