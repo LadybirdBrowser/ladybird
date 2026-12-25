@@ -1475,12 +1475,13 @@ pub(super) fn run_moving_steps(
     node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
+    subtree_root: NodeRef,
 ) {
     node::moving_steps(main_thread, node);
     if !node.is_element() {
         return;
     }
-    element::moving_steps(main_thread, node, is_subtree_root, old_ancestor);
+    element::moving_steps(main_thread, node, is_subtree_root, old_ancestor, subtree_root);
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::moving_steps(main_thread, node, is_subtree_root, old_ancestor);
     }

@@ -1095,7 +1095,12 @@ pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: Nod
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-moving-steps
-pub(crate) fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef, old_ancestor: NodeRef) {
+pub(crate) fn moving_steps(
+    main_thread: &mut MainThread<'_>,
+    moved_node: NodeRef,
+    old_ancestor: NodeRef,
+    subtree_root: NodeRef,
+) {
     // 1. If movedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
     //    moving steps for movedNode's local name, then run the corresponding HTML element moving steps given
     //    movedNode, oldAncestor, and subtreeRoot.
@@ -1105,9 +1110,8 @@ pub(crate) fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef
     //    - movedNode's parser inserted flag is not set; or
     //    - movedNode's form owner is not a shadow-including inclusive descendant of subtreeRoot,
     //    then reset the form owner of movedNode.
-    // FIXME: Follow the spec here.
     if is_form_associated_element(moved_node) {
-        form_owner::form_associated_element_was_moved(main_thread, moved_node);
+        form_owner::form_associated_element_was_moved(main_thread, moved_node, subtree_root);
 
         // NB: A move can take the control out of a datalist or into one, which bars it from constraint validation, and
         //     its constraints move between forms and fieldsets like on a removal and an insertion.

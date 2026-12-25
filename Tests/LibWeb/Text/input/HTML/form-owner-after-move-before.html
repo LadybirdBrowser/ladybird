@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<form id="first"><input id="parser-inserted" name="parser-inserted"></form>
+<form id="second"></form>
+<div id="outside"></div>
+<div id="container"><table><form id="table-form"><tr><td><input name="in-table"></td></tr></form></table></div>
+<script>
+    test(() => {
+        const first = document.getElementById("first");
+        const second = document.getElementById("second");
+        const outside = document.getElementById("outside");
+
+        function names(form) {
+            return `[${[...form.elements].map(element => element.name).join(" ")}]`;
+        }
+
+        function report(label, control) {
+            println(`${label}: owner ${control.form ? control.form.id : "null"}, first ${names(first)}, second ${names(second)}`);
+        }
+
+        const parserInserted = document.getElementById("parser-inserted");
+        report("parser-inserted control", parserInserted);
+        second.moveBefore(parserInserted, null);
+        report("moved to the other form", parserInserted);
+        outside.moveBefore(parserInserted, null);
+        report("moved out of the forms", parserInserted);
+        first.moveBefore(parserInserted, null);
+        report("moved into a form", parserInserted);
+
+        const wrapper = document.createElement("div");
+        const nested = document.createElement("input");
+        nested.name = "nested";
+        wrapper.append(nested);
+        first.append(wrapper);
+        second.moveBefore(wrapper, null);
+        report("control in a moved subtree", nested);
+
+        const withAttribute = document.createElement("input");
+        withAttribute.name = "with-attribute";
+        withAttribute.setAttribute("form", "first");
+        first.append(withAttribute);
+        second.moveBefore(withAttribute, null);
+        report("control with a form attribute", withAttribute);
+
+        const container = document.getElementById("container");
+        const inTable = container.querySelector("input");
+        const tableForm = document.getElementById("table-form");
+        println(`misnested form: owner ${inTable.form?.id ?? "null"}, contains the control ${tableForm.contains(inTable)}`);
+        outside.moveBefore(container.firstChild, null);
+        println(`moved along with its owner: owner ${inTable.form?.id ?? "null"}`);
+        outside.moveBefore(inTable, null);
+        println(`moved without its owner: owner ${inTable.form?.id ?? "null"}`);
+
+        const root = document.createElement("div");
+        root.innerHTML = "<form id=a><input></form><form id=b></form>";
+        const disconnected = root.querySelector("input");
+        root.lastChild.moveBefore(disconnected, null);
+        println(`moved in a disconnected tree: owner ${disconnected.form?.id ?? "null"}`);
+    });
+</script>

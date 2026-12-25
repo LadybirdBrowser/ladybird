@@ -357,7 +357,7 @@ pub(crate) fn move_node(
         // 3. Run the moving steps with inclusiveDescendant, isSubtreeRoot, and oldParent.
         //    NOTE: Because the move algorithm is a separate primitive from insert and remove, it does not invoke the
         //          insertion steps or removing steps for inclusiveDescendant.
-        run_moving_steps(main_thread, inclusive_descendant, is_subtree_root, old_parent);
+        run_moving_steps(main_thread, inclusive_descendant, is_subtree_root, old_parent, node);
     });
 
     // 26. Queue a tree mutation record for oldParent with « », « node », oldPreviousSibling, and oldNextSibling.

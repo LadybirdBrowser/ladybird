@@ -43,6 +43,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::queries::is_before;
+use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
@@ -609,12 +610,20 @@ fn removing_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
 }
 
 /// The moving steps for form-associated elements.
-fn moving_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    if form_owner_is_in_another_tree(element) {
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#html-moving-steps
+fn moving_steps(main_thread: &mut MainThread<'_>, element: NodeRef, subtree_root: NodeRef) {
+    let is_parser_inserted =
+        association(element).is_some_and(|association| association.has_flag(FORM_ASSOCIATION_PARSER_INSERTED));
+    let form_owner_moved_along =
+        form_owner(element).filter(|&form| is_shadow_including_inclusive_descendant_of(form, subtree_root));
+
+    let Some(form) = form_owner_moved_along.filter(|_| is_parser_inserted) else {
         reset_form_owner(main_thread, element);
-    } else if let Some(form) = form_owner(element)
-        && is_submit_button(main_thread, element)
-    {
+        return;
+    };
+
+    // NB: The element may have become or stopped being the first submit button of its form.
+    if is_submit_button(main_thread, element) {
         crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
     }
 }
@@ -705,8 +714,12 @@ pub(crate) fn form_associated_element_was_removed(main_thread: &mut MainThread<'
     update_face_disabled_state(main_thread, element);
 }
 
-pub(crate) fn form_associated_element_was_moved(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    moving_steps(main_thread, element);
+pub(crate) fn form_associated_element_was_moved(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    subtree_root: NodeRef,
+) {
+    moving_steps(main_thread, element, subtree_root);
     update_face_disabled_state(main_thread, element);
 }
 

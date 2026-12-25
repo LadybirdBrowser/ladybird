@@ -1,0 +1,10 @@
+parser-inserted control: owner first, first [parser-inserted], second []
+moved to the other form: owner second, first [], second [parser-inserted]
+moved out of the forms: owner null, first [], second []
+moved into a form: owner first, first [parser-inserted], second []
+control in a moved subtree: owner second, first [parser-inserted], second [nested]
+control with a form attribute: owner first, first [parser-inserted with-attribute], second [nested]
+misnested form: owner table-form, contains the control false
+moved along with its owner: owner table-form
+moved without its owner: owner null
+moved in a disconnected tree: owner b
