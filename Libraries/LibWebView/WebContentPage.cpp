@@ -2545,7 +2545,7 @@ bool WebContentPage::document_may_use(Web::HTML::CrossProcessId document_id, Web
             return false;
         return m_file_permission_grants.find_first_index_if([&](auto const& grant) { return grant.document_id == document_id && grant.name == name; }).has_value();
     }
-    return manager.effective_state(name, *top_level_origin) == Web::Permissions::EffectiveState::Granted;
+    return manager.site_permission(name, *top_level_origin).effective_state == Web::Permissions::EffectiveState::Granted;
 }
 
 bool WebContentPage::hosts_a_local_file_document_that_may_use(Web::Permissions::PermissionName name) const
@@ -2627,7 +2627,7 @@ void WebContentPage::did_request_permission(Web::HTML::CrossProcessId document_i
 
     auto& manager = *view().session().permission_manager;
     if (!is_file) {
-        if (auto state = manager.effective_state(*permission_name, *top_level_origin); state != Web::Permissions::EffectiveState::Prompt) {
+        if (auto state = manager.site_permission(*permission_name, *top_level_origin).effective_state; state != Web::Permissions::EffectiveState::Prompt) {
             reply(state);
             return;
         }
@@ -2653,7 +2653,7 @@ void WebContentPage::did_request_permission(Web::HTML::CrossProcessId document_i
         return;
     }
 
-    auto generation_when_asked = manager.decision_generation(*permission_name, *top_level_origin);
+    auto generation_when_asked = manager.site_permission(*permission_name, *top_level_origin).decision_generation;
     // When the system hasn't yet let the browser use the feature either, the prompt says the system will ask next.
     auto show_os_hint = [&] {
         switch (*permission_name) {
@@ -2702,10 +2702,10 @@ void WebContentPage::did_request_permission(Web::HTML::CrossProcessId document_i
             // The answer counts only if nothing was decided for the site while the prompt was up: A decision made
             // elsewhere (in the site-info panel, e.g.) wins, and a document that's gone takes its prompt with it. And
             // requests that shared one prompt record its answer once, as the first of them records it.
-            auto still_relevant = page->hosted_document_with_id(document_id) && manager.decision_generation(permission_name, top_level_origin) == generation_when_asked;
+            auto still_relevant = page->hosted_document_with_id(document_id) && manager.site_permission(permission_name, top_level_origin).decision_generation == generation_when_asked;
             if (still_relevant)
                 manager.record_prompt_outcome(permission_name, top_level_origin, outcome);
-            state = manager.effective_state(permission_name, top_level_origin);
+            state = manager.site_permission(permission_name, top_level_origin).effective_state;
         }
 
         // The AudioServer hears of the permission before the page does, so the page's first request finds it in place.
@@ -2823,7 +2823,7 @@ String WebContentPage::microphone_state_for_testing() const
     state.set("systemRequests"sv, view().system_capture_requests_for_testing(CaptureDevice::Microphone));
     state.set("captureDecisions"sv, client().audio_capture_decision_count());
     state.set("captureRefusals"sv, client().audio_capture_refusal_count());
-    state.set("dismissals"sv, view().session().permission_manager->dismissals_for_testing(Web::Permissions::PermissionName::Microphone, view().permission_origin()));
+    state.set("dismissals"sv, view().session().permission_manager->site_permission(Web::Permissions::PermissionName::Microphone, view().permission_origin()).dismissals);
     return state.serialized();
 }
 
@@ -2845,7 +2845,7 @@ String WebContentPage::camera_state_for_testing() const
     JsonObject state;
     state.set("noticesShown"sv, view().capture_denied_notices_shown_for_testing(CaptureDevice::Camera));
     state.set("systemRequests"sv, view().system_capture_requests_for_testing(CaptureDevice::Camera));
-    state.set("dismissals"sv, view().session().permission_manager->dismissals_for_testing(Web::Permissions::PermissionName::Camera, view().permission_origin()));
+    state.set("dismissals"sv, view().session().permission_manager->site_permission(Web::Permissions::PermissionName::Camera, view().permission_origin()).dismissals);
     return state.serialized();
 }
 

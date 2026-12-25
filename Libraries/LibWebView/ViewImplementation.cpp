@@ -862,7 +862,7 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
         if (m_changed_favicon_while_hidden)
             blockers |= DiscardBlockers::ChangedFaviconWhileHidden;
         if (auto origin = permission_origin(); !origin.is_opaque()) {
-            if (session().permission_manager->effective_state(Web::Permissions::PermissionName::Notifications, origin) == Web::Permissions::EffectiveState::Granted)
+            if (session().permission_manager->site_permission(Web::Permissions::PermissionName::Notifications, origin).effective_state == Web::Permissions::EffectiveState::Granted)
                 blockers |= DiscardBlockers::MayShowNotifications;
         } else {
             // NB: A file: page's grant goes away with the page, so it would not even come back with the tab.
@@ -6051,7 +6051,7 @@ Vector<SitePermissionRow> ViewImplementation::site_permission_rows() const
 
     Vector<SitePermissionRow> rows;
     for (auto name : Web::Permissions::PERMISSION_NAMES) {
-        auto decision = manager.decision(name, origin);
+        auto decision = manager.site_permission(name, origin).decision;
         rows.append({
             .name = name,
             .decision = decision,
