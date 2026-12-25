@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    ::selection { background-color: rgb(1, 2, 3); }
+</style>
+<div id="outer"><p id="text">selected</p></div>
+<script>
+    // Content that becomes inert, or that user-select excludes, stops showing the selection it is in, and shows it again
+    // once it is neither.
+    const isHighlighted = async () => {
+        await animationFrame();
+        await animationFrame();
+        return internals.dumpDisplayList().includes("rgb(1, 2, 3)");
+    };
+
+    promiseTest(async () => {
+        getSelection().selectAllChildren(text);
+        println(`selected: ${await isHighlighted()}`);
+        outer.inert = true;
+        println(`inert: ${await isHighlighted()}`);
+        outer.inert = false;
+        println(`not inert: ${await isHighlighted()}`);
+        outer.style.userSelect = "none";
+        println(`user-select none: ${await isHighlighted()}`);
+        text.style.userSelect = "text";
+        println(`user-select text inside: ${await isHighlighted()}`);
+        text.style.userSelect = "";
+        println(`user-select none again: ${await isHighlighted()}`);
+        outer.style.userSelect = "";
+        println(`no user-select: ${await isHighlighted()}`);
+    });
+</script>

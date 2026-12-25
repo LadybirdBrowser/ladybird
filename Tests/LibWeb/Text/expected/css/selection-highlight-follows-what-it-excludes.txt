@@ -1,0 +1,7 @@
+selected: true
+inert: false
+not inert: true
+user-select none: false
+user-select text inside: true
+user-select none again: false
+no user-select: true

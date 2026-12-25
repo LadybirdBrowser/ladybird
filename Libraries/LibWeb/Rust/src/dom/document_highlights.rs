@@ -45,7 +45,7 @@ use super::tree_version::{character_data_version, dom_tree_version};
 use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_node_box};
 use crate::painting::paint_changes::{
     clear_custom_highlights, clear_search_text, clear_spelling_errors, custom_highlight_row_generation,
-    set_has_registered_custom_highlight_ranges,
+    set_has_registered_custom_highlight_ranges, user_select_generation,
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::selection::core::selection_range_of;
@@ -135,6 +135,8 @@ pub(crate) struct DocumentHighlights {
     /// Whether the page dims the document around its find-in-page matches.
     is_dimmed_for_find_in_page: Cell<bool>,
     custom_highlight_states_versions: Cell<CustomHighlightVersions>,
+    /// The generation of the `user-select` of the document's rows that the boxes of its selection were found at.
+    selection_user_select_generation: Cell<u64>,
     /// The version of the character data of the document that the elements custom highlights affect were found at.
     pub(super) custom_highlight_observers_character_data_version: Cell<u64>,
 }
@@ -231,6 +233,23 @@ fn take_flag(document: NodeRef, flag: u16) -> bool {
 fn invalidate(main_thread: &mut MainThread<'_>, document: NodeRef, stale_flags: u16) {
     set_flag(document, stale_flags, true);
     hooks::request_frame_for_pending_repaint(main_thread, document);
+}
+
+/// Notes that nodes of `document` became inert or stopped being so, which the selection excludes.
+pub(crate) fn inertness_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if selection_range_of(document).is_some() {
+        invalidate(main_thread, document, DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE);
+    }
+}
+
+/// Whether the `user-select` of a row of `document` changed since the last call, where the document has a selection.
+fn take_user_select_change(host: &DocumentHost, document: NodeRef, read: &BegunRead) -> bool {
+    if selection_range_of(document).is_none() {
+        return false;
+    }
+    let generation = user_select_generation(host, read);
+    let highlights = document.document_core().highlights().ensure();
+    highlights.selection_user_select_generation.replace(generation) != generation
 }
 
 /// Notes that the spelling markers of the text of `document` changed.
@@ -597,7 +616,8 @@ pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: En
     };
 
     let mut repaints = false;
-    if take_flag(document, DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE) {
+    let user_select_changed = take_user_select_change(host, document, read);
+    if take_flag(document, DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE) || user_select_changed {
         paint_selection(main_thread, host, document, read, selection_range_of(document));
         repaints = true;
     }

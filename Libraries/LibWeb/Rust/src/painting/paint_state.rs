@@ -62,6 +62,8 @@ pub struct PaintState {
     pub(crate) has_registered_custom_highlight_ranges: bool,
     /// Counts the rows tree builds made or retired that a registered custom highlight may cover.
     pub(crate) custom_highlight_row_generation: u64,
+    /// Counts the changes to the `user-select` of the rows, which tells what the selection excludes.
+    pub(crate) user_select_generation: u64,
 }
 
 /// Each row's committed style for one highlight pseudo-element.

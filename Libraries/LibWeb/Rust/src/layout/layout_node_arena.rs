@@ -3082,6 +3082,13 @@ impl LayoutNodeArena {
         self.set_node_flag(id, NodeFlag::FollowsPrincipalStyle, false);
         if groups == StyleGroupChange::Possible {
             self.invalidate_overflow_after_style_change(id, previous_payloads);
+            // SAFETY: The previous style record stays pinned until we replace it below.
+            let previous_user_select =
+                previous_payloads.map(|previous| unsafe { previous.view() }.misc_interaction().user_select);
+            let user_select = self.style_view(id).map(|style| style.misc_interaction().user_select);
+            if previous_user_select.is_some() && previous_user_select != user_select {
+                self.paint_state.user_select_generation += 1;
+            }
             if !self.data(id).first_child.get().is_invalid()
                 && previous_payloads
                     .zip(self.node_style_if_live(id))
