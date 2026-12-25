@@ -6,16 +6,47 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Function.h>
+#include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/String.h>
+#include <AK/Time.h>
+#include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
-#include <LibWebView/Authenticator.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/PasskeyPrompts.h>
 
 namespace WebView {
+
+// https://w3c.github.io/webauthn/#public-key-credential-source
+struct PublicKeyCredentialSource {
+    // https://w3c.github.io/webauthn/#public-key-credential-source-id
+    ByteBuffer id;
+    // https://w3c.github.io/webauthn/#public-key-credential-source-privatekey
+    // NB: This is a P-256 key as a DER PKCS #8 PrivateKeyInfo.
+    ByteBuffer private_key;
+    // https://w3c.github.io/webauthn/#public-key-credential-source-rpid
+    String rp_id;
+    // https://w3c.github.io/webauthn/#public-key-credential-source-userhandle
+    Optional<ByteBuffer> user_handle;
+    // Whether this is a client-side discoverable public key credential source.
+    bool is_resident_credential { false };
+    // https://w3c.github.io/webauthn/#signature-counter
+    // NB: A credential of a virtual authenticator can be one without a signature counter.
+    Optional<u32> sign_count { 0 };
+    // https://w3c.github.io/webauthn/#backup-eligibility
+    bool backup_eligibility { false };
+    // https://w3c.github.io/webauthn/#backup-state
+    bool backup_state { false };
+    Optional<Utf16String> user_name;
+    Optional<Utf16String> user_display_name;
+    // NB: When the authenticator made the credential and last gave an assertion with it, for the user to tell their
+    //     credentials apart. A credential from before the authenticator kept these has none.
+    Optional<UnixDateTime> creation_time {};
+    Optional<UnixDateTime> last_used_time {};
+};
 
 // What the built-in authenticator needs from the platform: a place for the private keys that other programs cannot
 // read, and a way to verify that the user of the device is present and agrees. Where the platform has no such way, the

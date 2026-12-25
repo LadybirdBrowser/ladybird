@@ -18,7 +18,7 @@ namespace WebView {
 
 // Listens for the adverts that Bluetooth Low Energy devices near the machine send. A phone that scanned the QR code of
 // a passkey ceremony answers with such an advert. This is the part of a ceremony with a phone that each platform does
-// in its own way: the rest of it is the same everywhere (HybridSession).
+// in its own way: the rest of it is the same everywhere (Passkeys).
 class WEBVIEW_API BluetoothAdvertScanner {
 public:
     AK_ALLOC_WITH_KMALLOC;

@@ -8,12 +8,9 @@
 //! which of the two gets the request, what the user is asked, and what an answer leads to. The flow gives one step
 //! at a time, and who drives it tells it what came of the step.
 
-use crate::authenticator::COSE_ALGORITHM_ES256;
-use crate::ceremony::AuthenticatorAttachment;
-use crate::rust_panic::abort_on_panic;
+use crate::authenticator::{AuthenticatorAttachment, COSE_ALGORITHM_ES256};
 
 /// What the client has to go on with a ceremony.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Means {
     /// Whether the authenticator of the platform is there and can verify the user.
@@ -28,7 +25,6 @@ pub struct Means {
 }
 
 /// What the user is asked. Each question but the ones about accounts has its own fixed answers.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Question {
     /// Where to create the credential: on this device (0), or on a security key (1).
@@ -69,11 +65,8 @@ pub enum Event {
     Chose(Option<u32>),
     /// Whether the platform verified the user.
     Verified(bool),
-    /// The page took its request back.
-    Cancelled,
 }
 
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     AskingForAuthenticator,
@@ -84,7 +77,6 @@ enum State {
     Done,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Flow {
     state: State,
@@ -94,8 +86,7 @@ pub struct Flow {
     /// Whether a security key is among the answers to the question about the account.
     offers_security_key: bool,
     account_count: u32,
-    has_account: bool,
-    account: u32,
+    account: Option<u32>,
 }
 
 impl Flow {
@@ -106,8 +97,7 @@ impl Flow {
             has_other_ways: false,
             offers_security_key: false,
             account_count: 0,
-            has_account: false,
-            account: 0,
+            account: None,
         }
     }
 
@@ -227,8 +217,7 @@ impl Flow {
             }
             (State::AskingForAccount, Event::Chose(Some(answer))) if answer < self.account_count => {
                 // NB: The authenticator then has one credential to use for the request.
-                self.has_account = true;
-                self.account = answer;
+                self.account = Some(answer);
                 self.verify_user()
             }
             (State::AskingForAccount, Event::Chose(Some(answer)))
@@ -237,7 +226,7 @@ impl Flow {
                 self.end(Step::UseSecurityKey)
             }
             (State::VerifyingUser, Event::Verified(true)) => {
-                let account = self.has_account.then_some(self.account);
+                let account = self.account;
                 self.end(Step::Proceed { account })
             }
             // NB: The prompt of the platform has no room for another way to go on. A user who does not verify there,
@@ -252,114 +241,10 @@ impl Flow {
             }
             // If the user does not consent or if user verification fails, return an error code equivalent to
             // "NotAllowedError" and terminate the operation.
-            // NB: This is also what a page gets that took its request back, and what follows an answer that the user
-            //     was not offered.
+            // NB: This is also what follows an answer that the user was not offered.
             _ => self.end(Step::Refuse),
         }
     }
-}
-
-#[repr(u8)]
-pub enum FfiFlowStepKind {
-    Refuse,
-    UseSecurityKey,
-    Ask,
-    VerifyUser,
-    Proceed,
-}
-
-#[repr(C)]
-pub struct FfiFlowStep {
-    pub kind: FfiFlowStepKind,
-    /// What to ask the user, for `Ask`.
-    pub question: Question,
-    /// Whether the user chose an account, for `Proceed`.
-    pub has_account: bool,
-    /// The account that the user chose, counted from the newest.
-    pub account: u32,
-}
-
-impl From<Step> for FfiFlowStep {
-    fn from(step: Step) -> Self {
-        let mut ffi_step = Self {
-            kind: FfiFlowStepKind::Refuse,
-            question: Question::NoPasskey,
-            has_account: false,
-            account: 0,
-        };
-        match step {
-            Step::Refuse => {}
-            Step::UseSecurityKey => ffi_step.kind = FfiFlowStepKind::UseSecurityKey,
-            Step::Ask(question) => {
-                ffi_step.kind = FfiFlowStepKind::Ask;
-                ffi_step.question = question;
-            }
-            Step::VerifyUser => ffi_step.kind = FfiFlowStepKind::VerifyUser,
-            Step::Proceed { account } => {
-                ffi_step.kind = FfiFlowStepKind::Proceed;
-                ffi_step.has_account = account.is_some();
-                ffi_step.account = account.unwrap_or(0);
-            }
-        }
-        ffi_step
-    }
-}
-
-/// Starts the flow of a ceremony that creates a credential, and gives its first step.
-///
-/// # Safety
-/// `public_key_algorithms` points to `public_key_algorithm_count` items.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn webview_flow_for_new_credential(
-    means: &Means,
-    has_authenticator_attachment: bool,
-    authenticator_attachment: AuthenticatorAttachment,
-    public_key_algorithms: *const i32,
-    public_key_algorithm_count: usize,
-    flow: &mut Flow,
-) -> FfiFlowStep {
-    abort_on_panic(|| {
-        // SAFETY: The caller says so.
-        let public_key_algorithms =
-            unsafe { ak::slice_from_raw_parts(public_key_algorithms, public_key_algorithm_count) };
-        let attachment = has_authenticator_attachment.then_some(authenticator_attachment);
-        let (new_flow, step) = Flow::for_new_credential(means, attachment, public_key_algorithms);
-        *flow = new_flow;
-        step.into()
-    })
-}
-
-/// Starts the flow of a ceremony that gets an assertion, and gives its first step.
-#[unsafe(no_mangle)]
-pub extern "C" fn webview_flow_for_assertion(
-    means: &Means,
-    is_conditional: bool,
-    account_count: u32,
-    flow: &mut Flow,
-) -> FfiFlowStep {
-    abort_on_panic(|| {
-        let (new_flow, step) = Flow::for_assertion(means, is_conditional, account_count);
-        *flow = new_flow;
-        step.into()
-    })
-}
-
-/// The next step after the user answered a question, or gave no answer.
-#[unsafe(no_mangle)]
-pub extern "C" fn webview_flow_user_chose(flow: &mut Flow, has_answer: bool, answer: u32) -> FfiFlowStep {
-    abort_on_panic(|| flow.handle(Event::Chose(has_answer.then_some(answer))).into())
-}
-
-/// The next step after the platform verified the user, or did not.
-#[unsafe(no_mangle)]
-pub extern "C" fn webview_flow_user_was_verified(flow: &mut Flow, is_verified: bool) -> FfiFlowStep {
-    abort_on_panic(|| flow.handle(Event::Verified(is_verified)).into())
-}
-
-/// The last step, for a page that took its request back.
-#[unsafe(no_mangle)]
-pub extern "C" fn webview_flow_was_cancelled(flow: &mut Flow) -> FfiFlowStep {
-    abort_on_panic(|| flow.handle(Event::Cancelled).into())
 }
 
 #[cfg(test)]
@@ -563,15 +448,10 @@ mod tests {
     }
 
     #[test]
-    fn a_request_that_the_page_took_back_ends_the_ceremony() {
+    fn nothing_goes_on_after_the_end() {
         let (mut flow, _) = Flow::for_assertion(&means(), false, 3);
-        assert_eq!(flow.handle(Event::Cancelled), Step::Refuse);
-        // NB: An answer that comes after the end changes nothing.
+        assert_eq!(flow.handle(Event::Chose(None)), Step::Refuse);
         assert_eq!(flow.handle(Event::Chose(Some(0))), Step::Refuse);
-        assert_eq!(flow.handle(Event::Verified(true)), Step::Refuse);
-
-        let (mut flow, _) = Flow::for_new_credential(&means(), None, ES256);
-        assert_eq!(flow.handle(Event::Cancelled), Step::Refuse);
         assert_eq!(flow.handle(Event::Verified(true)), Step::Refuse);
     }
 

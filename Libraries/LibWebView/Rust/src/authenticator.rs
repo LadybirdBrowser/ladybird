@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The operations of a software authenticator, <https://w3c.github.io/webauthn/#sctn-authenticator-model>. The
-//! authenticator of the platform and the virtual authenticators of WebDriver are of this kind. Who calls these keeps
-//! the credentials.
+//! A software authenticator, <https://w3c.github.io/webauthn/#sctn-authenticator-model>, which keeps its credentials in
+//! memory. The authenticator of the platform and the virtual authenticators of WebDriver are of this kind.
 
 use crate::cbor::{self, Value};
+use crate::security_key::Secret;
+use ak::Utf16String;
+use ak::time::UnixDateTime;
 use libcrypto_rust::{
     EcCurve, KeyMaterial, ShaHashKind, ec_export_der, ec_export_public_coordinates, ec_generate_key_pair, ec_sign,
     fill_with_random, parse_private_key_info, sha_digest,
@@ -34,12 +36,12 @@ const CREDENTIAL_ID_SIZE: usize = 32;
 pub enum AuthenticatorError {
     NotAllowed,
     InvalidState,
+    Security,
     NotSupported,
     Constraint,
 }
 
 /// <https://w3c.github.io/webauthn/#authenticator-configuration>
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct AuthenticatorConfiguration {
     pub has_resident_key: bool,
@@ -53,27 +55,86 @@ pub struct AuthenticatorConfiguration {
 }
 
 /// <https://w3c.github.io/webauthn/#public-key-credential-source>
-#[derive(Clone, Copy)]
-pub struct Credential<'a> {
-    pub id: &'a [u8],
-    /// A P-256 key as a DER PKCS #8 PrivateKeyInfo.
-    pub private_key: &'a [u8],
-    pub rp_id: &'a [u8],
-    pub user_handle: Option<&'a [u8]>,
+#[derive(Clone)]
+pub struct Credential {
+    pub id: Vec<u8>,
+    /// A P-256 key as a DER PKCS #8 PrivateKeyInfo, or the form that the platform keeps it in.
+    pub private_key: Secret,
+    pub rp_id: String,
+    pub user_handle: Option<Vec<u8>>,
     /// Whether this is a client-side discoverable public key credential source.
     pub is_resident_credential: bool,
     /// The signature counter, when the credential has one.
     pub sign_count: Option<u32>,
     pub backup_eligibility: bool,
     pub backup_state: bool,
+    pub user_name: Option<Utf16String>,
+    pub user_display_name: Option<Utf16String>,
+    /// When the authenticator made the credential and last gave an assertion with it, for the user to tell their
+    /// credentials apart. A credential from before the authenticator kept these has none.
+    pub creation_time: Option<UnixDateTime>,
+    pub last_used_time: Option<UnixDateTime>,
+}
+
+impl Credential {
+    /// What the user knows the account of the credential by. This is empty when the credential has no name.
+    pub fn account(&self) -> Utf16String {
+        let names = [&self.user_name, &self.user_display_name];
+        let name = names.into_iter().flatten().find(|name| !name.is_empty());
+        name.cloned().unwrap_or_default()
+    }
+}
+
+/// <https://w3c.github.io/webauthn/#authenticator-attachment-modality>
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthenticatorAttachment {
+    Platform,
+    CrossPlatform,
+}
+
+pub struct Authenticator {
+    pub configuration: AuthenticatorConfiguration,
+    /// <https://w3c.github.io/webauthn/#enumdef-authenticatortransport>
+    pub transport: &'static str,
+    /// <https://w3c.github.io/webauthn/#credentials-map>
+    pub credentials: Vec<Credential>,
+}
+
+impl Authenticator {
+    pub fn attachment(&self) -> AuthenticatorAttachment {
+        // NB: An authenticator with the internal transport is a platform authenticator, and any other is a roaming one.
+        if self.transport == "internal" {
+            AuthenticatorAttachment::Platform
+        } else {
+            AuthenticatorAttachment::CrossPlatform
+        }
+    }
+
+    pub fn add_credential(&mut self, credential: Credential) {
+        self.remove_credential(&credential.id);
+        self.credentials.push(credential);
+    }
+
+    /// Whether the authenticator had the credential.
+    pub fn remove_credential(&mut self, id: &[u8]) -> bool {
+        let count = self.credentials.len();
+        self.credentials.retain(|credential| credential.id != id);
+        self.credentials.len() != count
+    }
+
+    /// <https://w3c.github.io/webauthn/#credential-id-looking-up>
+    pub fn look_up_credential(&mut self, id: &[u8]) -> Option<&mut Credential> {
+        self.credentials.iter_mut().find(|credential| credential.id == id)
+    }
 }
 
 pub struct MakeCredentialParameters<'a> {
-    pub rp_id: &'a [u8],
+    pub rp_id: &'a str,
     pub user_handle: &'a [u8],
     /// The COSEAlgorithmIdentifiers that the Relying Party takes, in the order of preference.
     pub public_key_algorithms: &'a [i32],
-    pub exclude_credential_ids: &'a [&'a [u8]],
+    pub exclude_credential_ids: &'a [Vec<u8>],
     pub require_resident_key: bool,
     pub require_user_verification: bool,
 }
@@ -83,7 +144,7 @@ pub struct MakeCredentialParameters<'a> {
 pub struct NewCredential {
     pub id: Vec<u8>,
     /// The DER PKCS #8 PrivateKeyInfo of the credential private key.
-    pub private_key: Vec<u8>,
+    pub private_key: Secret,
     /// The DER SubjectPublicKeyInfo of the credential public key.
     pub public_key: Vec<u8>,
     pub public_key_algorithm: i32,
@@ -96,8 +157,8 @@ pub struct NewCredential {
 }
 
 pub struct GetAssertionParameters<'a> {
-    pub rp_id: &'a [u8],
-    pub allow_credential_ids: &'a [&'a [u8]],
+    pub rp_id: &'a str,
+    pub allow_credential_ids: &'a [Vec<u8>],
     pub is_conditional: bool,
     pub require_user_verification: bool,
     pub client_data_hash: &'a [u8],
@@ -107,22 +168,16 @@ pub struct GetAssertionParameters<'a> {
 pub struct Assertion {
     /// Where the credential is that the authenticator selected.
     pub selected_credential: usize,
-    /// The signature counter of the credential after the assertion.
-    /// The signature counter, when the credential has one.
+    /// The signature counter of the credential after the assertion, when the credential has one.
     pub sign_count: Option<u32>,
     pub authenticator_data: Vec<u8>,
     pub signature: Vec<u8>,
 }
 
 /// <https://w3c.github.io/webauthn/#sctn-authenticator-data>
-fn authenticator_data_for(
-    rp_id: &[u8],
-    flags: u8,
-    sign_count: u32,
-    attested_credential_data: &[u8],
-) -> Option<Vec<u8>> {
+fn authenticator_data_for(rp_id: &str, flags: u8, sign_count: u32, attested_credential_data: &[u8]) -> Option<Vec<u8>> {
     // rpIdHash: SHA-256 hash of the RP ID the credential is scoped to.
-    let mut data = sha_digest(ShaHashKind::Sha256, rp_id).ok()?;
+    let mut data = sha_digest(ShaHashKind::Sha256, rp_id.as_bytes()).ok()?;
     // flags
     data.push(flags);
     // signCount: Signature counter, 32-bit unsigned big-endian integer.
@@ -212,7 +267,7 @@ pub fn make_credential(
     // NB: The client hides the details of such an error from the Relying Party, which gets a "NotAllowedError".
     let unknown_error = |_| AuthenticatorError::NotAllowed;
     let key_pair = ec_generate_key_pair(EcCurve::P256).map_err(unknown_error)?;
-    let private_key = ec_export_der(&key_pair.private_key).map_err(unknown_error)?;
+    let private_key = Secret::new(ec_export_der(&key_pair.private_key).map_err(unknown_error)?);
     let public_key = ec_export_der(&key_pair.public_key).map_err(unknown_error)?;
     let (x, y) = ec_export_public_coordinates(&key_pair.public_key).map_err(unknown_error)?;
 
@@ -240,7 +295,7 @@ pub fn make_credential(
                 let credential = &credentials[*index];
                 credential.is_resident_credential
                     && credential.rp_id == parameters.rp_id
-                    && credential.user_handle == Some(parameters.user_handle)
+                    && credential.user_handle.as_deref() == Some(parameters.user_handle)
             })
             .collect();
     }
@@ -459,7 +514,7 @@ pub fn get_assertion(
     // 12. If any error occurred while generating the assertion signature, return an error code equivalent to
     //     "UnknownError" and terminate the operation.
     // NB: The client hides the details of such an error from the Relying Party, which gets a "NotAllowedError".
-    let signature = sign(credential.private_key, &signed_data).ok_or(AuthenticatorError::NotAllowed)?;
+    let signature = sign(&credential.private_key, &signed_data).ok_or(AuthenticatorError::NotAllowed)?;
 
     // 13. Return to the user agent:
     //     - selectedCredential.id, if either a list of credentials (i.e., allowCredentialDescriptorList) of length 2
@@ -480,7 +535,7 @@ mod tests {
     use super::*;
     use libcrypto_rust::{ec_verify, parse_subject_public_key_info};
 
-    const RP_ID: &[u8] = b"example.com";
+    const RP_ID: &str = "example.com";
     const CLIENT_DATA_HASH: &[u8] = &[0xcd; 32];
 
     fn configuration() -> AuthenticatorConfiguration {
@@ -516,16 +571,20 @@ mod tests {
         }
     }
 
-    fn credential<'a>(id: &'a [u8], rp_id: &'a [u8], is_resident_credential: bool) -> Credential<'a> {
+    fn credential(id: &[u8], rp_id: &str, is_resident_credential: bool) -> Credential {
         Credential {
-            id,
-            private_key: &[],
-            rp_id,
-            user_handle: Some(&[1, 2, 3]),
+            id: id.to_vec(),
+            private_key: Secret::default(),
+            rp_id: rp_id.to_owned(),
+            user_handle: Some(vec![1, 2, 3]),
             is_resident_credential,
             sign_count: Some(0),
             backup_eligibility: false,
             backup_state: false,
+            user_name: None,
+            user_display_name: None,
+            creation_time: None,
+            last_used_time: None,
         }
     }
 
@@ -557,7 +616,7 @@ mod tests {
         assert!(new_credential.displaced_credentials.is_empty());
 
         let data = &new_credential.authenticator_data;
-        assert_eq!(data[..32], sha_digest(ShaHashKind::Sha256, RP_ID).unwrap());
+        assert_eq!(data[..32], sha_digest(ShaHashKind::Sha256, RP_ID.as_bytes()).unwrap());
         // NB: The flags UP, UV and AT, and a signature counter of zero.
         assert_eq!(data[32], 0x45);
         assert_eq!(data[33..37], [0; 4]);
@@ -650,10 +709,10 @@ mod tests {
     fn make_credential_refuses_a_credential_of_the_exclude_list() {
         let credentials = [
             credential(&[5; 4], RP_ID, false),
-            credential(&[6; 4], b"other.example", false),
+            credential(&[6; 4], "other.example", false),
         ];
         let make = |configuration: AuthenticatorConfiguration, excluded: &[u8]| {
-            let exclude_credential_ids = [excluded];
+            let exclude_credential_ids = [excluded.to_vec()];
             make_credential(
                 &configuration,
                 &credentials,
@@ -678,12 +737,12 @@ mod tests {
     #[test]
     fn a_discoverable_credential_takes_the_place_of_the_one_for_the_same_user() {
         let mut other_user = credential(&[7; 4], RP_ID, true);
-        other_user.user_handle = Some(&[9]);
+        other_user.user_handle = Some(vec![9]);
         let credentials = [
             credential(&[5; 4], RP_ID, true),
             credential(&[6; 4], RP_ID, false),
             other_user,
-            credential(&[8; 4], b"other.example", true),
+            credential(&[8; 4], "other.example", true),
             credential(&[9; 4], RP_ID, true),
         ];
         let make = |require_resident_key| {
@@ -705,14 +764,15 @@ mod tests {
         let credentials = [
             credential(&[5; 4], RP_ID, true),
             credential(&[6; 4], RP_ID, false),
-            credential(&[7; 4], b"other.example", true),
+            credential(&[7; 4], "other.example", true),
             credential(&[8; 4], RP_ID, true),
         ];
         let options = |allow_credential_ids: &[&[u8]], is_conditional| {
+            let allow_credential_ids: Vec<_> = allow_credential_ids.iter().map(|id| id.to_vec()).collect();
             credential_options(
                 &credentials,
                 &GetAssertionParameters {
-                    allow_credential_ids,
+                    allow_credential_ids: &allow_credential_ids,
                     is_conditional,
                     ..get_assertion_parameters()
                 },
@@ -732,7 +792,7 @@ mod tests {
     fn gets_an_assertion_that_the_public_key_verifies() {
         let new_credential = make_credential(&configuration(), &[], &make_credential_parameters()).unwrap();
         let mut stored = credential(&new_credential.id, RP_ID, true);
-        stored.private_key = &new_credential.private_key;
+        stored.private_key = new_credential.private_key;
         stored.sign_count = Some(41);
         stored.backup_eligibility = true;
         let credentials = [credential(&[5; 4], RP_ID, true), stored];
@@ -743,7 +803,7 @@ mod tests {
         assert_eq!(assertion.sign_count, Some(42));
         let data = &assertion.authenticator_data;
         assert_eq!(data.len(), 37);
-        assert_eq!(data[..32], sha_digest(ShaHashKind::Sha256, RP_ID).unwrap());
+        assert_eq!(data[..32], sha_digest(ShaHashKind::Sha256, RP_ID.as_bytes()).unwrap());
         // NB: The flags UP, UV and BE.
         assert_eq!(data[32], 0x0d);
         assert_eq!(data[33..], [0, 0, 0, 42]);
@@ -760,14 +820,14 @@ mod tests {
     fn get_assertion_refuses_what_the_user_did_not_agree_to() {
         let new_credential = make_credential(&configuration(), &[], &make_credential_parameters()).unwrap();
         let mut stored = credential(&new_credential.id, RP_ID, true);
-        stored.private_key = &new_credential.private_key;
+        stored.private_key = new_credential.private_key;
         let credentials = [stored];
         let get = |configuration: AuthenticatorConfiguration, parameters: GetAssertionParameters| {
             get_assertion(&configuration, &credentials, &parameters).map(|assertion| assertion.sign_count)
         };
 
         let other_relying_party = GetAssertionParameters {
-            rp_id: b"other.example",
+            rp_id: "other.example",
             ..get_assertion_parameters()
         };
         assert_eq!(
@@ -805,7 +865,7 @@ mod tests {
     fn a_credential_without_a_signature_counter_gets_none() {
         let new_credential = make_credential(&configuration(), &[], &make_credential_parameters()).unwrap();
         let mut stored = credential(&new_credential.id, RP_ID, true);
-        stored.private_key = &new_credential.private_key;
+        stored.private_key = new_credential.private_key;
         stored.sign_count = None;
         let credentials = [stored];
 
@@ -818,8 +878,8 @@ mod tests {
     #[test]
     fn a_key_that_is_no_p256_private_key_gives_no_assertion() {
         let mut stored = credential(&[5; 4], RP_ID, true);
-        stored.private_key = &[0x30, 0x03, 0x02, 0x01, 0x00];
-        assert!(!is_credential_private_key(stored.private_key));
+        stored.private_key = Secret::new(vec![0x30, 0x03, 0x02, 0x01, 0x00]);
+        assert!(!is_credential_private_key(&stored.private_key));
         assert_eq!(
             get_assertion(&configuration(), &[stored], &get_assertion_parameters()).map(|_| ()),
             Err(AuthenticatorError::NotAllowed)

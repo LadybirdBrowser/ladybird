@@ -7,13 +7,10 @@
 //! The client data of a ceremony, which the Relying Party reads to know what the client did and for which origin. The
 //! browser process makes it from what it knows by itself about the document that asked.
 
-use crate::ffi_bytes::FfiBytes;
-use crate::rust_panic::abort_on_panic;
-use std::ffi::c_void;
 use std::fmt::Write;
 
 /// <https://w3c.github.io/webauthn/#base64url-encoding>
-fn base64url_encode(bytes: &[u8]) -> String {
+pub(crate) fn base64url_encode(bytes: &[u8]) -> String {
     // The term Base64url Encoding refers to the base64 encoding using the URL- and filename-safe character set defined
     // in Section 5 of [RFC4648], with all trailing '=' characters omitted (as permitted by Section 3.2) and without the
     // inclusion of any line breaks, whitespace, or other additional characters.
@@ -115,39 +112,6 @@ pub fn serialize(type_: &str, challenge: &[u8], origin: &str, cross_origin: bool
 
     // 15. The result of the serialization is the value of result.
     result.into_bytes()
-}
-
-/// <https://w3c.github.io/webauthn/#clientdatajson-serialization>
-///
-/// The text is UTF-8. `on_client_data` gets the serialization, whose bytes live for the call.
-///
-/// # Safety
-/// Every argument points to as many bytes as its length says. `on_client_data` takes `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn webview_serialize_client_data(
-    type_: FfiBytes,
-    challenge: FfiBytes,
-    origin: FfiBytes,
-    cross_origin: bool,
-    has_top_origin: bool,
-    top_origin: FfiBytes,
-    context: *mut c_void,
-    on_client_data: unsafe extern "C" fn(context: *mut c_void, client_data: FfiBytes),
-) {
-    abort_on_panic(|| {
-        // SAFETY: The caller says so.
-        let (type_, challenge, origin, top_origin) = unsafe {
-            (
-                type_.to_string_lossy(),
-                challenge.as_slice(),
-                origin.to_string_lossy(),
-                has_top_origin.then(|| top_origin.to_string_lossy()),
-            )
-        };
-        let client_data = serialize(&type_, challenge, &origin, cross_origin, top_origin.as_deref());
-        // SAFETY: The callback takes the context, and the bytes live for the call.
-        unsafe { on_client_data(context, FfiBytes::from_slice(&client_data)) };
-    });
 }
 
 #[cfg(test)]

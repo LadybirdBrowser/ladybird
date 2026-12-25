@@ -51,7 +51,7 @@ public:
     virtual ~SettingsUI() override;
 
     void default_browser_status_changed(Badge<Application>) { broadcast_settings_change(); }
-    void platform_passkeys_did_change(Badge<AuthenticatorManager>);
+    void platform_passkeys_did_change();
 
 private:
     virtual void register_interfaces() override;
