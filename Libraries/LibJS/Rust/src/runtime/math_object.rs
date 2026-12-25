@@ -7,6 +7,7 @@
 use ak::math;
 use libgc_api::Trace;
 use libjs_abi::Builtin;
+use smallvec::SmallVec;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -53,50 +54,6 @@ fn js_infinity() -> Value {
 
 fn js_negative_infinity() -> Value {
     Value::from_f64(f64::NEG_INFINITY)
-}
-
-/// The List of arguments that Math.hypot, Math.max and Math.min coerce with ToNumber, in order. The first eight stay
-/// inline, as in C++'s Vector<Value, 8>, so that the common calls do not allocate.
-struct CoercedArguments {
-    inline: [f64; 8],
-    spilled: Vec<f64>,
-    length: usize,
-}
-
-impl CoercedArguments {
-    fn of(vm: &Vm) -> ThrowCompletionOr<Self> {
-        let length = vm.argument_count();
-        let mut coerced = Self {
-            inline: [0.0; 8],
-            spilled: Vec::new(),
-            length,
-        };
-        let fits_inline = length <= coerced.inline.len();
-        if !fits_inline {
-            coerced.spilled.reserve_exact(length);
-        }
-        for index in 0..length {
-            let number = vm.argument(index).to_number(vm)?.as_f64();
-            if fits_inline {
-                coerced.inline[index] = number;
-            } else {
-                coerced.spilled.push(number);
-            }
-        }
-        Ok(coerced)
-    }
-}
-
-impl core::ops::Deref for CoercedArguments {
-    type Target = [f64];
-
-    fn deref(&self) -> &[f64] {
-        if self.length <= self.inline.len() {
-            &self.inline[..self.length]
-        } else {
-            &self.spilled
-        }
-    }
 }
 
 /// The native functions of Math.max and Math.min, which JIT code knows.
@@ -491,7 +448,11 @@ impl MathObject {
         // 2. For each element arg of args, do
         //     a. Let n be ? ToNumber(arg).
         //     b. Append n to coerced.
-        let coerced = CoercedArguments::of(vm)?;
+        let argument_count = vm.argument_count();
+        let mut coerced: SmallVec<[f64; 8]> = SmallVec::with_capacity(argument_count);
+        for index in 0..argument_count {
+            coerced.push(vm.argument(index).to_number(vm)?.as_f64());
+        }
 
         Ok(Value::from_f64(hypot_of_numbers(&coerced)))
     }
@@ -547,26 +508,27 @@ impl MathObject {
     // 21.3.2.25 Math.max ( ...args ), https://tc39.es/ecma262/#sec-math.max
     fn max(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let coerced be a new empty List.
-        // 2. For each element arg of args, do
-        //     a. Let n be ? ToNumber(arg).
-        //     b. Append n to coerced.
-        let coerced = CoercedArguments::of(vm)?;
-
         // 3. Let highest be -∞𝔽.
+        // OPTIMIZATION: There is no List. Each number is compared as soon as it is coerced, which nothing can observe.
         let mut highest = f64::NEG_INFINITY;
 
-        // 4. For each element number of coerced, do
-        for &number in coerced.iter() {
-            // a. If number is NaN, return NaN.
-            if number.is_nan() {
-                return Ok(js_nan());
-            }
+        // 2. For each element arg of args, do
+        for index in 0..vm.argument_count() {
+            // a. Let n be ? ToNumber(arg).
+            // b. Append n to coerced.
+            let number = vm.argument(index).to_number(vm)?.as_f64();
 
+            // 4. For each element number of coerced, do
+            // a. If number is NaN, return NaN.
+            // NB: The arguments after it are still coerced. No number replaces NaN below.
             // b. If number is +0𝔽 and highest is -0𝔽, set highest to +0𝔽.
             // c. If number > highest, set highest to number.
-            if (is_positive_zero(number) && is_negative_zero(highest)) || number > highest {
+            if number.is_nan() || (is_positive_zero(number) && is_negative_zero(highest)) || number > highest {
                 highest = number;
             }
+        }
+        if highest.is_nan() {
+            return Ok(js_nan());
         }
 
         // 5. Return highest.
@@ -576,26 +538,27 @@ impl MathObject {
     // 21.3.2.26 Math.min ( ...args ), https://tc39.es/ecma262/#sec-math.min
     fn min(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let coerced be a new empty List.
-        // 2. For each element arg of args, do
-        //     a. Let n be ? ToNumber(arg).
-        //     b. Append n to coerced.
-        let coerced = CoercedArguments::of(vm)?;
-
         // 3. Let lowest be +∞𝔽.
+        // OPTIMIZATION: There is no List. Each number is compared as soon as it is coerced, which nothing can observe.
         let mut lowest = f64::INFINITY;
 
-        // 4. For each element number of coerced, do
-        for &number in coerced.iter() {
-            // a. If number is NaN, return NaN.
-            if number.is_nan() {
-                return Ok(js_nan());
-            }
+        // 2. For each element arg of args, do
+        for index in 0..vm.argument_count() {
+            // a. Let n be ? ToNumber(arg).
+            // b. Append n to coerced.
+            let number = vm.argument(index).to_number(vm)?.as_f64();
 
+            // 4. For each element number of coerced, do
+            // a. If number is NaN, return NaN.
+            // NB: The arguments after it are still coerced. No number replaces NaN below.
             // b. If number is -0𝔽 and lowest is +0𝔽, set lowest to -0𝔽.
             // c. If number < lowest, set lowest to number.
-            if (is_negative_zero(number) && is_positive_zero(lowest)) || number < lowest {
+            if number.is_nan() || (is_negative_zero(number) && is_positive_zero(lowest)) || number < lowest {
                 lowest = number;
             }
+        }
+        if lowest.is_nan() {
+            return Ok(js_nan());
         }
 
         // 5. Return lowest.
