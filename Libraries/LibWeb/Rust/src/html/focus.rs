@@ -91,7 +91,6 @@ unsafe extern "C" {
     fn web_dom_document_will_change_focused_area(document: NonNull<NodeCell>);
     /// Runs the steps for the focused area of `document` once it changed.
     fn web_dom_document_did_change_focused_area(document: NonNull<NodeCell>);
-    fn web_dom_document_has_target_element(document: NonNull<NodeCell>) -> bool;
     /// Whether `document` has a node navigable, whose top-level traversable is the node navigable of `top_document`.
     fn web_dom_document_top_level_traversable_is_navigable_of(
         document: NonNull<NodeCell>,
@@ -1575,9 +1574,8 @@ fn flush_autofocus_candidates(main_thread: &mut MainThread<'_>, top_document: No
     }
 
     // 4. If topDocument's focused area is not topDocument itself, or topDocument has non-null target element, then:
-    // SAFETY: The document is live.
     if focused_area(top_document).is_some_and(|area| area != top_document)
-        || unsafe { web_dom_document_has_target_element(top_document.cell().into()) }
+        || top_document.document_core().target_element().is_some()
     {
         // 1. Empty candidates.
         candidates.free();

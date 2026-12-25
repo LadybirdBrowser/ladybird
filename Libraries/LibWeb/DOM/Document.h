@@ -740,7 +740,7 @@ public:
     Element const* active_element() const;
     void set_active_element(GC::Ptr<Element>);
 
-    Element const* target_element() const { return m_target_element.ptr(); }
+    GC::Ptr<Node const> target_element() const { return m_document_core.target_element; }
     void set_target_element(GC::Ptr<Element>);
 
     Element const* accessibility_focus_target() const { return m_accessibility_focus_target.ptr(); }
@@ -1726,7 +1726,6 @@ private:
     bool m_parser_cannot_change_the_mode { false };
 
     GC::Ptr<Element> m_active_element;
-    GC::Ptr<Element> m_target_element;
     GC::Ptr<Element> m_accessibility_focus_target;
     HashMap<CSS::StyleNodeID, u64> m_animated_custom_property_changes_in_stabilization_epoch;
     u64 m_animated_custom_property_moves_in_stabilization_epoch { 0 };

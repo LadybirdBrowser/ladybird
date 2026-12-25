@@ -765,6 +765,8 @@ pub struct DocumentCore {
     lifecycle_flags: Cell<u8>,
     /// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
     pub(super) has_scheduled_selectionchange_event: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#target-element
+    target_element: NodeMember,
     /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
     pragma_set_default_language: OptionalStringField,
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
@@ -891,6 +893,7 @@ impl DocumentCore {
             visibility_state: Cell::new(DOCUMENT_VISIBILITY_STATE_HIDDEN),
             lifecycle_flags: Cell::new(0),
             has_scheduled_selectionchange_event: Cell::new(false),
+            target_element: NodeMember::null(),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
             style_sheet_set_generation: Cell::new(0),
@@ -1483,6 +1486,13 @@ impl DocumentCore {
 
     pub(crate) fn set_active_editing_host(&self, host: Option<NodeRef>) {
         self.active_editing_host.set(host.map(NodeRef::pointer));
+    }
+
+    /// The target element of the document, if it has one.
+    #[inline(always)]
+    pub(crate) fn target_element(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps its target element alive.
+        unsafe { NodeRef::from_member(&self.target_element) }
     }
 
     pub(crate) fn reset_cursor_blink_cycle(&self) {

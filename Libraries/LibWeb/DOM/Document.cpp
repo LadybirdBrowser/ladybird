@@ -913,7 +913,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_fallback_svg_favicon);
     visitor.visit(m_browsing_context);
     visitor.visit(m_active_element);
-    visitor.visit(m_target_element);
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_text_fragment_ranges);
     visitor.visit(m_associated_inert_template_document);
@@ -3292,24 +3291,18 @@ void Document::report_accessibility_focus()
 
 void Document::set_target_element(GC::Ptr<Element> element)
 {
-    if (m_target_element == element)
+    GC::Ptr<Node> old_target_element = m_document_core.target_element;
+    if (old_target_element.ptr() == element.ptr())
         return;
-
-    GC::Ptr<Element> old_target_element = move(m_target_element);
 
     CSS::StyleEngineFFI::style_engine_invalidate_after_pseudo_class_state_change(CSS::StyleEngineFFI::FfiStateFact::Target, old_target_element.ptr(), element.ptr());
 
-    m_target_element = element;
+    m_document_core.target_element = element;
 
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
 // NB: What flushing the autofocus candidates asks of C++, see Rust/src/html/focus.rs.
-bool RustFFI::web_dom_document_has_target_element(Node* document)
-{
-    return as<Document>(*document).target_element();
-}
-
 bool RustFFI::web_dom_document_top_level_traversable_is_navigable_of(Node* document, Node* top_document)
 {
     auto navigable = document->navigable();
@@ -3869,7 +3862,7 @@ void Document::scroll_to_the_element_fragment_again_if_nothing_scrolled_since()
     GC::Ptr<Element> element = exchange(m_element_fragment_scrolled_to_while_loading, nullptr).ptr();
     auto scroll_offset = exchange(m_viewport_scroll_offset_after_element_fragment_scroll, {});
     auto navigable = this->navigable();
-    if (!element || element.ptr() != target_element() || !scroll_offset.has_value() || !navigable
+    if (!element || element.ptr() != target_element().ptr() || !scroll_offset.has_value() || !navigable
         || navigable->viewport_scroll_offset() != *scroll_offset)
         return;
     scroll_element_fragment_into_view(*this, *element);
