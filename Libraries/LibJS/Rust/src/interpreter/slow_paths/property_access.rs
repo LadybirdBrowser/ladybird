@@ -268,7 +268,7 @@ fn put_by_id_as<A: AccessorCalls>(
         && property_key.is_string()
         && put_kind_from_operand(instruction.kind) == PutKind::Normal
     {
-        put_by_value_with_keyed_store_cache(vm, pc, base, value, property_key, Some(cache))?;
+        put_by_value_with_keyed_store_cache(vm, pc, base, value, property_key, Some((cache, 0)))?;
         return Ok(A::done());
     }
     put_by_property_key_as::<A>(
@@ -652,26 +652,14 @@ fn put_by_value_impl(
     };
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    if cache_key != 0 && !cache.is_keyed_generic() {
-        return put_by_property_key(
-            vm,
-            base,
-            base,
-            value,
-            || base_text(vm),
-            &property_key,
-            kind,
-            strict_at(vm, pc),
-            Some(cache),
-            cache_key,
-        );
-    }
+    let site_cache = (cache_key != 0 && !cache.is_keyed_generic()).then_some(cache);
     if base.is_object()
         && base.as_object().is_cacheable_across_realms()
         && property_key.is_string()
         && kind == PutKind::Normal
     {
-        return put_by_value_with_keyed_store_cache(vm, pc, base, value, &property_key, None);
+        let site_cache = site_cache.map(|cache| (cache, cache_key));
+        return put_by_value_with_keyed_store_cache(vm, pc, base, value, &property_key, site_cache);
     }
     put_by_property_key(
         vm,
@@ -682,8 +670,8 @@ fn put_by_value_impl(
         &property_key,
         kind,
         strict_at(vm, pc),
-        None,
-        0,
+        site_cache,
+        cache_key,
     )
 }
 
@@ -691,14 +679,14 @@ fn put_by_value_impl(
 /// property store cache, which remembers the writable own data properties such puts change and the properties they
 /// add by shape and name, like the keyed property lookup cache does for gets. Any other put is remembered as one to
 /// make without a cache. What a put teaches is also remembered in `site_cache`, the instruction's own cache, if one is
-/// given.
+/// given, under the key given with it (see PropertyLookupCacheEntry::key).
 fn put_by_value_with_keyed_store_cache(
     vm: &Vm,
     pc: u32,
     base: Value,
     value: Value,
     property_key: &PropertyKey,
-    site_cache: Option<&PropertyLookupCache>,
+    site_cache: Option<(&PropertyLookupCache, u64)>,
 ) -> ThrowCompletionOr<()> {
     let object = base.as_object();
     let name = property_key.as_string();
@@ -710,8 +698,9 @@ fn put_by_value_with_keyed_store_cache(
     // NB: The instruction's own cache learns the puts this cache makes for it, like the caches of megamorphic gets do
     //     (see `get_by_value_with_keyed_cache()`), so that its compiled code finds the entry inline again.
     let remember = |entry: &KeyedPropertyLookup| {
-        if let Some(site_cache) = site_cache {
+        if let Some((site_cache, site_cache_key)) = site_cache {
             site_cache.update(entry.entry_type, |site_entry| {
+                site_entry.key = site_cache_key;
                 site_entry.shape = Some(shape_key);
                 site_entry.property_offset = entry.property_offset;
                 site_entry.writes_data_property = entry.entry_type == PropertyLookupCacheEntryType::ChangeOwnProperty;
@@ -745,14 +734,16 @@ fn put_by_value_with_keyed_store_cache(
                     return Ok(());
                 }
             }
-            _ => return put().map(|_| ()),
+            // NB: Another put, like one that calls a setter, can still teach the instruction's own cache.
+            _ => {}
         }
     }
 
     let mut lookup = KeyedPropertyLookup::for_shape(shape_key);
-    if let Some(entry) = put()? {
+    if let Some(mut entry) = put()? {
         // NB: Two names whose entries share a slot of this cache would otherwise miss both caches all the time.
-        if let Some(site_cache) = site_cache {
+        if let Some((site_cache, site_cache_key)) = site_cache {
+            entry.key = site_cache_key;
             site_cache.update(entry.entry_type, |slot| *slot = entry);
         }
         debug_assert_eq!(entry.shape, Some(shape_key));
