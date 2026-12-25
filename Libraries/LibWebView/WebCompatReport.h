@@ -85,7 +85,7 @@ private:
     void start_submission();
 
     Page m_page;
-    Vector<ReportedSystemDetail> m_system;
+    String m_system;
     Optional<String> m_page_dumps;
     Optional<String> m_platform_features;
     Optional<ReportSubmission::Payload> m_payload;

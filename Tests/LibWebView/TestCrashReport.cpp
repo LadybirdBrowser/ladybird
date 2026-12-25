@@ -545,15 +545,14 @@ TEST_CASE(reports_of_processes_without_platform_features_say_so)
 
 TEST_CASE(reports_say_what_kind_of_system_crashed)
 {
-    StringBuilder system;
-    WebView::append_system_for_report(system, WebView::describe_system_for_report());
-    EXPECT(system.string_view().contains("Install method: "sv));
+    auto system = WebView::describe_system_for_report();
+    EXPECT(system.contains("Install method: "sv));
 
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    EXPECT(saved_report_text(*report, SIGSEGV).release_value().contains(system.string_view()));
+    EXPECT(saved_report_text(*report, SIGSEGV).release_value().contains(system));
 
     // A browser records the same before it can crash, for the launch that formats its report.
-    EXPECT(WebView::CrashReport::describe_current_build(WebView::ProcessType::Browser).contains(system.string_view()));
+    EXPECT(WebView::CrashReport::describe_current_build(WebView::ProcessType::Browser).contains(system));
 }
 
 TEST_CASE(invalid_frame_lengths_are_ignored)

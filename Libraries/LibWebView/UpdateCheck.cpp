@@ -4,13 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AllOf.h>
-#include <AK/AnyOf.h>
-#include <AK/CharacterTypes.h>
-#include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
-#include <AK/JsonValue.h>
-#include <AK/StringBuilder.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
@@ -22,6 +16,7 @@
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Settings.h>
+#include <LibWebView/SystemDescriptionFFI.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/Utilities.h>
 
@@ -42,47 +37,15 @@ static constexpr auto longest_timer_wait = AK::Duration::from_seconds(24 * 60 * 
 // Restarting Ladybird soon after a check does not check again.
 static constexpr auto shortest_wait_before_check_at_start = AK::Duration::from_seconds(5 * 60);
 
+static_assert(to_underlying(UpdateCheckTrigger::Debug) == to_underlying(FFI::UpdateCheckTrigger::Debug));
+static_assert(to_underlying(UpdateCheckResult::Kind::NewerThanReleases) == to_underlying(FFI::UpdateCheckResultKind::NewerThanReleases));
+static_assert(to_underlying(UpdateCheckResult::Kind::Failed) == to_underlying(FFI::UpdateCheckResultKind::Failed));
+
 static constexpr i64 STATE_VERSION = 1;
 static constexpr auto VERSION_KEY = "version"sv;
 static constexpr auto FIRST_START_KEY = "firstStart"sv;
 static constexpr auto LAST_CHECK_KEY = "lastCheck"sv;
 static constexpr auto SKIPPED_VERSION_KEY = "skippedVersion"sv;
-
-Optional<Vector<u64>> parse_version(StringView version)
-{
-    Vector<u64> parts;
-    for (auto part : version.split_view('.', SplitBehavior::KeepEmpty)) {
-        if (part.is_empty() || !all_of(part, is_ascii_digit))
-            return {};
-        auto number = part.to_number<u64>();
-        if (!number.has_value())
-            return {};
-        parts.append(*number);
-    }
-    if (parts.is_empty())
-        return {};
-    return parts;
-}
-
-static int compare_versions(Vector<u64> const& a, Vector<u64> const& b)
-{
-    for (size_t i = 0; i < max(a.size(), b.size()); ++i) {
-        auto a_part = i < a.size() ? a[i] : 0;
-        auto b_part = i < b.size() ? b[i] : 0;
-        if (a_part != b_part)
-            return a_part < b_part ? -1 : 1;
-    }
-    return 0;
-}
-
-bool is_newer_version(StringView candidate, StringView current)
-{
-    auto candidate_version = parse_version(candidate);
-    auto current_version = parse_version(current);
-    if (!candidate_version.has_value() || !current_version.has_value())
-        return false;
-    return compare_versions(*candidate_version, *current_version) > 0;
-}
 
 #endif
 
@@ -113,152 +76,6 @@ static Optional<String> current_windows_version()
 
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
 
-// releases.json names architectures the way that each kind of package does.
-static Optional<StringView> architecture_name(InstallMethodTraits const& install_method, Architecture architecture)
-{
-    switch (architecture) {
-    case Architecture::X86_64:
-        return install_method.x86_64_name;
-    case Architecture::AArch64:
-        return install_method.aarch64_name;
-    case Architecture::Other:
-        return {};
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static bool contains_string(Optional<JsonArray const&> array, StringView string)
-{
-    return array.has_value() && any_of(array->values(), [&](JsonValue const& value) {
-        return value.is_string() && value.as_string() == string;
-    });
-}
-
-// A system without a version_id, such as Arch Linux, is a rolling release that installs the package on any version.
-static bool repository_installs_on(Optional<JsonObject const&> repository, SystemDescription const& system, StringView architecture)
-{
-    if (!repository.has_value() || !system.os_release.id.has_value())
-        return false;
-
-    auto systems = repository->get_array("systems"sv);
-    return systems.has_value() && any_of(systems->values(), [&](JsonValue const& value) {
-        if (!value.is_object())
-            return false;
-        auto const& entry = value.as_object();
-        auto id = entry.get_string("id"sv);
-        if (!id.has_value() || *id != *system.os_release.id)
-            return false;
-        if (auto version_id = entry.get_string("version_id"sv); version_id.has_value() && version_id != system.os_release.version_id)
-            return false;
-        return contains_string(entry.get_array("architectures"sv), architecture);
-    });
-}
-
-static bool runs_on_macos_version(JsonObject const& download, Optional<String> const& macos_version)
-{
-    auto minimum = download.get_string("minimum_macos_version"sv);
-    if (!minimum.has_value() || !macos_version.has_value())
-        return true;
-
-    auto minimum_version = parse_version(*minimum);
-    auto current_version = parse_version(*macos_version);
-    if (!minimum_version.has_value() || !current_version.has_value())
-        return true;
-    return compare_versions(*current_version, *minimum_version) >= 0;
-}
-
-static bool release_installs_on(JsonObject const& release, SystemDescription const& system)
-{
-    auto const& install_method = install_method_traits(system.install_method);
-    auto architecture = architecture_name(install_method, system.architecture);
-    auto downloads = release.get_array("downloads"sv);
-    Optional<JsonObject const&> repository;
-    if (auto repositories = release.get_object("repositories"sv); repositories.has_value() && install_method.repository.has_value())
-        repository = repositories->get_object(*install_method.repository);
-
-    auto has_download = [&](auto matches) {
-        return downloads.has_value() && any_of(downloads->values(), [&](JsonValue const& value) {
-            return value.is_object() && matches(value.as_object());
-        });
-    };
-
-    switch (system.install_method) {
-    case InstallMethod::AppImage:
-        return architecture.has_value() && has_download([&](JsonObject const& download) {
-            auto name = download.get_string("name"sv);
-            return download.get_string("platform"sv) == "Linux"sv && download.get_string("architecture"sv) == *architecture
-                && name.has_value() && name->bytes_as_string_view().ends_with(".AppImage"sv);
-        });
-    case InstallMethod::DEB:
-    case InstallMethod::Pacman:
-    case InstallMethod::RPM:
-        return architecture.has_value() && repository_installs_on(repository, system, *architecture);
-    case InstallMethod::Flatpak:
-        return architecture.has_value() && repository.has_value() && contains_string(repository->get_array("architectures"sv), *architecture);
-    case InstallMethod::MacOSApp:
-        return architecture.has_value() && has_download([&](JsonObject const& download) {
-            return download.get_string("platform"sv) == "macOS"sv && download.get_string("architecture"sv) == *architecture
-                && runs_on_macos_version(download, system.macos_version);
-        });
-    case InstallMethod::Source:
-        return has_download([](JsonObject const& download) { return download.get_string("platform"sv) == "source"sv; });
-    case InstallMethod::Windows:
-        return architecture.has_value() && has_download([&](JsonObject const& download) {
-            return download.get_string("platform"sv) == "Windows"sv && download.get_string("architecture"sv) == *architecture;
-        });
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool is_valid_release_notes_url(URL::URL const& url)
-{
-    return url.serialize().starts_with_bytes(release_page_url({}));
-}
-
-ErrorOr<Optional<AvailableUpdate>> newest_release_for_system(StringView releases_json, SystemDescription const& system)
-{
-    auto json = TRY(JsonValue::from_string(releases_json));
-    if (!json.is_object())
-        return Error::from_string_literal("releases.json is not a JSON object");
-    auto releases = json.as_object().get_array("releases"sv);
-    if (!releases.has_value())
-        return Error::from_string_literal("releases.json lists no releases");
-
-    Optional<AvailableUpdate> newest;
-    Vector<u64> newest_version;
-    for (auto const& value : releases->values()) {
-        if (!value.is_object())
-            continue;
-        auto const& release = value.as_object();
-        auto version = release.get_string("version"sv);
-        if (!version.has_value())
-            continue;
-        auto parsed_version = parse_version(*version);
-        if (!parsed_version.has_value() || !release_installs_on(release, system))
-            continue;
-        if (!newest.has_value() || compare_versions(*parsed_version, newest_version) > 0) {
-            auto release_notes = URL::Parser::basic_parse(release.get_string("release_notes"sv).value_or({}));
-            if (release_notes.has_value() && !is_valid_release_notes_url(*release_notes))
-                release_notes.clear();
-            newest = AvailableUpdate { *version, move(release_notes), system.install_method };
-            newest_version = parsed_version.release_value();
-        }
-    }
-    return newest;
-}
-
-// A version newer than every release is one that was withdrawn, or that is yet to be published.
-UpdateCheckResult update_check_result_for(Optional<AvailableUpdate> const& newest, StringView current_version)
-{
-    if (!newest.has_value())
-        return { .kind = UpdateCheckResult::Kind::NoReleaseForSystem, .update = {} };
-    if (is_newer_version(newest->version, current_version))
-        return { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = newest };
-    if (is_newer_version(current_version, newest->version))
-        return { .kind = UpdateCheckResult::Kind::NewerThanReleases, .update = newest };
-    return { .kind = UpdateCheckResult::Kind::UpToDate, .update = {} };
-}
-
 AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime now, AK::Duration interval)
 {
     auto elapsed = now - last_check;
@@ -267,93 +84,11 @@ AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime 
     return interval - elapsed;
 }
 
-struct CountedPeriods {
-    bool _new { false };
-    bool day { false };
-    bool week { false };
-    bool month { false };
-};
-
-// Days, weeks and months begin at midnight UTC. Weeks start on Monday, like those of ISO 8601, and the Unix epoch fell
-// on a Thursday.
-static CountedPeriods periods_begun_since(UnixDateTime earlier, UnixDateTime now)
-{
-    auto days = [](UnixDateTime time) { return time.seconds_since_epoch() / (24 * 60 * 60); };
-    auto weeks = [&](UnixDateTime time) { return (days(time) + 3) / 7; };
-    auto month = [](UnixDateTime time) { return time.to_byte_string("%Y-%m"sv, UnixDateTime::LocalTime::No); };
-    return { .day = days(now) > days(earlier), .week = weeks(now) > weeks(earlier), .month = month(now) > month(earlier) };
-}
-
-static void append_member(StringBuilder& builder, StringView key, StringView value)
-{
-    if (!builder.is_empty())
-        builder.append(", "sv);
-    builder.append(key);
-    if (!value.is_empty())
-        builder.appendff("={}", value);
-}
-
-static void append_string_member(StringBuilder& builder, StringView key, StringView value)
-{
-    if (value.is_empty() || !all_of(value, [](char c) { return c >= 0x20 && c <= 0x7e; }))
-        return;
-
-    StringBuilder string;
-    string.append('"');
-    for (auto c : value) {
-        if (c == '"' || c == '\\')
-            string.append('\\');
-        string.append(c);
-    }
-    string.append('"');
-    append_member(builder, key, string.string_view());
-}
-
-// The header is a dictionary of structured field values (RFC 9651), which the server parses like any other. It tells
-// which kind of installation checks, and nothing that tells one installation apart from another of the same kind.
-static ByteString update_check_header(SystemDescription const& system, StringView browser_version, CountedPeriods counted)
-{
-    StringBuilder builder;
-    append_string_member(builder, "version"sv, browser_version);
-
-#    if defined(AK_OS_MACOS)
-    append_member(builder, "os"sv, "macos"sv);
-    if (system.macos_version.has_value())
-        append_string_member(builder, "os-version"sv, system.macos_version->bytes_as_string_view().find_first_split_view('.'));
-#    elif defined(AK_OS_LINUX)
-    append_member(builder, "os"sv, "linux"sv);
-    if (system.os_release.version_id.has_value()) {
-        if (auto version = version_number_from(*system.os_release.version_id); !version.is_empty())
-            append_string_member(builder, "os-version"sv, version);
-    }
-    if (system.os_release.id.has_value())
-        append_string_member(builder, "distro"sv, *system.os_release.id);
-#    elif defined(AK_OS_WINDOWS)
-    append_member(builder, "os"sv, "windows"sv);
-    if (auto windows_version = current_windows_version(); windows_version.has_value())
-        append_string_member(builder, "os-version"sv, *windows_version);
-#    endif
-
-    if (system.architecture == Architecture::X86_64)
-        append_member(builder, "arch"sv, "x86_64"sv);
-    else if (system.architecture == Architecture::AArch64)
-        append_member(builder, "arch"sv, "aarch64"sv);
-
-    append_member(builder, "pkg"sv, install_method_traits(system.install_method).name);
-    if (counted._new)
-        append_member(builder, "new"sv, {});
-    if (counted.day)
-        append_member(builder, "daily"sv, {});
-    if (counted.week)
-        append_member(builder, "weekly"sv, {});
-    if (counted.month)
-        append_member(builder, "monthly"sv, {});
-    return builder.to_byte_string();
-}
-
 String release_page_url(StringView version)
 {
-    return MUST(String::formatted("https://github.com/LadybirdBrowser/ladybird/releases/tag/{}", version));
+    String url;
+    FFI::webview_release_page_url(ffi_bytes(version), &url, set_string);
+    return url;
 }
 
 static AK::Duration update_check_interval()
@@ -489,7 +224,8 @@ void UpdateChecker::check_if_due()
 void UpdateChecker::check(UpdateCheckTrigger trigger)
 {
     if (trigger == UpdateCheckTrigger::UserInitiated && !BROWSER_IS_RELEASE_BUILD) {
-        report({ .kind = UpdateCheckResult::Kind::DevelopmentBuild, .update = {} }, trigger);
+        if (on_result)
+            on_result({ .kind = UpdateCheckResult::Kind::DevelopmentBuild, .update = {} }, trigger);
         return;
     }
 
@@ -505,19 +241,20 @@ void UpdateChecker::check(UpdateCheckTrigger trigger)
         return;
     }
 
-    // The first check of each day, week and month counts this installation once for it, and the very first check counts
-    // it for all three and marks the installation as new.
-    CountedPeriods counted;
-    if (BROWSER_IS_RELEASE_BUILD) {
-        if (auto previous_check = last_check(); previous_check.has_value())
-            counted = periods_begun_since(*previous_check, m_check_started);
-        else
-            counted = { ._new = true, .day = true, .week = true, .month = true };
-    }
+    Optional<String> windows_version;
+#    if defined(AK_OS_WINDOWS)
+    windows_version = current_windows_version();
+#    endif
+    Optional<i64> previous_check;
+    if (auto last = last_check(); last.has_value())
+        previous_check = last->seconds_since_epoch();
+    ByteString update_check_header;
+    FFI::webview_update_check_header(&SystemDescriptionFacts {}.ffi(), ffi_bytes(windows_version.value_or({})), ffi_bytes(BROWSER_VERSION ""sv), BROWSER_IS_RELEASE_BUILD,
+        previous_check.has_value() ? &previous_check.value() : nullptr, m_check_started.seconds_since_epoch(), &update_check_header, set_byte_string);
 
     auto headers = HTTP::HeaderList::create();
     headers->set({ "User-Agent"sv, Web::default_user_agent });
-    headers->set({ "Ladybird-Update-Check"sv, update_check_header(describe_current_system(), BROWSER_VERSION ""sv, counted) });
+    headers->set({ "Ladybird-Update-Check"sv, move(update_check_header) });
     m_request = client.value()->start_request("GET"sv, URL::Parser::basic_parse(RELEASES_FEED_URL).release_value(), {}, *headers, {},
         HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
     if (!m_request) {
@@ -599,17 +336,8 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
     m_timeout = nullptr;
     auto triggers = move(m_waiting_triggers);
 
-    auto system = describe_current_system();
-    Optional<AvailableUpdate> newest;
-    auto succeeded = false;
-    if (payload.is_error()) {
+    if (payload.is_error())
         warnln("Unable to check for updates: {}", payload.error());
-    } else if (auto release = newest_release_for_system(payload.value(), system); release.is_error()) {
-        warnln("Unable to check for updates: {}", release.error());
-    } else {
-        newest = release.release_value();
-        succeeded = true;
-    }
 
     // A check that failed is tried again once the interval has passed, like one that succeeded. A check took place when
     // it started, as that is when it counted the installation. Later checks wait from it alone, as a first start that the
@@ -621,29 +349,43 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
         write_state(state);
     }
 
-    for (auto trigger : triggers) {
+    struct Report {
         UpdateCheckResult result;
-        if (!succeeded)
-            result.kind = UpdateCheckResult::Kind::Failed;
-        else if (newest.has_value() && trigger == UpdateCheckTrigger::Debug)
-            result = { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = *newest };
-        else
-            result = update_check_result_for(newest, BROWSER_VERSION ""sv);
-        report(result, trigger);
+        UpdateCheckTrigger trigger;
+    };
+    Vector<Report> reports;
+    auto succeeded = false;
+    if (!payload.is_error()) {
+        Vector<FFI::UpdateCheckTrigger> ffi_triggers;
+        for (auto trigger : triggers)
+            ffi_triggers.append(static_cast<FFI::UpdateCheckTrigger>(trigger));
+        succeeded = FFI::webview_update_check_results(
+            ffi_bytes(payload.value()), &SystemDescriptionFacts {}.ffi(), ffi_bytes(BROWSER_VERSION ""sv), ffi_bytes(read_state().skipped_version.value_or({})),
+            ffi_triggers.data(), ffi_triggers.size(), &reports,
+            [](void* context, FFI::UpdateCheckResultKind kind, FFI::FfiAvailableUpdate const* update, FFI::UpdateCheckTrigger trigger) {
+                UpdateCheckResult result { .kind = static_cast<UpdateCheckResult::Kind>(kind), .update = {} };
+                if (update) {
+                    result.update = AvailableUpdate {
+                        .version = MUST(String::from_utf8(string_view(update->version))),
+                        .release_notes = URL::Parser::basic_parse(string_view(update->release_notes)),
+                        .install_method = static_cast<InstallMethod>(update->install_method),
+                    };
+                }
+                static_cast<Vector<Report>*>(context)->append({ move(result), static_cast<UpdateCheckTrigger>(trigger) });
+            },
+            [](void*, FFI::FfiBytes error) { warnln("Unable to check for updates: {}", string_view(error)); });
+    }
+    if (!succeeded) {
+        for (auto trigger : triggers) {
+            if (trigger != UpdateCheckTrigger::Automatic)
+                reports.append({ {}, trigger });
+        }
+    }
+    for (auto const& [result, trigger] : reports) {
+        if (on_result)
+            on_result(result, trigger);
     }
     schedule();
-}
-
-void UpdateChecker::report(UpdateCheckResult const& result, UpdateCheckTrigger trigger)
-{
-    if (trigger == UpdateCheckTrigger::Automatic) {
-        if (result.kind != UpdateCheckResult::Kind::UpdateAvailable)
-            return;
-        if (read_state().skipped_version == result.update->version)
-            return;
-    }
-    if (on_result)
-        on_result(result, trigger);
 }
 
 void UpdateChecker::skip_version(String const& version)

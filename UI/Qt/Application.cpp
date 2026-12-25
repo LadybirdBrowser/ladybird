@@ -1258,9 +1258,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
     QCoreApplication::setApplicationName(QStringLiteral("Ladybird"));
-    auto qt_version = WebView::version_number_from(StringView { qVersion(), strlen(qVersion()) });
-    auto ui_toolkit = qt_version.is_empty() ? "Qt"_string : MUST(String::formatted("Qt {}", qt_version));
-    WebView::set_ui_toolkit_for_reports(move(ui_toolkit), ak_string_from_qstring(QGuiApplication::platformName()));
+    WebView::set_ui_toolkit_for_reports("Qt"_string, MUST(String::from_utf8(StringView { qVersion(), strlen(qVersion()) })), ak_string_from_qstring(QGuiApplication::platformName()));
 #if defined(AK_OS_MACOS)
     // NB: Qt owns its converters, and deletes them along with the QApplication.
     new PNGMimeConverter;
@@ -2864,7 +2862,7 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
 #if defined(AK_OS_LINUX)
 void Application::watch_for_replaced_installation()
 {
-    if (!WebView::install_method_traits(WebView::describe_current_system().install_method).is_native_package)
+    if (!WebView::is_installed_as_native_package())
         return;
     // /proc/self/exe stays the file that this process runs, even once another one took its place at its path.
     auto running = Core::System::stat("/proc/self/exe"sv);
@@ -2977,7 +2975,7 @@ void Application::show_update_popover(BrowserWindow& window)
 
     auto text = qformatted("You're on {}.", current_version);
     MessagePopover::Action primary { "Download", open_url(move(release_page)) };
-    if (WebView::install_method_traits(offer.install_method).repository.has_value()) {
+    if (WebView::updates_from_repository(offer.install_method)) {
         text = qformatted("You're on {}. Your system's software updater installs it.", current_version);
         primary = release_notes.release_value();
     }

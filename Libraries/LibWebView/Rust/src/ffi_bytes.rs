@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::ffi::c_void;
 use std::path::PathBuf;
 
 /// Bytes of the other side of the C ABI, which live for as long as that side says.
@@ -13,6 +14,9 @@ pub struct FfiBytes {
     pub data: *const u8,
     pub length: usize,
 }
+
+/// Takes bytes that live for the call.
+pub type OnBytes = unsafe extern "C" fn(context: *mut c_void, bytes: FfiBytes);
 
 impl FfiBytes {
     pub(crate) fn from_slice(bytes: &[u8]) -> Self {

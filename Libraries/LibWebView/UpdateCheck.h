@@ -53,13 +53,8 @@ struct UpdateCheckResult {
 
 constexpr StringView RELEASES_FEED_URL = "https://download.ladybird.org/releases.json"sv;
 
-WEBVIEW_API Optional<Vector<u64>> parse_version(StringView);
-WEBVIEW_API bool is_newer_version(StringView candidate, StringView current);
-WEBVIEW_API ErrorOr<Optional<AvailableUpdate>> newest_release_for_system(StringView releases_json, SystemDescription const&);
-WEBVIEW_API UpdateCheckResult update_check_result_for(Optional<AvailableUpdate> const& newest, StringView current_version);
 WEBVIEW_API AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime now, AK::Duration interval);
 WEBVIEW_API String release_page_url(StringView version);
-WEBVIEW_API bool is_valid_release_notes_url(URL::URL const&);
 
 class WEBVIEW_API UpdateChecker : public Weakable<UpdateChecker> {
     AK_MAKE_NONCOPYABLE(UpdateChecker);
@@ -95,7 +90,6 @@ private:
     void receive(ReadonlyBytes);
     void stop_request(Error);
     void finish(ErrorOr<StringView> payload);
-    void report(UpdateCheckResult const&, UpdateCheckTrigger);
 
     ByteString m_state_path;
     bool m_started { false };
