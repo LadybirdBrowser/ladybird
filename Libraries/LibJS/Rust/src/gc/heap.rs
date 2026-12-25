@@ -226,6 +226,18 @@ impl Heap {
         }
     }
 
+    /// Like undefer_gc(), but leaves a collection that came due to the end of the next deferral, such as that of the next
+    /// allocation.
+    #[inline]
+    pub(super) fn undefer_gc_without_collecting(&self) {
+        // SAFETY: The count is a field of the live heap, which only this thread uses.
+        unsafe {
+            let deferrals = self.deferrals.as_ptr();
+            debug_assert!(*deferrals > 0);
+            *deferrals -= 1;
+        }
+    }
+
     /// Moves the cell that `build` returns into the heap, with collections deferred from before `build` runs until
     /// the cell is in the heap.
     pub fn allocate<T: GcCell>(&self, build: impl FnOnce(&DeferGc<'_>) -> T) -> Gc<T> {
