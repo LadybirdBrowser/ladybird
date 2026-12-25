@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Justification disables batching. Each line is a last line, so its spacing stays the same. -->
+<style>
+    body { font: 20px/32px sans-serif; }
+    div { width: 640px; text-align: justify; text-align-last: start; }
+    bdi { border-inline-start: 4px solid green; padding-inline-end: 8px; }
+</style>
+<div>one two three אבג דהו 12 34 זחט four five</div>
+<div dir="rtl">אבג דהו one two three 12 34 זחט four five</div>
+<div>first words <bdi dir="rtl">אבג 12 34 abc def ghi זחט</bdi> last words here</div>
+<div dir="rtl">אבג דהו <bdi dir="ltr">red green blue yellow</bdi> זחט יכל</div>
