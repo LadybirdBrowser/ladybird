@@ -1705,7 +1705,9 @@ impl PreparedInlineContent {
             }
             let mut entered_box_model_nodes = Vec::with_capacity(self.box_events.len() / 2);
             for node in self.box_events.iter().filter_map(InlineBoxEvent::entered_box) {
-                place_entered_inline_box(context, node, Default::default(), Default::default());
+                if context.run.fragments.is_some() && context.run.fragmentainer.is_none() {
+                    context.place_inline_box(node);
+                }
                 entered_box_model_nodes.push(node);
             }
             let items = self.resolved_text_items(0..self.items.len()).collect::<Vec<_>>();

@@ -700,7 +700,7 @@ fn place_child_slow(
 
 /// The sizes and box sides `cells_in_run_frame` of `node`, which `run` is placing, where the box may be the containing
 /// block of absolutely positioned boxes the run lays out at its placement or later.
-fn cells_kept_for_contained_abspos(
+pub(super) fn cells_kept_for_contained_abspos(
     run: &FormattingContextRun,
     node: Node,
     data: &NodeData,
