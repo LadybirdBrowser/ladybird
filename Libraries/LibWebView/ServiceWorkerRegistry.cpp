@@ -309,7 +309,13 @@ Optional<ServiceWorkerRegistry::Partition> ServiceWorkerRegistry::partition_of_r
 }
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
-Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const& reserved_client, Web::Fetch::Infrastructure::Request const& request, NavigationFrame frame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
+Optional<ServiceWorkerRegistry::HubFetchEventId> ServiceWorkerRegistry::handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const& reserved_client, Web::Fetch::Infrastructure::Request const& request, NavigationFrame frame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
+{
+    return handle_fetch(partition_of_reserved_client_of_navigation(reserved_client), reserved_client.id, request, move(frame), move(on_complete));
+}
+
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+Optional<ServiceWorkerRegistry::HubFetchEventId> ServiceWorkerRegistry::handle_fetch(Optional<Partition> const& partition, Web::HTML::EnvironmentId const& reserved_client, Web::Fetch::Infrastructure::Request const& request, NavigationFrame frame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
 {
     // 9.5. Let storage key be the result of running obtain a storage key given reservedClient.
     // 9.6. Set registration to the result of running Match Service Worker Registration given storage key and request's
@@ -318,7 +324,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     // 9.8. If request's destination is not "report", set reservedClient's active service worker to registration's
     //      active worker.
     // AD-HOC: This is the request's current URL, so that a registration can match the URL a redirect leads to.
-    auto match = match_reserved_client(partition_of_reserved_client_of_navigation(reserved_client), reserved_client.id, request.current_url());
+    auto match = match_reserved_client(partition, reserved_client, request.current_url());
     if (!match.has_value()) {
         on_complete(Web::ServiceWorker::FetchEventFallback {});
         return {};
@@ -329,7 +335,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     // 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
     //     - request is a non-subresource request.
     //     - request is a subresource request and registration is stale.
-    // NB: A navigation request is a non-subresource request, for which the match scheduled Soft Update.
+    // NB: A request with a reserved client is a non-subresource request, for which the match scheduled Soft Update.
     // FIXME: 13. If activeWorker's list of router rules is not empty:
     // 14. Let responseForAutoPreload be null.
     // 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of event
@@ -375,13 +381,16 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     // 17.4.8. If client is not null, initialize e's clientId attribute to client's id.
     // AD-HOC: A navigation request's fetch event has an empty clientId, even when the navigation has an initiating
     //         client.
+    auto descriptor = Web::ServiceWorker::describe_request(request);
+    if (!request.is_navigation_request() && request.client_snapshot())
+        descriptor.client_id = request.client_snapshot()->id.to_string();
+
     // 17.4.9. If request is a non-subresource request, request's destination is not "report", and reservedClient is not
     //         null, initialize e's resultingClientId attribute to reservedClient's id.
     // FIXME: A navigation that reuses the window of an initial about:blank document discards reservedClient, whose id
     //        then names no client.
     //        https://github.com/w3c/ServiceWorker/issues/1245
-    auto descriptor = Web::ServiceWorker::describe_request(request);
-    descriptor.resulting_client_id = reserved_client.id.to_string();
+    descriptor.resulting_client_id = reserved_client.to_string();
 
     // AD-HOC: A navigation from the browser's UI has no client, and its request's origin is a new opaque origin. A
     //         request that the service worker makes from it would be cross-site if it kept that origin, so its origin
@@ -394,33 +403,32 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     //     types to handle contains fetch, and registration's active worker's all fetch listeners are empty flag is not
     //     set then:
     //     1. If registration's navigation preload enabled flag is set then:
-    // NB: A request that reaches these steps is a navigation request whose registration's active worker handles
-    //     fetch.
+    // NB: A request that reaches these steps has a registration whose active worker handles fetch.
     auto const* registration = registration_by_id(active_worker.registration_id);
-    auto navigation_is_preloaded = registration && registration->navigation_preload_enabled && request.method() == "GET"sv;
+    auto navigation_is_preloaded = request.is_navigation_request() && registration && registration->navigation_preload_enabled && request.method() == "GET"sv;
     descriptor.navigation_is_preloaded = navigation_is_preloaded;
 
     // 17.4. Queue a task task to run the following substeps:
     // NB: The worker's process queues the task, and runs the steps that follow it.
-    auto navigation_fetch_event_id = ++m_next_navigation_fetch_event_id;
-    m_navigation_fetch_events.set(navigation_fetch_event_id, NavigationFetchEvent { .service_worker = active_worker.id, .fetch_id = 0, .reserved_client = reserved_client.id, .on_complete = move(on_complete) });
+    auto hub_fetch_event_id = ++m_next_hub_fetch_event_id;
+    m_hub_fetch_events.set(hub_fetch_event_id, HubFetchEvent { .service_worker = active_worker.id, .fetch_id = 0, .reserved_client = reserved_client, .on_complete = move(on_complete) });
     auto fetch_id = channel->dispatch_fetch_event(
         move(descriptor),
-        [weak_this = make_weak_ptr(), navigation_fetch_event_id](Web::ServiceWorker::FetchEventResult result) {
+        [weak_this = make_weak_ptr(), hub_fetch_event_id](Web::ServiceWorker::FetchEventResult result) {
             auto* registry = weak_this.ptr();
             if (!registry)
                 return;
-            if (auto fetch_event = registry->m_navigation_fetch_events.take(navigation_fetch_event_id); fetch_event.has_value())
+            if (auto fetch_event = registry->m_hub_fetch_events.take(hub_fetch_event_id); fetch_event.has_value())
                 fetch_event->on_complete(move(result));
         },
-        [weak_this = make_weak_ptr(), navigation_fetch_event_id](Web::ServiceWorker::FetchEventRequest) {
+        [weak_this = make_weak_ptr(), hub_fetch_event_id](Web::ServiceWorker::FetchEventRequest) {
             // NB: The channel closes as the worker is terminated, so the steps run once that is done.
-            Core::deferred_invoke([weak_this, navigation_fetch_event_id] {
+            Core::deferred_invoke([weak_this, hub_fetch_event_id] {
                 if (auto* registry = weak_this.ptr())
-                    registry->service_worker_stopped_before_navigation_fetch_event_settled(navigation_fetch_event_id);
+                    registry->service_worker_stopped_before_hub_fetch_event_settled(hub_fetch_event_id);
             });
         });
-    m_navigation_fetch_events.get(navigation_fetch_event_id)->fetch_id = fetch_id;
+    m_hub_fetch_events.get(hub_fetch_event_id)->fetch_id = fetch_id;
 
     // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
     // 15.1.1. Let preloadRequest be the result of cloning the request request.
@@ -435,43 +443,43 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
                 if (auto channel = weak_channel.strong_ref())
                     channel->settle_navigation_preload(fetch_id, move(response), move(body));
             },
-            [weak_this = make_weak_ptr(), navigation_fetch_event_id] {
+            [weak_this = make_weak_ptr(), hub_fetch_event_id] {
                 if (auto* registry = weak_this.ptr())
-                    registry->m_navigation_preloads.remove(navigation_fetch_event_id);
+                    registry->m_navigation_preloads.remove(hub_fetch_event_id);
             });
-        m_navigation_preloads.set(navigation_fetch_event_id, NavigationPreload { .preload = move(preload), .service_worker = active_worker.id, .fetch_id = fetch_id });
+        m_navigation_preloads.set(hub_fetch_event_id, NavigationPreload { .preload = move(preload), .service_worker = active_worker.id, .fetch_id = fetch_id });
     }
-    return navigation_fetch_event_id;
+    return hub_fetch_event_id;
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-void ServiceWorkerRegistry::service_worker_stopped_before_navigation_fetch_event_settled(NavigationFetchEventId navigation_fetch_event_id)
+void ServiceWorkerRegistry::service_worker_stopped_before_hub_fetch_event_settled(HubFetchEventId hub_fetch_event_id)
 {
-    auto fetch_event = m_navigation_fetch_events.take(navigation_fetch_event_id);
+    auto fetch_event = m_hub_fetch_events.take(hub_fetch_event_id);
     if (!fetch_event.has_value())
         return;
 
     // 22.2. Return networkError.
-    // AD-HOC: A navigation whose service worker stopped with the fetch event unsettled is fetched as if there were no
+    // AD-HOC: A request whose service worker stopped with the fetch event unsettled is fetched as if there were no
     //         service worker, as in other engines. Its reserved client stops using the registration.
-    cancel_navigation_preload(navigation_fetch_event_id);
+    cancel_navigation_preload(hub_fetch_event_id);
     handle_service_worker_client_unload(fetch_event->reserved_client);
     fetch_event->on_complete(Web::ServiceWorker::FetchEventFallback {});
 }
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
-void ServiceWorkerRegistry::cancel_navigation_preload(NavigationFetchEventId navigation_fetch_event_id)
+void ServiceWorkerRegistry::cancel_navigation_preload(HubFetchEventId hub_fetch_event_id)
 {
     // 15.1.8. If aborted, then:
     //         2. Abort preloadFetchController with deserializedError.
-    if (auto preload = m_navigation_preloads.take(navigation_fetch_event_id); preload.has_value())
+    if (auto preload = m_navigation_preloads.take(hub_fetch_event_id); preload.has_value())
         preload->preload->cancel();
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-void ServiceWorkerRegistry::cancel_fetch_event_of_navigation(NavigationFetchEventId navigation_fetch_event_id)
+void ServiceWorkerRegistry::cancel_hub_fetch_event(HubFetchEventId hub_fetch_event_id)
 {
-    auto fetch_event = m_navigation_fetch_events.take(navigation_fetch_event_id);
+    auto fetch_event = m_hub_fetch_events.take(hub_fetch_event_id);
     if (!fetch_event.has_value())
         return;
 
@@ -506,10 +514,10 @@ RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_chann
         auto* registry = weak_this.ptr();
         if (!registry)
             return;
-        Optional<NavigationFetchEventId> unused_preload;
-        for (auto const& [navigation_fetch_event_id, preload] : registry->m_navigation_preloads) {
+        Optional<HubFetchEventId> unused_preload;
+        for (auto const& [hub_fetch_event_id, preload] : registry->m_navigation_preloads) {
             if (preload.service_worker == worker_id && preload.fetch_id == fetch_id)
-                unused_preload = navigation_fetch_event_id;
+                unused_preload = hub_fetch_event_id;
         }
         if (unused_preload.has_value())
             registry->cancel_navigation_preload(*unused_preload);
@@ -3013,18 +3021,18 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
 
     // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
     // 17.4. If task is discarded, set handleFetchFailed to true.
-    // NB: service_worker_stopped_before_navigation_fetch_event_settled() runs for each fetch event that the Hub
+    // NB: service_worker_stopped_before_hub_fetch_event_settled() runs for each fetch event that the Hub
     //     sent the worker.
     if (auto channel = move(worker.fetch_channel_of_hub))
         channel->close();
 
-    Vector<NavigationFetchEventId> preloads_of_worker;
-    for (auto const& [navigation_fetch_event_id, preload] : m_navigation_preloads) {
+    Vector<HubFetchEventId> preloads_of_worker;
+    for (auto const& [hub_fetch_event_id, preload] : m_navigation_preloads) {
         if (preload.service_worker == worker.id)
-            preloads_of_worker.append(navigation_fetch_event_id);
+            preloads_of_worker.append(hub_fetch_event_id);
     }
-    for (auto navigation_fetch_event_id : preloads_of_worker)
-        cancel_navigation_preload(navigation_fetch_event_id);
+    for (auto hub_fetch_event_id : preloads_of_worker)
+        cancel_navigation_preload(hub_fetch_event_id);
 
     // https://w3c.github.io/ServiceWorker/#terminate-service-worker
     // 1.3. Remove all the items from serviceWorker's set of extended events.
