@@ -1,0 +1,5 @@
+first summary of details: 0
+second summary of details: -1
+summary with tabindex: 3
+summary that is no child of details: -1
+summary without details: -1

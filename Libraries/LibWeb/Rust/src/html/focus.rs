@@ -992,7 +992,8 @@ pub(crate) fn tab_index(main_thread: &MainThread<'_>, element: NodeRef) -> i32 {
         NodeClassId::MathMLAnchorElement,
     ]
     .into_iter()
-    .any(|id| class.is_a(id));
+    .any(|id| class.is_a(id))
+        || (class == NodeClassId::HTMLSummaryElement && summary::is_summary_for_its_parent_details(element));
     if is_one_of { 0 } else { -1 }
 }
 
