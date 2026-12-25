@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const canvas = new OffscreenCanvas(256, 256);
+        canvas.getContext("2d").fillRect(0, 0, 128, 128);
+        const blob = await canvas.convertToBlob();
+
+        // NB: The decodes are asked for in tasks after the calls, so let some of those run first.
+        const bitmaps = Array.from({ length: 64 }, () => createImageBitmap(blob));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        internals.disconnectImageDecoder();
+
+        const results = await Promise.allSettled(bitmaps);
+        const decoded = results.filter(result => result.status === "fulfilled" && result.value.width === 256);
+        println(`Decoded ${decoded.length} of ${results.length} images`);
+    });
+</script>
