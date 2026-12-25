@@ -11,7 +11,12 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
+includes = ["AK/Utf16String.h", "LibURL/RustFFI.h"]
 usize_is_size_t = true
+
+[export.rename]
+"RustUrl" = "URL::FFI::RustUrl"
+"Utf16String" = "AK::Utf16String"
 
 [export.mangle]
 rename_types = "PascalCase"
