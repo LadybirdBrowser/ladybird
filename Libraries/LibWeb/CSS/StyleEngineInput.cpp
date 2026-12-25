@@ -376,11 +376,6 @@ DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const*
     return hovered_element_of(as<DOM::Document>(*document_node).hovered_node());
 }
 
-void StyleEngineFFI::web_css_text_style_node_cleared(DOM::Node const* text, u32 old_style_node)
-{
-    Layout::Node::dom_node_style_node_changed(const_cast<DOM::Node&>(*text), StyleNodeID { old_style_node });
-}
-
 void StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
 {
     const_cast<DOM::Element&>(as<DOM::Element>(*node)).set_style_node_id(StyleNodeID { style_node });

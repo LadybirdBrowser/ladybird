@@ -58,8 +58,6 @@ unsafe extern "C" {
     fn web_css_begin_subtree_arrivals(document: &NodeCell) -> *const NodeCell;
     /// Gives `element` the style node identity `style_node`, or none where it is zero.
     fn web_css_set_element_style_node_id(element: &NodeCell, style_node: u32);
-    /// Tells the layout that `text`, a Text node, no longer has the style node identity `old_style_node`.
-    fn web_css_text_style_node_cleared(text: &NodeCell, old_style_node: u32);
     /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them, adding the states C++ keeps the
     /// input of to those `facts` holds.
     fn web_css_element_arrival_facts(element: &NodeCell, asks: u8, facts: &mut FfiElementArrivalFacts);
@@ -173,18 +171,17 @@ fn set_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef,
     element::style_node_changed(main_thread, element, old_style_node);
 }
 
-/// Takes the identity off `node`, an element or text node that held one.
-pub(super) fn clear_style_node_id(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    if node.is_element() {
-        set_element_style_node_id(main_thread, node, None);
-        return;
-    }
-    let Some(old_style_node) = node.style_node_id() else {
-        return;
-    };
-    node.set_style_node_id(None);
-    // SAFETY: The Text node is live.
-    unsafe { web_css_text_style_node_cleared(node.cell(), old_style_node.raw()) };
+/// Takes the identity off `element`, if it has one.
+pub(super) fn clear_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    set_element_style_node_id(main_thread, element, None);
+}
+
+/// Takes the identity `style_node` off `text`, a text node that holds it.
+pub(super) fn clear_text_style_node_id(host: &DocumentHost, text: NodeRef, style_node: StyleNodeID) {
+    text.set_style_node_id(None);
+    crate::layout::layout_changes::style_node_changed(host, Some(style_node), None, &[]);
+    // NB: The arena tells a node about its boxes through its identity, so it cannot name this one anymore.
+    text.cpp_flags().set_box_presence(false, false);
 }
 
 fn register(host: &DocumentHost, style_node: StyleNodeID, node: NodeRef) {
