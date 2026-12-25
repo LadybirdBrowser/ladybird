@@ -4220,38 +4220,10 @@ void Application::process_did_exit(Process&& process, Optional<int> exit_status)
     CrashReportOutbox::the().reports_changed();
 }
 
-static bool download_path_is_available(LexicalPath const& path)
-{
-    if (FileSystem::exists(path.string()))
-        return false;
-
-    for (auto const& download : Application::the().file_downloader().downloads()) {
-        if (FileDownloader::status_is_active(download.status) && download.destination.string() == path.string())
-            return false;
-    }
-
-    return true;
-}
-
-static LexicalPath unique_download_path(ByteString const& downloads_directory, String const& file)
-{
-    auto destination = LexicalPath::join(downloads_directory, file);
-    if (download_path_is_available(destination))
-        return destination;
-
-    auto file_bytes = file.to_byte_string();
-    for (u64 index = 1;; ++index) {
-        auto candidate_filename = Web::numbered_download_filename(file_bytes, index);
-        auto candidate = LexicalPath::join(downloads_directory, candidate_filename.view());
-        if (download_path_is_available(candidate))
-            return candidate;
-    }
-}
-
 ErrorOr<LexicalPath> Application::default_path_for_downloaded_file(ByteString const& file) const
 {
     auto downloads_directory = TRY(ensure_downloads_directory());
-    return unique_download_path(downloads_directory, Web::sanitize_suggested_download_filename(file));
+    return m_file_downloader.free_destination(downloads_directory, Web::sanitize_suggested_download_filename(file));
 }
 
 NonnullRefPtr<Core::Promise<LexicalPath>> Application::path_for_downloaded_file(ByteString const& file) const
@@ -4269,7 +4241,7 @@ NonnullRefPtr<Core::Promise<LexicalPath>> Application::path_for_downloaded_file(
     auto suggested_filename = Web::sanitize_suggested_download_filename(file);
     auto suggested_file = suggested_filename.to_byte_string();
     if (auto downloads_directory = existing_downloads_directory(); !downloads_directory.is_error())
-        suggested_file = unique_download_path(downloads_directory.value(), suggested_filename).string();
+        suggested_file = m_file_downloader.free_destination(downloads_directory.value(), suggested_filename).string();
 
     return ask_user_for_download_path(suggested_file)->map<LexicalPath>([](auto& download_path) {
         return LexicalPath { download_path };

@@ -6,30 +6,12 @@
 
 //! How a download is split into parts that are requested at once, and what the responses must say for that.
 
-use std::ffi::c_void;
-
 use libhttp_rust::header_list::{ExtractedLength, HeaderListView};
-
-use crate::ffi_bytes::FfiBytes;
-use crate::rust_panic::abort_on_panic;
-use crate::web_extensions::ffi::FfiHeader;
 
 /// A download is only split if it has at least this size.
 const MINIMUM_SIZE_TO_SPLIT: u64 = 8 * 1024 * 1024;
 /// The size that each part of a split download has at least.
-pub const MINIMUM_DOWNLOAD_SEGMENT_SIZE: u64 = 2 * 1024 * 1024;
-
-/// The headers that the C++ side lends.
-struct LentHeaders<'a>(&'a [FfiHeader]);
-
-impl HeaderListView for LentHeaders<'_> {
-    fn header_pairs(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
-        // SAFETY: Whoever lent the headers lent their bytes with them.
-        self.0
-            .iter()
-            .map(|header| unsafe { (header.name.as_slice(), header.value.as_slice()) })
-    }
-}
+pub const MINIMUM_SEGMENT_SIZE: u64 = 2 * 1024 * 1024;
 
 fn trim(value: &str) -> &str {
     value.trim_matches([' ', '\n', '\t', '\x0b', '\x0c', '\r'])
@@ -37,13 +19,13 @@ fn trim(value: &str) -> &str {
 
 /// What tells two versions of a file apart.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct RangeValidator {
-    etag: Option<String>,
-    last_modified: Option<String>,
+pub struct RangeValidator {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
 }
 
 impl RangeValidator {
-    fn of(headers: &impl HeaderListView) -> Self {
+    pub fn of(headers: &impl HeaderListView) -> Self {
         let value = |name| {
             let value = String::from_utf8_lossy(&headers.get(name)?).into_owned();
             Some(trim(&value).to_owned()).filter(|value| !value.is_empty())
@@ -54,6 +36,11 @@ impl RangeValidator {
             etag: value(b"ETag").filter(|etag| !etag.starts_with("W/")),
             last_modified: value(b"Last-Modified"),
         }
+    }
+
+    /// The value of the `If-Range` header that asks for the same version of the file.
+    pub fn strongest(&self) -> Option<&str> {
+        self.etag.as_deref().or(self.last_modified.as_deref())
     }
 
     fn matches(&self, fresh: &Self) -> bool {
@@ -68,7 +55,7 @@ impl RangeValidator {
     }
 }
 
-fn total_size(headers: &impl HeaderListView) -> Option<u64> {
+pub fn total_size(headers: &impl HeaderListView) -> Option<u64> {
     match headers.extract_length() {
         ExtractedLength::Length(length) => Some(length),
         ExtractedLength::Null | ExtractedLength::Failure => None,
@@ -76,7 +63,7 @@ fn total_size(headers: &impl HeaderListView) -> Option<u64> {
 }
 
 /// Whether the parts of the file can be requested, after a successful response that came from the network.
-fn supports_ranges(headers: &impl HeaderListView) -> bool {
+pub fn supports_ranges(headers: &impl HeaderListView) -> bool {
     let tokens_match = |name, expected: &str| {
         let value = headers.get(name)?;
         let value = String::from_utf8_lossy(&value);
@@ -100,7 +87,7 @@ fn supports_ranges(headers: &impl HeaderListView) -> bool {
 }
 
 /// Whether the response has the part of the same version of the file that was asked for, or the start of it.
-fn has_requested_range(
+pub fn has_requested_range(
     headers: &impl HeaderListView,
     (first_offset, last_offset): (u64, u64),
     total_size: Option<u64>,
@@ -117,7 +104,7 @@ fn has_requested_range(
 }
 
 // FIXME: Accept the HTTP-date form of Retry-After once we have a parser for it.
-fn retry_after_seconds(headers: &impl HeaderListView) -> Option<u32> {
+pub fn retry_after_seconds(headers: &impl HeaderListView) -> Option<u32> {
     let value = headers.get(b"Retry-After")?;
     trim(str::from_utf8(&value).ok()?)
         .parse()
@@ -127,9 +114,9 @@ fn retry_after_seconds(headers: &impl HeaderListView) -> Option<u32> {
 
 /// The offsets of the first and last byte of each part of a file whose first bytes are there already, or nothing if it
 /// is not worth it to split the rest.
-fn plan_segments(total_size: u64, next_offset: u64, maximum_connections: u32) -> Vec<(u64, u64)> {
+pub fn plan_segments(total_size: u64, next_offset: u64, maximum_connections: u32) -> Vec<(u64, u64)> {
     let remaining_size = total_size.saturating_sub(next_offset);
-    let count = u64::from(maximum_connections).min(remaining_size / MINIMUM_DOWNLOAD_SEGMENT_SIZE);
+    let count = u64::from(maximum_connections).min(remaining_size / MINIMUM_SEGMENT_SIZE);
     if total_size < MINIMUM_SIZE_TO_SPLIT || count < 2 {
         return Vec::new();
     }
@@ -145,103 +132,6 @@ fn plan_segments(total_size: u64, next_offset: u64, maximum_connections: u32) ->
             (start, end - 1)
         })
         .collect()
-}
-
-/// Hands `on_support` whether the headers allow requests for parts of the file, if the response was a successful one
-/// from the network, and what tells two versions of the file apart. Each of these is empty if the response has none.
-///
-/// # Safety
-/// `headers` must point to `header_count` headers that lend their bytes for the call, and `on_support` must accept
-/// `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn webview_download_range_support(
-    headers: *const FfiHeader,
-    header_count: usize,
-    context: *mut c_void,
-    on_support: unsafe extern "C" fn(
-        context: *mut c_void,
-        supports_ranges: bool,
-        etag: FfiBytes,
-        last_modified: FfiBytes,
-    ),
-) {
-    abort_on_panic(|| {
-        // SAFETY: The caller lends the headers.
-        let headers = LentHeaders(unsafe { ak::slice_from_raw_parts(headers, header_count) });
-        let validator = RangeValidator::of(&headers);
-        let [etag, last_modified] = [&validator.etag, &validator.last_modified]
-            .map(|value| FfiBytes::from_slice(value.as_deref().unwrap_or("").as_bytes()));
-        // SAFETY: The caller gives a callback that takes the context.
-        unsafe { on_support(context, supports_ranges(&headers), etag, last_modified) };
-    });
-}
-
-/// Whether the response has the part from `first_offset` to at most `last_offset` of the version of the file that has
-/// the size, which is null if it is not known, and the validators, which are empty if it has none.
-///
-/// # Safety
-/// `headers` must point to `header_count` headers. They and the validators must lend their bytes for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn webview_download_response_has_range(
-    headers: *const FfiHeader,
-    header_count: usize,
-    first_offset: u64,
-    last_offset: u64,
-    total_size: Option<&u64>,
-    etag: FfiBytes,
-    last_modified: FfiBytes,
-) -> bool {
-    abort_on_panic(|| {
-        // SAFETY: The caller lends the headers and the bytes.
-        let (headers, [etag, last_modified]) = unsafe {
-            (
-                LentHeaders(ak::slice_from_raw_parts(headers, header_count)),
-                [etag, last_modified].map(|value| Some(value.to_string_lossy()).filter(|value| !value.is_empty())),
-            )
-        };
-        let validator = RangeValidator { etag, last_modified };
-        has_requested_range(&headers, (first_offset, last_offset), total_size.copied(), &validator)
-    })
-}
-
-/// Sets how long the response wants the next request to wait. Returns false if it does not say.
-///
-/// # Safety
-/// `headers` must point to `header_count` headers that lend their bytes for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn webview_download_retry_after(
-    headers: *const FfiHeader,
-    header_count: usize,
-    seconds: &mut u32,
-) -> bool {
-    abort_on_panic(|| {
-        // SAFETY: The caller lends the headers.
-        let headers = LentHeaders(unsafe { ak::slice_from_raw_parts(headers, header_count) });
-        let retry_after = retry_after_seconds(&headers);
-        *seconds = retry_after.unwrap_or(0);
-        retry_after.is_some()
-    })
-}
-
-/// Hands `on_segment` the offsets of the first and last byte of each part that the download is to be split into, which
-/// is none if it is not to be split.
-///
-/// # Safety
-/// `on_segment` must accept `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn webview_plan_download_segments(
-    total_size: u64,
-    next_offset: u64,
-    maximum_connections: u32,
-    context: *mut c_void,
-    on_segment: unsafe extern "C" fn(context: *mut c_void, start_offset: u64, end_offset: u64),
-) {
-    abort_on_panic(|| {
-        for (start_offset, end_offset) in plan_segments(total_size, next_offset, maximum_connections) {
-            // SAFETY: The caller gives a callback that takes the context.
-            unsafe { on_segment(context, start_offset, end_offset) };
-        }
-    });
 }
 
 #[cfg(test)]
@@ -399,7 +289,7 @@ mod tests {
             assert!(segments[0].1 >= next_offset);
             for pair in segments.windows(2) {
                 assert_eq!(pair[1].0, pair[0].1 + 1);
-                assert!(pair[1].1 + 1 - pair[1].0 >= MINIMUM_DOWNLOAD_SEGMENT_SIZE);
+                assert!(pair[1].1 + 1 - pair[1].0 >= MINIMUM_SEGMENT_SIZE);
             }
         }
     }

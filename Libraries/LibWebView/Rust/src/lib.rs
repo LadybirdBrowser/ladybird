@@ -25,7 +25,7 @@ pub mod cbor;
 pub mod ceremony;
 pub mod client_data;
 pub mod display_capture;
-pub mod download_segmentation;
+pub mod downloads;
 pub mod ffi_bytes;
 pub mod flow;
 pub mod hybrid;

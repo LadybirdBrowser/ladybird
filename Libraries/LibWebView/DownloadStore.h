@@ -6,44 +6,20 @@
 
 #pragma once
 
-#include <AK/ByteString.h>
+#include <AK/Function.h>
 #include <AK/NonnullOwnPtr.h>
-#include <AK/Optional.h>
 #include <AK/RefPtr.h>
-#include <AK/String.h>
 #include <AK/Time.h>
-#include <AK/Vector.h>
 #include <LibDatabase/Forward.h>
-#include <LibHTTP/Cookie/Cookie.h>
 #include <LibWebView/Export.h>
 
 namespace WebView {
 
-struct DownloadSegmentRecord {
-    u64 start_offset { 0 };
-    u64 end_offset { 0 };
-    u64 next_offset { 0 };
-};
+namespace FFI {
 
-struct WEBVIEW_API DownloadRecord {
-    i64 id { 0 };
+struct DownloadRecord;
 
-    String url;
-    String display_url;
-
-    ByteString destination;
-    ByteString temporary_destination;
-    i64 total_size { 0 };
-    Optional<String> etag;
-    Optional<String> last_modified;
-    Vector<DownloadSegmentRecord> segments;
-    UnixDateTime created_time;
-
-    bool can_restart_from_zero { false };
-    // Whether the user chose to replace a file at the destination.
-    bool may_replace_destination { false };
-    HTTP::Cookie::SameSiteContext same_site_context { HTTP::Cookie::SameSiteContext::same_site() };
-};
+}
 
 class WEBVIEW_API DownloadStore {
     AK_MAKE_NONCOPYABLE(DownloadStore);
@@ -60,9 +36,10 @@ public:
 
     ~DownloadStore();
 
-    void save_download(DownloadRecord const&, UnixDateTime updated_at = UnixDateTime::now());
+    void save_download(FFI::DownloadRecord const&, UnixDateTime updated_at = UnixDateTime::now());
     void remove_download(i64 id);
-    Vector<DownloadRecord> resumable_downloads();
+    // The callback must not use the store.
+    void for_each_resumable_download(Function<void(FFI::DownloadRecord const&)> const&);
 
     i64 maximum_download_id();
 
