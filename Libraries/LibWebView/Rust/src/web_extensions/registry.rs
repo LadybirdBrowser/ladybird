@@ -880,6 +880,25 @@ impl Extension {
                 *value = url;
             }
         };
+        let resolve_icon = |icon: &mut Value| {
+            if let Some(sizes) = icon.as_object_mut() {
+                sizes.values_mut().for_each(resolve_url);
+            } else {
+                resolve_url(icon);
+            }
+        };
+        if let Some(icons) = self.manifest_json.get_mut("icons") {
+            resolve_icon(icons);
+        }
+        for key in ["action", "browser_action", "page_action", "sidebar_action"] {
+            if let Some(icon) = self
+                .manifest_json
+                .get_mut(key)
+                .and_then(|action| action.get_mut("default_icon"))
+            {
+                resolve_icon(icon);
+            }
+        }
         if let Some(page) = self.manifest_json.get_mut("options_page") {
             resolve_url(page);
         }
