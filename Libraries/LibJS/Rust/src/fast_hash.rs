@@ -5,10 +5,10 @@
  */
 
 //! Type aliases that swap the default RandomState (SipHash) for
-//! foldhash's quality variant. Used in parser hot paths
-//! where keys come from lexer tokens (i.e. attacker-controlled JS
-//! source), so we keep formal HashDoS resistance while shedding
-//! SipHash's per-byte cost.
+//! foldhash's quality variant. Used in hot paths of the parser and
+//! the JIT. The parser's keys come from lexer tokens (i.e.
+//! attacker-controlled JS source), so we keep formal HashDoS
+//! resistance while shedding SipHash's per-byte cost.
 
 pub type HashMap<K, V> = std::collections::HashMap<K, V, foldhash::quality::RandomState>;
 pub type HashSet<T> = std::collections::HashSet<T, foldhash::quality::RandomState>;
