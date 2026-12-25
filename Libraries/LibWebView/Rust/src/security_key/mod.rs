@@ -11,7 +11,6 @@
 pub mod after_error;
 pub mod ctap;
 pub mod ctaphid;
-pub mod ffi;
 pub mod pin_protocol;
 pub mod session;
 
@@ -54,7 +53,7 @@ pub trait Host {
 }
 
 /// Bytes that are cleared when they are dropped, such as a PIN or a token that a key gave for it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Secret(Vec<u8>);
 
 impl Secret {
@@ -72,6 +71,12 @@ impl core::ops::Deref for Secret {
 
     fn deref(&self) -> &[u8] {
         &self.0
+    }
+}
+
+impl core::fmt::Debug for Secret {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("Secret")
     }
 }
 

@@ -25,7 +25,6 @@
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/AudioServerControlClient.h>
-#include <LibWebView/AuthenticatorManager.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/CameraServerControlClient.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
@@ -53,6 +52,7 @@
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/NotificationManager.h>
 #include <LibWebView/PageHost.h>
+#include <LibWebView/Passkeys.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
 #include <LibWebView/RecordingNotificationBackend.h>
@@ -1222,26 +1222,17 @@ Messages::WebContentClient::DidRequestIsUserVerifyingPlatformAuthenticatorAvaila
     auto* view = page ? page->view_if_exists() : nullptr;
     if (!view)
         return false;
-    return AuthenticatorManager::the().is_user_verifying_platform_authenticator_available(view->view_id(), !!view->on_request_pin);
+    return Passkeys::is_user_verifying_platform_authenticator_available(*view);
 }
 
 // Runs a command of the WebAuthn WebDriver extension for a test, on the virtual authenticators of the test's view, and
 // answers with {"value": ...} or with {"error": a WebDriver error code}.
 Messages::WebContentClient::DidRequestVirtualAuthenticatorCommandForTestingResponse WebContentClient::did_request_virtual_authenticator_command_for_testing(Web::PageId page_id, String command, String parameters)
 {
-    JsonObject response;
     auto* page = this->page(page_id);
-    auto parsed_parameters = JsonValue::from_string(parameters);
-    if (Application::web_content_options().is_test_mode != IsTestMode::Yes || !page || !page->view_if_exists() || parsed_parameters.is_error() || !parsed_parameters.value().is_object()) {
-        response.set("error"sv, "invalid argument"sv);
-        return response.serialized();
-    }
-    auto result = AuthenticatorManager::the().run_automation_command(page->view().view_id(), command, parsed_parameters.value().as_object());
-    if (result.is_error())
-        response.set("error"sv, result.release_error());
-    else
-        response.set("value"sv, result.release_value());
-    return response.serialized();
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes || !page || !page->view_if_exists())
+        return R"({"error":"invalid argument"})"_string;
+    return Passkeys::run_automation_command(page->view().view_id(), command, parameters);
 }
 
 Messages::WebContentClient::DidRequestNamedCookieResponse WebContentClient::did_request_named_cookie(URL::URL url, String name)

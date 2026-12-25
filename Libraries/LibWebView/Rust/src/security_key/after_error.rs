@@ -9,56 +9,57 @@
 
 use super::ctap::SecurityKeyError;
 use crate::authenticator::AuthenticatorError;
-use crate::rust_panic::abort_on_panic;
+use crate::passkeys::prompts::{PasskeyMessage, PinPromptReason};
 
-/// Why the user is asked for the PIN of a security key.
-#[repr(u8)]
+/// An authenticator that is not built in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SecurityKeyPinPromptReason {
-    Required,
-    /// The key did not take the PIN that the user gave before.
-    Wrong,
-}
-
-/// What the user is told when a ceremony cannot go on.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PasskeyMessage {
-    SecurityKeyHasNoPasskey,
-    SecurityKeyAlreadyHasPasskey,
-    SecurityKeyPinBlocked,
-    SecurityKeyNotSupported,
+pub enum ExternalAuthenticator {
+    SecurityKey,
+    Phone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AfterError {
     /// The user is asked for the PIN, and the ceremony runs again with it.
-    AskForPin(SecurityKeyPinPromptReason),
+    AskForPin(PinPromptReason),
     /// The ceremony ends with the error, after the user is told why, when there is something to tell.
     End(Option<PasskeyMessage>, AuthenticatorError),
 }
 
-pub fn after_error(error: SecurityKeyError, can_ask_for_pin: bool) -> AfterError {
+pub fn after_error(error: SecurityKeyError, authenticator: ExternalAuthenticator, can_ask_for_pin: bool) -> AfterError {
+    // NB: The user is told about the authenticator that answered.
+    let is_phone = authenticator == ExternalAuthenticator::Phone;
+    let message = |about_key, about_phone| Some(if is_phone { about_phone } else { about_key });
     match error {
-        SecurityKeyError::PinRequired if can_ask_for_pin => AfterError::AskForPin(SecurityKeyPinPromptReason::Required),
-        SecurityKeyError::PinInvalid if can_ask_for_pin => AfterError::AskForPin(SecurityKeyPinPromptReason::Wrong),
+        SecurityKeyError::PinRequired if can_ask_for_pin => AfterError::AskForPin(PinPromptReason::SecurityKeyRequired),
+        SecurityKeyError::PinInvalid if can_ask_for_pin => AfterError::AskForPin(PinPromptReason::SecurityKeyWrong),
         // -> If any authenticator returns an error status equivalent to "InvalidStateError",
         //    Throw an "InvalidStateError" DOMException.
         SecurityKeyError::CredentialExcluded => AfterError::End(
-            Some(PasskeyMessage::SecurityKeyAlreadyHasPasskey),
+            message(
+                PasskeyMessage::SecurityKeyAlreadyHasPasskey,
+                PasskeyMessage::PhoneAlreadyHasPasskey,
+            ),
             AuthenticatorError::InvalidState,
         ),
         // NB: Every other error is one that the Relying Party must not tell apart from a user who did not consent.
         SecurityKeyError::NoCredentials => AfterError::End(
-            Some(PasskeyMessage::SecurityKeyHasNoPasskey),
+            message(
+                PasskeyMessage::SecurityKeyHasNoPasskey,
+                PasskeyMessage::PhoneHasNoPasskey,
+            ),
             AuthenticatorError::NotAllowed,
         ),
+        // NB: A phone asks for no PIN through the client.
         SecurityKeyError::PinBlocked => AfterError::End(
-            Some(PasskeyMessage::SecurityKeyPinBlocked),
+            message(PasskeyMessage::SecurityKeyPinBlocked, PasskeyMessage::PhoneNotSupported),
             AuthenticatorError::NotAllowed,
         ),
         SecurityKeyError::NotSupported => AfterError::End(
-            Some(PasskeyMessage::SecurityKeyNotSupported),
+            message(
+                PasskeyMessage::SecurityKeyNotSupported,
+                PasskeyMessage::PhoneNotSupported,
+            ),
             AuthenticatorError::NotAllowed,
         ),
         SecurityKeyError::PinRequired | SecurityKeyError::PinInvalid | SecurityKeyError::Failed => {
@@ -67,56 +68,20 @@ pub fn after_error(error: SecurityKeyError, can_ask_for_pin: bool) -> AfterError
     }
 }
 
-#[repr(C)]
-pub struct FfiAfterSecurityKeyError {
-    pub asks_for_pin: bool,
-    pub pin_prompt_reason: SecurityKeyPinPromptReason,
-    pub has_message: bool,
-    pub message: PasskeyMessage,
-    pub error: AuthenticatorError,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn webview_after_security_key_error(
-    error: SecurityKeyError,
-    can_ask_for_pin: bool,
-) -> FfiAfterSecurityKeyError {
-    abort_on_panic(|| {
-        let mut result = FfiAfterSecurityKeyError {
-            asks_for_pin: false,
-            pin_prompt_reason: SecurityKeyPinPromptReason::Required,
-            has_message: false,
-            message: PasskeyMessage::SecurityKeyHasNoPasskey,
-            error: AuthenticatorError::NotAllowed,
-        };
-        match after_error(error, can_ask_for_pin) {
-            AfterError::AskForPin(reason) => {
-                result.asks_for_pin = true;
-                result.pin_prompt_reason = reason;
-            }
-            AfterError::End(message, error) => {
-                result.has_message = message.is_some();
-                result.message = message.unwrap_or(PasskeyMessage::SecurityKeyHasNoPasskey);
-                result.error = error;
-            }
-        }
-        result
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ExternalAuthenticator::{Phone, SecurityKey};
 
     #[test]
     fn a_key_that_wants_a_pin_makes_the_client_ask_for_it() {
         assert_eq!(
-            after_error(SecurityKeyError::PinRequired, true),
-            AfterError::AskForPin(SecurityKeyPinPromptReason::Required)
+            after_error(SecurityKeyError::PinRequired, SecurityKey, true),
+            AfterError::AskForPin(PinPromptReason::SecurityKeyRequired)
         );
         assert_eq!(
-            after_error(SecurityKeyError::PinInvalid, true),
-            AfterError::AskForPin(SecurityKeyPinPromptReason::Wrong)
+            after_error(SecurityKeyError::PinInvalid, SecurityKey, true),
+            AfterError::AskForPin(PinPromptReason::SecurityKeyWrong)
         );
     }
 
@@ -124,7 +89,7 @@ mod tests {
     fn a_client_that_cannot_ask_for_a_pin_ends_the_ceremony() {
         for error in [SecurityKeyError::PinRequired, SecurityKeyError::PinInvalid] {
             assert_eq!(
-                after_error(error, false),
+                after_error(error, SecurityKey, false),
                 AfterError::End(None, AuthenticatorError::NotAllowed)
             );
         }
@@ -133,7 +98,7 @@ mod tests {
     #[test]
     fn only_an_excluded_credential_is_told_to_the_relying_party() {
         assert_eq!(
-            after_error(SecurityKeyError::CredentialExcluded, true),
+            after_error(SecurityKeyError::CredentialExcluded, SecurityKey, true),
             AfterError::End(
                 Some(PasskeyMessage::SecurityKeyAlreadyHasPasskey),
                 AuthenticatorError::InvalidState
@@ -155,9 +120,24 @@ mod tests {
             (SecurityKeyError::Failed, None),
         ] {
             assert_eq!(
-                after_error(error, true),
+                after_error(error, SecurityKey, true),
                 AfterError::End(message, AuthenticatorError::NotAllowed)
             );
+        }
+    }
+
+    #[test]
+    fn the_user_is_told_about_the_phone_that_answered() {
+        for (error, message) in [
+            (
+                SecurityKeyError::CredentialExcluded,
+                PasskeyMessage::PhoneAlreadyHasPasskey,
+            ),
+            (SecurityKeyError::NoCredentials, PasskeyMessage::PhoneHasNoPasskey),
+            (SecurityKeyError::PinBlocked, PasskeyMessage::PhoneNotSupported),
+            (SecurityKeyError::NotSupported, PasskeyMessage::PhoneNotSupported),
+        ] {
+            assert!(matches!(after_error(error, Phone, true), AfterError::End(Some(told), _) if told == message));
         }
     }
 }

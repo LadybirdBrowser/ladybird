@@ -5,8 +5,6 @@ set(SOURCES
     AudioServerActivity.cpp
     AudioServerControlClient.cpp
     AuthenticationStore.cpp
-    Authenticator.cpp
-    AuthenticatorManager.cpp
     BluetoothAdvertScanner.cpp
     Autocomplete.cpp
     AutocompleteMuxer.cpp
@@ -63,7 +61,6 @@ set(SOURCES
     HistoryDebug.cpp
     HistoryStore.cpp
     HostDisplay.cpp
-    HybridSession.cpp
     HSTSStore.cpp
     ImageDecoderControlClient.cpp
     ImageDecoderManager.cpp
@@ -84,6 +81,7 @@ set(SOURCES
     PartitionedRequestServerClient.cpp
     PictureInPictureManager.cpp
     PictureInPictureWindow.cpp
+    Passkeys.cpp
     PermissionManager.cpp
     PlatformAuthenticatorBackend.cpp
     PlatformFeatureDecisions.cpp
@@ -91,7 +89,6 @@ set(SOURCES
     ProcessManager.cpp
     ProcessResponsiveness.cpp
     ProcessSnapshot.cpp
-    SecurityKey.cpp
     TabDiscarder.cpp
     TabIndicators.cpp
     TabPerformanceStats.cpp
@@ -262,16 +259,13 @@ test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebview_rust LINKS_A
 
 get_target_property(_libwebview_rust_lib libwebview_rust IMPORTED_LOCATION)
 set_property(SOURCE AuthenticationStore.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
-set_property(SOURCE Authenticator.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
-set_property(SOURCE AuthenticatorManager.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE CrashReport.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE CrashReportReview.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE CrashReportSubmission.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE FileDownloader.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
-set_property(SOURCE HybridSession.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
+set_property(SOURCE Passkeys.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE PermissionManager.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE ReportSubmission.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
-set_property(SOURCE SecurityKey.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE Settings.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE SystemDescription.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE TerminalWebView.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})

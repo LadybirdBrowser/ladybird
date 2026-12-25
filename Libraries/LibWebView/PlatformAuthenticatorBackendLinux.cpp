@@ -726,7 +726,7 @@ public:
     virtual bool store_credential(PublicKeyCredentialSource const& credential) override
     {
         // NB: The keyring never gets a private key that is not encrypted.
-        if (Authenticator::is_credential_private_key(credential.private_key))
+        if (FFI::webview_authenticator_is_credential_private_key({ credential.private_key.data(), credential.private_key.size() }))
             return false;
         auto encoded_credential_id = MUST(encode_base64url(credential.id, AK::OmitPadding::Yes));
         auto data = serialize_credential(credential);
@@ -801,7 +801,7 @@ public:
 
     virtual void protect_private_key(PublicKeyCredentialSource& credential) override
     {
-        if (m_vault_key.is_empty() || !Authenticator::is_credential_private_key(credential.private_key))
+        if (m_vault_key.is_empty() || !FFI::webview_authenticator_is_credential_private_key({ credential.private_key.data(), credential.private_key.size() }))
             return;
         ByteBuffer sealed_private_key;
         if (!FFI::webview_passkey_vault_seal(ffi_bytes(m_vault_key), ffi_bytes(credential.id), ffi_bytes(credential.private_key), &sealed_private_key, take_bytes))
@@ -966,7 +966,7 @@ private:
     bool write_credential_again(PublicKeyCredentialSource const& credential)
     {
         // NB: The keyring never gets a private key that is not encrypted.
-        if (Authenticator::is_credential_private_key(credential.private_key))
+        if (FFI::webview_authenticator_is_credential_private_key({ credential.private_key.data(), credential.private_key.size() }))
             return false;
         auto encoded_credential_id = MUST(encode_base64url(credential.id, AK::OmitPadding::Yes));
         SecretService service;
