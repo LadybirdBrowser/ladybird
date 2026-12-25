@@ -13,9 +13,15 @@ echo "Building Fuzzers..."
 
 if [ "$#" -gt "0" ] && [ "--oss-fuzz" = "$1" ] ; then
     echo "Building for oss-fuzz configuration..."
+    # NB: OSS-Fuzz only asks for AddressSanitizer through the compiler flags, but Rust code learns of it from the option.
+    ENABLE_ADDRESS_SANITIZER=OFF
+    if [[ "${CXXFLAGS}" == *"-fsanitize=address"* ]]; then
+        ENABLE_ADDRESS_SANITIZER=ON
+    fi
     cmake -S "$LADYBIRD_SOURCE_DIR" -GNinja -B "$LADYBIRD_SOURCE_DIR"/Build/fuzzers \
         -DBUILD_SHARED_LIBS=OFF \
         -DENABLE_FUZZERS_OSSFUZZ=ON \
+        -DENABLE_ADDRESS_SANITIZER="${ENABLE_ADDRESS_SANITIZER}" \
         -DFUZZER_DICTIONARY_DIRECTORY="$OUT" \
         -DCMAKE_C_COMPILER="${CC}" \
         -DCMAKE_CXX_COMPILER="${CXX}" \
