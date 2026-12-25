@@ -30,6 +30,7 @@ use std::fmt::Write;
 
 pub(crate) mod branch_range;
 pub(crate) mod finalize;
+pub(crate) mod peephole;
 mod wasm;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
