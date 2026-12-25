@@ -37,6 +37,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::fire_an_event;
+use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::element_objects::PayloadClass;
@@ -2597,7 +2598,7 @@ pub(super) fn failed_with_elements(main_thread: &mut MainThread<'_>, element: No
 
             // NB: An error listener can also adopt the element into a document that isn't fully active, where nothing
             //     can be fetched. So go on from a task that waits until the element is back in a fully active document.
-            if !step(main_thread, element, MediaStep::NodeDocumentIsFullyActive) {
+            if !is_fully_active(element.document()) {
                 queue_a_media_element_task(
                     main_thread,
                     element,
@@ -2728,7 +2729,7 @@ pub(super) fn process_next_candidate(main_thread: &mut MainThread<'_>, element: 
     // NB: Nothing is queued while the node document isn't fully active. Once it is, the element calls this again.
     if !media_core(&element).has(MEDIA_SOURCE_SELECTION_IS_WAITING)
         || node_after_pointer(element).is_none()
-        || !step(main_thread, element, MediaStep::NodeDocumentIsFullyActive)
+        || !is_fully_active(element.document())
     {
         return;
     }
@@ -2744,7 +2745,7 @@ pub(super) fn process_next_candidate(main_thread: &mut MainThread<'_>, element: 
             // A later load replaced this selection, and that selection decides what loads now.
             if is_current_source_selection(&element, selection)
                 && media_core(&element).has(MEDIA_SOURCE_SELECTION_IS_WAITING)
-                && step(main_thread, element, MediaStep::NodeDocumentIsFullyActive)
+                && is_fully_active(element.document())
             {
                 wait_for_next_candidate(main_thread, element);
             }

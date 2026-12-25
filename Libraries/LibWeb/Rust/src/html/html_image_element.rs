@@ -25,6 +25,7 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::ELEMENT_FACTS_BOX_KIND;
 use crate::css::style::element_facts::record_element_facts;
+use crate::dom::document::is_fully_active;
 use crate::dom::element::Element;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
@@ -421,7 +422,7 @@ pub extern "C" fn rust_html_image_toggle_image_document_zoom(img: EntryNode<'_>,
     let (mut main_thread, img) = img.enter();
     let main_thread = &mut main_thread;
     let factor = image_document_zoom_factor(main_thread, img);
-    if factor <= 1.0 || !hooks::is_fully_active(main_thread, img.document()) {
+    if factor <= 1.0 || !is_fully_active(img.document()) {
         return;
     }
 

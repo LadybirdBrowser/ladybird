@@ -26,6 +26,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::dom::bindings;
 use crate::dom::cssom_view::snap_align_positions;
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, fire_an_event};
+use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::find_in_page::FoundRange;
@@ -696,7 +697,7 @@ pub(crate) fn try_to_scroll_to_the_fragment(
 
     // 1. If the user agent has reason to believe the user is no longer interested in scrolling to
     //    the fragment, then:
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         // 1. Set pending text directives to null.
         clear_pending_text_directives(main_thread, document);
 

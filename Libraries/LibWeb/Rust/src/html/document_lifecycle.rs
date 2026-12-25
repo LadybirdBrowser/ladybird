@@ -42,8 +42,9 @@ use crate::dom::dispatch::fire_an_event_at_the_window;
 use crate::dom::dispatch::relevant_window;
 use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::document::descendant_navigables;
+use crate::dom::document::invalidate_full_activity;
+use crate::dom::document::is_fully_active;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
 use crate::dom::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
@@ -85,7 +86,6 @@ pub enum DocumentLifecycleOperation {
     // Both unloading and firing beforeunload.
     IncrementTerminationNestingLevel,
     DecrementTerminationNestingLevel,
-    InvalidateFullActivity,
 
     // Unloading.
     DidStopBeingActiveDocumentInNavigable,
@@ -354,7 +354,7 @@ fn unload(
 
     // 8. Increase oldDocument's unload counter by 1.
     core.increment_unload_counter();
-    run(main_thread, old_document, Operation::InvalidateFullActivity);
+    invalidate_full_activity();
 
     // 9. If intendToKeepInBfcache is false, then set oldDocument's salvageable state to false.
     if !intend_to_keep_in_bfcache {
@@ -435,7 +435,7 @@ fn unload(
 
     // 21. Decrease oldDocument's unload counter by 1.
     core.decrement_unload_counter();
-    run(main_thread, old_document, Operation::InvalidateFullActivity);
+    invalidate_full_activity();
 
     // 22. If newDocument is given, newDocument's was created via cross-origin redirects is false, and newDocument's
     //     origin is the same as oldDocument's origin, then set newDocument's previous document unload timing to
@@ -675,7 +675,7 @@ fn destroy_a_document_and_its_descendants(
     after_all_destruction: Option<AfterAllDestruction>,
 ) {
     // 1. If document is not fully active:
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         // 1. Let reason be a string from user-agent specific blocking reasons. If none apply, then let reason be
         //    "masked".
         // FIXME: user-agent specific blocking reasons.
@@ -946,7 +946,7 @@ fn steps_to_fire_beforeunload(
 
     // 2. Increase the document's unload counter by 1.
     core.increment_unload_counter();
-    run(main_thread, document, Operation::InvalidateFullActivity);
+    invalidate_full_activity();
 
     // 3. Increase document's relevant agent's event loop's termination nesting level by 1.
     run(main_thread, document, Operation::IncrementTerminationNestingLevel);
@@ -998,7 +998,7 @@ fn steps_to_fire_beforeunload(
 
     // 7. Decrease document's unload counter by 1.
     core.decrement_unload_counter();
-    run(main_thread, document, Operation::InvalidateFullActivity);
+    invalidate_full_activity();
 
     // 8. Return (unloadPromptShown, unloadPromptCanceled).
     StepsToFireBeforeunloadResult {

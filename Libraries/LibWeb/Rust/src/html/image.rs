@@ -31,6 +31,7 @@ use crate::css::style::bridge::ElementBoxKind;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::cssom_view::{forced_read, host_of, layout_node};
+use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks;
@@ -415,8 +416,8 @@ impl Image<'_> {
         hooks::image_request_step(main_thread, self.img, step, core::ptr::null_mut(), 0, 0.0, None)
     }
 
-    fn is_fully_active(self, main_thread: &mut MainThread<'_>) -> bool {
-        hooks::is_fully_active(main_thread, self.img.document())
+    fn is_fully_active(self) -> bool {
+        is_fully_active(self.img.document())
     }
 
     fn current_request(self) -> Rc<ImageRequest> {
@@ -740,7 +741,7 @@ fn update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<'_>, fla
     image.core.set(IMAGE_UPDATE_QUEUED, false);
 
     // 1. If element's node document is not fully active, then:
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         // 1. Continue running this algorithm in parallel.
         // 2. Wait until element's node document is fully active.
         // 3. If another instance of this algorithm for element was started after this instance (even if it aborted and
@@ -768,7 +769,7 @@ fn update_the_image_data_once_fully_active(
     // FIXME: This step and its substeps are implemented by update_the_image_data(). By the time that we reach here,
     //        the document should be fully active. However, it is possible that the node document is swapped out
     //        again during the queue of the microtask to run this algorithm.
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         eprintln!("FIXME: Node document is not fully active running 'update the image data'");
         return;
     }
@@ -871,7 +872,7 @@ fn available_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, stat
 
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when this task was
     //         queued and when it runs.
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         image.core.clear_load_event_delayer();
         return;
     }
@@ -906,7 +907,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
 
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when this microtask
     //         was queued and when it runs.
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         image.core.clear_load_event_delayer();
         return;
     }
@@ -1199,7 +1200,7 @@ fn retire_lazy_load_continuation(main_thread: &mut MainThread<'_>, image: Image<
 fn no_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when this task was
     //         queued and when it runs.
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         image.core.clear_load_event_delayer();
         return;
     }
@@ -1224,7 +1225,7 @@ fn no_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, s
 fn invalid_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when this task was
     //         queued and when it runs.
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         image.core.clear_load_event_delayer();
         return;
     }
@@ -1258,7 +1259,7 @@ fn request_of_fetch_callback(image: Image<'_>, state: &ImageContinuationState) -
 fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when the fetch
     //         completed and when this task runs.
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         image.core.clear_load_event_delayer();
         return;
     }
@@ -1357,7 +1358,7 @@ fn prepare_for_presentation(_image_request: &ImageRequest) {
 fn fetch_failed(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when the fetch
     //         completed and when this failure callback runs.
-    if !image.is_fully_active(main_thread) {
+    if !image.is_fully_active() {
         image.core.clear_load_event_delayer();
         return;
     }
@@ -1472,9 +1473,7 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 2. ⌛ If the img element does not use srcset or picture, its node document is not fully active,
     //       FIXME: it has image data whose resource type is multipart/x-mixed-replace,
     //       or its pending request is not null, then return.
-    if !uses_srcset_or_picture(main_thread, image.img)
-        || !image.is_fully_active(main_thread)
-        || image.pending_request().is_some()
+    if !uses_srcset_or_picture(main_thread, image.img) || !image.is_fully_active() || image.pending_request().is_some()
     {
         return;
     }
@@ -2179,7 +2178,7 @@ pub(super) fn continue_loading_in_new_document(main_thread: &mut MainThread<'_>,
 
     // NB: decode() rejects once the node document is not fully active. A decode() waiting for the lazy load
     //     resumption steps would otherwise not notice, so reject it now.
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         image.settle_decodes_waiting_for_lazy_load(main_thread, false);
     }
 
@@ -2211,7 +2210,7 @@ pub struct ImageDecodeFacts {
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
 pub fn image_decode_facts(cx: impl OnMainThread, img: &NodeCell) -> ImageDecodeFacts {
-    let (mut main_thread, img) = main_thread_and_node(cx, img);
+    let (_, img) = main_thread_and_node(cx, img);
     let core = image_core(&img);
     let request = core.current_request_if_made();
     ImageDecodeFacts {
@@ -2219,7 +2218,7 @@ pub fn image_decode_facts(cx: impl OnMainThread, img: &NodeCell) -> ImageDecodeF
             .as_ref()
             .and_then(|request| NonNull::new(request.shared_resource_request())),
         image_data: request.as_ref().and_then(|request| NonNull::new(request.image_data())),
-        node_document_is_fully_active: hooks::is_fully_active(&mut main_thread, img.document()),
+        node_document_is_fully_active: is_fully_active(img.document()),
         has_lazy_load_resumption_steps: has_lazy_load_resumption_steps(img),
         state: core.current_request_state(),
         serial: request.map_or(0, |request| request.serial()),

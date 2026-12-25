@@ -160,11 +160,6 @@ void HTMLParser::abort(UpdateReadiness update_readiness)
 }
 
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
-enum class TheEndQuery : u8 {
-    IsFullyActive,
-    ForceLoadAtTop,
-};
-
 enum class TheEndOperation : u8 {
     UpdateRenderingForReadiness,
     SetDOMInteractiveTimeIfZero,
@@ -202,7 +197,7 @@ void rust_html_the_end_run_progress_check(DOM::Document&, Platform::Timer&);
 void rust_html_the_end_run_task(DOM::Document&, Platform::Timer&, TheEndTask);
 void rust_html_the_end_timed_out(DOM::Document&);
 
-bool web_html_the_end_query(DOM::Document&, TheEndQuery);
+bool web_html_the_end_force_load_at_top(DOM::Document&);
 void web_html_the_end_run(DOM::Document&, TheEndOperation);
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement&);
 void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
@@ -229,15 +224,9 @@ void HTMLParser::the_end(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> pa
     rust_html_the_end(document, parser.ptr(), document->parser_generation());
 }
 
-bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
+bool web_html_the_end_force_load_at_top(DOM::Document& document)
 {
-    switch (query) {
-    case TheEndQuery::IsFullyActive:
-        return document.is_fully_active();
-    case TheEndQuery::ForceLoadAtTop:
-        return document.policy_container()->force_load_at_top;
-    }
-    VERIFY_NOT_REACHED();
+    return document.policy_container()->force_load_at_top;
 }
 
 static void log_document_stats_event(DOM::Document const& document, StringView name)

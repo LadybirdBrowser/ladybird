@@ -41,6 +41,7 @@ use crate::editing::document_editing::DocumentEditingField;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::html::document_accessibility::DocumentAccessibilityField;
 use crate::html::hover_link::HoverLinksField;
+use crate::html::navigable::WeakNavigableMember;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::HtmlParserMember;
 use crate::html::the_end::EndStateField;
@@ -835,6 +836,8 @@ pub struct DocumentCore {
     /// Whether an assistive technology consumes the accessibility tree of the document's page, which C++ keeps, in what
     /// was padding.
     accessibility_interested: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+    is_fully_active: Cell<bool>,
     /// The cell of the MediaQueryLists of the document, or none where script made none, see
     /// Bindings/Rust/src/css/document_media_query_lists.rs.
     media_query_lists: WrappableMember,
@@ -865,6 +868,12 @@ pub struct DocumentCore {
     /// https://dom.spec.whatwg.org/#document-base-url-override
     #[gc(untraced = "a URL holds no cells")]
     pub(crate) base_url_override: OptionalUrlField,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
+    #[gc(untraced = "the document holds its navigable weakly")]
+    node_navigable: WeakNavigableMember,
+    #[gc(untraced = "the document holds the navigable weakly")]
+    navigable_awaiting_activation: WeakNavigableMember,
+    full_activity_epoch: Cell<u64>,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -878,7 +887,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 480);
+const _: () = assert!(size_of::<DocumentCore>() == 504);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -952,6 +961,7 @@ impl DocumentCore {
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
             needs_media_query_list_evaluation: Cell::new(false),
             accessibility_interested: Cell::new(false),
+            is_fully_active: Cell::new(false),
             media_query_lists: WrappableMember::null(),
             adopted_style_sheets: WrappableMember::null(),
             shadow_roots: ShadowRootLists::default(),
@@ -963,6 +973,9 @@ impl DocumentCore {
             frozen_base_url: OptionalUrlField::default(),
             about_base_url: OptionalUrlField::default(),
             base_url_override: OptionalUrlField::default(),
+            node_navigable: WeakNavigableMember::null(),
+            navigable_awaiting_activation: WeakNavigableMember::null(),
+            full_activity_epoch: Cell::new(0),
         }
     }
 
@@ -1228,6 +1241,24 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn unload_counter(&self) -> u32 {
         self.unload_counter.get()
+    }
+
+    pub(crate) fn node_navigable(&self) -> &WeakNavigableMember {
+        &self.node_navigable
+    }
+
+    pub(crate) fn navigable_awaiting_activation(&self) -> &WeakNavigableMember {
+        &self.navigable_awaiting_activation
+    }
+
+    #[inline(always)]
+    pub(crate) fn known_full_activity(&self, epoch: u64) -> Option<bool> {
+        (self.full_activity_epoch.get() == epoch).then(|| self.is_fully_active.get())
+    }
+
+    pub(crate) fn set_known_full_activity(&self, epoch: u64, is_fully_active: bool) {
+        self.is_fully_active.set(is_fully_active);
+        self.full_activity_epoch.set(epoch);
     }
 
     pub(crate) fn increment_unload_counter(&self) {

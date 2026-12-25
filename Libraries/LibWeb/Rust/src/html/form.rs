@@ -524,7 +524,7 @@ pub(crate) fn submit_form(
     user_involvement: UserNavigationInvolvement,
 ) {
     // 1. If form cannot navigate, then return.
-    if cannot_navigate(main_thread, form) {
+    if cannot_navigate(form) {
         return;
     }
 
@@ -603,7 +603,7 @@ pub(crate) fn submit_form(
 
         // 9. If form cannot navigate, then return.
         // NOTE: Cannot navigate is run again as dispatching the submit event could have changed the outcome.
-        if cannot_navigate(main_thread, form) {
+        if cannot_navigate(form) {
             return;
         }
     }
@@ -619,7 +619,7 @@ pub(crate) fn submit_form(
     // 9. If form cannot navigate, then return.
     // NOTE: Cannot navigate is run again as dispatching the formdata event in constructing the entry list could have
     //       changed the outcome.
-    if cannot_navigate(main_thread, form) {
+    if cannot_navigate(form) {
         return;
     }
 

@@ -22,6 +22,7 @@ use crate::dom::cssom_view::document_and_host;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::cssom_view::layout_node;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event, fire_input_event};
+use crate::dom::document::is_fully_active;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
@@ -405,9 +406,9 @@ pub fn slider_dragged_by_press(cx: impl OnMainThread, pressed_node: &NodeCell) -
 
 /// Whether the user may go on dragging the thumb of `input`, an input element.
 pub fn may_drag_slider(cx: impl OnMainThread, input: &NodeCell) -> bool {
-    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    let (main_thread, input) = bindings::main_thread_and_node(cx, input);
     input.is_connected()
-        && hooks::is_fully_active(&mut main_thread, input.document())
+        && is_fully_active(input.document())
         && is_mutable(&main_thread, input)
         && type_state(input) == INPUT_TYPE_STATE_RANGE
 }

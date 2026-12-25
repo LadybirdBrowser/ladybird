@@ -26,6 +26,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::{document_element, host_of, layout_node};
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
+use crate::dom::document::is_fully_active;
 use crate::dom::editability;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
@@ -1642,7 +1643,7 @@ pub(super) fn register_an_autofocus_candidate(main_thread: &mut MainThread<'_>, 
     let target = element.document();
 
     // 3. If target is not fully active, then return.
-    if !hooks::is_fully_active(main_thread, target) {
+    if !is_fully_active(target) {
         return;
     }
 
@@ -1728,7 +1729,7 @@ fn flush_autofocus_candidates(main_thread: &mut MainThread<'_>, top_document: No
         let doc = element.document();
 
         // 3. If doc is not fully active, then remove element from candidates, and continue.
-        if !hooks::is_fully_active(main_thread, doc) {
+        if !is_fully_active(doc) {
             candidates.remove(0);
             continue;
         }

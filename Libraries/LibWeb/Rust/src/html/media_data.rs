@@ -37,6 +37,7 @@ use liburl_rust::RustUrl;
 use liburl_rust::Url;
 
 use crate::dom::dispatch::fire_an_event;
+use crate::dom::document::is_fully_active;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
 use crate::dom::node::NodeCell;
@@ -359,7 +360,7 @@ pub(crate) fn update_download_suspension(main_thread: &mut MainThread<'_>, eleme
 
     // NB: The stream lets any reads that are waiting finish before it stops the fetch, and when the download resumes,
     //     it fetches what reads are waiting on. An inactive document's stream stays idle until it becomes active.
-    if step(main_thread, element, MediaStep::NodeDocumentIsFullyActive) {
+    if is_fully_active(element.document()) {
         fetch_data.stream.set_may_idle(should_suspend);
     }
 
@@ -559,7 +560,7 @@ pub(crate) fn load_url_resource(
 
     // This is only reached via a media element task that runs only once the node document is fully active.
     // The observer callbacks that stop/restart the fetch depend on this invariant, so ensure it here.
-    assert!(step(main_thread, element, MediaStep::NodeDocumentIsFullyActive));
+    assert!(is_fully_active(element.document()));
 
     let stream = RemoteMediaStream::create();
     let weak = weak_element(element);

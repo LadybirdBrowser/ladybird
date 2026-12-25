@@ -326,6 +326,11 @@ HTML::Navigable* web_html_local_navigable_choose_a_navigable(HTML::LocalNavigabl
     return navigable->choose_a_navigable(name, no_opener ? HTML::TokenizedFeature::NoOpener::Yes : HTML::TokenizedFeature::NoOpener::No, static_cast<HTML::ActivateTab>(activate_tab)).navigable.ptr();
 }
 
+bool web_html_remote_navigable_active_document_is_fully_active(HTML::Navigable* navigable)
+{
+    return as<HTML::RemoteNavigable>(*navigable).active_document_is_fully_active();
+}
+
 void web_html_remote_navigable_for_each_child_navigable(HTML::Navigable* navigable, void* context, ReceiveNavigable receive)
 {
     for (auto const& child : as<HTML::RemoteNavigable>(*navigable).children())
@@ -373,11 +378,6 @@ Node* web_html_navigable_currently_focused_area_shown_by_focused_navigable(HTML:
 u32 web_html_navigable_active_document_sandboxing_flag_set(HTML::Navigable* navigable)
 {
     return to_underlying(navigable->active_document_sandboxing_flag_set());
-}
-
-HTML::Navigable* web_dom_document_navigable_awaiting_activation(Node* document)
-{
-    return as<Document>(*document).navigable_awaiting_activation().ptr();
 }
 
 HTML::Navigable* web_html_navigable_one_permitted_sandboxed_navigator(HTML::Navigable* navigable)

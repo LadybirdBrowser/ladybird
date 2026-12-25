@@ -21,6 +21,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::DIALOG_IS_MODAL;
 use crate::dom::element_objects::PayloadClass;
@@ -390,7 +391,7 @@ fn show_a_modal_dialog(
     }
 
     // 3. If subject's node document is not fully active, then throw an "InvalidStateError" DOMException.
-    if !hooks::is_fully_active(main_thread, subject.document()) {
+    if !is_fully_active(subject.document()) {
         return Err(DialogException::DocumentNotFullyActive);
     }
 
@@ -498,7 +499,7 @@ fn request_to_close_the_dialog(
     }
 
     // 2. If subject is not connected or subject's node document is not fully active, then return.
-    if !subject.is_connected() || !hooks::is_fully_active(main_thread, subject.document()) {
+    if !subject.is_connected() || !is_fully_active(subject.document()) {
         return;
     }
 
@@ -906,7 +907,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     // The dialog HTML element insertion steps, given insertedNode, are:
 
     // 1. If insertedNode's node document is not fully active, then return.
-    if !hooks::is_fully_active(main_thread, inserted_node.document()) {
+    if !is_fully_active(inserted_node.document()) {
         return;
     }
 
@@ -976,7 +977,7 @@ pub(crate) fn attribute_change_steps(
     }
 
     // 4. If element's node document is not fully active, then return.
-    if !hooks::is_fully_active(main_thread, element.document()) {
+    if !is_fully_active(element.document()) {
         return;
     }
 

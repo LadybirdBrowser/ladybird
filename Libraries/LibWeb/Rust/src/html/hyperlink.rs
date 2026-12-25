@@ -37,6 +37,7 @@ use smallvec::SmallVec;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::document::active_sandboxing_flag_set;
+use crate::dom::document::is_fully_active;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -996,11 +997,11 @@ pub(super) fn get_an_elements_noopener(
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#cannot-navigate
-pub(super) fn cannot_navigate(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(super) fn cannot_navigate(element: NodeRef) -> bool {
     // An element element cannot navigate if any of the following are true:
 
     // - element's node document is not fully active; or
-    if !hooks::is_fully_active(main_thread, element.document()) {
+    if !is_fully_active(element.document()) {
         return true;
     }
 
@@ -1029,7 +1030,7 @@ fn follow_the_hyperlink(
     in_new_top_level_traversable: InNewTopLevelTraversable,
 ) {
     // 1. If subject cannot navigate, then return.
-    if cannot_navigate(main_thread, subject) {
+    if cannot_navigate(subject) {
         return;
     }
 
@@ -1117,7 +1118,7 @@ fn download_the_hyperlink(
     user_involvement: UserNavigationInvolvement,
 ) {
     // 1. If subject cannot navigate, then return.
-    if cannot_navigate(main_thread, subject) {
+    if cannot_navigate(subject) {
         return;
     }
 

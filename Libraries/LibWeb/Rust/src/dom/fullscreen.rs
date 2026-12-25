@@ -43,6 +43,7 @@ use super::top_layer;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::dom::document::is_fully_active;
 use crate::dom::node_class::NodeClassId;
 use crate::html::dialog;
 use crate::html::iframe;
@@ -387,7 +388,7 @@ fn collect_documents_to_unfullscreen(
 fn run_exit_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<(NodeRef, bool)> {
     // 2. If doc is not fully active or doc’s fullscreen element is null, then reject promise with a TypeError exception
     //    and return promise.
-    if !hooks::is_fully_active(main_thread, document) || fullscreen_element(document).is_none() {
+    if !is_fully_active(document) || fullscreen_element(document).is_none() {
         return None;
     }
 

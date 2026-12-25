@@ -68,7 +68,6 @@ GC::ForeignCell* web_page_key_input_facts(DOM::Node* node, DOM::RustFFI::KeyInpu
     auto& page = document.page();
     *facts = {
         .focused_navigable = bit_cast<size_t>(page.focused_navigable().ptr()),
-        .fully_active = document.is_fully_active(),
     };
     auto hosted_navigable = page.hosted_focused_navigable();
     return hosted_navigable ? &hosted_navigable->event_handler().pointers() : nullptr;

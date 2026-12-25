@@ -26,6 +26,7 @@ use super::text_control::{
     set_the_selection_range, set_user_validity, text_control_core,
 };
 use crate::dom::dispatch::{PlatformInputEvent, create_beforeinput_event, fire_input_event, fire_user_input_event};
+use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::hooks::{self, SelectPickerItem, SelectPickerItemKind};
@@ -115,7 +116,7 @@ fn email_address_at_caret(
 /// The suggestions for what the user typed into `input`, the ones whose value starts with it first.
 fn matching_suggestions(main_thread: &mut MainThread<'_>, input: NodeRef) -> Vec<(ak::Utf16String, ak::Utf16String)> {
     if !input.is_connected()
-        || !hooks::is_fully_active(main_thread, input.document())
+        || !is_fully_active(input.document())
         || focused_area(input.document()) != Some(input)
         || !is_mutable(main_thread, input, facts(type_state(input)))
         || !is_focusable(main_thread, input)

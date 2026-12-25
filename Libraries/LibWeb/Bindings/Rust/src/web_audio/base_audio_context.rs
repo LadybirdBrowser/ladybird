@@ -73,6 +73,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
 use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
@@ -185,7 +186,6 @@ unsafe extern "C" {
     );
     fn web_audio_context_observe_document(global: *mut c_void, cell: *mut c_void) -> *mut c_void;
     fn web_audio_context_global_settings_object(global: *mut c_void) -> *mut c_void;
-    fn web_audio_context_document_is_fully_active(global: *mut c_void) -> bool;
     fn web_audio_context_navigable_is_destroyed(global: *mut c_void) -> bool;
 }
 
@@ -261,7 +261,9 @@ impl BaseAudioContext {
     }
 
     pub(crate) fn document_is_fully_active(&self) -> bool {
-        unsafe { web_audio_context_document_is_fully_active(self.global_object.as_ptr()) }
+        // SAFETY: The global object of an audio context is a live Window.
+        let window = unsafe { CppWindow::from_raw(self.global_object.as_ptr()) };
+        window.associated_document().is_fully_active()
     }
 
     pub(crate) fn navigable_is_destroyed(&self) -> bool {

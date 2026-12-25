@@ -17,6 +17,7 @@ use libgfx_rust::{AffineTransform, FloatPoint, FloatRect};
 use super::bindings::{OnMainThreadByContract, main_thread_and_node};
 use super::cssom_view::{PendingScrollEventType, append_pending_scroll_event_at, forced_read};
 use super::dispatch;
+use super::document::is_fully_active;
 use super::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
 use super::hooks::{self, GeometryRead};
 use super::node::NodeCell;
@@ -142,7 +143,7 @@ impl DocumentVisualViewport {
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-offsetleft
     pub fn offset_left(&mut self) -> f64 {
         // 1. If the visual viewport’s associated document is not fully active, return 0.
-        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+        if !is_fully_active(self.document) {
             return 0.0;
         }
 
@@ -154,7 +155,7 @@ impl DocumentVisualViewport {
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-offsettop
     pub fn offset_top(&mut self) -> f64 {
         // 1. If the visual viewport’s associated document is not fully active, return 0.
-        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+        if !is_fully_active(self.document) {
             return 0.0;
         }
 
@@ -166,7 +167,7 @@ impl DocumentVisualViewport {
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-pageleft
     pub fn page_left(&mut self) -> f64 {
         // 1. If the visual viewport’s associated document is not fully active, return 0.
-        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+        if !is_fully_active(self.document) {
             return 0.0;
         }
 
@@ -178,7 +179,7 @@ impl DocumentVisualViewport {
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-pagetop
     pub fn page_top(&mut self) -> f64 {
         // 1. If the visual viewport’s associated document is not fully active, return 0.
-        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+        if !is_fully_active(self.document) {
             return 0.0;
         }
 
@@ -190,7 +191,7 @@ impl DocumentVisualViewport {
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-width
     pub fn width(&mut self) -> f64 {
         // 1. If the visual viewport’s associated document is not fully active, return 0.
-        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+        if !is_fully_active(self.document) {
             return 0.0;
         }
 
@@ -202,7 +203,7 @@ impl DocumentVisualViewport {
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-height
     pub fn height(&mut self) -> f64 {
         // 1. If the visual viewport’s associated document is not fully active, return 0.
-        if !hooks::is_fully_active(&mut self.main_thread, self.document) {
+        if !is_fully_active(self.document) {
             return 0.0;
         }
 

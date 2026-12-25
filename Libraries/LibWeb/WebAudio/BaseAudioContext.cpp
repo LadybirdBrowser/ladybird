@@ -26,7 +26,6 @@ extern "C" void web_audio_context_destroy_task_source(HTML::UniqueTaskSource*);
 extern "C" void web_audio_context_queue_task(HTML::UniqueTaskSource*, DOM::EventTarget*, GC::Cell*, void (*)(void*));
 extern "C" DOM::DocumentObserver* web_audio_context_observe_document(DOM::EventTarget*, Bindings::RustInterfaceCell*);
 extern "C" HTML::EnvironmentSettingsObject* web_audio_context_global_settings_object(DOM::EventTarget*);
-extern "C" bool web_audio_context_document_is_fully_active(DOM::EventTarget*);
 extern "C" bool web_audio_context_responsible_document_is_fully_active(DOM::EventTarget*);
 extern "C" bool web_audio_context_navigable_is_destroyed(DOM::EventTarget*);
 void* RustFFI::web_audio_current_event_loop() { return &Core::EventLoop::current(); }
@@ -55,7 +54,6 @@ DOM::DocumentObserver* web_audio_context_observe_document(DOM::EventTarget* glob
     return observer.ptr();
 }
 HTML::EnvironmentSettingsObject* web_audio_context_global_settings_object(DOM::EventTarget* global) { return &HTML::relevant_settings_object_of_global_scope(*global); }
-bool web_audio_context_document_is_fully_active(DOM::EventTarget* global) { return as<HTML::Window>(*global).associated_document().is_fully_active(); }
 bool web_audio_context_responsible_document_is_fully_active(DOM::EventTarget* global)
 {
     auto& settings = HTML::relevant_settings_object_of_global_scope(*global);

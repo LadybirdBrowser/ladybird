@@ -31,10 +31,11 @@ use super::navigable_container::{
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::dom::dispatch::{LOAD, fire_an_event};
+use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::anything_is_delaying_the_load_event;
 use crate::dom::element::as_element;
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
-use crate::dom::hooks::{self, IsSubtreeRoot};
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD};
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -129,7 +130,7 @@ pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, iframe: No
 
     // AD-HOC: The check for "not fully active" is to prevent a crash on the dom/nodes/node-appendchild-crash.html WPT
     //         test.
-    if !hooks::is_fully_active(main_thread, iframe.document()) {
+    if !is_fully_active(iframe.document()) {
         return;
     }
 

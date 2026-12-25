@@ -15,6 +15,7 @@ use libgc_api::ForeignCellRoot;
 
 use super::bindings::{main_thread, main_thread_and_node};
 use super::cssom_view::host_of;
+use super::document::is_fully_active;
 use super::document_highlights;
 use super::hooks::{self, GeometryRead};
 use super::node::NodeCell;
@@ -223,7 +224,7 @@ pub fn select_former_active_match(cx: impl OnMainThread, active_match: &FoundRan
 ///         `query` after the selection, and answers whether there is one.
 pub fn window_find(cx: impl OnMainThread, document: &NodeCell, query: &[u16]) -> bool {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
-    if query.is_empty() || !hooks::is_fully_active(&mut main_thread, document) {
+    if query.is_empty() || !is_fully_active(document) {
         return false;
     }
     let Some(selection) = get_selection(document) else {
