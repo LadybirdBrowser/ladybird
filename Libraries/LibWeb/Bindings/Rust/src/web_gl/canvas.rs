@@ -15,15 +15,15 @@ use crate::bindings::conversions::CppInterface;
 
 unsafe extern "C" {
     safe fn web_webgl_expose_experimental_interfaces() -> bool;
-    fn web_webgl_texture_image_frame(image: *mut c_void) -> *mut c_void;
+    fn web_webgl_texture_image_frame(image: *mut c_void, premultiply_alpha: bool) -> *mut c_void;
 }
 
 pub(crate) fn expose_experimental_interfaces() -> bool {
     web_webgl_expose_experimental_interfaces()
 }
 
-pub(crate) fn texture_image_frame(image: CppInterface) -> Option<ImageFrameHandle> {
+pub(crate) fn texture_image_frame(image: CppInterface, premultiply_alpha: bool) -> Option<ImageFrameHandle> {
     // SAFETY: The image is a live HTMLImageElement, and LibWeb hands over a frame that it allocated with new, or null.
-    let frame = unsafe { web_webgl_texture_image_frame(image.cell_ptr().as_ptr()) };
+    let frame = unsafe { web_webgl_texture_image_frame(image.cell_ptr().as_ptr(), premultiply_alpha) };
     (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
 }

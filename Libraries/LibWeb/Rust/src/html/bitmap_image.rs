@@ -12,7 +12,7 @@
 //! The cell of decoded image data that the image's clients and requests hold, see html::decoded_image, owns a
 //! BitmapImage here.
 
-use core::cell::{Cell, RefCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ops::Bound;
 use core::ptr::NonNull;
@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libimagedecoderclient_rust::client::DecodeFailure;
 
 use super::decoded_image::{DecodedImageKind, ImageClients, facts_of};
 use crate::image_decoder;
@@ -53,8 +54,7 @@ const FRAME_IDLE_TIME_BEFORE_DISCARD: Duration = Duration::from_secs(5);
 // NB: Frames that something else holds may be let go of at any time, which nothing tells us about, so they are looked
 //     at again after this long.
 const HELD_FRAME_RECHECK_DELAY: Duration = Duration::from_secs(30);
-// NB: Discarding a small frame saves little, so the encoded data of such an image is not kept, and it is always decoded
-//     before it counts as loaded.
+// Small images keep their frame and are decoded before they count as loaded.
 pub const MINIMUM_DISCARDABLE_FRAME_SIZE: usize = 32 * 1024;
 // NB: Decoding again can fail for a while, e.g. while the image decoder is restarted, so it is tried again after this,
 //     with the delay doubling after each failure, until it has failed this many times.
@@ -64,7 +64,7 @@ const MAX_FAILED_ATTEMPTS_TO_DECODE_AGAIN: u8 = 5;
 struct Images {
     /// The images whose frames can be discarded and decoded again, by the serial of their last use, least recently
     /// used first.
-    discardable_frames: BTreeMap<u64, Weak<BitmapImage>>,
+    discardable_frames: BTreeMap<u64, Weak<dyn Discardable>>,
     discardable_frame_bytes: usize,
     next_use_serial: u64,
     /// When the idle frames are next discarded, if they are to be.
@@ -92,7 +92,167 @@ fn with_images<R>(f: impl FnOnce(&mut Images) -> R) -> R {
     IMAGES.with(|images| f(&mut images.borrow_mut()))
 }
 
+trait Discardable {
+    fn last_used(&self) -> Instant;
+    fn frame_is_held(&self) -> bool;
+    fn discard_frame(&self);
+}
+
+fn register_frame(owner: Weak<dyn Discardable>, size: usize) -> u64 {
+    let (serial, over_budget) = with_images(|images| {
+        let serial = images.next_use_serial;
+        images.next_use_serial += 1;
+        images.discardable_frames.insert(serial, owner);
+        images.discardable_frame_bytes += size;
+        (serial, images.discardable_frame_bytes > DISCARDABLE_FRAME_BUDGET)
+    });
+    if over_budget {
+        schedule_discard_of_idle_frames(FRAME_IDLE_TIME_BEFORE_DISCARD);
+    }
+    serial
+}
+
+fn unregister_frame(serial: u64, size: usize) {
+    with_images(|images| {
+        images.discardable_frames.remove(&serial);
+        images.discardable_frame_bytes -= size;
+    });
+}
+
+#[derive(Default)]
+pub(crate) struct UnpremultipliedFrame {
+    cache: OnceCell<Rc<UploadFrame>>,
+    cannot_be_decoded: Cell<bool>,
+}
+
+struct UploadFrame {
+    frame: RefCell<Option<ImageFrameHandle>>,
+    serial: Cell<u64>,
+    last_used: Cell<Instant>,
+}
+
+impl Discardable for UploadFrame {
+    fn last_used(&self) -> Instant {
+        self.last_used.get()
+    }
+
+    fn frame_is_held(&self) -> bool {
+        false
+    }
+
+    fn discard_frame(&self) {
+        if let Some(frame) = self.frame.take() {
+            unregister_frame(self.serial.get(), frame.size_in_bytes());
+        }
+    }
+}
+
+impl Drop for UploadFrame {
+    fn drop(&mut self) {
+        self.discard_frame();
+    }
+}
+
+impl UnpremultipliedFrame {
+    pub(crate) fn decode(
+        &self,
+        decode: impl FnOnce() -> Result<ImageFrameHandle, DecodeFailure>,
+    ) -> Option<ImageFrameHandle> {
+        if self.cannot_be_decoded.get() {
+            return None;
+        }
+        // NB: A decoder that is gone says nothing about the image, so the next request asks a new one.
+        decode()
+            .inspect_err(|error| self.cannot_be_decoded.set(*error != DecodeFailure::Disconnected))
+            .ok()
+    }
+
+    pub(crate) fn store(&self, frame: ImageFrameHandle) -> *const c_void {
+        let cache = self.cache.get_or_init(|| {
+            Rc::new(UploadFrame {
+                frame: RefCell::default(),
+                serial: Cell::new(0),
+                last_used: Cell::new(Instant::now()),
+            })
+        });
+        cache.discard_frame();
+        let raw = frame.as_raw();
+        cache.last_used.set(Instant::now());
+        cache.serial.set(register_frame(
+            Rc::downgrade(cache) as Weak<dyn Discardable>,
+            frame.size_in_bytes(),
+        ));
+        cache.frame.replace(Some(frame));
+        raw
+    }
+
+    pub(crate) fn get(&self) -> Option<*const c_void> {
+        let cache = self.cache.get()?;
+        let frame = cache.frame.borrow();
+        let frame = frame.as_ref()?;
+        cache.last_used.set(Instant::now());
+        cache.serial.set(mark_used(cache.serial.get()));
+        Some(frame.as_raw())
+    }
+
+    fn discard(&self) {
+        if let Some(cache) = self.cache.get() {
+            cache.discard_frame();
+        }
+    }
+
+    pub(crate) fn size_in_bytes(&self) -> usize {
+        self.cache.get().map_or(0, |cache| {
+            cache.frame.borrow().as_ref().map_or(0, ImageFrameHandle::size_in_bytes)
+        })
+    }
+}
+
+fn mark_used(serial: u64) -> u64 {
+    with_images(|images| {
+        let frame = images.discardable_frames.remove(&serial).unwrap();
+        let serial = images.next_use_serial;
+        images.next_use_serial += 1;
+        images.discardable_frames.insert(serial, frame);
+        serial
+    })
+}
+
+pub(crate) fn decode_frame(
+    data: AnonymousBuffer,
+    size: (i32, i32),
+    premultiply_alpha: bool,
+    id: u64,
+) -> Result<ImageFrameHandle, DecodeFailure> {
+    let frame = image_decoder::decode_first_frame_synchronously(data, premultiply_alpha)
+        .inspect_err(|error| ak::dbgln!("Could not decode an image again: {error}"))?;
+    // NB: The decoder parses untrusted data, so a frame of another size than the image's is not trusted.
+    ImageFrameHandle::receive_with_id(frame, id)
+        .filter(|frame| (frame.width(), frame.height()) == size)
+        .ok_or(DecodeFailure::Failed("The frame isn't usable".into()))
+}
+
+pub(crate) fn is_opaque(frame: &ImageFrameHandle) -> bool {
+    use libimagedecoderclient_rust::image::BitmapFormat;
+    let format = frame.bitmap_format_value();
+    if format == BitmapFormat::BGRx8888 as i32 || format == BitmapFormat::RGBx8888 as i32 {
+        return true;
+    }
+    // SAFETY: The handle keeps the pixels mapped and immutable.
+    let bytes = unsafe { ak::slice_from_raw_parts(frame.pixels().as_ptr(), frame.size_in_bytes()) };
+    bytes.chunks_exact(frame.pitch()).all(|row| {
+        row[..frame.minimum_pitch()]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[3] == 255)
+    })
+}
+
 pub struct BitmapImage {
+    unpremultiplied: UnpremultipliedFrame,
+    small_image_bytes: Option<Box<[u8]>>,
+    opaque: Cell<Option<bool>>,
     /// The clients of the image data that owns this.
     clients: Rc<ImageClients>,
     this: Weak<BitmapImage>,
@@ -131,31 +291,27 @@ impl BitmapImage {
         let Some(serial) = self.discardable_frame_serial.take() else {
             return;
         };
-        let size = self.frame_size_in_bytes();
-        with_images(|images| {
-            images.discardable_frames.remove(&serial);
-            images.discardable_frame_bytes -= size;
-        });
+        unregister_frame(serial, self.frame_size_in_bytes());
     }
 
-    /// Puts the image at the end of the discardable frames, which keeps them in order of last use.
-    fn enter_discardable_frames(&self, size: usize) -> bool {
-        with_images(|images| {
-            let serial = images.next_use_serial;
-            images.next_use_serial += 1;
-            images.discardable_frames.insert(serial, self.this.clone());
-            images.discardable_frame_bytes += size;
-            self.discardable_frame_serial.set(Some(serial));
-            images.discardable_frame_bytes > DISCARDABLE_FRAME_BUDGET
-        })
+    fn mark_frame_used(&self) {
+        self.last_used.set(Instant::now());
+        if let Some(serial) = self.discardable_frame_serial.get() {
+            self.discardable_frame_serial.set(Some(mark_used(serial)));
+        }
     }
 
     fn did_decode_frame(&self) {
         debug_assert!(self.frame.borrow().is_some());
         debug_assert!(self.discardable_frame_serial.get().is_none());
-        if self.enter_discardable_frames(self.frame_size_in_bytes()) {
-            schedule_discard_of_idle_frames(FRAME_IDLE_TIME_BEFORE_DISCARD);
-        }
+        self.discardable_frame_serial
+            .set(Some(register_frame(self.this.clone(), self.frame_size_in_bytes())));
+    }
+}
+
+impl Discardable for BitmapImage {
+    fn last_used(&self) -> Instant {
+        self.last_used.get()
     }
 
     /// Whether discarding the frame would save nothing, as something needs it or holds its pixels.
@@ -177,8 +333,11 @@ impl BitmapImage {
         debug_assert!(self.discardable_frame_serial.get().is_some());
         self.leave_discardable_frames();
         self.set_frame(None);
+        self.unpremultiplied.discard();
     }
+}
 
+impl BitmapImage {
     fn set_frame(&self, frame: Option<ImageFrameHandle>) {
         if let Some(still_image) = &self.still_image {
             still_image.set_pixels(frame.as_ref());
@@ -200,12 +359,8 @@ impl BitmapImage {
             return self.frame_if_any();
         };
 
-        self.last_used.set(Instant::now());
-
+        self.mark_frame_used();
         if let Some(frame) = self.frame.borrow().as_ref().map(ImageFrameHandle::as_raw) {
-            // NB: Move the frame to the end of the list, which keeps the list in order of last use.
-            self.leave_discardable_frames();
-            self.enter_discardable_frames(self.frame_size_in_bytes());
             return frame;
         }
 
@@ -217,10 +372,14 @@ impl BitmapImage {
 
         // NB: The pixels are those of the discarded frame, if there was one, so the frame keeps its id, by which caches may
         //     still hold it.
-        let Some(frame) = self.decode_synchronously(still_image) else {
+        let Ok(frame) = decode_frame(still_image.encoded_data(), self.natural_size, true, self.frame_id.get()) else {
             self.did_fail_to_decode_again();
             return core::ptr::null();
         };
+        self.keep_frame(frame)
+    }
+
+    fn keep_frame(&self, frame: ImageFrameHandle) -> *const c_void {
         self.frame_id.set(frame.id());
         self.failed_attempts_to_decode_again.set(0);
         self.set_frame(Some(frame));
@@ -231,16 +390,6 @@ impl BitmapImage {
             self.clients.notify_later();
         }
         self.frame_if_any()
-    }
-
-    /// The first frame of the still image at its full size, under the id of the last frame the image had, if any.
-    fn decode_synchronously(&self, still_image: &EncodedImageHandle) -> Option<ImageFrameHandle> {
-        let frame = image_decoder::decode_first_frame_synchronously(still_image.encoded_data())
-            .inspect_err(|error| ak::dbgln!("Could not decode an image again: {error}"))
-            .ok()?;
-        // NB: The decoder parses untrusted data, so a frame of another size than the image's is not trusted.
-        ImageFrameHandle::receive_with_id(frame, self.frame_id.get())
-            .filter(|frame| (frame.width(), frame.height()) == self.natural_size)
     }
 
     /// Whether the image has a frame, or can have it decoded again.
@@ -321,6 +470,47 @@ impl BitmapImage {
         self.ensure_frame()
     }
 
+    fn unpremultiplied_frame(&self) -> Option<*const c_void> {
+        self.mark_frame_used();
+        if let Some(frame) = self.unpremultiplied.get() {
+            return Some(frame);
+        }
+        if self.reduction_denominator.get() == 1
+            && let Some(frame) = self.frame.borrow().as_ref()
+        {
+            let opaque = self.opaque.get().unwrap_or_else(|| {
+                let opaque = is_opaque(frame);
+                self.opaque.set(Some(opaque));
+                opaque
+            });
+            if opaque {
+                return Some(frame.as_raw());
+            }
+        }
+
+        if self.decode_again_hold.get().is_some() {
+            return None;
+        }
+        let data = if let Some(bytes) = &self.small_image_bytes {
+            AnonymousBuffer::create_with_bytes(bytes).ok()?
+        } else {
+            self.still_image_to_decode()?.encoded_data()
+        };
+        let frame = self
+            .unpremultiplied
+            .decode(|| decode_frame(data, self.natural_size, false, 0))?;
+        // The decoder marks opaque frames premultiplied, so one decode serves both uploads and painting.
+        if frame.alpha_type_value() == libimagedecoderclient_rust::image::AlphaType::Premultiplied as i32 {
+            self.opaque.set(Some(true));
+            self.leave_discardable_frames();
+            self.reduction_denominator.set(1);
+            self.last_used.set(Instant::now());
+            return Some(self.keep_frame(frame));
+        }
+        self.opaque.set(Some(false));
+        Some(self.unpremultiplied.store(frame))
+    }
+
     /// The color of the image's one pixel, as a Gfx::Color has it, if it has just the one.
     pub(crate) fn color_if_single_pixel_bitmap(&self) -> Option<u32> {
         if self.natural_size != (1, 1) {
@@ -365,7 +555,10 @@ impl BitmapImage {
             .still_image
             .as_ref()
             .map_or(0, EncodedImageHandle::encoded_data_size);
-        encoded.saturating_add(self.frame_size_in_bytes())
+        encoded
+            .saturating_add(self.frame_size_in_bytes())
+            .saturating_add(self.small_image_bytes.as_ref().map_or(0, |bytes| bytes.len()))
+            .saturating_add(self.unpremultiplied.size_in_bytes())
     }
 
     pub fn finalize(&self) {
@@ -446,7 +639,7 @@ fn discard_idle_frames(budget: usize, idle_time: Duration) -> usize {
             continue;
         };
         // NB: The list is in order of last use, so once a frame is in use, all the frames after it are as well.
-        let time_since_last_use = now.saturating_duration_since(image.last_used.get());
+        let time_since_last_use = now.saturating_duration_since(image.last_used());
         if time_since_last_use < idle_time {
             time_until_next_frame_is_idle = Some(idle_time - time_since_last_use);
             break;
@@ -506,11 +699,24 @@ pub fn create(
     let frame_is_reduced = reduction_denominator != 1;
     let keeps_encoded_data =
         frame.is_none() || frame_is_reduced || natural_size_in_bytes >= MINIMUM_DISCARDABLE_FRAME_SIZE;
+    let opaque = frame.as_ref().filter(|_| !keeps_encoded_data).map(is_opaque);
+    let small_image_bytes = if opaque == Some(false) {
+        encoded_data
+            .map_read_only()
+            .ok()
+            .and_then(|mapping| mapping.try_to_vec().ok())
+            .map(Vec::into_boxed_slice)
+    } else {
+        None
+    };
     let still_image =
         keeps_encoded_data.then(|| EncodedImageHandle::new(natural_size, can_decode_at_reduced_sizes, encoded_data));
 
     let image = Rc::new_cyclic(|this| BitmapImage {
         clients,
+        small_image_bytes,
+        opaque: Cell::new(opaque),
+        unpremultiplied: UnpremultipliedFrame::default(),
         this: this.clone(),
         frame_id: Cell::new(frame.as_ref().map_or(0, ImageFrameHandle::id)),
         frame: RefCell::new(frame),
@@ -550,7 +756,13 @@ pub unsafe extern "C" fn rust_bitmap_image_current_frame(image: &BitmapImage) ->
 ///
 /// The image must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_bitmap_image_default_frame(image: &BitmapImage) -> *const c_void {
+pub unsafe extern "C" fn rust_bitmap_image_default_frame(
+    image: &BitmapImage,
+    premultiply_alpha: bool,
+) -> *const c_void {
+    if !premultiply_alpha && let Some(frame) = image.unpremultiplied_frame() {
+        return frame;
+    }
     image.default_frame()
 }
 
@@ -635,4 +847,67 @@ pub fn discard_all_discardable_frames(_: impl crate::stage::OnMainThread) -> usi
 /// to discard and however recently it was used, and answers how many it discarded.
 pub fn discard_unneeded_frames(_: impl crate::stage::OnMainThread) -> usize {
     discard_idle_frames(0, Duration::ZERO)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_html_bitmap_images_start_timer(_: i64) {}
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_html_bitmap_image_frame_pixels_are_held_elsewhere(_: *const c_void) -> bool {
+        false
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_html_decoded_image_data_have_clients_that_may_render(
+        _: *const Cell<*mut c_void>,
+        _: usize,
+    ) -> bool {
+        false
+    }
+
+    #[test]
+    fn discarding_a_frame_also_discards_its_unpremultiplied_pixels() {
+        // SAFETY: The test stub uses the pointer value as the frame id without dereferencing it.
+        let frame = |id| unsafe { ImageFrameHandle::retain(core::ptr::without_provenance(id)) };
+        let image = create(
+            Rc::default(),
+            Some(frame(1)),
+            (200, 200),
+            false,
+            1,
+            true,
+            AnonymousBuffer::create_with_bytes(&[0]).unwrap(),
+        );
+        image.unpremultiplied.store(frame(2));
+        assert_ne!(image.frame_if_any(), image.unpremultiplied.get().unwrap());
+        with_images(|images| assert_eq!(images.discardable_frames.len(), 2));
+        image.discard_frame();
+        assert!(image.frame_if_any().is_null());
+        assert!(image.unpremultiplied.get().is_none());
+        with_images(|images| {
+            assert!(images.discardable_frames.is_empty());
+            assert_eq!(images.discardable_frame_bytes, 0);
+        });
+    }
+
+    #[test]
+    fn unpremultiplied_pixels_are_decoded_again_only_if_the_decoder_was_gone() {
+        let unpremultiplied = UnpremultipliedFrame::default();
+        let decodes = Cell::new(0);
+        let fail_with = |failure| {
+            let frame = unpremultiplied.decode(|| {
+                decodes.set(decodes.get() + 1);
+                Err(failure)
+            });
+            assert!(frame.is_none());
+            decodes.get()
+        };
+        assert_eq!(fail_with(DecodeFailure::Disconnected), 1);
+        assert_eq!(fail_with(DecodeFailure::Failed("Bad data".into())), 2);
+        assert_eq!(fail_with(DecodeFailure::Disconnected), 2);
+    }
 }

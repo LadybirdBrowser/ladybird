@@ -141,12 +141,14 @@ impl Client {
         encoded_data: AnonymousBuffer,
         ideal_size: Option<IntSize>,
         still_frame_byte_limit: Option<u64>,
+        premultiply_alpha: bool,
         on_decoded: impl FnOnce(Result<DecodedImage, DecodeFailure>) + 'static,
     ) -> Option<CallId> {
         let request = messages::DecodeImage {
             data: IPC_BufferCopiedOnReceipt::ToSend(encoded_data),
             ideal_size,
             still_frame_byte_limit,
+            premultiply_alpha,
         };
         self.call(request, move |response| {
             on_decoded(
@@ -161,8 +163,10 @@ impl Client {
     pub fn decode_first_frame_synchronously(
         &self,
         encoded_data: AnonymousBuffer,
+        premultiply_alpha: bool,
     ) -> Result<DecodedImageFrame, DecodeFailure> {
         let request = messages::DecodeFirstFrameSynchronously {
+            premultiply_alpha,
             data: IPC_BufferCopiedOnReceipt::ToSend(encoded_data),
         };
         let response = self

@@ -51,7 +51,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(Core::AnonymousB
         return promise;
     }
 
-    async_decode_image(move(encoded_data), ideal_size, {}, m_decodes.track([promise](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+    async_decode_image(move(encoded_data), ideal_size, {}, true, m_decodes.track([promise](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
         if (response.is_error()) {
             promise->reject(Error::from_string_literal("ImageDecoder disconnected"));
             return;
