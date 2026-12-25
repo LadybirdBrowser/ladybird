@@ -280,7 +280,6 @@ inline fn walk_environment_chain(coordinate: EnvironmentCoordinate) -> (Declarat
     }
 
     # NB: Static environment coordinates only lead to declarative environments.
-    assert(environment != 0);
     let declarative_environment: DeclarativeEnvironment = alias(environment);
     (declarative_environment, binding_index)
 }
@@ -306,7 +305,6 @@ inline fn walk_cached_environment_chain(
         } while hops != 0;
     }
 
-    assert(environment != 0);
     guard environment.declarative != 0 else failure;
     guard environment.permanently_screwed_by_eval == 0 else failure;
     let declarative_environment: DeclarativeEnvironment = alias(environment);
