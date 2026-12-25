@@ -2945,10 +2945,10 @@ asm_handler_Return:
     bl CSYM(asm_helper_return_promise_to_caller)
     tbnz x0, #63, .Lasm_Return.ssa_block_4
     ldr x28, [x20]
-    cbz x28, .Lasm_Return.assert_predicate_failure_52
+    cbz x28, .Lasm_Return.assert_predicate_failure_50
     add x27, x28, #136
     ldr x0, [x28, #88]
-    cbz x0, .Lasm_Return.assert_predicate_failure_58
+    cbz x0, .Lasm_Return.assert_predicate_failure_56
     ldr x26, [x0, #40]
     cbz x26, .Lasm_Return.assert_failure_0
     ldr w17, [x28, #64]
@@ -2976,15 +2976,12 @@ asm_handler_Return:
     str x1, [x9, x4, lsl #3]
     str x0, [x20]
     str x28, [x20, #16]
-    ldr w9, [x20, #56]
-    add w9, w9, #1
-    str w9, [x20, #56]
     cbz x3, .Lasm_Return.ssa_block_18
     b .Lexit
 .Lasm_Return.ssa_block_18:
     mov x28, x0
     ldr x0, [x28, #88]
-    cbz x0, .Lasm_Return.assert_predicate_failure_79
+    cbz x0, .Lasm_Return.assert_predicate_failure_77
     ldr x26, [x0, #40]
     cbz x26, .Lasm_Return.assert_failure_1
     add x27, x28, #136
@@ -3016,10 +3013,10 @@ asm_handler_End:
     bl CSYM(asm_helper_return_promise_to_caller)
     tbnz x0, #63, .Lasm_End.ssa_block_2
     ldr x28, [x20]
-    cbz x28, .Lasm_End.assert_predicate_failure_47
+    cbz x28, .Lasm_End.assert_predicate_failure_45
     add x27, x28, #136
     ldr x0, [x28, #88]
-    cbz x0, .Lasm_End.assert_predicate_failure_53
+    cbz x0, .Lasm_End.assert_predicate_failure_51
     ldr x26, [x0, #40]
     cbz x26, .Lasm_End.assert_failure_0
     ldr w17, [x28, #64]
@@ -3047,15 +3044,12 @@ asm_handler_End:
     str x1, [x9, x4, lsl #3]
     str x0, [x20]
     str x28, [x20, #16]
-    ldr w9, [x20, #56]
-    add w9, w9, #1
-    str w9, [x20, #56]
     cbz x3, .Lasm_End.ssa_block_16
     b .Lexit
 .Lasm_End.ssa_block_16:
     mov x28, x0
     ldr x0, [x28, #88]
-    cbz x0, .Lasm_End.assert_predicate_failure_74
+    cbz x0, .Lasm_End.assert_predicate_failure_72
     ldr x26, [x0, #40]
     cbz x26, .Lasm_End.assert_failure_1
     add x27, x28, #136
@@ -16013,25 +16007,25 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_ToBoolean.assert_predicate_failure_3:
     brk #0
-.Lasm_Return.assert_predicate_failure_52:
+.Lasm_Return.assert_predicate_failure_50:
     brk #0
-.Lasm_Return.assert_predicate_failure_58:
+.Lasm_Return.assert_predicate_failure_56:
     brk #0
 .Lasm_Return.assert_failure_0:
     brk #0
-.Lasm_Return.assert_predicate_failure_79:
+.Lasm_Return.assert_predicate_failure_77:
     brk #0
 .Lasm_Return.assert_failure_1:
     brk #0
 .Lasm_End.assert_predicate_failure_3:
     brk #0
-.Lasm_End.assert_predicate_failure_47:
+.Lasm_End.assert_predicate_failure_45:
     brk #0
-.Lasm_End.assert_predicate_failure_53:
+.Lasm_End.assert_predicate_failure_51:
     brk #0
 .Lasm_End.assert_failure_0:
     brk #0
-.Lasm_End.assert_predicate_failure_74:
+.Lasm_End.assert_predicate_failure_72:
     brk #0
 .Lasm_End.assert_failure_1:
     brk #0

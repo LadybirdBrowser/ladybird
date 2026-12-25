@@ -521,8 +521,8 @@ fn run_async_wait_jobs(vm: &Vm) -> ThrowCompletionOr<Value> {
 
 #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
 fn clear_kept_objects(vm: &Vm) -> ThrowCompletionOr<Value> {
-    // VM::finish_execution_generation()
-    vm.head.finish_execution_generation();
+    // NB: Testing that a target dies needs this in the middle of a job.
+    vm.clear_kept_objects();
     Ok(Value::UNDEFINED)
 }
 

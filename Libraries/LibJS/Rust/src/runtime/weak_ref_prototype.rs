@@ -73,8 +73,7 @@ impl WeakRefPrototype {
         let weak_ref = typed_this_object::<WeakRef>(vm, "WeakRef")?;
 
         // 3. Return WeakRefDeref(weakRef).
-        weak_ref.update_execution_generation(vm);
-        let value = weak_ref.value();
+        let value = weak_ref.deref_target(vm);
         if value.is_empty() {
             return Ok(Value::UNDEFINED);
         }

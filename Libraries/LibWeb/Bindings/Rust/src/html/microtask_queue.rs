@@ -404,7 +404,7 @@ pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
     cleanup_indexed_database_transactions(vm, &event_loop.event_loop);
 
     // 6. Perform ClearKeptObjects().
-    vm.finish_execution_generation();
+    vm.clear_kept_objects();
 
     // 7. Set the event loop's performing a microtask checkpoint to false.
     state.performing_a_microtask_checkpoint.set(false);
@@ -647,6 +647,8 @@ pub unsafe extern "C" fn web_html_initialize_agent(
         },
     );
     vm.set_host_enqueue_promise_job(host_enqueue_promise_job);
+    // NB: The microtask checkpoint does.
+    vm.set_embedder_clears_kept_objects();
     vm.set_host_promise_job_queue_is_empty(host_promise_job_queue_is_empty);
     vm.set_host_make_job_callback(host_make_job_callback);
     vm.set_host_call_job_callback(host_call_job_callback);

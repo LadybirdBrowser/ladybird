@@ -187,7 +187,6 @@ fn runtime_offsets() -> RuntimeOffsets {
         )),
         object_class_bits: offset(offset_of!(Object, class_bits)),
         ecmascript_function_flag_has_rare_data: ecmascript_function_flags::HAS_RARE_DATA.into(),
-        vm_execution_generation: offset(offset_of!(VmHead, execution_generation)),
     }
 }
 

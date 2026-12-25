@@ -489,7 +489,6 @@ inline fn return_to_caller(
     let vm = current_vm();
     vm.running_execution_context = caller_frame;
     vm.interpreter_stack_top = alias(exec_ctx);
-    inc32_mem([vm, VM_EXECUTION_GENERATION]);
     # A caller waiting in native code (JIT code) continues there.
     if returns_to_native_caller {
         exit;

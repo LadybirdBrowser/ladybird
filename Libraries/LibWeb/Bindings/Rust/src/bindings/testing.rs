@@ -297,7 +297,7 @@ pub unsafe extern "C" fn web_bindings_structured_deserialize_for_testing(
         }
         Err(exception) => write_thrown(&cx, exception, result),
     }
-    vm.finish_execution_generation();
+    vm.clear_kept_objects();
 }
 
 /// Defines a property of the name on the global object of the realm of the settings object, whose value is the
@@ -378,7 +378,7 @@ fn evaluate(
             &parser_errors.first().map(ToString::to_string).unwrap_or_default(),
         )),
     };
-    vm.finish_execution_generation();
+    vm.clear_kept_objects();
     completion
 }
 

@@ -116,8 +116,11 @@ impl Vm {
 
         if is_outermost_bytecode_execution && !self.is_executing_module() {
             self.run_queued_promise_jobs();
+            // NB: A promise job can run code more than once, and ends in run_queued_promise_jobs().
+            if !self.is_running_promise_jobs() {
+                self.clear_kept_objects_after_synchronous_run();
+            }
         }
-        self.head.finish_execution_generation();
 
         let exception = context_ref.register(register::EXCEPTION).get();
         if exception != Value::EMPTY {
@@ -214,7 +217,6 @@ impl Vm {
         caller.slots()[frame.caller_dst_raw.get() as usize].set(return_value);
         self.set_running_frame_in_current_realm(caller_frame);
         self.interpreter_stack().deallocate(frame_pointer.as_ptr().cast());
-        self.head.finish_execution_generation();
     }
 
     /// Ends the call of the async function in the running frame, an inline frame, whose code returned, threw or
@@ -412,8 +414,6 @@ impl Vm {
         assert!(!vm.execution_context_stack_is_empty());
 
         // FIXME: 16. Resume the context that is now on the top of the execution context stack as the running execution context.
-
-        vm.head.finish_execution_generation();
 
         // 17. Return ? result.
         result
