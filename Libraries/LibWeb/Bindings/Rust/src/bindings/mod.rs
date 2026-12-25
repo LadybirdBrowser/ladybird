@@ -133,6 +133,10 @@ impl Exception {
         Self::Dom("SyntaxError", message)
     }
 
+    pub(crate) fn security_error(message: &str) -> Self {
+        Self::Dom("SecurityError", Utf16String::from_utf8(message))
+    }
+
     /// https://webidl.spec.whatwg.org/#es-exceptions
     pub(crate) fn throw_in_current_realm(self, vm: &Vm) -> Throw {
         let realm = vm.current_realm().expect("a native function runs in a realm");

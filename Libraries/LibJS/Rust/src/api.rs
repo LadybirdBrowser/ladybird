@@ -106,7 +106,10 @@ pub use crate::runtime::data_view::{
     DataView, DataViewWithBufferWitness, get_view_byte_length, is_view_out_of_bounds,
     make_data_view_with_buffer_witness_record,
 };
-pub use crate::runtime::date::{Date, clear_system_time_zone_cache, make_date, make_day, make_time, time_clip};
+pub use crate::runtime::date::{
+    Date, clear_system_time_zone_cache, date_from_time, hour_from_time, local_time, make_date, make_day, make_time,
+    min_from_time, month_from_time, sec_from_time, time_clip, year_from_time,
+};
 pub use crate::runtime::environment::InitializeBindingHint;
 pub use crate::runtime::error::{Error, ErrorKind};
 pub use crate::runtime::error_data::{CompactTraceback, ErrorData, ErrorDataCell, StackFrameSyntax};

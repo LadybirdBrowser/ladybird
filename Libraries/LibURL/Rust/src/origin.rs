@@ -178,6 +178,22 @@ impl Origin {
         }
     }
 
+    // https://html.spec.whatwg.org/multipage/browsers.html#concept-origin-effective-domain
+    pub fn effective_domain(&self) -> Option<&Host> {
+        match self {
+            // 1. If origin is an opaque origin, then return null.
+            Self::Opaque { .. } => None,
+
+            // 2. If origin's domain is non-null, then return origin's domain.
+            Self::Tuple {
+                domain: Some(domain), ..
+            } => Some(domain),
+
+            // 3. Return origin's host.
+            Self::Tuple { host, .. } => Some(host),
+        }
+    }
+
     // https://html.spec.whatwg.org/multipage/browsers.html#obtain-a-site
     fn site(&self) -> Site<'_> {
         match self {

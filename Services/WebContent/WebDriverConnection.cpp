@@ -904,7 +904,7 @@ Web::WebDriver::Response WebDriverConnection::add_cookie_impl(JsonObject const& 
 
         // FIXME: Spec issue: We must return InvalidCookieDomain for invalid domains, rather than InvalidArgument.
         // https://github.com/w3c/webdriver/issues/1570
-        auto document_domain = document->domain().to_utf8();
+        auto document_domain = document->origin().effective_domain().map([](auto const& host) { return host.serialize(); }).value_or({});
         if (!HTTP::Cookie::domain_matches(document_domain, domain))
             return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidCookieDomain, "Cookie domain does not match document domain"sv);
 

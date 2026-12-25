@@ -26,15 +26,6 @@ enum class DocumentString : u8 {
     CharacterSet,
     ContentType,
     Referrer,
-    LastModified,
-    DesignMode,
-    Domain,
-};
-
-// The strings of a document that web_dom_document_set_string() sets.
-enum class DocumentSetString : u8 {
-    Domain,
-    Cookie,
     DesignMode,
 };
 
@@ -54,8 +45,10 @@ extern "C" {
 
 // Called by Bindings/Rust/src/dom/document.rs.
 FlatPtr web_dom_document_string(Document*, DocumentString);
-bool web_dom_document_cookie(RustFFI::HookException*, Document*, FlatPtr* result);
-bool web_dom_document_set_string(RustFFI::HookException*, Document*, DocumentSetString, FlatPtr value);
+bool web_dom_document_last_modified(Document*, i64* milliseconds_since_epoch);
+FlatPtr web_dom_document_cookie_string(Document*);
+void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
+bool web_dom_document_set_design_mode(RustFFI::HookException*, Document*, FlatPtr value);
 bool web_dom_document_boolean(Document*, DocumentBoolean);
 Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
@@ -79,41 +72,34 @@ FlatPtr web_dom_document_string(Document* document, DocumentString which)
         return document->content_type().to_utf16_string().to_raw_leaked();
     case DocumentString::Referrer:
         return Utf16String { document->referrer() }.to_raw_leaked();
-    case DocumentString::LastModified:
-        return document->last_modified().to_raw_leaked();
     case DocumentString::DesignMode:
         return document->design_mode().to_utf16_string().to_raw_leaked();
-    case DocumentString::Domain:
-        return document->domain().to_raw_leaked();
     }
     VERIFY_NOT_REACHED();
 }
 
-bool web_dom_document_cookie(RustFFI::HookException* exception, Document* document, FlatPtr* result)
+bool web_dom_document_last_modified(Document* document, i64* milliseconds_since_epoch)
 {
-    *result = 0;
-    auto cookie = document->cookie();
-    if (!completed_normally(*exception, cookie))
+    auto last_modified = document->last_modified();
+    if (!last_modified.has_value())
         return false;
-    *result = cookie.release_value().to_raw_leaked();
+    *milliseconds_since_epoch = last_modified->milliseconds_since_epoch();
     return true;
 }
 
-bool web_dom_document_set_string(RustFFI::HookException* exception, Document* document, DocumentSetString which, FlatPtr raw_value)
+FlatPtr web_dom_document_cookie_string(Document* document)
 {
-    auto value = Utf16String::from_raw(raw_value);
-    auto result = [&]() -> WebIDL::ExceptionOr<void> {
-        switch (which) {
-        case DocumentSetString::Domain:
-            return document->set_domain(value);
-        case DocumentSetString::Cookie:
-            return document->set_cookie(value);
-        case DocumentSetString::DesignMode:
-            return document->set_design_mode(value);
-        }
-        VERIFY_NOT_REACHED();
-    }();
-    return completed_normally(*exception, result);
+    return document->cookie_string().to_raw_leaked();
+}
+
+void web_dom_document_receive_set_cookie_string(Document* document, FlatPtr set_cookie_string)
+{
+    document->receive_set_cookie_string(Utf16String::from_raw(set_cookie_string));
+}
+
+bool web_dom_document_set_design_mode(RustFFI::HookException* exception, Document* document, FlatPtr value)
+{
+    return completed_normally(*exception, document->set_design_mode(Utf16String::from_raw(value)));
 }
 
 bool web_dom_document_boolean(Document* document, DocumentBoolean which)
