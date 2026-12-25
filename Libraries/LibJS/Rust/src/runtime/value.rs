@@ -42,7 +42,7 @@ use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::string_object::StringObject;
 use crate::runtime::symbol::Symbol;
 use crate::runtime::symbol_object::SymbolObject;
-use crate::runtime::value_conversions::{self, string_to_number};
+use crate::runtime::value_conversions::{self, string_view_to_number};
 use crate::utf16::{Utf16Display, Utf16StringBuilder, Utf16View};
 use libjs_abi::Builtin;
 use libjs_abi::value as nan_box;
@@ -568,11 +568,9 @@ impl Value {
             // 5. If argument is true, return 1𝔽.
             nan_box::BOOLEAN_TAG => Ok(Value::from_i32(i32::from(self.as_bool()))),
             // 6. If argument is a String, return StringToNumber(argument).
-            nan_box::STRING_TAG => Ok(Value::from_f64(
-                self.as_string()
-                    .utf16_string_view()
-                    .with_utf16_code_units(string_to_number),
-            )),
+            nan_box::STRING_TAG => Ok(Value::from_f64(string_view_to_number(
+                self.as_string().utf16_string_view(),
+            ))),
             // 7. Assert: argument is an Object.
             nan_box::OBJECT_TAG => {
                 // 8. Let primValue be ? ToPrimitive(argument, number).

@@ -19,6 +19,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::string_conversions::parse_number_f64;
+use crate::utf16::Utf16View;
 
 pub const MAX_ARRAY_LIKE_INDEX: f64 = 9007199254740991.0;
 
@@ -154,6 +155,62 @@ pub fn parse_string_numeric_literal(string: &[u16]) -> Option<StringNumericLiter
     parse_number_text(trim_js_whitespace(string))
 }
 
+/// The number that `text` stands for if it is a short decimal literal without an exponent, or None if StringToNumber has
+/// to take a closer look at it.
+// OPTIMIZATION: Short decimals are common in form fields and tabular data. An integer of up to 15 digits and the powers
+//               of ten up to 10^22 are exact in a double, so that dividing them rounds once, to the correct result.
+fn short_decimal_to_number<T: Copy + Into<u16>>(text: &[T]) -> Option<f64> {
+    const MAX_DIGIT_COUNT: usize = 15;
+    const POWERS_OF_TEN: [f64; MAX_DIGIT_COUNT + 1] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+    ];
+
+    let (is_negative, digits) = match text {
+        [sign, rest @ ..] if (*sign).into() == u16::from(b'-') => (true, rest),
+        [sign, rest @ ..] if (*sign).into() == u16::from(b'+') => (false, rest),
+        _ => (false, text),
+    };
+    // NB: One more character than there are digits, for the point.
+    if digits.len() > MAX_DIGIT_COUNT + 1 {
+        return None;
+    }
+
+    let mut mantissa: i64 = 0;
+    let mut digit_count = 0;
+    let mut digit_count_before_point = None;
+    for &unit in digits {
+        let unit = unit.into();
+        let digit = unit.wrapping_sub(u16::from(b'0'));
+        if digit <= 9 {
+            mantissa = mantissa * 10 + i64::from(digit);
+            digit_count += 1;
+        } else if unit == u16::from(b'.') && digit_count_before_point.is_none() {
+            digit_count_before_point = Some(digit_count);
+        } else {
+            return None;
+        }
+    }
+    if digit_count == 0 || digit_count > MAX_DIGIT_COUNT {
+        return None;
+    }
+
+    let mut number = mantissa as f64;
+    if let Some(digit_count_before_point) = digit_count_before_point {
+        number /= POWERS_OF_TEN[digit_count - digit_count_before_point];
+    }
+    Some(if is_negative { -number } else { number })
+}
+
+/// StringToNumber of a string in either storage width.
+pub fn string_view_to_number(string: Utf16View<'_>) -> f64 {
+    let number = match string {
+        Utf16View::Ascii(units) | Utf16View::Latin1(units) => short_decimal_to_number(units),
+        // NB: string_to_number() tries this itself.
+        Utf16View::Utf16(_) => None,
+    };
+    number.unwrap_or_else(|| string.with_utf16_code_units(string_to_number))
+}
+
 /// 7.1.4.1.1 StringToNumber ( str ), https://tc39.es/ecma262/#sec-stringtonumber
 pub fn string_to_number(string: &[u16]) -> f64 {
     // 1. Let text be StringToCodePoints(str).
@@ -163,15 +220,8 @@ pub fn string_to_number(string: &[u16]) -> f64 {
     if text.is_empty() {
         return 0.0;
     }
-    // Short decimal integers are common in form fields and tabular data. Up to 15 digits fit
-    // exactly in a double, so we can validate and accumulate them together without rounding.
-    if text.len() <= 15
-        && let Some(integer) = text.iter().try_fold(0i64, |value, &unit| {
-            let digit = unit.wrapping_sub(u16::from(b'0'));
-            (digit <= 9).then_some(value * 10 + i64::from(digit))
-        })
-    {
-        return integer as f64;
+    if let Some(number) = short_decimal_to_number(text) {
+        return number;
     }
     if equals_ascii(text, "Infinity") || equals_ascii(text, "+Infinity") {
         return f64::INFINITY;
@@ -591,4 +641,64 @@ pub fn exp_double(base: f64, exponent: f64) -> f64 {
 
     // 13. Return an implementation-approximated Number value representing the result of raising ℝ(base) to the ℝ(exponent) power.
     math::pow(base, exponent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_decimals_become_the_numbers_that_the_full_parser_gives() {
+        for text in [
+            "0",
+            "-0",
+            "+0",
+            "7",
+            "-42",
+            "+42",
+            "007",
+            "1.5",
+            "-1.5",
+            ".5",
+            "-.5",
+            "5.",
+            "0.1",
+            "33.94",
+            "-89.23450472",
+            "123456789012345",
+            "12345678901234.5",
+            "0.00000000000001",
+            "999999999999.999",
+            "0.3",
+            "2.675",
+        ] {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let expected = parse_number_f64(&units).expect("the text is a number");
+            let number = short_decimal_to_number(text.as_bytes()).expect("the text is a short decimal");
+            assert_eq!(number.to_bits(), expected.to_bits(), "{text}");
+        }
+    }
+
+    #[test]
+    fn other_texts_are_left_to_the_full_parser() {
+        for text in [
+            "",
+            "-",
+            "+",
+            ".",
+            "-.",
+            "1.2.3",
+            "--1",
+            "1-",
+            "1e3",
+            "0x10",
+            " 1",
+            "1 ",
+            "Infinity",
+            "1234567890123456",
+            "1234567890123.456",
+        ] {
+            assert_eq!(short_decimal_to_number(text.as_bytes()), None, "{text}");
+        }
+    }
 }
