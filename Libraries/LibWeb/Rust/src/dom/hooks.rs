@@ -73,7 +73,6 @@ pub enum IsSubtreeRoot {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct RemovalFacts {
-    pub was_connected: bool,
     pub was_tracked_by_style_engine: bool,
     /// Whether the subtree holds the focused or hovered node, whose state its old ancestors lose.
     pub holds_a_propagating_state_source: bool,
@@ -200,7 +199,7 @@ pub struct DomHooks {
     ) -> RemovalFacts,
     /// See [`after_removal_unlink`].
     pub after_removal_unlink:
-        extern "C" fn(node: RawNodeRef, parent: RawNodeRef, old_assigned_slot: RawNullableNodeRef, facts: RemovalFacts),
+        extern "C" fn(node: RawNodeRef, parent: RawNodeRef, old_assigned_slot: RawNullableNodeRef),
     /// See [`preserve_main_world_wrapper`].
     pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
     /// The callbacks of cloning a node.
@@ -2837,7 +2836,6 @@ pub(crate) fn prepare_removal(
         children_removal.is_none() && notify_editing_history_and_check_deferred_style_change_event(node.document());
     if !node.is_connected() && !may_have_deferred_style_change_event && !element_has_list_owner(node) {
         return RemovalFacts {
-            was_connected: false,
             was_tracked_by_style_engine: false,
             holds_a_propagating_state_source: false,
         };
@@ -2846,9 +2844,9 @@ pub(crate) fn prepare_removal(
 }
 
 /// The steps of removing `node` from `parent` after it has left its parent's children and the slottables have been
-/// assigned: pins the style records of the boxes of a subtree that was not connected, and takes the state of the focused
-/// or hovered node out of the old ancestors of a subtree that held it, which start at `old_assigned_slot`, the slot the
-/// node was assigned to, where it was an element assigned to one.
+/// assigned, for a subtree that holds the focused or hovered node: takes the state of that node out of the old ancestors
+/// of the subtree, which start at `old_assigned_slot`, the slot the node was assigned to, where it was an element
+/// assigned to one.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
@@ -2857,9 +2855,8 @@ pub(crate) fn after_removal_unlink(
     node: NodeRef,
     parent: NodeRef,
     old_assigned_slot: Option<NodeRef>,
-    facts: RemovalFacts,
 ) {
-    (hooks(main_thread).after_removal_unlink)(node, parent, old_assigned_slot.into(), facts);
+    (hooks(main_thread).after_removal_unlink)(node, parent, old_assigned_slot.into());
 }
 
 /// Preserves the wrapper of `node` in the main world, so that the node keeps the realm it was created in.

@@ -505,35 +505,6 @@ static bool node_contributes_to_layout_tree(Node const& node)
     return CSS::display_from_ffi_display(element->style_group<CSS::ComputedValues::BoxValues>()->display).is_contents();
 }
 
-// Pins the style record of the box `node`, or its pseudo-element of kind `pseudo_element`, is bound to, for its
-// readers once the node leaves the document. The row is found by the node's StyleNodeID, so no layout node is made
-// just to pin it.
-static void pin_bound_box_style_record_for_detachment(Node& node, Optional<CSS::PseudoElement> pseudo_element = {})
-{
-    auto* arena = node.document().layout_node_arena_if_created();
-    if (!arena)
-        return;
-    auto generated_for = pseudo_element.has_value() ? Layout::Node::encode_generated_for(*pseudo_element) : 0;
-    Layout::RustFFI::render_state_pin_bound_box_style_record_for_detachment(arena->host(), Layout::Node::style_node_of(&node).value(), generated_for);
-}
-
-// The boxes of a removed subtree can outlive its removing steps, so each keeps its style record, as its layout node
-// reads it, until it is detached.
-static void pin_bound_box_style_records_for_detachment(Node& node)
-{
-    node.for_each_shadow_including_inclusive_descendant([](Node& inclusive_descendant) {
-        pin_bound_box_style_record_for_detachment(inclusive_descendant);
-
-        if (auto* element = as_if<Element>(inclusive_descendant)) {
-            element->for_each_synthetic_pseudo_element([&](CSS::PseudoElement type, SyntheticPseudoElement&) {
-                pin_bound_box_style_record_for_detachment(*element, type);
-            });
-        }
-
-        return TraversalDecision::Continue;
-    });
-}
-
 static bool is_list_item_for_renumbering(Element const& element)
 {
     if (element.is_html_li_element())
@@ -1665,9 +1636,8 @@ public:
         if (!children_removal)
             document.flush_deferred_style_change_event();
         RustFFI::RemovalFacts facts {};
-        facts.was_connected = node->is_connected();
         facts.was_tracked_by_style_engine = node->is_tracked_by_style_engine();
-        if (facts.was_connected)
+        if (node->is_connected())
             document.page().keyboard_scroll_dom_tree_changed(*node);
 
         if (!children_removal) {
@@ -1700,18 +1670,14 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#concept-node-remove
-    static void after_removal_unlink(Node* node, Node* parent, Node* old_assigned_slot, RustFFI::RemovalFacts facts)
+    static void after_removal_unlink(Node* node, Node* parent, Node* old_assigned_slot)
     {
         // NB: libweb_rust has run steps 8 to 10 before this, see Rust/src/dom/remove.rs.
         auto old_flat_tree_parent = old_flat_tree_parent_for_focus_within(*node, *parent, old_assigned_slot);
 
-        if (!facts.was_connected)
-            pin_bound_box_style_records_for_detachment(*node);
-
         // NB: A subtree holding the focused or hovered node takes :focus-within and :hover out of its old ancestor
         //     chain. Republish that chain before the removing steps clear the focused area.
-        if (facts.holds_a_propagating_state_source)
-            CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*node, old_flat_tree_parent);
+        CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*node, old_flat_tree_parent);
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node

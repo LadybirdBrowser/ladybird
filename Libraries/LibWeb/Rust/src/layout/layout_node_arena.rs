@@ -7736,28 +7736,6 @@ pub(crate) fn prepare_subtree_for_detach(host_calls: HostCalls<'_>, arena: &mut 
     }
 }
 
-/// Pins, for the host, the style record of the box the element or text node `style_node` names is
-/// bound to, or of the box of its pseudo-element `generated_for`, so that the box keeps its style
-/// readable once the node has left the document. The row is found by identity, so this makes no
-/// shell.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_pin_bound_box_style_record_for_detachment(
-    host: &DocumentHost,
-    style_node: u32,
-    generated_for: u8,
-) {
-    let Some(style_node) = StyleNodeID::from_raw(style_node) else {
-        return;
-    };
-    queue(
-        host,
-        LayoutChange::PinBoundBoxStyleRecordForDetachment {
-            style_node,
-            generated_for,
-        },
-    );
-}
-
 /// Pins the style record `record` for the host's readers of the row `slot`, until the host
 /// releases it or the row is freed.
 #[unsafe(no_mangle)]
