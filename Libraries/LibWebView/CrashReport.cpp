@@ -6,7 +6,6 @@
 
 #include <AK/AllOf.h>
 #include <AK/CharacterTypes.h>
-#include <AK/Hex.h>
 #include <AK/StringBuilder.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/CrashReportData.h>
@@ -21,6 +20,7 @@
 #    include <LibWebView/CrashSymbolizerClient.h>
 #endif
 #include <LibWebView/ProcessManager.h>
+#include <LibWebView/StringFFI.h>
 #include <LibWebView/SystemDescription.h>
 
 #if defined(AK_OS_WINDOWS)
@@ -74,62 +74,6 @@ ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type
     return Error::from_errno(EEXIST);
 }
 
-static StringView exception_name(u32 code)
-{
-    switch (code) {
-    case static_cast<u32>(EXCEPTION_ACCESS_VIOLATION):
-        return "EXCEPTION_ACCESS_VIOLATION"sv;
-    case static_cast<u32>(EXCEPTION_ARRAY_BOUNDS_EXCEEDED):
-        return "EXCEPTION_ARRAY_BOUNDS_EXCEEDED"sv;
-    case static_cast<u32>(EXCEPTION_BREAKPOINT):
-        return "EXCEPTION_BREAKPOINT"sv;
-    case static_cast<u32>(EXCEPTION_DATATYPE_MISALIGNMENT):
-        return "EXCEPTION_DATATYPE_MISALIGNMENT"sv;
-    case static_cast<u32>(EXCEPTION_FLT_DENORMAL_OPERAND):
-        return "EXCEPTION_FLT_DENORMAL_OPERAND"sv;
-    case static_cast<u32>(EXCEPTION_FLT_DIVIDE_BY_ZERO):
-        return "EXCEPTION_FLT_DIVIDE_BY_ZERO"sv;
-    case static_cast<u32>(EXCEPTION_FLT_INEXACT_RESULT):
-        return "EXCEPTION_FLT_INEXACT_RESULT"sv;
-    case static_cast<u32>(EXCEPTION_FLT_INVALID_OPERATION):
-        return "EXCEPTION_FLT_INVALID_OPERATION"sv;
-    case static_cast<u32>(EXCEPTION_FLT_OVERFLOW):
-        return "EXCEPTION_FLT_OVERFLOW"sv;
-    case static_cast<u32>(EXCEPTION_FLT_STACK_CHECK):
-        return "EXCEPTION_FLT_STACK_CHECK"sv;
-    case static_cast<u32>(EXCEPTION_FLT_UNDERFLOW):
-        return "EXCEPTION_FLT_UNDERFLOW"sv;
-    case static_cast<u32>(EXCEPTION_ILLEGAL_INSTRUCTION):
-        return "EXCEPTION_ILLEGAL_INSTRUCTION"sv;
-    case static_cast<u32>(EXCEPTION_IN_PAGE_ERROR):
-        return "EXCEPTION_IN_PAGE_ERROR"sv;
-    case static_cast<u32>(EXCEPTION_INT_DIVIDE_BY_ZERO):
-        return "EXCEPTION_INT_DIVIDE_BY_ZERO"sv;
-    case static_cast<u32>(EXCEPTION_INT_OVERFLOW):
-        return "EXCEPTION_INT_OVERFLOW"sv;
-    case static_cast<u32>(EXCEPTION_INVALID_DISPOSITION):
-        return "EXCEPTION_INVALID_DISPOSITION"sv;
-    case static_cast<u32>(EXCEPTION_INVALID_HANDLE):
-        return "EXCEPTION_INVALID_HANDLE"sv;
-    case static_cast<u32>(EXCEPTION_NONCONTINUABLE_EXCEPTION):
-        return "EXCEPTION_NONCONTINUABLE_EXCEPTION"sv;
-    case static_cast<u32>(EXCEPTION_PRIV_INSTRUCTION):
-        return "EXCEPTION_PRIV_INSTRUCTION"sv;
-    case static_cast<u32>(EXCEPTION_SINGLE_STEP):
-        return "EXCEPTION_SINGLE_STEP"sv;
-    case static_cast<u32>(EXCEPTION_STACK_OVERFLOW):
-        return "EXCEPTION_STACK_OVERFLOW"sv;
-    case static_cast<u32>(STATUS_FATAL_APP_EXIT):
-        return "STATUS_FATAL_APP_EXIT"sv;
-    case static_cast<u32>(STATUS_HEAP_CORRUPTION):
-        return "STATUS_HEAP_CORRUPTION"sv;
-    case static_cast<u32>(STATUS_STACK_BUFFER_OVERRUN):
-        return "STATUS_STACK_BUFFER_OVERRUN"sv;
-    default:
-        return "unknown"sv;
-    }
-}
-
 static bool is_crash(int exit_status, FailureKind recorded_failure)
 {
     if (exit_status == 1)
@@ -137,35 +81,14 @@ static bool is_crash(int exit_status, FailureKind recorded_failure)
     return exit_status != 0 && static_cast<u32>(exit_status) != static_cast<u32>(STATUS_CONTROL_C_EXIT);
 }
 
-static void append_termination(StringBuilder& builder, int exit_status)
+static FFI::TerminationKind termination_kind(int exit_status)
 {
-    auto code = static_cast<u32>(exit_status);
-    if (code >= 0x80000000)
-        builder.appendff("Termination exception: {}\nTermination exception code: {:#x}\n", exception_name(code), code);
-    else
-        builder.appendff("Exit code: {}\n", exit_status);
+    return static_cast<u32>(exit_status) >= 0x80000000 ? FFI::TerminationKind::Exception : FFI::TerminationKind::ExitCode;
 }
 
-static void append_captured_reason(StringBuilder& builder, ReportHeader const& header)
+static int termination_value(int exit_status)
 {
-    if (header.signal == SIGABRT) {
-        builder.appendff("Captured signal: SIGABRT\nCaptured signal number: {}\n", SIGABRT);
-        return;
-    }
-    if (!header.signal)
-        return;
-    auto code = static_cast<u32>(header.signal);
-    builder.appendff("Captured exception: {}\nCaptured exception code: {:#x}\n", exception_name(code), code);
-    if (code == static_cast<u32>(EXCEPTION_ACCESS_VIOLATION) || code == static_cast<u32>(EXCEPTION_IN_PAGE_ERROR)) {
-        auto operation = "unknown"sv;
-        if (header.code == 0)
-            operation = "read"sv;
-        else if (header.code == 1)
-            operation = "write"sv;
-        else if (header.code == 8)
-            operation = "execute"sv;
-        builder.appendff("Exception operation: {}\n", operation);
-    }
+    return exit_status;
 }
 
 Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& header)
@@ -201,32 +124,6 @@ ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type
     return make<CrashReport>(move(file), process_type);
 }
 
-static StringView signal_name(int signal)
-{
-    switch (signal) {
-    case SIGSEGV:
-        return "SIGSEGV"sv;
-    case SIGBUS:
-        return "SIGBUS"sv;
-    case SIGFPE:
-        return "SIGFPE"sv;
-    case SIGABRT:
-        return "SIGABRT"sv;
-    case SIGILL:
-        return "SIGILL"sv;
-    case SIGTRAP:
-        return "SIGTRAP"sv;
-    case SIGKILL:
-        return "SIGKILL"sv;
-#    ifdef SIGSYS
-    case SIGSYS:
-        return "SIGSYS"sv;
-#    endif
-    default:
-        return "unknown"sv;
-    }
-}
-
 // A process that was interrupted, asked to stop or killed did not crash.
 static bool is_crash(int wait_status, FailureKind recorded_failure)
 {
@@ -237,18 +134,16 @@ static bool is_crash(int wait_status, FailureKind recorded_failure)
     return !WIFSIGNALED(wait_status) || (WTERMSIG(wait_status) != SIGINT && WTERMSIG(wait_status) != SIGTERM && WTERMSIG(wait_status) != SIGKILL);
 }
 
-static void append_termination(StringBuilder& builder, int wait_status)
+static FFI::TerminationKind termination_kind(int wait_status)
 {
     if (WIFSIGNALED(wait_status))
-        builder.appendff("Termination signal: {}\nTermination signal number: {}\n", signal_name(WTERMSIG(wait_status)), WTERMSIG(wait_status));
-    else if (WIFEXITED(wait_status))
-        builder.appendff("Exit code: {}\n", WEXITSTATUS(wait_status));
+        return FFI::TerminationKind::Signal;
+    return WIFEXITED(wait_status) ? FFI::TerminationKind::ExitCode : FFI::TerminationKind::Unknown;
 }
 
-static void append_captured_reason(StringBuilder& builder, ReportHeader const& header)
+static int termination_value(int wait_status)
 {
-    if (header.signal)
-        builder.appendff("Captured signal: {}\nCaptured signal number: {}\nSignal code: {}\n", signal_name(header.signal), header.signal, header.code);
+    return WIFSIGNALED(wait_status) ? WTERMSIG(wait_status) : WEXITSTATUS(wait_status);
 }
 
 Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& header)
@@ -308,16 +203,6 @@ static ModuleFile const* module_file_for(ReadonlySpan<ModuleFile> module_files, 
     }
     return nullptr;
 }
-
-// Only the file's name goes into the report, never the directories it is installed in.
-static Optional<StringView> module_file_name(ModuleFile const& module_file)
-{
-    StringView path { module_file.path.data(), strlen(module_file.path.data()) };
-    auto name = path.substring_view(path.find_last('/').map([](size_t slash) { return slash + 1; }).value_or(0));
-    if (name.is_empty() || name.length() > 128 || name.contains('\\') || !all_of(name, is_ascii_printable))
-        return {};
-    return name;
-}
 #endif
 
 static bool frame_fits_its_record(ReportFrame const& frame)
@@ -373,28 +258,22 @@ static void name_frames_with_module_files(Span<ReportFrame> frames, ReadonlySpan
 }
 #endif
 
-static void append_compositor_devices(StringBuilder& builder, Core::File& file)
+template<size_t Size>
+static FFI::FfiBytes ffi_text(Array<char, Size> const& text)
 {
-    auto append_field = [&](StringView label, ReadonlySpan<char> value) {
-        if (!value[0])
-            return;
-        builder.append(label);
-        for (auto ch : value) {
-            if (!ch)
-                break;
-            builder.append(is_ascii_printable(ch) ? ch : '?');
-        }
-        builder.append('\n');
-    };
+    return ffi_bytes({ text.data(), strnlen(text.data(), text.size()) });
+}
 
-    VulkanDescription vulkan;
-    if (read_record(file, &vulkan, sizeof(vulkan), process_description_offset))
-        append_field("Compositor Vulkan device: "sv, vulkan.device);
-    WebGLDescription webgl;
-    if (read_record(file, &webgl, sizeof(webgl), process_description_offset + sizeof(VulkanDescription))) {
-        append_field("WebGL EGL render node: "sv, webgl.render_node);
-        append_field("WebGL GL_RENDERER: "sv, webgl.renderer);
-    }
+static FFI::FfiBytes ffi_binary(BinaryID const& binary)
+{
+    return { binary.bytes.data(), min<size_t>(binary.size, binary.bytes.size()) };
+}
+
+static FFI::FfiCrashFrame ffi_frame(ReportFrame const& frame)
+{
+    if (!frame_fits_its_record(frame))
+        return {};
+    return { true, ffi_binary(frame.binary), frame.address, ffi_bytes({ frame.description.data(), frame.description_length }) };
 }
 
 ErrorOr<void> CrashReport::record_build_description(StringView description)
@@ -427,27 +306,6 @@ static Optional<ByteString> recorded_build_description(Core::File& file)
     return ByteString::copy(buffer.value());
 }
 
-static Optional<StringView> assertion_prefix(FailureKind kind)
-{
-    switch (kind) {
-    case FailureKind::None:
-        return {};
-    case FailureKind::Verification:
-        return "Verification failed: "sv;
-    case FailureKind::Assertion:
-        return "Assertion failed: "sv;
-    case FailureKind::RustPanic:
-        return "Rust panic: "sv;
-    case FailureKind::SandboxViolation:
-        return "Sandbox violation: "sv;
-    case FailureKind::MainReturnedError:
-        return "Main returned error: "sv;
-    case FailureKind::UnexpectedError:
-        return "Unexpected error: "sv;
-    }
-    return {};
-}
-
 // A recovered browser crash passes the time it actually crashed, which can be long before the
 // launch that formats and stores it.
 ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optional<UnixDateTime> crashed_at)
@@ -461,29 +319,26 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
     if (!CrashReportStore::is_reportable_crash_time(crashed_time))
         crashed_time = UnixDateTime::now();
 
-    StringBuilder builder;
-    builder.appendff("{} crash report, format 1\nProcess: {}\n", BROWSER_NAME, process_name_from_type(m_process_type));
-    if (auto time = crashed_time.to_string("%Y-%m-%dT%H:%M:%SZ"sv, UnixDateTime::LocalTime::No); !time.is_error())
-        builder.appendff("Crashed at: {}\n", time.value());
+    ByteString description;
     if (m_process_type == ProcessType::Browser) {
         // A browser is formatted by a later launch, which may be another build than the one that crashed.
-        if (auto description = recorded_build_description(*m_file); description.has_value())
-            builder.append(*description);
-        else
-            builder.append("Build information: unavailable, the browser that crashed did not record it\n"sv);
+        description = recorded_build_description(*m_file).value_or("Build information: unavailable, the browser that crashed did not record it\n"sv);
     } else {
+        StringBuilder builder;
         append_build_information_for_process(builder, m_process_type);
         builder.appendff("Process uptime (seconds): {}\n", (MonotonicTime::now() - m_started_at).to_seconds());
         append_system_description(builder);
+        description = builder.to_byte_string();
     }
-    // A process without features says so, which tells it apart from a report written before there were any.
-    if (m_platform_features_description.is_empty())
-        builder.append("Platform features: []\n"sv);
-    else
-        builder.append(m_platform_features_description);
-    if (m_process_type == ProcessType::Compositor)
-        append_compositor_devices(builder, *m_file);
-    append_termination(builder, exit_status);
+
+    VulkanDescription vulkan;
+    WebGLDescription webgl;
+    if (m_process_type == ProcessType::Compositor) {
+        if (!read_record(*m_file, &vulkan, sizeof(vulkan), process_description_offset))
+            vulkan = {};
+        if (!read_record(*m_file, &webgl, sizeof(webgl), process_description_offset + sizeof(VulkanDescription)))
+            webgl = {};
+    }
 
 #if !defined(AK_OS_WINDOWS)
     SignalContext context;
@@ -515,78 +370,68 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
     name_frames_with_module_files(frames, module_files);
 #endif
 
-    auto append_frame = [&](ReportFrame const& frame) {
-        if (!frame_fits_its_record(frame)) {
-            builder.append("unavailable\n"sv);
-            return;
-        }
-        if (frame.binary.size)
-            builder.appendff("{} {:#x}", encode_hex(frame.binary.bytes.span().trim(frame.binary.size)), frame.address);
-        else
-            builder.append("unavailable"sv);
-        if (frame.description_length) {
-            builder.append(' ');
-            for (u32 i = 0; i < frame.description_length; ++i)
-                builder.append(is_ascii_printable(frame.description[i]) ? frame.description[i] : '?');
-        }
-        builder.append('\n');
-    };
+    Vector<FFI::FfiCrashFrame> ffi_frames;
+    ffi_frames.ensure_capacity(frames.size());
+    for (auto const& frame : frames)
+        ffi_frames.unchecked_append(ffi_frame(frame));
+    auto stack = ffi_frames.span().slice(first_stack_frame);
 
-    if (has_header) {
-        append_captured_reason(builder, header);
-#if !defined(AK_OS_WINDOWS)
-        if (has_signal_context) {
-            if (context.has_fault_address && (header.signal == SIGSEGV || header.signal == SIGBUS))
-                builder.appendff("Fault address: {:#x}\n", context.fault_address);
-            builder.append("Program counter: "sv);
-            append_frame(frames[0]);
-            builder.append(context.return_address_is_candidate ? "Return address candidate: "sv : "Return address: "sv);
-            append_frame(frames[1]);
-        }
+    Vector<FFI::FfiCrashModuleFile> ffi_module_files;
+#if defined(AK_OS_LINUX)
+    ffi_module_files.ensure_capacity(module_files.size());
+    for (auto const& module_file : module_files)
+        ffi_module_files.unchecked_append({ ffi_binary(module_file.binary), ffi_text(module_file.path) });
 #endif
-        auto const& assertion = header.assertion;
-        auto prefix = assertion_prefix(assertion.kind);
-        if (prefix.has_value() && assertion.length <= assertion.message.size()) {
-            builder.append(*prefix);
-            for (u32 i = 0; i < assertion.length; ++i) {
-                auto ch = assertion.message[i];
-                builder.append(is_ascii_printable(ch) ? ch : '?');
-            }
-            if (assertion.truncated)
-                builder.append(" [truncated]"sv);
-            builder.append('\n');
+
+    FFI::FfiCapturedCrash captured {};
+    [[maybe_unused]] FFI::FfiCrashSignalContext ffi_context {};
+    auto executable = ffi_binary(header.executable);
+    if (has_header) {
+        captured.signal = header.signal;
+        captured.code = header.code;
+        if (header.assertion.length <= header.assertion.message.size()) {
+            captured.failure_kind = to_underlying(header.assertion.kind);
+            captured.failure_message = ffi_bytes({ header.assertion.message.data(), header.assertion.length });
+            captured.failure_message_is_truncated = header.assertion.truncated;
         }
         if (header.executable.size <= header.executable.bytes.size())
-            builder.appendff("Executable build ID: {}\n", encode_hex(header.executable.bytes.span().trim(header.executable.size)));
+            captured.executable = &executable;
     }
-    builder.append("\nNative stack (binary build ID, object address):\n"sv);
-    auto stack_frames = frames.span().slice(first_stack_frame);
-    for (size_t i = 0; i < stack_frames.size(); ++i) {
-        builder.appendff("#{} ", i);
-        append_frame(stack_frames[i]);
-    }
-    if (stack_frames.is_empty())
-        builder.append("Unavailable: the process exited without a captured native stack.\n"sv);
-
-#if defined(AK_OS_LINUX)
-    Vector<ModuleFile const*> modules_of_frames;
-    for (auto const& frame : frames) {
-        if (!frame_fits_its_record(frame))
-            continue;
-        if (auto const* module_file = module_file_for(module_files, frame.binary); module_file && !modules_of_frames.contains_slow(module_file))
-            modules_of_frames.append(module_file);
-    }
-    if (!modules_of_frames.is_empty()) {
-        builder.append("\nModules (binary build ID, file name):\n"sv);
-        for (auto const* module_file : modules_of_frames) {
-            auto binary = module_file->binary.bytes.span().trim(module_file->binary.size);
-            builder.appendff("{} {}\n", encode_hex(binary), module_file_name(*module_file).value_or("unavailable"sv));
-        }
+#if !defined(AK_OS_WINDOWS)
+    if (has_signal_context) {
+        ffi_context = {
+            .program_counter = ffi_frames[0],
+            .return_address = ffi_frames[1],
+            .return_address_is_candidate = context.return_address_is_candidate != 0,
+            .has_fault_address = context.has_fault_address != 0,
+            .fault_address = context.fault_address,
+        };
+        captured.context = &ffi_context;
     }
 #endif
-    builder.append("\nStacks may be partial.\n"sv);
 
-    m_saved_name = TRY(CrashReportStore { path }.store_report(m_process_type, builder.string_view(), crashed_time));
+    auto process = process_name_from_type(m_process_type);
+    FFI::FfiCrash crash {
+        .browser_name = ffi_bytes(BROWSER_NAME ""sv),
+        .process = ffi_bytes(process),
+        .crashed_at = crashed_time.seconds_since_epoch(),
+        .description = ffi_bytes(description),
+        .platform_features = ffi_bytes(m_platform_features_description),
+        .vulkan_device = ffi_text(vulkan.device),
+        .webgl_render_node = ffi_text(webgl.render_node),
+        .webgl_renderer = ffi_text(webgl.renderer),
+        .termination_kind = termination_kind(exit_status),
+        .termination_value = termination_value(exit_status),
+        .captured = has_header ? &captured : nullptr,
+        .stack = stack.data(),
+        .stack_size = stack.size(),
+        .module_files = ffi_module_files.data(),
+        .module_file_count = ffi_module_files.size(),
+    };
+    ByteString text;
+    FFI::webview_write_crash_report(&crash, &text, set_byte_string);
+
+    m_saved_name = TRY(CrashReportStore { path }.store_report(m_process_type, text, crashed_time));
     return {};
 }
 

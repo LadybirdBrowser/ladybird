@@ -6,6 +6,7 @@
 
 //! The reports that a user can send: what they hold, how they are shown before that, and how they travel to the server.
 
+pub mod crash_report;
 pub mod crash_report_list;
 pub mod diagnostics;
 pub mod ffi;
