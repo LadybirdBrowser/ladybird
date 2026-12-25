@@ -15,7 +15,6 @@
 //! An object has one wrapper per wrapper world, as an implementation object of the C++ bindings has
 //! (Documentation/WrapperArchitecture.md), and wrap() finds or creates it.
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
@@ -27,7 +26,7 @@ use libjs_rust::api::{
     EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
     JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, JSHostObjectHooks,
     NativeAccessorFunctions, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
-    RawNativeFunctionPointer, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets,
+    RawNativeFunctionPointer, Realm, RecordedCell, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets,
     get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
 use libweb_rust::dom::bindings::InterfaceObjectRef;
@@ -133,7 +132,7 @@ pub(crate) trait Wrappable {
 #[derive(Trace)]
 #[repr(C)]
 pub(crate) struct Wrapped<T: Trace> {
-    main_world_wrapper: Cell<Option<Gc<HostObject>>>,
+    main_world_wrapper: RecordedCell<Option<Gc<HostObject>>>,
     implementation: T,
 }
 
@@ -287,7 +286,7 @@ impl<T: Wrappable + Trace + Sized + 'static> Interface for T {
 /// A new object of the interface, built as Heap::allocate() builds a cell.
 pub(crate) fn allocate<T: Interface>(vm: &Vm, build: impl FnOnce(&DeferGc<'_>) -> T) -> Ref<T> {
     let object = T::CELL_CLASS.allocate(vm, |defer_gc| Wrapped {
-        main_world_wrapper: Cell::new(None),
+        main_world_wrapper: RecordedCell::new(None),
         implementation: build(defer_gc),
     });
     // NB: The memory the object owns outside the heap counts towards the next collection too, or a page could make

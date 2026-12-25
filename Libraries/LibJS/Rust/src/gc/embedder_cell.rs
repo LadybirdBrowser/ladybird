@@ -21,7 +21,7 @@ use libgc_api::layout::MIN_CELL_SIZE;
 use super::class::{Class, ExternalMemorySize, GcCell, class_of};
 use super::class_id::ClassId;
 use super::defer_gc::DeferGc;
-use super::visitor::{Trace, Visitor};
+use super::visitor::{EdgeStores, Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, CellKind, Gc};
 
@@ -56,6 +56,10 @@ impl<T> Deref for EmbedderCell<T> {
 unsafe impl<T: Trace> Trace for EmbedderCell<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         (**self).trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores()
     }
 }
 
@@ -112,10 +116,12 @@ impl<T: Trace + 'static> EmbedderClass<T> {
 
 impl<T: Trace + ExternalMemorySize + 'static> EmbedderClass<T> {
     /// A class whose cells LibGC asks how much memory their values own outside the heap, which it counts towards the
-    /// bytes that make it collect, as it asks a C++ cell that overrides Cell::external_memory_size().
+    /// bytes that make it collect, as it asks a C++ cell that overrides Cell::external_memory_size(). Minor collections
+    /// visit all the cells of the class, as nothing says whether the values dirty them when that amount changes.
     pub const fn new_with_external_memory_size(name: &'static str) -> Self {
         let mut class = Self::new(name);
         class.class.type_info.external_memory_size = Some(external_memory_size_of_value::<T>);
+        class.class = class.class.with_unrecorded_stores();
         class
     }
 }
