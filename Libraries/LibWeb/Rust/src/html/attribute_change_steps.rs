@@ -6,7 +6,7 @@
 
 //! The attribute change steps of the HTML elements whose classes have them in Rust, see dom/element_steps.rs.
 
-use crate::dom::hooks;
+use crate::dom::list_item_renumbering;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -24,7 +24,7 @@ pub(crate) fn li(
 ) {
     // NB: The value attribute of a list item gives its ordinal value, which renumbers the list of its list owner.
     if name.local_name().raw_identity() == ak::fly_string_raw!("value") {
-        hooks::schedule_list_item_renumbering_for_list_owner(main_thread, element);
+        list_item_renumbering::schedule_for_list_owner(main_thread, element);
     }
 }
 

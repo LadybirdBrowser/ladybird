@@ -12,8 +12,5 @@
 namespace Web::CSS::Invalidation {
 
 void invalidate_style_after_subtree_place_changed(DOM::Node& subtree, GC::Ptr<DOM::Node> old_parent);
-bool descendants_hold_a_propagating_state_source(DOM::Node&);
-bool holds_a_propagating_state_source(DOM::Node&);
-void invalidate_style_after_subtree_holding_a_state_source_left(DOM::Node& subtree, GC::Ptr<DOM::Node> old_parent);
 
 }

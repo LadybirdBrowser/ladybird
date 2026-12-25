@@ -2234,6 +2234,11 @@ void Document::schedule_list_item_renumber(Element& list_owner)
     m_list_owners_pending_item_renumber.set(list_owner);
 }
 
+void RustFFI::web_dom_document_schedule_list_item_renumber(Node* document, Node* list_owner)
+{
+    as<Document>(*document).schedule_list_item_renumber(as<Element>(*list_owner));
+}
+
 void Document::process_pending_list_item_renumbers()
 {
     if (m_list_owners_pending_item_renumber.is_empty())

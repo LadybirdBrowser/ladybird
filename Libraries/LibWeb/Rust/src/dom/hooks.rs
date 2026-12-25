@@ -37,7 +37,6 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
-use super::steps::element_has_list_owner;
 use super::trace::InterfaceObjectRef;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
@@ -67,29 +66,6 @@ use crate::stage::MainThread;
 pub enum IsSubtreeRoot {
     No,
     Yes,
-}
-
-/// What the C++ side of removing a node found before the node left its parent's children, which the steps after need.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct RemovalFacts {
-    pub was_tracked_by_style_engine: bool,
-    /// Whether the subtree holds the focused or hovered node, whose state its old ancestors lose.
-    pub holds_a_propagating_state_source: bool,
-}
-
-/// What the C++ side of removing all children of a parent keeps across the removals, whose steps that concern only the
-/// parent run once for all of them.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ChildrenRemoval {
-    /// Whether some child holds the focused or hovered node, whose state its old ancestors lose.
-    pub a_child_holds_a_propagating_state_source: bool,
-    /// Whether a removed child has scheduled the renumbering of its list owner's list, which every child shares.
-    pub list_owner_renumber_scheduled: bool,
-    /// How many children, from the next one to leave on, have had their removal reported to layout and the style
-    /// engine already, which a child's turn can do for it and the children after it.
-    pub children_already_reported: usize,
 }
 
 /// An exception that a step of a DOM algorithm that C++ runs threw, for the caller of the algorithm to rethrow: a
@@ -183,23 +159,8 @@ pub struct SlotHooks {
 /// where a RawNullableNodeRef may be.
 #[repr(C)]
 pub struct DomHooks {
-    /// See [`schedule_list_item_renumbering`].
-    pub schedule_list_item_renumbering: extern "C" fn(list_item: RawNodeRef),
-    /// See [`schedule_list_item_renumbering_for_list_owner`].
-    pub schedule_list_item_renumbering_for_list_owner: extern "C" fn(element: RawNodeRef),
-    /// See [`begin_removing_all_children`].
-    pub begin_removing_all_children: extern "C" fn(parent: RawNodeRef) -> ChildrenRemoval,
     /// See [`tell_pointers_of_removal`].
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
-    /// See [`prepare_removal`].
-    pub prepare_removal: extern "C" fn(
-        node: RawNodeRef,
-        parent: RawNodeRef,
-        children_removal: Option<&mut ChildrenRemoval>,
-    ) -> RemovalFacts,
-    /// See [`after_removal_unlink`].
-    pub after_removal_unlink:
-        extern "C" fn(node: RawNodeRef, parent: RawNodeRef, old_assigned_slot: RawNullableNodeRef),
     /// See [`preserve_main_world_wrapper`].
     pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
     /// The callbacks of cloning a node.
@@ -462,8 +423,6 @@ pub struct ElementStepHooks {
     pub create_dom_token_list: extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
     /// See [`dom_token_list_attribute_changed`].
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
-    /// See [`detach_remaining_layout_nodes_for_removal`].
-    pub detach_remaining_layout_nodes_for_removal: extern "C" fn(node: RawNodeRef),
     /// See [`keyboard_scroll_dom_tree_changed`].
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
     /// See [`note_element_assigned_slot_changed`].
@@ -991,23 +950,6 @@ pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
         super::node_class::add_cxx_class_steps();
         *HOOKS.0.get() = Some(hooks);
     }
-}
-
-/// Schedules renumbering for the first li element in a DOM insertion.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, list_item: NodeRef) {
-    (hooks(main_thread).schedule_list_item_renumbering)(list_item);
-}
-
-/// Schedules the renumbering of the list of the list owner of `element`, the nearest ol, ul or menu element among its
-/// ancestors, if it has one.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn schedule_list_item_renumbering_for_list_owner(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).schedule_list_item_renumbering_for_list_owner)(element);
 }
 
 /// Tells the page of the title of `document`, which may have changed, where the document is the active document of a
@@ -2041,16 +1983,6 @@ pub(crate) unsafe fn select_type_ahead(
     usize::try_from(found).ok()
 }
 
-/// Detaches the layout nodes of `node` and its shadow-including descendants, which are about to leave the tree.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn detach_remaining_layout_nodes_for_removal(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    (hooks(main_thread)
-        .element_steps
-        .detach_remaining_layout_nodes_for_removal)(node);
-}
-
 /// Tells the page that the subtree of `node` changes, which can change what the compositor scrolls for a typed key.
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -2771,28 +2703,6 @@ pub(crate) fn first_base_elements_changed(
     );
 }
 
-/// The steps of removing all children of `parent` that concern only `parent`, and so run once before the first child
-/// is removed: tells the editing history of the mutation and consumes the deferred style change events of the document.
-/// Answers what the removals keep across them.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) -> ChildrenRemoval {
-    // OPTIMIZATION: The callback consumes the deferred style change event, which only a document whose style engine
-    //               may have deferred one has, and finds whether a child holds the focused area of the document, which
-    //               is connected.
-    let may_have_deferred_style_change_event =
-        notify_editing_history_and_check_deferred_style_change_event(parent.document());
-    if !parent.is_connected() && !may_have_deferred_style_change_event {
-        return ChildrenRemoval {
-            a_child_holds_a_propagating_state_source: false,
-            list_owner_renumber_scheduled: false,
-            children_already_reported: 0,
-        };
-    }
-    (hooks(main_thread).begin_removing_all_children)(parent)
-}
-
 /// Tells the pointers of the page that nodes left `old_parent`, which they may have been over.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -2802,61 +2712,6 @@ pub(crate) fn tell_pointers_of_removal(main_thread: &mut MainThread<'_>, old_par
     if old_parent.document_core().has_had_pointer_boundary_target() {
         (hooks(main_thread).tell_pointers_of_removal)(old_parent);
     }
-}
-
-/// The steps of removing `node` from `parent` that come before the node leaves its parent's children, but for the live
-/// range and NodeIterator pre-remove steps: tells the editing history, the document and the page of the removal,
-/// schedules the list item renumbering the removal causes, and records the removal for layout and the style engine.
-///
-/// For one of all the children of `parent`, which `children_removal` tracks, the steps that
-/// begin_removing_all_children() ran for every child are left out, and the facts every child shares are read from and
-/// kept in `children_removal`.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-// OPTIMIZATION: Inline this so the caller removing all children can leave out the check for deferred style
-//               changes on each child.
-#[inline(always)]
-pub(crate) fn prepare_removal(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    parent: NodeRef,
-    children_removal: Option<&mut ChildrenRemoval>,
-) -> RemovalFacts {
-    // OPTIMIZATION: What the callback does, and when it does it:
-    //               - For a node removed on its own, it consumes the deferred style change event, which only a
-    //                 document whose style engine may have deferred one has.
-    //               - It tells the page of the removal of a connected node, and reports the removal of a node the style
-    //                 engine tracks, which is connected, to layout and the style engine.
-    //               - It finds whether the subtree holds the focused area of the document, which is connected.
-    //               - It schedules the renumbering of the list of an element's list owner, which an element without
-    //                 one has none of, see element_has_list_owner().
-    //               Where it does none of that, the facts it answers are all false.
-    // NB: The removal of all children told the editing history for each of them, see begin_removing_all_children().
-    let may_have_deferred_style_change_event =
-        children_removal.is_none() && notify_editing_history_and_check_deferred_style_change_event(node.document());
-    if !node.is_connected() && !may_have_deferred_style_change_event && !element_has_list_owner(node) {
-        return RemovalFacts {
-            was_tracked_by_style_engine: false,
-            holds_a_propagating_state_source: false,
-        };
-    }
-    (hooks(main_thread).prepare_removal)(node, parent, children_removal)
-}
-
-/// The steps of removing `node` from `parent` after it has left its parent's children and the slottables have been
-/// assigned, for a subtree that holds the focused or hovered node: takes the state of that node out of the old ancestors
-/// of the subtree, which start at `old_assigned_slot`, the slot the node was assigned to, where it was an element
-/// assigned to one.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn after_removal_unlink(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    parent: NodeRef,
-    old_assigned_slot: Option<NodeRef>,
-) {
-    (hooks(main_thread).after_removal_unlink)(node, parent, old_assigned_slot.into());
 }
 
 /// Preserves the wrapper of `node` in the main world, so that the node keeps the realm it was created in.

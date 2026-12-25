@@ -343,6 +343,8 @@ pub(crate) fn invalidate_after_subtree_connecting(subtree: NodeRef) {
 }
 
 /// Has the style engine hear which elements have the focus within them, after `subtree`, which holds it, left.
+// NB: A slot leaving takes the flat tree chain of the elements assigned to it along, though they stay where they are, so
+//     that the source stands in no chain through the subtree by the time the subtree has left.
 pub(crate) fn invalidate_after_subtree_holding_a_state_source_left(subtree: NodeRef, old_parent: NodeRef) {
     let Some(source) = focused_area(subtree.document()) else {
         return;

@@ -569,7 +569,6 @@ public:
     bool matches_visited_pseudo_class() const;
     bool matches_local_link_pseudo_class() const;
 
-    void schedule_list_item_renumber_for_list_owner();
     bool list_item_renumber_affects_rendered_content() const;
     bool after_pseudo_element_style_depends_on_list_item_counter() const;
 
