@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Function.h>
 #include <AK/HashTable.h>
 #include <AK/NonnullRefPtr.h>
@@ -142,6 +143,9 @@ private:
     RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
     HashTable<String> m_sites_without_content_blocking;
 };
+
+// Runs the steps with nothing for a body that could not be read.
+WEBVIEW_API void read_delivered_body(Web::Fetch::Infrastructure::Response const&, Web::Fetch::Engine::LocalBodyPresentation const&, Function<void(Optional<ByteBuffer>)> steps);
 
 // https://fetch.spec.whatwg.org/#fetch-controller
 class WEBVIEW_API FetchController

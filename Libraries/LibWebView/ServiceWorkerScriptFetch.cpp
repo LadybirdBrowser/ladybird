@@ -5,7 +5,6 @@
  */
 
 #include <AK/StringBuilder.h>
-#include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibFetch/Fetch/Fetching/RemoteClientContext.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/FetchBody.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
@@ -311,25 +310,11 @@ void ServiceWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infras
 
 void ServiceWorkerScriptFetch::read_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body)
 {
-    auto const* delivered_body = body.get_pointer<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
-    if (!delivered_body) {
-        process_response_consume_body(move(response), {});
-        return;
-    }
-    if (auto const* bytes = delivered_body->handle().get_pointer<Core::ImmutableBytes>()) {
-        process_response_consume_body(move(response), MUST(ByteBuffer::copy(bytes->bytes())));
-        return;
-    }
-    auto const& channel = delivered_body->handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
-    auto length = response->body().has_value() ? response->body()->length() : Optional<u64> {};
-    Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [weak_this = make_weak_ptr(), response = move(response)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+    auto const& record = *response;
+    read_delivered_body(record, body, [weak_this = make_weak_ptr(), response = move(response)](Optional<ByteBuffer> body_bytes) mutable {
         auto self = weak_this.strong_ref();
-        if (!self || self->m_cancelled)
-            return;
-        if (auto* bytes = result.get_pointer<ByteBuffer>())
-            self->process_response_consume_body(move(response), move(*bytes));
-        else
-            self->process_response_consume_body(move(response), {});
+        if (self && !self->m_cancelled)
+            self->process_response_consume_body(move(response), move(body_bytes));
     });
 }
 
