@@ -16,6 +16,7 @@ use crate::target::description::ZeroCondition;
 use crate::target::description::{
     BinaryOperation, IntegerWidth, MemoryWidth, OperandKind, Operation, PairWidth, SignCondition,
 };
+use crate::types::InterpreterRegister;
 
 /// Invert a conditional branch when its taken block follows an unconditional
 /// jump. This removes the jump while preserving block order.
@@ -583,7 +584,7 @@ pub(crate) fn fuse_scaled_addresses(instructions: &mut Vec<Instruction>) {
             [
                 Operand::VirtualRegister(product),
                 Operand::VirtualRegister(scaled_index),
-                Operand::Immediate(scale),
+                scale,
             ],
             [Operand::VirtualRegister(destination), Operand::VirtualRegister(base)],
             [
@@ -597,6 +598,11 @@ pub(crate) fn fuse_scaled_addresses(instructions: &mut Vec<Instruction>) {
         )
         else {
             return None;
+        };
+        let scale = match scale {
+            Operand::Immediate(scale) | Operand::ValueConstant(scale) => *scale,
+            Operand::LayoutConstant(scale) => scale.value(),
+            _ => return None,
         };
         if multiply.opcode.operation()
             != (Operation::IntegerBinary {
@@ -623,12 +629,195 @@ pub(crate) fn fuse_scaled_addresses(instructions: &mut Vec<Instruction>) {
                 Operand::Address(MemoryAddress {
                     base: AddressRegister::Virtual(base.clone()),
                     index: Some(AddressRegister::Virtual(scaled_index.clone())),
-                    scale: Some(AddressScale::Immediate(*scale)),
+                    scale: Some(AddressScale::Immediate(scale)),
                     displacement: None,
                 }),
             ],
         })
     });
+}
+
+/// Selects one address computation for a copy that an addition of another register updates.
+pub(crate) fn select_register_additions(instructions: &mut Vec<Instruction>) {
+    rewrite_windows(instructions, 2, |window| {
+        let [copy, add] = window else { unreachable!() };
+        let (
+            [Operand::VirtualRegister(destination), Operand::VirtualRegister(base)],
+            [
+                Operand::VirtualRegister(add_destination),
+                Operand::VirtualRegister(addend),
+            ],
+        ) = (copy.operands.as_slice(), add.operands.as_slice())
+        else {
+            return None;
+        };
+        let selectable = copy.opcode.operation() == Operation::Move(IntegerWidth::U64)
+            && add.opcode.operation()
+                == (Operation::IntegerBinary {
+                    operation: IntegerBinaryOperation::Binary(BinaryOperation::Add),
+                    width: IntegerWidth::U64,
+                })
+            && destination == add_destination
+            && destination != addend
+            && destination != base;
+        selectable.then(|| Instruction {
+            opcode: Operation::LoadEffectiveAddress,
+            operands: vec![
+                Operand::VirtualRegister(destination.clone()),
+                Operand::Address(MemoryAddress {
+                    base: AddressRegister::Virtual(base.clone()),
+                    index: Some(AddressRegister::Virtual(addend.clone())),
+                    scale: None,
+                    displacement: None,
+                }),
+            ],
+        })
+    });
+}
+
+/// Lets loads and stores compute the addresses they access, where an instruction of its own did so only for them.
+pub(crate) fn fold_effective_addresses(instructions: &mut Vec<Instruction>) {
+    let references = OperandReferences::count(instructions);
+    let mut folded = vec![false; instructions.len()];
+    for index in 0..instructions.len() {
+        if instructions[index].opcode.operation() != Operation::LoadEffectiveAddress {
+            continue;
+        }
+        let [Operand::VirtualRegister(destination), Operand::Address(address)] =
+            instructions[index].operands.as_slice()
+        else {
+            continue;
+        };
+        if !destination.is_ssa() {
+            continue;
+        }
+        let uses = references.get(destination) - 1;
+        let Some(accesses) = foldable_accesses(&instructions[index + 1..], destination, address, uses) else {
+            continue;
+        };
+        for (offset, address) in accesses {
+            *instructions[index + 1 + offset]
+                .operands
+                .iter_mut()
+                .find(|operand| matches!(operand, Operand::Address(_)))
+                .expect("the access has an address") = Operand::Address(address);
+        }
+        folded[index] = true;
+    }
+    let mut index = 0;
+    instructions.retain(|_| {
+        index += 1;
+        !folded[index - 1]
+    });
+}
+
+/// The accesses among `instructions` that use the address in `destination`, with that address folded into theirs, if
+/// these are all its `uses`, and the registers it is computed from still have their values there.
+fn foldable_accesses(
+    instructions: &[Instruction],
+    destination: &VirtualRegister,
+    address: &MemoryAddress,
+    uses: usize,
+) -> Option<Vec<(usize, MemoryAddress)>> {
+    let mut accesses = Vec::new();
+    for (index, instruction) in instructions.iter().enumerate() {
+        if accesses.len() == uses {
+            break;
+        }
+        let operation = instruction.opcode.operation();
+        // NB: Only straight code is certain to run after the address is computed. A call would also have to preserve
+        //     more registers.
+        if matches!(operation, Operation::Label | Operation::Call(_)) {
+            return None;
+        }
+        for operand in &instruction.operands {
+            match operand {
+                Operand::Address(accessed) => {
+                    let base = AddressRegister::Virtual(destination.clone());
+                    if accessed.index.as_ref() == Some(&base) {
+                        return None;
+                    }
+                    if accessed.base != base {
+                        continue;
+                    }
+                    let (Operation::Memory(MemoryOperation::Load { width, .. })
+                    | Operation::Memory(MemoryOperation::Store(width))) = operation
+                    else {
+                        return None;
+                    };
+                    accesses.push((index, combined_address(address, accessed, width)?));
+                }
+                Operand::VirtualRegister(register) if register == destination => return None,
+                _ => {}
+            }
+        }
+        let overwrites_input = instruction.operands.iter().enumerate().any(|(operand_index, operand)| {
+            let register = match operand {
+                Operand::VirtualRegister(register) => AddressRegister::Virtual(register.clone()),
+                Operand::InterpreterRegister(register) => AddressRegister::Interpreter(*register),
+                _ => return false,
+            };
+            let kind = instruction
+                .opcode
+                .description()
+                .operand_kind(operand_index, instruction.operands.len());
+            (address.base == register || address.index.as_ref() == Some(&register)) && !is_input(kind)
+        });
+        if overwrites_input && accesses.len() < uses {
+            return None;
+        }
+    }
+    (uses > 0 && accesses.len() == uses).then_some(accesses)
+}
+
+/// The address `accessed`, whose base is `address`, if both backends can encode it for an access of `width`.
+fn combined_address(address: &MemoryAddress, accessed: &MemoryAddress, width: MemoryWidth) -> Option<MemoryAddress> {
+    let displacement = |address: &MemoryAddress| match address.displacement {
+        None => Some(0),
+        Some(AddressDisplacement::Immediate(displacement)) => Some(displacement),
+        Some(AddressDisplacement::LayoutConstant(displacement)) => Some(displacement.value()),
+        Some(AddressDisplacement::BytecodeField(_)) => None,
+    };
+    if accessed.index.is_some() || accessed.scale.is_some() {
+        return None;
+    }
+    let bytes = width.bytes();
+    let displacement = displacement(address)?.checked_add(displacement(accessed)?)?;
+    let is_encodable = match (&address.index, &address.scale) {
+        // NB: The instruction pointer is one register on AArch64.
+        (Some(index), None)
+            if address.base == AddressRegister::Interpreter(InterpreterRegister::ProgramBase)
+                && *index == AddressRegister::Interpreter(InterpreterRegister::ProgramCounter) =>
+        {
+            (0..=255).contains(&displacement)
+        }
+        (Some(_), None) => displacement == 0,
+        (Some(_), Some(AddressScale::Immediate(scale))) => displacement == 0 && *scale == bytes,
+        (None, None) => {
+            (0..=255).contains(&displacement)
+                || displacement % bytes == 0 && (0..=4095).contains(&(displacement / bytes))
+        }
+        _ => false,
+    };
+    is_encodable.then(|| MemoryAddress {
+        displacement: (displacement != 0).then_some(AddressDisplacement::Immediate(displacement)),
+        ..address.clone()
+    })
+}
+
+/// Whether an operand of a kind is only read.
+fn is_input(kind: Option<OperandKind>) -> bool {
+    matches!(
+        kind,
+        Some(
+            OperandKind::GprIn
+                | OperandKind::GprInOrImm
+                | OperandKind::GprInOrMemory
+                | OperandKind::GprInOrImmOrMemory
+                | OperandKind::FprIn
+                | OperandKind::RegisterIn
+        )
+    )
 }
 
 fn address_register_operand(register: &AddressRegister) -> Operand {
@@ -1232,6 +1421,150 @@ mod tests {
                 Operand::LayoutConstant(test_layout_constant("FIELD_OFFSET", 24,)),
                 register("value"),
             ]
+        );
+    }
+
+    #[track_caller]
+    fn assert_unchanged(pass: impl Fn(&mut Vec<Instruction>), instructions: Vec<Instruction>) {
+        let mut rewritten = instructions.clone();
+        pass(&mut rewritten);
+        assert_eq!(format!("{rewritten:?}"), format!("{instructions:?}"));
+    }
+
+    fn offset(displacement: i64) -> Option<AddressDisplacement> {
+        Some(AddressDisplacement::Immediate(displacement))
+    }
+
+    fn ssa_register(index: u32) -> VirtualRegister {
+        VirtualRegister::ssa(
+            crate::identity::HandlerId::new(0),
+            index,
+            index as usize,
+            crate::types::RegisterClass::GeneralPurpose,
+        )
+    }
+
+    fn ssa(index: u32) -> Operand {
+        Operand::VirtualRegister(ssa_register(index))
+    }
+
+    fn ssa_address(
+        base: u32,
+        index: Option<u32>,
+        scale: Option<i64>,
+        displacement: Option<AddressDisplacement>,
+    ) -> Operand {
+        Operand::Address(MemoryAddress {
+            base: AddressRegister::Virtual(ssa_register(base)),
+            index: index.map(|index| AddressRegister::Virtual(ssa_register(index))),
+            scale: scale.map(AddressScale::Immediate),
+            displacement,
+        })
+    }
+
+    /// Computes an address from register 0 into register 1.
+    fn compute_address(
+        index: Option<u32>,
+        scale: Option<i64>,
+        displacement: Option<AddressDisplacement>,
+    ) -> Instruction {
+        instruction(
+            Operation::LoadEffectiveAddress,
+            [ssa(1), ssa_address(0, index, scale, displacement)],
+        )
+    }
+
+    fn load_ssa(destination: u32, address: Operand) -> Instruction {
+        instruction(
+            Operation::Memory(MemoryOperation::Load {
+                width: MemoryWidth::DoubleWord,
+                signed: false,
+            }),
+            [ssa(destination), address],
+        )
+    }
+
+    #[test]
+    fn folds_effective_addresses_into_all_their_accesses() {
+        let mut instructions = vec![
+            compute_address(None, None, offset(16)),
+            load_ssa(2, ssa_address(1, None, None, offset(8))),
+            instruction(
+                Operation::store(MemoryWidth::DoubleWord),
+                [ssa_address(1, None, None, None), ssa(2)],
+            ),
+        ];
+
+        fold_effective_addresses(&mut instructions);
+
+        assert_eq!(instructions.len(), 2);
+        assert_eq!(instructions[0].operands[1], ssa_address(0, None, None, offset(24)));
+        assert_eq!(instructions[1].operands[0], ssa_address(0, None, None, offset(16)));
+
+        let mut instructions = vec![
+            compute_address(Some(3), Some(8), None),
+            load_ssa(2, ssa_address(1, None, None, None)),
+        ];
+        fold_effective_addresses(&mut instructions);
+        assert_eq!(instructions.len(), 1);
+        assert_eq!(instructions[0].operands[1], ssa_address(0, Some(3), Some(8), None));
+    }
+
+    #[test]
+    fn preserves_effective_addresses_that_accesses_cannot_replace() {
+        let compute = || compute_address(None, None, offset(16));
+        let load = || load_ssa(2, ssa_address(1, None, None, None));
+
+        // The address is used as a value.
+        assert_unchanged(
+            fold_effective_addresses,
+            vec![compute(), load(), instruction(Operation::AssertNonzero, [ssa(1)])],
+        );
+        // The base changes before the access.
+        assert_unchanged(
+            fold_effective_addresses,
+            vec![
+                compute(),
+                instruction(
+                    Operation::IntegerBinary {
+                        operation: IntegerBinaryOperation::Binary(BinaryOperation::Add),
+                        width: IntegerWidth::U64,
+                    },
+                    [ssa(0), Operand::Immediate(8)],
+                ),
+                load(),
+            ],
+        );
+        // The access may run without the computation.
+        assert_unchanged(
+            fold_effective_addresses,
+            vec![compute(), instruction(Operation::Label, [label(".target")]), load()],
+        );
+        // No instruction can encode the displacement.
+        assert_unchanged(
+            fold_effective_addresses,
+            vec![compute_address(None, None, offset(1 << 20)), load()],
+        );
+        // No instruction can scale the index by anything but the size of the access.
+        assert_unchanged(
+            fold_effective_addresses,
+            vec![compute_address(Some(3), Some(4), None), load()],
+        );
+    }
+
+    #[test]
+    fn selects_register_additions_only_for_separate_registers() {
+        let mut instructions = vec![move64("sum", "lhs"), add64("sum", register("rhs"))];
+        select_register_additions(&mut instructions);
+        assert_eq!(instructions.len(), 1);
+        assert_eq!(
+            instructions[0].operands,
+            [register("sum"), address("lhs", Some("rhs"), None, None)]
+        );
+
+        assert_unchanged(
+            select_register_additions,
+            vec![move64("sum", "lhs"), add64("sum", register("sum"))],
         );
     }
 }

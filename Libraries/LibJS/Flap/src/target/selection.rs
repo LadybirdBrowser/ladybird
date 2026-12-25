@@ -23,6 +23,10 @@ pub(crate) fn select_program(
     let functions = std::mem::take(&mut program.handlers)
         .into_iter()
         .map(|mut handler| -> Result<_, CompileError> {
+            // Constants have their values from here on, so more scales and displacements can be part of an address.
+            low_ir::optimize::fuse_scaled_addresses(&mut handler.instructions);
+            low_ir::optimize::select_register_additions(&mut handler.instructions);
+            low_ir::optimize::fold_effective_addresses(&mut handler.instructions);
             materialize_program_counter_reads(&mut handler.instructions)
                 .map_err(|message| selection_error(&handler.name, message))?;
             match architecture {

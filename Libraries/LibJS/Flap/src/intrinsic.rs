@@ -388,6 +388,18 @@ pub(crate) enum MemoryWidth {
     Vector,
 }
 
+impl MemoryWidth {
+    pub(crate) fn bytes(self) -> i64 {
+        match self {
+            Self::Byte => 1,
+            Self::HalfWord => 2,
+            Self::Word | Self::Float => 4,
+            Self::DoubleWord | Self::Double => 8,
+            Self::Vector => 16,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PairWidth {
     Word,
