@@ -2067,8 +2067,8 @@ pub fn replace_with_template<'a>(
         })?;
         length
     } else {
-        // A template can replace the entire input with a single character.
-        0
+        // NB: Most results are about as long as the input. The string made in the end has no spare capacity.
+        input_length
     };
 
     let mut result = Utf16StringBuilder::with_capacity(capacity);
