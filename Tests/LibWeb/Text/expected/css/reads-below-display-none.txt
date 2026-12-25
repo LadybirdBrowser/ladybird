@@ -1,0 +1,8 @@
+in a closed details: innerText "", client 5 5, zoom 2
+below display: none: innerText "text bold", client 0 0, zoom 1
+below two of them: innerText "text bold", client 0 0, zoom 1
+below the outer one: innerText "text bold", client 0 0, zoom 1
+in a closed details again: innerText "", client 5 5, zoom 2
+in an open details: innerText "text bold", client 5 5, zoom 2
+below display: none again: innerText "text bold", client 0 0, zoom 1
+hidden by an animation: client 0 0, zoom 1

@@ -7,6 +7,7 @@
  */
 
 #include <LibWeb/CSS/ComputedValues.h>
+#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -199,6 +200,10 @@ Utf16String get_the_text_steps(HTMLElement& element)
     // 1. If element is not being rendered or if the user agent is a non-CSS user agent, then return element's descendant text content.
     Layout::ForcedReadScope read { element.document() };
     element.document().update_layout(DOM::UpdateLayoutReason::HTMLElementGetTheTextSteps);
+
+    // NB: An element that display: none hides may still hold the style of an ancestor that skipped its contents.
+    if (!element.has_layout_box() && CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(&element))
+        return element.descendant_text_content();
 
     // INTEROP: Skipped contents of a content-visibility: hidden element have no rendered text, though they are not
     //          being rendered, in other engines too.
