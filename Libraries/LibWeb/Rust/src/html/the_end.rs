@@ -365,7 +365,7 @@ fn parser_was_replaced_or_aborted(document: &NodeCell, parser: Option<NonNull<Ht
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
-pub(super) fn force_load_at_top(document: NodeRef) -> bool {
+pub(crate) fn force_load_at_top(document: NodeRef) -> bool {
     query(document.cell(), Query::ForceLoadAtTop)
 }
 

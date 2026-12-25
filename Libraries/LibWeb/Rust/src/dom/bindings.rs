@@ -260,6 +260,7 @@ pub use crate::html::form_submission::EntryListSerialization;
 pub use crate::html::form_submission::FormDataError;
 pub use crate::html::form_submission::register_entry_list_ops;
 use crate::html::fragment_fast_path;
+use crate::html::fragment_scrolling;
 use crate::html::gauges;
 pub use crate::html::html_canvas_element::{CanvasContextMode, CanvasPresentation};
 use crate::html::html_element;
@@ -1009,6 +1010,39 @@ pub fn encoding_parse_and_serialize_url(
     url: ak::Utf16StringUnits<'_>,
 ) -> Option<ak::Utf16String> {
     node(cx, this).document_object().encoding_parse_and_serialize_url(url)
+}
+
+/// https://wicg.github.io/scroll-to-text-fragment/#document-policy-integration
+pub fn force_load_at_top(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    the_end::force_load_at_top(node(cx, document))
+}
+
+/// Sets the pending text directives of `document` to the result of parsing `fragment_directive`.
+pub fn set_pending_text_directives(cx: impl OnMainThread, document: &NodeCell, fragment_directive: &[u8]) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    fragment_scrolling::set_pending_text_directives(&mut main_thread, document, fragment_directive);
+}
+
+/// https://wicg.github.io/scroll-to-text-fragment/#check-if-a-text-directive-can-be-scrolled
+pub fn check_if_a_text_directive_can_be_scrolled(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    initiator_origin: Option<&liburl_rust::origin::Origin>,
+    user_involvement: Option<html_navigable::UserNavigationInvolvement>,
+) -> bool {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    fragment_scrolling::check_if_a_text_directive_can_be_scrolled(
+        &mut main_thread,
+        document,
+        initiator_origin,
+        user_involvement,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#try-to-scroll-to-the-fragment
+pub fn try_to_scroll_to_the_fragment(cx: impl OnMainThread, document: &NodeCell, allow_text_directive_scroll: bool) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    fragment_scrolling::try_to_scroll_to_the_fragment(&mut main_thread, document, allow_text_directive_scroll);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-base-href

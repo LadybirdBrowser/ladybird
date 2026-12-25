@@ -58,13 +58,8 @@ public:
         GC::Ptr<NavigationAPIMethodTracker> api_method_tracker = {});
     bool fire_a_download_request_navigate_event(URL::URL const& destination_url, UserNavigationInvolvement, GC::Ptr<DOM::Element> source_element, Utf16String const& filename);
 
-    void initialize_the_navigation_api_entries_for_a_new_document(Vector<NonnullRefPtr<SessionHistoryEntry>> const& new_shes, SessionHistoryEntry& initial_she);
     void initialize_the_navigation_api_entries_for_reconstructed_session_history(Vector<NonnullRefPtr<SessionHistoryEntry>> const& new_shes, SessionHistoryEntry& initial_she);
     void update_the_navigation_api_entries_for_a_same_document_navigation(SessionHistoryEntry& destination_she, NavigationType);
-
-    // Step 8 of https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application,
-    // given that its conditions hold.
-    void update_the_activation(SessionHistoryEntry& previous_entry_for_activation, NavigationType, bool previous_entry_for_activation_document_is_initial_about_blank);
 };
 
 HistoryHandlingBehavior to_history_handling_behavior(Bindings::NavigationHistoryBehavior);

@@ -23,6 +23,9 @@ unsafe extern "C" {
     fn web_html_session_history_entry_url(entry: *mut c_void) -> RustUrl;
     fn web_html_session_history_entry_navigation_api_state(entry: *mut c_void, data: *mut *const u8) -> usize;
     fn web_html_session_history_entry_set_navigation_api_state(entry: *mut c_void, data: ak::Span<'_, u8>);
+    fn web_html_session_history_entry_classic_history_api_state(entry: *mut c_void, data: *mut *const u8) -> usize;
+    fn web_html_session_history_entry_shares_directive_state_with(entry: *mut c_void, other: *mut c_void) -> bool;
+    fn web_html_session_history_entry_fragment_directive(entry: *mut c_void, data: *mut *const u8) -> usize;
     fn web_html_session_history_entry_document_is(entry: *mut c_void, document: *mut c_void) -> bool;
     fn web_html_session_history_entry_request_referrer_policy_hides_url(entry: *mut c_void) -> bool;
     fn web_html_session_history_entry_origin_is_same_origin_with(entry: *mut c_void, document: *mut c_void) -> bool;
@@ -93,6 +96,36 @@ impl SessionHistoryEntry {
         //         them.
         unsafe {
             let size = web_html_session_history_entry_navigation_api_state(self.as_ptr(), &raw mut data);
+            ak::slice_from_raw_parts(data, size).to_vec()
+        }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-classic-history-api-state
+    /// `callback` must not change the state.
+    pub(crate) fn with_classic_history_api_state<R>(&self, callback: impl FnOnce(&[u8]) -> R) -> R {
+        let mut data = core::ptr::null();
+        // SAFETY: The entry is live, and lends the bytes of its state, which the callback leaves as they are.
+        let state = unsafe {
+            let size = web_html_session_history_entry_classic_history_api_state(self.as_ptr(), &raw mut data);
+            ak::slice_from_raw_parts(data, size)
+        };
+        callback(state)
+    }
+
+    /// https://wicg.github.io/scroll-to-text-fragment/#she-directive-state
+    pub(crate) fn shares_directive_state_with(&self, other: &SessionHistoryEntry) -> bool {
+        // SAFETY: The entries are live.
+        unsafe { web_html_session_history_entry_shares_directive_state_with(self.as_ptr(), other.as_ptr()) }
+    }
+
+    /// The value of the entry's directive state, which is empty if it is null.
+    /// https://wicg.github.io/scroll-to-text-fragment/#directive-state-value
+    pub(crate) fn fragment_directive(&self) -> Vec<u8> {
+        let mut data = core::ptr::null();
+        // SAFETY: The entry is live, and lends the bytes of the value, which this copies before anything can change
+        //         them.
+        unsafe {
+            let size = web_html_session_history_entry_fragment_directive(self.as_ptr(), &raw mut data);
             ak::slice_from_raw_parts(data, size).to_vec()
         }
     }

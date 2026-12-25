@@ -166,6 +166,8 @@ pub(crate) mod hash_change_event;
 #[cfg(not(test))]
 pub(crate) mod history;
 #[cfg(not(test))]
+pub(crate) mod history_step_application;
+#[cfg(not(test))]
 pub(crate) mod host_hooks;
 #[cfg(not(test))]
 pub(crate) mod html_all_collection;

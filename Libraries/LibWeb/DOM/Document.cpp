@@ -127,7 +127,6 @@
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HTMLTitleElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
-#include <LibWeb/HTML/HashChangeEvent.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LinkHeaders.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -140,7 +139,6 @@
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
-#include <LibWeb/HTML/PopStateEvent.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
@@ -150,7 +148,6 @@
 #include <LibWeb/HTML/Scripting/WindowRealm.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Storage.h>
-#include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/VisibilityStateEntry.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -229,6 +226,10 @@ void rust_dom_document_populate_with_html_head_and_body(Document&);
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
 void web_page_find_in_page_did_drop_highlighted_matches(GC::ForeignCell const*);
 void web_page_find_in_page_forget_document(GC::ForeignCell const*, Document const*);
+
+// Defined in Bindings/Rust/src/html/history_step_application.rs.
+void web_rust_update_document_for_history_step_application(Document*, HTML::SessionHistoryEntry*, bool do_not_reactivate, u64 script_history_length, u64 script_history_index, HTML::NavigationType const*, ReadonlySpan<HTML::SessionHistoryEntry*> const* entries_for_navigation_api, HTML::SessionHistoryEntry* previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, URL::FFI::FfiOrigin const* initiator_origin, RustFFI::UserNavigationInvolvement const*);
+void web_rust_restore_the_history_object_state(Document*, HTML::SessionHistoryEntry*);
 
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
@@ -4955,198 +4956,56 @@ bool Document::has_boxes_with_auto_content_visibility() const
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-the-history-object-state
-void Document::restore_the_history_object_state(NonnullRefPtr<HTML::SessionHistoryEntry> entry)
+void Document::restore_the_history_object_state(HTML::SessionHistoryEntry& entry)
 {
-    // 1. Let targetRealm be document's relevant realm.
-    // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an exception, catch it and let state be null.
-    // 3. Set document's history object's state to state.
-    // NB: The Rust bindings of History do these steps.
-    m_history->restore_state(entry->classic_history_api_state(), *this);
+    web_rust_restore_the_history_object_state(this, &entry);
 }
 
 // The longest that a document waits for the embedder to release its held parser start.
 static constexpr auto parser_start_hold_cap = AK::Duration::from_seconds(1);
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application
-void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHistoryEntry> entry, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> entries_for_navigation_api, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, bool allow_text_directive_scroll, Optional<URL::Origin> initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
+void Document::update_for_history_step_application(HTML::SessionHistoryEntry& entry, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> const& entries_for_navigation_api, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, Optional<URL::Origin> const& initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
 {
-    // 1. Let documentIsNew be true if document's latest entry is null; otherwise false.
-    auto document_is_new = !m_latest_entry;
-
-    // 2. Let documentsEntryChanged be true if document's latest entry is not entry; otherwise false.
-    auto documents_entry_changed = m_latest_entry != entry;
-
-    // 3. Set document's history object's index to scriptHistoryIndex.
-    history()->set_index(script_history_index);
-
-    // 4. Set document's history object's length to scriptHistoryLength.
-    history()->set_length(script_history_length);
-
-    // https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
-    // 5. Let scrollingBlockedInNewDocument be the result of getting the policy value for
-    //    force-load-at-top for document.
-    auto const scrolling_blocked_in_new_document = policy_container()->force_load_at_top;
-
-    // 6. Let navigation be history's relevant global object's navigation API.
-    auto navigation = HTML::relevant_window(*this).navigation();
-
-    // 7. If documentsEntryChanged is true, then:
-    // NOTE: documentsEntryChanged can be false for one of two reasons: either we are restoring from bfcache,
-    //      or we are asynchronously finishing up a synchronous navigation which already synchronously set document's latest entry.
-    //      The doNotReactivate argument distinguishes between these two cases.
-    if (documents_entry_changed) {
-        bool text_directive_state_changed = false;
-
-        // 1. Let oldURL be document's latest entry's URL.
-        auto old_url = m_latest_entry ? m_latest_entry->url() : URL::URL {};
-
-        // https://wicg.github.io/scroll-to-text-fragment/#applying-directives-to-a-document
-        // 2. If document's latest entry's directive state is not entry's directive state then:
-        auto latest_entry_directive_state = [&] -> RefPtr<HTML::DirectiveState> {
-            if (m_latest_entry)
-                return m_latest_entry->directive_state();
-            if (previous_entry_for_activation)
-                return previous_entry_for_activation->directive_state();
-
-            return nullptr;
-        }();
-        if (!latest_entry_directive_state || latest_entry_directive_state.ptr() != entry->directive_state().ptr()) {
-            text_directive_state_changed = true;
-            // 1. Let fragment directive be entry's directive state's value.
-            auto const& fragment_directive = entry->directive_state()->value();
-
-            // 2. Set document's pending text directives to the result of parsing fragment directive.
-            RustFFI::rust_html_set_pending_text_directives(this, fragment_directive.has_value() ? fragment_directive->bytes() : ReadonlyBytes {});
-        }
-
-        // 3. Set document's latest entry to entry.
-        m_latest_entry = entry;
-
-        // 4. Restore the history object state given document and entry.
-        restore_the_history_object_state(entry);
-
-        // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
-        // Check permission after applying the entry's directive state so the check sees this entry's pending directives.
-        if (user_involvement.has_value() && text_directive_state_changed)
-            allow_text_directive_scroll = check_if_a_text_directive_can_be_scrolled(initiator_origin, user_involvement);
-
-        // A traversal can reactivate an existing Document with a different directive state. Unlike a newly-created
-        // Document, it will not reach the parser-completion scrolling path, so retry it here.
-        if (!document_is_new && user_involvement.has_value() && text_directive_state_changed)
-            RustFFI::rust_html_try_to_scroll_to_the_fragment(this, allow_text_directive_scroll);
-
-        // 5. If documentIsNew is false, then:
-        if (!document_is_new) {
-            // NOTE: Not in the spec, but otherwise document's url won't be updated in case of a same-document back/forward navigation.
-            set_url(entry->url());
-
-            // 1. Assert: navigationType is not null.
-            VERIFY(navigation_type.has_value());
-
-            // 2. Update the navigation API entries for a same-document navigation given navigation, entry, and navigationType.
-            navigation->update_the_navigation_api_entries_for_a_same_document_navigation(entry, navigation_type.value());
-
-            // 3. Fire an event named popstate at document's relevant global object, using PopStateEvent,
-            //    with the state attribute initialized to document's history object's state and hasUAVisualTransition initialized to true
-            //    if a visual transition, to display a cached rendered state of the latest entry, was done by the user agent.
-            // FIXME: Initialise hasUAVisualTransition
-            auto& window = HTML::relevant_window(*this);
-            auto pop_state_event = HTML::create_pop_state_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::popstate, *history());
-            window.dispatch_event(pop_state_event);
-
-            // 4. Restore persisted state given entry.
-            if (auto navigable = this->navigable())
-                navigable->restore_persisted_state_from_session_history_entry(*entry, false);
-
-            // 5. If oldURL's fragment is not equal to entry's URL's fragment, then queue a global task on the DOM manipulation task source
-            //    given document's relevant global object to fire an event named hashchange at document's relevant global object,
-            //    using HashChangeEvent, with the oldURL attribute initialized to the serialization of oldURL and the newURL attribute
-            //    initialized to the serialization of entry's URL.
-            if (old_url.fragment() != entry->url().fragment()) {
-                auto hashchange_event = HTML::create_hash_change_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::hashchange, old_url.serialize(), entry->url().serialize());
-                HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(hashchange_event, window), [](auto& hashchange_event, auto& window) {
-                    window.dispatch_event(hashchange_event);
-                }));
-            }
-        }
-
-        // 6. Otherwise:
-        else {
-            // 1. Assert: entriesForNavigationAPI is given.
-            VERIFY(entries_for_navigation_api.has_value());
-
-            // 2. Restore persisted state given entry.
-            if (auto navigable = this->navigable()) {
-                navigable->restore_persisted_state_from_session_history_entry(*entry, scrolling_blocked_in_new_document);
-                if (!scrolling_blocked_in_new_document)
-                    navigable->schedule_persisted_state_restoration_retry(*entry);
-            }
-
-            // 3. Initialize the navigation API entries for a new document given navigation, entriesForNavigationAPI, and entry.
-            navigation->initialize_the_navigation_api_entries_for_a_new_document(*entries_for_navigation_api, entry);
-        }
+    Vector<HTML::SessionHistoryEntry*> raw_entries;
+    Optional<ReadonlySpan<HTML::SessionHistoryEntry*>> entries;
+    if (entries_for_navigation_api.has_value()) {
+        raw_entries.ensure_capacity(entries_for_navigation_api->size());
+        for (auto const& entry_for_navigation_api : *entries_for_navigation_api)
+            raw_entries.unchecked_append(entry_for_navigation_api.ptr());
+        entries = raw_entries.span();
     }
 
-    // 8. If all the following are true:
-    //    - previousEntryForActivation is given;
-    //    - navigationType is non-null; and
-    //    - navigationType is "reload" or previousEntryForActivation's document is not document,
-    //    then:
-    // AD-HOC: Skip this when navigation has entries and events disabled, since its current entry is then null and
-    //         NavigationActivation's entry attribute is not nullable. This matches Chrome and Safari.
-    if (previous_entry_for_activation && navigation_type.has_value() && !navigation->has_entries_and_events_disabled()
-        && (*navigation_type == HTML::NavigationType::Reload || previous_entry_for_activation->document_state()->document_id() != unique_id())) {
-        // NB: The navigation API runs the rest of these steps.
-        navigation->update_the_activation(*previous_entry_for_activation, *navigation_type, previous_entry_for_activation_document_is_initial_about_blank);
+    auto involvement = user_involvement.map([](auto involvement) { return static_cast<RustFFI::UserNavigationInvolvement>(involvement); });
+
+    auto update = [&](URL::FFI::FfiOrigin const* initiator_origin) {
+        web_rust_update_document_for_history_step_application(this, &entry, do_not_reactivate, script_history_length, script_history_index,
+            navigation_type.has_value() ? &*navigation_type : nullptr, entries.has_value() ? &*entries : nullptr,
+            previous_entry_for_activation.ptr(), previous_entry_for_activation_document_is_initial_about_blank,
+            initiator_origin, involvement.has_value() ? &*involvement : nullptr);
+    };
+    if (initiator_origin.has_value())
+        URL::RustIntegration::lend_origin_to_ffi(*initiator_origin, [&](auto const& origin) { update(&origin); });
+    else
+        update(nullptr);
+}
+
+void Document::set_ready_to_run_scripts_unless_parser_start_is_held()
+{
+    if (m_parser_start_hold != ParserStartHold::Requested) {
+        set_ready_to_run_scripts();
+        return;
     }
 
-    // 9. If documentIsNew is true, then:
-    if (document_is_new) {
-        // FIXME: 1. Assert: document's during-loading navigation ID for WebDriver BiDi is not null.
-        // 2. Invoke WebDriver BiDi navigation committed with navigable and a new WebDriver BiDi navigation status whose
-        //    id is document's during-loading navigation ID for WebDriver BiDi, status is "committed", and url is
-        //    document's URL
-        if (WebDriver::BiDi::is_active()) {
-            if (auto navigable = this->navigable()) {
-                WebDriver::BiDi::navigation_event(*navigable, "browsingContext.navigationCommitted"sv, m_navigation_id, url());
-
-                // AD-HOC: WebDriver BiDi creates the document's realm, and runs its preload scripts, once the document is
-                //         active in its navigable and before scripts may run for it.
-                WebDriver::BiDi::document_is_ready_for_scripts(*this);
-            }
-        }
-
-        // 3. If scrollingBlockedInNewDocument is false, try to scroll to the fragment for document.
-        if (!scrolling_blocked_in_new_document)
-            RustFFI::rust_html_try_to_scroll_to_the_fragment(this, allow_text_directive_scroll);
-
-        // AD-HOC: The content scripts of extensions that run at document_start run once the document is active and its
-        //         history entry and navigation API entries are set up, before any script of the document.
-        WebExtensions::run_content_scripts_whose_time_came(*this);
-
-        // 4. At this point scripts may run for the newly-created document document.
-        // AD-HOC: Unless the embedder holds the parser start, until it releases it.
-        if (m_parser_start_hold == ParserStartHold::Requested) {
-            m_parser_start_hold = ParserStartHold::Holding;
-            // NB: The embedder releases a held parser start long before this, so this only bounds the wait for one
-            //     that never does. Tests never depend on it.
-            if (!HTML::Window::in_test_mode()) {
-                m_parser_start_hold_cap = Platform::Timer::create_single_shot(heap(), parser_start_hold_cap, GC::create_function(heap(), GC::captures(GC::Weak { *this }), [](auto& document) {
-                    if (document)
-                        document->release_held_parser_start();
-                }));
-                m_parser_start_hold_cap->start();
-            }
-        } else {
-            set_ready_to_run_scripts();
-        }
-    }
-
-    // 10. Otherwise, if documentsEntryChanged is false and doNotReactivate is false, then:
-    // NOTE: This is for bfcache restoration
-    if (!documents_entry_changed && !do_not_reactivate) {
-        // FIXME: 1. Assert: entriesForNavigationAPI is given.
-        // FIXME: 2. Reactivate document given entry and entriesForNavigationAPI.
+    m_parser_start_hold = ParserStartHold::Holding;
+    // NB: The embedder releases a held parser start long before this, so this only bounds the wait for one that never
+    //     does. Tests never depend on it.
+    if (!HTML::Window::in_test_mode()) {
+        m_parser_start_hold_cap = Platform::Timer::create_single_shot(heap(), parser_start_hold_cap, GC::create_function(heap(), GC::captures(GC::Weak { *this }), [](auto& document) {
+            if (document)
+                document->release_held_parser_start();
+        }));
+        m_parser_start_hold_cap->start();
     }
 }
 
@@ -7039,6 +6898,71 @@ bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable
 }
 
 // NB: What Rust/src/html/document_lifecycle.rs asks of C++.
+namespace Web::DOM {
+
+extern "C" {
+
+// Called by Bindings/Rust/src/html/history_step_application.rs.
+HTML::SessionHistoryEntry* web_dom_document_latest_entry(Document*);
+void web_dom_document_set_latest_entry(Document*, HTML::SessionHistoryEntry*);
+void web_dom_document_set_url(Document*, URL::FFI::RustUrl const*);
+void web_dom_document_restore_persisted_state(Document*, HTML::SessionHistoryEntry*, bool suppress_scrolling);
+void web_dom_document_schedule_persisted_state_restoration_retry(Document*, HTML::SessionHistoryEntry*);
+void web_dom_document_invoke_webdriver_bidi_navigation_committed(Document*);
+void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document*);
+void web_dom_document_set_ready_to_run_scripts_unless_parser_start_is_held(Document*);
+
+HTML::SessionHistoryEntry* web_dom_document_latest_entry(Document* document)
+{
+    return document->latest_entry().ptr();
+}
+
+void web_dom_document_set_latest_entry(Document* document, HTML::SessionHistoryEntry* entry)
+{
+    document->set_latest_entry(entry);
+}
+
+void web_dom_document_set_url(Document* document, URL::FFI::RustUrl const* rust_url)
+{
+    URL::URL url;
+    url.set_from_rust(*rust_url);
+    document->set_url(url);
+}
+
+void web_dom_document_restore_persisted_state(Document* document, HTML::SessionHistoryEntry* entry, bool suppress_scrolling)
+{
+    if (auto navigable = document->navigable())
+        navigable->restore_persisted_state_from_session_history_entry(*entry, suppress_scrolling);
+}
+
+void web_dom_document_schedule_persisted_state_restoration_retry(Document* document, HTML::SessionHistoryEntry* entry)
+{
+    if (auto navigable = document->navigable())
+        navigable->schedule_persisted_state_restoration_retry(*entry);
+}
+
+void web_dom_document_invoke_webdriver_bidi_navigation_committed(Document* document)
+{
+    if (!WebDriver::BiDi::is_active())
+        return;
+    if (auto navigable = document->navigable())
+        WebDriver::BiDi::navigation_event(*navigable, "browsingContext.navigationCommitted"sv, document->during_loading_navigation_id_for_webdriver_bidi(), document->url());
+}
+
+void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document* document)
+{
+    if (WebDriver::BiDi::is_active() && document->navigable())
+        WebDriver::BiDi::document_is_ready_for_scripts(*document);
+}
+
+void web_dom_document_set_ready_to_run_scripts_unless_parser_start_is_held(Document* document)
+{
+    document->set_ready_to_run_scripts_unless_parser_start_is_held();
+}
+}
+
+}
+
 namespace Web::DOM::RustFFI {
 
 void web_dom_document_run_lifecycle_operation(Node* document, DocumentLifecycleOperation operation)
