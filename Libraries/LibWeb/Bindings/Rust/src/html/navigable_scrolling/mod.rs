@@ -352,6 +352,9 @@ struct InFlightScroll {
 struct ScrollRequestState {
     last_request_id: u64,
     unsent_request: Option<ScrollRequest>,
+    /// Whether the answer to the last request is to say where the compositor keeps the box, since a layout clamped it
+    /// here and no jump moved it after that.
+    awaits_offset_report: bool,
 }
 
 /// Held user input, such as a pressed key or a scrollbar thumb the compositor drags, keeps the gesture of each box it

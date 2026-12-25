@@ -213,6 +213,9 @@ impl NavigableScrolling {
             if async_scroll_offset.applied_scroll_request_id < self.last_scroll_request_id_for(id) {
                 continue;
             }
+            if let Some(request_state) = self.state.borrow_mut().scroll_request_states.get_mut(&id) {
+                request_state.awaits_offset_report = false;
+            }
 
             let device_pixels_per_css_pixel = Some(async_scroll_offset.device_pixels_per_css_pixel)
                 .filter(|ratio| ratio.is_finite() && *ratio > 0.0)

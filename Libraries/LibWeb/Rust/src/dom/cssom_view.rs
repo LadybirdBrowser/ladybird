@@ -806,7 +806,7 @@ fn scroll(
         && !is_body
         && !is_root
         && element_scroll_offset(element).is_zero()
-        && hooks::does_not_snap(main_thread, element)
+        && hooks::stays_at_scroll_origin(main_thread, element)
     {
         resolve_promise(main_thread, element, promise);
         return;

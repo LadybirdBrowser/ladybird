@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #scroller { width: 100px; height: 60px; overflow: auto; }
+</style>
+<div id="scroller"><div id="scrollerContent"></div></div>
+<div id="content"></div>
+<script src="include.js"></script>
+<script>
+    // A script empties and fills the page within one task, and scrolls to the origin, which is where the layout in between
+    // left the scroll offsets. The compositor, which never saw that layout, has to go there too.
+    const root = document.documentElement;
+    const offsets = () => `${root.scrollTop}/${scroller.scrollTop}`;
+    const compositorOffsets = () =>
+        [null, scroller].map(box => internals.compositorScrollState(box)?.scrollOffset?.y).join("/");
+
+    function setHeights(contentHeight, scrollerContentHeight) {
+        content.style.height = `${contentHeight}px`;
+        scrollerContent.style.height = `${scrollerContentHeight}px`;
+    }
+
+    async function waitUntil(condition) {
+        while (!condition())
+            await animationFrame();
+    }
+
+    async function check(name, emptyAndScroll) {
+        setHeights(5000, 900);
+        scrollTo(0, 2000);
+        scroller.scrollTop = 700;
+        await waitUntil(() => compositorOffsets() === "2000/700");
+        await emptyAndScroll();
+        const atOnce = offsets();
+        for (let i = 0; i < 5; ++i)
+            await animationFrame();
+        println(`${name}: at once ${atOnce}, frames later ${offsets()}, compositor ${compositorOffsets()}`);
+    }
+
+    asyncTest(async done => {
+        const emptyAndFill = () => {
+            setHeights(0, 0);
+            root.scrollTop;
+            setHeights(5000, 900);
+        };
+        await check("scrollTo(0, 0)", () => {
+            emptyAndFill();
+            scrollTo(0, 0);
+            scroller.scrollTo(0, 0);
+        });
+        await check("scrollTop = 0", () => {
+            emptyAndFill();
+            root.scrollTop = 0;
+            scroller.scrollTop = 0;
+        });
+        await check("scrollTo(0, 0) before the first frame of another scroll", () => {
+            scrollTo(0, 3000);
+            scroller.scrollTop = 800;
+            emptyAndFill();
+            scrollTo(0, 0);
+            scroller.scrollTo(0, 0);
+        });
+        await check("scrollTo(0, 0) after a smooth scroll from the origin began", () => {
+            scrollTo(0, 0);
+            scroller.scrollTo(0, 0);
+            scrollTo({ top: 1000, behavior: "smooth" });
+            scroller.scrollTo({ top: 500, behavior: "smooth" });
+            scrollTo(0, 0);
+            scroller.scrollTo(0, 0);
+        });
+        done();
+    });
+</script>

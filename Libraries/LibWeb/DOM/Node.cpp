@@ -2278,7 +2278,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .offset_parent_step = HTML::run_offset_parent_step,
         .prepare_geometry_read = Element::rust_prepare_geometry_read,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
-        .does_not_snap = Element::rust_does_not_snap,
+        .stays_at_scroll_origin = Element::rust_stays_at_scroll_origin,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
         .clear_adopted_style_sheets = web_dom_clear_adopted_style_sheets,
         .scroll_into_view = web_dom_scroll_into_view,
