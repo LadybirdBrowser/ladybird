@@ -1761,7 +1761,7 @@ bool WebContentClient::page_may_capture(WebContentPage const& page, Web::Permiss
             return false;
         return file_grants.contains(audio_capture_permission_key(tab_view->url()));
     }
-    return session().permission_manager->effective_state(name, origin) == Web::Permissions::EffectiveState::Granted;
+    return session().permission_manager->site_permission(name, origin).effective_state == Web::Permissions::EffectiveState::Granted;
 }
 
 // A tab's grant reaches only the documents whose permissions policy allows them the feature. A window that is part of

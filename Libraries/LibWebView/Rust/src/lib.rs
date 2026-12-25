@@ -28,6 +28,8 @@ pub mod flow;
 pub mod hybrid;
 pub mod json_file;
 pub mod passkey_vault;
+pub mod permissions;
+pub mod permissions_ffi;
 pub mod qr_code;
 pub mod reports;
 pub mod security_key;
