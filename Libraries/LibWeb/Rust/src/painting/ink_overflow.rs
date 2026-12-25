@@ -257,8 +257,31 @@ pub(crate) fn own_ink_overflow(
                     text_ink.unite(line_ink.translated_by(positions.of_line(side.lines(), line_index)));
                 }
             }
+
+            // The line bounds already include the glyphs. Only position a fragment again if its
+            // paint effects can extend those bounds.
+            let no_highlight_effects = paint_state.selection_pseudo_styles.is_empty()
+                && paint_state.search_text_pseudo_styles.is_empty()
+                && paint_state.search_text_current_pseudo_styles.is_empty()
+                && paint_state.spelling_error_pseudo_styles.is_empty()
+                && paint_state.custom_highlight_pseudo_styles.is_empty()
+                && paint_state.spelling_errors.by_node.is_empty();
             for (index, fragment) in side.fragments().iter().enumerate() {
                 if fragment.glyph_run.is_none() {
+                    continue;
+                }
+                if no_highlight_effects
+                    && let Some(style) = source.node_style_if_live(fragment.style_source)
+                    && style.inherited_text().webkit_text_stroke_width == 0.0
+                    && style.inherited_text().text_shadow.as_slice().is_empty()
+                    && !crate::layout::text_emphasis::text_is_marked(style)
+                    && !text_decoration::fragment_may_paint_text_decorations(
+                        source,
+                        root,
+                        fragment,
+                        &mut block_chain_has_text_decoration_lines,
+                    )
+                {
                     continue;
                 }
                 let rect = text_fragment::rect_in_containing_block(fragment)
