@@ -771,37 +771,35 @@ Optional<GC::RootVector<GC::Ref<DOM::Element>>> HTMLElement::default_aria_state_
 ENUMERATE_ARIA_ROLES
 #undef __ENUMERATE_ARIA_ROLE
 
-static u8 raw_aria_role(Optional<ARIA::Role> role)
-{
-    return role.has_value() ? to_underlying(*role) : DOM::RustFFI::ARIA_ROLE_NONE;
-}
-
 // NB: libweb_rust works out the default ARIA role, see Rust/src/html/aria_role.rs.
 u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
 {
     auto const& element = as<DOM::Element>(*node);
     switch (step) {
-    case DOM::RustFFI::AriaStep::RoleOrDefault:
-        return raw_aria_role(element.role_or_default());
     case DOM::RustFFI::AriaStep::AccessibleNameIsEmpty:
         return element.accessible_name(element.document()).value().is_empty();
     case DOM::RustFFI::AriaStep::IsCustom:
         return element.is_custom();
-    case DOM::RustFFI::AriaStep::DefaultSemanticsRole: {
-        auto const& html_element = as<HTMLElement>(element);
-        auto role = html_element.internal_content_attribute(ARIA::AttributeNames::role);
+    case DOM::RustFFI::AriaStep::DefaultSemanticsRole:
+    case DOM::RustFFI::AriaStep::DefaultSemanticsRoleByNamingAttributes: {
+        auto role = as<HTMLElement>(element).internal_content_attribute(ARIA::AttributeNames::role);
         if (!role.has_value())
             return DOM::RustFFI::ARIA_ROLE_NOT_IN_MAP;
-        return raw_aria_role(html_element.role_from_role_value(role, RoleSource::DefaultSemantics));
+        auto name_check = step == DOM::RustFFI::AriaStep::DefaultSemanticsRole
+            ? DOM::RustFFI::NameCheck::ComputedName
+            : DOM::RustFFI::NameCheck::NamingAttributes;
+        return DOM::RustFFI::rust_aria_role_from_role_value(&element, role->raw_identity(), DOM::RustFFI::RoleSource::DefaultSemantics, name_check);
     }
     case DOM::RustFFI::AriaStep::HyperlinkHrefIsEmpty:
         return element.hyperlink_href().is_empty();
-    case DOM::RustFFI::AriaStep::RoleFromRoleAttribute:
-        return raw_aria_role(element.role_from_role_attribute_value());
     case DOM::RustFFI::AriaStep::AccessibleNameWithoutRoleIsEmpty:
         return element.accessible_name(element.document(), DOM::ShouldComputeRole::No).value().is_empty();
     case DOM::RustFFI::AriaStep::IsFocusable:
         return element.is_focusable();
+    case DOM::RustFFI::AriaStep::HasNonBlankAriaLabel: {
+        auto label = element.aria_label_or_default_semantics();
+        return label.has_value() && !label->is_ascii_whitespace();
+    }
     case DOM::RustFFI::AriaStep::HasGlobalAriaAttribute:
         return element.has_global_aria_attribute();
     }

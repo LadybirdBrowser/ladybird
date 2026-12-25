@@ -63,7 +63,7 @@ Optional<Role> ARIAMixin::role_from_role_value(Optional<Utf16String> const& mayb
     if (!maybe_role_string.has_value())
         return OptionalNone {};
 
-    auto role = DOM::RustFFI::rust_aria_role_from_role_value(&to_element(), maybe_role_string->raw_identity(), static_cast<DOM::RustFFI::RoleSource>(source));
+    auto role = DOM::RustFFI::rust_aria_role_from_role_value(&to_element(), maybe_role_string->raw_identity(), static_cast<DOM::RustFFI::RoleSource>(source), DOM::RustFFI::NameCheck::ComputedName);
     if (role == DOM::RustFFI::ARIA_ROLE_NONE)
         return OptionalNone {};
     return static_cast<Role>(role);
