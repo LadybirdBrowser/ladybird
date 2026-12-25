@@ -79,9 +79,13 @@ fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &P
         destination_from_preload_scanner(entry.destination),
         cors_setting_from_preload_scanner(entry.cors_setting),
     );
-    let settings_object = document.relevant_settings_object();
-    request.client = Some(FetchClient::SettingsObject(settings_object.clone()));
-    let key = PreloadKey::create(&request);
+    request.client = Some(FetchClient::SettingsObject(document.relevant_settings_object()));
+    start_speculative_fetch(vm, document, &request);
+}
+
+/// Fetches `request`, and offers the response to the normal parser's fetch of the same resource.
+fn start_speculative_fetch(vm: &Vm, document: &CppDocument, request: &InfrastructureRequest) {
+    let key = PreloadKey::create(request);
 
     // NB: A preload with the same key already is this document's request for the resource, and its entry is there for
     //     the normal parser's fetch. This fetch would consume that entry like any other fetch, and then the normal
@@ -89,7 +93,7 @@ fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &P
     if has_preloaded_resource(document, &key) {
         return;
     }
-    let request = materialize(&request);
+    let request = materialize(request);
 
     // AD-HOC: The spec expects caching rules, which are not yet fully specified, to stop the normal parser from fetching
     //         the same resource again. The HTTP cache can't do that for a response it may not store, nor for one that
@@ -103,7 +107,7 @@ fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &P
     // The fetch stays alive via ResourceLoader's GC::Root callbacks for the duration of the
     // network request, so we don't need to retain the FetchController.
     let controller = fetch(
-        &settings_object,
+        &document.relevant_settings_object(),
         &request,
         &FetchAlgorithms {
             body_intent: BodyIntent::ConsumeForCallback,
@@ -173,10 +177,10 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
 }
 
 /// Speculatively fetches url the way "fetch a single module script" would for a module script element or a modulepreload
-/// link (a CORS-mode request carrying the script fetch options the element's attributes give) — so, the response is the
-/// one the real fetch later finds in the HTTP cache. A potential-CORS request won't work here; a module script is always
-/// fetched in CORS mode, and a server that only sends Access-Control-Allow-Origin in reply to an Origin header answers
-/// a no-cors request without it. So the real fetch, served that response from the cache, fails its CORS check.
+/// link (a CORS-mode request carrying the script fetch options the element's attributes give) — so, the real fetch can
+/// use the response. A potential-CORS request won't work here; a module script is always fetched in CORS mode, and a
+/// server that only sends Access-Control-Allow-Origin in reply to an Origin header answers a no-cors request without it.
+/// So the real fetch, served that response from the HTTP cache, fails its CORS check.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
 fn issue_speculative_module_fetch(
     vm: &Vm,
@@ -205,11 +209,11 @@ fn issue_speculative_module_fetch(
 
     // NB: A speculative fetch must not populate the module map. A CSP meta element can appear between the parser's
     //     current position and this link, and the real modulepreload fetch must apply that policy before it can reuse
-    //     the response. This request may warm the HTTP cache, while the real link remains authoritative.
+    //     the response. That fetch runs main fetch's checks before it uses the response it gets from this one.
     // NB: The referrer of a new request is "client".
     let mut request = InfrastructureRequest::new(url.clone());
     request.mode = Mode::Cors;
-    request.client = Some(FetchClient::SettingsObject(settings_object.clone()));
+    request.client = Some(FetchClient::SettingsObject(settings_object));
     request.destination = Some(destination_to_record(destination));
     if matches!(
         destination,
@@ -220,16 +224,7 @@ fn issue_speculative_module_fetch(
     // NB: The request has no initiator type: only the fetch that uses the response reports its timing.
     set_up_the_module_script_request(&mut request, &options);
 
-    fetch(
-        &settings_object,
-        &materialize(&request),
-        &FetchAlgorithms {
-            body_intent: BodyIntent::DrainAndDiscard,
-            process_response: None,
-            process_response_consume_body: None,
-        },
-        UseParallelQueue::No,
-    );
+    start_speculative_fetch(vm, document, &request);
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload
