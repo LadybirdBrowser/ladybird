@@ -349,6 +349,7 @@ impl Pointers {
         }
         let pressed_on_chrome = target.resize_handle.is_some() || target.is_scrollbar || scrollbar_is_in_this_document;
 
+        press.released_into_context_menu.set(None);
         let continues_press = button != PRIMARY_BUTTON && input.is_chorded() && press.target.get().is_some();
         let content = target.content(vm, document, input.position.into());
         if !ends_middle_button_scroll {
@@ -605,7 +606,11 @@ impl Pointers {
         // AD-HOC: The context menu will consume our mouseup on macOS, as it does in other browsers. Doing this
         //         prevents us from ignoring the cursor leaving the window when the context menu is open.
         if self.press.target.get().is_some() {
+            let click_count = self.press.click_count.get();
             self.clear_press(0);
+            self.press
+                .released_into_context_menu
+                .set(Some((input.button, click_count)));
         }
 
         if self.is_active_document(document) {
@@ -894,6 +899,29 @@ impl Pointers {
 
         let click_count = press.click_count.get();
         if click_count <= 0 {
+            // NB: A release that the context menu left to the page, as automated input does, still ends the press of the
+            //     pointer, though it clicks nothing.
+            if let Some((pressed_button, pressed_click_count)) = press.released_into_context_menu.get()
+                && pressed_button == button
+            {
+                press.released_into_context_menu.set(None);
+                if let Some(hit) = hit {
+                    let target = hit.for_event_dispatch(vm);
+                    if target.node.is_some() && target.slot.is_some() {
+                        let coordinates = position.coordinates(vm, target.slot);
+                        let target = (target, coordinates);
+                        self.dispatch_mouse_event(
+                            vm,
+                            context,
+                            PointerEventType::Up,
+                            target,
+                            input,
+                            pressed_click_count,
+                        );
+                        return EventResult::Handled;
+                    }
+                }
+            }
             return EventResult::Dropped;
         }
         let event_type = PointerEventType::Up;
