@@ -8,10 +8,7 @@
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/LexicalPath.h>
-#include <AK/Random.h>
-#include <AK/ScopeGuard.h>
 #include <AK/Utf16String.h>
-#include <LibCore/Directory.h>
 #include <LibCore/File.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
@@ -19,6 +16,7 @@
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/StringFFI.h>
 #include <LibWebView/Utilities.h>
 
 #if defined(AK_OS_WINDOWS)
@@ -156,73 +154,17 @@ ErrorOr<JsonObject> read_json_file(ByteString const& path)
     return move(json.as_object());
 }
 
-static ErrorOr<ByteString> json_file_destination(ByteString path)
-{
-    while (FileSystem::is_link(path)) {
-        auto resolved = FileSystem::real_path(path);
-#if !defined(AK_OS_WINDOWS)
-        if (resolved.is_error() && resolved.error().is_errno() && resolved.error().code() == ENOENT) {
-            auto target = TRY(Core::System::readlink(path));
-            auto slash = path.find_last('/');
-            if (slash.has_value() && !LexicalPath::is_absolute_path(target))
-                target = ByteString::formatted("{}{}", path.substring_view(0, *slash + 1), target);
-            path = move(target);
-            continue;
-        }
-#endif
-        return resolved;
-    }
-    return path;
-}
-
 ErrorOr<void> write_json_file(ByteString const& path, JsonValue const& value)
 {
-    using OpenMode = Core::File::OpenMode;
-
-    auto directory = LexicalPath { path }.parent();
-    TRY(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
-
-    auto destination = TRY(json_file_destination(path));
-    auto metadata = Core::File::stat(destination);
-    if (!metadata.is_error()) {
-        if (!S_ISREG(metadata.value().st_mode))
-            return Error::from_errno(EINVAL);
-        // On Windows, stat() also succeeds for a symbolic link whose target is missing.
-        auto writable = Core::File::open(destination, OpenMode::Write | OpenMode::Append | OpenMode::DontCreate);
-        if (writable.is_error() && (!writable.error().is_errno() || writable.error().code() != ENOENT))
-            return writable.release_error();
-    } else if (!metadata.error().is_errno() || metadata.error().code() != ENOENT) {
-        return metadata.release_error();
-    }
-
+    auto json = value.serialized();
+    auto error = FFI::webview_write_json_file(ffi_bytes(path), ffi_bytes(json));
+    if (error == 0)
+        return {};
 #if defined(AK_OS_WINDOWS)
-    auto slash = destination.find_any_of("/\\"sv, ByteString::SearchDirection::Backward);
+    return Error::from_windows_error(static_cast<u32>(error));
 #else
-    auto slash = destination.find_last('/');
+    return Error::from_errno(error);
 #endif
-    auto prefix = destination.substring_view(0, slash.has_value() ? *slash + 1 : 0);
-    auto temporary_path = ByteString::formatted("{}.{:016x}.tmp", prefix, get_random<u64>());
-    auto creation_mode = metadata.is_error() ? 0644 : 0600;
-    auto temporary_file = TRY(Core::File::open(temporary_path, OpenMode::Write | OpenMode::MustBeNew, creation_mode));
-    ArmedScopeGuard cleanup = [&] {
-        (void)FileSystem::remove(temporary_path, FileSystem::RecursionMode::Disallowed);
-    };
-    {
-        auto file = move(temporary_file);
-        TRY(file->write_until_depleted(value.serialized()));
-#if !defined(AK_OS_WINDOWS)
-        if (!metadata.is_error()) {
-            auto group = metadata.value().st_gid;
-            mode_t permissions = metadata.value().st_mode & 0777;
-            if (TRY(file->stat()).st_gid != group && Core::System::fchown(file->fd(), -1, group).is_error())
-                permissions &= ~0077;
-            TRY(Core::System::fchmod(file->fd(), permissions));
-        }
-#endif
-    }
-    TRY(FileSystem::move_file(destination, temporary_path));
-    cleanup.disarm();
-    return {};
 }
 
 ByteString sleep_inhibition_reason(StringView activity, URL::URL const& url, IsPrivate is_private)

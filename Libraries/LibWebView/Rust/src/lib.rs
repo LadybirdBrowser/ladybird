@@ -26,6 +26,7 @@ pub mod display_capture;
 pub mod ffi_bytes;
 pub mod flow;
 pub mod hybrid;
+pub mod json_file;
 pub mod passkey_vault;
 pub mod qr_code;
 pub mod reports;
