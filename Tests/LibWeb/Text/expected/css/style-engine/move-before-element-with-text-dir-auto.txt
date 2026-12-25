@@ -1,0 +1,7 @@
+before: rtl 1, ltr auto
+moved to the other parent: ltr auto, rtl 1
+moved back: rtl 1, ltr auto
+before a move within a parent: ltr auto
+after a move within a parent: rtl 1
+before a slot moves: rtl 1, ltr auto
+after a slot moves: ltr auto, rtl 1

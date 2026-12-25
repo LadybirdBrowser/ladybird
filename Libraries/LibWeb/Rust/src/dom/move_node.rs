@@ -303,7 +303,9 @@ pub(crate) fn move_node(
             old_next_element_sibling,
             old_assigned_slot,
         );
-    } else if is_text(node.read(main_thread)) {
+    }
+    // NB: The dir=auto ancestors resolve their direction from the text under them, which a moved element can hold.
+    if node.is_element() || is_text(node.read(main_thread)) {
         if old_parent.is_element() && old_parent.is_connected() {
             invalidate_style_after_text_change_under(main_thread, old_parent);
         }

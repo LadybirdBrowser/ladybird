@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    div:dir(rtl) {
+        z-index: 1;
+    }
+</style>
+<div id="old" dir="auto"><span>مرحبا</span></div>
+<div id="new" dir="auto"></div>
+<div id="order" dir="auto"><span>hello</span><b>مرحبا</b></div>
+<div id="slot-host" dir="rtl"></div>
+<script>
+    test(() => {
+        function report(label, ...elements) {
+            println(`${label}: ${elements.map(element => `${getComputedStyle(element).direction} ${getComputedStyle(element).zIndex}`).join(", ")}`);
+        }
+
+        const oldParent = document.getElementById("old");
+        const newParent = document.getElementById("new");
+        const span = oldParent.firstChild;
+        report("before", oldParent, newParent);
+        newParent.moveBefore(span, null);
+        report("moved to the other parent", oldParent, newParent);
+        oldParent.moveBefore(span, null);
+        report("moved back", oldParent, newParent);
+
+        const order = document.getElementById("order");
+        report("before a move within a parent", order);
+        order.moveBefore(order.lastChild, order.firstChild);
+        report("after a move within a parent", order);
+
+        const host = document.getElementById("slot-host");
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = "<style>div:dir(rtl) { z-index: 1 }</style><div dir=auto><slot></slot></div><div dir=auto></div>";
+        const [oldSlotParent, newSlotParent] = shadowRoot.querySelectorAll("div");
+        report("before a slot moves", oldSlotParent, newSlotParent);
+        newSlotParent.moveBefore(shadowRoot.querySelector("slot"), null);
+        report("after a slot moves", oldSlotParent, newSlotParent);
+    });
+</script>
