@@ -16,6 +16,7 @@
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
 #include <LibFetch/Fetch/Engine/NetworkLoadRequest.h>
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
+#include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibFetch/Fetch/Fetching/FetchEngine.h>
 #include <LibFetch/Fetch/Fetching/NetworkObserverHooks.h>
@@ -604,6 +605,24 @@ JsonValue FetchController::webdriver_bidi_network_response(Web::Fetch::Infrastru
     if (!result.has_value())
         return {};
     return result.release_value();
+}
+
+void read_delivered_body(Web::Fetch::Infrastructure::Response const& response, Web::Fetch::Engine::LocalBodyPresentation const& body, Function<void(Optional<ByteBuffer>)> steps)
+{
+    auto const* delivered_body = body.get_pointer<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
+    if (!delivered_body) {
+        steps({});
+        return;
+    }
+    auto length = response.body().has_value() ? response.body()->length() : Optional<u64> {};
+    auto response_body = delivered_body->handle().visit([&](auto const& bytes_or_channel) { return Web::Fetch::Infrastructure::ResponseBody { bytes_or_channel, length }; });
+    auto process_result = [steps = move(steps)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+        if (auto* bytes = result.get_pointer<ByteBuffer>())
+            steps(move(*bytes));
+        else
+            steps({});
+    };
+    Web::Fetch::Engine::read_whole_body(response_body, move(process_result));
 }
 
 void FetchController::did_read_response_body(Web::Fetch::Infrastructure::Response const& response)
