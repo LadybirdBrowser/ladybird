@@ -39,7 +39,7 @@ use crate::dom::fullscreen::fullscreen_element;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, SelectStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
+use crate::dom::node_core::{DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE, DOCUMENT_STYLE_EDITING_FOLLOWS_CARET};
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::{CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY, CONTENT_EDITABLE_STATE_TRUE};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
@@ -1190,6 +1190,15 @@ pub extern "C" fn rust_html_active_input_events_target(
     active_input_events_target(&main_thread, document, for_node)
         .map(|target| target.node)
         .into()
+}
+
+/// Notes that the page gives the compositor a keyboard scroll state made from `document`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_note_keyboard_scroll_state_taken(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    document
+        .document_core()
+        .set_open_flag(DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE, true);
 }
 
 /// Notes that `element` received the focus, where `focused`, or lost it, which makes it the active editing host of its

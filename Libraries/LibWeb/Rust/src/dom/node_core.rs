@@ -569,7 +569,7 @@ pub const DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE: u8 = 1 << 5;
 pub const DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT: u8 = 1 << 7;
 
 // The flags of a document's core that concern document.open(), document.write(), the loads of iframes and the expect
-// links that may block its rendering, a bit each in its open flags byte.
+// links that may block its rendering, and its keyboard scroll state, a bit each in its open flags byte.
 /// Whether a nested document.write() went past the limit of nested writes, which suppresses further writes until the
 /// outermost one returns.
 pub const DOCUMENT_OPEN_WRITE_LIMIT_REACHED: u8 = 1 << 0;
@@ -581,6 +581,9 @@ pub const DOCUMENT_OPEN_MUTE_IFRAME_LOAD: u8 = 1 << 2;
 pub const DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED: u8 = 1 << 3;
 /// Whether a link element whose node document is the document has had the expect link type, see html/link.rs.
 pub const DOCUMENT_OPEN_HAS_EXPECT_LINK: u8 = 1 << 4;
+/// Whether the page ever gave the compositor a keyboard scroll state made from the document, which changes of its tree
+/// may have to invalidate. Only the active document of a top-level traversable has one.
+pub const DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE: u8 = 1 << 5;
 
 // The values of a document's visibility state, which C++ sets, laid out as Bindings::DocumentVisibilityState.
 // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state

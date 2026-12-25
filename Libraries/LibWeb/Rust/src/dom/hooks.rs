@@ -30,7 +30,7 @@ use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
-use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
+use super::node_core::{DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE};
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
 use super::node_ref::RawNodeRef;
@@ -1874,7 +1874,14 @@ pub(crate) unsafe fn select_type_ahead(
 /// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn keyboard_scroll_dom_tree_changed(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    (hooks(main_thread).element_steps.keyboard_scroll_dom_tree_changed)(node);
+    // OPTIMIZATION: Most documents that no top-level traversable shows never had such a state, like those of iframes.
+    if node
+        .document()
+        .document_core()
+        .has_open_flag(DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE)
+    {
+        (hooks(main_thread).element_steps.keyboard_scroll_dom_tree_changed)(node);
+    }
 }
 
 /// Has the next style update settle the animations of `element`, whose place in the flat tree changed.
