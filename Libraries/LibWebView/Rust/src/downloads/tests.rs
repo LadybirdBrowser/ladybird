@@ -729,3 +729,32 @@ fn records_are_only_made_of_downloads_that_can_go_on() {
     assert_eq!(browser.get(other).status, DownloadStatus::Canceled);
     assert_eq!(browser.get(id).status, DownloadStatus::InProgress);
 }
+
+#[test]
+fn a_first_response_that_breaks_off_goes_on_where_it_did() {
+    for (received, expected_range) in [(1000, Some("bytes=1000-2097151")), (0, None)] {
+        let mut browser = Browser::new();
+        let (id, requests) = browser.start_split();
+        browser.actions();
+        browser.receive(&requests[0], 0, received);
+        browser.finish(&requests[0], received, Some("Connection lost"));
+        let first = browser.request();
+        assert_eq!(first.range.as_deref(), expected_range);
+
+        if received > 0 {
+            browser.respond_with_range(&first);
+        } else {
+            browser.respond_splittable(&first);
+        }
+        browser.receive(&first, received, 2 * MIB - received);
+        for (request, start) in requests[1..].iter().zip([2 * MIB, 4 * MIB, 6 * MIB]) {
+            browser.respond_with_range(request);
+            browser.receive(request, start, 2 * MIB);
+        }
+        assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+        assert_eq!(
+            std::fs::read(browser.directory.join("file.bin")).unwrap(),
+            body(0, SIZE)
+        );
+    }
+}
