@@ -3728,7 +3728,9 @@ void Document::scroll_to_the_fragment(IndicatedPart const& indicated_part, bool 
 
                     // 2. Fire an event named beforematch at ancestorToReveal with the bubbles
                     //    attribute initialized to true.
-                    ancestor_to_reveal->dispatch_event(Event::create(HTML::relevant_settings_object(*ancestor_to_reveal), HTML::EventNames::beforematch, { .bubbles = true }));
+                    auto event = Event::create(HTML::relevant_settings_object(*ancestor_to_reveal), HTML::EventNames::beforematch, { .bubbles = true });
+                    event->set_is_trusted(true);
+                    ancestor_to_reveal->dispatch_event(event);
 
                     // 3. If ancestorToReveal is not connected, then return.
                     if (!ancestor_to_reveal->is_connected())

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="container" hidden="until-found"><div id="target">Target</div></div>
+<script>
+    asyncTest(done => {
+        document.addEventListener("beforematch", event => {
+            println(`${event.type} at #${event.target.id}: isTrusted=${event.isTrusted}, bubbles=${event.bubbles}, cancelable=${event.cancelable}`);
+            println(`hidden during the event: ${container.getAttribute("hidden")}`);
+        });
+        window.addEventListener("hashchange", () => {
+            println(`hidden after the scroll: ${container.getAttribute("hidden")}`);
+            println(`target is :target: ${target.matches(":target")}`);
+            done();
+        });
+        location.hash = "target";
+    });
+</script>
