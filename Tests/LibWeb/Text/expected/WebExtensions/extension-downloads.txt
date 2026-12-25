@@ -1,6 +1,9 @@
 <token>-data.txt: created in_progress, in_progress -> complete, <token>-data.txt, exists true, saved the same bytes
+fileSize: created -1, changed -1 -> 10, search 10
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob.txt, exists true, saved the same bytes
+fileSize: created -1, changed -1 -> 10, search 10
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob (1).txt, exists true, saved the same bytes
+fileSize: created -1, changed -1 -> 10, search 10
 "a/b.txt": error: Directories are not supported
 "../x": error: filename must not contain back-references (..)
 "/abs": error: filename must not be an absolute path
