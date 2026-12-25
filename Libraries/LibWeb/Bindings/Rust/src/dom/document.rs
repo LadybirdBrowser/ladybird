@@ -8,6 +8,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
@@ -121,14 +122,12 @@ use crate::page::page::CppPage;
 unsafe extern "C" {
     fn web_dom_document_create_for_constructor(window: *mut c_void) -> *mut c_void;
     fn web_dom_document_create_for_parse_html(settings_object: *mut c_void) -> NonNull<NodeCell>;
-    fn web_dom_document_set_origin_for_parse_html(document: &NodeCell, settings_object: *mut c_void);
     #[expect(improper_ctypes, reason = "C++ holds the configuration opaque, by pointer")]
     fn web_dom_document_parse_html_from_a_string(
         document: &NodeCell,
         html: usize,
         configuration: Option<Box<SanitizerConfiguration>>,
     );
-    fn web_dom_document_set_origin(document: *mut c_void, origin: *const FfiOrigin);
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -146,11 +145,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
-    fn web_bindings_document_origin(
-        document: *mut c_void,
-        origin: *mut c_void,
-        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
-    );
     fn web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(
         document: *mut c_void,
     ) -> bool;
@@ -264,23 +258,17 @@ impl CppDocument {
 
     /// https://dom.spec.whatwg.org/#concept-document-origin
     pub(crate) fn origin(&self) -> Origin {
-        unsafe extern "C" fn on_origin(origin: *mut c_void, ffi_origin: *const FfiOrigin) {
-            // SAFETY: origin is the origin below, and LibWeb lends the origin for the call.
-            unsafe { *origin.cast::<Option<Origin>>() = Some((*ffi_origin).to_origin()) };
-        }
-
-        let mut origin = None;
-        // SAFETY: The Document is live, and the origin outlives the call.
-        unsafe { web_bindings_document_origin(self.0.as_ptr(), (&raw mut origin).cast(), on_origin) };
-        origin.expect("LibWeb lends the origin")
+        // SAFETY: A Document is only used on the main thread.
+        Origin::clone(&dom_bindings::document_origin(
+            unsafe { OnMainThreadByContract::new() },
+            self.cell(),
+        ))
     }
 
     /// https://dom.spec.whatwg.org/#concept-document-origin
-    pub(crate) fn set_origin(&self, origin: &Origin) {
-        // SAFETY: The Document is live, and the origin is lent for the call.
-        FfiOrigin::with_origin(origin, |origin| unsafe {
-            web_dom_document_set_origin(self.0.as_ptr(), origin);
-        });
+    pub(crate) fn set_origin(&self, origin: Origin) {
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::set_document_origin(unsafe { OnMainThreadByContract::new() }, self.cell(), Rc::new(origin));
     }
 
     /// https://dom.spec.whatwg.org/#concept-document-content-type
@@ -1093,7 +1081,6 @@ unsafe extern "C" {
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
-    pub(crate) fn web_dom_document_is_same_origin(document: *mut c_void, other: *mut c_void) -> bool;
     fn web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
         document: *mut c_void,
     );
@@ -1766,13 +1753,12 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     }
 
     // 3. Let entryDocument be the entry global object's associated Document.
-    // SAFETY: The bindings run on the main thread, with an entry settings object.
-    let entry_document = unsafe { web_dom_document_entry_document() };
+    // SAFETY: The bindings run on the main thread, with an entry settings object, whose Document is live.
+    let entry_document = unsafe { CppDocument::from_raw(web_dom_document_entry_document()) };
 
     // 4. If document's origin is not same origin to entryDocument's origin, then throw a "SecurityError"
     //    DOMException.
-    // SAFETY: The documents are live, and the bindings run on the main thread.
-    if !unsafe { web_dom_document_is_same_origin(document_pointer, entry_document) } {
+    if !dom_bindings::document_origin(cx, document.cell()).is_same_origin(&entry_document.origin()) {
         return Err(dom_exception(
             "SecurityError",
             "Document.origin() not the same as entryDocument's.",
@@ -1861,7 +1847,9 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
         // 2. If entryDocument is not document, then set newURL's fragment to null.
         // 3. Run the URL and history update steps with document and newURL.
         // SAFETY: The documents are live, and the bindings run on the main thread.
-        unsafe { web_dom_document_run_the_url_and_history_update_steps_for_open(document_pointer, entry_document) };
+        unsafe {
+            web_dom_document_run_the_url_and_history_update_steps_for_open(document_pointer, entry_document.as_ptr());
+        };
     }
 
     // AD-HOC: Record that this document was an initial about:blank before document.open() cleared the flag, so the
@@ -2301,15 +2289,19 @@ pub(crate) fn get_selection(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
 
 /// https://dom.spec.whatwg.org/#dom-document-document
 pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // The new Document() constructor steps are to set this’s origin to the origin of current global object’s
-    // associated Document.
     // NB: C++ creates the document, with the Window of the current realm as its relevant global object.
     let window = window_from_global_object(cx.realm().global_object())
         .expect("Document is exposed only to Window, so the current global object is a Window");
     // SAFETY: The Window is live.
     let document = unsafe { web_dom_document_create_for_constructor(window.as_ptr()) };
     // SAFETY: LibWeb returns a live Document.
-    Ok(unsafe { DomNode::from_ptr(document) }.expect("LibWeb creates the document"))
+    let document = unsafe { DomNode::from_ptr(document) }.expect("LibWeb creates the document");
+
+    // The new Document() constructor steps are to set this’s origin to the origin of current global object’s
+    // associated Document.
+    let origin = dom_bindings::document_origin(cx, window.associated_document().cell());
+    dom_bindings::set_document_origin(cx, document.cell(), origin);
+    Ok(document)
 }
 
 /// (ParseHTMLUnsafeOptions or TrustedHTMLParserOptions), which the IDL of Document.parseHTMLUnsafe() names without a
@@ -2328,9 +2320,11 @@ fn create_document_for_parse_html(settings_object: &CppEnvironmentSettingsObject
     node_of(unsafe { document.as_ref() })
 }
 
-pub(crate) fn set_origin_for_parse_html(document: &DomNode, settings_object: &CppEnvironmentSettingsObject) {
-    // SAFETY: The document and the settings object are live, and the bindings run on the main thread.
-    unsafe { web_dom_document_set_origin_for_parse_html(document.cell(), settings_object.as_ptr()) }
+pub(crate) fn set_origin_for_parse_html(cx: &BrandedCallContext<'_>, document: &DomNode) {
+    let window =
+        window_from_global_object(cx.realm().global_object()).expect("this's relevant global object is a Window");
+    let origin = dom_bindings::document_origin(cx, window.associated_document().cell());
+    dom_bindings::set_document_origin(cx, document.cell(), origin);
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parse-html-from-a-string
@@ -2397,7 +2391,7 @@ pub(crate) fn parse_html_unsafe(
     // 5. Parse HTML from a string given document, compliantHTML, and sanitizerConfig.
     parse_html_from_a_string(&document, &compliant_html, sanitizer_config);
 
-    set_origin_for_parse_html(&document, &settings_object);
+    set_origin_for_parse_html(cx, &document);
 
     // 6. Return document.
     Ok(document)
@@ -2417,7 +2411,7 @@ pub(crate) fn parse_html(
     // NOTE: Since document does not have a browsing context, scripting is disabled.
     // 2. Set document's allow declarative shadow roots to true.
     let document = create_document_for_parse_html(&settings_object);
-    set_origin_for_parse_html(&document, &settings_object);
+    set_origin_for_parse_html(cx, &document);
 
     // 3. Let sanitizerConfig be the result of getting a sanitizer config from options given options and true.
     let sanitizer_config =

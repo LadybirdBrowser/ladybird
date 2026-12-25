@@ -617,13 +617,6 @@ GC::Ref<Document> Document::create(Page& page, GC::Ref<EventTarget> relevant_glo
     return create<Document>(page, relevant_global_event_target, url);
 }
 
-GC::Ref<Document> Document::create_for_constructor(HTML::Window& window)
-{
-    auto document = DOM::Document::create(window.page(), window);
-    document->set_origin(window.associated_document().origin());
-    return document;
-}
-
 GC::Ref<Document> Document::create_for_fragment_parsing(Page& page, GC::Ref<EventTarget> relevant_global_event_target)
 {
     auto document = allocate_document<Document>(page, relevant_global_event_target, URL::about_blank(), TemporaryDocumentForFragmentParsing::Yes);
@@ -1084,18 +1077,31 @@ GC::Ptr<HTML::WindowProxy const> Document::default_view() const
     return const_cast<Document*>(this)->default_view();
 }
 
-URL::Origin const& Document::origin() const
+// https://dom.spec.whatwg.org/#concept-document-origin
+URL::Origin Document::origin() const
 {
-    return m_origin;
+    Optional<URL::Origin> origin;
+    RustFFI::rust_dom_document_origin(this, &origin, [](void* origin, URL::FFI::FfiOrigin const* ffi_origin) {
+        *static_cast<Optional<URL::Origin>*>(origin) = URL::RustIntegration::origin_from_ffi(*ffi_origin);
+    });
+    return origin.release_value();
 }
 
+// https://dom.spec.whatwg.org/#concept-document-origin
 void Document::set_origin(URL::Origin const& origin)
 {
-    m_origin = origin;
-    if (m_style_computer) {
-        style_scope().invalidate_user_style_sheet();
-        CSS::record_non_author_stylesheets(*this);
-    }
+    URL::RustIntegration::lend_origin_to_ffi(origin, [&](URL::FFI::FfiOrigin const& ffi_origin) {
+        RustFFI::rust_dom_document_set_origin(this, &ffi_origin);
+    });
+}
+
+void RustFFI::web_dom_document_origin_changed(Node* node)
+{
+    auto& document = as<Document>(*node);
+    if (!document.style_computer_if_created())
+        return;
+    document.style_scope().invalidate_user_style_sheet();
+    CSS::record_non_author_stylesheets(document);
 }
 
 // https://dom.spec.whatwg.org/#clone-a-single-node
@@ -6275,12 +6281,11 @@ extern "C" {
 // Called by the Rust bindings of Document, see Bindings/Rust/src/dom/document.rs.
 WEB_API Document* web_dom_document_create_for_constructor(HTML::Window*);
 WEB_API Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject*);
-WEB_API void web_dom_document_set_origin_for_parse_html(Document*, HTML::EnvironmentSettingsObject*);
 WEB_API void web_dom_document_parse_html_from_a_string(Document*, FlatPtr html, void* configuration);
 
 Document* web_dom_document_create_for_constructor(HTML::Window* window)
 {
-    return Document::create_for_constructor(*window).ptr();
+    return Document::create(window->page(), *window).ptr();
 }
 
 // NB: settings is the relevant settings object of the interface object, see Document.parseHTML() and
@@ -6293,14 +6298,6 @@ Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject
     document->set_content_type("text/html"_utf16_fly_string);
     document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
     return document.ptr();
-}
-
-void web_dom_document_set_origin_for_parse_html(Document* document, HTML::EnvironmentSettingsObject* settings)
-{
-    // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
-    auto* window = as_if<HTML::Window>(settings->global_object_impl());
-    VERIFY(window);
-    document->set_origin(window->associated_document().origin());
 }
 
 void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html, void* configuration)
@@ -6318,7 +6315,6 @@ namespace Web::DOM {
 // of Document run, see Bindings/Rust/src/dom/document.rs.
 extern "C" {
 Document* web_dom_document_entry_document();
-bool web_dom_document_is_same_origin(Document const*, Document const*);
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
 void web_dom_document_abort_pending_navigation_parser_for_open(Document*);
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
@@ -6338,11 +6334,6 @@ Document* web_dom_document_entry_document()
     auto* entry_window = as_if<HTML::Window>(HTML::entry_settings_object().global_object_impl());
     VERIFY(entry_window);
     return &entry_window->associated_document();
-}
-
-bool web_dom_document_is_same_origin(Document const* document, Document const* other)
-{
-    return document->origin() == other->origin();
 }
 
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document* document)

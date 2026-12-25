@@ -5,7 +5,6 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibURL/RustIntegration.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/NodeList.h>
@@ -37,7 +36,6 @@ Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
-void web_dom_document_set_origin(Document*, URL::FFI::FfiOrigin const*);
 
 // Called by Bindings/Rust/src/css/font_face_set.rs.
 void web_css_record_loading_fonts(Document const&, size_t count);
@@ -99,11 +97,6 @@ HTML::WindowProxy* web_dom_document_default_view(Document* document)
 void web_dom_document_exit_picture_in_picture(Document* document, WebIDL::Promise* promise)
 {
     document->exit_picture_in_picture(*promise);
-}
-
-void web_dom_document_set_origin(Document* document, URL::FFI::FfiOrigin const* origin)
-{
-    document->set_origin(URL::RustIntegration::origin_from_ffi(*origin));
 }
 }
 

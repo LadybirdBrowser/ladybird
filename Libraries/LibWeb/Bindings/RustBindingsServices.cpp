@@ -88,7 +88,6 @@ void web_bindings_document_set_print_when_loaded(DOM::Document*);
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
-void web_bindings_document_origin(DOM::Document*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(DOM::Document*);
 DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document*, GC::Cell*, void (*steps)(GC::Cell*, bool visible));
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
@@ -225,13 +224,6 @@ static_assert(to_underlying(DOM::PolicyControlledFeature::PublickeyCredentialsGe
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document* document, u8 feature)
 {
     return document->is_allowed_to_use_feature(static_cast<DOM::PolicyControlledFeature>(feature));
-}
-
-void web_bindings_document_origin(DOM::Document* document, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
-{
-    URL::RustIntegration::lend_origin_to_ffi(document->origin(), [&](URL::FFI::FfiOrigin const& ffi_origin) {
-        on_origin(origin, &ffi_origin);
-    });
 }
 
 bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(DOM::Document* document)

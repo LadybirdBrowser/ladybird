@@ -32,7 +32,6 @@ use super::navigable::rooted_navigable;
 use super::navigable_container::node_navigable;
 use super::parser::active_parser;
 use super::script;
-use super::speculative_html_parser::document_origin;
 use super::the_end;
 use super::window::fire_a_page_transition_event;
 use super::xml_parser;
@@ -441,7 +440,11 @@ fn unload(
         let was_created_via_cross_origin_redirects =
             unsafe { web_dom_document_was_created_via_cross_origin_redirects(new_document) };
         if !was_created_via_cross_origin_redirects
-            && document_origin(new_document.cell()).is_same_origin(&document_origin(old_document.cell()))
+            && new_document
+                .document_core()
+                .origin
+                .get()
+                .is_same_origin(&old_document.document_core().origin.get())
         {
             new_document
                 .document_core()

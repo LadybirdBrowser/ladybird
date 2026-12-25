@@ -80,7 +80,7 @@ public:
     URL::URL api_base_url() const;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-origin
-    virtual URL::Origin origin() const;
+    URL::Origin origin() const;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-has-cross-site-ancestor
     bool has_cross_site_ancestor() const;

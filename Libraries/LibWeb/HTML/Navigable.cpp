@@ -364,9 +364,9 @@ void web_html_navigable_active_document_url(HTML::Navigable* navigable, void* co
     }
 }
 
-void web_html_navigable_active_document_origin(HTML::Navigable* navigable, void* context, ReceiveLentValue receive)
+void web_html_remote_navigable_active_document_origin(HTML::Navigable* navigable, void* context, ReceiveLentValue receive)
 {
-    if (auto origin = navigable->active_document_origin(); origin.has_value())
+    if (auto origin = as<HTML::RemoteNavigable>(*navigable).active_document_origin(); origin.has_value())
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 

@@ -110,7 +110,7 @@ impl DOMImplementation {
         }
 
         // 6. document’s origin is this’s associated document’s origin.
-        document.set_origin(&self.associated_document.origin());
+        document.set_origin(self.associated_document.origin());
 
         // 7. document’s content type is determined by namespace:
         let namespace = namespace.as_ref().map(Utf16View::of_string);
@@ -183,7 +183,7 @@ impl DOMImplementation {
         append(cx, body_element, html_element).must();
 
         // 8. doc’s origin is this’s associated document’s origin.
-        doc.set_origin(&self.associated_document.origin());
+        doc.set_origin(self.associated_document.origin());
 
         // 9. Return doc.
         Ok(doc.node())

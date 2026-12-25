@@ -20,7 +20,6 @@ public:
     virtual ~WindowEnvironmentSettingsObject() override;
 
     virtual GC::Ptr<DOM::Document> responsible_document() override;
-    virtual URL::Origin origin() const override;
     virtual NonnullRefPtr<PolicyContainer> policy_container() const override;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#is-origin-keyed

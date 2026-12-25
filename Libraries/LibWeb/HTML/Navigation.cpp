@@ -68,7 +68,6 @@ void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 ch
 void web_html_navigation_perform_url_and_history_update_steps(DOM::Document*, URL::FFI::RustUrl const*, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push, SameDocumentNavigationKind kind);
 SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window*);
 bool web_html_navigation_navigable_is_top_level_traversable(Window*);
-bool web_html_navigation_is_same_origin_domain_with_element_document(DOM::Document*, DOM::Element*);
 void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*);
 void web_html_navigation_inform_the_navigation_api_about_aborting_navigation(DOM::Document*);
 void web_html_navigation_restore_scroll_position_data(Window*);
@@ -377,11 +376,6 @@ SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window* wi
 bool web_html_navigation_navigable_is_top_level_traversable(Window* window)
 {
     return window->navigable()->is_top_level_traversable();
-}
-
-bool web_html_navigation_is_same_origin_domain_with_element_document(DOM::Document* document, DOM::Element* element)
-{
-    return element->document().origin().is_same_origin_domain(document->origin());
 }
 
 void web_html_navigation_report_navigation_api_state_update(DOM::Document* document, SessionHistoryEntry* entry)

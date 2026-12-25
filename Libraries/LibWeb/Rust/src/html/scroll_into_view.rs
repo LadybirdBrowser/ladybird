@@ -110,8 +110,6 @@ pub enum ScrollIntoViewTarget<'a> {
 pub trait ScrollIntoViewSteps {
     /// The offset of the visual viewport of `document`, its width and its height.
     fn visual_viewport(&self, document: &NodeCell) -> (CssPixelPoint, f64, f64);
-    /// Whether the origins of the documents are same origin.
-    fn is_same_origin(&self, document: &NodeCell, other: &NodeCell) -> bool;
     /// Performs a scroll of the box of `element`, or without one of the viewport of `document`, to `position`, and adds
     /// the Promise it returns to ancestorPromises.
     fn perform_a_scroll(&mut self, document: &NodeCell, element: Option<&NodeCell>, position: CssPixelPoint);
@@ -860,9 +858,12 @@ pub fn scroll_a_target_into_view(
         };
         // SAFETY: The container of a navigable is live.
         let container_element = unsafe { NodeRef::from_cell(container_element.as_ref(), &state.main_thread) };
-        if !state
-            .steps
-            .is_same_origin(document.cell(), container_element.document().cell())
+        let container_document = container_element.document();
+        if !document
+            .document_core()
+            .origin
+            .get()
+            .is_same_origin(&container_document.document_core().origin.get())
         {
             return;
         }

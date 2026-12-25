@@ -79,14 +79,6 @@ GC::Ptr<DOM::Document> WindowEnvironmentSettingsObject::responsible_document()
     return window().associated_document_if_any();
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-origin
-URL::Origin WindowEnvironmentSettingsObject::origin() const
-{
-    // Return the origin of window's associated Document.
-    // NB: The origin of a Document is in C++, so this does not ask the Rust bindings, which would only ask it back.
-    return window().associated_document().origin();
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-policy-container
 NonnullRefPtr<PolicyContainer> WindowEnvironmentSettingsObject::policy_container() const
 {
