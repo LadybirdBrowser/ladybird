@@ -1,0 +1,21 @@
+Harness status: OK
+
+Found 16 tests
+
+16 Pass
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="block-box"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="inline-box"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="block-with-valid-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="block-with-degenerate-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="block-with-two-part-valid-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="block-with-two-part-degenerate-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="inline-with-valid-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="inline-with-degenerate-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="flex-item-row"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="flex-item-column"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="grid-item"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-valid-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-subtree-valid-aspect-ratio"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-subtree-flex-item"
+Pass	Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id="display-none-subtree-grid-item"

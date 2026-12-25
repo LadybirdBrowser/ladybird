@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 68 tests
 
-66 Pass
-2 Fail
+68 Pass
 Pass	Property block-size has initial value 0px
 Pass	Property block-size does not inherit
 Pass	Property border-block-end-color has initial value rgb(0, 0, 255)
@@ -60,9 +59,9 @@ Pass	Property max-block-size has initial value none
 Pass	Property max-block-size does not inherit
 Pass	Property max-inline-size has initial value none
 Pass	Property max-inline-size does not inherit
-Fail	Property min-block-size has initial value 0px
+Pass	Property min-block-size has initial value 0px
 Pass	Property min-block-size does not inherit
-Fail	Property min-inline-size has initial value 0px
+Pass	Property min-inline-size has initial value 0px
 Pass	Property min-inline-size does not inherit
 Pass	Property padding-block-end has initial value 0px
 Pass	Property padding-block-end does not inherit

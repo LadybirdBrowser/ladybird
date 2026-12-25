@@ -36,9 +36,9 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::css::transform_functions::multiply_transform_functions;
 use crate::css::value_codes::{COLOR_SYNTAX_LEGACY, COLOR_SYNTAX_MODERN, COLOR_TYPE_RGB};
 use crate::dom::cssom_view::{forced_read, principal_box};
-use crate::layout::node_data::NodeSlotId;
+use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::layout::script_entries::FfiAnchorSizedProperty;
-use crate::layout::shell_reads::layout_row_containing_block_if_live;
+use crate::layout::shell_reads::{layout_row_containing_block_if_live, layout_row_flags};
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::style_queries::is_scroll_container;
 use crate::render_state::DocumentHost;
@@ -814,6 +814,14 @@ impl ResolvedValueBox<'_> {
         resolve_unresolvable_anchor_functions(property, self.computed(property))
     }
 
+    fn resolved_min_size(&self, property: u16, anchor_property: FfiAnchorSizedProperty) -> StyleValueArc {
+        let is_flex_or_grid_item = layout_row_flags(self.host, self.principal_node)
+            & (NodeFlag::IsFlexItem as u32 | NodeFlag::IsGridItem as u32)
+            != 0;
+        let value = self.resolved_min_or_max_size(property, anchor_property);
+        resolved_minimum_size(value, self.style, is_flex_or_grid_item)
+    }
+
     fn resolved_value(&self, property: u16) -> StyleValueArc {
         let style = self.style;
         let current_color = style.current_color();
@@ -939,8 +947,8 @@ impl ResolvedValueBox<'_> {
             //     resolves against an anchor box.
             property_id::MAX_HEIGHT => self.resolved_min_or_max_size(property, FfiAnchorSizedProperty::MaxHeight),
             property_id::MAX_WIDTH => self.resolved_min_or_max_size(property, FfiAnchorSizedProperty::MaxWidth),
-            property_id::MIN_HEIGHT => self.resolved_min_or_max_size(property, FfiAnchorSizedProperty::MinHeight),
-            property_id::MIN_WIDTH => self.resolved_min_or_max_size(property, FfiAnchorSizedProperty::MinWidth),
+            property_id::MIN_HEIGHT => self.resolved_min_size(property, FfiAnchorSizedProperty::MinHeight),
+            property_id::MIN_WIDTH => self.resolved_min_size(property, FfiAnchorSizedProperty::MinWidth),
 
             property_id::BOTTOM => {
                 self.resolved_value_for_inset(&inset.bottom, &inset.top, InsetAxis::Vertical, |metrics| {
@@ -1106,10 +1114,33 @@ pub(crate) fn resolved_value_of_box(
     .resolved_value(property)
 }
 
+// https://drafts.csswg.org/css-sizing-3/#valdef-width-auto
+// For backwards-compatibility, the resolved value of this keyword is zero for boxes of all [CSS2] display types (block and
+// inline boxes, inline blocks, and all table display types) when 'aspect-ratio' is 'auto'. It also resolves to zero when no
+// box is generated.
+fn resolved_minimum_size(
+    value: StyleValueArc,
+    style: ComputedValuesView<'_>,
+    is_flex_or_grid_item: bool,
+) -> StyleValueArc {
+    if is_flex_or_grid_item || style.box_values().aspect_ratio.has_computed_ratio {
+        return value;
+    }
+    resolved_automatic_minimum_size(value)
+}
+
+fn resolved_automatic_minimum_size(value: StyleValueArc) -> StyleValueArc {
+    match &*value {
+        StyleValueData::Keyword { keyword } if *keyword == keyword::AUTO => length_value(0.0),
+        _ => value,
+    }
+}
+
 /// Which box, if any, a style with no box behind it would generate.
 #[derive(Clone, Copy)]
 pub(crate) struct BoxlessStyle {
     pub(crate) generates_no_box: bool,
+    pub(crate) is_flex_or_grid_item: bool,
     pub(crate) is_before_or_after: bool,
 }
 
@@ -1307,17 +1338,11 @@ pub(crate) fn resolved_value_of_style(record: &Record, boxless: BoxlessStyle, pr
             None,
         ),
         property_id::MIN_HEIGHT | property_id::MIN_WIDTH => {
-            // https://drafts.csswg.org/css-sizing-3/#valdef-width-auto
-            // For backwards-compatibility, the resolved value of this keyword is zero for boxes of all [CSS2]
-            // display types (block and inline boxes, inline blocks, and all table display types) when
-            // 'aspect-ratio' is 'auto'. It also resolves to zero when no box is generated.
-            let value = computed();
-            if boxless.generates_no_box
-                && matches!(&*value, StyleValueData::Keyword { keyword } if *keyword == keyword::AUTO)
-            {
-                length_value(0.0)
+            let value = resolve_unresolvable_anchor_functions(property, computed());
+            if boxless.generates_no_box {
+                resolved_automatic_minimum_size(value)
             } else {
-                resolve_unresolvable_anchor_functions(property, value)
+                resolved_minimum_size(value, style, boxless.is_flex_or_grid_item)
             }
         }
         property_id::MAX_HEIGHT | property_id::MAX_WIDTH => resolve_unresolvable_anchor_functions(property, computed()),
