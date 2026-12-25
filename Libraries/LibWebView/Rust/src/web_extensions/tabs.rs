@@ -20,7 +20,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
-use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID};
+use super::cookies;
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
 use super::window_model::{Window, WindowState};
@@ -774,14 +774,7 @@ impl TabAccess {
         object.insert("successorTabId".to_owned(), json!(-1));
         object.insert("discarded".to_owned(), json!(false));
         object.insert("incognito".to_owned(), json!(tab.incognito));
-        object.insert(
-            "cookieStoreId".to_owned(),
-            json!(if tab.incognito {
-                PRIVATE_STORE_ID
-            } else {
-                DEFAULT_STORE_ID
-            }),
-        );
+        object.insert("cookieStoreId".to_owned(), json!(cookies::store_id(tab.incognito)));
         object.insert(
             "status".to_owned(),
             json!(if tab.loading { "loading" } else { "complete" }),
@@ -1391,6 +1384,17 @@ impl TabAccess {
         let pinned = optional_bool(query_info, "pinned")?;
         let audible = optional_bool(query_info, "audible")?;
         let muted = optional_bool(query_info, "muted")?;
+        let stores = match query_info.get("cookieStoreId") {
+            Some(Value::String(id)) => Some(vec![id.as_str()]),
+            _ => optional_strings(query_info, "cookieStoreId")?,
+        };
+        let matches_store = |private| {
+            stores
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&cookies::store_id(private)))
+        };
+        let include_normal = matches_store(false);
+        let include_private = matches_store(true);
         let camera = optional_bool(query_info, "camera")?;
         let microphone = optional_bool(query_info, "microphone")?;
         let screen = ScreenQuery::parse(query_info)?;
@@ -1452,6 +1456,7 @@ impl TabAccess {
 
         Ok(tabs
             .iter()
+            .filter(|tab| if tab.incognito { include_private } else { include_normal })
             .filter(|tab| active.is_none_or(|active| tab.active == active))
             .filter(|tab| highlighted.is_none_or(|highlighted| tab.active == highlighted))
             .filter(|tab| current_window.is_none_or(|current| is_in_current_window(tab) == current))
@@ -1497,10 +1502,6 @@ fn matches_shared_tab_properties(query: &Map<String, Value>) -> Result<bool, Str
             matches &= id == -1;
         }
     }
-    matches &= match query.get("cookieStoreId") {
-        Some(Value::String(id)) => id == DEFAULT_STORE_ID,
-        _ => optional_strings(query, "cookieStoreId")?.is_none_or(|ids| ids.contains(&DEFAULT_STORE_ID)),
-    };
     Ok(matches)
 }
 

@@ -15,6 +15,10 @@ const calls = {
         const tab = await browser.tabs.get(tabId);
         return { incognito: tab.incognito, cookieStoreId: tab.cookieStoreId };
     },
+    queryStore: async ({ cookieStoreId, normalTab, privateTab }) => {
+        const tabs = await browser.tabs.query({ cookieStoreId });
+        return { normal: tabs.some(tab => tab.id === normalTab), private: tabs.some(tab => tab.id === privateTab) };
+    },
     windows: async () => (await browser.windows.getAll()).map(window => window.incognito),
     update: async ({ tabId, url }) => (await browser.tabs.update(tabId, { url })).id === tabId,
     stores: async () => (await browser.cookies.getAllCookieStores()).map(store => `${store.id} ${store.incognito}`),
