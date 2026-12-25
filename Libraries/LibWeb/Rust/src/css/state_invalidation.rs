@@ -468,22 +468,3 @@ pub extern "C" fn style_engine_record_validity_state_facts(element: EntryNode<'_
     let (mut main_thread, element) = element.enter();
     record_validity_state_facts(&mut main_thread, element);
 }
-
-/// Has the style engine hear the state `fact` of each element whose state moved as the node it is about moved from
-/// `old_state` to `new_state`, either of which may be null, for C++.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_invalidate_after_pseudo_class_state_change(
-    fact: FfiStateFact,
-    old_state: Option<&NodeCell>,
-    new_state: Option<&NodeCell>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let node = |cell: &NodeCell| NodeRef::from_cell(cell, &main_thread);
-    let (old_state, new_state) = (old_state.map(node), new_state.map(node));
-    invalidate_after_pseudo_class_state_change(&mut main_thread, fact, old_state, new_state);
-}

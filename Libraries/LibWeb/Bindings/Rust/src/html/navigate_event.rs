@@ -12,6 +12,8 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Vm};
+use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::html::fragment_scrolling::process_scroll_behavior_for_the_fragment;
 
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::conversions::CppInterface;
@@ -32,7 +34,6 @@ use crate::xhr::form_data::FormData;
 
 unsafe extern "C" {
     fn web_html_navigation_restore_scroll_position_data(window: *mut c_void);
-    fn web_html_navigation_scroll_to_the_fragment(window: *mut c_void);
     fn web_html_navigation_reset_the_focus(window: *mut c_void);
 }
 
@@ -595,8 +596,9 @@ impl NavigateEvent {
         }
         // 4. Otherwise:
         else {
-            // SAFETY: The Window is live.
-            unsafe { web_html_navigation_scroll_to_the_fragment(self.window.as_ptr()) };
+            // SAFETY: The bindings run on the main thread.
+            let cx = unsafe { OnMainThreadByContract::new() };
+            process_scroll_behavior_for_the_fragment(cx, self.window.associated_document().cell());
         }
     }
 

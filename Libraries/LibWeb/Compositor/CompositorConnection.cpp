@@ -485,13 +485,13 @@ Optional<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImag
     return Snapshot { *this, token };
 }
 
-Optional<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
+Optional<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
 {
     if (!can_send_message_to_compositor())
         return {};
 
     auto token = m_next_rasterization_token++;
-    if (!did_rasterize(Layout::RustFFI::render_state_snapshot_element(m_poster->to_ffi_with_one_reference(), token, &document, &document_host, &read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, &size, &point_in_raster)))
+    if (!did_rasterize(Layout::RustFFI::render_state_snapshot_element(m_poster->to_ffi_with_one_reference(), token, &document, &document_host, &read, viewport, inputs, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, &size, &point_in_raster)))
         return {};
     return Snapshot { *this, token };
 }

@@ -1495,6 +1495,12 @@ impl DocumentCore {
         unsafe { NodeRef::from_member(&self.target_element) }
     }
 
+    /// Sets the target element of the document, without the steps of html::fragment_scrolling::set_target_element().
+    #[inline(always)]
+    pub(crate) fn set_target_element(&self, element: Option<NodeRef>) {
+        self.target_element.set(element.map(NodeRef::pointer));
+    }
+
     pub(crate) fn reset_cursor_blink_cycle(&self) {
         self.cursor_blink_cycle_start_time_ns
             .set(ak::time::MonotonicTime::now().nanoseconds());

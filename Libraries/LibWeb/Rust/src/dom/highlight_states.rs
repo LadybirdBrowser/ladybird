@@ -21,6 +21,7 @@ use crate::css::css_enums::user_select;
 use crate::css::style::host_atoms::intern;
 use crate::editing::spelling::for_each_spelling_marked_text;
 use crate::html::focus::{focused_area, is_inert};
+use crate::html::fragment_scrolling::{for_each_text_fragment_range, has_text_fragment_ranges};
 use crate::html::text_control::{is_text_control, text_control_core, text_node};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::row_reads::{RowIdentities, RowSnapshot};
@@ -408,14 +409,12 @@ pub(crate) struct DocumentRecordingFacts {
     pub text_fragment_indications: Box<[FfiTextFragmentIndicationRange]>,
 }
 
-/// The facts a recording of `document` reads off it, where `text_fragment_ranges` are the ranges of its text fragment
-/// directives. Runs no script.
+/// The facts a recording of `document` reads off it. Runs no script.
 pub(crate) fn document_recording_facts(
     main_thread: &mut MainThread<'_>,
     document: &NodeCell,
     host: &DocumentHost,
     read: &BegunRead,
-    text_fragment_ranges: &[super::range::RangeRef],
 ) -> DocumentRecordingFacts {
     let document = NodeRef::from_cell(document, main_thread);
     let focused_area = focused_area(document);
@@ -461,7 +460,7 @@ pub(crate) fn document_recording_facts(
             })
         });
     let mut text_fragment_indications = Vec::new();
-    if !text_fragment_ranges.is_empty() {
+    if has_text_fragment_ranges(document) {
         for_each_shadow_including_inclusive_descendant(document, &mut |node| {
             if !is_text(node) {
                 return;
@@ -476,17 +475,17 @@ pub(crate) fn document_recording_facts(
             };
             let main_thread = &*reads.main_thread;
             let text = node.read(main_thread);
-            for range in text_fragment_ranges {
-                let (start, end) = range_boundary_points(main_thread, range.cell());
+            for_each_text_fragment_range(document, |range| {
+                let (start, end) = range_boundary_points(main_thread, range);
                 if !boundary_points_intersect_node(start, end, text) {
-                    continue;
+                    return;
                 }
                 let start = if start.0 == text { start.1 as usize } else { 0 };
                 let end = if end.0 == text { end.1 as usize } else { text.length() };
                 if start < end {
                     text_fragment_indications.push(FfiTextFragmentIndicationRange { text_node, start, end });
                 }
-            }
+            });
         });
     }
     DocumentRecordingFacts {

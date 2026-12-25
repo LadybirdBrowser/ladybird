@@ -284,18 +284,6 @@ impl RangeMember {
     }
 }
 
-/// A GC::Ref<DOM::Range> as C++ stores it, which C++ hands over in the traced storage it keeps it in.
-#[repr(transparent)]
-pub struct RangeRef(NonNull<RangeCell>);
-
-impl RangeRef {
-    #[inline(always)]
-    pub(crate) fn cell(&self) -> &RangeCell {
-        // SAFETY: The storage C++ hands over keeps the range alive for as long as it lends the reference.
-        unsafe { self.0.as_ref() }
-    }
-}
-
 /// An AbstractRange that whoever lends the reference keeps alive.
 pub struct AbstractRangeRef(NonNull<RangeCell>);
 

@@ -626,9 +626,9 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(DOM::Node* node, DOM::Rus
     case Step::PastePlainText:
         return to_rust(handler.perform_paste_action(Clipboard::PasteMode::PlainTextOnly));
     case Step::DismissTextFragmentIndication:
-        if (document.text_fragment_ranges().is_empty())
+        if (!DOM::RustFFI::rust_html_has_text_fragment_ranges(&document))
             return DOM::RustFFI::EventResult::Accepted;
-        document.dismiss_text_fragment_indication();
+        DOM::RustFFI::rust_html_dismiss_text_fragment_indication(&document);
         document.set_needs_repaint(Badge<EventHandler> {});
         return DOM::RustFFI::EventResult::Handled;
     }

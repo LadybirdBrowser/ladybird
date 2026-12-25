@@ -37,6 +37,7 @@
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -60,7 +61,6 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
-#include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/Crypto/Crypto.h>
@@ -79,7 +79,6 @@
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -493,7 +492,8 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     if (initialization.referrer.has_value())
         document->m_referrer = utf16_string_from_url_ascii(initialization.referrer->serialize());
 
-    document->m_text_directive_user_activation = initialization.text_directive_user_activation;
+    if (initialization.text_directive_user_activation)
+        RustFFI::rust_html_set_text_directive_user_activation(document.ptr());
     document->m_browsing_context_group_has_remote_contexts = initialization.browsing_context_group_has_multiple_contexts;
     if (initialization.navigation_cache_mode.has_value()) {
         document->m_navigation_cache_mode = *initialization.navigation_cache_mode;
@@ -573,48 +573,33 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     return document;
 }
 
-// https://wicg.github.io/scroll-to-text-fragment/#check-if-a-text-directive-can-be-scrolled
 bool Document::check_if_a_text_directive_can_be_scrolled(Optional<URL::Origin> const& initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
 {
-    // 1. If document's pending text directives field is null or empty, return false.
-    if (!m_pending_text_directives.has_value() || m_pending_text_directives->is_empty())
-        return false;
+    auto check = [&](URL::FFI::FfiOrigin const* initiator_origin) {
+        Optional<RustFFI::UserNavigationInvolvement> involvement;
+        if (user_involvement.has_value())
+            involvement = static_cast<RustFFI::UserNavigationInvolvement>(*user_involvement);
+        return RustFFI::rust_html_check_if_a_text_directive_can_be_scrolled(this, initiator_origin, involvement.has_value() ? &*involvement : nullptr);
+    };
+    if (!initiator_origin.has_value())
+        return check(nullptr);
+    bool can_be_scrolled = false;
+    URL::RustIntegration::lend_origin_to_ffi(*initiator_origin, [&](auto const& origin) {
+        can_be_scrolled = check(&origin);
+    });
+    return can_be_scrolled;
+}
 
-    // 2. Let is user involved be true if document's text directive user activation is true, or user involvement is
-    //    one of "activation" or "browser UI"; false otherwise.
-    auto const is_user_involved = m_text_directive_user_activation
-        || user_involvement == HTML::UserNavigationInvolvement::Activation
-        || user_involvement == HTML::UserNavigationInvolvement::BrowserUI;
+// https://wicg.github.io/scroll-to-text-fragment/#text-directive-allowing-mime-type
+bool RustFFI::web_dom_document_has_text_directive_allowing_mime_type(Node* document)
+{
+    auto const& content_type = as<Document>(*document).content_type();
+    return content_type == "text/html"_utf16_fly_string || content_type == "text/plain"_utf16_fly_string;
+}
 
-    // 3. Set document's text directive user activation to false.
-    m_text_directive_user_activation = false;
-
-    // 4. If document's content type is not a text directive allowing MIME type, return false.
-    if (m_content_type != "text/html"_utf16_fly_string && m_content_type != "text/plain"_utf16_fly_string)
-        return false;
-
-    // 5. If user involvement is "browser UI", return true.
-    if (user_involvement == HTML::UserNavigationInvolvement::BrowserUI)
-        return true;
-
-    // 6. If is user involved is false, return false.
-    if (!is_user_involved)
-        return false;
-
-    // 7. If document's node navigable has a parent, return false.
-    if (!navigable() || navigable()->parent())
-        return false;
-
-    // 8. If initiator origin is non-null and document's origin is same origin with initiator origin, return true.
-    if (initiator_origin.has_value() && origin().is_same_origin(*initiator_origin))
-        return true;
-
-    // 9. If document's browsing context's browsing context group's browsing context set has length 1, return true.
-    if (!browsing_context_group_has_multiple_contexts())
-        return true;
-
-    // 10. Otherwise, return false.
-    return false;
+bool RustFFI::web_dom_document_browsing_context_group_has_multiple_contexts(Node* document)
+{
+    return as<Document>(*document).browsing_context_group_has_multiple_contexts();
 }
 
 bool Document::browsing_context_group_has_multiple_contexts() const
@@ -914,7 +899,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_browsing_context);
     visitor.visit(m_active_element);
     visitor.visit(m_accessibility_focus_target);
-    visitor.visit(m_text_fragment_ranges);
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_history);
     visitor.visit(m_navigation_timing_entry);
@@ -1059,66 +1043,6 @@ void Document::note_selection_changed()
     request_frame_for_pending_repaint();
     if (editing_follows_caret())
         web_page_did_change_selection(*this);
-}
-
-static Optional<Bindings::ScrollLogicalPosition> scroll_position_for_snap_alignment(CSS::StyleValue const& value)
-{
-    switch (value.to_keyword()) {
-    case CSS::Keyword::Start:
-        return Bindings::ScrollLogicalPosition::Start;
-    case CSS::Keyword::Center:
-        return Bindings::ScrollLogicalPosition::Center;
-    case CSS::Keyword::End:
-        return Bindings::ScrollLogicalPosition::End;
-    default:
-        return {};
-    }
-}
-
-struct ScrollSnapAlignment {
-    Optional<Bindings::ScrollLogicalPosition> block;
-    Optional<Bindings::ScrollLogicalPosition> inline_;
-};
-
-// https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-align
-// The alignments the element's scroll-snap-align gives it in the block and inline axes, where it gives one.
-static ScrollSnapAlignment scroll_snap_alignment_of(Element const& element)
-{
-    auto style = element.computed_style();
-    if (!style)
-        return {};
-    auto value = style->computed_style_value(CSS::PropertyID::ScrollSnapAlign);
-    if (!value)
-        return {};
-    if (value->is_value_list() && value->as_value_list().size() > 0) {
-        auto values = value->as_value_list().values();
-        return { scroll_position_for_snap_alignment(values.first()), scroll_position_for_snap_alignment(values.last()) };
-    }
-    auto position = scroll_position_for_snap_alignment(*value);
-    return { position, position };
-}
-
-// Scrolls an element that a fragment indicates into view with block "start" and inline "nearest", unless its
-// scroll-snap-align says otherwise.
-static void scroll_element_fragment_into_view(Document& document, Element& element)
-{
-    auto block = Bindings::ScrollLogicalPosition::Start;
-    auto inline_ = Bindings::ScrollLogicalPosition::Nearest;
-
-    // https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-area
-    // The UA should use the element's scroll snap area to determine which area to bring into view, even when snapping
-    // is off or not applied on this element.
-    // INTEROP: The spec does not say how to align that area. The element's scroll-snap-align decides it where it gives
-    //          an alignment, as Gecko does.
-    // NB: Layout is brought up to date first, as a container query can give the element another alignment once it
-    //     knows its container's new size.
-    document.update_layout(UpdateLayoutReason::ElementScrollIntoView);
-    auto snap_alignment = scroll_snap_alignment_of(element);
-    if (snap_alignment.block.has_value())
-        block = *snap_alignment.block;
-    if (snap_alignment.inline_.has_value())
-        inline_ = *snap_alignment.inline_;
-    web_dom_scroll_into_view(&element, nullptr, Bindings::ScrollBehavior::Auto, block, inline_);
 }
 
 void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
@@ -3289,19 +3213,6 @@ void Document::report_accessibility_focus()
     }
 }
 
-void Document::set_target_element(GC::Ptr<Element> element)
-{
-    GC::Ptr<Node> old_target_element = m_document_core.target_element;
-    if (old_target_element.ptr() == element.ptr())
-        return;
-
-    CSS::StyleEngineFFI::style_engine_invalidate_after_pseudo_class_state_change(CSS::StyleEngineFFI::FfiStateFact::Target, old_target_element.ptr(), element.ptr());
-
-    m_document_core.target_element = element;
-
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
 // NB: What flushing the autofocus candidates asks of C++, see Rust/src/html/focus.rs.
 bool RustFFI::web_dom_document_top_level_traversable_is_navigable_of(Node* document, Node* top_document)
 {
@@ -3369,50 +3280,13 @@ void Document::set_accessibility_focus_target(GC::Ptr<Element> element)
 }
 
 // https://wicg.github.io/scroll-to-text-fragment/#urls-in-ua-features
-void Document::update_text_fragment_indication_visibility(bool visible)
+void RustFFI::web_dom_document_update_text_fragment_indication_visibility(Node* node, bool visible)
 {
-    auto navigable = this->navigable();
-    if (!navigable || !navigable->is_top_level_traversable() || !is_fully_active())
+    auto& document = as<Document>(*node);
+    auto navigable = document.navigable();
+    if (!navigable || !navigable->is_top_level_traversable() || !document.is_fully_active())
         return;
-    page().client().page_did_set_text_fragment_indication_visibility(visible);
-}
-
-static void invalidate_text_fragment_range_paint(Vector<GC::Ref<Range>> const& ranges)
-{
-    // Text-fragment indication spans are generated while recording foreground paint commands.
-    // Invalidate the paintables covered by the ranges so cached commands cannot retain an old
-    // indication or omit a new one.
-    for (auto const& range : ranges) {
-        range->common_ancestor_container()->for_each_in_inclusive_subtree_of_type<Text>([&](Text& text) {
-            if (range->intersects_node(text))
-                text.set_needs_repaint(InvalidateDisplayList::PaintCommands);
-            return TraversalDecision::Continue;
-        });
-    }
-}
-
-// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-void Document::clear_pending_text_directives()
-{
-    // 1. Set pending text directives to null.
-    m_pending_text_directives.clear();
-    if (m_text_fragment_ranges.is_empty())
-        update_text_fragment_indication_visibility(false);
-}
-
-// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-GC::RootVector<GC::Ref<Range>> Document::invoke_text_directives(String const& fragment_directive)
-{
-    GC::RootVector<GC::Ref<Range>> ranges;
-    update_layout(UpdateLayoutReason::DocumentFindMatchingText);
-    Layout::ForcedReadScope read { *this };
-    RustFFI::rust_html_invoke_text_directives(
-        this, layout_node_arena().host(), read,
-        fragment_directive.bytes().data(), fragment_directive.bytes().size(), &ranges,
-        [](void* context, Node const* start_node, u32 start_offset, Node const* end_node, u32 end_offset) {
-            static_cast<GC::RootVector<GC::Ref<Range>>*>(context)->append(Range::create(const_cast<Node&>(*start_node), start_offset, const_cast<Node&>(*end_node), end_offset));
-        });
-    return ranges;
+    document.page().client().page_did_set_text_fragment_indication_visibility(visible);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
@@ -3459,444 +3333,17 @@ Optional<URL::URL> Document::generate_text_fragment_url(Range const& range, URL:
     return result;
 }
 
-// https://wicg.github.io/scroll-to-text-fragment/#indicating-the-text-match
-void Document::dismiss_text_fragment_indication()
+void RustFFI::web_dom_document_set_needs_to_record_display_list(Node* document)
 {
-    invalidate_text_fragment_range_paint(m_text_fragment_ranges);
-    m_text_fragment_ranges.clear();
-    m_pending_text_directives.clear();
-    update_text_fragment_indication_visibility(false);
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#the-indicated-part-of-the-document
-// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-Document::IndicatedPart Document::determine_the_indicated_part()
-{
-    // For an HTML document document, the following processing model must be followed to determine its indicated part:
-
-    // 1. Let text directives be the document's pending text directives.
-    auto const& text_directives = m_pending_text_directives;
-
-    // 2. If text directives is non-null then:
-    if (text_directives.has_value() && !text_directives->is_empty()) {
-        // 1. Let ranges be a list that is the result of running the invoke text directives steps
-        //    with text directives and the document.
-        auto ranges = invoke_text_directives(*text_directives);
-        invalidate_text_fragment_range_paint(m_text_fragment_ranges);
-        m_text_fragment_ranges.clear();
-        m_text_fragment_ranges.extend(ranges);
-        invalidate_text_fragment_range_paint(m_text_fragment_ranges);
-
-        // 2. If ranges is non-empty, then:
-        if (!ranges.is_empty()) {
-            // 1. Let firstRange be the first item of ranges.
-            auto first_range = ranges.first();
-
-            // 2. Visually indicate each range in ranges in an implementation-defined way. The
-            //    indication must not be observable from author script. See Indicating The Text Match.
-            // NB: The ranges are retained privately and painted in the text-fragment indication pass.
-            update_text_fragment_indication_visibility(true);
-
-            // 3. Set firstRange as document's indicated part, return.
-            return GC::Ptr<Range> { first_range };
-        }
-
-        // AD-HOC: Do not fall back to an element fragment until parsing has stopped and the final
-        //         text search has completed.
-        return static_cast<Element*>(nullptr);
-    }
-
-    // 3. Let fragment be document's URL's fragment.
-    auto fragment = url().fragment();
-
-    // 4. If fragment is the empty string, then return the special value top of the document.
-    if (!fragment.has_value() || fragment->is_empty())
-        return Document::TopOfTheDocument {};
-
-    // 5. Let potentialIndicatedElement be the result of finding a potential indicated element given document and fragment.
-    auto fragment_as_utf16 = utf16_string_from_url_ascii(*fragment);
-    auto* potential_indicated_element = find_a_potential_indicated_element(fragment_as_utf16);
-
-    // 6. If potentialIndicatedElement is not null, then return potentialIndicatedElement.
-    if (potential_indicated_element)
-        return potential_indicated_element;
-
-    // 7. Let fragmentBytes be the result of percent-decoding fragment.
-    // 8. Let decodedFragment be the result of running UTF-8 decode without BOM on fragmentBytes.
-    auto decoded_fragment = Utf16String::from_utf8_with_replacement_character(URL::percent_decode(*fragment), Utf16String::WithBOMHandling::No);
-
-    // 9. Set potentialIndicatedElement to the result of finding a potential indicated element given document and decodedFragment.
-    potential_indicated_element = find_a_potential_indicated_element(decoded_fragment);
-
-    // 10. If potentialIndicatedElement is not null, then return potentialIndicatedElement.
-    if (potential_indicated_element)
-        return potential_indicated_element;
-
-    // 11. If decodedFragment is an ASCII case-insensitive match for the string top, then return the top of the document.
-    if (decoded_fragment.utf16_view().equals_ignoring_ascii_case(u"top"sv))
-        return Document::TopOfTheDocument {};
-
-    // 12. Return null.
-    return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#find-a-potential-indicated-element
-Element* Document::find_a_potential_indicated_element(Utf16String const& fragment) const
-{
-    // To find a potential indicated element given a Document document and a string fragment, run these steps:
-
-    // 1. If there is an element in the document tree whose root is document and that has an ID equal to
-    //    fragment, then return the first such element in tree order.
-    if (auto const* element = RustFFI::rust_dom_get_element_by_id(this, fragment.raw_identity()))
-        return static_cast<Element*>(const_cast<Node*>(element));
-
-    // 2. If there is an a element in the document tree whose root is document that has a name attribute
-    //    whose value is equal to fragment, then return the first such element in tree order.
-    Element* element_with_name = nullptr;
-    root().for_each_in_subtree_of_type<Element>([&](Element const& element) {
-        if (element.name().has_value() && *element.name() == fragment) {
-            element_with_name = const_cast<Element*>(&element);
-            return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
-    });
-    if (element_with_name)
-        return element_with_name;
-
-    // 3. Return null.
-    return nullptr;
-}
-
-// https://drafts.csswg.org/css-transitions-2/#event-dispatch
-// https://www.w3.org/TR/css-animations-2/#event-dispatch
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#scroll-to-the-fragment-identifier
-void Document::scroll_to_the_fragment(bool allow_text_directive_scroll)
-{
-    scroll_to_the_fragment(determine_the_indicated_part(), allow_text_directive_scroll);
-}
-
-void Document::scroll_to_the_fragment(IndicatedPart const& indicated_part, bool allow_text_directive_scroll)
-{
-    // To scroll to the fragment given a Document document:
-
-    // 1. If document's indicated part is null, then set document's target element to null.
-    if (indicated_part.has<Element*>() && indicated_part.get<Element*>() == nullptr) {
-        set_target_element(nullptr);
-    }
-
-    // 2. Otherwise, if document's indicated part is top of the document, then:
-    else if (indicated_part.has<TopOfTheDocument>()) {
-        // 1. Set document's target element to null.
-        set_target_element(nullptr);
-
-        // 2. Scroll to the beginning of the document for document. [CSSOMVIEW]
-        scroll_to_the_beginning_of_the_document();
-
-        // 3. Return.
-        return;
-    }
-
-    // 3. Otherwise:
-    else {
-        // 1. Assert: document's indicated part is an element or it is a range.
-        VERIFY(indicated_part.has<Element*>() || indicated_part.has<GC::Ptr<Range>>());
-
-        // 2. Let scrollTarget be document's indicated part.
-        auto scroll_target = indicated_part;
-
-        // 3. Let target be scrollTarget.
-        GC::Ptr<Element> target;
-        if (scroll_target.has<Element*>())
-            target = scroll_target.get<Element*>();
-
-        auto const is_text_directive = scroll_target.has<GC::Ptr<Range>>();
-
-        // 4. If target is a range, then:
-        if (is_text_directive) {
-            // 1. If allow text directive scroll is false, return.
-            if (!allow_text_directive_scroll)
-                return;
-
-            auto range = scroll_target.get<GC::Ptr<Range>>();
-            VERIFY(range);
-
-            // INTEROP: The first common ancestor can be far larger than the matched passage. Other
-            //          engines use the start container's nearest element so that :target, reveal,
-            //          and focus effects stay attached to the beginning that is scrolled into view.
-            //          https://github.com/WICG/scroll-to-text-fragment/issues/259
-            //          The draft also does not define how to cross a shadow root when finding that
-            //          element. Follow the shadow host so a range beginning in a direct Text child
-            //          of a ShadowRoot still has a target.
-            //          https://github.com/WICG/scroll-to-text-fragment/issues/190
-            GC::Ptr<Node> target_node = range->start_container();
-            while (target_node && !is<Element>(*target_node))
-                target_node = target_node->parent_or_shadow_host();
-            if (target_node)
-                target = static_cast<Element*>(target_node.ptr());
-        }
-
-        // 5. Assert: target is an element.
-        if (!target)
-            return;
-
-        // 6. Set document's target element to target.
-        set_target_element(target);
-
-        // 7. Run the ancestor details revealing algorithm on target.
-        // 8. Run the ancestor hidden-until-found revealing algorithm on target.
-        //
-        // INTEROP: HTML has since combined those two algorithms into the ancestor revealing
-        //          algorithm. Run that current algorithm once so nested details and hidden=until-found
-        //          ancestors are revealed in tree order.
-        // https://html.spec.whatwg.org/multipage/interaction.html#ancestor-revealing-algorithm
-        auto run_the_ancestor_revealing_algorithm = [&] {
-            enum class RevealType {
-                UntilFound,
-                Details,
-            };
-
-            // 1. Let ancestorsToReveal be « ».
-            GC::RootVector<GC::Ref<Element>> ancestors_to_reveal;
-            Vector<RevealType> reveal_types;
-
-            // 2. Let ancestor be target.
-            GC::Ptr<Node> ancestor = target;
-
-            // 3. While ancestor has a parent node within the flat tree:
-            while (ancestor && ancestor->flat_tree_parent()) {
-                // 1. If ancestor has a hidden attribute in the Hidden Until Found state, then
-                //    append (ancestor, "until-found") to ancestorsToReveal.
-                if (auto* element = as_if<Element>(ancestor.ptr())) {
-                    auto const& hidden = element->get_attribute(HTML::AttributeNames::hidden);
-                    if (hidden.has_value() && hidden->equals_ignoring_ascii_case(u"until-found"sv)) {
-                        ancestors_to_reveal.append(*element);
-                        reveal_types.append(RevealType::UntilFound);
-                    }
-                }
-
-                // 2. If ancestor is slotted into the second slot of a details element which
-                //    does not have an open attribute, then append (ancestor's parent node,
-                //    "details") to ancestorsToReveal.
-                auto* parent_element = as_if<Element>(ancestor->flat_tree_parent());
-                if (parent_element
-                    && parent_element->namespace_uri() == Namespace::HTML
-                    && parent_element->local_name() == HTML::TagNames::details
-                    && !parent_element->has_attribute(HTML::AttributeNames::open)) {
-                    GC::Ptr<Node> first_summary;
-                    for (auto* child = parent_element->first_child(); child; child = child->next_sibling()) {
-                        auto* child_element = as_if<Element>(child);
-                        if (child_element
-                            && child_element->namespace_uri() == Namespace::HTML
-                            && child_element->local_name() == HTML::TagNames::summary) {
-                            first_summary = child;
-                            break;
-                        }
-                    }
-                    if (ancestor != first_summary) {
-                        ancestors_to_reveal.append(*parent_element);
-                        reveal_types.append(RevealType::Details);
-                    }
-                }
-
-                // 3. Set ancestor to the parent node of ancestor within the flat tree.
-                ancestor = ancestor->flat_tree_parent();
-            }
-
-            // 4. For each (ancestorToReveal, revealType) of ancestorsToReveal:
-            for (size_t i = 0; i < ancestors_to_reveal.size(); ++i) {
-                auto& ancestor_to_reveal = ancestors_to_reveal[i];
-                auto reveal_type = reveal_types[i];
-
-                // 1. If ancestorToReveal is not connected, then return.
-                if (!ancestor_to_reveal->is_connected())
-                    return;
-
-                // 2. If revealType is "until-found":
-                if (reveal_type == RevealType::UntilFound) {
-                    // 1. If ancestorToReveal's hidden attribute is not in the Hidden Until
-                    //    Found state, then return.
-                    auto const& hidden = ancestor_to_reveal->get_attribute(HTML::AttributeNames::hidden);
-                    if (!hidden.has_value() || !hidden->equals_ignoring_ascii_case(u"until-found"sv))
-                        return;
-
-                    // 2. Fire an event named beforematch at ancestorToReveal with the bubbles
-                    //    attribute initialized to true.
-                    auto event = Event::create(HTML::relevant_settings_object(*ancestor_to_reveal), HTML::EventNames::beforematch, { .bubbles = true });
-                    event->set_is_trusted(true);
-                    ancestor_to_reveal->dispatch_event(event);
-
-                    // 3. If ancestorToReveal is not connected, then return.
-                    if (!ancestor_to_reveal->is_connected())
-                        return;
-
-                    // 4. If ancestorToReveal's hidden attribute is not in the Hidden Until
-                    //    Found state, then return.
-                    auto const& hidden_after_event = ancestor_to_reveal->get_attribute(HTML::AttributeNames::hidden);
-                    if (!hidden_after_event.has_value() || !hidden_after_event->equals_ignoring_ascii_case(u"until-found"sv))
-                        return;
-
-                    // 5. Remove the hidden attribute from ancestorToReveal.
-                    ancestor_to_reveal->remove_attribute(HTML::AttributeNames::hidden);
-                }
-
-                // 3. Otherwise:
-                else {
-                    // 1. Assert: revealType is "details".
-                    VERIFY(reveal_type == RevealType::Details);
-
-                    // 2. If ancestorToReveal has an open attribute, then return.
-                    if (ancestor_to_reveal->has_attribute(HTML::AttributeNames::open))
-                        return;
-
-                    // 3. Set ancestorToReveal's open attribute to the empty string.
-                    ancestor_to_reveal->set_attribute_value(HTML::AttributeNames::open, Utf16String {});
-                }
-            }
-        };
-        run_the_ancestor_revealing_algorithm();
-
-        // AD-HOC: Revealing ancestors changes their layout participation. Refresh layout before
-        //         computing the range geometry used for scrolling.
-        if (is_text_directive)
-            update_layout(UpdateLayoutReason::RangeGetClientRects);
-
-        // 9. Let blockPosition be "center" if scrollTarget is a range, "start" otherwise.
-        auto const block_position = scroll_target.has<GC::Ptr<Range>>()
-            ? Bindings::ScrollLogicalPosition::Center
-            : Bindings::ScrollLogicalPosition::Start;
-
-        // 10. Scroll a target into view, with target set to scrollTarget, behavior set to "auto",
-        //     block set to blockPosition, and inline set to "nearest".
-        if (is_text_directive) {
-            web_dom_scroll_into_view(nullptr, scroll_target.get<GC::Ptr<Range>>().ptr(), Bindings::ScrollBehavior::Auto, block_position, Bindings::ScrollLogicalPosition::Nearest);
-        } else {
-            scroll_element_fragment_into_view(*this, *target);
-            if (auto navigable = this->navigable(); navigable && !is_completely_loaded()) {
-                m_element_fragment_scrolled_to_while_loading = *target;
-                m_viewport_scroll_offset_after_element_fragment_scroll = navigable->viewport_scroll_offset();
-            }
-        }
-
-        // 11. Run the focusing steps for target, with the Document's viewport as the fallback
-        //     target.
-        // NB: Text-fragment focus and the sequential focus navigation starting point are handled
-        //     without focusing a matching link in the dedicated text-fragment focus pass.
-        if (!is_text_directive)
-            RustFFI::rust_html_run_focusing_steps(target.ptr(), this, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-
-        // 12. Move the sequential focus navigation starting point to target.
-        move_sequential_focus_navigation_starting_point_to(target);
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#try-to-scroll-to-the-fragment
-void Document::try_to_scroll_to_the_fragment([[maybe_unused]] bool allow_text_directive_scroll)
-{
-    m_pending_text_directive_scroll_allowed = allow_text_directive_scroll;
-
-    // AD-HOC: The implementation-defined wait and queued navigation task from this algorithm are
-    //         supplied by the parser-progress, DOMContentLoaded, and load-completion lifecycle callers.
-
-    // 1. If the user agent has reason to believe the user is no longer interested in scrolling to
-    //    the fragment, then:
-    if (!is_fully_active()) {
-        // 1. Set pending text directives to null.
-        clear_pending_text_directives();
-
-        // 2. Abort these steps.
-        return;
-    }
-
-    // AD-HOC: Once a directive has matched, parser-progress retries only need to correct the
-    //         range's position after layout shifts. The DOMContentLoaded and load-completion passes still
-    //         repeat the search so script-driven changes to the matching text are observed.
-    if (!m_text_fragment_ranges.is_empty()) {
-        if (allow_text_directive_scroll) {
-            update_layout(UpdateLayoutReason::RangeGetClientRects);
-            web_dom_scroll_into_view(nullptr, m_text_fragment_ranges.first().ptr(), Bindings::ScrollBehavior::Auto, Bindings::ScrollLogicalPosition::Center, Bindings::ScrollLogicalPosition::Nearest);
-        }
-    } else {
-        scroll_to_the_fragment(allow_text_directive_scroll);
-    }
-
-    // AD-HOC: Ordinary element fragments retain Ladybird's existing eager attempt and parser-end
-    //         retry. The additional lifecycle retries are only needed when there is unmatched text to
-    //         find.
-    if (!m_pending_text_directives.has_value() || m_pending_text_directives->is_empty())
-        return;
-    if (!m_text_fragment_ranges.is_empty()) {
-        // AD-HOC: While a document is still loading, retain a successful directive so the parser's
-        //         load-completion pass can correct layout shifts in the absence of CSS scroll anchoring.
-        // https://drafts.csswg.org/css-scroll-anchoring/
-        if (is_completely_loaded()) {
-            clear_pending_text_directives();
-
-            // https://wicg.github.io/scroll-to-text-fragment/#scroll-on-navigation
-            // If a UA chooses not to scroll automatically, it must scroll a fallback element-id
-            // into view, if provided, regardless of whether a text fragment was matched.
-            if (!allow_text_directive_scroll)
-                scroll_to_the_fragment();
-        }
-        return;
-    }
-
-    // A same-document navigation in a completely loaded document has no further parser or load
-    // lifecycle milestones at which to retry. This is therefore its final search.
-    if (!is_completely_loaded())
-        return;
-
-    clear_pending_text_directives();
-
-    // https://wicg.github.io/scroll-to-text-fragment/#scroll-on-navigation
-    // If a UA chooses not to scroll automatically, it must scroll a fallback element-id into
-    // view, if provided, regardless of whether a text fragment was matched.
-    scroll_to_the_fragment();
-}
-
-// AD-HOC: Without CSS scroll anchoring, content that loads above the element a fragment scrolled to, while the document
-//         loads, moves the element down and out of view. So once the load completes, scroll the element into view
-//         again, unless something has scrolled the viewport since.
-// https://drafts.csswg.org/css-scroll-anchoring/
-void Document::scroll_to_the_element_fragment_again_if_nothing_scrolled_since()
-{
-    GC::Ptr<Element> element = exchange(m_element_fragment_scrolled_to_while_loading, nullptr).ptr();
-    auto scroll_offset = exchange(m_viewport_scroll_offset_after_element_fragment_scroll, {});
-    auto navigable = this->navigable();
-    if (!element || element.ptr() != target_element().ptr() || !scroll_offset.has_value() || !navigable
-        || navigable->viewport_scroll_offset() != *scroll_offset)
-        return;
-    scroll_element_fragment_into_view(*this, *element);
-}
-
-void Document::schedule_text_fragment_search_after_parser_progress(Badge<HTML::HTMLParser>)
-{
-    // AD-HOC: Retry unmatched text directives when the parser yields after making progress, rather
-    //         than polling on a timer. Coalesce parser runs until the queued task observes the resulting
-    //         DOM, mirroring the lifecycle-driven approach used by other engines.
-    if (m_text_fragment_parser_progress_search_pending
-        || !m_pending_text_directives.has_value()
-        || m_pending_text_directives->is_empty()
-        || policy_container()->force_load_at_top)
-        return;
-
-    m_text_fragment_parser_progress_search_pending = true;
-    HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
-        document->m_text_fragment_parser_progress_search_pending = false;
-        if (!document->m_pending_text_directives.has_value()
-            || document->m_pending_text_directives->is_empty()
-            || document->policy_container()->force_load_at_top)
-            return;
-
-        document->try_to_scroll_to_the_fragment(document->m_pending_text_directive_scroll_allowed);
-    }));
+    as<Document>(*document).set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
 }
 
 // https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
-void Document::scroll_to_the_beginning_of_the_document()
+void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
 {
     // FIXME: Actually implement this algorithm
-    if (auto navigable = this->navigable())
-        navigable->store_scroll_offset({ .node_id = unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, Painting::CompositorScrollRequest::ProgrammaticJump);
+    if (auto navigable = document->navigable())
+        navigable->store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, Painting::CompositorScrollRequest::ProgrammaticJump);
 }
 
 // Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
@@ -6013,13 +5460,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             auto const& fragment_directive = entry->directive_state()->value();
 
             // 2. Set document's pending text directives to the result of parsing fragment directive.
-            invalidate_text_fragment_range_paint(m_text_fragment_ranges);
-            m_text_fragment_ranges.clear();
-            // NB: The text directives are parsed again when they are invoked, so keep the fragment directive where it
-            //     holds any.
-            auto holds_text_directives = fragment_directive.has_value()
-                && RustFFI::rust_html_fragment_directive_has_text_directives(fragment_directive->bytes().data(), fragment_directive->bytes().size());
-            m_pending_text_directives = holds_text_directives ? *fragment_directive : String {};
+            RustFFI::rust_html_set_pending_text_directives(this, fragment_directive.has_value() ? fragment_directive->bytes() : ReadonlyBytes {});
         }
 
         // 3. Set document's latest entry to entry.
@@ -6036,7 +5477,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
         // A traversal can reactivate an existing Document with a different directive state. Unlike a newly-created
         // Document, it will not reach the parser-completion scrolling path, so retry it here.
         if (!document_is_new && user_involvement.has_value() && text_directive_state_changed)
-            try_to_scroll_to_the_fragment(allow_text_directive_scroll);
+            RustFFI::rust_html_try_to_scroll_to_the_fragment(this, allow_text_directive_scroll);
 
         // 5. If documentIsNew is false, then:
         if (!document_is_new) {
@@ -6121,7 +5562,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
 
         // 3. If scrollingBlockedInNewDocument is false, try to scroll to the fragment for document.
         if (!scrolling_blocked_in_new_document)
-            try_to_scroll_to_the_fragment(allow_text_directive_scroll);
+            RustFFI::rust_html_try_to_scroll_to_the_fragment(this, allow_text_directive_scroll);
 
         // AD-HOC: The content scripts of extensions that run at document_start run once the document is active and its
         //         history entry and navigation API entries are set up, before any script of the document.

@@ -194,12 +194,12 @@ Optional<Snapshot> CompositorHost::snapshot_image(Layout::RustFFI::FfiImageRaste
     return connection->snapshot_image(image, size);
 }
 
-Optional<Snapshot> CompositorHost::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
+Optional<Snapshot> CompositorHost::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
 {
     auto* connection = compositor_connection();
     if (!connection)
         return {};
-    return connection->snapshot_element(document, document_host, read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size, point_in_viewport, size, point_in_raster);
+    return connection->snapshot_element(document, document_host, read, viewport, inputs, element, publish, maximum_size, point_in_viewport, size, point_in_raster);
 }
 
 Optional<Gfx::FloatRect> CompositorHost::drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)

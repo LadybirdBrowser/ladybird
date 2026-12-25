@@ -121,6 +121,7 @@ use crate::html::form_owner::is_listed;
 use crate::html::fragment_fast_path;
 use crate::html::fragment_fast_path::newline_then_spaces_length;
 use crate::html::fragment_fast_path::newline_then_spaces_string;
+use crate::html::fragment_scrolling::schedule_text_fragment_search_after_parser_progress;
 use crate::html::html_element::the_html_element;
 use crate::html::link;
 use crate::html::presentational_hints::attribute;
@@ -171,8 +172,6 @@ pub enum EncodingConfidence {
 }
 
 unsafe extern "C" {
-    /// Lets `document` know that its parser made progress.
-    fn web_html_parser_did_run(document: &NodeCell);
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
     fn web_html_parser_perform_pre_progress_microtask_checkpoint();
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
@@ -1647,8 +1646,7 @@ impl HtmlParser {
         }
 
         if self.document().document_core().parser() == Some(NonNull::from(self)) {
-            // SAFETY: The document is live.
-            unsafe { web_html_parser_did_run(self.document().cell()) };
+            schedule_text_fragment_search_after_parser_progress(&mut run.main_thread, self.document());
         }
     }
 

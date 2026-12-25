@@ -71,7 +71,6 @@ bool web_html_navigation_is_same_origin_domain_with_element_document(DOM::Docume
 void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*);
 void web_html_navigation_inform_the_navigation_api_about_aborting_navigation(DOM::Document*);
 void web_html_navigation_restore_scroll_position_data(Window*);
-void web_html_navigation_scroll_to_the_fragment(Window*);
 void web_html_navigation_reset_the_focus(Window*);
 }
 
@@ -395,28 +394,6 @@ void web_html_navigation_restore_scroll_position_data(Window* window)
     if (auto navigable = window->navigable()) {
         if (auto entry = navigable->active_session_history_entry())
             navigable->restore_scroll_position_data(*entry);
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#process-scroll-behavior
-void web_html_navigation_scroll_to_the_fragment(Window* window)
-{
-    // 4. Otherwise:
-    // 1. Let document be event's relevant global object's associated Document.
-    auto& document = window->associated_document();
-
-    // 2. If document's indicated part is null, then scroll to the beginning of the document given document. [CSSOMVIEW]
-    auto indicated_part = document.determine_the_indicated_part();
-    if (indicated_part.has<DOM::Element*>() && indicated_part.get<DOM::Element*>() == nullptr) {
-        // INTEROP: Other browsers also clear the document's target element here, as scrolling to the fragment
-        //          does when the indicated part is null.
-        document.set_target_element(nullptr);
-        document.scroll_to_the_beginning_of_the_document();
-    }
-
-    // 3. Otherwise, scroll to the fragment given document.
-    else {
-        document.scroll_to_the_fragment(indicated_part);
     }
 }
 

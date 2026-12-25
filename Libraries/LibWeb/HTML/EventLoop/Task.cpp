@@ -147,6 +147,7 @@ namespace Web::DOM::RustFFI {
 static_assert(to_underlying(TaskSource::DOMManipulation) == to_underlying(HTML::Task::Source::DOMManipulation));
 static_assert(to_underlying(TaskSource::UserInteraction) == to_underlying(HTML::Task::Source::UserInteraction));
 static_assert(to_underlying(TaskSource::Networking) == to_underlying(HTML::Task::Source::Networking));
+static_assert(to_underlying(TaskSource::NavigationAndTraversal) == to_underlying(HTML::Task::Source::NavigationAndTraversal));
 static_assert(to_underlying(TaskSource::Embed) == to_underlying(HTML::Task::Source::Embed));
 
 static_assert(to_underlying(TaskRetention::DroppedWithDocument) == to_underlying(HTML::Task::Retention::DroppedWithDocument));

@@ -734,22 +734,13 @@ public:
     void will_change_focused_area();
     void did_change_focused_area();
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
-    void move_sequential_focus_navigation_starting_point_to(GC::Ptr<Node> node) { m_document_core.sequential_focus_navigation_starting_point = node; }
-
     Element const* active_element() const;
     void set_active_element(GC::Ptr<Element>);
 
     GC::Ptr<Node const> target_element() const { return m_document_core.target_element; }
-    void set_target_element(GC::Ptr<Element>);
 
     Element const* accessibility_focus_target() const { return m_accessibility_focus_target.ptr(); }
     void set_accessibility_focus_target(GC::Ptr<Element>);
-
-    void try_to_scroll_to_the_fragment(bool allow_text_directive_scroll = false);
-    void schedule_text_fragment_search_after_parser_progress(Badge<HTML::HTMLParser>);
-    void scroll_to_the_fragment(bool allow_text_directive_scroll = false);
-    void scroll_to_the_beginning_of_the_document();
 
     bool created_for_appropriate_template_contents() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS; }
 
@@ -807,11 +798,6 @@ public:
     bool completely_loaded_deferred() const { return m_completely_loaded_deferred; }
     void queue_navigation_timing_entry();
 
-    // NB: The fragment directive whose text directives are pending, or the empty string where it holds none.
-    Optional<String> const& pending_text_directives() const { return m_pending_text_directives; }
-    void clear_pending_text_directives();
-    GC::RootVector<GC::Ref<Range>> invoke_text_directives(String const& fragment_directive);
-
     // NB: Callers outside LibWeb reach the focusing steps and the unfocusing steps through the document.
     void run_focusing_steps(Node& new_focus_target, HTML::FocusTrigger = HTML::FocusTrigger::Other);
     // Sequential focus navigation that another process carries on into this document's navigable, or from a navigable
@@ -820,13 +806,7 @@ public:
     void navigate_focus_sequentially_from_container(Node& container, bool forward);
     bool selection_is_eligible_for_text_fragment_generation(Range const&) const;
     Optional<URL::URL> generate_text_fragment_url(Range const&, URL::URL const& current_url);
-    ReadonlySpan<GC::Ref<Range>> text_fragment_ranges() const { return m_text_fragment_ranges; }
-    void dismiss_text_fragment_indication();
-    bool pending_text_directive_scroll_allowed() const { return m_pending_text_directive_scroll_allowed; }
-    void scroll_to_the_element_fragment_again_if_nothing_scrolled_since();
     bool check_if_a_text_directive_can_be_scrolled(Optional<URL::Origin> const&, Optional<HTML::UserNavigationInvolvement>);
-    bool text_directive_user_activation() const { return m_text_directive_user_activation; }
-    void set_text_directive_user_activation(bool value) { m_text_directive_user_activation = value; }
     bool browsing_context_group_has_multiple_contexts() const;
     bool browsing_context_group_has_remote_contexts() const { return m_browsing_context_group_has_remote_contexts; }
 
@@ -1175,12 +1155,6 @@ public:
     bool video_intersects_viewport(HTML::HTMLVideoElement const&) const;
 
     void shared_declarative_refresh_steps(Utf16View input, GC::Ptr<HTML::HTMLMetaElement const> meta_element = nullptr);
-
-    struct TopOfTheDocument { };
-    using IndicatedPart = Variant<Element*, GC::Ptr<Range>, TopOfTheDocument>;
-    IndicatedPart determine_the_indicated_part();
-    void scroll_to_the_fragment(IndicatedPart const&, bool allow_text_directive_scroll = false);
-    void update_text_fragment_indication_visibility(bool visible);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }
@@ -1602,8 +1576,6 @@ private:
 
     void evaluate_media_rules();
 
-    Element* find_a_potential_indicated_element(Utf16String const& fragment) const;
-
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)
     {
@@ -1739,14 +1711,6 @@ private:
     bool m_ready_for_post_load_tasks { false };
     bool m_opened_contents_still_loading { false };
 
-    Optional<String> m_pending_text_directives;
-    Vector<GC::Ref<Range>> m_text_fragment_ranges;
-    bool m_pending_text_directive_scroll_allowed { false };
-    bool m_text_fragment_parser_progress_search_pending { false };
-
-    // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
-    // Each Document has a text directive user activation, which is a boolean, initially false.
-    bool m_text_directive_user_activation { false };
     bool m_browsing_context_group_has_remote_contexts { false };
     HTTP::CacheMode m_navigation_cache_mode { HTTP::CacheMode::Default };
     bool m_created_for_a_history_traversal { false };
@@ -1985,11 +1949,6 @@ private:
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_ids;
 
     Optional<AK::UnixDateTime> m_last_modified;
-
-    // The element the fragment last scrolled into view while the document loaded, and the viewport's scroll offset that
-    // scroll left, so that the load can correct a layout shift above the element.
-    GC::Weak<Element> m_element_fragment_scrolled_to_while_loading;
-    Optional<CSSPixelPoint> m_viewport_scroll_offset_after_element_fragment_scroll;
 
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
 

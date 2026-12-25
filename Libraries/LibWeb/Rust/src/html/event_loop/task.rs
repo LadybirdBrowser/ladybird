@@ -49,6 +49,7 @@ pub enum TaskSource {
     DOMManipulation = 1,
     UserInteraction = 2,
     Networking = 3,
+    NavigationAndTraversal = 12,
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#embed-task-source
     Embed = 30,
 }

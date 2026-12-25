@@ -163,9 +163,6 @@ void HTMLParser::abort(UpdateReadiness update_readiness)
 enum class TheEndQuery : u8 {
     IsFullyActive,
     ForceLoadAtTop,
-    HasPendingTextDirectives,
-    PendingTextDirectiveScrollAllowed,
-    HasTextFragmentRanges,
 };
 
 enum class TheEndOperation : u8 {
@@ -176,8 +173,6 @@ enum class TheEndOperation : u8 {
     NotifyOfReadiness,
     DiscardSpeculativePreloads,
     UpdateLayoutIfContainerIsRendered,
-    ScrollToTheFragment,
-    ScrollToTheFragmentAllowingTextDirectiveScroll,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
     SetDOMContentLoadedEventEndTime,
@@ -188,8 +183,6 @@ enum class TheEndOperation : u8 {
     SetLoadEventStartTime,
     LogLoadStatsEvent,
     FireLoadEventAtWindow,
-    ClearPendingTextDirectives,
-    ScrollToTheElementFragmentAgainIfNothingScrolledSince,
     InvokeWebDriverBiDiLoadComplete,
     ClearDuringLoadingNavigationId,
     SetLoadEventEndTime,
@@ -214,7 +207,6 @@ void rust_html_the_end_timed_out(DOM::Document&);
 
 bool web_html_the_end_query(DOM::Document&, TheEndQuery);
 void web_html_the_end_run(DOM::Document&, TheEndOperation);
-DOM::Element* web_html_the_end_indicated_element(DOM::Document&);
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement&);
 void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
 void web_html_the_end_defer_progress_check(DOM::Document&, Platform::Timer&);
@@ -247,12 +239,6 @@ bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
         return document.is_fully_active();
     case TheEndQuery::ForceLoadAtTop:
         return document.policy_container()->force_load_at_top;
-    case TheEndQuery::HasPendingTextDirectives:
-        return document.pending_text_directives().has_value() && !document.pending_text_directives()->is_empty();
-    case TheEndQuery::PendingTextDirectiveScrollAllowed:
-        return document.pending_text_directive_scroll_allowed();
-    case TheEndQuery::HasTextFragmentRanges:
-        return !document.text_fragment_ranges().is_empty();
     }
     VERIFY_NOT_REACHED();
 }
@@ -322,12 +308,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         }
         document.update_layout(DOM::UpdateLayoutReason::DocumentReadinessComplete);
         return;
-    case TheEndOperation::ScrollToTheFragment:
-        document.scroll_to_the_fragment();
-        return;
-    case TheEndOperation::ScrollToTheFragmentAllowingTextDirectiveScroll:
-        document.scroll_to_the_fragment(true);
-        return;
     case TheEndOperation::SetDOMContentLoadedEventStartTime:
         document.load_timing_info().dom_content_loaded_event_start_time = current_high_resolution_time_of(document);
         return;
@@ -366,12 +346,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         window.dispatch_event_with_legacy_target_override(DOM::Event::create(EventNames::load, current_high_resolution_time_of(window)));
         return;
     }
-    case TheEndOperation::ClearPendingTextDirectives:
-        document.clear_pending_text_directives();
-        return;
-    case TheEndOperation::ScrollToTheElementFragmentAgainIfNothingScrolledSince:
-        document.scroll_to_the_element_fragment_again_if_nothing_scrolled_since();
-        return;
     case TheEndOperation::InvokeWebDriverBiDiLoadComplete:
         invoke_webdriver_bidi_navigation_event(document, "browsingContext.load"sv);
         return;
@@ -398,12 +372,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     }
     VERIFY_NOT_REACHED();
-}
-
-DOM::Element* web_html_the_end_indicated_element(DOM::Document& document)
-{
-    auto indicated_part = document.determine_the_indicated_part();
-    return indicated_part.has<DOM::Element*>() ? indicated_part.get<DOM::Element*>() : nullptr;
 }
 
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement& svg_element)
@@ -552,11 +520,6 @@ void web_html_parser_perform_pre_progress_microtask_checkpoint();
 void web_html_parser_set_document_encoding(DOM::Document&, ReadonlyBytes encoding_name);
 void web_html_parser_set_document_source(DOM::Document&, FlatPtr source);
 void web_html_parser_defer_resume_check(HTMLParser&);
-}
-
-extern "C" void web_html_parser_did_run(DOM::Document& document)
-{
-    document.schedule_text_fragment_search_after_parser_progress(HTMLParser::badge());
 }
 
 extern "C" void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty()

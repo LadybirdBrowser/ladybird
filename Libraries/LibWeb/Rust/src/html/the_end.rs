@@ -32,6 +32,11 @@ use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::html::fragment_scrolling::{
+    IndicatedPart, clear_pending_text_directives, determine_the_indicated_part, has_pending_text_directives,
+    has_text_fragment_ranges, pending_text_directive_scroll_is_allowed,
+    scroll_to_the_element_fragment_again_if_nothing_scrolled_since, scroll_to_the_fragment,
+};
 use crate::html::parser::HtmlParser;
 use crate::html::script;
 use crate::stage::MainThread;
@@ -59,9 +64,6 @@ enum Phase {
 enum Query {
     IsFullyActive,
     ForceLoadAtTop,
-    HasPendingTextDirectives,
-    PendingTextDirectiveScrollAllowed,
-    HasTextFragmentRanges,
 }
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -84,8 +86,6 @@ enum Operation {
     NotifyOfReadiness,
     DiscardSpeculativePreloads,
     UpdateLayoutIfContainerIsRendered,
-    ScrollToTheFragment,
-    ScrollToTheFragmentAllowingTextDirectiveScroll,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
     SetDOMContentLoadedEventEndTime,
@@ -96,8 +96,6 @@ enum Operation {
     SetLoadEventStartTime,
     LogLoadStatsEvent,
     FireLoadEventAtWindow,
-    ClearPendingTextDirectives,
-    ScrollToTheElementFragmentAgainIfNothingScrolledSince,
     InvokeWebDriverBiDiLoadComplete,
     ClearDuringLoadingNavigationId,
     SetLoadEventEndTime,
@@ -123,8 +121,6 @@ unsafe extern "C" {
     fn web_html_the_end_query(document: &NodeCell, query: Query) -> bool;
     /// NB: Can run script.
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
-    /// The element that is the indicated part of the Document, or null.
-    fn web_html_the_end_indicated_element(document: &NodeCell) -> Option<NonNull<NodeCell>>;
     /// Fires an event named load at the svg element `svg`. NB: Runs script.
     fn web_html_the_end_fire_load_event_at_svg_element(svg: &NodeCell);
     /// Queues a global task on the DOM manipulation task source given the Document's relevant global object, which runs
@@ -375,11 +371,21 @@ fn parser_was_replaced_or_aborted(document: &NodeCell, parser: Option<NonNull<Ht
         || core.has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted)
 }
 
-fn scroll_to_the_pending_text_directive(document: &NodeCell) {
-    if query(document, Query::PendingTextDirectiveScrollAllowed) {
-        run(document, Operation::ScrollToTheFragmentAllowingTextDirectiveScroll);
-    } else {
-        run(document, Operation::ScrollToTheFragment);
+/// https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
+pub(super) fn force_load_at_top(document: NodeRef) -> bool {
+    query(document.cell(), Query::ForceLoadAtTop)
+}
+
+fn scroll_to_the_pending_text_directive(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let allow_text_directive_scroll = pending_text_directive_scroll_is_allowed(document);
+    scroll_to_the_fragment(main_thread, document, allow_text_directive_scroll);
+}
+
+/// The element that is the indicated part of `document`, or none.
+fn indicated_element(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<NodeCell>> {
+    match determine_the_indicated_part(main_thread, document) {
+        IndicatedPart::Element(element) => Some(NonNull::from(element.cell())),
+        _ => None,
     }
 }
 
@@ -433,9 +439,8 @@ impl EndState {
             && !script::has_a_style_sheet_that_is_blocking_scripts(document_ref)
         {
             self.fragment_target_awaiting_style_sheets.set(None);
-            // SAFETY: The document is live.
-            if unsafe { web_html_the_end_indicated_element(document) } == Some(target) {
-                run(document, Operation::ScrollToTheFragment);
+            if indicated_element(&mut main_thread, document_ref) == Some(target) {
+                scroll_to_the_fragment(&mut main_thread, document_ref, false);
                 if self.is_cancelled() {
                     return;
                 }
@@ -471,7 +476,7 @@ impl EndState {
                     script::remove_first_script_to_execute_when_parsing_has_finished(document_ref);
                 }
 
-                self.advance_to_dom_content_loaded_phase(document);
+                self.advance_to_dom_content_loaded_phase(&mut main_thread, document_ref);
             }
             Phase::WaitingForDOMContentLoaded => {
                 // NB: The task queued by advance_to_dom_content_loaded_phase() advances the state once it has run.
@@ -510,27 +515,21 @@ impl EndState {
         }
     }
 
-    fn advance_to_dom_content_loaded_phase(&self, document: &NodeCell) {
+    fn advance_to_dom_content_loaded_phase(&self, main_thread: &mut MainThread<'_>, document: NodeRef) {
         // AD-HOC: We need to scroll to the fragment on page load somewhere.
         // But a script that ran in step 5 above may have scrolled the page already,
         // so only do this if there is an actual fragment to avoid resetting the scroll position unexpectedly.
         // Spec bug: https://github.com/whatwg/html/issues/10914
         // https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
         // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-        if !query(document, Query::ForceLoadAtTop) {
-            if query(document, Query::HasPendingTextDirectives) {
-                scroll_to_the_pending_text_directive(document);
-            } else {
-                // SAFETY: The document is live.
-                let indicated_element = unsafe { web_html_the_end_indicated_element(document) };
-                if let Some(indicated_element) = indicated_element {
-                    // SAFETY: The document is live, and the steps run on the main thread.
-                    let (_, document_ref) = unsafe { main_thread_and_node(document) };
-                    if script::has_a_style_sheet_that_is_blocking_scripts(document_ref) {
-                        self.fragment_target_awaiting_style_sheets.set(Some(indicated_element));
-                    } else {
-                        run(document, Operation::ScrollToTheFragment);
-                    }
+        if !force_load_at_top(document) {
+            if has_pending_text_directives(document) {
+                scroll_to_the_pending_text_directive(main_thread, document);
+            } else if let Some(indicated_element) = indicated_element(main_thread, document) {
+                if script::has_a_style_sheet_that_is_blocking_scripts(document) {
+                    self.fragment_target_awaiting_style_sheets.set(Some(indicated_element));
+                } else {
+                    scroll_to_the_fragment(main_thread, document, false);
                 }
             }
         }
@@ -540,7 +539,7 @@ impl EndState {
         // 6. Queue a global task on the DOM manipulation task source given the Document's relevant global object to
         //    run the following substeps:
         // SAFETY: The document is live.
-        unsafe { web_html_the_end_queue_task(document, self.timeout, Task::FireDOMContentLoaded) };
+        unsafe { web_html_the_end_queue_task(document.cell(), self.timeout, Task::FireDOMContentLoaded) };
     }
 
     // NB: The substeps of the task of step 6.
@@ -565,8 +564,8 @@ impl EndState {
         // AD-HOC: Retain unmatched directives through the rest of the loading lifecycle. A load handler or
         //         load-delaying resource can make additional searchable content available, and the load-completion
         //         pass below performs the final search.
-        if query(document, Query::HasPendingTextDirectives) && !query(document, Query::ForceLoadAtTop) {
-            scroll_to_the_pending_text_directive(document);
+        if has_pending_text_directives(document_ref) && !force_load_at_top(document_ref) {
+            scroll_to_the_pending_text_directive(main_thread, document_ref);
         }
 
         // 3. Set the Document's load timing info's DOM content loaded event end time to the current high resolution
@@ -725,39 +724,39 @@ impl EndState {
             return;
         }
 
+        // SAFETY: The document is live, and the steps run on the main thread.
+        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+
         // AD-HOC: Perform the final lifecycle-driven text-fragment search after all
         //         load-event-delaying resources have settled and the load event has run. This also
         //         observes content added by a load handler and corrects layout shifts in the absence of
         //         CSS scroll anchoring.
         // https://drafts.csswg.org/css-scroll-anchoring/
-        if query(document, Query::HasPendingTextDirectives) {
-            let scrolling_blocked_in_new_document = query(document, Query::ForceLoadAtTop);
+        if has_pending_text_directives(document_ref) {
+            let scrolling_blocked_in_new_document = force_load_at_top(document_ref);
             if !scrolling_blocked_in_new_document {
-                scroll_to_the_pending_text_directive(document);
+                scroll_to_the_pending_text_directive(&mut main_thread, document_ref);
             }
 
-            let text_fragment_was_found = query(document, Query::HasTextFragmentRanges);
+            let text_fragment_was_found = has_text_fragment_ranges(document_ref);
 
             // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
             // 1. If pending text directives is not null, then:
             // 1. Set pending text directives to null.
-            run(document, Operation::ClearPendingTextDirectives);
+            clear_pending_text_directives(&mut main_thread, document_ref);
 
             if !scrolling_blocked_in_new_document
-                && (!text_fragment_was_found || !query(document, Query::PendingTextDirectiveScrollAllowed))
+                && (!text_fragment_was_found || !pending_text_directive_scroll_is_allowed(document_ref))
             {
                 // https://wicg.github.io/scroll-to-text-fragment/#scroll-on-navigation
                 // If a UA chooses not to scroll automatically, it must scroll a fallback element-id
                 // into view, if provided, regardless of whether a text fragment was matched.
-                run(document, Operation::ScrollToTheFragment);
+                scroll_to_the_fragment(&mut main_thread, document_ref, false);
             }
         }
 
-        if !query(document, Query::ForceLoadAtTop) {
-            run(
-                document,
-                Operation::ScrollToTheElementFragmentAgainIfNothingScrolledSince,
-            );
+        if !force_load_at_top(document_ref) {
+            scroll_to_the_element_fragment_again_if_nothing_scrolled_since(&mut main_thread, document_ref);
         }
 
         // 6. Invoke WebDriver BiDi load complete with the Document's browsing context, and a new WebDriver BiDi

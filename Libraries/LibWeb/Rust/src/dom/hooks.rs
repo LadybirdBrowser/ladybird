@@ -758,6 +758,29 @@ pub(crate) fn scroll_into_view(
     };
 }
 
+/// Scrolls `range` into view as [`scroll_into_view`] does an element. Can run layout and script.
+#[inline]
+pub(crate) fn scroll_range_into_view(
+    main_thread: &mut MainThread<'_>,
+    range: &RangeCell,
+    block: ScrollIntoViewAlignment,
+    inline: ScrollIntoViewAlignment,
+    scroll_mode: ScrollIntoViewMode,
+) {
+    let scroll_into_view = hooks(main_thread).element_steps.scroll_into_view;
+    // SAFETY: The callback is called on the main thread with a live range.
+    unsafe {
+        scroll_into_view(
+            NullableNodeRef::from(None),
+            Some(range),
+            ScrollIntoViewBehavior::Auto,
+            block,
+            inline,
+            scroll_mode,
+        );
+    };
+}
+
 /// Performs a scroll of `element` to `position` with the Bindings::ScrollBehavior `behavior`, where its document has a
 /// navigable, and resolves `promise`, a WebIDL::Promise or null, with the promise that returns, or else resolves it, see
 /// Bindings/Rust/src/html/navigable_scrolling/exports.rs. Can run layout, and script where `promise` is not null.

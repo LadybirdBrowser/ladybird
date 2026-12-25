@@ -20,7 +20,10 @@ use crate::css::css_enums::{keyword, visibility, white_space_collapse};
 use crate::css::display::FfiDisplay;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::attributes::HTML_NAMESPACE;
+use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::element::Element;
+use crate::dom::find_in_page::FoundRange;
+use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::html_serialization::serializes_as_void;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
@@ -186,7 +189,7 @@ fn parse_a_text_directive(text_directive_value: &[u8]) -> Option<TextDirectiveTe
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#text-directives
-fn parse_the_fragment_directive(fragment_directive: &[u8]) -> Vec<TextDirective> {
+pub(super) fn parse_the_fragment_directive(fragment_directive: &[u8]) -> Vec<TextDirective> {
     // AD-HOC: A fragment directive extracted from a URL is always ASCII. Session history may be restored from an
     //         untrusted serialized representation, so reject invalid restored values before parse_a_text_directive()
     //         reaches its specification assertion.
@@ -321,13 +324,13 @@ fn is_shadow_including_descendant_of(node: Node<'_>, ancestor: Node<'_>) -> bool
     false
 }
 
-fn is_in_namespace(element: Element<'_>, namespace: &str) -> bool {
+pub(super) fn is_in_namespace(element: Element<'_>, namespace: &str) -> bool {
     element
         .namespace()
         .is_some_and(|element_namespace| units_equal_ascii(element_namespace.units(), namespace))
 }
 
-fn local_name_is(element: Element<'_>, local_name: &str) -> bool {
+pub(super) fn local_name_is(element: Element<'_>, local_name: &str) -> bool {
     units_equal_ascii(element.local_name().units(), local_name)
 }
 
@@ -1572,84 +1575,56 @@ fn document_language(document: NodeRef) -> Vec<u16> {
     language
 }
 
-/// Whether the fragment directive C++ passes as `length` bytes at `fragment_directive` holds a text directive.
-/// https://wicg.github.io/scroll-to-text-fragment/#text-directives
-///
-/// # Safety
-///
-/// The bytes must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_fragment_directive_has_text_directives(
-    fragment_directive: *const u8,
-    length: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let fragment_directive = unsafe { ak::slice_from_raw_parts(fragment_directive, length) };
-    !parse_the_fragment_directive(fragment_directive).is_empty()
-}
-
-/// Called with the boundary points of each range that invoking text directives finds, in order.
-pub type TextDirectiveRangeAppend = unsafe extern "C" fn(
-    context: *mut c_void,
-    start_node: &NodeCell,
-    start_offset: u32,
-    end_node: &NodeCell,
-    end_offset: u32,
-);
-
-/// Runs the invoke text directives steps with the text directives of the fragment directive C++ passes as `length`
-/// bytes at `fragment_directive` and `document`, whose layout `host` holds and is up to date in `read`, and runs
-/// `append` with `context` and the boundary points of each range they answer, in order. Runs no script.
+/// The ranges that `text_directives` indicate in `document`. Runs no script.
 /// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-///
-/// # Safety
-///
-/// The document and the bytes must be live for the call, `append` must be safe to call with `context`, and the call
-/// must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_invoke_text_directives(
-    document: &NodeCell,
-    host: EntryHost<'_>,
-    read: &BegunRead,
-    fragment_directive: *const u8,
-    length: usize,
-    context: *mut c_void,
-    append: TextDirectiveRangeAppend,
-) {
-    let (main_thread, host) = host.enter();
-    let document = NodeRef::from_cell(document, &main_thread);
-    // SAFETY: Guaranteed by the caller.
-    let fragment_directive = unsafe { ak::slice_from_raw_parts(fragment_directive, length) };
+pub(super) fn invoke_text_directives(
+    main_thread: &mut MainThread<'_>,
+    text_directives: &[TextDirective],
+    document: NodeRef,
+) -> Vec<FoundRange> {
+    hooks::prepare_geometry_read(main_thread, document, GeometryRead::FindMatchingText);
     let document_language = document_language(document);
-
-    let text_directives = parse_the_fragment_directive(fragment_directive);
-    let Some(searchable_text) = SearchableText::collect(&main_thread, document, host, read, document_language) else {
-        return;
-    };
 
     // 1. Let ranges be a list of ranges, initially empty.
     let mut ranges = Vec::new();
 
-    // 2. For each text directive directive of text directives:
-    for directive in &text_directives {
-        // 1. If the result of running find a range from a text directive given directive and document is non-null,
-        //    then append it to ranges.
-        let mut search_context = TextDirectiveSearchContext::new();
-        if let Some(range) =
-            find_a_range_from_a_text_directive(&main_thread, &searchable_text, directive, &mut search_context)
-                .and_then(|found| dom_range_of_match(&main_thread, &searchable_text, found))
-        {
-            ranges.push(range);
+    if let Some(host) = host_of(main_thread, document)
+        && let Some(searchable_text) = SearchableText::collect(
+            main_thread,
+            document,
+            host,
+            host.begun_read_of_script_call(forced_read()),
+            document_language,
+        )
+    {
+        // 2. For each text directive directive of text directives:
+        for directive in text_directives {
+            // 1. If the result of running find a range from a text directive given directive and document is non-null,
+            //    then append it to ranges.
+            let mut search_context = TextDirectiveSearchContext::new();
+            if let Some(range) =
+                find_a_range_from_a_text_directive(main_thread, &searchable_text, directive, &mut search_context)
+                    .and_then(|found| dom_range_of_match(main_thread, &searchable_text, found))
+            {
+                ranges.push(range);
+            }
         }
     }
 
     // 3. Return ranges.
-    // NB: The nodes are connected, so the document keeps them alive while C++ makes the ranges.
-    drop(searchable_text);
-    for ((start_node, start_offset), (end_node, end_offset)) in ranges {
-        // SAFETY: Guaranteed by the caller, and the nodes are live.
-        unsafe { append(context, start_node.cell(), start_offset, end_node.cell(), end_offset) };
-    }
+    // NB: The nodes are connected, so the document keeps them alive while the ranges are made.
+    ranges
+        .into_iter()
+        .map(|((start_node, start_offset), (end_node, end_offset))| {
+            FoundRange::new(hooks::create_range(
+                main_thread,
+                start_node,
+                start_offset,
+                end_node,
+                end_offset,
+            ))
+        })
+        .collect()
 }
 
 /// Whether a text fragment can be generated for `range`, a range of `document`: it holds some text, and none of it is
