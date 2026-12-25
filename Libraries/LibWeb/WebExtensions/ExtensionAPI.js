@@ -1241,8 +1241,10 @@
                 willAnswer = true;
             } else if (typeof then === "function") {
                 willAnswer = true;
-                // NB: Resolving with the result reads its "then" in a job, where a getter that throws rejects.
-                const promise = new PromiseConstructor(resolve => resolve(result));
+                // Use the method we already read. Resolving with result itself would run a getter twice.
+                const promise = new PromiseConstructor(resolve =>
+                    resolve({ then: (fulfill, reject) => call(then, result, fulfill, reject) })
+                );
                 call(PromisePrototypeThen, promise, sendResponse, error => answer(null, errorMessage(error)));
             }
         });
