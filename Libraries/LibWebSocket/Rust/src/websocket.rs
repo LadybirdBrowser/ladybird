@@ -22,6 +22,10 @@ pub const CLOSING_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest message we accept, in a single frame or in fragments.
 const MAXIMUM_MESSAGE_SIZE: u64 = i32::MAX as u64;
 
+/// How many pongs may wait for the transport to write them. Any further ping is answered once there is room again, and
+/// then only the latest one is.
+pub(crate) const MAXIMUM_UNWRITTEN_PONGS: usize = 16;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum ReadyState {
@@ -137,6 +141,10 @@ pub struct WebSocket {
     last_close_message: Vec<u8>,
 
     unwritten_message_bytes: VecDeque<MessageBytes>,
+    /// Where each pong that the transport has not written yet ends among all the bytes passed to the transport.
+    unwritten_pong_ends: VecDeque<u64>,
+    /// The payload of the latest ping that arrived with no room for its pong.
+    unanswered_ping: Option<Vec<u8>>,
     bytes_passed_to_connection: u64,
     bytes_written: u64,
 
@@ -173,6 +181,8 @@ impl WebSocket {
             last_close_code: CloseStatusCode::NoStatusReceived as u16,
             last_close_message: Vec::new(),
             unwritten_message_bytes: VecDeque::new(),
+            unwritten_pong_ends: VecDeque::new(),
+            unanswered_ping: None,
             bytes_passed_to_connection: 0,
             bytes_written: 0,
             buffered_data: Vec::new(),
@@ -306,6 +316,17 @@ impl WebSocket {
         if message_byte_count > 0 {
             self.events
                 .push_back(Event::MessageBytesTransmitted(message_byte_count));
+        }
+
+        while self
+            .unwritten_pong_ends
+            .pop_front_if(|end| *end <= self.bytes_written)
+            .is_some()
+        {}
+        if self.state == InternalState::Open
+            && let Some(payload) = self.unanswered_ping.take()
+        {
+            self.answer_ping(payload);
         }
     }
 
@@ -581,7 +602,7 @@ impl WebSocket {
                 // received a Close frame."
                 // AD-HOC: We also don't reply once we've sent a Close frame of our own.
                 if self.state == InternalState::Open {
-                    self.send_frame(OpCode::Pong, &payload);
+                    self.answer_ping(payload);
                 }
                 return FrameResult::Processed;
             }
@@ -636,6 +657,18 @@ impl WebSocket {
     fn fail_frame(&mut self, close_status_code: CloseStatusCode, reason: &str) -> FrameResult {
         self.fail_connection(close_status_code, Error::ServerClosedSocket, reason);
         FrameResult::Failed
+    }
+
+    fn answer_ping(&mut self, payload: Vec<u8>) {
+        // https://datatracker.ietf.org/doc/html/rfc6455#section-5.5.3
+        // "If an endpoint receives a Ping frame and has not yet sent Pong frame(s) in response to previous Ping
+        // frame(s), the endpoint MAY elect to send a Pong frame for only the most recently processed Ping frame."
+        if self.unwritten_pong_ends.len() == MAXIMUM_UNWRITTEN_PONGS {
+            self.unanswered_ping = Some(payload);
+            return;
+        }
+        self.send_frame(OpCode::Pong, &payload);
+        self.unwritten_pong_ends.push_back(self.bytes_passed_to_connection);
     }
 
     /// Sends an unfragmented frame.
