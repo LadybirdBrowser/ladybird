@@ -8,5 +8,5 @@ pointer-events: none: target=html record pending before hit test=true after=true
 visibility: hidden: target=html record pending before hit test=true after=true
 border-radius corner: target=html record pending before hit test=true after=true
 block opacity: 0: target=box record pending before hit test=true after=true
-inline opacity: 0: target=inline-parent record pending before hit test=true after=true
+inline opacity: 0: target=inline record pending before hit test=true after=true
 transform: scale(0): target=html record pending before hit test=true after=true

@@ -1,0 +1,14 @@
+inline: hit, listed
+link: hit, listed
+inline in transparent inline: hit, listed
+image in transparent inline: hit, listed
+padding: hit, listed
+empty with padding: hit, listed
+positioned: hit, listed
+generated content: hit, listed
+empty editable inline: hit, listed
+empty editable block: hit, listed
+inline-block: hit, listed
+block: hit, listed
+hidden inline: not hit, not listed
+inline without pointer events: not hit, not listed
