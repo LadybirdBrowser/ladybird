@@ -7,6 +7,7 @@
 //! The before-change styles a style stabilization epoch decides CSS transitions against.
 
 use super::boundary::StyleChange;
+use super::computed::FinalStyleRecordID;
 use super::pipeline::Record;
 use super::tree::StyleNodeID;
 use super::{RetainedState, ViewLonghands};
@@ -151,11 +152,10 @@ impl RetainedState {
     pub(crate) fn ancestors_hold_animated_values(&self, node: StyleNodeID) -> bool {
         let mut ancestor = self.projection.inheritance_parent(node);
         while let Some(current) = ancestor {
-            if let Some(record) = self.computed_group_sets.assigned_style_record(current)
-                && self
-                    .computed_group_sets
-                    .style_record_view(record.raw())
-                    .is_some_and(|view| view.animated_overlay.is_some())
+            if self
+                .computed_group_sets
+                .assigned_style_record(current)
+                .is_some_and(FinalStyleRecordID::is_animation_overlay)
             {
                 return true;
             }
