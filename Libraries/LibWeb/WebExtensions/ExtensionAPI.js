@@ -2475,7 +2475,10 @@
         if (hasPermission("notifications")) {
             api.notifications = {
                 create: stubFunction(takesCallbacks, args => {
-                    const id = typeof args[0] === "string" ? args[0] : `notification-${nextNotificationId++}`;
+                    const id =
+                        typeof args[0] === "string" && args[0] !== ""
+                            ? args[0]
+                            : `notification-${nextNotificationId++}`;
                     // NB: What waits for the call runs in the job after this one, and the event fires after that.
                     //     byUser is true, as the other browser always sends it.
                     const settled = new PromiseConstructor(resolve => resolve());
