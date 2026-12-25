@@ -21,7 +21,6 @@
 #include <core/SkPath.h>
 #include <core/SkPathBuilder.h>
 #include <core/SkPathEffect.h>
-#include <core/SkPathUtils.h>
 #include <core/SkPicture.h>
 #include <core/SkPictureRecorder.h>
 #include <core/SkRRect.h>
@@ -921,20 +920,43 @@ static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint
     }
     case RustFFI::ShapeKind::SpreadPath: {
         auto path = Gfx::skia_path_from_serialized_bytes(shape.path_bytes);
-        if (shape.spread != 0) {
-            SkPaint outline_paint;
-            outline_paint.setStyle(SkPaint::kStroke_Style);
-            outline_paint.setStrokeWidth(2 * AK::abs(shape.spread));
-            outline_paint.setStrokeJoin(SkPaint::kMiter_Join);
-            auto outline = skpathutils::FillPathWithPaint(path, outline_paint);
-            if (auto result = Op(path, outline, shape.spread > 0 ? SkPathOp::kUnion_SkPathOp : SkPathOp::kDifference_SkPathOp); result.has_value())
-                path = *result;
+        if (shape.spread == 0 && !shape.cut_out_of.has_value()) {
+            canvas.drawPath(path, blurred(path.getBounds().center()));
+            return;
         }
-        if (shape.cut_out_of.has_value()) {
-            if (auto result = Op(SkPath::Rect(to_skia_rect(shape.cut_out_of.value())), path, SkPathOp::kDifference_SkPathOp); result.has_value())
-                path = *result;
-        }
-        canvas.drawPath(path, blurred(path.getBounds().center()));
+
+        SkPaint outline_paint;
+        outline_paint.setAntiAlias(paint.isAntiAlias());
+        outline_paint.setStyle(SkPaint::kStroke_Style);
+        outline_paint.setStrokeWidth(2 * AK::abs(shape.spread));
+        outline_paint.setStrokeJoin(SkPaint::kMiter_Join);
+        if (shape.spread < 0)
+            outline_paint.setBlendMode(SkBlendMode::kDstOut);
+
+        SkRect bounds;
+        if (shape.cut_out_of.has_value())
+            bounds = to_skia_rect(shape.cut_out_of.value());
+        else
+            bounds = outline_paint.computeFastBounds(path.getBounds(), &bounds);
+
+        // Combine the shapes in the pixels of a layer. Path operations can take minutes for a path that crosses itself
+        // many times.
+        SkPaint layer_paint;
+        layer_paint.setColorFilter(SkColorFilters::Blend(paint.getColor4f(), nullptr, SkBlendMode::kSrcIn));
+        layer_paint.setBlender(paint.refBlender());
+        if (blur_sigma > 0)
+            layer_paint.setImageFilter(SkImageFilters::Blur(blur_sigma, blur_sigma, nullptr));
+        SkAutoCanvasRestore restore(&canvas, false);
+        canvas.saveLayer(&bounds, &layer_paint);
+        canvas.clipRect(bounds);
+
+        SkPaint shape_paint;
+        shape_paint.setAntiAlias(paint.isAntiAlias());
+        canvas.drawPath(path, shape_paint);
+        if (shape.spread != 0)
+            canvas.drawPath(path, outline_paint);
+        if (shape.cut_out_of.has_value())
+            canvas.drawColor(SK_ColorBLACK, SkBlendMode::kSrcOut);
         return;
     }
     }
