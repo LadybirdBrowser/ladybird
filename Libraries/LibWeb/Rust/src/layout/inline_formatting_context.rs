@@ -1847,7 +1847,7 @@ pub(crate) struct InlineFormattingContext<'context> {
     /// the box found.
     margins_collapse_through_interrupting_blocks: RefCell<HashMap<Node, bool>>,
     /// Each inline box this context entered, as it resolved the box on entering it.
-    entered_inline_boxes: RefCell<HashMap<Node, EnteredInlineBox>>,
+    entered_inline_boxes: EnteredInlineBoxes,
     /// The used insets of each float this context laid out among its lines, as the float's layout resolved them.
     used_insets_of_floats: RefCell<HashMap<Node, run_state::UsedInsets>>,
     /// The floats among the lines laid out ahead of them, to balance the lines.
@@ -1880,8 +1880,59 @@ impl TextBoxTrimSides {
     }
 }
 
+enum EnteredInlineBoxes {
+    Resolved(RefCell<HashMap<Node, EnteredInlineBox>>),
+    // A paragraph with only plain inline boxes needs no per-box metrics.
+    // Only build a membership index if asked about an arbitrary child,
+    // e.g. when deciding if margins collapse through an empty line.
+    Plain {
+        prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
+        nodes: std::cell::OnceCell<HashSet<Node>>,
+    },
+}
+
+impl EnteredInlineBoxes {
+    fn get(&self, node: Node) -> Option<EnteredInlineBox> {
+        match self {
+            Self::Resolved(boxes) => boxes.borrow().get(&node).copied(),
+            Self::Plain { prepared, nodes } => nodes
+                .get_or_init(|| {
+                    prepared
+                        .box_events
+                        .iter()
+                        .filter_map(|event| event.entered_box())
+                        .collect()
+                })
+                .contains(&node)
+                .then(EnteredInlineBox::default),
+        }
+    }
+
+    fn has_relative_offsets(&self) -> bool {
+        match self {
+            Self::Plain { .. } => false,
+            Self::Resolved(boxes) => boxes.borrow().values().any(|entered| {
+                entered
+                    .insets
+                    .used_insets
+                    .is_some_and(|insets| insets.left != CssPixels::default() || insets.top != CssPixels::default())
+            }),
+        }
+    }
+
+    #[track_caller]
+    fn metrics(&self, node: Node) -> EnteredInlineBox {
+        if matches!(self, Self::Plain { .. }) {
+            debug_assert!(self.get(node).is_some());
+            return EnteredInlineBox::default();
+        }
+        self.get(node)
+            .expect("the inline formatting context entered the inline box")
+    }
+}
+
 /// What an inline formatting context resolved of an inline box on entering it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct EnteredInlineBox {
     /// The sizes and box sides of the box.
     sides: used_values::RootInputCells,
@@ -1923,7 +1974,7 @@ impl<'context> InlineFormattingContext<'context> {
             positioned_floats: RefCell::new(Vec::new()),
             deferred_float_items: RefCell::new(Vec::new()),
             margins_collapse_through_interrupting_blocks: RefCell::new(HashMap::default()),
-            entered_inline_boxes: RefCell::new(HashMap::default()),
+            entered_inline_boxes: EnteredInlineBoxes::Resolved(RefCell::default()),
             used_insets_of_floats: RefCell::new(HashMap::default()),
             floats_laid_out_ahead_of_lines: RefCell::new(HashMap::default()),
             text_box_trim_sides,
@@ -2180,33 +2231,37 @@ impl<'context> InlineFormattingContext<'context> {
         sides: used_values::RootInputCells,
         insets: abspos_engine::InFlowBoxInsets,
     ) {
-        self.entered_inline_boxes
-            .borrow_mut()
-            .insert(node, EnteredInlineBox { sides, insets });
+        let EnteredInlineBoxes::Resolved(boxes) = &self.entered_inline_boxes else {
+            unreachable!("all the inline boxes share the same metrics");
+        };
+        boxes.borrow_mut().insert(node, EnteredInlineBox { sides, insets });
+    }
+
+    pub(super) fn keep_plain_inline_boxes(
+        &mut self,
+        prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
+    ) {
+        debug_assert!(prepared.can_resolve_text_directly);
+        self.entered_inline_boxes = EnteredInlineBoxes::Plain {
+            prepared,
+            nodes: Default::default(),
+        };
     }
 
     fn entered_inline_box(&self, node: Node) -> Option<used_values::RootInputCells> {
-        self.entered_inline_boxes
-            .borrow()
-            .get(&node)
-            .map(|entered| entered.sides)
+        self.entered_inline_boxes.get(node).map(|entered| entered.sides)
     }
 
     /// The sizes and box sides of `node`, an inline box this context entered.
     #[track_caller]
     pub(crate) fn sides_of_entered_inline_box(&self, node: Node) -> used_values::RootInputCells {
-        self.entered_inline_box(node)
-            .expect("the inline formatting context entered the inline box")
+        self.entered_inline_boxes.metrics(node).sides
     }
 
     /// What placing `node`, an inline box this context entered, takes.
     #[track_caller]
     fn placed_entered_inline_box(&self, node: Node) -> formatting_context::PlacedChild {
-        let entered = *self
-            .entered_inline_boxes
-            .borrow()
-            .get(&node)
-            .expect("the inline formatting context entered the inline box");
+        let entered = self.entered_inline_boxes.metrics(node);
         formatting_context::PlacedChild::new(fragment_tree::FragmentGeometry {
             cells: entered.sides,
             line_data: None,
@@ -2218,7 +2273,7 @@ impl<'context> InlineFormattingContext<'context> {
     /// containing block, summed.
     fn relative_insets_of_inline_ancestors(&self, first_ancestor: Node) -> InlineAncestorChainRelativeOffset {
         let used_insets_of_entered_inline_box = |ancestor| {
-            if let Some(entered) = self.entered_inline_boxes.borrow().get(&ancestor) {
+            if let Some(entered) = self.entered_inline_boxes.get(ancestor) {
                 return entered.insets.used_insets.unwrap_or_default();
             }
             // NB: A floated inline node can hold inline content this context lays out among its lines, while its
@@ -5572,10 +5627,7 @@ impl<'context> InlineFormattingContext<'context> {
         // NB: Fragments and pieces start with a zero delta. Only inline boxes entered here
         //     and floats laid out by this context can contribute to the sum.
         if self.used_insets_of_floats.borrow().is_empty()
-            && self.entered_inline_boxes.borrow().values().all(|entered| {
-                let insets = entered.insets.used_insets.unwrap_or_default();
-                insets.left == CssPixels::default() && insets.top == CssPixels::default()
-            })
+            && !self.entered_inline_boxes.has_relative_offsets()
             && !self.pass.is_discarded_run()
         {
             return;
