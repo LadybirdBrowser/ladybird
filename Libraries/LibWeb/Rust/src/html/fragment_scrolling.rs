@@ -396,15 +396,14 @@ fn find_a_potential_indicated_element(
 
     // 2. If there is an a element in the document tree whose root is document that has a name attribute
     //    whose value is equal to fragment, then return the first such element in tree order.
-    let has_fragment_as_name = |node: &NodeRef| {
-        node.read(main_thread)
-            .as_element()
-            .and_then(|element| attribute_in_no_namespace(element, ak::fly_string_raw!("name")))
-            .is_some_and(|name| units_equal(name.units(), fragment.as_units()))
+    let is_anchor_with_fragment_as_name = |node: &NodeRef| {
+        node.class_id() == NodeClassId::HTMLAnchorElement
+            && attribute_in_no_namespace(as_element(main_thread, *node), ak::fly_string_raw!("name"))
+                .is_some_and(|name| units_equal(name.units(), fragment.as_units()))
     };
     if !fragment.is_empty()
         && let Some(element) = core::iter::successors(document.first_child(), |node| node.next_in_subtree(document))
-            .find(has_fragment_as_name)
+            .find(is_anchor_with_fragment_as_name)
     {
         return Some(element);
     }
