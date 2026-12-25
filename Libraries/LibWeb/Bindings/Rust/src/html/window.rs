@@ -502,8 +502,11 @@ impl Window {
             return true;
         }
         let children = self.associated_document().document_tree_child_navigables(vm);
-        self.document_tree_child_navigable_target_name_property_set(vm, &children.values())
-            .contains_key(name)
+        // OPTIMIZATION: Most documents have no child navigables, and so need no origin to compare theirs with.
+        !children.values().is_empty()
+            && self
+                .document_tree_child_navigable_target_name_property_set(vm, &children.values())
+                .contains_key(name)
     }
 
     // https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-innerwidth
