@@ -63,6 +63,7 @@ use super::slots::IsSlotName;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
+use super::strings::ascii_literal_hash;
 use super::strings::ascii_lowercase_short_raw;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
@@ -1033,6 +1034,11 @@ fn for_each_ascii_whitespace_separated_token<T: Copy + Into<u32>>(units: &[T], m
 pub(crate) unsafe fn name_filter_bit(name: usize) -> u64 {
     // SAFETY: Guaranteed by the caller.
     1 << (unsafe { string_hash(name) } % 64)
+}
+
+/// The bit name_filter_bit() gives for the name `name`, for constants.
+pub(crate) const fn literal_name_filter_bit(name: &str) -> u64 {
+    1 << (ascii_literal_hash(name) % 64)
 }
 
 /// Adds `bits` to the subtree name filter of the element and of its inclusive ancestor elements, as DOM::Element's
