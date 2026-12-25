@@ -24,6 +24,8 @@
     const self = all.find(info => info.id === browser.runtime.id);
     lines.push(`getAll(), self: ${describe(self)}`);
     const getSelf = await browser.management.getSelf();
+    const manifest = browser.runtime.getManifest();
+    lines.push(`options URL in manifest: ${manifest.options_ui.page === getSelf.optionsUrl}`);
     const icons = getSelf.icons?.map(icon => `${icon.size} ${icon.url.replace(location.origin, "<origin>")}`);
     lines.push(`icons: ${icons?.join(", ")}`);
     lines.push(`update URL: ${getSelf.updateUrl}`);
