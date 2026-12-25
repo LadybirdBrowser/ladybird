@@ -28,6 +28,7 @@ use crate::runtime_interface::{BREAKPOINT_CHECK, FALLBACK_HANDLER};
 use crate::{Architecture, CompileOptions, ObjectFormat};
 use std::fmt::Write;
 
+pub(crate) mod branch_range;
 pub(crate) mod finalize;
 mod wasm;
 
@@ -41,6 +42,14 @@ pub(crate) enum AddSubtractOperation {
 pub(crate) enum FlagUpdate {
     Preserve,
     Set,
+}
+
+/// What an instruction does with the condition flags. One that reads and then overwrites them reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FlagEffect {
+    None,
+    Reads,
+    Overwrites,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -129,6 +138,21 @@ pub(crate) enum Slot {
     Immediate,
     HexImmediate,
     Literal(&'static str),
+}
+
+/// What an instruction that is only known by its mnemonic does with the condition flags.
+///
+/// These are all instructions of the architecture that use them, so that it covers any that are not emitted yet.
+fn generic_flag_effect(mnemonic: &str) -> FlagEffect {
+    match mnemonic {
+        "adc" | "adcs" | "sbc" | "sbcs" | "ngc" | "ngcs" | "ccmp" | "ccmn" | "fccmp" | "fccmpe" | "cinc" | "cinv"
+        | "cneg" | "csel" | "cset" | "csetm" | "csinc" | "csinv" | "csneg" | "fcsel" | "cfinv" | "axflag"
+        | "xaflag" | "rmif" | "mrs" => FlagEffect::Reads,
+        _ if mnemonic.starts_with("b.") || mnemonic.starts_with("bc.") => FlagEffect::Reads,
+        "adds" | "subs" | "negs" | "ands" | "bics" | "cmp" | "cmn" | "tst" | "fcmp" | "fcmpe" | "setf8" | "setf16"
+        | "msr" | "bl" | "blr" => FlagEffect::Overwrites,
+        _ => FlagEffect::None,
+    }
 }
 
 fn generic_instruction(mnemonic: &'static str, slots: [Option<Slot>; 4]) -> SimpleInstruction {
@@ -301,7 +325,8 @@ define_machine_opcodes! {
     [BranchLinkRegister] => Self::BranchLinkRegister => [[R]] printing simple!("blr"; native(0));
     [BranchBitSetToExit(u8)] => Self::BranchBitSetToExit(bit) => [[R]] encoding {
         bit < 64
-    };
+    } printing simple!("tbnz"; native(0), SimpleOperand::HashValue(i64::from(bit)), SimpleOperand::Literal(".Lexit"));
+    [BranchConditionToExit(Condition)] => Self::BranchConditionToExit(condition) => [[]] printing simple!(condition.aarch64_mnemonic(); SimpleOperand::Literal(".Lexit"));
     [Subtract32Register] => Self::Subtract32Register => [[R, R, R]] printing simple!("sub"; word(0), word(1), word(2));
     [SetInstructionPointer] => Self::SetInstructionPointer => [[R]] printing simple!("add"; SimpleOperand::Literal("x21"), SimpleOperand::Literal("x26"), word(0), SimpleOperand::Literal("uxtw"));
     [AdvanceInstructionPointer] => Self::AdvanceInstructionPointer => [[R]] printing simple!("add"; SimpleOperand::Literal("x21"), SimpleOperand::Literal("x21"), word(0), SimpleOperand::Literal("uxtw"));
@@ -752,6 +777,98 @@ impl Opcode {
         }
     }
 
+    /// Whether control never goes on to the next instruction.
+    pub(crate) fn ends_control_flow(self) -> bool {
+        matches!(
+            self,
+            Self::Branch | Self::BranchRegister | Self::BranchToExit | Self::Break | Self::Generic("br", _)
+        )
+    }
+
+    /// NB: This names every opcode, so that a new one cannot go without a decision.
+    pub(crate) fn flag_effect(self) -> FlagEffect {
+        match self {
+            Self::BranchCondition(_)
+            | Self::BranchConditionToExit(_)
+            | Self::BranchOverflow
+            | Self::BranchNotEqual
+            | Self::SelectNotEqualElseZero
+            | Self::ConditionalCompareRegister { .. }
+            | Self::ConditionalCompareImmediate { .. }
+            | Self::ConditionalCompareZeroEqual => FlagEffect::Reads,
+            Self::AddSubtractImmediate { flags, .. }
+            | Self::AddSubtractRegister { flags, .. }
+            | Self::AddSubtractLargeImmediate { flags, .. } => match flags {
+                FlagUpdate::Preserve => FlagEffect::None,
+                FlagUpdate::Set => FlagEffect::Overwrites,
+            },
+            Self::AddSubtract32ImmediateWithFlags(_)
+            | Self::AddSubtract32RegisterWithFlags(_)
+            | Self::CompareRegister(_)
+            | Self::CompareTag
+            | Self::CompareImmediate(_)
+            | Self::CompareNegativeImmediate(_)
+            | Self::Test64Immediate
+            | Self::Test64Register
+            | Self::CompareDouble
+            | Self::Negate32WithFlags => FlagEffect::Overwrites,
+            // Calls do not preserve the flags.
+            Self::BranchLink | Self::BranchLinkRegister => FlagEffect::Overwrites,
+            Self::Pseudo
+            | Self::Label
+            | Self::Branch
+            | Self::BranchRegister
+            | Self::BranchToExit
+            | Self::BranchOnBit31(..)
+            | Self::BranchBitSetToExit(..)
+            | Self::Subtract32Register
+            | Self::SetInstructionPointer
+            | Self::AdvanceInstructionPointer
+            | Self::Load { .. }
+            | Self::Store { .. }
+            | Self::Increment32Register
+            | Self::LoadPair(..)
+            | Self::StorePair(..)
+            | Self::AddSubtractZero(..)
+            | Self::DecompressCellPointer
+            | Self::AddShiftedRegister { .. }
+            | Self::MultiplyAdd64
+            | Self::LogicalImmediate { .. }
+            | Self::LogicalRegister { .. }
+            | Self::Multiply64
+            | Self::SignedMultiplyLong32
+            | Self::CompareAndBranchZero { .. }
+            | Self::TestBitAndBranch { .. }
+            | Self::Break
+            | Self::MoveFloatBits64
+            | Self::MoveVector
+            | Self::FloatArithmetic(..)
+            | Self::FloatUnary(..)
+            | Self::FloatConversion(..)
+            | Self::SignExtend32To64
+            | Self::ShiftImmediate { .. }
+            | Self::ShiftRegister { .. }
+            | Self::And64Immediate
+            | Self::MoveRegister(..)
+            | Self::MoveImmediateDecimal(..)
+            | Self::MoveImmediateHex(..)
+            | Self::MoveWideZero(..)
+            | Self::MoveWideZeroShifted(..)
+            | Self::MoveWideNot(..)
+            | Self::MoveWideKeep(..)
+            | Self::MoveWideKeepShifted(..)
+            | Self::Negate64
+            | Self::BitwiseNot(..)
+            | Self::ExclusiveOr64Immediate
+            | Self::BitClear64Immediate
+            | Self::SignedDivide64
+            | Self::MultiplySubtract64
+            | Self::SignedDivide32
+            | Self::MultiplySubtract32 => FlagEffect::None,
+            Self::Generic(mnemonic, _) => generic_flag_effect(mnemonic),
+        }
+    }
+
     pub(crate) fn is_pseudo(self) -> bool {
         matches!(
             self,
@@ -1122,7 +1239,8 @@ fn generate_fallback_handler(out: &mut String, program: &Program, object_format:
     w!(out, "    mov x2, x21");
     w!(out, "    bl CSYM({FALLBACK_HANDLER})");
     // Check for exit (return < 0)
-    emit_branch_bit_set_to_exit(out, registers::X0, 63);
+    w!(out, "    tst x0, #0x8000000000000000");
+    w!(out, "    b.ne .Lexit");
     // Reload exec_ctx, pb, and values
     emit_state_reload(out, program);
     // w0 = new pc (32-bit), x26 = new pb; compute x21 = pb + pc
@@ -1380,46 +1498,6 @@ fn shift_mnemonic(operation: ShiftOperation) -> &'static str {
 fn emit_instruction(out: &mut String, insn: &MachineInstruction, handler: &Handler) {
     let opcode = insn.opcode.aarch64();
     debug_assert!(!opcode.is_pseudo());
-    // Cold blocks follow all hot handlers and may exceed the test-bit branch's
-    // +/-32 KiB reach. Use a local inverted test followed by a full-range branch.
-    let bit_branch = match opcode {
-        Opcode::TestBitAndBranch { width, condition } => Some((width, condition, insn.immediate(1), 2)),
-        Opcode::BranchOnBit31(condition) => Some((
-            IntegerWidth::U32,
-            condition.select(TestCondition::Set, TestCondition::Clear),
-            31,
-            1,
-        )),
-        _ => None,
-    };
-    if let Some((width, condition, bit, target_index)) = bit_branch {
-        let target = &insn.operands[target_index];
-        if handler.assertion_traps.iter().any(|instruction| {
-            instruction.opcode.aarch64() == Opcode::Label && instruction.operands.first() == Some(target)
-        }) {
-            // NB: A flags-based branch reaches the trap region while keeping successful
-            //     assertions on the fallthrough path.
-            let register = insn.physical_register(0).integer_name(width);
-            w!(out, "    tst {register}, #0x{:x}", 1u64 << bit);
-            w!(
-                out,
-                "    {} {}",
-                condition.select("b.ne", "b.eq"),
-                super::emitter::resolve_label(target, handler)
-            );
-            return;
-        }
-        if handler.cold_instructions.iter().any(|instruction| {
-            instruction.opcode.aarch64() == Opcode::Label && instruction.operands.first() == Some(target)
-        }) {
-            let register = insn.physical_register(0).integer_name(width);
-            let inverse = condition.select("tbz", "tbnz");
-            w!(out, "    {inverse} {register}, #{bit}, 1f");
-            w!(out, "    b {}", super::emitter::resolve_label(target, handler));
-            w!(out, "1:");
-            return;
-        }
-    }
     if emit_simple_instruction(out, insn, opcode.simple_instruction(), |operand| match operand {
         Operand::Label(_) => super::emitter::resolve_label(operand, handler),
         Operand::Address(address) => match opcode {
@@ -1434,18 +1512,9 @@ fn emit_instruction(out: &mut String, insn: &MachineInstruction, handler: &Handl
         return;
     }
     match opcode {
-        Opcode::BranchBitSetToExit(bit) => {
-            emit_branch_bit_set_to_exit(out, insn.physical_register(0), bit);
-        }
         Opcode::Label => emit_label(out, insn, handler),
         _ => unreachable!("target pseudo reached the AArch64 machine printer"),
     }
-}
-
-fn emit_branch_bit_set_to_exit(out: &mut String, register: PhysicalRegister, bit: u8) {
-    w!(out, "    tbz {register}, #{bit}, 1f");
-    w!(out, "    b .Lexit");
-    w!(out, "1:");
 }
 
 #[cfg(test)]
@@ -1575,7 +1644,7 @@ mod tests {
     }
 
     #[test]
-    fn bit_test_exit_branch_uses_a_full_range_branch() {
+    fn bit_test_exit_branch_names_the_exit() {
         let program = machine_coff_program(Vec::new());
         let handler = &program.functions[0];
         let instruction = MachineInstruction {
@@ -1586,14 +1655,14 @@ mod tests {
 
         emit_instruction(&mut out, &instruction, handler);
 
-        assert_eq!(out, "    tbz x0, #63, 1f\n    b .Lexit\n1:\n");
+        assert_eq!(out, "    tbnz x0, #63, .Lexit\n");
     }
 
     #[test]
     fn exit_branches_do_not_depend_on_a_shared_veneer() {
         let output = generate(&coff_program(Vec::new()));
 
-        assert!(output.contains("    tbz x0, #63, 1f\n    b .Lexit\n1:\n"));
+        assert!(output.contains("    tst x0, #0x8000000000000000\n    b.ne .Lexit\n"));
     }
 
     #[test]

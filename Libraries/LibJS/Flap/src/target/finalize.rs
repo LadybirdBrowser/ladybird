@@ -21,10 +21,10 @@ use super::ir::{
 };
 use crate::CompileOptions;
 #[cfg(test)]
-use crate::frontend::layout::KnownLayoutConstant;
+use crate::ObjectFormat;
 #[cfg(test)]
-use crate::{Architecture, ObjectFormat};
-use crate::{CompileError, CompileStage};
+use crate::frontend::layout::KnownLayoutConstant;
+use crate::{Architecture, CompileError, CompileStage};
 
 fn finalize_function_for_target(
     mut function: AllocatedFunction,
@@ -88,11 +88,14 @@ pub(crate) fn finalize_program(
         ));
     }
     let runtime = program.runtime;
-    let functions = program
+    let mut functions = program
         .functions
         .into_iter()
         .map(|function| finalize_function_for_target(function, &runtime, options))
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
+    if target.architecture == Architecture::Aarch64 {
+        super::aarch64::branch_range::expand_distant_bit_branches(&mut functions)?;
+    }
     let machine = MachineProgram {
         runtime,
         dispatch_handlers: program.dispatch_handlers,

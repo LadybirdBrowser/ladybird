@@ -113,20 +113,24 @@ fn aarch64_bit_assertions_fall_through_on_success() {
         Architecture::Aarch64,
         true,
     );
-    assert!(assembly.contains("    tst "));
-    assert!(
-        assembly
-            .lines()
-            .any(|line| line.starts_with("    b.eq ") && line.contains("assert_predicate_failure"))
-    );
-    let handler = assembly
+    // The trap is near enough for a bit branch to name it, so nothing is taken on success.
+    let branches = assembly
         .split_once("asm_handler_Check:")
         .unwrap()
         .1
         .split_once("asm_handler_Check_hot_end:")
         .unwrap()
-        .0;
-    assert!(!handler.contains("    tbz ") && !handler.contains("    tbnz "));
+        .0
+        .lines()
+        .filter(|line| line.starts_with("    tb") || line.starts_with("    b."))
+        .collect::<Vec<_>>();
+    let [branch] = branches.as_slice() else {
+        panic!("{assembly}");
+    };
+    assert!(
+        branch.starts_with("    tbz ") && branch.contains("assert_predicate_failure"),
+        "{assembly}"
+    );
 }
 
 #[test]
