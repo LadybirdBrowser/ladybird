@@ -72,7 +72,7 @@ pub(crate) struct History {
 impl Wrappable for History {}
 
 impl History {
-    fn create(vm: &Vm, document: CppDocument) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, document: CppDocument) -> Ref<Self> {
         allocate(vm, |_| Self {
             document,
             index: Cell::new(0),
@@ -365,9 +365,8 @@ impl History {
 // What follows is the interface of History for LibWeb's C++ code.
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
-    let vm = document.vm();
-    cell_into_abi(History::create(vm, CppDocument::from_lent(document)))
+pub extern "C" fn web_rust_document_history(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
+    cell_into_abi(CppDocument::from_lent(document).history())
 }
 
 #[unsafe(no_mangle)]

@@ -52,6 +52,8 @@ pub enum KeptObject {
     /// The DOMImplementation of a document.
     /// https://dom.spec.whatwg.org/#dom-document-implementation
     Implementation,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#doc-history
+    History,
     /// The FragmentDirective of a document.
     /// https://wicg.github.io/scroll-to-text-fragment/#dom-document-fragmentdirective
     FragmentDirective,

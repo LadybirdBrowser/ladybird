@@ -31,6 +31,7 @@ use libweb_rust::dom::intersection_observation::{
     IntersectionObserverCollector, ObservationFacts, ObserverGeometry, TargetGeometry,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_core::DocumentCell;
 
 /// The node whose cell a Document is.
 fn document_node_cell(document: &CppDocument) -> &NodeCell {
@@ -39,10 +40,6 @@ fn document_node_cell(document: &CppDocument) -> &NodeCell {
 }
 
 unsafe extern "C" {
-    /// The intersection observers of the document, see below, or null.
-    fn web_dom_document_intersection_observers(document: *mut c_void) -> *mut c_void;
-    /// Makes the document hold its intersection observers, a cell of the class below.
-    fn web_dom_document_set_intersection_observers(document: *mut c_void, observers: *mut c_void);
     /// The relevant settings object of the document's Window, or null if it has none.
     fn web_intersection_observer_document_settings_object(document: *mut c_void) -> *mut c_void;
 }
@@ -105,10 +102,8 @@ impl EmbedderValue for DocumentIntersectionObservers {
 type DocumentIntersectionObserversRef = Gc<EmbedderCell<DocumentIntersectionObservers>>;
 
 fn intersection_observers_of(document: &CppDocument) -> Option<DocumentIntersectionObserversRef> {
-    // SAFETY: The Document is live.
-    let observers = unsafe { web_dom_document_intersection_observers(document.as_ptr()) };
-    // SAFETY: The document holds a live cell of the class, or none.
-    NonNull::new(observers.cast()).map(|observers| unsafe { Gc::from_non_null(observers) })
+    // SAFETY: The cell is of the class.
+    unsafe { document.embedder_cell(DocumentCell::IntersectionObservers) }
 }
 
 pub(super) fn register_intersection_observer(vm: &Vm, document: &CppDocument, observer: Ref<IntersectionObserver>) {
@@ -121,10 +116,8 @@ pub(super) fn register_intersection_observer(vm: &Vm, document: &CppDocument, ob
                 scratch_targets: GcRefCell::default(),
                 scratch_geometry: RefCell::default(),
             });
-        // SAFETY: The Document is live, and the observers a live cell of the class.
-        unsafe {
-            web_dom_document_set_intersection_observers(document.as_ptr(), intersection_observers.as_ptr().cast());
-        }
+        // SAFETY: The cell is of the class.
+        unsafe { document.set_embedder_cell(DocumentCell::IntersectionObservers, intersection_observers) };
         intersection_observers
     });
     let mut observers = intersection_observers.observers.borrow_mut();

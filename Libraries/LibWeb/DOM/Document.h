@@ -1075,9 +1075,6 @@ public:
 
     bool was_created_via_cross_origin_redirects() const { return m_was_created_via_cross_origin_redirects; }
 
-    GC::Ptr<NavigationTiming::PerformanceNavigationTiming> navigation_timing_entry() const { return m_navigation_timing_entry; }
-    void set_navigation_timing_entry(GC::Ref<NavigationTiming::PerformanceNavigationTiming> entry) { m_navigation_timing_entry = entry; }
-
     // Whether the user changed the value of a text control or the content of an editing host in this document, which
     // they would lose if the document were unloaded without asking them.
     bool had_user_edits() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAD_USER_EDITS; }
@@ -1133,16 +1130,6 @@ public:
 
     bool has_resize_observers() const;
     bool has_intersection_observers() const;
-
-    // The IntersectionObservers whose root is in the document, a cell of the Rust implementation of IntersectionObserver,
-    // or null until one is registered.
-    GC::Ptr<GC::ForeignCell> intersection_observers() const { return m_intersection_observers; }
-    void set_intersection_observers(GC::Ref<GC::ForeignCell> intersection_observers) { m_intersection_observers = intersection_observers; }
-
-    // https://drafts.csswg.org/resize-observer-1/#dom-document-resizeobservers-slot
-    // The [[resizeObservers]] slot, a cell of the Rust implementation of ResizeObserver, or null until one is registered.
-    GC::Ptr<GC::ForeignCell> resize_observers() const { return m_resize_observers; }
-    void set_resize_observers(GC::Ref<GC::ForeignCell> resize_observers) { m_resize_observers = resize_observers; }
 
     void run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time, u64 rendering_update_serial);
 
@@ -1381,8 +1368,6 @@ public:
 
     RustFFI::StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
 
-    GC::Ptr<GC::ForeignCell> view_transitions() const { return m_view_transitions; }
-    void set_view_transitions(GC::Ref<GC::ForeignCell> view_transitions) { m_view_transitions = view_transitions; }
     bool has_active_view_transition() const;
     void perform_pending_transition_operations();
     void update_view_transition_pseudo_element_styles();
@@ -1404,12 +1389,6 @@ public:
     bool has_command_overrides() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES; }
 
     GC::Ptr<DOM::Document> container_document() const;
-
-    GC::Ptr<HTML::Storage> session_storage_holder() { return m_session_storage_holder; }
-    void set_session_storage_holder(GC::Ptr<HTML::Storage> storage) { m_session_storage_holder = storage; }
-
-    GC::Ptr<HTML::Storage> local_storage_holder() { return m_local_storage_holder; }
-    void set_local_storage_holder(GC::Ptr<HTML::Storage> storage) { m_local_storage_holder = storage; }
 
     // https:// html.spec.whatwg.org/multipage/dom.html#render-blocked
     [[nodiscard]] bool is_render_blocked() const;
@@ -1467,8 +1446,7 @@ public:
     void set_internal_ancestor_origin_objects_list(Optional<Vector<URL::Origin>>&& list) { m_internal_ancestor_origin_objects_list = move(list); }
 
     GC::Ref<HTML::DOMStringList> ancestor_origins_list_creation_steps() const;
-    GC::Ptr<HTML::DOMStringList> ancestor_origins_list() { return m_ancestor_origins_list; }
-    void set_ancestor_origins_list(GC::Ptr<HTML::DOMStringList> list) { m_ancestor_origins_list = move(list); }
+    void set_ancestor_origins_list(GC::Ref<HTML::DOMStringList> list) { m_document_core.ancestor_origins_list = list; }
 
     // AD-HOC: The WebExtension APIs of the document, which it keeps for as long as it lives.
     Vector<GC::Ref<GC::Cell>>& web_extension_contexts() { return m_web_extension_contexts; }
@@ -1706,8 +1684,6 @@ private:
     HashTable<NonnullRefPtr<CSS::StyleSheetImport>> m_pending_css_import_rules;
     size_t m_number_of_pending_style_sheet_requests { 0 };
 
-    GC::Ptr<HTML::History> m_history;
-
     bool m_window_is_taken_over_after_unload { false };
 
     // Used by evaluate_media_queries_and_report_changes().
@@ -1794,9 +1770,6 @@ private:
     // https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
     bool m_was_created_via_cross_origin_redirects { false };
 
-    // https://w3c.github.io/navigation-timing/#dfn-navigation-timing-entry
-    GC::Ptr<NavigationTiming::PerformanceNavigationTiming> m_navigation_timing_entry;
-
     // https://w3c.github.io/selection-api/#dfn-selection
 
     // OPTIMIZATION: Settled highlight styles, which nearly every style update finds, are known without calling into Rust.
@@ -1814,15 +1787,11 @@ private:
     // NB: libweb_rust keeps the list, which the document owns.
     DOM::RustFFI::AvailableImages* m_list_of_available_images { nullptr };
 
-    GC::Ptr<GC::ForeignCell> m_intersection_observers;
-
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-intersection-observer
     // Each Document has a lazy load intersection observer, initially set to null but can be set to an IntersectionObserver instance.
     GC::Ptr<IntersectionObserver::IntersectionObserver> m_lazy_load_intersection_observer;
 
     GC::Ptr<IntersectionObserver::IntersectionObserver> m_video_viewport_intersection_observer;
-
-    GC::Ptr<GC::ForeignCell> m_resize_observers;
 
     RefPtr<Core::Timer> m_active_refresh_timer;
     RefPtr<Core::Timer> m_compositor_animation_wakeup_timer;
@@ -1918,23 +1887,12 @@ private:
     Optional<Core::SharedVersionIndex> m_cookie_version_index;
     Utf16String m_cookie;
 
-    // https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
-    // A Document object has an associated session storage holder, which is null or a Storage object. It is initially null.
-    GC::Ptr<HTML::Storage> m_session_storage_holder;
-
-    // https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
-    // A Document object has an associated local storage holder, which is null or a Storage object. It is initially null.
-    GC::Ptr<HTML::Storage> m_local_storage_holder;
-
     // Whether the document had a body element as the children of its html element last changed.
     bool m_had_body_element { false };
 
     // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-element-set
     HashTable<GC::Ref<Element>> m_render_blocking_elements;
     bool m_has_been_rendered { false };
-
-    // The DocumentViewTransitions of Bindings/Rust/src/view_transition/document_view_transitions.rs.
-    GC::Ptr<GC::ForeignCell> m_view_transitions;
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
     bool m_rendering_suppression_for_view_transitions { false };
@@ -1953,9 +1911,6 @@ private:
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     Optional<Vector<URL::Origin>> m_internal_ancestor_origin_objects_list;
     Optional<ContainerDocumentOrigins> m_container_document_origins;
-
-    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
-    GC::Ptr<HTML::DOMStringList> m_ancestor_origins_list;
 };
 
 }

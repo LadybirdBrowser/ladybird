@@ -13,6 +13,7 @@ use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThread;
+use libweb_rust::dom::node_core::DocumentCell;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, Trace, Vm};
 
@@ -22,13 +23,6 @@ use super::resize_observer_entry::ResizeObserverEntry;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrapped};
 use crate::dom::document::CppDocument;
-
-unsafe extern "C" {
-    /// The resize observers of the document, see below, or null.
-    fn web_dom_document_resize_observers(document: *mut c_void) -> *mut c_void;
-    /// Makes the document hold its resize observers, a cell of the class below.
-    fn web_dom_document_set_resize_observers(document: *mut c_void, observers: *mut c_void);
-}
 
 type WeakResizeObserver = GcWeak<EmbedderCell<Wrapped<ResizeObserver>>>;
 
@@ -50,10 +44,8 @@ impl EmbedderValue for DocumentResizeObservers {
 type DocumentResizeObserversRef = Gc<EmbedderCell<DocumentResizeObservers>>;
 
 fn resize_observers_of(document: &CppDocument) -> Option<DocumentResizeObserversRef> {
-    // SAFETY: The Document is live.
-    let observers = unsafe { web_dom_document_resize_observers(document.as_ptr()) };
-    // SAFETY: The document holds a live cell of the class, or none.
-    NonNull::new(observers.cast()).map(|observers| unsafe { Gc::from_non_null(observers) })
+    // SAFETY: The cell is of the class.
+    unsafe { document.embedder_cell(DocumentCell::ResizeObservers) }
 }
 
 pub(super) fn register_resize_observer(vm: &Vm, document: &CppDocument, observer: Ref<ResizeObserver>) {
@@ -61,8 +53,8 @@ pub(super) fn register_resize_observer(vm: &Vm, document: &CppDocument, observer
         let resize_observers = DOCUMENT_RESIZE_OBSERVERS_CLASS.allocate(vm, |_| DocumentResizeObservers {
             observers: core::cell::RefCell::default(),
         });
-        // SAFETY: The Document is live, and the observers a live cell of the class.
-        unsafe { web_dom_document_set_resize_observers(document.as_ptr(), resize_observers.as_ptr().cast()) };
+        // SAFETY: The cell is of the class.
+        unsafe { document.set_embedder_cell(DocumentCell::ResizeObservers, resize_observers) };
         resize_observers
     });
     let mut observers = resize_observers.observers.borrow_mut();

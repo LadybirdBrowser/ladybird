@@ -15,12 +15,10 @@
 #include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
-#include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -28,7 +26,6 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
-#include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
@@ -109,13 +106,9 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 Page* web_bindings_document_page(DOM::Document*);
 HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document*);
-HTML::History* web_bindings_document_history(DOM::Document*);
-HTML::Storage* web_bindings_document_storage_holder(DOM::Document*, HTML::Storage::Type);
-void web_bindings_document_set_storage_holder(DOM::Document*, HTML::Storage::Type, HTML::Storage*);
 bool web_bindings_document_ready_for_post_load_tasks(DOM::Document*);
 void web_bindings_document_run_the_printing_steps(DOM::Document*);
 void web_bindings_document_set_print_when_loaded(DOM::Document*);
-HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document*);
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
@@ -130,8 +123,6 @@ void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
 bool web_bindings_document_is_decoded_svg(DOM::Document*);
 void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
 void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
-NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const*);
-void web_bindings_document_set_navigation_timing_entry(DOM::Document*, NavigationTiming::PerformanceNavigationTiming*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
@@ -252,26 +243,6 @@ HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document* doc
     return document->browsing_context().ptr();
 }
 
-HTML::History* web_bindings_document_history(DOM::Document* document)
-{
-    return document->history().ptr();
-}
-
-HTML::Storage* web_bindings_document_storage_holder(DOM::Document* document, HTML::Storage::Type type)
-{
-    if (type == HTML::Storage::Type::Local)
-        return document->local_storage_holder().ptr();
-    return document->session_storage_holder().ptr();
-}
-
-void web_bindings_document_set_storage_holder(DOM::Document* document, HTML::Storage::Type type, HTML::Storage* storage)
-{
-    if (type == HTML::Storage::Type::Local)
-        document->set_local_storage_holder(storage);
-    else
-        document->set_session_storage_holder(storage);
-}
-
 bool web_bindings_document_ready_for_post_load_tasks(DOM::Document* document)
 {
     return document->ready_for_post_load_tasks();
@@ -285,11 +256,6 @@ void web_bindings_document_run_the_printing_steps(DOM::Document* document)
 void web_bindings_document_set_print_when_loaded(DOM::Document* document)
 {
     document->set_print_when_loaded();
-}
-
-HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document* document)
-{
-    return document->ancestor_origins_list().ptr();
 }
 
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document* document, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
@@ -377,16 +343,6 @@ void web_bindings_document_load_timing_info(DOM::Document const* document, DOM::
 void web_bindings_document_previous_document_unload_timing(DOM::Document const* document, DOM::DocumentUnloadTimingInfo* unload_timing)
 {
     *unload_timing = document->previous_document_unload_timing();
-}
-
-NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const* document)
-{
-    return document->navigation_timing_entry().ptr();
-}
-
-void web_bindings_document_set_navigation_timing_entry(DOM::Document* document, NavigationTiming::PerformanceNavigationTiming* entry)
-{
-    document->set_navigation_timing_entry(*entry);
 }
 
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)

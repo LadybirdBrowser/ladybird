@@ -156,6 +156,11 @@ pub struct ForeignCellMember(core::cell::Cell<u32>);
 member_fields!(ForeignCellMember);
 
 impl ForeignCellMember {
+    #[inline(always)]
+    pub(super) const fn null() -> Self {
+        Self(core::cell::Cell::new(0))
+    }
+
     /// The cell the field holds, if any.
     #[inline(always)]
     pub(crate) fn get(&self) -> Option<NonNull<c_void>> {
