@@ -2140,7 +2140,7 @@ impl<'a, I: Input> Vm<'a, I> {
                     //               take the other path without saving a backtrack state.
                     if FAST
                         && !self.modifiers.ignore_case
-                        && Self::fails_at_first_code_unit(program, *prefer, self.input, self.pos)
+                        && Self::fails_at_first_code_unit(program, &self.modifiers, *prefer, self.input, self.pos)
                     {
                         self.pc = *other;
                     } else {
@@ -2718,10 +2718,16 @@ impl<'a, I: Input> Vm<'a, I> {
     }
 
     /// Whether the path at `pc` starts with matches of single code units, outside of ignore-case and Unicode mode, one
-    /// of which fails on the input from `pos` on. Saves and clears of registers in between change nothing a failure
-    /// would not undo.
+    /// of which fails on the input from `pos` on, or with an assertion of the start of the input that fails. Saves and
+    /// clears of registers in between change nothing a failure would not undo.
     #[inline(always)]
-    fn fails_at_first_code_unit(program: &Program, mut pc: u32, input: I, mut pos: usize) -> bool {
+    fn fails_at_first_code_unit(
+        program: &Program,
+        modifiers: &ActiveModifiers,
+        mut pc: u32,
+        input: I,
+        mut pos: usize,
+    ) -> bool {
         const MAX_CODE_UNITS_CHECKED: usize = 4;
         let mut checked = 0;
         while checked < MAX_CODE_UNITS_CHECKED {
@@ -2756,6 +2762,20 @@ impl<'a, I: Input> Vm<'a, I> {
                 Some(Instruction::CharClass { class, negated }) => {
                     let ranges = program.class(*class);
                     code_unit.is_some_and(|code_unit| ranges.contains(code_unit) != *negated)
+                }
+                Some(Instruction::GreedyLoop { index, .. } | Instruction::LazyLoop(index)) => {
+                    let simple_loop = program.simple_loop(*index);
+                    return simple_loop.min != 0
+                        && !code_unit.is_some_and(|code_unit| {
+                            match_simple_in_program(program, modifiers, code_unit, &simple_loop.matcher)
+                        });
+                }
+                Some(Instruction::AssertStart { multiline }) if !(*multiline || modifiers.multiline) => {
+                    if pos != 0 {
+                        return true;
+                    }
+                    pc += 1;
+                    continue;
                 }
                 Some(Instruction::Save(_) | Instruction::ClearRegisters { .. }) => {
                     pc += 1;
