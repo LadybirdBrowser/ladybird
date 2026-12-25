@@ -6201,26 +6201,13 @@ void Document::ensure_cookie_version_index(URL::URL const& new_url, URL::URL con
     m_cookie_version_index = {};
 }
 
+// Defined in Bindings/Rust/src/dom/document.rs.
+extern "C" void* web_dom_document_ancestor_origins_list_creation_steps(Document const*);
+
 // https://html.spec.whatwg.org/multipage/dom.html#ancestor-origins-list-creation-steps
 GC::Ref<HTML::DOMStringList> Document::ancestor_origins_list_creation_steps() const
 {
-    // 1. Let ancestorOrigins be document's internal ancestor origin objects list.
-    auto& ancestor_origins = m_internal_ancestor_origin_objects_list;
-
-    // 2. Assert: ancestorOrigins is not null.
-    VERIFY(ancestor_origins.has_value());
-
-    // 3. Let output be « ».
-    Vector<Utf16String> output;
-
-    // 4. For each origin of ancestorOrigins:
-    for (auto const& origin : ancestor_origins.value()) {
-        // 1. Append the serialization of origin to output.
-        output.append(Utf16String::from_utf8(origin.serialize()));
-    }
-
-    // 5. Return a new DOMStringList object whose associated list is output.
-    return HTML::DOMStringList::create(move(output));
+    return *static_cast<HTML::DOMStringList*>(web_dom_document_ancestor_origins_list_creation_steps(this));
 }
 
 Utf16View to_string(SetNeedsLayoutReason reason)
