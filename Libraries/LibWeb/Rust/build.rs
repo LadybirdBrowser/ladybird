@@ -975,6 +975,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/steps.rs"),
             manifest_dir.join("src/dom/subtree_insertion_scope.rs"),
             manifest_dir.join("src/dom/links.rs"),
+            manifest_dir.join("src/dom/list_item_renumbering.rs"),
             manifest_dir.join("src/dom/mutation_observers.rs"),
             manifest_dir.join("src/dom/node_class.rs"),
             manifest_dir.join("src/dom/node_core.rs"),

@@ -13,31 +13,49 @@ use super::element_steps::run_children_changed_steps;
 use super::element_steps::run_removing_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
-use super::hooks::RemovalFacts;
 use super::id_map;
+use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::contributes_to_layout_tree;
+use super::layout_invalidation::set_needs_layout_tree_update;
 use super::links;
 use super::links::SubtreeRoots;
+use super::list_item_renumbering;
 use super::mutation_observers::add_transient_registered_observers;
 use super::mutation_observers::may_add_transient_registered_observers;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
+use super::node_class::NodeClassId;
+use super::node_core::CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::range::live_range_pre_remove_steps;
 use super::range::live_range_pre_remove_steps_for_all_children;
+use super::rooted_nodes::RootedNodes;
+use super::rooted_nodes::with_rooted_nodes;
 use super::slots::assign_slots_after_unlinking;
 use super::steps::character_data_removing_steps_do_nothing;
+use super::steps::element_has_list_owner;
 use super::steps::removing_steps_do_nothing;
 use super::steps::try_finish_element_removing_steps;
 use super::traversal::run_node_iterator_pre_remove_steps;
 use super::tree::for_each_shadow_including_descendant;
+use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
+use crate::css::state_invalidation::invalidate_after_subtree_holding_a_state_source_left;
+use crate::css::state_invalidation::subtree_holds_focus_within_source;
+use crate::css::style::departure_walk::record_first_children_disconnecting;
+use crate::css::style::departure_walk::record_root_disconnecting;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
+use crate::css::style::tree::StyleNodeID;
 use crate::dom::entry_node::EntryNode;
+use crate::editing::algorithms::is_text;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
+use crate::html::focus::focused_area;
 use crate::html::named_properties;
+use crate::layout::layout_changes::queue_detach_for_removal;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
@@ -57,9 +75,7 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
     hooks::prepare_to_change_children(main_thread, parent);
     hooks::prepare_to_disconnect(main_thread, node);
 
-    // NB: The callback does what the removal does for the editing history, the page, list numbering, slots, layout and
-    //     the style engine while the subtree still stands where it did, see hooks::prepare_removal().
-    let facts = hooks::prepare_removal(main_thread, node, parent, None);
+    let facts = prepare_removal(main_thread, node, parent, None);
 
     // 3. Run the live range pre-remove steps, given node.
     live_range_pre_remove_steps(main_thread, node);
@@ -151,9 +167,7 @@ pub(super) fn remove_all_children_with_steps(
     hooks::prepare_to_change_children(main_thread, parent);
     hooks::prepare_to_disconnect(main_thread, parent);
 
-    // NB: The callback tells the editing history and consumes the deferred style change events, once for all of the
-    //     children.
-    let mut children_removal = hooks::begin_removing_all_children(main_thread, parent);
+    let mut children_removal = begin_removing_all_children(parent);
     let parent_root = parent.root();
 
     // 3. Run the live range pre-remove steps, given node.
@@ -177,9 +191,7 @@ pub(super) fn remove_all_children_with_steps(
         // 2. Assert: parent is non-null.
         // NB: The parent is the parent of every child removed here.
 
-        // NB: The callback does what the removal does for the page, list numbering, slots, layout and the style engine
-        //     while the subtree still stands where it did, and keeps what every child shares in children_removal.
-        let facts = hooks::prepare_removal(main_thread, node, parent, Some(&mut children_removal));
+        let facts = prepare_removal(main_thread, node, parent, Some(&mut children_removal));
 
         // 4. For each NodeIterator object iterator whose root’s node document is node’s node document: run the
         //    NodeIterator pre-remove steps given node and iterator.
@@ -243,6 +255,251 @@ pub(super) fn remove_all_children_with_steps(
     bump_dom_tree_version(main_thread, parent);
 }
 
+/// What the steps of removing a node found before it left its parent's children, which the steps after need.
+#[derive(Clone, Copy)]
+struct RemovalFacts {
+    was_tracked_by_style_engine: bool,
+    /// Whether the subtree holds the focused area of the document.
+    holds_a_propagating_state_source: bool,
+}
+
+/// What removing all children of a parent keeps across the removals.
+struct ChildrenRemoval {
+    /// Whether some child holds the focused area of the document.
+    a_child_holds_a_propagating_state_source: bool,
+    /// Whether a removed child has scheduled the renumbering of the list that every child shares.
+    list_owner_renumber_scheduled: bool,
+    /// How many of the next children to leave have had their removal reported already.
+    children_already_reported: usize,
+}
+
+fn holds_a_propagating_state_source(node: NodeRef) -> bool {
+    focused_area(node.document()).is_some_and(|source| subtree_holds_focus_within_source(node, source))
+}
+
+/// The steps of removing all children of `parent` that run once, before the first child is removed.
+fn begin_removing_all_children(parent: NodeRef) -> ChildrenRemoval {
+    let document = parent.document();
+    if hooks::notify_editing_history_and_check_deferred_style_change_event(document) {
+        flush_deferred_style_change_event(document);
+    }
+    ChildrenRemoval {
+        // OPTIMIZATION: The focused area of the document is connected.
+        a_child_holds_a_propagating_state_source: parent.is_connected()
+            && focused_area(document) != Some(parent)
+            && holds_a_propagating_state_source(parent),
+        list_owner_renumber_scheduled: false,
+        children_already_reported: 0,
+    }
+}
+
+/// The steps of removing `node` from `parent` that come before step 3. `children_removal` is for removing all children.
+// OPTIMIZATION: Inline this so the caller removing all children can leave out the check for deferred style changes on
+//               each child.
+#[inline(always)]
+fn prepare_removal(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    parent: NodeRef,
+    children_removal: Option<&mut ChildrenRemoval>,
+) -> RemovalFacts {
+    let document = node.document();
+
+    // NB: The removal of all children did this for each of them, see begin_removing_all_children().
+    if children_removal.is_none() && hooks::notify_editing_history_and_check_deferred_style_change_event(document) {
+        flush_deferred_style_change_event(document);
+    }
+    // OPTIMIZATION: The rest is for a connected node, or schedules the renumbering of the list of an element's list
+    //               owner, which an element without one has none of.
+    if !node.is_connected() && !element_has_list_owner(node) {
+        return RemovalFacts {
+            was_tracked_by_style_engine: false,
+            holds_a_propagating_state_source: false,
+        };
+    }
+    prepare_removal_of_connected_node_or_list_content(main_thread, node, parent, children_removal)
+}
+
+fn prepare_removal_of_connected_node_or_list_content(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    parent: NodeRef,
+    children_removal: Option<&mut ChildrenRemoval>,
+) -> RemovalFacts {
+    let was_tracked_by_style_engine = node.is_tracked_by_style_engine();
+    if node.is_connected() {
+        hooks::keyboard_scroll_dom_tree_changed(main_thread, node);
+    }
+
+    let Some(children_removal) = children_removal else {
+        list_item_renumbering::schedule_for_removal(main_thread, node);
+        let facts = RemovalFacts {
+            was_tracked_by_style_engine,
+            holds_a_propagating_state_source: holds_a_propagating_state_source(node),
+        };
+        if was_tracked_by_style_engine {
+            report_removal(main_thread, node, parent);
+        }
+        return facts;
+    };
+
+    // NB: Every child has the same list owner, so the first child that renumbers it answers for all of them.
+    //     The children of a shadow host are in the lists of the slots they are assigned to, which can differ.
+    if !children_removal.list_owner_renumber_scheduled {
+        let renumbered = list_item_renumbering::schedule_for_removal(main_thread, node);
+        children_removal.list_owner_renumber_scheduled = renumbered && parent.shadow_root().is_none();
+    }
+    let facts = RemovalFacts {
+        was_tracked_by_style_engine,
+        holds_a_propagating_state_source: children_removal.a_child_holds_a_propagating_state_source
+            && holds_a_propagating_state_source(node),
+    };
+
+    // NB: Where all children are removed, a child's turn can report the removal of a run of children from it on,
+    //     see report_removal_of_children(). No script runs before the removing steps of the last child of the run.
+    if children_removal.children_already_reported == 0
+        && was_tracked_by_style_engine
+        && removal_of_all_children_can_be_reported_at_once(parent)
+    {
+        children_removal.children_already_reported = report_removal_of_children(main_thread, parent);
+    }
+    if children_removal.children_already_reported > 0 {
+        children_removal.children_already_reported -= 1;
+    } else if was_tracked_by_style_engine {
+        report_removal(main_thread, node, parent);
+    }
+    facts
+}
+
+/// Detaches the layout nodes of `nodes`, which are about to leave `document`.
+// NB: The layout nodes a removal leaves for the parent's rebuild stop being the removed nodes' layout nodes once the
+//     style engine retires their StyleNodeIDs, so anything the removal does to them has to happen before. The detach
+//     pins the style record of each box the rebuild still reads and frees the boxes of synthetic pseudo-elements.
+fn detach_layout_nodes(document: NodeRef, nodes: &[NodeRef]) {
+    let Some(host) = document
+        .document_core()
+        .style_engine_host()
+        .filter(|host| host.host_tables().has_layout_arena())
+    else {
+        return;
+    };
+    // NB: The nodes' boxes, their pseudo-elements' and their top layer placements, are found by the nodes'
+    //     StyleNodeIDs. No other node of a subtree has a box.
+    let style_nodes = nodes
+        .iter()
+        .filter(|node| node.is_element() || is_text(**node))
+        .filter_map(|node| node.style_node_id())
+        .map(StyleNodeID::raw)
+        .collect();
+    queue_detach_for_removal(host, style_nodes);
+}
+
+/// Detaches the layout nodes of `root` and its shadow-including descendants, which are about to leave the tree.
+pub(super) fn detach_remaining_layout_nodes(main_thread: &mut MainThread<'_>, root: NodeRef) {
+    with_rooted_nodes(main_thread, |_, nodes| {
+        push_nodes_to_report(root, nodes);
+        detach_layout_nodes(root.document(), nodes.as_slice());
+    });
+}
+
+/// Pushes `root` and those of its shadow-including descendants whose removal layout and the style engine hear of.
+// NB: The layout detach and style departure walks only use nodes with a style identity, elements whose
+//     children are waiting to arrive, and shadow roots. Keep each subtree root as well since removing it
+//     can change the parent's emptiness or the document's hovered element.
+fn push_nodes_to_report(root: NodeRef, nodes: &mut RootedNodes<'_>) {
+    nodes.push(root);
+    for_each_shadow_including_descendant(root, &mut |node| {
+        if descendant_needs_removal_report(node) {
+            nodes.push(node);
+        }
+    });
+}
+
+fn descendant_needs_removal_report(node: NodeRef) -> bool {
+    node.style_node_id().is_some() || node.cpp_flags().has(CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT) || node.is_shadow_root()
+}
+
+/// Reports the removal of `node`, which the style engine tracks, from `parent` to layout and the style engine.
+fn report_removal(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef) {
+    // Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires.
+    update_layout_tree_for_removal(main_thread, node, parent);
+
+    // NB: The style engine hears of the removal here rather than in the removing steps, because its tree delta carries
+    //     the old relations and this is the last point at which they are still readable. A text or
+    //     comment node leaving can leave its parent empty, which the recording also records.
+    // OPTIMIZATION: A node without a subtree is the only one to report.
+    if node.first_child().is_none() && node.shadow_root().is_none() {
+        detach_layout_nodes(node.document(), &[node]);
+        record_root_disconnecting(main_thread, node, &[node]);
+        return;
+    }
+    // OPTIMIZATION: One walk of the subtree gathers its nodes for both. Nothing that runs before the style engine
+    //               hears of the last of them changes the subtree.
+    with_rooted_nodes(main_thread, |main_thread, nodes| {
+        push_nodes_to_report(node, nodes);
+        detach_layout_nodes(node.document(), nodes.as_slice());
+        record_root_disconnecting(main_thread, node, nodes.as_slice());
+    });
+}
+
+fn update_layout_tree_for_removal(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef) {
+    // A display: contents element has no principal layout node of its own, but removing it also removes
+    // all of its children's boxes from the parent's layout subtree.
+    if !contributes_to_layout_tree(main_thread, node) {
+        return;
+    }
+
+    // The box leaves the child list of the box its flat-tree parent lays it out in, which the layout tree build plans
+    // again: a slotted node's is the slot's, whose own box, or that of its nearest ancestor with one, holds it.
+    if let Some(slot) = node.assigned_slot() {
+        set_needs_layout_tree_update(main_thread, slot, LayoutTreeUpdateReason::NodeRemove);
+    }
+    set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::NodeRemove);
+}
+
+/// Whether the removal of all children of `parent` can be reported at once, before the first child leaves.
+// NB: Assigning slots as one child leaves can move where another stands in the flat tree.
+fn removal_of_all_children_can_be_reported_at_once(parent: NodeRef) -> bool {
+    !parent.root().is_shadow_root() && parent.shadow_root().is_none()
+}
+
+/// Reports the removal of a run of the children of `parent`, from the first on, and answers how many children it has.
+// OPTIMIZATION: This reports what report_removal() does for each child, with one walk for the whole run. The removing
+//               steps of a navigable container can run script, so the run ends with the first child that holds one.
+fn report_removal_of_children(main_thread: &mut MainThread<'_>, parent: NodeRef) -> usize {
+    with_rooted_nodes(main_thread, |main_thread, nodes| {
+        let mut a_child_contributes_to_layout_tree = false;
+        let mut child_count = 0;
+        for child in parent.children() {
+            child_count += 1;
+            a_child_contributes_to_layout_tree =
+                a_child_contributes_to_layout_tree || contributes_to_layout_tree(main_thread, child);
+            let mut holds_a_navigable_container = false;
+            for_each_shadow_including_inclusive_descendant(child, &mut |node| {
+                if node == child || descendant_needs_removal_report(node) {
+                    nodes.push(node);
+                }
+                if node.class_id().is_a(NodeClassId::NavigableContainer) {
+                    holds_a_navigable_container = true;
+                }
+            });
+            if holds_a_navigable_container {
+                break;
+            }
+        }
+
+        // NB: No child is assigned to a slot, so each child's box leaves the child list of the parent's.
+        if a_child_contributes_to_layout_tree {
+            set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::NodeRemove);
+        }
+
+        // Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires.
+        detach_layout_nodes(parent.document(), nodes.as_slice());
+        record_first_children_disconnecting(main_thread, parent, nodes.as_slice());
+        child_count
+    })
+}
+
 /// Steps 7 to 10 of removing `node` from `parent`, whose root is `parent_root`.
 /// https://dom.spec.whatwg.org/#concept-node-remove
 #[inline(always)]
@@ -278,7 +535,11 @@ fn unlink_and_assign_slots(
         assign_slots_after_unlinking(main_thread, node, parent, parent_root);
     }
     if facts.holds_a_propagating_state_source {
-        hooks::after_removal_unlink(main_thread, node, parent, old_assigned_slot);
+        // The chain that :focus-within leaves starts at the slot that node was assigned to, where it is an element.
+        let old_flat_tree_parent = old_assigned_slot.filter(|_| node.is_element()).unwrap_or(parent);
+
+        // NB: The chain is republished before the removing steps clear the focused area.
+        invalidate_after_subtree_holding_a_state_source_left(node, old_flat_tree_parent);
     }
 }
 

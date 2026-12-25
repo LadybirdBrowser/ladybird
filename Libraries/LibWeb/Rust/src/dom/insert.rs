@@ -25,6 +25,7 @@ use super::layout_invalidation::may_have_layout_box;
 use super::layout_invalidation::set_needs_layout_tree_update;
 use super::links;
 use super::links::SubtreeRoots;
+use super::list_item_renumbering;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
@@ -378,7 +379,7 @@ fn insert_nodes<I: Inserter>(
     if I::KIND == InsertionKind::Dom
         && let Some(item) = nodes.iter().copied().find(|&node| is_li(node))
     {
-        hooks::schedule_list_item_renumbering(main_thread, item);
+        list_item_renumbering::schedule_for_insertion(main_thread, item);
     }
 
     bump_dom_tree_version(main_thread, parent);

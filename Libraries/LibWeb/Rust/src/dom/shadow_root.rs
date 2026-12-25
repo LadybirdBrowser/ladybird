@@ -31,6 +31,7 @@ use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
 use super::prefix::ElementPrefix;
 use super::qualified_name::is_valid_element_local_name;
+use super::remove::detach_remaining_layout_nodes;
 use super::remove::remove_all_children;
 use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
 use super::slots::SHADOW_ROOT_CLONABLE;
@@ -504,7 +505,7 @@ fn set_shadow_root(main_thread: &mut MainThread<'_>, element: NodeRef, shadow_ro
     }
     let old_connected_shadow_root = old_shadow_root.filter(|_| element.is_connected());
     if let Some(old_shadow_root) = old_connected_shadow_root {
-        hooks::detach_remaining_layout_nodes_for_removal(main_thread, old_shadow_root);
+        detach_remaining_layout_nodes(main_thread, old_shadow_root);
         record_shadow_tree_disconnecting(main_thread, old_shadow_root);
     }
 

@@ -539,16 +539,13 @@ pub extern "C" fn render_state_relayout_element_after_style_change(
     );
 }
 
-/// Detaches what is left of the boxes of the `count` nodes `style_nodes` names as they leave the document (see
-/// [`super::tree_builder::detach_remaining_rows_for_removal`]), as a write queued for the render state: the host pays what it owes
-/// once the job that applies it is done. An identity of 0 names no node.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_detach_remaining_rows_for_removal(host: &DocumentHost, style_nodes: ak::Span<'_, u32>) {
-    let style_nodes = style_nodes.as_slice();
-    if style_nodes.is_empty() {
-        return;
+/// Detaches what is left of the boxes of the nodes `style_nodes` names as they leave the document (see
+/// [`super::tree_builder::detach_remaining_rows_for_removal`]), as a write queued for the render state: the host pays
+/// what it owes once the job that applies it is done.
+pub(crate) fn queue_detach_for_removal(host: &DocumentHost, style_nodes: Box<[u32]>) {
+    if !style_nodes.is_empty() {
+        host.queue_change(ArenaChange::DetachForRemoval(style_nodes));
     }
-    host.queue_change(ArenaChange::DetachForRemoval(style_nodes.into()));
 }
 
 /// Marks for layout every box whose text renders in one of the font cascades of `font_lists`, which loads filled faces

@@ -19,7 +19,7 @@ crate::stage::main_thread_ffi_entries!();
 mod tests {
     use super::render_state_node_shell_if_live;
     use crate::css::style::tree::StyleNodeID;
-    use crate::layout::layout_changes::render_state_detach_remaining_rows_for_removal;
+    use crate::layout::layout_changes::queue_detach_for_removal;
     use crate::layout::node_data::{GENERATED_FOR_BEFORE, NodeKind, NodeSlotId};
     use crate::render_state::{ScriptForcedRead, TestHost};
 
@@ -55,8 +55,7 @@ mod tests {
 
         // The removed element's pseudo-element boxes go with the queued detach, while the host still holds the layout
         // node of its ::before box.
-        let style_nodes = [child_node.raw()];
-        render_state_detach_remaining_rows_for_removal(host, ak::Span::new(&style_nodes));
+        queue_detach_for_removal(host, Box::new([child_node.raw()]));
         // A recording can still name the ::before box. Resolving it must apply the detach before answering.
         let resolved = render_state_node_shell_if_live(host, read, before);
         let shell_was_destroyed = !host.host_tables().shells.borrow().contains_key(&before);

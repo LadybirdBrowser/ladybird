@@ -240,7 +240,6 @@ public:
     bool is_html_style_element() const { return fast_is<HTML::HTMLStyleElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
     bool is_html_textarea_element() const { return fast_is<HTML::HTMLTextAreaElement>(); }
-    bool is_html_li_element() const { return fast_is<HTML::HTMLLIElement>(); }
     bool is_html_menu_element() const { return fast_is<HTML::HTMLMenuElement>(); }
     bool is_html_olist_element() const { return fast_is<HTML::HTMLOListElement>(); }
     bool is_html_ulist_element() const { return fast_is<HTML::HTMLUListElement>(); }
@@ -391,7 +390,6 @@ public:
 
     // Does what a removal does to the layout nodes of this subtree that stay until the parent's layout is rebuilt,
     // while the StyleNodeIDs they are found through are still current.
-    void detach_remaining_layout_nodes_for_removal();
 
     // The layout tree update marks live in the layout arena, keyed by the node's identity in the style mirror. A node
     // the style mirror has not named holds none.
@@ -564,10 +562,6 @@ private:
 
     RustFFI::NodeCore& tree_node_links() { return m_core; }
     RustFFI::NodeCore const& tree_node_links() const { return m_core; }
-
-    bool schedule_list_item_renumber_for_removal();
-    void report_removal_to_style_engine();
-    void update_layout_tree_for_removal(Node& parent);
 
     mutable OwnPtr<RareData> m_rare_data;
 };

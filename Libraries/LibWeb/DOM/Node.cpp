@@ -23,7 +23,6 @@
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/CountersSet.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
@@ -132,17 +131,6 @@ static_assert(sizeof(Node) == 96);
 // NB: libweb_rust follows the compressed node pointers of the cores with a copy of the heap region base of its own,
 //     which LibGC fills in before any node exists. See Rust/src/dom/node.rs.
 static GC::HeapRegionBaseCopyRegistration s_rust_dom_heap_region_base_registration { *reinterpret_cast<FlatPtr*>(RustFFI::rust_dom_heap_region_base_copy()) };
-
-static bool final_direct_list_item_does_not_renumber_existing_content(Element const& list_item)
-{
-    auto list_owner = list_item.parent_element();
-    if (!list_owner || !list_owner->is_html_ol_ul_menu_element() || list_item.next_element_sibling())
-        return false;
-    if (list_owner->after_pseudo_element_style_depends_on_list_item_counter())
-        return false;
-
-    return CSS::innermost_list_item_counter_is_own_forward_counter(*list_owner);
-}
 
 Node* Node::from_unique_id(UniqueNodeID unique_id)
 {
@@ -492,228 +480,6 @@ bool Node::may_have_layout_box() const
         return true;
     auto const* arena = document().layout_node_arena_if_created();
     return arena && arena->render_document().waits_for_frame() && (is<Element>(*this) || is<Text>(*this));
-}
-
-static bool node_contributes_to_layout_tree(Node const& node)
-{
-    if (node.may_have_layout_box())
-        return true;
-
-    auto const* element = as_if<Element>(node);
-    if (!element || !element->has_style())
-        return false;
-    return CSS::display_from_ffi_display(element->style_group<CSS::ComputedValues::BoxValues>()->display).is_contents();
-}
-
-static bool is_list_item_for_renumbering(Element const& element)
-{
-    if (element.is_html_li_element())
-        return true;
-    auto const* box = element.style_group<CSS::ComputedValues::BoxValues>();
-    return box && CSS::display_from_ffi_display(box->display).is_list_item();
-}
-
-// NB: The items a list holds are those below it in the flat tree, which layout builds lists from: those in the shadow
-//     tree of a host, and those assigned to a slot that has assigned nodes, in place of its own children.
-static bool flat_tree_descendants_hold_list_item(Element const& parent)
-{
-    auto holds_list_item = [](Node const& node) {
-        auto const* element = as_if<Element>(node);
-        if (!element)
-            return false;
-        return is_list_item_for_renumbering(*element) || flat_tree_descendants_hold_list_item(*element);
-    };
-    if (auto const* slot = as_if<HTML::HTMLSlotElement>(parent); slot && !HTML::assigned_nodes_internal(*slot).is_empty())
-        return any_of(HTML::assigned_nodes_internal(*slot), [&](auto const& node) { return holds_list_item(*node); });
-    ParentNode const& children_parent = parent.shadow_root() ? static_cast<ParentNode const&>(*parent.shadow_root()) : parent;
-    for (auto const* child = children_parent.first_child(); child; child = child->next_sibling()) {
-        if (holds_list_item(*child))
-            return true;
-    }
-    return false;
-}
-
-bool Node::schedule_list_item_renumber_for_removal()
-{
-    auto* element = as_if<Element>(*this);
-    if (!element)
-        return false;
-    // A removed list item can renumber the list-item counter for its list owner's whole list. Removing the final item
-    // from a forward counter does not change any surviving counter value.
-    if (is_list_item_for_renumbering(*element) && !final_direct_list_item_does_not_renumber_existing_content(*element)) {
-        element->schedule_list_item_renumber_for_list_owner();
-        return true;
-    }
-    // OPTIMIZATION: Only a shadow host or a slot can have flat tree descendants without DOM children.
-    if (!has_children() && !element->is_shadow_host() && !is<HTML::HTMLSlotElement>(*element))
-        return false;
-
-    // An element in a list that holds list items renumbers the list as removing each of them would.
-    auto* list_owner = flat_tree_parent_element();
-    while (list_owner && !list_owner->is_html_ol_ul_menu_element())
-        list_owner = list_owner->flat_tree_parent_element();
-    if (!list_owner || !flat_tree_descendants_hold_list_item(*element))
-        return false;
-    document().schedule_list_item_renumber(*list_owner);
-    return true;
-}
-
-// The layout nodes a removal leaves for the parent's rebuild stop being the removed nodes' layout nodes once the style
-// engine retires their StyleNodeIDs, so anything the removal does to them has to happen before. The detach pins the
-// style record of each box the rebuild still reads and frees the boxes of synthetic pseudo-elements, so a removal that
-// detaches has no style records left to pin itself. `for_each_node` calls the function it is given with each node of
-// the removed subtree.
-template<typename ForEachNode>
-static void detach_remaining_layout_nodes(Document& document, ForEachNode const& for_each_node)
-{
-    auto* arena = document.layout_node_arena_if_created();
-    if (!arena)
-        return;
-    // The nodes' boxes, their pseudo-elements' and their top layer placements, are found by the nodes' StyleNodeIDs.
-    // OPTIMIZATION: Most removed subtrees are small, and the render state takes a copy of their identities, so they are
-    //               gathered on the stack.
-    Vector<u32, 64> style_nodes;
-    for_each_node([&](Node& node) {
-        // OPTIMIZATION: An element or a text node holds its StyleNodeID in its core, which its node type tells without
-        //               asking Layout::Node::style_node_of() for it. No other node of a subtree has a box.
-        if (!node.is_element() && !node.is_text())
-            return;
-        if (auto style_node = node.style_node_id().value())
-            style_nodes.append(style_node);
-    });
-    if (style_nodes.is_empty())
-        return;
-    // The detach is queued for the render state, and the host pays what it owes once the job that applies it is done.
-    Layout::RustFFI::render_state_detach_remaining_rows_for_removal(arena->host(), style_nodes.span());
-}
-
-// The layout detach and style departure walks only use nodes with a style identity, elements whose
-// children are waiting to arrive, and shadow roots. Keep each subtree root as well since removing it
-// can change the parent's emptiness or the document's hovered element.
-static bool descendant_needs_removal_report(Node const& node)
-{
-    return node.style_node_id().value() || node.child_style_arrivals_wait() || node.is_shadow_root();
-}
-
-// Neither gathering the nodes to report to style nor collecting the layout identities changes the tree.
-// Follow the links in tree order and recurse only to enter a shadow tree. As in a shadow-including walk,
-// visit that tree between its host and the host's children.
-template<typename Visit>
-static void for_each_node_before_removal(Node& root, Visit const& visit)
-{
-    for (auto* node = &root; node; node = node->next_in_pre_order(&root)) {
-        visit(*node);
-        if (auto* element = as_if<Element>(*node)) {
-            if (auto shadow_root = element->shadow_root())
-                for_each_node_before_removal(*shadow_root, visit);
-        }
-    }
-}
-
-void Node::report_removal_to_style_engine()
-{
-    // OPTIMIZATION: Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires,
-    //               and one walk of the subtree gathers its nodes for both. Nothing that runs before the style engine
-    //               hears of the last of them changes the subtree.
-    GC::RootVector<GC::Ref<Node>, 64> nodes;
-    for_each_node_before_removal(*this, [&](Node& node) {
-        if (&node == this || descendant_needs_removal_report(node))
-            nodes.append(node);
-    });
-    detach_remaining_layout_nodes(document(), [&](auto const& visit) {
-        for (auto node : nodes)
-            visit(*node);
-    });
-
-    // NB: Recorded here rather than in the removing steps, because StyleEngine's tree delta carries
-    //     the old relations and this is the last point at which they are still readable. A text or
-    //     comment node leaving can leave its parent empty, which the recording also records.
-    CSS::StyleEngineFFI::style_engine_record_subtree_disconnecting(this, nodes.data(), nodes.size());
-}
-
-void Node::update_layout_tree_for_removal(Node& parent)
-{
-    // A display: contents element has no principal layout node of its own, but removing it also removes
-    // all of its children's boxes from the parent's layout subtree.
-    if (!node_contributes_to_layout_tree(*this))
-        return;
-
-    // The box leaves the child list of the box its flat-tree parent lays it out in, which the layout tree build plans
-    // again: a slotted node's is the slot's, whose own box, or that of its nearest ancestor with one, holds it.
-    if (auto slot = assigned_slot_for_node(*this))
-        slot->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeRemove);
-    parent.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeRemove);
-}
-
-// Whether the removal of all children of `parent` can be reported to layout and the style engine at once, before the
-// first child leaves. A child stands where it did until its own turn as long as no child is assigned to a slot, and no
-// slots are assigned again as one child leaves in a way that moves where another stands: so for a parent outside any
-// shadow tree that is no shadow host.
-static bool removal_of_all_children_can_be_reported_at_once(Node& parent)
-{
-    if (is<ShadowRoot>(parent.root()))
-        return false;
-    auto const* parent_element = as_if<Element>(parent);
-    return !parent_element || !parent_element->is_shadow_host();
-}
-
-// OPTIMIZATION: The removal of all children of `parent` reports what each child's removal reports, see
-//               Node::update_layout_tree_for_removal() and Node::report_removal_to_style_engine(), for a run of them
-//               at once, from the first child on: the parent is marked for a layout tree update once, one walk gathers
-//               the nodes to report in every child's subtree, layout detaches them in one go, and the style engine
-//               hears of the children leaving one after another in tree order, while each is still linked to the parent
-//               and its siblings. The steps between removals read none of this, see
-//               removal_of_all_children_can_be_reported_at_once(). The removing steps of a navigable container can run
-//               script, which could read the children after it, so the run ends with the first child whose subtree
-//               holds one. Returns how many children the run has.
-static size_t report_removal_of_children(Node& parent)
-{
-    GC::RootVector<GC::Ref<Node>, 64> nodes;
-    bool a_child_contributes_to_layout_tree = false;
-    size_t child_count = 0;
-    for (auto* child = parent.first_child(); child; child = child->next_sibling()) {
-        ++child_count;
-        if (!a_child_contributes_to_layout_tree)
-            a_child_contributes_to_layout_tree = node_contributes_to_layout_tree(*child);
-        bool holds_a_navigable_container = false;
-        for_each_node_before_removal(*child, [&](Node& node) {
-            if (&node == child || descendant_needs_removal_report(node))
-                nodes.append(node);
-            if (node.is_navigable_container())
-                holds_a_navigable_container = true;
-        });
-        if (holds_a_navigable_container)
-            break;
-    }
-
-    // NB: No child is assigned to a slot, so each child's box leaves the child list of the parent's.
-    if (a_child_contributes_to_layout_tree)
-        parent.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeRemove);
-
-    // Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires.
-    detach_remaining_layout_nodes(parent.document(), [&](auto const& visit) {
-        for (auto node : nodes)
-            visit(*node);
-    });
-
-    CSS::StyleEngineFFI::style_engine_record_first_children_disconnecting(&parent, nodes.data(), nodes.size());
-    return child_count;
-}
-
-void Node::detach_remaining_layout_nodes_for_removal()
-{
-    detach_remaining_layout_nodes(document(), [&](auto const& visit) {
-        for_each_node_before_removal(*this, visit);
-    });
-}
-
-// The chain :focus-within leaves as a subtree does starts at the slot its root was assigned to, where it was an element
-// assigned to one, which nothing can tell once the root has left.
-static GC::Ptr<Node> old_flat_tree_parent_for_focus_within(Node& node, Node& parent, GC::Ptr<Node> old_assigned_slot)
-{
-    if (old_assigned_slot && is<Element>(node))
-        return old_assigned_slot;
-    return parent;
 }
 
 // https://dom.spec.whatwg.org/#concept-node-remove
@@ -1593,29 +1359,6 @@ static TypeAheadSearch& type_ahead_search()
 
 class RustDOMHooks {
 public:
-    static void schedule_list_item_renumbering_for_list_owner(Node* element)
-    {
-        as<Element>(*element).schedule_list_item_renumber_for_list_owner();
-    }
-
-    static void schedule_list_item_renumbering(Node* inserted_list_item)
-    {
-        // Appending to a forward counter does not change any existing counter value.
-        auto& list_item = as<Element>(*inserted_list_item);
-        if (!final_direct_list_item_does_not_renumber_existing_content(list_item))
-            list_item.schedule_list_item_renumber_for_list_owner();
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-remove
-    static RustFFI::ChildrenRemoval begin_removing_all_children(Node* parent)
-    {
-        parent->document().flush_deferred_style_change_event();
-
-        RustFFI::ChildrenRemoval children_removal {};
-        children_removal.a_child_holds_a_propagating_state_source = CSS::Invalidation::descendants_hold_a_propagating_state_source(*parent);
-        return children_removal;
-    }
-
     static void tell_pointers_of_removal(Node* old_parent)
     {
         auto const* shadow_root = as_if<ShadowRoot>(*old_parent);
@@ -1625,59 +1368,6 @@ public:
             if (auto pointers = navigable->event_handler().pointers_if_created())
                 web_page_pointers_did_remove_nodes_from(*pointers, *old_parent);
         }
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-remove
-    static RustFFI::RemovalFacts prepare_removal(Node* node, Node* parent, RustFFI::ChildrenRemoval* children_removal)
-    {
-        auto& document = node->document();
-
-        // NB: The removal of all children did this for each of them, see begin_removing_all_children().
-        if (!children_removal)
-            document.flush_deferred_style_change_event();
-        RustFFI::RemovalFacts facts {};
-        facts.was_tracked_by_style_engine = node->is_tracked_by_style_engine();
-        if (node->is_connected())
-            document.page().keyboard_scroll_dom_tree_changed(*node);
-
-        if (!children_removal) {
-            node->schedule_list_item_renumber_for_removal();
-            facts.holds_a_propagating_state_source = CSS::Invalidation::holds_a_propagating_state_source(*node);
-        } else {
-            // NB: Every child has the same list owner, so the first child that renumbers it answers for all of them.
-            //     The children of a shadow host are in the lists of the slots they are assigned to, which can differ.
-            if (!children_removal->list_owner_renumber_scheduled) {
-                auto renumbered = node->schedule_list_item_renumber_for_removal();
-                auto* parent_element = as_if<Element>(parent);
-                children_removal->list_owner_renumber_scheduled = renumbered && !(parent_element && parent_element->is_shadow_host());
-            }
-            facts.holds_a_propagating_state_source = children_removal->a_child_holds_a_propagating_state_source && CSS::Invalidation::holds_a_propagating_state_source(*node);
-        }
-
-        // NB: Where all children are removed, a child's turn can report the removal of a run of children from it on,
-        //     see report_removal_of_children(). No script runs before the removing steps of the last child of the run.
-        if (children_removal && children_removal->children_already_reported == 0 && facts.was_tracked_by_style_engine && removal_of_all_children_can_be_reported_at_once(*parent))
-            children_removal->children_already_reported = report_removal_of_children(*parent);
-        if (children_removal && children_removal->children_already_reported > 0) {
-            --children_removal->children_already_reported;
-        } else if (facts.was_tracked_by_style_engine) {
-            // Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires.
-            node->update_layout_tree_for_removal(*parent);
-            node->report_removal_to_style_engine();
-        }
-
-        return facts;
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-remove
-    static void after_removal_unlink(Node* node, Node* parent, Node* old_assigned_slot)
-    {
-        // NB: libweb_rust has run steps 8 to 10 before this, see Rust/src/dom/remove.rs.
-        auto old_flat_tree_parent = old_flat_tree_parent_for_focus_within(*node, *parent, old_assigned_slot);
-
-        // NB: A subtree holding the focused or hovered node takes :focus-within and :hover out of its old ancestor
-        //     chain. Republish that chain before the removing steps clear the focused area.
-        CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*node, old_flat_tree_parent);
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node
@@ -2459,11 +2149,6 @@ public:
         return found.has_value() ? static_cast<i64>(*found) : -1;
     }
 
-    static void detach_remaining_layout_nodes_for_removal(Node* node)
-    {
-        node->detach_remaining_layout_nodes_for_removal();
-    }
-
     static void keyboard_scroll_dom_tree_changed(Node* node)
     {
         node->document().page().keyboard_scroll_dom_tree_changed(*node);
@@ -2671,12 +2356,7 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
 }
 
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
-    .schedule_list_item_renumbering = RustDOMHooks::schedule_list_item_renumbering,
-    .schedule_list_item_renumbering_for_list_owner = RustDOMHooks::schedule_list_item_renumbering_for_list_owner,
-    .begin_removing_all_children = RustDOMHooks::begin_removing_all_children,
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
-    .prepare_removal = RustDOMHooks::prepare_removal,
-    .after_removal_unlink = RustDOMHooks::after_removal_unlink,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
     .cloning = {
         .clone_single_node = RustDOMHooks::clone_single_node,
@@ -2713,7 +2393,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
-        .detach_remaining_layout_nodes_for_removal = RustDOMHooks::detach_remaining_layout_nodes_for_removal,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
