@@ -2982,7 +2982,6 @@ asm_handler_Return:
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
-    test rbx, rbx
     jz .Lasm_Return.assert_predicate_failure_52
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
@@ -3062,7 +3061,6 @@ asm_handler_End:
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
-    test rbx, rbx
     jz .Lasm_End.assert_predicate_failure_47
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
@@ -5008,7 +5006,6 @@ asm_handler_GetById:
     movzx edi, WORD PTR [r14 + r13 + 5]
     mov rcx, QWORD PTR [rcx + rdi * 8]
     and rcx, -4
-    test rcx, rcx
     jz .Lasm_GetById.ssa_block_2
     cmp QWORD PTR [rcx + 24], rax
     je .Lasm_GetById.ssa_block_26
@@ -5105,7 +5102,6 @@ asm_handler_GetByIdWithThis:
     movzx esi, WORD PTR [r14 + r13 + 6]
     mov rax, QWORD PTR [rax + rsi * 8]
     and rax, -4
-    test rax, rax
     jz .Lasm_GetByIdWithThis.ssa_block_1
     mov rdi, QWORD PTR [rax + 24]
     mov rsi, QWORD PTR [rax + 32]
@@ -5160,7 +5156,6 @@ asm_handler_PutById:
     movzx esi, WORD PTR [r14 + r13 + 6]
     mov rdx, QWORD PTR [rdx + rsi * 8]
     and rdx, -4
-    test rdx, rdx
     jz .Lasm_PutById.ssa_block_1
     mov rdi, QWORD PTR [rdx + 24]
     mov rsi, QWORD PTR [rdx + 32]
@@ -5589,7 +5584,6 @@ asm_handler_GetLength:
     movzx esi, WORD PTR [r14 + r13 + 5]
     mov rax, QWORD PTR [rax + rsi * 8]
     and rax, -4
-    test rax, rax
     jz .Lasm_GetLength.ssa_block_1
     cmp QWORD PTR [rax + 24], rcx
     jne .Lasm_GetLength.ssa_block_1
@@ -5646,7 +5640,6 @@ asm_handler_GetGlobal:
     movzx eax, WORD PTR [r14 + r13 + 6]
     imul rax, rax, 80
     add rax, rcx
-    test rax, rax
     jz .Lasm_GetGlobal.assert_predicate_failure_16
     mov rcx, QWORD PTR [rax + 64]
     cmp QWORD PTR [rdx + 56], rcx
@@ -5708,7 +5701,6 @@ asm_handler_ResolveGlobalBinding:
     movzx eax, WORD PTR [r14 + r13 + 4]
     imul rax, rax, 80
     add rax, rcx
-    test rax, rax
     jz .Lasm_ResolveGlobalBinding.assert_predicate_failure_16
     mov rcx, QWORD PTR [rax + 64]
     cmp QWORD PTR [rsi + 56], rcx
@@ -5754,7 +5746,6 @@ asm_handler_SetGlobal:
     movzx eax, WORD PTR [r14 + r13 + 4]
     imul rax, rax, 80
     add rax, rcx
-    test rax, rax
     jz .Lasm_SetGlobal.assert_predicate_failure_16
     mov rcx, QWORD PTR [rax + 64]
     cmp QWORD PTR [rsi + 56], rcx
@@ -6227,7 +6218,6 @@ asm_handler_Call:
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
-    test rbx, rbx
     jz .Lasm_Call.assert_predicate_failure_46
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
@@ -13387,7 +13377,6 @@ asm_handler_GetById_cold:
     movzx ecx, BYTE PTR [rcx + rsi]
     movzx eax, BYTE PTR [rax + 37]
     and ecx, eax
-    test ecx, ecx
     jz .Lasm_GetById.ssa_block_73
     movabs rax, 9221401712017801217
     jmp .Lasm_GetById.ssa_block_69
@@ -13578,7 +13567,6 @@ asm_handler_GetById_cold:
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
-    test rbx, rbx
     jz .Lasm_GetById.assert_predicate_failure_40
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
@@ -14531,7 +14519,6 @@ asm_handler_Call_cold:
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
-    test rbx, rbx
     jz .Lasm_Call.assert_predicate_failure_109
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax

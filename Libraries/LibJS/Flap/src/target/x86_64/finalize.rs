@@ -39,6 +39,27 @@ fn machine_instruction(opcode: Opcode, operands: Vec<MachineOperand>) -> Machine
     }
 }
 
+/// Sets the zero flag to whether `value` is zero, unless the instruction right before did, as arithmetic does.
+fn test_register(emit: &mut Emit<'_>, value: PhysicalRegister, width: IntegerWidth) {
+    let is_set = emit.output.last().is_some_and(|previous| {
+        let MachineOpcode::X86_64(
+            Opcode::AluImmediate {
+                width: previous_width, ..
+            }
+            | Opcode::AluRegister {
+                width: previous_width, ..
+            },
+        ) = previous.opcode
+        else {
+            return false;
+        };
+        previous_width == width && previous.operands.first() == Some(&MachineOperand::PhysicalRegister(value))
+    });
+    if !is_set {
+        emit!(emit.output, X86_64; Opcode::TestRegister(width) => [register value];);
+    }
+}
+
 fn branch_bit(emit: &mut Emit<'_>, value: PhysicalRegister, bit: i64, condition: TestCondition, target: &Label) {
     use super::Condition;
 
@@ -1170,8 +1191,8 @@ impl Backend for X86_64Backend {
     ) {
         use super::Condition;
 
+        test_register(emit, value, width);
         emit!(emit.output, X86_64;
-            Opcode::TestRegister(width) => [register value];
             Opcode::JumpCondition(condition.select(Condition::Zero, Condition::NonZero)) => [label target.clone()];
         );
     }
@@ -1560,10 +1581,8 @@ impl Backend for X86_64Backend {
         let Some(failure_label) = failure_label else {
             return Ok(());
         };
-        emit!(emit.output, X86_64;
-            Opcode::TestRegister(IntegerWidth::U64) => [register operands.physical_register(0)];
-            Opcode::JumpCondition(super::Condition::Zero) => [label failure_label.clone()];
-        );
+        test_register(emit, operands.physical_register(0), IntegerWidth::U64);
+        emit!(emit.output, X86_64; Opcode::JumpCondition(super::Condition::Zero) => [label failure_label.clone()];);
         emit!(emit.assertion_traps, X86_64;
             Opcode::Label => [label failure_label];
             Opcode::UndefinedInstruction => [];
