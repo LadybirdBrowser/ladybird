@@ -9,18 +9,19 @@
 #include <AK/SourceGenerator.h>
 #include <AK/Time.h>
 #include <LibCore/Directory.h>
-#include <LibCore/Resource.h>
 #include <LibCore/System.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibURL/URL.h>
 
 namespace Web {
 
+extern String const& error_page_template;
+extern String const& directory_page_template;
+
 ErrorOr<String> load_error_page(URL::URL const& url, StringView error_message, MentionCertificateSetting mention_certificate_setting, bool is_certificate_error)
 {
-    // Generate HTML error page from error template file
+    // Generate HTML error page from the error page template
     // FIXME: Use an actual templating engine (our own one when it's built, preferably with a way to check these usages at compile time)
-    auto template_file = TRY(Core::Resource::load_from_uri("resource://ladybird/templates/error.html"sv));
     StringBuilder builder;
     SourceGenerator generator { builder, '%', '%' };
     generator.set("failed_url", escape_html_entities(url.to_byte_string()));
@@ -56,7 +57,7 @@ ErrorOr<String> load_error_page(URL::URL const& url, StringView error_message, M
     }
     generator.set("certificate_setting_hint", certificate_setting_hint);
     generator.set("certificate_setting_hidden", certificate_setting_hint.is_empty() ? "hidden"sv : ""sv);
-    generator.append(template_file->data());
+    generator.append(error_page_template);
     return TRY(String::from_utf8(generator.as_string_view()));
 }
 
@@ -117,15 +118,14 @@ ErrorOr<String> load_file_directory_page(ByteString const& directory_path)
     }
     contents.append("</table>"sv);
 
-    // Generate HTML directory page from directory template file
+    // Generate HTML directory page from the directory page template
     // FIXME: Use an actual templating engine (our own one when it's built, preferably with a way to check these usages at compile time)
-    auto template_file = TRY(Core::Resource::load_from_uri("resource://ladybird/templates/directory.html"sv));
     StringBuilder builder;
     SourceGenerator generator { builder, '%', '%' };
     generator.set("path", escape_html_entities(display_name(lexical_path.string())));
     generator.set("parent_url", escape_html_entities(file_url_for_path(lexical_path.parent())));
     generator.set("contents", contents.to_string_without_validation());
-    generator.append(template_file->data());
+    generator.append(directory_page_template);
     return TRY(String::from_utf8(generator.as_string_view()));
 }
 
