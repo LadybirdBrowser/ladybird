@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="../WebGL/resources/texture-pixels.js"></script>
+<script src="../WebGL/resources/alpha-images.js"></script>
+<script>
+    promiseTest(async () => {
+        const image = await loadImage(smallPNG);
+        const blob = await (await fetch(smallPNG)).blob();
+        const data = imageDataWithAlpha();
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 4;
+        const context = canvas.getContext("2d");
+        context.putImageData(data, 0, 0);
+        const none = { premultiplyAlpha: "none" };
+        for (const [name, source] of [["img", image], ["blob", blob], ["ImageData", data], ["canvas", canvas]]) {
+            for (const premultiplyAlpha of ["none", "premultiply", "default"]) {
+                const bitmap = await createImageBitmap(source, { premultiplyAlpha });
+                printTexture(name + " " + premultiplyAlpha, bitmap);
+                printTexture(name + " " + premultiplyAlpha + " unpack flags", bitmap, { premultiply: true, flip: true, subImage: true });
+            }
+        }
+
+        const bitmap = await createImageBitmap(image, none);
+        printTexture("none to none", await createImageBitmap(bitmap, none));
+        printTexture("none to default", await createImageBitmap(bitmap));
+        printTexture("default to none", await createImageBitmap(await createImageBitmap(image), none));
+        printTexture("flipY", await createImageBitmap(image, { ...none, imageOrientation: "flipY" }));
+        printTexture("crop", await createImageBitmap(image, 1, -1, 2, 3, none));
+        printTexture("structured clone", structuredClone(bitmap));
+
+        for (const [name, source] of [["image", image], ["bitmap", bitmap]]) {
+            context.clearRect(0, 0, 4, 4);
+            context.drawImage(source, 0, 0);
+            println("draw " + name + ": " + context.getImageData(0, 0, 1, 3).data);
+        }
+
+        for (const resizeQuality of ["pixelated", "low", "medium", "high"]) {
+            const resized = await createImageBitmap(blob, { ...none, resizeWidth: 8, resizeQuality });
+            printTexture(resizeQuality, resized, { rows: 1 });
+        }
+
+        const mixed = new ImageData(new Uint8ClampedArray([200, 100, 50, 0, 0, 0, 250, 255]), 2);
+        printTexture("mixed none", await createImageBitmap(mixed, { ...none, resizeWidth: 1 }), { rows: 1 });
+        printTexture("mixed default", await createImageBitmap(mixed, { resizeWidth: 1 }), { rows: 1 });
+
+        const url = URL.createObjectURL(new Blob(["onmessage = e => postMessage(e.data, [e.data])"], { type: "text/javascript" }));
+        const worker = new Worker(url);
+        const returned = new Promise((resolve, reject) => {
+            worker.onmessage = event => resolve(event.data);
+            worker.onerror = reject;
+        });
+        worker.postMessage(bitmap, [bitmap]);
+        printTexture("worker transfer", await returned);
+        worker.terminate();
+        URL.revokeObjectURL(url);
+    });
+</script>

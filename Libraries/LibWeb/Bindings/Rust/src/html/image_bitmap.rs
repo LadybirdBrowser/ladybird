@@ -139,7 +139,9 @@ const COLOR_PRIMARIES_SMPTE432: u8 = 12;
 const TRANSFER_CHARACTERISTICS_LINEAR: u8 = 8;
 const TRANSFER_CHARACTERISTICS_SRGB: u8 = 13;
 
+const BITMAP_FORMAT_BGRA8888: i32 = 2;
 const BITMAP_FORMAT_RGBA8888: i32 = 4;
+const ALPHA_TYPE_PREMULTIPLIED: i32 = 0;
 const ALPHA_TYPE_UNPREMULTIPLIED: i32 = 1;
 
 const BITMAP_FORMATS: [(i32, &[u8]); 4] = [(1, b"BGRx8888"), (2, b"BGRA8888"), (3, b"RGBx8888"), (4, b"RGBA8888")];
@@ -548,6 +550,7 @@ pub(crate) fn copy_of_pixels(
     (x, y, width, height): (i32, i32, i32, i32),
     flip: bool,
     in_srgb: bool,
+    premultiply_alpha: bool,
 ) -> Option<ImageFrameHandle> {
     // AD-HOC: A bitmap is at most 65535 pixels wide and high, and has fewer than 2^31 bytes.
     if !(1..=0xffff).contains(&width) || !(1..=0xffff).contains(&height) {
@@ -561,6 +564,11 @@ pub(crate) fn copy_of_pixels(
     bytes.try_reserve_exact(size).ok()?;
     bytes.resize(size, 0u8);
 
+    let alpha_type = if premultiply_alpha {
+        ALPHA_TYPE_PREMULTIPLIED
+    } else {
+        ALPHA_TYPE_UNPREMULTIPLIED
+    };
     let left = i64::from(x).clamp(0, i64::from(source.width));
     let right = (i64::from(x) + i64::from(width)).clamp(0, i64::from(source.width));
     for row in 0..i64::from(height) {
@@ -572,8 +580,28 @@ pub(crate) fn copy_of_pixels(
         let source_start = source_row as usize * source.pitch + left as usize * BYTES_PER_PIXEL;
         let length = (right - left) as usize * BYTES_PER_PIXEL;
         let destination_start = destination_row as usize * row_size + (left - i64::from(x)) as usize * BYTES_PER_PIXEL;
-        bytes[destination_start..destination_start + length]
-            .copy_from_slice(&source.bytes[source_start..source_start + length]);
+        let destination = &mut bytes[destination_start..destination_start + length];
+        destination.copy_from_slice(&source.bytes[source_start..source_start + length]);
+        if source.alpha_type != alpha_type && matches!(source.format, BITMAP_FORMAT_BGRA8888 | BITMAP_FORMAT_RGBA8888) {
+            for pixel in destination.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
+                let alpha = u16::from(pixel[3]);
+                if alpha == 255 {
+                    continue;
+                }
+                if alpha == 0 {
+                    pixel[..3].fill(0);
+                    continue;
+                }
+                for component in &mut pixel[..3] {
+                    let value = u16::from(*component);
+                    *component = if premultiply_alpha {
+                        ((value * alpha + 127) / 255) as u8
+                    } else {
+                        ((value * 255 + alpha / 2) / alpha).min(255) as u8
+                    };
+                }
+            }
+        }
     }
 
     let pixels = FramePixels {
@@ -581,7 +609,7 @@ pub(crate) fn copy_of_pixels(
         height,
         pitch: row_size as u64,
         format: source.format,
-        alpha_type: source.alpha_type,
+        alpha_type,
         data: bytes.as_ptr(),
         data_size: bytes.len(),
         color_space: if in_srgb {
@@ -627,6 +655,14 @@ pub(crate) enum ImageOrientation {
     None,
 }
 
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#premultiplyalpha
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PremultiplyAlpha {
+    None,
+    Premultiply,
+    Default,
+}
+
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#colorspaceconversion
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ColorSpaceConversion {
@@ -648,6 +684,7 @@ pub(crate) enum ResizeQuality {
 pub(crate) struct ImageBitmapOptions {
     pub(crate) color_space_conversion: ColorSpaceConversion,
     pub(crate) image_orientation: ImageOrientation,
+    pub(crate) premultiply_alpha: PremultiplyAlpha,
     pub(crate) resize_height: Option<u32>,
     pub(crate) resize_quality: ResizeQuality,
     pub(crate) resize_width: Option<u32>,

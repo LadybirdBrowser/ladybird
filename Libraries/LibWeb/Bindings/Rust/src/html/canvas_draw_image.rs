@@ -173,7 +173,7 @@ impl CanvasImageSource {
             // A vector image without a natural size has no frame of its own, so it's rasterized at the size it's drawn
             // from.
             return kind
-                .frame_rasterized_at(source, natural_width, natural_height)
+                .frame_rasterized_at(source, natural_width, natural_height, true)
                 .map(|(frame, _)| (frame, source_rect));
         }
 
@@ -186,7 +186,7 @@ impl CanvasImageSource {
             .min(canvas_size.height.max(natural_height) as f32 / natural_height as f32);
         let raster_width = (natural_width as f32 * scale).ceil() as i32;
         let raster_height = (natural_height as f32 * scale).ceil() as i32;
-        let (frame, rasterized) = kind.frame_rasterized_at(source, raster_width, raster_height)?;
+        let (frame, rasterized) = kind.frame_rasterized_at(source, raster_width, raster_height, true)?;
         if !rasterized {
             return Some((frame, source_rect));
         }

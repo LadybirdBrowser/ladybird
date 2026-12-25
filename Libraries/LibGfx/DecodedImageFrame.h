@@ -10,6 +10,7 @@
 #include <AK/AtomicRefCounted.h>
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <AK/Span.h>
 #include <AK/kmalloc.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -74,7 +75,7 @@ public:
     // NB: Defined out of line, as each library that this was inlined into could count for itself.
     static u64 allocate_id();
 
-    DecodedImageFrame with_pixels_reinterpreted_in(ColorSpace) const;
+    DecodedImageFrame with_pixels_reinterpreted_in(ColorSpace, Optional<AlphaType> = {}) const;
     DecodedImageFrame without_gain_map() const;
 
     DecodedGainMap const* gain_map() const { return m_identity->gain_map(); }

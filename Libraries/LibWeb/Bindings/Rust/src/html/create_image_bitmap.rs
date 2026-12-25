@@ -35,7 +35,7 @@ use crate::html::canvas_pattern::read_back_current_video_frame;
 use crate::html::html_canvas_element::{self, canvas_element};
 use crate::html::image_bitmap::{
     ColorSpaceConversion, ImageBitmap, ImageBitmapOptions, ImageBitmapSource, ImageOrientation, PixelView,
-    ResizeQuality, copy_of_pixels,
+    PremultiplyAlpha, ResizeQuality, copy_of_pixels,
 };
 
 /// The Gfx::ScalingMode of a scaling of a bitmap, in its order.
@@ -301,8 +301,9 @@ fn create_image_bitmap_steps(
 
                 let decoded_frame = decode.frame.clone();
                 let token = decode.p.as_ptr().cast();
+                let premultiply_alpha = decode.options.premultiply_alpha != PremultiplyAlpha::None;
                 let steps = OnceSteps::new(vm, decode, decoded_blob).rooted();
-                image_decoder::decode_image(encoded_data, None, None, true, move |image| {
+                image_decoder::decode_image(encoded_data, None, None, premultiply_alpha, move |image| {
                     // SAFETY: The steps keep the promise, which is the token, alive.
                     unsafe { web_html_end_image_decode_for_image_bitmap(token) };
                     if let Ok(image) = image {
@@ -375,6 +376,7 @@ fn image_element_bitmap(
     //    formatting. If this is an animated image, imageBitmap's bitmap data must only be taken from the default image
     //    of the animation (the one that the format defines is to be used when animation is not supported or is
     //    disabled), or, if there is no such image, the first frame of the animation.
+    let premultiply_alpha = options.premultiply_alpha != PremultiplyAlpha::None;
     let frame = match natural_size {
         Some(natural_size) => {
             match rasterize_vector_image_for_resize(element, kind, natural_size, source_rectangle, options) {
@@ -383,15 +385,22 @@ fn image_element_bitmap(
                     options = raster.options;
                     Some(raster.frame)
                 }
-                None => kind.frame(element),
+                None => kind
+                    .frame_rasterized_at(element, 0, 0, premultiply_alpha)
+                    .map(|(frame, _)| frame),
             }
         }
         None => {
             let size = |length: Option<u32>| {
                 i32::try_from(length.expect("the resize options are present")).unwrap_or(i32::MAX)
             };
-            kind.frame_rasterized_at(element, size(options.resize_width), size(options.resize_height))
-                .map(|(frame, _)| frame)
+            kind.frame_rasterized_at(
+                element,
+                size(options.resize_width),
+                size(options.resize_height),
+                premultiply_alpha,
+            )
+            .map(|(frame, _)| frame)
         }
     };
     let Some(frame) = frame else {
@@ -592,7 +601,12 @@ fn rasterize_vector_image_for_resize(
     }
 
     // NB: Only a vector image is rasterized at the raster size.
-    let (frame, rasterized) = kind.frame_rasterized_at(element, raster_width as i32, raster_height as i32)?;
+    let (frame, rasterized) = kind.frame_rasterized_at(
+        element,
+        raster_width as i32,
+        raster_height as i32,
+        options.premultiply_alpha != PremultiplyAlpha::None,
+    )?;
     if !rasterized {
         return None;
     }
@@ -710,12 +724,21 @@ fn crop_to_the_source_rectangle_with_formatting(
     //       display device color profile.
     let in_srgb = image_is_image_element_or_blob && options.color_space_conversion == ColorSpaceConversion::None;
 
+    // 10. Let val be the value of premultiplyAlpha member of options, and then run these substeps:
+    //     1. If val is "default", the alpha premultiplication behavior is implementation-specific, and should be chosen
+    //        according to implementation deems optimal for drawing images onto the canvas.
+    //     2. If val is "premultiply", the output that is not premultiplied by alpha must have its color components
+    //        multiplied by alpha and that is premultiplied by alpha must be left untouched.
+    //     3. If val is "none", the output that is not premultiplied by alpha must be left untouched and that is
+    //        premultiplied by alpha must have its color components divided by alpha.
+    let premultiply_alpha = options.premultiply_alpha != PremultiplyAlpha::None;
+
     // OPTIMIZATION: Output is flipped and put in sRGB as it is copied, unless step 7 scales it.
     let is_scaled = (output_width, output_height) != (source_rectangle.2, source_rectangle.3);
     let mut output = if is_scaled {
-        copy_of_pixels(realm, input, source_rectangle, false, false)?
+        copy_of_pixels(realm, input, source_rectangle, false, false, premultiply_alpha)?
     } else {
-        copy_of_pixels(realm, input, source_rectangle, flip, in_srgb)?
+        copy_of_pixels(realm, input, source_rectangle, flip, in_srgb, premultiply_alpha)?
     };
 
     // 7. Scale output to the size specified by outputWidth and outputHeight. The user agent should use the value of the
@@ -791,8 +814,6 @@ fn crop_to_the_source_rectangle_with_formatting(
         let relabeled = unsafe { web_html_image_frame_reinterpreted_in_srgb(output.as_raw()) };
         output = (!relabeled.is_null()).then(|| unsafe { ImageFrameHandle::adopt(relabeled) })?;
     }
-
-    // FIXME: 10. Let val be the value of premultiplyAlpha member of options, and then run these substeps:
 
     // 11. Return output.
     Some(output)
