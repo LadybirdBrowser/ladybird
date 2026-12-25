@@ -393,20 +393,22 @@ void web_html_parser_did_create_media_element(HTMLMediaElement& element)
 }
 
 // Called by Rust/src/html/fragment_fast_path.rs.
-extern "C" void web_html_fragment_fast_path_begin_document(DOM::Document&, RustFfiHtmlUtf16View source);
+extern "C" void web_html_fragment_fast_path_begin_document(DOM::Document&);
 
-void web_html_fragment_fast_path_begin_document(DOM::Document& document, RustFfiHtmlUtf16View source)
+void web_html_fragment_fast_path_begin_document(DOM::Document& document)
 {
     document.set_encoding("UTF-8"_utf16);
-    document.set_source(Utf16String::from_utf16(utf16_view_from_ffi(source)));
     document.set_quirks_mode(DOM::QuirksMode::Yes);
 }
 
-bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View input)
+bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16String const& input)
 {
     if (document.parser_cannot_change_the_mode())
         return false;
-    return Parser::rust_html_try_parse_document_fast(document, utf16_view_to_ffi(input));
+    if (!Parser::rust_html_try_parse_document_fast(document, utf16_view_to_ffi(input.utf16_view())))
+        return false;
+    document.set_source(input);
+    return true;
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
@@ -444,9 +446,9 @@ GC::Ref<HTMLParser> HTMLParser::create_from_byte_string(DOM::Document& document,
     return parser;
 }
 
-GC::Ref<HTMLParser> HTMLParser::create_for_decoded_string(DOM::Document& document, Utf16View input, ParserScriptingMode scripting_mode, Utf16View encoding)
+GC::Ref<HTMLParser> HTMLParser::create_for_decoded_string(DOM::Document& document, Utf16String const& input, ParserScriptingMode scripting_mode, Utf16View encoding)
 {
-    auto parser = create_parser(document, scripting_mode, Utf16String::from_utf16(input), EncodingConfidence::Irrelevant);
+    auto parser = create_parser(document, scripting_mode, input, EncodingConfidence::Irrelevant);
     set_document_encoding(document, encoding);
     return parser;
 }

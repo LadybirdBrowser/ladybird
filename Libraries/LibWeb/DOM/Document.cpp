@@ -5500,7 +5500,7 @@ void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclara
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parse-html-from-a-string
 // NB: configuration is an owned parser sanitizer configuration of Rust that this takes over, or null.
-void Document::parse_html_from_a_string(Utf16View html, void* configuration)
+void Document::parse_html_from_a_string(Utf16String const& html, void* configuration)
 {
     // 1. Set document's type to "html".
     set_document_type(DOM::Document::Type::HTML);
@@ -6306,7 +6306,7 @@ void web_dom_document_set_origin_for_parse_html(Document* document, HTML::Enviro
 void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html, void* configuration)
 {
     auto string = Utf16String::from_raw(html);
-    document->parse_html_from_a_string(string.utf16_view(), configuration);
+    document->parse_html_from_a_string(string, configuration);
 }
 }
 

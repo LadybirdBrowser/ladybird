@@ -1283,7 +1283,7 @@ public:
     [[nodiscard]] bool is_pdf_viewer() const { return m_is_pdf_viewer; }
     void set_is_pdf_viewer() { m_is_pdf_viewer = true; }
 
-    void parse_html_from_a_string(Utf16View, void* configuration = nullptr);
+    void parse_html_from_a_string(Utf16String const&, void* configuration = nullptr);
 
     // The DevTools console of the document, a cell of the Rust bindings (see HTML/Scripting/DevToolsConsole.h), or
     // null until the document is first active.

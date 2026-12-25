@@ -58,8 +58,8 @@ use crate::namespace;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Sets the encoding of `document` to UTF-8, its source to `source`, and its mode to "quirks".
-    fn web_html_fragment_fast_path_begin_document(document: &NodeCell, source: RustFfiHtmlUtf16View);
+    /// Sets the encoding of `document` to UTF-8, and its mode to "quirks".
+    fn web_html_fragment_fast_path_begin_document(document: &NodeCell);
 }
 
 /// The interned string with the code units of `input` in `start..start + length`, which are lowercase ASCII letters,
@@ -550,8 +550,8 @@ fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input
     };
 
     // NB: These are what creating the parser for a decoded string and running it would have set.
-    // SAFETY: The document is live, and the input lives for the call.
-    unsafe { web_html_fragment_fast_path_begin_document(document.cell(), input.into()) };
+    // SAFETY: The document is live.
+    unsafe { web_html_fragment_fast_path_begin_document(document.cell()) };
 
     let insert_html_element = |main_thread: &mut MainThread<'_>, parent: NodeRef, local_name: &str| {
         let local_name = ak::Utf16FlyString::from_utf8(local_name);

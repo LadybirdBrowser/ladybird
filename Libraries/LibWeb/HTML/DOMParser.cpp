@@ -35,7 +35,7 @@ DOM::Document* web_html_dom_parser_new_document(DOM::Document* associated_docume
 void web_html_dom_parser_parse_html(DOM::Document* document, FlatPtr string)
 {
     auto const compliant_string = Utf16String::from_raw(string);
-    document->parse_html_from_a_string(compliant_string.utf16_view());
+    document->parse_html_from_a_string(compliant_string);
 }
 
 // Answers whether the string was well-formed.
