@@ -1209,35 +1209,6 @@ void StyleComputer::publish_sampled_animation_overlays(Layout::BegunRead const& 
         VERIFY(published.record);
 }
 
-StyleRecordID StyleComputer::intern_computed_style_inputs(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, ComputedValues const& values) const
-{
-    return install_computed_style_inputs(read, Optional<DOM::AbstractElement> { abstract_element }, values);
-}
-
-StyleRecordID StyleComputer::intern_anonymous_layout_style(Layout::BegunRead const& read, ComputedValues const& values) const
-{
-    return install_computed_style_inputs(read, {}, values);
-}
-
-StyleRecordID StyleComputer::install_computed_style_inputs(Layout::BegunRead const& read, Optional<DOM::AbstractElement> abstract_element, ComputedValues const& values) const
-{
-    auto const& base = values.base_values();
-    // A record no element is assigned cannot own an animation overlay, so a layout-derived copy of an
-    // animated style installs its final merged payloads directly. Splitting off the base there
-    // would install (and paint) the un-animated values.
-    bool const has_animations = values.has_animated_values() || values.animated_properties();
-    auto const& payload_source = has_animations ? values : base;
-    Array<void const*, to_underlying(StyleGroupIndex::Count)> payloads;
-    for (size_t index = 0; index < payloads.size(); ++index)
-        payloads[index] = payload_source.style_group_payload(static_cast<StyleGroupIndex>(index));
-    auto custom_property_environment = abstract_element.has_value() ? abstract_element->custom_property_data() : nullptr;
-    u64 counter_style_environment_identity = 0;
-    if (abstract_element.has_value()
-        && base.reads_counter_style_environment(abstract_element->pseudo_element().has_value()))
-        counter_style_environment_identity = abstract_element->style_scope().counter_style_environment_identity(read);
-    return const_cast<StyleComputer&>(*this).style_engine().install_host_style_record(read, payloads, payload_source.inherited_set_values(), payload_source.reset_bits(), custom_property_environment ? custom_property_environment->identity() : 0, counter_style_environment_identity, base.record().get(), custom_property_environment ? custom_property_environment->rust_store() : nullptr);
-}
-
 AnimationWorkingSet StyleComputer::create_animation_working_set(InstalledStyle const& installed_style) const
 {
     auto record = installed_style.view();

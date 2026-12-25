@@ -11,6 +11,7 @@ use crate::css::css_enums::{overflow, positioning, scroller};
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::cssom_view::{document_and_host, document_element, forced_read, layout_node, principal_box};
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::referenced_element;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::node_data::{GENERATED_FOR_LAST_SYNTHETIC, NodeSlotId};
 use crate::painting::style_queries;
@@ -25,9 +26,6 @@ unsafe extern "C" {
     /// Updates the layout of the document of the host's `DOM::Element` `target` for a read of the source of a scroll
     /// timeline, a view timeline's where `is_view`.
     fn web_animation_update_layout_for_timeline_source(target: NonNull<c_void>, is_view: bool);
-    /// The host's `DOM::Element` that the element-reference pseudo-element `pseudo_element` of the host's
-    /// `DOM::Element` `element` stands for, or null.
-    fn web_animation_referenced_element(element: NonNull<c_void>, pseudo_element: u8) -> *mut c_void;
 }
 
 /// The node of the host's `DOM::Element` `element`.
@@ -229,14 +227,6 @@ pub(crate) fn row_of(
             .filter(|&row| identities.shell_facts(row).is_some());
     }
     layout_node(main_thread, host, referenced_element(element, pseudo_element)?)
-}
-
-/// The element that the element-reference pseudo-element `pseudo_element` of `element` stands for.
-pub(crate) fn referenced_element(element: NodeRef, pseudo_element: u8) -> Option<NodeRef> {
-    // SAFETY: The element is live.
-    let referenced = NonNull::new(unsafe { web_animation_referenced_element(host_element(element), pseudo_element) })?;
-    // SAFETY: The element keeps the element it references alive.
-    Some(unsafe { node(referenced) })
 }
 
 /// Finds the boxes the scroll timeline of `source`, a view timeline's where `is_view`, follows, or none where its source

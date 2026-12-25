@@ -1641,16 +1641,24 @@ pub(super) fn publish_element_scroll_offset(main_thread: &MainThread<'_>, elemen
         return;
     };
     let offset = element_scroll_offset(element);
-    let host = match host_of(main_thread, element) {
-        Some(host) if host.host_tables().has_layout_arena() => host,
+    if let Some(host) = scroll_offset_host(main_thread, element, offset) {
+        set_element_scroll_offset(host, style_node_id, offset);
+    }
+}
+
+/// The host to publish `offset` to, which `element` or a pseudo-element of it has scrolled to, or none if nothing needs
+/// it.
+pub(super) fn scroll_offset_host<'a>(
+    main_thread: &'a MainThread<'_>,
+    element: NodeRef,
+    offset: CssPixelPoint,
+) -> Option<&'a DocumentHost> {
+    match host_of(main_thread, element) {
+        Some(host) if host.host_tables().has_layout_arena() => Some(host),
         // Nothing has scrolled anything before a layout tree exists, so there is no offset to forget.
-        _ if offset.is_zero() => return,
-        _ => match layout_node_arena_host(element.document(), true) {
-            Some(host) => host,
-            None => return,
-        },
-    };
-    set_element_scroll_offset(host, style_node_id, offset);
+        _ if offset.is_zero() => None,
+        _ => layout_node_arena_host(element.document(), true),
+    }
 }
 
 /// Stores what `element` has scrolled to, for C++. Returns whether that changed it.

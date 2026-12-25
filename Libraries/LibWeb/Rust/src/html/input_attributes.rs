@@ -40,6 +40,7 @@ use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::layout_invalidation::set_needs_layout_update;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::clear_element_reference_pseudo_elements;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
@@ -466,6 +467,7 @@ fn update_rendering_and_behavior_to_type_state(
         InputStep::TypeStateChanged,
         presentational_hints_changed,
     );
+    clear_element_reference_pseudo_elements(input);
 
     radio_button_group::update_radio_button_group_registration_if_needed(main_thread, input);
 

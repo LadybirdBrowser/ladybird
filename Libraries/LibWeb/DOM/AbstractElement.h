@@ -53,7 +53,6 @@ public:
     GC::Ptr<Element const> parent_element() const;
     Element* flat_tree_parent_element() const;
     Optional<AbstractElement> element_to_inherit_style_from() const;
-    GC::Ptr<Node> root();
 
     [[nodiscard]] CSS::ComputedStyleRecordView computed_style() const;
     [[nodiscard]] CSS::StyleRecordID style_record_identity() const;

@@ -144,26 +144,17 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
     visitor.visit(core.attribute_style_map);
     visitor.visit(core.registered_intersection_observers);
     visitor.visit(core.registered_resize_observers);
-    if (pseudo_element_data) {
-        for (auto& pseudo_element : *pseudo_element_data)
-            visitor.visit(pseudo_element.value);
-    }
 }
 
 OwnPtr<Node::RareData> Element::create_rare_data() const
 {
-    // NB: Many elements have rare data only for their class list or pseudo-elements, so it fits a 128-byte allocation.
+    // NB: Many elements have rare data only for their class list, so it fits a 128-byte allocation.
 #if ARCH(X86_64)
     static_assert(sizeof(RareData) <= 128);
 #endif
     // NB: libweb_rust reads and writes the core directly in the element's rare data.
     static_assert(offsetof(RareData, core) == RustFFI::RARE_DATA_ELEMENT_CORE_OFFSET);
     return make<RareData>();
-}
-
-Element::RareData& Element::ensure_element_rare_data() const
-{
-    return static_cast<RareData&>(ensure_rare_data());
 }
 
 Element::RareData* Element::element_rare_data()
@@ -174,18 +165,6 @@ Element::RareData* Element::element_rare_data()
 Element::RareData const* Element::element_rare_data() const
 {
     return static_cast<RareData const*>(rare_data());
-}
-
-Element::PseudoElementData* Element::pseudo_element_data()
-{
-    auto* rare_data = element_rare_data();
-    return rare_data ? rare_data->pseudo_element_data.ptr() : nullptr;
-}
-
-Element::PseudoElementData const* Element::pseudo_element_data() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->pseudo_element_data.ptr() : nullptr;
 }
 
 static void invalidate_content_blocker_style_if_needed(Element& element)
@@ -627,11 +606,11 @@ void Element::apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(Lay
         }
     }
 
-    for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element_type, SyntheticPseudoElement const& pseudo_element) {
+    for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element_type) {
         if (!has_style(pseudo_element_type))
             return;
 
-        if (auto node_with_style = pseudo_element.unsafe_layout_node(read)) {
+        if (auto node_with_style = pseudo_element_unsafe_layout_node(read, pseudo_element_type)) {
             node_with_style->apply_style(installed_style(pseudo_element_type));
             repaint_layout_node_after_style_change(*node_with_style, invalidation);
         }
@@ -789,11 +768,10 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
         //     the generation of its element stays the same.
         note_style_moved_for_animations();
         if (record) {
-            ensure_synthetic_pseudo_element(*pseudo_element).swap_in_style_record(read, record);
+            replace_synthetic_pseudo_element_style(read, *pseudo_element, CSS::InstalledStyle { record }, TellStyleEngine::No);
             return;
         }
-        if (auto existing_pseudo_element = get_synthetic_pseudo_element(*pseudo_element); existing_pseudo_element.has_value())
-            existing_pseudo_element->clear_computed_style();
+        clear_synthetic_pseudo_element_style(*pseudo_element);
         // https://drafts.csswg.org/css-animations-2/#owning-element-section
         // If the display property of an element is set to none and its display value would compute to none when
         // ignoring the Transitions and Animations cascade origins, then terminate running animations with this owning
@@ -980,8 +958,8 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
             if (auto* layout_node = unsafe_layout_node(read))
                 layout_node->attach_style_resources();
         }
-        for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement const& pseudo_element) {
-            if (auto* layout_node = pseudo_element.unsafe_layout_node(read))
+        for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
+            if (auto* layout_node = pseudo_element_unsafe_layout_node(read, pseudo_element))
                 layout_node->attach_style_resources();
         });
     }
@@ -1104,8 +1082,8 @@ void Element::clear_computed_style_below_display_none(Layout::BegunRead const& r
     if (is_svg_element() && RustFFI::rust_svg_element_is_referenceable_in_display_none_subtree(this))
         document().style_computer().style_engine().record_derived_element_style_input_change(style_node_id(), CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::RecomputeStyle);
 
-    for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement& pseudo_element) {
-        pseudo_element.clear_computed_style();
+    for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
+        clear_synthetic_pseudo_element_style(pseudo_element);
     });
     clear_custom_highlight_styles();
 }
@@ -1468,9 +1446,9 @@ void Element::clear_styles()
         Layout::ForcedReadScope read { document() };
         replace_installed_style(read, {});
     }
-    for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement& pseudo_element) {
+    for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
         note_subtree_style_moved();
-        pseudo_element.clear_computed_style();
+        clear_synthetic_pseudo_element_style(pseudo_element);
     });
     clear_custom_highlight_styles();
 }
@@ -1510,14 +1488,6 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
     // already had an identity may have bindings to update or box presence to commit.
     if (old_style_node_id != 0)
         Layout::Node::dom_node_style_node_changed(*this, old_style_node_id);
-    // What the pseudo-elements have scrolled to is held against the element's identity for the rows a build stamps for
-    // them, so it arrives with the identity, as the element connects or its identity changes.
-    if (style_node_id != 0) {
-        for_each_synthetic_pseudo_element([](CSS::PseudoElement, SyntheticPseudoElement const& pseudo_element) {
-            if (!pseudo_element.scroll_offset().is_zero())
-                pseudo_element.publish_scroll_offset();
-        });
-    }
     // NB: A newly minted identity holds no style on the render side, whatever the element and its pseudo-elements
     //     still hold: the render side styles the element as it arrives, and swaps in what it computed.
 }
@@ -1526,8 +1496,8 @@ Layout::NodeWithStyle* Element::pseudo_element_layout_node(Layout::BegunRead con
 {
     if (CSS::is_synthetic_pseudo_element(pseudo_element))
         return pseudo_element_unsafe_layout_node(read, pseudo_element);
-    if (auto element_data = get_pseudo_element(pseudo_element); element_data.has_value())
-        return element_data->layout_node(read);
+    if (auto referenced_element = this->referenced_element(pseudo_element))
+        return referenced_element->layout_node(read);
     return nullptr;
 }
 
@@ -1543,8 +1513,8 @@ Layout::NodeWithStyle* Element::pseudo_element_unsafe_layout_node(Layout::BegunR
             return nullptr;
         return static_cast<Layout::NodeWithStyle*>(Layout::RustFFI::layout_row_bound_pseudo_element_shell(arena->host(), &read, style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element)));
     }
-    if (auto element_data = get_pseudo_element(pseudo_element); element_data.has_value())
-        return element_data->unsafe_layout_node(read);
+    if (auto referenced_element = this->referenced_element(pseudo_element))
+        return referenced_element->unsafe_layout_node(read);
     return nullptr;
 }
 
@@ -1614,21 +1584,11 @@ bool Element::matches_local_link_pseudo_class() const
 
 bool Element::has_synthetic_pseudo_elements(Layout::BegunRead const& read) const
 {
-    if (pseudo_element_data()) {
-        bool has_any_synthetic_pseudo_elements = false;
-
-        for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement const& pseudo_element) {
-            if (pseudo_element.layout_node(read)) {
-                has_any_synthetic_pseudo_elements = true;
-                return IterationDecision::Break;
-            }
-
-            return IterationDecision::Continue;
-        });
-
-        return has_any_synthetic_pseudo_elements;
-    }
-    return false;
+    bool has_any_synthetic_pseudo_elements = false;
+    for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
+        has_any_synthetic_pseudo_elements |= pseudo_element_layout_node(read, pseudo_element) != nullptr;
+    });
+    return has_any_synthetic_pseudo_elements;
 }
 
 void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObjectSerializer<Utf16StringBuilder>& element_object) const
@@ -1640,9 +1600,9 @@ void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObje
 
     auto children = MUST(element_object.add_array("children"sv));
 
-    auto serialize_pseudo_element = [&](CSS::PseudoElement pseudo_element_type, PseudoElement const& pseudo_element) {
+    auto serialize_pseudo_element = [&](CSS::PseudoElement pseudo_element_type) {
         // FIXME: Find a way to make these still inspectable? (eg, `::before { display: none }`)
-        if (!pseudo_element.layout_node(read))
+        if (!pseudo_element_layout_node(read, pseudo_element_type))
             return;
         auto object = MUST(children.add_object());
         auto pseudo_element_name = Utf16String::formatted("::{}", CSS::pseudo_element_name(pseudo_element_type));
@@ -1654,16 +1614,9 @@ void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObje
     };
 
     if (has_pseudo_elements) {
-        auto const& pseudo_elements = *pseudo_element_data();
-        if (auto backdrop = pseudo_elements.get(CSS::PseudoElement::Backdrop); backdrop.has_value()) {
-            serialize_pseudo_element(CSS::PseudoElement::Backdrop, backdrop.value());
-        }
-        if (auto marker = pseudo_elements.get(CSS::PseudoElement::Marker); marker.has_value()) {
-            serialize_pseudo_element(CSS::PseudoElement::Marker, marker.value());
-        }
-        if (auto before = pseudo_elements.get(CSS::PseudoElement::Before); before.has_value()) {
-            serialize_pseudo_element(CSS::PseudoElement::Before, before.value());
-        }
+        serialize_pseudo_element(CSS::PseudoElement::Backdrop);
+        serialize_pseudo_element(CSS::PseudoElement::Marker);
+        serialize_pseudo_element(CSS::PseudoElement::Before);
     }
 
     if (is_shadow_host())
@@ -1675,16 +1628,14 @@ void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObje
     for_each_child(add_child);
 
     if (has_pseudo_elements) {
-        if (auto after = pseudo_element_data()->get(CSS::PseudoElement::After); after.has_value()) {
-            serialize_pseudo_element(CSS::PseudoElement::After, after.value());
-        }
+        serialize_pseudo_element(CSS::PseudoElement::After);
 
         // Any other pseudo-elements, as a catch-all.
-        for_each_synthetic_pseudo_element([&](CSS::PseudoElement type, PseudoElement const& pseudo_element) {
+        for_each_synthetic_pseudo_element([&](CSS::PseudoElement type) {
             if (first_is_one_of(type, CSS::PseudoElement::After, CSS::PseudoElement::Backdrop, CSS::PseudoElement::Before, CSS::PseudoElement::Marker))
                 return;
 
-            serialize_pseudo_element(type, pseudo_element);
+            serialize_pseudo_element(type);
         });
     }
 
@@ -2044,30 +1995,18 @@ CSS::InstalledStyle const& Element::installed_style(Optional<CSS::PseudoElement>
 {
     if (pseudo_element_type.has_value()) {
         static NeverDestroyed<CSS::InstalledStyle const> none;
-        if (auto pseudo_element = get_pseudo_element(*pseudo_element_type); pseudo_element.has_value())
-            return pseudo_element->installed_style();
+        if (auto const* style = pseudo_element_style(*pseudo_element_type))
+            return *style;
         return *none;
     }
     return m_element_core.installed_style;
 }
 
-void Element::update_animated_properties(Badge<Web::Animations::EffectRef> const& badge, Optional<CSS::PseudoElement> pseudo_element_type, Web::Animations::EffectRef const& effect, Web::Animations::AnimationUpdateContext& context)
+void Element::update_animated_properties(Badge<Web::Animations::EffectRef> const&, Optional<CSS::PseudoElement> pseudo_element_type, Web::Animations::EffectRef const& effect, Web::Animations::AnimationUpdateContext& context)
 {
-    DOM::AbstractElement abstract_element { *this, pseudo_element_type };
-    if (pseudo_element_type.has_value()) {
-        if (auto pseudo_element = get_pseudo_element(*pseudo_element_type); pseudo_element.has_value())
-            pseudo_element->update_animated_properties(badge, abstract_element, effect, context);
+    if (!has_style(pseudo_element_type))
         return;
-    }
-
-    update_animated_properties_for_abstract_element(badge, abstract_element, effect, context);
-}
-
-void Element::update_animated_properties_for_abstract_element(Badge<Web::Animations::EffectRef> const&, DOM::AbstractElement abstract_element, Web::Animations::EffectRef const& effect, Web::Animations::AnimationUpdateContext& context)
-{
-    if (!has_style())
-        return;
-    context.add_effect(abstract_element, effect);
+    context.add_effect({ *this, pseudo_element_type }, effect);
 }
 
 // The animation style group of an installed style, which holds the timelines it declares by name.
@@ -2161,9 +2100,9 @@ void Element::set_computed_style(Layout::BegunRead const& read, Optional<CSS::Ps
         // NB: As for a pseudo-element's style record, see swap_in_style_record().
         note_style_moved_for_animations();
         if (style)
-            ensure_synthetic_pseudo_element(*pseudo_element_type).set_computed_style(read, move(style));
-        else if (auto existing_pseudo_element = get_synthetic_pseudo_element(*pseudo_element_type); existing_pseudo_element.has_value())
-            existing_pseudo_element->set_computed_style(read, {});
+            replace_synthetic_pseudo_element_style(read, *pseudo_element_type, move(style), TellStyleEngine::Yes);
+        else
+            clear_synthetic_pseudo_element_style(*pseudo_element_type);
         return;
     }
     note_style_moved_for_animations();
@@ -2177,84 +2116,79 @@ void Element::refresh_computed_style(Layout::BegunRead const& read, Optional<CSS
     VERIFY(style);
     if (pseudo_element_type.has_value()) {
         if (CSS::is_element_reference_pseudo_element(*pseudo_element_type)) {
-            auto pseudo_element = get_pseudo_element(*pseudo_element_type);
-            VERIFY(pseudo_element.has_value());
-            auto& referenced_element = as<ElementReferencePseudoElement>(*pseudo_element).referenced_element();
+            auto referenced_element = this->referenced_element(*pseudo_element_type);
+            VERIFY(referenced_element);
             referenced_element->refresh_computed_style(read, {}, move(style));
             return;
         }
-        auto pseudo_element = get_synthetic_pseudo_element(*pseudo_element_type);
-        VERIFY(pseudo_element.has_value());
-        pseudo_element->replace_installed_style(read, move(style));
+        VERIFY(pseudo_element_style(*pseudo_element_type));
+        replace_synthetic_pseudo_element_style(read, *pseudo_element_type, move(style), TellStyleEngine::Yes);
         return;
     }
     replace_installed_style(read, move(style));
 }
 
-void Element::set_associated_shadow_host_pseudo_element(CSS::PseudoElement type)
-{
-    VERIFY(CSS::is_element_reference_pseudo_element(type));
-
-    auto& root = this->root();
-    VERIFY(is<ShadowRoot>(root));
-
-    auto& shadow_root = as<ShadowRoot>(root);
-    VERIFY(host_of(shadow_root));
-
-    host_of(shadow_root)->register_element_reference_pseudo_element(type, *this);
-
-    ensure_element_rare_data().associated_shadow_host_pseudo_element = type;
-    if (type == CSS::PseudoElement::Placeholder)
-        publish_dom_paint_facts();
-    CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_ALL);
-}
-
 Optional<CSS::PseudoElement> Element::associated_shadow_host_pseudo_element() const
 {
-    auto const* rare_data = element_rare_data();
-    if (!rare_data)
+    auto pseudo_element_plus_one = rare_data() ? RustFFI::rust_dom_element_associated_shadow_host_pseudo_element_plus_one(this) : 0;
+    if (pseudo_element_plus_one == 0)
         return {};
-    return rare_data->associated_shadow_host_pseudo_element;
+    return static_cast<CSS::PseudoElement>(pseudo_element_plus_one - 1);
 }
 
-Optional<SyntheticPseudoElement&> Element::get_synthetic_pseudo_element(CSS::PseudoElement type) const
+u32 Element::synthetic_pseudo_elements() const
 {
-    VERIFY(is_synthetic_pseudo_element(type));
-
-    auto pseudo_element = get_pseudo_element(type);
-
-    if (!pseudo_element.has_value())
-        return {};
-
-    return as<SyntheticPseudoElement>(pseudo_element.value());
+    return rare_data() ? RustFFI::rust_dom_element_synthetic_pseudo_elements(this) : 0;
 }
 
-Optional<PseudoElement&> Element::get_pseudo_element(CSS::PseudoElement type) const
+CSS::InstalledStyle* Element::pseudo_element_style(CSS::PseudoElement type) const
 {
-    auto const* pseudo_element_data = this->pseudo_element_data();
-    if (!pseudo_element_data)
-        return {};
-
-    if (!CSS::is_known_pseudo_element_type(type)) {
-        return {};
-    }
-
-    auto pseudo_element = pseudo_element_data->get(type);
-    if (!pseudo_element.has_value())
-        return {};
-
-    return *(pseudo_element.value());
+    return rare_data() ? RustFFI::rust_dom_element_pseudo_element_style(this, to_underlying(type)) : nullptr;
 }
 
-void Element::register_element_reference_pseudo_element(CSS::PseudoElement type, GC::Ref<Element> element)
+GC::Ptr<Element> Element::referenced_element(CSS::PseudoElement type) const
 {
-    VERIFY(CSS::is_element_reference_pseudo_element(type));
+    return rare_data() ? as_if<Element>(RustFFI::rust_dom_element_referenced_element(this, to_underlying(type))) : nullptr;
+}
 
-    auto& pseudo_element_data = ensure_element_rare_data().pseudo_element_data;
-    if (!pseudo_element_data)
-        pseudo_element_data = make<PseudoElementData>();
+static void republish_clip_path_references_if_needed(Element& originating_element, CSS::PseudoElement type, CSS::InstalledStyle const& old_style, CSS::InstalledStyle const& new_style)
+{
+    if (type != CSS::PseudoElement::Before && type != CSS::PseudoElement::After)
+        return;
+    if (!old_style.may_name_svg_resource() && !new_style.may_name_svg_resource())
+        return;
+    Layout::RustFFI::rust_svg_publish_pseudo_element_clip_paths(originating_element.document().layout_node_arena().host(), &originating_element, old_style.groups(),
+        originating_element.style_record_groups(CSS::PseudoElement::Before), originating_element.style_record_groups(CSS::PseudoElement::After));
+}
 
-    pseudo_element_data->set(type, GC::Heap::the().allocate<ElementReferencePseudoElement>(element));
+void Element::replace_synthetic_pseudo_element_style(Layout::BegunRead const& read, CSS::PseudoElement type, CSS::InstalledStyle style, TellStyleEngine tell_style_engine)
+{
+    VERIFY(style);
+    auto& installed_style = *RustFFI::rust_dom_element_ensure_synthetic_pseudo_element(this, to_underlying(type));
+    if (installed_style.record() == style.record())
+        return;
+    // The pseudo-element holds the record it installed before until the engine takes the new one in, so the layout node
+    // reads what it moves from before the pseudo-element lets go of it.
+    auto held_before = exchange(installed_style, move(style));
+    if (auto* layout_node = pseudo_element_unsafe_layout_node(read, type))
+        layout_node->set_style_record_identity(installed_style, *this);
+    if (tell_style_engine == TellStyleEngine::Yes && style_node_id() != 0)
+        CSS::StyleEngineFFI::style_engine_set_held_pseudo_style_record(document().style_computer().style_engine().host(), style_node_id(), to_underlying(type), {}, installed_style.record().value(), held_before.record_pointer());
+    republish_clip_path_references_if_needed(*this, type, held_before, installed_style);
+}
+
+void Element::clear_synthetic_pseudo_element_style(CSS::PseudoElement type)
+{
+    auto* installed_style = pseudo_element_style(type);
+    if (!installed_style)
+        return;
+    Layout::ForcedReadScope read { document() };
+    if (auto* layout_node = pseudo_element_unsafe_layout_node(read, type))
+        layout_node->pin_style_record_for_cxx_consumers();
+    if (style_node_id() != 0 && *installed_style)
+        CSS::StyleEngineFFI::style_engine_set_held_pseudo_style_record(document().style_computer().style_engine().host(), style_node_id(), to_underlying(type), {}, 0, installed_style->record_pointer());
+    auto held_before = exchange(*installed_style, {});
+    republish_clip_path_references_if_needed(*this, type, held_before, *installed_style);
 }
 
 bool Element::supports_dimension_attributes() const
@@ -2265,35 +2199,6 @@ bool Element::supports_dimension_attributes() const
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
     // https://html.spec.whatwg.org/multipage/media.html#the-video-element:dimension-attributes
     return is<HTML::HTMLImageElement>(*this) || is<HTML::HTMLVideoElement>(*this) || is_html_iframe_element();
-}
-
-void Element::clear_element_reference_pseudo_elements()
-{
-    auto* pseudo_element_data = this->pseudo_element_data();
-    if (!pseudo_element_data)
-        return;
-
-    for (auto i = to_underlying(CSS::first_element_reference_pseudo_element); i <= to_underlying(CSS::last_element_reference_pseudo_element); ++i)
-        pseudo_element_data->remove(static_cast<CSS::PseudoElement>(i));
-}
-
-SyntheticPseudoElement& Element::ensure_synthetic_pseudo_element(CSS::PseudoElement type) const
-{
-    auto& pseudo_element_data = ensure_element_rare_data().pseudo_element_data;
-    if (!pseudo_element_data)
-        pseudo_element_data = make<PseudoElementData>();
-
-    VERIFY(CSS::is_synthetic_pseudo_element(type));
-
-    if (!pseudo_element_data->get(type).has_value()) {
-        const_cast<Element&>(*this).set_element_core_flag(RustFFI::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS, true);
-        if (is_pseudo_element_root(type))
-            pseudo_element_data->set(type, heap().allocate<SyntheticPseudoElementTreeNode>(type, const_cast<Element&>(*this)));
-        else
-            pseudo_element_data->set(type, heap().allocate<SyntheticPseudoElement>(type, const_cast<Element&>(*this)));
-    }
-
-    return as<SyntheticPseudoElement>(*pseudo_element_data->get(type).value());
 }
 
 void Element::set_custom_property_data(Optional<CSS::PseudoElement> pseudo_element, RefPtr<CSS::CustomPropertyData const> data)
@@ -2346,7 +2251,7 @@ void Element::install_custom_property_data(Layout::BegunRead const& read, Option
             return;
         }
         if (data)
-            (void)ensure_synthetic_pseudo_element(pseudo_element.value());
+            RustFFI::rust_dom_element_ensure_synthetic_pseudo_element(this, to_underlying(pseudo_element.value()));
         // An animation overlay names the environment it lies over, which the engine resolves the pseudo-element's own
         // custom properties over as the animated values replace theirs.
         auto const* base = is_animation_overlay == CSS::IsAnimationOverlay::Yes ? data->parent().ptr() : nullptr;
@@ -2374,8 +2279,8 @@ void Element::install_custom_property_data(Layout::BegunRead const& read, Option
     //        getComputedStyle, which would be fixed if we stored CustomPropertyData on the computed style
     //        instead of on the Element/PseudoElement directly. Chrome displays this same (presumably broken)
     //        behavior whereas Firefox includes the properties in getComputedStyle.
-    if (auto existing_pseudo_element = get_pseudo_element(pseudo_element.value()); existing_pseudo_element.has_value())
-        as<ElementReferencePseudoElement>(*existing_pseudo_element).referenced_element()->install_custom_property_data(read, {}, move(data), is_animation_overlay);
+    if (auto referenced_element = this->referenced_element(pseudo_element.value()))
+        referenced_element->install_custom_property_data(read, {}, move(data), is_animation_overlay);
 }
 
 RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS::PseudoElement> pseudo_element) const
@@ -2397,8 +2302,8 @@ RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS
         return reinterpret_cast<CSS::CustomPropertyData const*>(static_cast<FlatPtr>(installed_style(pseudo_element).custom_property_environment()));
     }
 
-    if (auto existing_pseudo_element = get_pseudo_element(pseudo_element.value()); existing_pseudo_element.has_value())
-        return as<ElementReferencePseudoElement>(*existing_pseudo_element).referenced_element()->custom_property_data({});
+    if (auto referenced_element = this->referenced_element(pseudo_element.value()))
+        return referenced_element->custom_property_data({});
 
     return nullptr;
 }
@@ -2415,8 +2320,8 @@ bool Element::custom_property_data_is_animation_overlay(Optional<CSS::PseudoElem
         return CSS::StyleEngineFFI::style_engine_custom_property_data_is_animation_overlay(document().style_computer().style_engine().host(), style_node.value(), pseudo_element.has_value() ? to_underlying(pseudo_element.value()) : NumericLimits<u8>::max());
     }
 
-    if (auto existing_pseudo_element = get_pseudo_element(pseudo_element.value()); existing_pseudo_element.has_value())
-        return as<ElementReferencePseudoElement>(*existing_pseudo_element).referenced_element()->custom_property_data_is_animation_overlay({});
+    if (auto referenced_element = this->referenced_element(pseudo_element.value()))
+        return referenced_element->custom_property_data_is_animation_overlay({});
 
     return false;
 }
@@ -2523,13 +2428,11 @@ bool Element::is_intersection_observation_target() const
 
 CSSPixelPoint Element::scroll_offset(Optional<CSS::PseudoElement> pseudo_element_type) const
 {
-    if (pseudo_element_type.has_value()) {
-        if (auto pseudo_element = get_synthetic_pseudo_element(*pseudo_element_type); pseudo_element.has_value())
-            return pseudo_element->scroll_offset();
-        return {};
-    }
     CSSPixelPoint offset;
-    RustFFI::rust_dom_element_scroll_offset(this, &offset);
+    if (pseudo_element_type.has_value())
+        RustFFI::rust_dom_element_pseudo_element_scroll_offset(this, to_underlying(*pseudo_element_type), &offset);
+    else
+        RustFFI::rust_dom_element_scroll_offset(this, &offset);
     return offset;
 }
 
@@ -2537,11 +2440,7 @@ bool Element::store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::Pse
 {
     if (!pseudo_element_type.has_value())
         return RustFFI::rust_dom_element_store_scroll_offset(this, offset);
-    if (scroll_offset(pseudo_element_type) == offset)
-        return false;
-    if (auto pseudo_element = get_synthetic_pseudo_element(*pseudo_element_type); pseudo_element.has_value())
-        pseudo_element->set_scroll_offset(offset);
-    return true;
+    return RustFFI::rust_dom_element_store_pseudo_element_scroll_offset(this, to_underlying(*pseudo_element_type), offset);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-directionality

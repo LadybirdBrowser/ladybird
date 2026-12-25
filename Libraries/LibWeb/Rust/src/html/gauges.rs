@@ -8,6 +8,8 @@
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-progress-element
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-meter-element
 
+use crate::css::selector::PseudoElementType;
+use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use core::cell::Cell;
 
@@ -23,8 +25,6 @@ use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
-use crate::dom::hooks;
-use crate::dom::hooks::ShadowHostPseudoElement;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
@@ -57,11 +57,11 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef)
 
     let bar = element_factory::create_html_element(main_thread, host.document(), CreatedElementName::Div);
     append(main_thread, shadow_root, bar);
-    hooks::set_associated_shadow_host_pseudo_element(main_thread, bar, ShadowHostPseudoElement::SliderTrack);
+    set_associated_shadow_host_pseudo_element(main_thread, bar, PseudoElementType::SliderTrack);
 
     let fill = element_factory::create_html_element(main_thread, host.document(), CreatedElementName::Div);
     append(main_thread, bar, fill);
-    hooks::set_associated_shadow_host_pseudo_element(main_thread, fill, ShadowHostPseudoElement::SliderFill);
+    set_associated_shadow_host_pseudo_element(main_thread, fill, PseudoElementType::SliderFill);
     Some((bar, fill))
 }
 

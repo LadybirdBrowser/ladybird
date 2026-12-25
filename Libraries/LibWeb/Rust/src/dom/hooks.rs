@@ -443,9 +443,6 @@ pub struct ElementStepHooks {
     pub hyperlink_activation_facts: extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
     /// See [`repaint_images_associated_with_area`].
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
-    /// See [`set_associated_shadow_host_pseudo_element`].
-    pub set_associated_shadow_host_pseudo_element:
-        extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
     /// See [`input_step`].
     pub input_step: extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
     /// See [`format_date_time_parts`].
@@ -982,37 +979,6 @@ pub(crate) fn click_labeled_control(
     control: NodeRef,
 ) -> bool {
     (hooks(main_thread).element_steps.click_labeled_control)(label, event, control)
-}
-
-/// A pseudo-element of a shadow host that an element of its internal shadow tree can be, see
-/// [`set_associated_shadow_host_pseudo_element`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShadowHostPseudoElement {
-    Placeholder,
-    WebkitSearchCancelButton,
-    WebkitColorSwatchWrapper,
-    ColorSwatch,
-    SliderTrack,
-    SliderFill,
-    SliderThumb,
-    FileSelectorButton,
-    DetailsContent,
-}
-
-/// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
-/// host.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_associated_shadow_host_pseudo_element(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    pseudo_element: ShadowHostPseudoElement,
-) {
-    (hooks(main_thread)
-        .element_steps
-        .set_associated_shadow_host_pseudo_element)(element, pseudo_element);
 }
 
 /// A step that C++ takes for an input element, whose user interface C++ keeps, see [`input_step`].

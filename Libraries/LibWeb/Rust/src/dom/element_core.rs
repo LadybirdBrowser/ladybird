@@ -1573,6 +1573,12 @@ pub const ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT: u16 = 1 << 9;
 #[repr(transparent)]
 pub struct InstalledStyleField(Cell<*const Record>);
 
+impl Default for InstalledStyleField {
+    fn default() -> Self {
+        Self::none()
+    }
+}
+
 impl InstalledStyleField {
     #[inline(always)]
     const fn none() -> Self {
@@ -1599,7 +1605,7 @@ impl InstalledStyleField {
     ///
     /// Nothing may borrow the record from the field.
     #[inline(always)]
-    unsafe fn clear(&self) {
+    pub(super) unsafe fn clear(&self) {
         let record = self.0.replace(core::ptr::null());
         if !record.is_null() {
             // SAFETY: The field held a reference, as an Arc gave it up.

@@ -346,11 +346,9 @@ class NodeList;
 class ParentNode;
 class Position;
 class ProcessingInstruction;
-class PseudoElement;
 class Range;
 class ShadowRoot;
 class StaticRange;
-class SyntheticPseudoElement;
 class Text;
 class XMLDocument;
 

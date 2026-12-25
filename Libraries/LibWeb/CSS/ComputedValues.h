@@ -344,11 +344,6 @@ public:
     Color color() const { return m_inherited.text->color_value(); }
     RefPtr<StyleValue const> background_color_style_value() const;
 
-    StyleValueFFI::StyleValueData const* list_style_type_data() const { return static_cast<StyleValueFFI::StyleValueData const*>(m_inherited.list_table->list_style_type.pointer); }
-    // Whether this style reads its tree scope's counter-style registry, which a pseudo-element's does for any named
-    // counter style.
-    bool reads_counter_style_environment(bool is_pseudo) const { return ComputedValuesFFI::rust_style_reads_counter_style_environment(static_cast<StyleValueFFI::StyleValueData const*>(m_noninherited.content_data->content.pointer), list_style_type_data(), is_pseudo); }
-
     Gfx::FontCascadeList const& font_list() const { return m_inherited.font->font_list_value(); }
     CSSPixels font_size() const { return m_inherited.font->font_size; }
     double font_weight() const { return m_inherited.font->font_weight; }

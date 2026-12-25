@@ -23,7 +23,6 @@
 #include <LibWeb/DOM/ElementData.h>
 #include <LibWeb/DOM/NonDocumentTypeChildNode.h>
 #include <LibWeb/DOM/ParentNode.h>
-#include <LibWeb/DOM/PseudoElement.h>
 #include <LibWeb/DOM/QualifiedName.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -253,7 +252,6 @@ public:
     void set_needs_layout_tree_rebuild(Layout::BegunRead const& read, SetNeedsLayoutTreeUpdateReason, CSS::LayoutTreeRebuildRoot);
 
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
-    void set_associated_shadow_host_pseudo_element(CSS::PseudoElement pseudo_element);
 
     Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;
@@ -302,57 +300,15 @@ public:
     // Install the custom properties beside a pseudo-element record the style engine derived.
     void install_engine_pseudo_element_custom_property_data(Layout::BegunRead const& read, CSS::PseudoElement, u64 environment);
     void update_animated_properties(Badge<Web::Animations::EffectRef> const&, Optional<CSS::PseudoElement>, Web::Animations::EffectRef const&, Web::Animations::AnimationUpdateContext&);
-    void update_animated_properties_for_abstract_element(Badge<Web::Animations::EffectRef> const&, DOM::AbstractElement, Web::Animations::EffectRef const&, Web::Animations::AnimationUpdateContext&);
 
-    Optional<SyntheticPseudoElement&> get_synthetic_pseudo_element(CSS::PseudoElement) const;
-    Optional<PseudoElement&> get_pseudo_element(CSS::PseudoElement) const;
-
-    template<typename Callback>
-    void for_each_synthetic_pseudo_element(Callback const& callback)
-    {
-        auto* pseudo_element_data = this->pseudo_element_data();
-        if (!pseudo_element_data)
-            return;
-
-        for (auto i = to_underlying(CSS::first_synthetic_pseudo_element); i <= to_underlying(CSS::last_synthetic_pseudo_element); ++i) {
-            auto type = static_cast<CSS::PseudoElement>(i);
-            auto pseudo_element = pseudo_element_data->get(type);
-            if (!pseudo_element.has_value())
-                continue;
-
-            using ReturnType = InvokeResult<Callback, CSS::PseudoElement, SyntheticPseudoElement&>;
-            if constexpr (IsSame<ReturnType, IterationDecision>) {
-                if (callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value())) == IterationDecision::Break)
-                    return;
-            } else {
-                static_assert(IsSame<ReturnType, void>);
-                callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value()));
-            }
-        }
-    }
+    // The element that an element-reference pseudo-element of this element stands for.
+    GC::Ptr<Element> referenced_element(CSS::PseudoElement) const;
 
     template<typename Callback>
     void for_each_synthetic_pseudo_element(Callback const& callback) const
     {
-        auto const* pseudo_element_data = this->pseudo_element_data();
-        if (!pseudo_element_data)
-            return;
-
-        for (auto i = to_underlying(CSS::first_synthetic_pseudo_element); i <= to_underlying(CSS::last_synthetic_pseudo_element); ++i) {
-            auto type = static_cast<CSS::PseudoElement>(i);
-            auto pseudo_element = pseudo_element_data->get(type);
-            if (!pseudo_element.has_value())
-                continue;
-
-            using ReturnType = InvokeResult<Callback, CSS::PseudoElement, SyntheticPseudoElement&>;
-            if constexpr (IsSame<ReturnType, IterationDecision>) {
-                if (callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value())) == IterationDecision::Break)
-                    return;
-            } else {
-                static_assert(IsSame<ReturnType, void>);
-                callback(type, as<SyntheticPseudoElement>(*pseudo_element.release_value()));
-            }
-        }
+        for (auto pseudo_elements = synthetic_pseudo_elements(); pseudo_elements != 0; pseudo_elements &= pseudo_elements - 1)
+            callback(static_cast<CSS::PseudoElement>(count_trailing_zeroes(pseudo_elements)));
     }
 
     // The CSSOM object of the element's own declarations, made on first use; null if it has none.
@@ -401,7 +357,6 @@ public:
     // NB: It is defined in HTML/HTMLSlotElementInlines.h.
     inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
-    void clear_element_reference_pseudo_elements();
 
     void set_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>);
     void replace_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
@@ -615,58 +570,9 @@ private:
     Optional<size_t> find_attribute_index(Utf16FlyString const& qualified_name) const;
     Optional<size_t> find_attribute_index_ns(Optional<Utf16FlyString> const&, Utf16FlyString const& local_name) const;
 
-    // The pseudo-elements of the element, by type.
-    // NB: An element has few pseudo-elements, usually ::before or ::after, so they are kept in a short list searched in
-    //     order, which keeps them in the list's own block rather than in a hash table of eight buckets.
-    class PseudoElementData {
-    public:
-        AK_ALLOC_WITH_KMALLOC;
-
-        struct Entry {
-            CSS::PseudoElement key;
-            GC::Ref<PseudoElement> value;
-        };
-
-        Optional<GC::Ref<PseudoElement>> get(CSS::PseudoElement type) const
-        {
-            for (auto const& entry : m_entries) {
-                if (entry.key == type)
-                    return entry.value;
-            }
-            return {};
-        }
-
-        void set(CSS::PseudoElement type, GC::Ref<PseudoElement> value)
-        {
-            for (auto& entry : m_entries) {
-                if (entry.key == type) {
-                    entry.value = value;
-                    return;
-                }
-            }
-            m_entries.append({ type, value });
-        }
-
-        void remove(CSS::PseudoElement type)
-        {
-            m_entries.remove_first_matching([&](auto const& entry) { return entry.key == type; });
-        }
-
-        auto begin() { return m_entries.begin(); }
-        auto end() { return m_entries.end(); }
-        auto begin() const { return m_entries.begin(); }
-        auto end() const { return m_entries.end(); }
-
-    private:
-        Vector<Entry, 2> m_entries;
-    };
-
     virtual OwnPtr<Node::RareData> create_rare_data() const override;
-    RareData& ensure_element_rare_data() const;
     RareData* element_rare_data();
     RareData const* element_rare_data() const;
-    PseudoElementData* pseudo_element_data();
-    PseudoElementData const* pseudo_element_data() const;
 
     void apply_computed_style_to_layout_node_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const&);
     void apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const&);
@@ -684,8 +590,17 @@ private:
 
     void note_style_moved_for_animations();
 
-    void register_element_reference_pseudo_element(CSS::PseudoElement type, GC::Ref<Element> element);
-    SyntheticPseudoElement& ensure_synthetic_pseudo_element(CSS::PseudoElement) const;
+    // The synthetic pseudo-elements of the element, as a bit for each type.
+    u32 synthetic_pseudo_elements() const;
+    // The style of a pseudo-element, or null if the element has no such pseudo-element.
+    CSS::InstalledStyle* pseudo_element_style(CSS::PseudoElement) const;
+    // NB: The style engine already knows of a style that it installed itself.
+    enum class TellStyleEngine {
+        No,
+        Yes,
+    };
+    void replace_synthetic_pseudo_element_style(Layout::BegunRead const&, CSS::PseudoElement, CSS::InstalledStyle, TellStyleEngine);
+    void clear_synthetic_pseudo_element_style(CSS::PseudoElement);
 
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;

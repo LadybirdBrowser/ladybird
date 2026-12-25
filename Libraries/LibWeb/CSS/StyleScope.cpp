@@ -109,11 +109,6 @@ void StyleScope::invalidate_counter_style_cache() const
     StyleEngineFFI::rust_style_scope_invalidate_counter_style_cache(m_node.ptr());
 }
 
-u64 StyleScope::counter_style_environment_identity(Layout::BegunRead const& read) const
-{
-    return StyleEngineFFI::rust_style_scope_counter_style_environment_identity(m_node.ptr(), &read);
-}
-
 bool StyleScope::list_style_type_depends_on_counter_value(StyleValueFFI::StyleValueData const* list_style_type) const
 {
     Layout::ForcedReadScope read { document() };

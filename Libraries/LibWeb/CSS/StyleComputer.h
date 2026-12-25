@@ -99,13 +99,6 @@ public:
         void visit_edges(GC::Cell::Visitor&) const;
     };
     void publish_sampled_animation_overlays(Layout::BegunRead const& read, ReadonlySpan<SampledAnimationOverlay>, Span<StyleEngineFFI::FfiAnimationOverlayPublication> publications) const;
-    // Give a layout-only variant of an element or pseudo-element style an authoritative record
-    // without replacing the StyleEngine assignment of its DOM target.
-    [[nodiscard]] StyleRecordID intern_computed_style_inputs(Layout::BegunRead const& read, DOM::AbstractElement, ComputedValues const&) const;
-    // Anonymous layout boxes have no style target, but their immutable group tuple is still an
-    // authoritative shared record rather than layout-owned complete computed values.
-    [[nodiscard]] StyleRecordID intern_anonymous_layout_style(Layout::BegunRead const& read, ComputedValues const&) const;
-
     [[nodiscard]] ComputedStyleRecordView computed_style_record_view(InstalledStyle const&) const;
     // A style installation swaps in the styles the render side noted the elements hold as it published them, so it
     // tells the render side only of the elements whose styles the installation cleared before swapping theirs in.
@@ -176,8 +169,6 @@ public:
 
 private:
     virtual void visit_edges(Visitor&) override;
-
-    [[nodiscard]] StyleRecordID install_computed_style_inputs(Layout::BegunRead const& read, Optional<DOM::AbstractElement>, ComputedValues const&) const;
 
 private:
     [[nodiscard]] static RequiredInvalidationAfterStyleChange install_transition_sample(Layout::BegunRead const&, DOM::AbstractElement, StyleEngineFFI::FfiAnimationOverlayPublication const&);
