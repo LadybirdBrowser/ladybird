@@ -394,20 +394,12 @@ impl Computation<'_, '_> {
                         total_accumulated_text.extend_from_slice(&result);
                     }
 
-                    // iii. Return the accumulated text.
-                    // AD-HOC: This substep in the spec doesn’t seem to explicitly require the following check for an aria-label
-                    // value; but the “button's hidden referenced name (visibility:hidden) with hidden aria-labelledby traversal
-                    // falls back to aria-label” subtest at https://wpt.fyi/results/accname/name/comp_labelledby.html won’t pass
-                    // unless we do this check.
-                    // https://github.com/w3c/aria/issues/2388
-                    if total_accumulated_text
+                    // iii. Return the accumulated text if it is not the empty string ("").
+                    let accumulated_text = core::mem::take(&mut total_accumulated_text);
+                    (!accumulated_text
                         .iter()
-                        .all(|&unit| character_types::is_ascii_whitespace(unit))
-                        && let Some(label) = self.non_blank_aria_label(element)
-                    {
-                        return Some(to_vec(&label));
-                    }
-                    Some(core::mem::take(&mut total_accumulated_text))
+                        .all(|&unit| character_types::is_ascii_whitespace(unit)))
+                    .then_some(accumulated_text)
                 })
             };
             if let Some(result) = result {
