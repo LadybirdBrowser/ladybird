@@ -5,19 +5,14 @@
  */
 
 #include <AK/Hex.h>
+#include <AK/Time.h>
 #include <AK/WeakPtr.h>
 #include <LibCrypto/Hash/Hash.h>
 #include <LibURL/URL.h>
-#include <LibWebView/CrashReportDiagnostics.h>
 #include <LibWebView/CrashReportReview.h>
-#include <LibWebView/SystemDescription.h>
+#include <LibWebView/ReportFFI.h>
 
 namespace WebView {
-
-static String to_string(StringView text)
-{
-    return String::from_utf8_with_replacement_character(text);
-}
 
 static ByteString sha256_hex(ReadonlyBytes bytes)
 {
@@ -46,51 +41,17 @@ ErrorOr<CrashReportReview::Report> CrashReportReview::open(ByteString const& rep
     m_report_name = report_name;
     m_text_digest = sha256_hex(saved_report.text.bytes());
 
-    // A submission sends what this same parse produces, so the user cannot be shown one reading of a report and send
-    // another.
-    auto diagnostics = CrashReportDiagnostics::parse(saved_report.text);
-
     Report report;
     report.name = report_name;
-
-    auto add_field = [&](StringView label, StringView value, bool is_code = false) {
-        if (!value.is_empty())
-            report.fields.append({ to_string(label), to_string(value), is_code });
-    };
-
-    // A signal reads best as its name followed by its number.
-    auto signal = [&](StringView prefix) {
-        auto name = diagnostics.header(prefix);
-        auto number = diagnostics.header(ByteString::formatted("{} number", prefix));
-        if (name.is_empty() || number.is_empty())
-            return name;
-        return ByteString::formatted("{} ({})", name, number);
-    };
-
-    // Shown in local time.
-    if (diagnostics.crashed_at.has_value()) {
-        if (auto crashed_at = diagnostics.crashed_at->to_string("%Y-%m-%d %H:%M:%S"sv, UnixDateTime::LocalTime::Yes); !crashed_at.is_error())
-            add_field("Crash date"sv, crashed_at.value().bytes_as_string_view());
-    }
-    for (auto header : CrashReportDiagnostics::failure_headers) {
-        if (auto value = diagnostics.header(header); !value.is_empty()) {
-            add_field(header, value, true);
-            break;
-        }
-    }
-    add_field("Termination signal"sv, signal("Termination signal"sv));
-    if (auto name = diagnostics.header("Termination exception"sv); !name.is_empty()) {
-        auto code = diagnostics.header("Termination exception code"sv);
-        add_field("Termination exception"sv, code.is_empty() ? name : ByteString::formatted("{} ({})", name, code));
-    }
-    add_field("Ladybird version"sv, diagnostics.header("Version"sv), true);
-    add_field("Platform"sv, diagnostics.header("Platform"sv));
-    add_field("Process"sv, diagnostics.header("Process"sv));
-    add_field("Architecture"sv, diagnostics.header("Architecture"sv));
-    for (auto const& field : reported_system_fields)
-        add_field(field.name, diagnostics.header(field.name));
-    add_field("Git commit"sv, diagnostics.header("Git commit"sv), true);
-    add_field("Sandbox"sv, diagnostics.header("Sandbox"sv));
+    FFI::webview_crash_report_details(
+        ffi_bytes(saved_report.text), &report.fields,
+        [](void* context, i64 seconds) {
+            // Shown in local time.
+            auto crashed_at = UnixDateTime::from_seconds_since_epoch(seconds).to_string("%Y-%m-%d %H:%M:%S"sv, UnixDateTime::LocalTime::Yes);
+            if (!crashed_at.is_error())
+                static_cast<Vector<ReportDetail>*>(context)->append({ "Crash date"_string, crashed_at.release_value(), false });
+        },
+        append_report_detail);
 
     return report;
 }

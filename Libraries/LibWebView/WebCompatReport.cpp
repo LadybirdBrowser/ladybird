@@ -15,15 +15,12 @@
 #include <LibWebCommon/WebView/PageInfo.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BuildInformation.h>
+#include <LibWebView/ReportFFI.h>
+#include <LibWebView/SystemDescription.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebCompatReport.h>
 
 namespace WebView {
-
-static constexpr auto diagnostics_reference = "diagnostics"sv;
-static constexpr auto diagnostics_name = "webcompat-diagnostics.txt"sv;
-static constexpr auto screenshot_reference = "screenshot"sv;
-static constexpr auto screenshot_name = "screenshot.png"sv;
 
 static constexpr auto browser_version = BROWSER_VERSION ""sv;
 static constexpr auto platform = OS_STRING ""sv;
@@ -31,19 +28,23 @@ static constexpr auto architecture = CPU_STRING ""sv;
 
 static constexpr auto build_configuration = BROWSER_BUILD_CONFIGURATION ""sv;
 
-static String to_string(StringView text)
+static FFI::FfiWebCompatReport ffi_report(WebCompatReport::Page const& page, String const& url, String const& system)
 {
-    return String::from_utf8_with_replacement_character(text);
-}
-
-static String format_viewport_size(Gfx::IntSize size)
-{
-    return MUST(String::formatted("{}x{}", size.width(), size.height()));
-}
-
-static String format_zoom_level(double zoom_level)
-{
-    return MUST(String::formatted("{}%", round_to<int>(zoom_level * 100)));
+    return {
+        .url = ffi_bytes(url),
+        .user_agent = ffi_bytes(page.user_agent),
+        .viewport_width = page.viewport_size.width(),
+        .viewport_height = page.viewport_size.height(),
+        .device_pixel_ratio = page.device_pixel_ratio,
+        .zoom_level = page.zoom_level,
+        .browser_name = ffi_bytes(BROWSER_NAME ""sv),
+        .browser_version = ffi_bytes(browser_version),
+        .platform = ffi_bytes(platform),
+        .architecture = ffi_bytes(architecture),
+        .git_commit = ffi_bytes(LADYBIRD_COMMIT),
+        .build_configuration = ffi_bytes(build_configuration),
+        .system = ffi_bytes(system),
+    };
 }
 
 WebCompatReport::Page WebCompatReport::describe_page(ViewImplementation const& view)
@@ -93,19 +94,9 @@ WebCompatReport::~WebCompatReport() = default;
 Vector<ReportDetail> WebCompatReport::details() const
 {
     Vector<ReportDetail> details;
-    details.append({ "Website"_string, m_page.url.serialize(), false });
-    details.append({ "User agent"_string, m_page.user_agent, true });
-    details.append({ "Viewport size"_string, format_viewport_size(m_page.viewport_size), false });
-    details.append({ "Device pixel ratio"_string, MUST(String::formatted("{}", m_page.device_pixel_ratio)), false });
-    details.append({ "Zoom level"_string, format_zoom_level(m_page.zoom_level), false });
-    details.append({ "Ladybird version"_string, to_string(browser_version), true });
-    details.append({ "Platform"_string, to_string(platform), false });
-    details.append({ "Architecture"_string, to_string(architecture), false });
-    for (auto line : m_system.bytes_as_string_view().split_view('\n')) {
-        auto separator = *line.find(": "sv);
-        details.append({ to_string(line.substring_view(0, separator)), to_string(line.substring_view(separator + 2)), false });
-    }
-    details.append({ "Git commit"_string, to_string(LADYBIRD_COMMIT), true });
+    auto url = m_page.url.serialize();
+    auto report = ffi_report(m_page, url, m_system);
+    FFI::webview_web_compat_report_details(&report, &details, append_report_detail);
     return details;
 }
 
@@ -126,23 +117,22 @@ void WebCompatReport::set_page_dumps(String dumps)
 
 ByteString WebCompatReport::diagnostics(IncludePageDumps include_page_dumps, IncludePlatformFeatures include_platform_features) const
 {
-    StringBuilder builder;
-    builder.appendff("{} web compatibility report, format 1\n", BROWSER_NAME);
-    append_build_information_for_process(builder, ProcessType::Browser);
-    builder.append(m_system);
-    builder.appendff("URL: {}\n", m_page.url.serialize());
-    builder.appendff("User agent: {}\n", m_page.user_agent);
-    builder.appendff("Viewport size: {}\n", format_viewport_size(m_page.viewport_size));
-    builder.appendff("Device pixel ratio: {}\n", m_page.device_pixel_ratio);
-    builder.appendff("Zoom level: {}\n", format_zoom_level(m_page.zoom_level));
+    StringBuilder build_information;
+    append_build_information_for_process(build_information, ProcessType::Browser);
 
+    StringView platform_features;
     if (include_platform_features == IncludePlatformFeatures::Yes && m_platform_features.has_value())
-        builder.append(*m_platform_features);
-
+        platform_features = *m_platform_features;
+    Optional<FFI::FfiBytes> page_dumps;
     if (include_page_dumps == IncludePageDumps::Yes && m_page_dumps.has_value())
-        builder.appendff("\n{}", *m_page_dumps);
+        page_dumps = ffi_bytes(*m_page_dumps);
 
-    return builder.to_byte_string();
+    ByteString text;
+    auto url = m_page.url.serialize();
+    auto report = ffi_report(m_page, url, m_system);
+    FFI::webview_web_compat_report_diagnostics(&report, ffi_bytes(build_information.string_view()), ffi_bytes(platform_features),
+        page_dumps.has_value() ? &page_dumps.value() : nullptr, &text, set_byte_string);
+    return text;
 }
 
 Optional<String> WebCompatReport::send(String const& description, Optional<ByteBuffer> screenshot_png,
@@ -158,39 +148,26 @@ Optional<String> WebCompatReport::send(String const& description, Optional<ByteB
     auto diagnostics_text = diagnostics(include_page_dumps, include_platform_features);
     Vector<ReportSubmission::Attachment> attachments;
     attachments.append({
-        .id = diagnostics_reference,
-        .name = diagnostics_name,
-        .media_type = "text/plain"sv,
+        .kind = ReportSubmission::AttachmentKind::WebCompatDiagnostics,
         .content = MUST(Core::ImmutableBytes::copy(diagnostics_text.bytes())),
     });
     if (screenshot_png.has_value()) {
         attachments.append({
-            .id = screenshot_reference,
-            .name = screenshot_name,
-            .media_type = "image/png"sv,
+            .kind = ReportSubmission::AttachmentKind::Screenshot,
             .content = Core::ImmutableBytes::adopt(screenshot_png.release_value()),
         });
     }
 
-    auto url = m_page.url.serialize();
-    auto viewport_size = format_viewport_size(m_page.viewport_size);
-
-    ReportSubmission::Contents contents;
-    contents.kind = "web_compat"sv;
-    contents.client_version = browser_version;
-    contents.build = build_configuration;
-    contents.add_text("description"sv, "multiline"sv, description);
-    contents.add_text("url"sv, "text"sv, url);
-    contents.add_text("user_agent"sv, "text"sv, m_page.user_agent);
-    contents.add_text("viewport_size"sv, "text"sv, viewport_size);
-    contents.add("device_pixel_ratio"sv, "number"sv, m_page.device_pixel_ratio);
-    contents.add("zoom_level"sv, "number"sv, m_page.zoom_level);
-    contents.add_build_information(BROWSER_NAME ""sv, platform, architecture, LADYBIRD_COMMIT, build_configuration);
-    contents.add_system_details(m_system);
+    StringView platform_features;
     if (include_platform_features == IncludePlatformFeatures::Yes && m_platform_features.has_value())
-        contents.add_platform_features(*m_platform_features);
+        platform_features = *m_platform_features;
 
-    auto manifest = ReportSubmission::build_manifest(contents, attachments);
+    ByteString manifest;
+    auto url = m_page.url.serialize();
+    auto report = ffi_report(m_page, url, m_system);
+    auto described_attachments = ffi_attachments(attachments);
+    FFI::webview_web_compat_report_manifest(&report, ffi_bytes(description), ffi_bytes(platform_features),
+        described_attachments.data(), described_attachments.size(), &manifest, set_byte_string);
     m_payload = ReportSubmission::Payload { move(manifest), move(attachments) };
     start_submission();
     return {};

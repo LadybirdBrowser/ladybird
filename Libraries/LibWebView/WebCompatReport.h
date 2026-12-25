@@ -22,7 +22,6 @@
 #include <LibWebView/Options.h>
 #include <LibWebView/ReportDetail.h>
 #include <LibWebView/ReportSubmission.h>
-#include <LibWebView/SystemDescription.h>
 
 namespace WebView {
 

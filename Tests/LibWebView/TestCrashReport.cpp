@@ -14,7 +14,6 @@
 #include <LibCore/System.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
-#include <LibWebView/CrashReportDiagnostics.h>
 #if defined(AK_OS_LINUX)
 #    include <LibCore/CrashReportDataLinux.h>
 #    include <LibWebView/CrashSymbolizerClient.h>
@@ -30,6 +29,26 @@
 #if defined(TEST_CRASH_REPORT_LATE_LIBRARY)
 #    include <dlfcn.h>
 #endif
+
+// Reads the text of a saved report by its lines.
+struct SavedReport {
+    ByteString text;
+
+    ByteString header(StringView name) const
+    {
+        for (auto line : text.split_view('\n')) {
+            if (line.starts_with(name) && line.substring_view(name.length()).starts_with(": "sv))
+                return line.substring_view(name.length() + 2).trim_whitespace();
+        }
+        return {};
+    }
+
+    StringView stack() const
+    {
+        auto start = text.find("Native stack (binary build ID, object address):\n"sv);
+        return start.has_value() ? text.view().substring_view(*start) : StringView {};
+    }
+};
 
 #if defined(AK_OS_LINUX)
 TEST_CASE(crash_scratch_has_fixed_size_and_allows_report_writes)
@@ -187,7 +206,7 @@ TEST_CASE(reports_name_the_files_of_the_binaries_of_their_frames)
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
     auto status = crash_child(*report, SIGSEGV);
     auto text = saved_report_text(*report, status).release_value();
-    auto diagnostics = WebView::CrashReportDiagnostics::parse(text);
+    SavedReport diagnostics { text };
     auto modules = modules_section(text);
     auto executable_name = LexicalPath::basename(MUST(Core::System::current_executable_path()));
     EXPECT(modules.contains(ByteString::formatted("{} {}\n", diagnostics.header("Executable build ID"sv), executable_name)));
@@ -207,7 +226,7 @@ TEST_CASE(reports_name_the_files_of_libraries_the_browser_has_not_loaded)
         crash(3);
     });
     auto text = saved_report_text(*report, status).release_value();
-    auto program_counter = WebView::CrashReportDiagnostics::parse(text).header("Program counter"sv);
+    auto program_counter = SavedReport { text }.header("Program counter"sv);
     auto binary = program_counter.substring_view(0, program_counter.find(' ').value_or(0));
     EXPECT(!binary.is_empty());
     auto library_name = LexicalPath::basename(TEST_CRASH_REPORT_LATE_LIBRARY);
@@ -344,7 +363,7 @@ TEST_CASE(capture_native_crash_without_personal_data)
 }
 
 #if ARCH(AARCH64) || ARCH(X86_64)
-static WebView::CrashReportDiagnostics report_for_fault(int signal, FlatPtr fault_address, FlatPtr pc, FlatPtr return_address, FlatPtr frame_pointer = 0)
+static SavedReport report_for_fault(int signal, FlatPtr fault_address, FlatPtr pc, FlatPtr return_address, FlatPtr frame_pointer = 0)
 {
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
     auto status = crash_child_running(*report, [&] {
@@ -378,10 +397,10 @@ static WebView::CrashReportDiagnostics report_for_fault(int signal, FlatPtr faul
     });
     EXPECT(WIFSIGNALED(status));
     EXPECT_EQ(WTERMSIG(status), signal);
-    return WebView::CrashReportDiagnostics::parse(saved_report_text(*report, status).release_value());
+    return { saved_report_text(*report, status).release_value() };
 }
 
-static ByteString reported_return_address(WebView::CrashReportDiagnostics const& diagnostics)
+static ByteString reported_return_address(SavedReport const& diagnostics)
 {
 #    if ARCH(X86_64)
     EXPECT(diagnostics.header("Return address"sv).is_empty());
@@ -404,8 +423,8 @@ TEST_CASE(fault_location_survives_a_missing_frame_chain)
     EXPECT(pc.starts_with(prefix));
     EXPECT(caller.starts_with(prefix));
     EXPECT_NE(pc, caller);
-    EXPECT(diagnostics.stack.contains(ByteString::formatted("\n#0 {}", pc)));
-    EXPECT_EQ(diagnostics.signal.name, "SIGSEGV"sv);
+    EXPECT(diagnostics.stack().contains(ByteString::formatted("\n#0 {}", pc)));
+    EXPECT_EQ(diagnostics.header("Termination signal"sv), "SIGSEGV"sv);
 }
 
 TEST_CASE(fault_location_with_a_frame_chain)
@@ -415,7 +434,7 @@ TEST_CASE(fault_location_with_a_frame_chain)
     auto callback = reinterpret_cast<FlatPtr>(&test_directory);
     FlatPtr frames[4] { reinterpret_cast<FlatPtr>(&frames[2]), return_address, 0, 0 };
     auto diagnostics = report_for_fault(SIGSEGV, 0, pc, callback, reinterpret_cast<FlatPtr>(frames));
-    EXPECT(diagnostics.stack.contains("\n#1 "sv));
+    EXPECT(diagnostics.stack().contains("\n#1 "sv));
     auto caller = reported_return_address(diagnostics);
     EXPECT(caller.starts_with(ByteString::formatted("{} 0x", diagnostics.header("Executable build ID"sv))));
     auto reference = report_for_fault(SIGSEGV, 0, return_address, callback);
@@ -434,7 +453,7 @@ TEST_CASE(fault_location_preserves_null_and_omits_unknown_return_addresses)
         EXPECT_EQ(diagnostics.header("Program counter"sv), "unavailable"sv);
         EXPECT_EQ(diagnostics.header("Return address"sv), "unavailable"sv);
         EXPECT(diagnostics.header("Return address candidate"sv).is_empty());
-        EXPECT(!diagnostics.signature().contains("0x12345678"sv));
+        EXPECT(!diagnostics.stack().contains("0x12345678"sv));
     }
 }
 #endif
@@ -451,7 +470,7 @@ TEST_CASE(saved_report_labels_a_stack_word_as_a_candidate)
     context.return_address_is_candidate = 1;
     VERIFY(pwrite(report->fd(), &header, sizeof(header), 0) == sizeof(header));
     VERIFY(pwrite(report->fd(), &context, sizeof(context), Core::CrashReportData::signal_context_offset) == sizeof(context));
-    auto diagnostics = WebView::CrashReportDiagnostics::parse(saved_report_text(*report, SIGSEGV).release_value());
+    SavedReport diagnostics { saved_report_text(*report, SIGSEGV).release_value() };
     EXPECT_EQ(diagnostics.header("Return address candidate"sv), "42 0x1234"sv);
     EXPECT(diagnostics.header("Return address"sv).is_empty());
 }

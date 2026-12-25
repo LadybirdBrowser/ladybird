@@ -10,7 +10,6 @@
 #include <AK/ByteString.h>
 #include <AK/Error.h>
 #include <AK/Function.h>
-#include <AK/JsonValue.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
@@ -47,32 +46,15 @@ public:
 
     static constexpr u32 maximum_attempts = 6;
 
-    struct Field {
-        StringView key;
-        StringView type;
-        JsonValue value;
+    enum class AttachmentKind : u8 {
+        CrashDiagnostics,
+        WebCompatDiagnostics,
+        Screenshot,
     };
 
     struct Attachment {
-        ByteString id;
-        ByteString name;
-        ByteString media_type;
+        AttachmentKind kind;
         Core::ImmutableBytes content;
-    };
-
-    struct Contents {
-        void add(StringView key, StringView type, JsonValue value);
-        void add_text(StringView key, StringView type, StringView value);
-        void add_build_information(StringView browser_name, StringView platform, StringView architecture, StringView git_commit, StringView build_configuration);
-        // From the lines that Application::describe_platform_features_for_report() wrote into a report's text.
-        void add_platform_features(StringView report_text);
-        // From the lines that describe_system_for_report() gave for a report's text.
-        void add_system_details(StringView report_text);
-
-        StringView kind;
-        ByteString client_version;
-        ByteString build;
-        Vector<Field> fields;
     };
 
     struct Payload {
@@ -80,7 +62,6 @@ public:
         Vector<Attachment> attachments;
     };
 
-    static ByteString build_manifest(Contents const&, ReadonlySpan<Attachment>);
     static NonnullRefPtr<ReportSubmission> create(Payload);
 
     struct PostResponse {
@@ -138,7 +119,7 @@ private:
     void solve_proof(ByteString token, u64 expected_work);
     void send_report(ProofOfWork);
     void finish();
-    void fail(String reason, ShouldRetry, Optional<int> retry_after_ms = {});
+    void fail(String reason, ShouldRetry, u32 retry_after_ms = 0);
 
     void post(StringView path, StringView activity, StringView content_type, ByteString body, Optional<ProofOfWork>,
         Function<void(ByteString body)> on_success);

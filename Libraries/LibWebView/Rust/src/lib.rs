@@ -28,6 +28,7 @@ pub mod flow;
 pub mod hybrid;
 pub mod passkey_vault;
 pub mod qr_code;
+pub mod reports;
 pub mod security_key;
 pub mod system_description;
 pub mod system_description_ffi;
