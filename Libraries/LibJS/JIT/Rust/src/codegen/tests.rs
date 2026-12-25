@@ -4035,11 +4035,11 @@ mod direct_calls {
 
         #[test]
         fn direct_calls_allocate_the_function_environments_of_their_callees() {
-            // A fake heap (allocated, threshold and total bytes), and the
+            // A fake heap (allocated bytes and threshold), and the
             // local free cells with room for 12 words and two binding values.
             let run = |threshold: u64, free_cell: FreeCell| {
                 let mut callee = Callee::new();
-                let mut heap = vec![100u64, threshold, 1000];
+                let mut heap = vec![100u64, threshold];
                 let block = FakeBlock::new(14, 0x5a5a_5a5a_5a5a_5a5a);
                 let address = block.cell().as_ptr() as u64;
                 let addresses = [address];
@@ -4082,7 +4082,6 @@ mod direct_calls {
                     allocation.heap = heap.as_mut_ptr() as u64;
                     allocation.heap_allocated_bytes_offset = 0;
                     allocation.heap_threshold_offset = 8;
-                    allocation.heap_total_allocated_bytes_offset = 16;
                     allocation.local_cursor_offset = 0;
                     allocation.local_end_offset = 8;
                     allocation.local_stride_offset = 16;
@@ -4127,7 +4126,7 @@ mod direct_calls {
                 expected[9] = value::TRUE;
                 assert_eq!(cell[..12], expected[..]);
                 assert_eq!(&cell[12..14], &[value::EMPTY, value::UNDEFINED]);
-                assert_eq!(heap, [100 + 112, 10_000, 1000 + 112]);
+                assert_eq!(heap, [100 + 112, 10_000]);
                 if free_cell == FreeCell::InList {
                     assert_eq!(free_list[0], free_list[1], "the end of the batch");
                     assert_eq!(free_list[2], 8);
@@ -4519,7 +4518,7 @@ mod direct_calls {
             let run = |case: Case| {
                 let flags = CAN_INLINE_CALL | NEEDS_ENVIRONMENT | USES_THIS | if case.strict { STRICT } else { 0 };
                 let mut callee = DynamicCallee::new(1, flags);
-                let mut heap = vec![100u64, 10_000, 1000];
+                let mut heap = vec![100u64, 10_000];
                 let block = FakeBlock::new(8, 0x5a5a);
                 let address = block.cell().as_ptr() as u64;
                 let mut free_list = vec![address, if case.free_cell { address + 64 } else { address }, 64];
@@ -4567,7 +4566,6 @@ mod direct_calls {
                     allocation.heap = heap.as_mut_ptr() as u64;
                     allocation.heap_allocated_bytes_offset = 0;
                     allocation.heap_threshold_offset = 8;
-                    allocation.heap_total_allocated_bytes_offset = 16;
                     allocation.local_cursor_offset = 0;
                     allocation.local_end_offset = 8;
                     allocation.local_stride_offset = 16;
@@ -4631,7 +4629,7 @@ mod direct_calls {
                     "compressed function object"
                 );
                 assert_eq!(cell[5], if binds_this { value::int32(3) } else { 0 });
-                assert_eq!(heap, [164, 10_000, 1064]);
+                assert_eq!(heap, [164, 10_000]);
             }
 
             // Without the fields of a function environment, `this` only goes in

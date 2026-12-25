@@ -94,7 +94,6 @@ pub const fn type_info_of<T: RustCell>(finalize: Option<unsafe extern "C" fn(cel
 pub struct InlineAllocationInfo {
     pub allocated_bytes_since_last_gc: NonNull<usize>,
     pub gc_bytes_threshold: NonNull<usize>,
-    pub total_allocated_bytes: NonNull<usize>,
     pub local_cursor_offset: usize,
     pub local_end_offset: usize,
     pub local_stride_offset: usize,
@@ -110,7 +109,6 @@ impl InlineAllocationInfo {
         Self {
             allocated_bytes_since_last_gc: counter(layout.heap_allocated_bytes_since_last_gc_offset),
             gc_bytes_threshold: counter(layout.heap_gc_bytes_threshold_offset),
-            total_allocated_bytes: counter(layout.heap_total_allocated_bytes_offset),
             local_cursor_offset: layout.local_cursor_offset as usize,
             local_end_offset: layout.local_end_offset as usize,
             local_stride_offset: layout.local_stride_offset as usize,
@@ -146,8 +144,6 @@ impl InlineAllocationInfo {
                 return None;
             }
             self.allocated_bytes_since_last_gc.write(allocated_bytes);
-            self.total_allocated_bytes
-                .write(self.total_allocated_bytes.read() + cell_size);
             let stride = local_free_list
                 .byte_add(self.local_stride_offset)
                 .cast::<usize>()

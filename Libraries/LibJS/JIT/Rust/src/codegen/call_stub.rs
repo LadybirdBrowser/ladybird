@@ -370,15 +370,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load64(template, &at(template, layout.call_environment_template_cell_size));
         self.masm.move_imm64(heap, heap_info.heap);
-        for offset in [
-            heap_info.heap_allocated_bytes_offset,
-            heap_info.heap_total_allocated_bytes_offset,
-        ] {
-            self.masm.load64(scratch, &at(heap, offset));
-            self.masm.add64(scratch, scratch, template);
-            self.masm
-                .store64(&StoreAddress::outside_heap(at(heap, offset)), scratch);
-        }
+        let counter = StoreAddress::outside_heap(at(heap, heap_info.heap_allocated_bytes_offset));
+        self.masm.load64(scratch, &counter);
+        self.masm.add64(scratch, scratch, template);
+        self.masm.store64(&counter, scratch);
     }
 
     fn stub_local(&self, offset: u32) -> StoreAddress {

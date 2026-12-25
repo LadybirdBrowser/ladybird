@@ -521,7 +521,16 @@ private:
     AbandonedObjectGraphState m_abandoned_object_graph_state { AbandonedObjectGraphState::None };
     RefPtr<Core::Timer> m_abandoned_object_graph_timer;
     RefPtr<Core::Timer> m_allocator_memory_release_timer;
-    u64 m_total_allocated_bytes { 0 };
+    // Every byte ever allocated in this heap.
+    // OPTIMIZATION: Allocations only count towards the next collection. What that count has lost since is kept here, so
+    //               that no allocation has a second counter to update.
+    u64 total_allocated_bytes() const { return m_allocated_bytes_not_counted_since_last_gc + m_allocated_bytes_since_last_gc; }
+    void set_allocated_bytes_since_last_gc(size_t bytes)
+    {
+        m_allocated_bytes_not_counted_since_last_gc = total_allocated_bytes() - bytes;
+        m_allocated_bytes_since_last_gc = bytes;
+    }
+    u64 m_allocated_bytes_not_counted_since_last_gc { 0 };
     // The context a heap created through LibGC/CAPI.h was created with.
     void* m_foreign_context { nullptr };
     IdleCollectionPolicy m_idle_collection_policy;

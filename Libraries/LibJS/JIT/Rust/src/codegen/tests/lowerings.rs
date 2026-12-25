@@ -5639,10 +5639,10 @@ const ROPE_FROM_RUNTIME: u64 = 0x7654_3210;
 
 #[test]
 fn rope_strings_come_from_the_runtime_without_a_local_free_cell() {
-    // A fake heap (allocated, threshold and total bytes), and a block whose
+    // A fake heap (allocated bytes and threshold), and a block whose
     // one cell is free if `free`.
     let concatenate = |lhs: u64, rhs: u64, threshold: u64, free: bool| {
-        let mut heap = vec![100u64, threshold, 1000];
+        let mut heap = vec![100u64, threshold];
         let block = FakeBlock::new(8, 0);
         let address = block.cell().as_ptr() as u64;
         let mut free_list = if free {
@@ -5682,7 +5682,6 @@ fn rope_strings_come_from_the_runtime_without_a_local_free_cell() {
                 allocation.heap = heap.as_mut_ptr() as u64;
                 allocation.heap_allocated_bytes_offset = 0;
                 allocation.heap_threshold_offset = 8;
-                allocation.heap_total_allocated_bytes_offset = 16;
                 allocation.local_cursor_offset = 0;
                 allocation.local_end_offset = 8;
                 allocation.local_stride_offset = 16;
@@ -5734,7 +5733,7 @@ fn concatenations_that_are_keys_take_the_strings_the_vm_remembers() {
     // A concatenation, which is the key of a keyed access if `key`, with a
     // local free cell for a rope string.
     let concatenate = |cache: &[u64], lhs: u64, rhs: u64, key: bool| {
-        let mut heap = vec![100u64, 10_000, 1000];
+        let mut heap = vec![100u64, 10_000];
         let block = FakeBlock::new(8, 0);
         let address = block.cell().as_ptr() as u64;
         let mut free_list = vec![address, address + 64, 64];
@@ -5786,7 +5785,6 @@ fn concatenations_that_are_keys_take_the_strings_the_vm_remembers() {
                 allocation.heap = heap.as_mut_ptr() as u64;
                 allocation.heap_allocated_bytes_offset = 0;
                 allocation.heap_threshold_offset = 8;
-                allocation.heap_total_allocated_bytes_offset = 16;
                 allocation.local_cursor_offset = 0;
                 allocation.local_end_offset = 8;
                 allocation.local_stride_offset = 16;

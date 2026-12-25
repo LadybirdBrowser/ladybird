@@ -92,7 +92,6 @@ pub struct GCLayout {
     pub local_stride_offset: u32,
     pub heap_allocated_bytes_since_last_gc_offset: u32,
     pub heap_gc_bytes_threshold_offset: u32,
-    pub heap_total_allocated_bytes_offset: u32,
     pub block_size: u32,
     pub block_foreign_type_offset: u32,
     pub heap_region_offset_mask: u64,

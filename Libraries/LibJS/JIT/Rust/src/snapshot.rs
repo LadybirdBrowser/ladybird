@@ -2332,9 +2332,7 @@ pub struct DynamicCallLayout {
 ///    is 8, `cell` is the pointer at `cursor` in the allocator's array of
 ///    free cell addresses outside the heap region. Otherwise `cell` is
 ///    `cursor` itself, in a contiguous run of free cells.
-/// 5. Store `allocated + cell_size` to `heap + heap_allocated_bytes_offset`,
-///    and add `cell_size` to the u64 at
-///    `heap + heap_total_allocated_bytes_offset`.
+/// 5. Store `allocated + cell_size` to `heap + heap_allocated_bytes_offset`.
 /// 6. Copy `template` (`8 * template.len()` bytes, the start of every cell) to
 ///    `cell`. Then store `inline_capacity` (a u8) at
 ///    `cell + inline_capacity_offset`, the shape at `cell + shape_offset`,
@@ -2362,7 +2360,6 @@ pub struct ObjectAllocationInfo {
     pub heap: u64,
     pub heap_allocated_bytes_offset: u32,
     pub heap_threshold_offset: u32,
-    pub heap_total_allocated_bytes_offset: u32,
     /// Offsets in an allocator's local free cells, relative to its `allocator` address.
     pub local_cursor_offset: u32,
     pub local_end_offset: u32,
