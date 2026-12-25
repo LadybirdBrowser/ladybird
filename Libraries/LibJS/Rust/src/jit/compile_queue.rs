@@ -26,10 +26,10 @@ pub type CompileResult = Result<Compiled, CompileFailure>;
 /// How many results of compiles that nothing uses now keep their memory for the next compiles.
 const SPARE_RESULTS: usize = 32;
 
-/// How many snapshots that nothing uses now keep their memory for the next compiles. Nearly always, fewer snapshots
-/// than this wait for a compile at one time, so the memory of a snapshot seldom comes from the system or goes back
-/// there while compiles run.
-const SPARE_SNAPSHOTS: usize = 16;
+/// How many snapshots that nothing uses now keep their memory for the next compiles. Even while a large page loads,
+/// fewer snapshots than this wait for a compile at one time, so the memory of a snapshot seldom comes from the system
+/// or goes back there while compiles run.
+const SPARE_SNAPSHOTS: usize = 64;
 
 /// How many bytes of code and words of tables such a result keeps the memory for when a compile takes it: the first
 /// step a column grows by. The thread that compiles gives the rest back to the system, so that the thread of a VM,
