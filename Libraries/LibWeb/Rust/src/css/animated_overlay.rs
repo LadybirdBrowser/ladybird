@@ -57,6 +57,9 @@ pub struct FfiAnimatedOverlayEntry {
     /// over the base value against the values it does animate. It wins over an important
     /// declaration, as the base's own adjusted value does.
     pub post_compute_adjustment: bool,
+    /// The entry holds a value the overlay does not animate, computed again against the font it does animate. It wins
+    /// over an important declaration, as it is that declaration's own value.
+    pub follows_animated_font: bool,
 }
 
 // SAFETY: `value` owns one reference to immutable `StyleValueData`, whose count is an `Arc`'s;
@@ -82,6 +85,7 @@ impl FfiAnimatedOverlayEntry {
             inherited,
             result_of_transition,
             post_compute_adjustment,
+            follows_animated_font: false,
         }
     }
 
@@ -111,13 +115,15 @@ impl FfiAnimatedOverlayEntry {
 
 impl Clone for FfiAnimatedOverlayEntry {
     fn clone(&self) -> Self {
-        Self::from_owned(
+        let mut entry = Self::from_owned(
             self.property,
             self.clone_value(),
             self.inherited,
             self.result_of_transition,
             self.post_compute_adjustment,
-        )
+        );
+        entry.follows_animated_font = self.follows_animated_font;
+        entry
     }
 }
 
@@ -189,6 +195,24 @@ impl AnimatedOverlay {
         self.set_entry(FfiAnimatedOverlayEntry::from_owned(property, value, false, false, true));
     }
 
+    /// Stores a value the overlay does not animate, computed against the font it does animate, which a transition set
+    /// where `result_of_transition`.
+    pub(crate) fn set_following_animated_font(
+        &mut self,
+        property: u16,
+        value: RetainedStyleValueData,
+        result_of_transition: bool,
+    ) {
+        let mut entry = FfiAnimatedOverlayEntry::from_owned(property, value, false, result_of_transition, false);
+        entry.follows_animated_font = true;
+        self.set_entry(entry);
+    }
+
+    /// Drops the values computed against the font the overlay animated.
+    pub(crate) fn remove_values_following_animated_font(&mut self) {
+        self.entries.retain(|entry| !entry.follows_animated_font);
+    }
+
     /// Drops the value an animation of `property` left, where the overlay holds one of its own.
     pub(crate) fn remove_animated(&mut self, property: u16) {
         self.entries
@@ -205,9 +229,12 @@ impl AnimatedOverlay {
 }
 
 /// The single implementation of the overlay read rule: important base values
-/// override animated but not transitioned or adjusted properties.
+/// override animated but not transitioned or adjusted properties, nor those that follow an animated font.
 pub(crate) fn overlay_wins(entry: &FfiAnimatedOverlayEntry, base_value_is_important: bool) -> bool {
-    entry.result_of_transition || entry.post_compute_adjustment || !base_value_is_important
+    entry.result_of_transition
+        || entry.post_compute_adjustment
+        || entry.follows_animated_font
+        || !base_value_is_important
 }
 
 /// Returns a new overlay holding retained copies of `overlay`'s entries.
@@ -271,6 +298,7 @@ pub extern "C" fn rust_animated_overlay_animates_over_record(
     overlay.get(property).is_some_and(|entry| {
         !entry.result_of_transition
             && !entry.post_compute_adjustment
+            && !entry.follows_animated_font
             && overlay_wins(
                 entry,
                 crate::css::style::ViewLonghands::of_record(record).is_important(property),

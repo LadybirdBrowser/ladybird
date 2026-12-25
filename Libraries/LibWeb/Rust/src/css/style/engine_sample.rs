@@ -762,7 +762,7 @@ impl super::StyleEngine {
             custom_property_registration_generation: inputs.custom_property_registration_generation,
             element_box_slot: crate::layout::node_data::NodeSlotId::INVALID.index,
         };
-        crate::css::style_compute::sample_without_host(
+        let result = crate::css::style_compute::sample_without_host(
             &input,
             overlay,
             self,
@@ -770,7 +770,11 @@ impl super::StyleEngine {
             composed,
             transform_reference_box,
             timeline_samples,
-        )
+        )?;
+        if !self.follow_animated_font(node, None, record, overlay) {
+            return Err(NeedsHost);
+        }
+        Ok(result)
     }
 
     /// The elements whose style a size query or container-relative unit decided below `container`, whose content box a

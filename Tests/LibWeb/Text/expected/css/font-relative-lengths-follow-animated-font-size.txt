@@ -1,0 +1,18 @@
+CSS animation: font-size=20px width=60px padding-left=41px height=40px margin-left=20px
+before web animation: font-size=10px width=10px padding-left=21px height=20px margin-left=10px
+web animation at 0: font-size=10px width=10px padding-left=21px height=20px margin-left=10px
+web animation at 500: font-size=20px width=20px padding-left=41px height=40px margin-left=20px
+web animation at 750: font-size=25px width=25px padding-left=51px height=50px margin-left=25px
+child: font-size=25px width=25px padding-left=0px height=0px margin-left=5px
+inheriting child: font-size=25px width=25px padding-left=0px height=0px margin-left=0px
+width set to 2em: font-size=25px width=50px padding-left=51px height=50px margin-left=25px
+width set to 7px: font-size=25px width=7px padding-left=51px height=50px margin-left=25px
+after cancel: font-size=10px width=10px padding-left=21px height=20px margin-left=10px
+before transition: font-size=10px width=10px padding-left=21px height=20px margin-left=10px
+transition: font-size=20px width=20px padding-left=41px height=40px margin-left=20px
+transition finished: font-size=30px width=30px padding-left=61px height=60px margin-left=30px
+width animated too: font-size=20px width=150px padding-left=41px height=40px margin-left=0px
+only em: font-size=20px width=40px padding-left=0px height=0px margin-left=0px
+ex: true
+display without lengths: block
+pseudo-element: font-size=20px width=20px padding-left=0px height=20px margin-left=0px

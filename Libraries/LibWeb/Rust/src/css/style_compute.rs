@@ -6119,7 +6119,14 @@ fn sample_in_engine(
     if discarded_write {
         step.follow_discarded_write();
     }
-    finish_sample_in_engine(input, host, engine, reference_box, step)
+    let result = finish_sample_in_engine(input, host, engine, reference_box, step);
+    if result.outcome == FfiHostAnimationSampleOutcome::Evaluated
+        && let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(input.style_node)
+    {
+        let record = host.record().clone();
+        engine.follow_animated_font(node, input.pseudo(), &record, host.overlay_for_mutation());
+    }
+    result
 }
 
 fn finish_sample_in_engine(
