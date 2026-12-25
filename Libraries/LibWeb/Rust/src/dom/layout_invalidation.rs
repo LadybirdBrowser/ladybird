@@ -21,6 +21,7 @@ pub enum LayoutUpdateReason {
     CanvasWidthOrHeightChange,
     DefaultPreferredSizeAttributeChange,
     HTMLVideoElementNaturalDimensionsChange,
+    ImplicitAnchorChange,
     MathMLAttributeChange,
     SVGResourceElementAttributeChange,
     SVGViewBoxChange,

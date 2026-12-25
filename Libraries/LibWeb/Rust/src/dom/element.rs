@@ -9,29 +9,44 @@
 
 //! Elements as Rust reaches them: nodes whose cells embed an element core, which Rust reads in place.
 
+use core::cell::Cell;
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use core::sync::atomic::AtomicU64;
+use core::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use hashbrown::HashMap;
 
 use super::anchor_name_map;
 use super::attributes::fly_string_of;
 use super::bindings::main_thread_and_node;
+use super::cssom_view::element_scroll_offset;
+use super::cssom_view::publish_element_scroll_offset;
 use super::document;
 use super::element_core::Attribute;
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK;
+use super::element_core::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT;
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
 use super::fullscreen;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::hooks::TokenListAttribute;
+use super::language::parent_or_shadow_host_element;
 use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::LayoutUpdateReason;
 use super::layout_invalidation::set_needs_layout_tree_update;
+use super::layout_invalidation::set_needs_layout_update;
 use super::node::Node;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
+use super::node_core::DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE;
+use super::node_core::DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
@@ -43,31 +58,49 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
 use super::qualified_name::QualifiedNameImpl;
+use super::rare_extras::ensure_rare_extras;
+use super::rare_extras::rare_extras;
 use super::steps::web_dom_element_run_pointer_lock_removing_steps;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::declaration_block::SharedDeclarationBlock;
+use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::invalidate_after_custom_element_state_change;
 use crate::css::style::arrivals::ElementInputChange;
 use crate::css::style::arrivals::record_element_input_changed;
 use crate::css::style::arrivals::record_waiting_element_classes_changed;
 use crate::css::style::arrivals::web_css_record_element_id_changed;
+use crate::css::style::boundary::set_held_pseudo_style_record;
+use crate::css::style::bridge::retain_host_record;
+use crate::css::style::bridge::style_engine_record_identity;
+use crate::css::style::engine_calls::park_element_random_base_values;
+use crate::css::style::engine_calls::unpark_element_random_base_values;
+use crate::css::style::index::StyleAtomID;
 use crate::css::style::pipeline::Record;
+use crate::css::style::random_bases::ParkedBaseValues;
+use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::scope_sheets::note_counter_style_scope_to_settle;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
+use crate::css::style::tree::StyleNodeID;
 use crate::dom::entry_node::EntryNode;
+use crate::editing::document_editing::WeakNode;
 use crate::editing::spelling;
 use crate::html::form_owner::reposition_associated_elements_after_move;
+use crate::html::hover_link;
 use crate::html::html_element;
 use crate::html::html_element::input_method_context_changed;
+use crate::html::hyperlink::creates_a_hyperlink;
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
 use crate::html::option::update_selection_label;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::style_element::is_render_blocking;
 use crate::html::style_element::unblock_rendering;
 use crate::html::table;
+use crate::layout::layout_changes;
+use crate::painting::paint_changes;
+use crate::painting::paint_changes::PaintChange;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
@@ -768,8 +801,275 @@ pub fn note_intersection_observer_root(cx: impl OnMainThread, root: &NodeCell) {
     let (_, root) = main_thread_and_node(cx, root);
     // NB: A document as the root leaves no tree.
     if let Some(core) = root.element_core() {
-        core.cpp_flags().set_is_intersection_observer_root();
+        core.set_style_flags(core.style_flags() | ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT);
     }
+}
+
+/// The style state that few elements have.
+#[derive(Default)]
+pub(crate) struct ElementStyleExtras {
+    /// The styles of the element's custom highlights, by the atoms of their names.
+    custom_highlight_styles: RefCell<HashMap<StyleAtomID, Arc<Record>>>,
+    /// https://drafts.csswg.org/css-anchor-position-1/#implicit-anchor-element
+    implicit_anchor_element: RefCell<Option<WeakNode>>,
+    /// The elements whose implicit anchor element the element is.
+    implicit_anchor_dependents: RefCell<Vec<WeakNode>>,
+    /// https://drafts.csswg.org/css-values-5/#random-caching
+    /// The random base values of the keys that name the element, while it has no style node.
+    random_base_values_without_style_node: Cell<Option<ParkedBaseValues>>,
+    /// The stamp animation_style_generation() gives, or 0 while nothing has read one.
+    animation_style_generation: Cell<u64>,
+}
+
+#[inline(always)]
+fn style_extras<'a>(element: NodeRef) -> Option<&'a ElementStyleExtras> {
+    rare_extras(element)?.element_style.get().map(|style| &**style)
+}
+
+fn ensure_style_extras<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a ElementStyleExtras {
+    ensure_rare_extras(main_thread, element)
+        .element_style
+        .get_or_init(Box::default)
+}
+
+/// https://drafts.csswg.org/css-anchor-position-1/#implicit-anchor-element
+fn implicit_anchor_element(element: NodeRef) -> Option<NodeRef> {
+    style_extras(element)?
+        .implicit_anchor_element
+        .borrow()
+        .as_ref()
+        .and_then(WeakNode::get)
+}
+
+pub(crate) fn set_implicit_anchor_element(main_thread: &mut MainThread<'_>, element: NodeRef, anchor: Option<NodeRef>) {
+    let previous = implicit_anchor_element(element);
+    if previous == anchor {
+        return;
+    }
+    if let Some(previous) = previous.and_then(style_extras) {
+        previous
+            .implicit_anchor_dependents
+            .borrow_mut()
+            .retain(|dependent| dependent.get().is_some_and(|dependent| dependent != element));
+    }
+    ensure_style_extras(main_thread, element)
+        .implicit_anchor_element
+        .replace(anchor.map(WeakNode::new));
+    if let Some(anchor) = anchor {
+        let mut dependents = ensure_style_extras(main_thread, anchor)
+            .implicit_anchor_dependents
+            .borrow_mut();
+        dependents.retain(|dependent| dependent.get().is_some());
+        dependents.push(WeakNode::new(element));
+        drop(dependents);
+        set_needs_layout_update(main_thread, anchor, LayoutUpdateReason::ImplicitAnchorChange);
+    }
+    publish_implicit_anchor_element(element);
+    set_needs_layout_update(
+        main_thread,
+        element.document(),
+        LayoutUpdateReason::ImplicitAnchorChange,
+    );
+}
+
+fn publish_implicit_anchor_element(element: NodeRef) {
+    let Some(style_node) = element.style_node_id() else {
+        return;
+    };
+    let anchor = implicit_anchor_element(element)
+        .filter(|anchor| anchor.document() == element.document())
+        .and_then(NodeRef::style_node_id);
+    if let Some(host) = layout_node_arena_host(element.document(), true) {
+        layout_changes::set_implicit_anchor_element(host, style_node, anchor);
+    }
+}
+
+/// Has what is keyed by the style node of `element` follow it from `old_style_node` to the one it has.
+pub(crate) fn style_node_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    old_style_node: Option<StyleNodeID>,
+) {
+    if let Some(style) = style_extras(element) {
+        if implicit_anchor_element(element).is_some() {
+            publish_implicit_anchor_element(element);
+        }
+        for dependent in style
+            .implicit_anchor_dependents
+            .borrow()
+            .iter()
+            .filter_map(WeakNode::get)
+        {
+            publish_implicit_anchor_element(dependent);
+        }
+    }
+    if creates_a_hyperlink(main_thread, element) {
+        hover_link::style_node_changed(main_thread, element, old_style_node);
+    }
+
+    // An element keeps the random base values of its own keys for its whole life: it holds them while it has no style
+    // node, and its next one takes them back.
+    let document = element.document();
+    let host = document.document_core().style_engine_host();
+    let Some(style_node) = element.style_node_id() else {
+        if let Some(host) = host
+            && let Some(old_style_node) = old_style_node
+            && let Some(values) = park_element_random_base_values(host, old_style_node)
+        {
+            ensure_style_extras(main_thread, element)
+                .random_base_values_without_style_node
+                .set(Some(values));
+        }
+        return;
+    };
+    if let Some(host) = host
+        && let Some(values) = style_extras(element).and_then(|style| style.random_base_values_without_style_node.take())
+    {
+        unpark_element_random_base_values(host, style_node, values);
+    }
+
+    // What the element has scrolled to is held against its identity for the rows a build stamps for it, so it arrives
+    // with the identity, as the element connects or its identity changes.
+    if !element_scroll_offset(element).is_zero() {
+        publish_element_scroll_offset(main_thread, element);
+    }
+    let highlight_flags = document.document_core().highlight_flags();
+    if highlight_flags.get() & DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS != 0 {
+        highlight_flags.set(highlight_flags.get() | DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE);
+    }
+}
+
+/// The last stamp an element's style took, see animation_style_generation().
+static LAST_ANIMATION_STYLE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+fn next_animation_style_generation() -> u64 {
+    LAST_ANIMATION_STYLE_GENERATION.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// A stamp of the style of `element` and its pseudo-elements, which a later read gives again exactly where neither
+/// moved in between.
+// OPTIMIZATION: Only an element whose style generation something read keeps one, in its rare data, so that every element
+//               is a smaller cell. An element that nothing read the generation of needs none, as no reader holds an
+//               earlier one to compare with. A generation is a stamp that no other element and no other moment takes,
+//               so a stamp read before equals one read later exactly where the element's style did not move in between.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_animation_style_generation(element: EntryNode<'_>) -> u64 {
+    let (mut main_thread, element) = element.enter();
+    let generation = &ensure_style_extras(&mut main_thread, element).animation_style_generation;
+    if generation.get() == 0 {
+        generation.set(next_animation_style_generation());
+    }
+    generation.get()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_note_style_moved_for_animations(element: EntryNode<'_>) {
+    let (_, element) = element.enter();
+    if let Some(style) = style_extras(element)
+        && style.animation_style_generation.get() != 0
+    {
+        style.animation_style_generation.set(next_animation_style_generation());
+    }
+}
+
+/// Moves the animation subtree style generation of `element` and its ancestors to `generation`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_note_subtree_style_moved(element: EntryNode<'_>, generation: u64) {
+    let (_, element) = element.enter();
+    // NB: Within an installation, an ancestor that holds its generation already had its own ancestors take it too.
+    let mut current = Some(element);
+    while let Some(element) = current {
+        let held = element_prefix(&element).core.animation_subtree_style_generation();
+        if held.replace(generation) == generation {
+            return;
+        }
+        current = parent_or_shadow_host_element(element);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_has_custom_highlight_styles(element: EntryNode<'_>) -> bool {
+    let (_, element) = element.enter();
+    style_extras(element).is_some_and(|style| !style.custom_highlight_styles.borrow().is_empty())
+}
+
+/// Installs `record` as the style of the custom highlight `name` of `element`, or none for null.
+///
+/// # Safety
+///
+/// `record` must be null or a style record that the caller holds a reference to.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_swap_in_custom_highlight_style(
+    element: EntryNode<'_>,
+    name: u32,
+    record: *const c_void,
+) {
+    let (mut main_thread, element) = element.enter();
+    let name = StyleAtomID(name);
+    // SAFETY: Guaranteed by the caller.
+    if let Some(record) = unsafe { retain_host_record(record) } {
+        ensure_style_extras(&mut main_thread, element)
+            .custom_highlight_styles
+            .borrow_mut()
+            .insert(name, record);
+    } else if let Some(style) = style_extras(element) {
+        style.custom_highlight_styles.borrow_mut().remove(&name);
+    }
+}
+
+/// Drops the styles of the custom highlights of `element`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_clear_custom_highlight_styles(element: EntryNode<'_>) {
+    let (_, element) = element.enter();
+    let Some(style) = style_extras(element) else {
+        return;
+    };
+    let styles = style.custom_highlight_styles.take();
+    let document = element.document();
+    let Some(style_node) = element.style_node_id() else {
+        return;
+    };
+    let Some(host) = document.document_core().style_engine_host() else {
+        return;
+    };
+    for (name, record) in &styles {
+        // SAFETY: The record is live, and the change takes a reference of its own.
+        unsafe {
+            set_held_pseudo_style_record(
+                host,
+                style_node.raw(),
+                PseudoElementType::Highlight as u8,
+                name.0,
+                0,
+                Arc::as_ptr(record).cast(),
+            );
+        }
+    }
+}
+
+/// Gives the styles of the custom highlights of `element` to its document's painting.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_sync_custom_highlight_styles(element: EntryNode<'_>) {
+    let (_, element) = element.enter();
+    let document = element.document();
+    let (Some(style_node), Some(host)) = (element.style_node_id(), document.document_core().style_engine_host()) else {
+        return;
+    };
+    let style_records = style_extras(element).map_or_else(Box::default, |style| {
+        style
+            .custom_highlight_styles
+            .borrow()
+            .iter()
+            .map(|(&name, record)| (name, style_engine_record_identity(record)))
+            .collect()
+    });
+    paint_changes::queue(
+        host,
+        PaintChange::SyncCustomHighlightPseudoStyles {
+            element: style_node,
+            style_records,
+        },
+    );
 }
 
 #[unsafe(no_mangle)]

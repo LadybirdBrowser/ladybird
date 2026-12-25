@@ -7,8 +7,9 @@
 //! The state of a node that Rust keeps in its node rare data: one allocation, which Rust makes as the node first keeps
 //! something in it, and which Node::RareData points at from its RareExtrasField. It holds the collections the node
 //! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), the custom
-//! element registry, definition and is value of elements (see html/custom_element_registry.rs) and their custom element
-//! reaction queues (see html/custom_element_reactions.rs), and behind one more pointer, the state
+//! element registry, definition and is value of elements (see html/custom_element_registry.rs), their custom element
+//! reaction queues (see html/custom_element_reactions.rs) and the style state that few elements have (see element.rs),
+//! and behind one more pointer, the state
 //! that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs), the explicitly set
 //! attr-elements and the internal content attribute map of elements (see html/attr_associated.rs), the state of
 //! popovers and the popover lists of documents (see html/popover.rs), the open dialogs lists of documents (see
@@ -40,6 +41,7 @@ use super::character_data::SegmentersField;
 use super::collection::CachedCollections;
 use super::collection::CollectionsByTagName;
 use super::cssom_view::ElementScrollState;
+use super::element::ElementStyleExtras;
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
 use super::node_class::NodeClassId;
@@ -145,6 +147,8 @@ pub(crate) struct RareExtras {
     // NB: Pages can have many custom elements that keep nothing else in their extras, so these are not among the rarer
     //     extras, whose allocation is much larger.
     pub(crate) custom_element_reaction_queue: CustomElementReactionQueueField,
+    // NB: Pages can have many animated elements, so this is not among the rarer extras either.
+    pub(super) element_style: OnceCell<Box<ElementStyleExtras>>,
     /// The state that even fewer nodes keep, from the first time the node keeps some.
     rarer: OnceCell<Box<RarerExtras>>,
 }

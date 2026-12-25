@@ -1146,6 +1146,8 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
             return SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange;
         case LayoutUpdateReason::HTMLVideoElementNaturalDimensionsChange:
             return SetNeedsLayoutReason::HTMLVideoElementNaturalDimensionsChanged;
+        case LayoutUpdateReason::ImplicitAnchorChange:
+            return SetNeedsLayoutReason::ImplicitAnchorChange;
         case LayoutUpdateReason::MathMLAttributeChange:
             return SetNeedsLayoutReason::MathMLAttributeChange;
         case LayoutUpdateReason::SVGResourceElementAttributeChange:
@@ -1613,16 +1615,6 @@ public:
         auto& source_element = as<Element>(*source);
         auto event = HTML::create_command_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(source_element)), HTML::EventNames::command, { .cancelable = true }, source_element, command);
         return target->dispatch_event(event);
-    }
-
-    static Node* popover_step(Node* node, RustFFI::PopoverStep step, Node* argument)
-    {
-        switch (step) {
-        case RustFFI::PopoverStep::SetImplicitAnchorElement:
-            as<Element>(*node).set_implicit_anchor_element(as_if<Element>(argument));
-            return nullptr;
-        }
-        VERIFY_NOT_REACHED();
     }
 
     static bool top_layer_step(Node* node, RustFFI::TopLayerStep step)
@@ -2284,7 +2276,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .fire_command_event = RustDOMHooks::fire_command_event,
-        .popover_step = RustDOMHooks::popover_step,
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,

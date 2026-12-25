@@ -327,15 +327,7 @@ void push_highlight_pseudo_styles(DOM::Element const& element)
     if (!arena)
         return;
     Layout::RustFFI::render_state_sync_highlight_pseudo_styles(arena->host(), element.style_node_id().value(), element.style_record_identity(CSS::PseudoElement::Selection).value(), element.style_record_identity(CSS::PseudoElement::SearchText).value(), element.style_record_identity(CSS::PseudoElement::SearchTextCurrent).value(), element.style_record_identity(CSS::PseudoElement::SpellingError).value());
-    Vector<u32, 4> names;
-    Vector<u64, 4> style_records;
-    if (auto const* styles = element.custom_highlight_styles()) {
-        for (auto const& [name, style] : *styles) {
-            names.append(name.value());
-            style_records.append(style.record().value());
-        }
-    }
-    Layout::RustFFI::render_state_sync_custom_highlight_pseudo_styles(arena->host(), element.style_node_id().value(), names.span(), style_records.span());
+    DOM::RustFFI::rust_dom_element_sync_custom_highlight_styles(&element);
 }
 
 class BoxViewRepaintAccess {

@@ -131,22 +131,6 @@ StyleRecordID StyleEngine::install_host_style_record(Layout::BegunRead const& re
     return StyleRecordID { StyleEngineFFI::style_engine_install_host_style_record(host(), &read, payloads.data(), payloads.size(), inherited.bits, inherited.effective_zoom_bits, reset, custom_property_environment, counter_style_environment_identity, source_record, custom_property_store) };
 }
 
-ParkedRandomBaseValues StyleEngine::park_element_random_base_values(StyleNodeID node)
-{
-    return ParkedRandomBaseValues { StyleEngineFFI::style_engine_park_element_random_base_values(host(), node.value()) };
-}
-
-void StyleEngine::unpark_element_random_base_values(StyleNodeID node, ParkedRandomBaseValues values)
-{
-    StyleEngineFFI::style_engine_unpark_element_random_base_values(host(), node.value(), values.leak_slot());
-}
-
-ParkedRandomBaseValues::~ParkedRandomBaseValues()
-{
-    if (m_slot)
-        StyleEngineFFI::style_engine_release_random_base_values(m_slot);
-}
-
 #define ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(name) \
     static_assert(to_underlying(StyleEngine::DemandedPseudoElement::name) == to_underlying(PseudoElement::name));
 ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(After)

@@ -376,28 +376,6 @@ pub(crate) fn custom_highlight_row_generation(host: &DocumentHost, read: &crate:
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_sync_custom_highlight_pseudo_styles(
-    host: &DocumentHost,
-    element: u32,
-    names: ak::Span<'_, u32>,
-    style_records: ak::Span<'_, u64>,
-) {
-    let Some(element) = StyleNodeID::from_raw(element) else {
-        return;
-    };
-    let style_records = names
-        .as_slice()
-        .iter()
-        .zip(style_records.as_slice())
-        .map(|(&name, &record)| (StyleAtomID(name), record))
-        .collect();
-    queue(
-        host,
-        PaintChange::SyncCustomHighlightPseudoStyles { element, style_records },
-    );
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn render_state_sync_highlight_pseudo_styles(
     host: &DocumentHost,
     element: u32,

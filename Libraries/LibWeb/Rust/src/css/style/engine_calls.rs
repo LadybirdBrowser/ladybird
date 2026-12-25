@@ -592,14 +592,10 @@ pub unsafe extern "C" fn style_engine_viewport_dependent_nodes(
 }
 
 /// Has the engine keep the random base values of the keys that name the element whose style node `node` was, as the
-/// element loses it, in a slot the element holds, or answers null where no element has any.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_park_element_random_base_values(host: &DocumentHost, node: u32) -> *const c_void {
-    let Some(node) = StyleNodeID::from_raw(node) else {
-        return std::ptr::null();
-    };
+/// element loses it, in a slot the element holds, or answers none where no element has any.
+pub(crate) fn park_element_random_base_values(host: &DocumentHost, node: StyleNodeID) -> Option<ParkedBaseValues> {
     if !host.element_random_base_values_may_exist() {
-        return std::ptr::null();
+        return None;
     }
     let slot = ParkedBaseValues::default();
     queue(
@@ -609,38 +605,12 @@ pub extern "C" fn style_engine_park_element_random_base_values(host: &DocumentHo
             slot: Arc::clone(&slot),
         },
     );
-    Arc::into_raw(slot).cast()
+    Some(slot)
 }
 
-/// Gives the element's new style node `node` the random base values it kept in `slot`, which the call takes.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `slot` a slot
-/// [`style_engine_park_element_random_base_values`] answered.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_unpark_element_random_base_values(
-    host: &DocumentHost,
-    node: u32,
-    slot: *const c_void,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let slot = unsafe { ParkedBaseValues::from_raw(slot.cast()) };
-    let Some(node) = StyleNodeID::from_raw(node) else {
-        return;
-    };
-    host.queue_change(ArenaChange::Engine(EngineWrite::UnparkRandomBaseValues { node, slot }));
-}
-
-/// Lets go of a slot of random base values the element that held it no longer needs.
-///
-/// # Safety
-///
-/// `slot` must be a slot [`style_engine_park_element_random_base_values`] answered.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_release_random_base_values(slot: *const c_void) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { ParkedBaseValues::from_raw(slot.cast()) });
+/// Gives the element's new style node `node` the random base values it kept in `slot`.
+pub(crate) fn unpark_element_random_base_values(host: &DocumentHost, node: StyleNodeID, slot: ParkedBaseValues) {
+    queue(host, EngineWrite::UnparkRandomBaseValues { node, slot });
 }
 
 /// Answer a read of one element's style the host makes before the next style update.

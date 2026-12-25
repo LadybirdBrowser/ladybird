@@ -25,8 +25,8 @@ use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::document::is_fully_active;
+use crate::dom::element::set_implicit_anchor_element;
 use crate::dom::hooks;
-use crate::dom::hooks::PopoverStep;
 use crate::dom::hooks::ToggleTaskTracker;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -712,7 +712,7 @@ pub(crate) fn show_popover(
     extras.trigger.set(source.map(NodeRef::pointer));
 
     // 22. Set element's implicit anchor element to source.
-    hooks::popover_step(main_thread, element, PopoverStep::SetImplicitAnchorElement, source);
+    set_implicit_anchor_element(main_thread, element, source);
 
     // 23. Run the popover focusing steps given element.
     focus::run_popover_focusing_steps(main_thread, element);
@@ -934,12 +934,12 @@ pub(crate) fn hide_popover(
         top_layer::request_an_element_to_be_removed_from_the_top_layer(main_thread, element);
 
         // 5. Set element's implicit anchor element to null.
-        hooks::popover_step(main_thread, element, PopoverStep::SetImplicitAnchorElement, None);
+        set_implicit_anchor_element(main_thread, element, None);
     }
     // 13. Otherwise, remove an element from the top layer immediately given element.
     else {
         top_layer::remove_an_element_from_the_top_layer_immediately(main_thread, element);
-        hooks::popover_step(main_thread, element, PopoverStep::SetImplicitAnchorElement, None);
+        set_implicit_anchor_element(main_thread, element, None);
     }
 
     // AD-HOC: The following block of code is all ad-hoc.
