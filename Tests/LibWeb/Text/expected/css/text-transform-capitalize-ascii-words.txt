@@ -1,0 +1,16 @@
+"hello friends" -> "Hello Friends"
+"  leading, trailing  " -> "  Leading, Trailing  "
+"keep THE existing cASE" -> "Keep THE Existing CASE"
+"well-known and/or (this) [that]" -> "Well-Known And/Or (This) [That]"
+"3d 1st a1b 2 x" -> "3d 1st A1b 2 X"
+"$dollar #hash @at 50%off a,b 1,c" -> "$Dollar #Hash @At 50%Off A,B 1,C"
+"don't stop" -> "Don't Stop"
+"e.g. example.com" -> "E.g. Example.com"
+"snake_case _private" -> "Snake_case _Private"
+"key:value" -> "Key:value"
+en: Ijs In Istanbul
+en-US: Ijs In Istanbul
+nl: IJs In Istanbul
+NL-be: IJs In Istanbul
+tr: İjs İn İstanbul
+az: İjs İn İstanbul

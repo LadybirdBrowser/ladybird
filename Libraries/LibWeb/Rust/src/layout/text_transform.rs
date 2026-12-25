@@ -275,6 +275,28 @@ fn mask_graphemes(input: TransformedText, mark: u16, source_length: usize) -> Tr
     masked
 }
 
+/// Whether the words of `text` that hold letters are its runs of ASCII letters and digits.
+/// https://www.unicode.org/reports/tr29/#Default_Word_Boundaries
+// NB: These four are the only other ASCII characters that a word can hold next to a letter.
+fn words_are_ascii_alphanumeric_runs(text: &[u16]) -> bool {
+    text.iter()
+        .all(|&unit| unit <= 0x7f && !matches!(unit as u8, b'\'' | b'.' | b':' | b'_'))
+}
+
+/// Uppercases the letters that start a run of ASCII letters and digits.
+// OPTIMIZATION: Finding words with the Unicode library opens a break iterator for each text, which costs far more than
+//               looking at the text.
+fn capitalize_alphanumeric_runs(text: &mut [u16]) {
+    let mut in_run = false;
+    for unit in text {
+        let byte = *unit as u8;
+        if !in_run {
+            *unit = u16::from(byte.to_ascii_uppercase());
+        }
+        in_run = byte.is_ascii_alphanumeric();
+    }
+}
+
 /// Whether ASCII text in the language of `locale` changes its case like ASCII text without a language: Turkish and
 /// Azerbaijani pair i with a dotted capital I, and Dutch capitalizes ij as one letter.
 fn ascii_case_mapping_ignores_language(locale: Option<&[u16]>) -> bool {
@@ -344,6 +366,15 @@ pub(super) fn render_text(
                         byte.to_ascii_uppercase()
                     });
                 }
+                TransformedText {
+                    text: source,
+                    edits: Vec::new(),
+                }
+            }
+            text_transform::CAPITALIZE
+                if ascii_case_mapping_ignores_language(locale) && words_are_ascii_alphanumeric_runs(&source) =>
+            {
+                capitalize_alphanumeric_runs(&mut source);
                 TransformedText {
                     text: source,
                     edits: Vec::new(),
