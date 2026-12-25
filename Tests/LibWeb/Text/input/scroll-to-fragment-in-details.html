@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<details id="outer">
+    <summary id="summary"><span id="in-summary">summary</span></summary>
+    <summary id="second-summary">second summary</summary>
+    <details id="inner">
+        <summary id="inner-summary">inner summary</summary>
+        <p id="content">content</p>
+    </details>
+</details>
+<script>
+    test(() => {
+        for (const fragment of ["outer", "summary", "in-summary", "second-summary", "inner-summary", "content"]) {
+            outer.open = false;
+            inner.open = false;
+            location.hash = fragment;
+            println(`#${fragment}: outer open=${outer.open}, inner open=${inner.open}`);
+        }
+    });
+</script>

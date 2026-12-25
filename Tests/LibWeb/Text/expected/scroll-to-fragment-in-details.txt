@@ -1,0 +1,6 @@
+#outer: outer open=false, inner open=false
+#summary: outer open=false, inner open=false
+#in-summary: outer open=false, inner open=false
+#second-summary: outer open=true, inner open=false
+#inner-summary: outer open=true, inner open=false
+#content: outer open=true, inner open=true

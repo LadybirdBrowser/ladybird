@@ -23,7 +23,6 @@ use liburl_rust::origin::Origin;
 
 use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
 use crate::css::style::bridge::FfiStateFact;
-use crate::dom::attributes::HTML_NAMESPACE;
 use crate::dom::bindings;
 use crate::dom::cssom_view::snap_align_positions;
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, fire_an_event};
@@ -45,6 +44,7 @@ use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal};
 use crate::editing::document_editing::WeakNode;
+use crate::html::details::is_slotted_into_second_slot;
 use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
 use crate::html::focus::{FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, run_focusing_steps};
 use crate::html::html_element::set_attribute_value;
@@ -52,9 +52,7 @@ use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
 use crate::html::speculative_html_parser::{document_origin, document_url};
-use crate::html::text_directive::{
-    TextDirective, invoke_text_directives, is_in_namespace, local_name_is, parse_the_fragment_directive,
-};
+use crate::html::text_directive::{TextDirective, invoke_text_directives, parse_the_fragment_directive};
 use crate::html::the_end;
 use crate::stage::{MainThread, OnMainThread};
 
@@ -571,17 +569,13 @@ fn run_the_ancestor_revealing_algorithm(main_thread: &mut MainThread<'_>, target
             // 2. If ancestor is slotted into the second slot of a details element which
             //    does not have an open attribute, then append (ancestor's parent node,
             //    "details") to ancestorsToReveal.
-            if parent.class_id() == NodeClassId::HTMLDetailsElement && !has_open_attribute(main_thread, parent) {
-                let first_summary = parent.children().find(|child| {
-                    child
-                        .read(main_thread)
-                        .as_element()
-                        .is_some_and(|child| is_in_namespace(child, HTML_NAMESPACE) && local_name_is(child, "summary"))
-                });
-                if first_summary != Some(ancestor) {
-                    ancestors_to_reveal.push(parent);
-                    reveal_types.push(RevealType::Details);
-                }
+            if let Some(details) = ancestor.parent()
+                && details.class_id() == NodeClassId::HTMLDetailsElement
+                && is_slotted_into_second_slot(ancestor, details)
+                && !has_open_attribute(main_thread, details)
+            {
+                ancestors_to_reveal.push(details);
+                reveal_types.push(RevealType::Details);
             }
 
             // 3. Set ancestor to the parent node of ancestor within the flat tree.
