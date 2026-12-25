@@ -8,6 +8,7 @@
 
 use libweb_rust::dom::bindings::{EventHooks, register_event_hooks};
 
+use crate::css::content_visibility_auto_state_change_event::create_content_visibility_auto_state_change_event;
 use crate::dom::event::create_trusted_event;
 use crate::dom::event_handlers::add_event_handler_listener;
 use crate::dom::event_listener_invocation::{listener_is_of_world_of_event, run_listener};
@@ -41,6 +42,7 @@ pub(crate) fn register() {
         create_event: create_trusted_event,
         create_focus_event,
         create_page_transition_event,
+        create_content_visibility_auto_state_change_event,
         add_event_handler_listener,
         connect_storage_for_storage_event_listener,
         notify_page_that_window_listens_for_gamepad_events,

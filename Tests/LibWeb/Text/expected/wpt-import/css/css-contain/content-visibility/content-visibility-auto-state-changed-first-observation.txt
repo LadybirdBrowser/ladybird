@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	ContentVisibilityAutoStateChange fires once when added (not skipped)
+Pass	ContentVisibilityAutoStateChange fires once when added (skipped)
