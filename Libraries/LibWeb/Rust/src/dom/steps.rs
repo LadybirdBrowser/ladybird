@@ -67,7 +67,6 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use super::remove::DescendantRemoval;
 use super::subtree_insertion_scope::is_outside_forms_and_fieldsets;
-use crate::css::state_invalidation::invalidate_after_form_control_left;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
@@ -495,16 +494,16 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
     true
 }
 
-/// Finish removing an HTML element where we can account for all its steps.
+/// Finish removing an HTML element where we can account for all its steps, except that the caller has to run
+/// invalidate_after_form_control_left() if `form_control_left` is set, before anything can run script.
 /// The node has already been disconnected. A subtree root arrives here only from a connected tree.
 /// Keep in sync with node::removing_steps(), element::removing_steps() and html_element::removing_steps().
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 #[inline]
 pub(super) fn try_finish_element_removing_steps(
-    main_thread: &mut MainThread<'_>,
     node: NodeRef,
-    old_parent: NodeRef,
     is_subtree_root: IsSubtreeRoot,
+    form_control_left: &mut bool,
 ) -> bool {
     // Slots affect dir=auto. Of the HTML elements that can block rendering, link and style
     // have removing steps of their own and script has post-connection steps.
@@ -552,9 +551,7 @@ pub(super) fn try_finish_element_removing_steps(
         unsafe { web_dom_element_run_pointer_lock_removing_steps(node.cell().into()) };
     }
     // Even an unowned control can have contributed to an ancestor fieldset's validity.
-    if is_control && document.has_form_or_fieldset_element() {
-        invalidate_after_form_control_left(main_thread, old_parent);
-    }
+    *form_control_left |= is_control && document.has_form_or_fieldset_element();
     true
 }
 
