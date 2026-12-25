@@ -39,7 +39,7 @@ use crate::html::accessibility_data::{
     PRESSED_STATE_NOT_PRESSED, PRESSED_STATE_PRESSED, PackedTextGeometry, TextControlSelection, TextGeometry,
     TextStyle,
 };
-use crate::html::accessible_name::{ShouldComputeRole, accessible_description, accessible_name};
+use crate::html::accessible_name::{accessible_description, accessible_name};
 use crate::html::aria_attributes::has_global_aria_attribute;
 use crate::html::aria_role::{AriaRole, is_abstract_role, role_name, role_or_default};
 use crate::html::document_accessibility::{AccessibleText, DocumentAccessibility, GeometrySources, is_consumed};
@@ -952,7 +952,7 @@ impl Build<'_, '_> {
                 //     closed. So, membership isn't checked again here.
                 push_ascii(&mut out, r#"{"type":"element","name":"#);
                 let role = role_or_default(self.main_thread, node);
-                let (name, name_used_title) = accessible_name(self.main_thread, node, ShouldComputeRole::Yes);
+                let (name, name_used_title) = accessible_name(self.main_thread, node);
                 push_json_string(&mut out, units_iter(name.as_units()));
                 push_ascii(&mut out, r#","description":"#);
                 let description = accessible_description(self.main_thread, node, name_used_title);
@@ -2152,7 +2152,7 @@ pub(crate) fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef
                 || has_attribute(main_thread, element, ak::fly_string_raw!("aria-labelledby"))
             {
                 let name;
-                (name, name_used_title) = accessible_name(main_thread, element, ShouldComputeRole::Yes);
+                (name, name_used_title) = accessible_name(main_thread, element);
                 name
             } else {
                 let label = option::label(main_thread, element);
@@ -2169,7 +2169,7 @@ pub(crate) fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef
         }
         _ => {
             let name;
-            (name, name_used_title) = accessible_name(main_thread, element, ShouldComputeRole::Yes);
+            (name, name_used_title) = accessible_name(main_thread, element);
             name
         }
     };

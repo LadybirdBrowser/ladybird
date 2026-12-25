@@ -30,8 +30,7 @@ use crate::dom::slots;
 use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::editing::algorithms::is_text;
 use crate::html::aria_attributes::{append_elements_referred_to, value_or_default_semantics};
-use crate::html::aria_role::AriaRole;
-use crate::html::aria_role::{element_default_role, role_from_role_attribute_value, role_or_default};
+use crate::html::aria_role::{AriaRole, NameCheck, element_default_role, role_with_name_check};
 use crate::html::attr_associated::ReflectedElementsAttribute;
 use crate::html::document_accessibility::is_referenced_from_aria;
 use crate::html::input_state::{self, type_state};
@@ -51,12 +50,6 @@ const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IsDescendant {
-    No,
-    Yes,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ShouldComputeRole {
     No,
     Yes,
 }
@@ -115,6 +108,8 @@ fn first_child_of_class(parent: NodeRef, class_id: NodeClassId) -> Option<NodeRe
 struct Computation<'a, 'b> {
     main_thread: &'a mut MainThread<'b>,
     visited_nodes: HashSet<NodePointer>,
+    /// Whether to go by the default role of the element being named, rather than by its role attribute.
+    ignore_role_attribute: bool,
 }
 
 impl Computation<'_, '_> {
@@ -265,13 +260,6 @@ impl Computation<'_, '_> {
             .is_some_and(|element| attribute(element, name).is_some())
     }
 
-    fn has_local_name(&self, element: NodeRef, local_name: &str) -> bool {
-        element
-            .read(self.main_thread)
-            .as_element()
-            .is_some_and(|element| units_equal_ascii(element.local_name().units(), local_name))
-    }
-
     fn text_content(&self, node: NodeRef) -> ak::Utf16String {
         descendant_text_content(self.main_thread, node)
     }
@@ -287,13 +275,23 @@ impl Computation<'_, '_> {
         }
     }
 
+    fn role(&mut self, element: NodeRef) -> Option<AriaRole> {
+        role_with_name_check(self.main_thread, element, NameCheck::NamingAttributes)
+    }
+
+    fn role_of_named_element(&mut self, element: NodeRef) -> Option<AriaRole> {
+        if self.ignore_role_attribute {
+            return element_default_role(self.main_thread, element, NameCheck::NamingAttributes);
+        }
+        self.role(element)
+    }
+
     /// Sets `used_title` where the tooltip attribute of `root_node` supplies the text alternative.
     // https://www.w3.org/TR/accname-1.2/#computation-steps
     fn name_or_description(
         &mut self,
         root_node: NodeRef,
         is_descendant: IsDescendant,
-        should_compute_role: ShouldComputeRole,
         used_title: Option<&mut bool>,
     ) -> Vec<u16> {
         // The text alternative for a given element is computed as follows:
@@ -304,27 +302,6 @@ impl Computation<'_, '_> {
 
         if root_node.is_element() {
             let element = root_node;
-            let mut role = None;
-            // Per https://w3c.github.io/aria/#document-handling_author-errors_roles, determining whether to ignore certain
-            // specified landmark roles requires first determining, in the ARIAMixin code, whether the element for which the
-            // role is specified has an accessible name — that is, calling into this name_or_description code. But if we
-            // then try to retrieve a role for such elements here, that’d then end up calling right back into this
-            // name_or_description code — which would cause the calls to loop infinitely. So to avoid that, the caller
-            // in the ARIAMixin code can pass the shouldComputeRole parameter to indicate we must skip the role lookup.
-            if should_compute_role == ShouldComputeRole::Yes {
-                role = role_from_role_attribute_value(self.main_thread, element);
-            }
-            // Per https://w3c.github.io/html-aam/#el-aside and https://w3c.github.io/html-aam/#el-section, computing a
-            // default role for an aside element or section element requires first computing its accessible name — that is,
-            // calling into this name_or_description code. But if we then try to determine a default role for the aside
-            // element or section element here, that’d then end up calling right back into this name_or_description code —
-            // which would cause the calls to loop infinitely. So to avoid that, we only compute a default role here if this
-            // isn’t an aside element or section element.
-            // https://github.com/w3c/aria/issues/2391
-            if role.is_none() && !self.has_local_name(element, "aside") && !self.has_local_name(element, "section") {
-                role = element_default_role(self.main_thread, element);
-            }
-
             // 2. Compute the text alternative for the current node:
 
             // A. Hidden Not Referenced: If the current node is hidden and is:
@@ -394,7 +371,7 @@ impl Computation<'_, '_> {
                         // AppendTextEquivFromContent) and Blink (AXNodeObject::ShouldIncludeContentInTextAlternative takes any
                         // aria_label_or_description_root) do. Step F itself never looks for references — so a referenced node
                         // computing its own name gets its content only if its role allows name from content.
-                        let result = self.name_or_description(node, IsDescendant::Yes, ShouldComputeRole::Yes, None);
+                        let result = self.name_or_description(node, IsDescendant::Yes, None);
                         // c. Append the result, with a space, to the accumulated text.
                         total_accumulated_text.push(u16::from(b' '));
                         total_accumulated_text.extend_from_slice(&result);
@@ -537,7 +514,11 @@ impl Computation<'_, '_> {
             // AccessibilityObject::dependsOnTextUnderElement() is a switch over the roles that name from content, and
             // AXNodeObject::ShouldIncludeContentInTextAlternative needs SupportsNameFromContents() when there's no
             // aria_label_or_description_root.
-            if role.is_some_and(allows_name_from_content) || is_descendant == IsDescendant::Yes {
+            if is_descendant == IsDescendant::Yes
+                || self
+                    .role_of_named_element(element)
+                    .is_some_and(allows_name_from_content)
+            {
                 // i. Set the accumulated text to the empty string.
                 total_accumulated_text.clear();
 
@@ -569,8 +550,7 @@ impl Computation<'_, '_> {
 
                             // a. Set the current node to the child node.
                             // b. Compute the text alternative of the current node beginning with step 2. Set the result to that text alternative.
-                            let result =
-                                self.name_or_description(child_node, IsDescendant::Yes, should_compute_role, None);
+                            let result = self.name_or_description(child_node, IsDescendant::Yes, None);
 
                             // J. Append a space character and the result of each step above to the total accumulated text.
                             // AD-HOC: Doing the space-adding here is in a different order from what the spec states.
@@ -664,7 +644,7 @@ impl Computation<'_, '_> {
                 }
 
                 if node.is_element() {
-                    let role = role_or_default(self.main_thread, node);
+                    let role = self.role(node);
                     let is_input = node.class_id().is_a(NodeClassId::HTMLInputElement);
                     let is_select = node.class_id().is_a(NodeClassId::HTMLSelectElement);
 
@@ -695,7 +675,7 @@ impl Computation<'_, '_> {
                         while let Some(child) = next_option {
                             next_option = child.next_sibling();
                             if child.is_element()
-                                && role_or_default(self.main_thread, child) == Some(AriaRole::option)
+                                && self.role(child) == Some(AriaRole::option)
                                 && self
                                     .aria_value(child, ak::fly_string_raw!("aria-selected"))
                                     .is_some_and(|selected| units_equal_ascii(selected.as_units(), "true"))
@@ -790,18 +770,28 @@ fn to_flat_string(text: &[u16]) -> ak::Utf16String {
 
 /// The accessible name of `node`, and whether its title supplied it.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-pub(crate) fn accessible_name(
+pub(crate) fn accessible_name(main_thread: &mut MainThread<'_>, node: NodeRef) -> (ak::Utf16String, bool) {
+    compute_accessible_name(main_thread, node, false)
+}
+
+/// Whether `element` would have an accessible name without its role attribute.
+pub(crate) fn has_name_without_role_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    !compute_accessible_name(main_thread, element, true).0.is_empty()
+}
+
+fn compute_accessible_name(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
-    should_compute_role: ShouldComputeRole,
+    ignore_role_attribute: bool,
 ) -> (ak::Utf16String, bool) {
     let mut computation = Computation {
         main_thread,
         visited_nodes: HashSet::new(),
+        ignore_role_attribute,
     };
     // User agents MUST compute an accessible name using the rules outlined below in the section titled Accessible Name and Description Computation.
     let mut name_used_title = false;
-    let name = computation.name_or_description(node, IsDescendant::No, should_compute_role, Some(&mut name_used_title));
+    let name = computation.name_or_description(node, IsDescendant::No, Some(&mut name_used_title));
     (to_flat_string(&name), name_used_title)
 }
 
@@ -821,6 +811,7 @@ pub(crate) fn accessible_description(
     let mut computation = Computation {
         main_thread,
         visited_nodes: HashSet::new(),
+        ignore_role_attribute: false,
     };
     // SAFETY: The call is made on the main thread.
     let builder = unsafe {
@@ -840,12 +831,8 @@ pub(crate) fn accessible_description(
                 // the "text alternative computation" for referenced elements. IsDescendant::Yes marks this as an
                 // aria-describedby traversal, so step 2F takes the referenced element's content whatever its role — see the
                 // notes at step 2B and step 2F in name_or_description().
-                let description = computation.name_or_description(
-                    described_by_elements.get(index),
-                    IsDescendant::Yes,
-                    ShouldComputeRole::Yes,
-                    None,
-                );
+                let description =
+                    computation.name_or_description(described_by_elements.get(index), IsDescendant::Yes, None);
                 if !description.is_empty() {
                     if !builder.is_empty() {
                         builder.push(u16::from(b' '));
