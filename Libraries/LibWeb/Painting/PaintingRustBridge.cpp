@@ -542,11 +542,11 @@ Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRe
     if (committed.has_value()) {
         recording.in_flight = true;
         committed->presenter->lend_seal(committed->sealed, [&](Layout::RustFFI::FfiSeal const& seal) {
-            Layout::RustFFI::render_state_commit_recorded_frame(&document, host, &read, viewport, inputs, document.text_fragment_ranges(), rendering_update_timestamp(document), &seal);
+            Layout::RustFFI::render_state_commit_recorded_frame(&document, host, &read, viewport, inputs, rendering_update_timestamp(document), &seal);
         });
         return recording;
     }
-    if (Layout::RustFFI::render_state_record_display_list(&document, host, &read, viewport, inputs, document.text_fragment_ranges()) == Layout::RustFFI::FfiRecordingStart::NothingToRecord)
+    if (Layout::RustFFI::render_state_record_display_list(&document, host, &read, viewport, inputs) == Layout::RustFFI::FfiRecordingStart::NothingToRecord)
         return {};
     return recording;
 }
@@ -562,7 +562,7 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
     RecordingPublishContext publish_context { host, read };
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, document.text_fragment_ranges(), committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, size, point_in_raster);
+    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, size, point_in_raster);
     if (!snapshot.has_value())
         return {};
     return ElementSnapshot {

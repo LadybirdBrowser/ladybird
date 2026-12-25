@@ -2263,9 +2263,7 @@ bool LocalNavigable::take_text_directive_user_activation()
     auto document = active_document();
     if (!document)
         return false;
-    auto text_directive_user_activation = document->text_directive_user_activation();
-    document->set_text_directive_user_activation(false);
-    return text_directive_user_activation;
+    return DOM::RustFFI::rust_html_take_text_directive_user_activation(document.ptr());
 }
 
 void LocalNavigable::navigation_ended(Utf16String const& navigation_id)
@@ -2335,7 +2333,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
     if (!has_fragment_directive && source_element) {
         // AD-HOC: A trusted in-page link dismisses the current indication without changing the
         //         directive state's identity in session history.
-        active_document()->dismiss_text_fragment_indication();
+        DOM::RustFFI::rust_html_dismiss_text_fragment_indication(active_document().ptr());
     }
 
     save_persisted_state_to_active_session_history_entry();
@@ -2417,19 +2415,19 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
         // AD-HOC: A same-document navigation can run from a parser-inserted script before the
         //         directive's target has been parsed. In that case, use the parser-aware retry lifecycle
         //         also used for a newly-created Document.
-        active_document()->try_to_scroll_to_the_fragment(allow_text_directive_scroll);
+        DOM::RustFFI::rust_html_try_to_scroll_to_the_fragment(active_document().ptr(), allow_text_directive_scroll);
     } else {
-        active_document()->scroll_to_the_fragment(allow_text_directive_scroll);
+        DOM::RustFFI::rust_html_scroll_to_the_fragment(active_document().ptr(), allow_text_directive_scroll);
         // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
         // 20. Set navigable's active document's pending text directives to null.
-        auto const text_fragment_was_found = !active_document()->text_fragment_ranges().is_empty();
-        active_document()->clear_pending_text_directives();
+        auto const text_fragment_was_found = DOM::RustFFI::rust_html_has_text_fragment_ranges(active_document().ptr());
+        DOM::RustFFI::rust_html_clear_pending_text_directives(active_document().ptr());
 
         // https://wicg.github.io/scroll-to-text-fragment/#scroll-on-navigation
         // If a UA chooses not to scroll automatically, it must scroll a fallback element-id into
         // view, if provided, regardless of whether a text fragment was matched.
         if (!text_fragment_was_found || !allow_text_directive_scroll)
-            active_document()->scroll_to_the_fragment();
+            DOM::RustFFI::rust_html_scroll_to_the_fragment(active_document().ptr(), false);
     }
 
     // Append the following session history synchronous navigation steps involving navigable to its traversable:

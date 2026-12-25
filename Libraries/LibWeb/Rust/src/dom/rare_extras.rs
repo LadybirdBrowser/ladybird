@@ -62,6 +62,7 @@ use crate::html::focus::DocumentFocusField;
 use crate::html::form_associated_custom_element::FormValuesField;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
+use crate::html::fragment_scrolling::DocumentFragmentField;
 use crate::html::html_canvas_element::CanvasContextField;
 use crate::html::html_image_element::ImageElementsField;
 use crate::html::html_or_svg_element::NonceField;
@@ -196,6 +197,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_scripts: DocumentScriptsField,
     /// The autofocus candidates of a document, and whether its focused container was focused itself.
     pub(crate) document_focus: DocumentFocusField,
+    /// What a document keeps of its fragment, see html/fragment_scrolling.rs.
+    pub(crate) document_fragment: DocumentFragmentField,
     /// The list of speculative fetch URLs of a document.
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
     /// The img elements whose node document a document is.
@@ -262,6 +265,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.input_extras.trace(visitor);
                 rarer.document_scripts.trace(visitor);
                 rarer.document_focus.trace(visitor);
+                rarer.document_fragment.trace(visitor);
                 rarer.document_scroll_state.trace(visitor);
                 rarer.document_translator.trace(visitor);
                 rarer.navigable_container.trace(visitor);

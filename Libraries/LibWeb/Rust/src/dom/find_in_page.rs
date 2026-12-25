@@ -33,7 +33,7 @@ type BoundaryPoint = (NodeRef, u32);
 pub struct FoundRange(ForeignCellRoot);
 
 impl FoundRange {
-    fn new(range: NonNull<RangeCell>) -> Self {
+    pub(crate) fn new(range: NonNull<RangeCell>) -> Self {
         // SAFETY: The callers hold live ranges, on the main thread.
         Self(unsafe { ForeignCellRoot::new(range.cast()) })
     }

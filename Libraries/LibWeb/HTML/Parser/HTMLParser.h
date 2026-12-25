@@ -45,7 +45,6 @@ HTMLParser* rust_html_active_parser(DOM::Document const&);
 }
 
 extern "C" {
-void web_html_parser_did_run(DOM::Document&);
 void web_html_parser_did_create_media_element(HTMLMediaElement&);
 }
 
@@ -96,12 +95,6 @@ public:
     bool stopped() const;
 
     void schedule_resume_check();
-
-private:
-    friend void web_html_parser_did_run(DOM::Document&);
-
-    // The badge that the functions above that set up the C++ state of nodes for the parser show.
-    static Badge<HTMLParser> badge() { return {}; }
 };
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values

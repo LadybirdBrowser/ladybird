@@ -2604,10 +2604,18 @@ pub fn scroll_snap_align_positions(
     cx: impl OnMainThread,
     element: &NodeCell,
 ) -> (Option<ScrollIntoViewAlignment>, Option<ScrollIntoViewAlignment>) {
-    use crate::css::css_enums::scroll_snap_align;
     let (main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    snap_align_positions(&main_thread, element)
+}
+
+/// https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-align
+pub(crate) fn snap_align_positions(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+) -> (Option<ScrollIntoViewAlignment>, Option<ScrollIntoViewAlignment>) {
+    use crate::css::css_enums::scroll_snap_align;
     let Some(style) = element
-        .read(&main_thread)
+        .read(main_thread)
         .as_element()
         .and_then(|element| element.installed_style())
     else {
