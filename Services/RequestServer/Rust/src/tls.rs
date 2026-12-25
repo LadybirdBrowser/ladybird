@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::aia::{AiaCollector, apply_aia_verification};
+use crate::aia::{AiaCollector, Peer, apply_aia_verification};
 use crate::certificate_exceptions::has_any_certificate_exception;
 use crate::curl::{self, Easy};
 use crate::curl_sys::*;
@@ -269,6 +269,15 @@ pub fn configure_certificate_verification(easy: &Easy, collector: &Rc<AiaCollect
         return result;
     }
 
+    // libcurl calls the SSL context callback for connections to a proxy too, without saying so. So have it name the
+    // highest TLS version for those alone, which changes nothing about them, and which peer_of() looks for.
+    if supports_https_proxies() {
+        let result = easy.set_long(CURLOPT_PROXY_SSLVERSION, CURL_SSLVERSION_MAX_TLSV1_3);
+        if result != CURLE_OK {
+            return result;
+        }
+    }
+
     // Exceptions may allow another host name, so our OpenSSL verifier must check names instead of curl.
     // Other backends keep curl's host name checks.
     collector
@@ -355,6 +364,19 @@ unsafe extern "C" fn verify_server_certificate_has_subject_alt_name(
     0
 }
 
+/// Whose certificate the connections of an SSL context verify, see `configure_certificate_verification()`.
+///
+/// # Safety
+/// `ssl_context` must be a live SSL context.
+unsafe fn peer_of(ssl_context: *mut SSL_CTX) -> Peer {
+    // SAFETY: The caller gave a live context.
+    if unsafe { SSL_CTX_get_max_proto_version(ssl_context) } == TLS1_3_VERSION {
+        Peer::Proxy
+    } else {
+        Peer::Site
+    }
+}
+
 /// The `CURLOPT_SSL_CTX_FUNCTION` callback, which libcurl calls with each SSL context it makes for a handle. The
 /// collector arrives as `CURLOPT_SSL_CTX_DATA`, and is null on handles that lack AIA state.
 ///
@@ -418,7 +440,10 @@ unsafe extern "C" fn configure_ssl_context(
     // NB: On macOS, curl uses SecTrust only if OpenSSL has not already verified the certificate.
     if !aia_collector.is_null() {
         // SAFETY: The context is alive, and the caller gave a collector that an Rc owns.
-        unsafe { apply_aia_verification(ssl_context, aia_collector.cast::<AiaCollector>().cast_const()) };
+        unsafe {
+            let peer = peer_of(ssl_context);
+            apply_aia_verification(ssl_context, aia_collector.cast::<AiaCollector>().cast_const(), peer);
+        }
     }
 
     CURLE_OK

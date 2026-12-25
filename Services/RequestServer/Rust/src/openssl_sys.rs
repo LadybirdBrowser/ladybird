@@ -133,6 +133,8 @@ pub const SSL_VERIFY_NONE: c_int = 0x00;
 pub const SSL_VERIFY_PEER: c_int = 0x01;
 pub const SSL_OP_IGNORE_UNEXPECTED_EOF: u64 = 1 << 7;
 pub const SSL_CTRL_SET_GROUPS_LIST: c_int = 92;
+pub const SSL_CTRL_GET_MAX_PROTO_VERSION: c_int = 131;
+pub const TLS1_3_VERSION: c_long = 0x0304;
 pub const CRYPTO_EX_INDEX_SSL_CTX: c_int = 1;
 
 // libcrypto
@@ -313,6 +315,13 @@ pub unsafe fn SSL_CTX_get_ex_new_index(
 pub unsafe fn SSL_CTX_set1_groups_list(context: *mut SSL_CTX, groups: *const c_char) -> c_long {
     // SAFETY: The caller gave a live context and a string, which OpenSSL only reads.
     unsafe { SSL_CTX_ctrl(context, SSL_CTRL_SET_GROUPS_LIST, 0, groups.cast_mut().cast()) }
+}
+
+/// # Safety
+/// `context` must be a live SSL context.
+pub unsafe fn SSL_CTX_get_max_proto_version(context: *mut SSL_CTX) -> c_long {
+    // SAFETY: The caller gave a live context, which OpenSSL only reads.
+    unsafe { SSL_CTX_ctrl(context, SSL_CTRL_GET_MAX_PROTO_VERSION, 0, std::ptr::null_mut()) }
 }
 
 /// # Safety

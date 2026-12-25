@@ -25,6 +25,7 @@ enum class NetworkError {
     SSLCertificateNameMismatch,
     SSLCertificateInvalid,
     SSLRootCertificatesUnavailable,
+    ProxyCertificateInvalid,
     MalformedUrl,
     IncompleteContent,
     InvalidContentEncoding,
@@ -65,6 +66,8 @@ constexpr StringView network_error_to_string(NetworkError network_error)
         return "The server's certificate is invalid"sv;
     case NetworkError::SSLRootCertificatesUnavailable:
         return "Unable to load the trusted root certificates"sv;
+    case NetworkError::ProxyCertificateInvalid:
+        return "The proxy server's certificate can't be verified. Have your system trust that certificate, or change your proxy settings"sv;
     case NetworkError::MalformedUrl:
         return "The URL is not formatted properly"sv;
     case NetworkError::IncompleteContent:
