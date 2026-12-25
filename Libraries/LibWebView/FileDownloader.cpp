@@ -25,11 +25,11 @@
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
-#include <LibWebView/DownloadSegmentation.h>
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/FetchController.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/StringFFI.h>
 #include <LibWebView/UIRequestSession.h>
 
 #if defined(AK_OS_MACOS)
@@ -98,6 +98,16 @@ public:
 private:
     FileDownloader::ResponseFinished m_on_finish;
     Optional<Requests::RequestTimingInfo> m_timing_info;
+};
+
+// What the first response said about requests for parts of the file.
+struct DownloadRangeSupport {
+    bool supports_ranges { false };
+    // What tells two versions of the file apart.
+    Optional<String> etag;
+    Optional<String> last_modified;
+
+    bool has_validator() const { return etag.has_value() || last_modified.has_value(); }
 };
 
 struct FileDownloader::ActiveDownload {
@@ -206,6 +216,15 @@ static LexicalPath temporary_destination_for(LexicalPath const& destination, u64
 }
 
 static constexpr u32 most_connections_we_are_willing_to_open = 16;
+
+static Vector<FFI::FfiHeader> lend_to_ffi(HTTP::HeaderList const& headers)
+{
+    Vector<FFI::FfiHeader> lent_headers;
+    lent_headers.ensure_capacity(headers.headers().size());
+    for (auto const& header : headers)
+        lent_headers.unchecked_append({ ffi_bytes(header.name), ffi_bytes(header.value) });
+    return lent_headers;
+}
 
 static u32 maximum_allowed_download_connections()
 {
@@ -428,7 +447,7 @@ void FileDownloader::handle_segment_headers(u64 download_id, size_t segment_inde
             return;
         }
 
-        if (active->can_issue_own_requests && response_is_rate_limited(response_code)) {
+        if (active->can_issue_own_requests && (*response_code == 429 || *response_code == 503)) {
             handle_rate_limited_segment(download_id, segment_index, response_headers);
             return;
         }
@@ -468,15 +487,22 @@ void FileDownloader::handle_segment_headers(u64 download_id, size_t segment_inde
         return;
     }
 
-    auto range_support = evaluate_range_support(response_headers, response_code, cache_state);
+    DownloadRangeSupport range_support;
+    if (response_code == 200u && cache_state == Requests::CacheState::NotCached) {
+        auto headers = lend_to_ffi(response_headers);
+        FFI::webview_download_range_support(headers.data(), headers.size(), &range_support, [](void* context, bool supports_ranges, FFI::FfiBytes etag, FFI::FfiBytes last_modified) {
+            auto to_optional_string = [](FFI::FfiBytes bytes) { return bytes.length == 0 ? Optional<String> {} : MUST(String::from_utf8(string_view(bytes))); };
+            *static_cast<DownloadRangeSupport*>(context) = { supports_ranges, to_optional_string(etag), to_optional_string(last_modified) };
+        });
+    }
 
     // Splitting without validators is opt-in; resumption still needs an If-Range validator.
-    auto may_use_range_support = range_support.validator.is_usable()
+    auto may_use_range_support = range_support.has_validator()
         || Application::settings().config_variable_as_bool(ConfigVariableID::SplitDownloadsWithoutValidators);
 
     if (range_support.supports_ranges && may_use_range_support) {
         active->range_support = move(range_support);
-        download->can_resume = !download->is_detached && active->range_support.can_resume();
+        download->can_resume = !download->is_detached && active->range_support.has_validator();
 
         maybe_split_download(download_id);
         persist_download_snapshot(download_id, PersistUrgency::Immediate);
@@ -507,26 +533,10 @@ bool FileDownloader::validate_range_response(u64 download_id, size_t segment_ind
         return false;
     }
 
-    auto content_range = response_headers.extract_content_range_values();
-    if (!content_range.has<HTTP::HeaderList::ContentRangeValues>()) {
-        abandon_segmentation(download_id);
-        return false;
-    }
-
-    // Never trust the offsets the server reports over the ones we asked for - we always write where we meant to. All
-    // we do here is confirm that what is about to arrive is what we asked for.
-    auto values = content_range.get<HTTP::HeaderList::ContentRangeValues>();
-    if (values.first_byte_pos != segment.next_offset || values.last_byte_pos > segment.end_offset) {
-        abandon_segmentation(download_id);
-        return false;
-    }
-    if (values.complete_length.has_value() && download->total_size.has_value() && *values.complete_length != *download->total_size) {
-        abandon_segmentation(download_id);
-        return false;
-    }
-
-    auto validator = evaluate_range_support(response_headers, response_code, Requests::CacheState::NotCached).validator;
-    if (!active->range_support.validator.matches(validator)) {
+    auto headers = lend_to_ffi(response_headers);
+    auto const& range_support = active->range_support;
+    auto const* total_size = download->total_size.has_value() ? &download->total_size.value() : nullptr;
+    if (!FFI::webview_download_response_has_range(headers.data(), headers.size(), segment.next_offset, segment.end_offset, total_size, ffi_bytes(range_support.etag.value_or({})), ffi_bytes(range_support.last_modified.value_or({})))) {
         abandon_segmentation(download_id);
         return false;
     }
@@ -601,10 +611,14 @@ void FileDownloader::maybe_split_download(u64 download_id)
     if (active->segmentation_abandoned || active->segments.size() != 1 || !download->total_size.has_value())
         return;
 
-    DownloadSegmentationParameters parameters;
-    parameters.maximum_connections = maximum_allowed_download_connections();
-
-    auto plan = plan_download_segments(*download->total_size, active->segments[0].next_offset, parameters);
+    struct Range {
+        u64 start_offset { 0 };
+        u64 end_offset { 0 };
+    };
+    Vector<Range> plan;
+    FFI::webview_plan_download_segments(*download->total_size, active->segments[0].next_offset, maximum_allowed_download_connections(), &plan, [](void* context, u64 start_offset, u64 end_offset) {
+        static_cast<Vector<Range>*>(context)->append({ start_offset, end_offset });
+    });
     if (plan.is_empty())
         return;
 
@@ -652,7 +666,7 @@ void FileDownloader::start_segment_request(u64 download_id, size_t segment_index
         : ByteString::formatted("bytes={}-{}", segment.next_offset, segment.end_offset);
     request_headers->set({ "Range"sv, move(range) });
 
-    if (auto if_range = active->range_support.validator.if_range_value(); if_range.has_value())
+    if (auto const& if_range = active->range_support.etag.has_value() ? active->range_support.etag : active->range_support.last_modified; if_range.has_value())
         request_headers->set({ "If-Range"sv, if_range->to_byte_string() });
 
     segment.request_is_ranged = true;
@@ -674,7 +688,7 @@ void FileDownloader::start_segment_request(u64 download_id, size_t segment_index
 
 void FileDownloader::maybe_redistribute_segments(u64 download_id)
 {
-    static constexpr u64 minimum_size_to_steal = 2 * DownloadSegmentationParameters {}.minimum_segment_size;
+    static constexpr u64 minimum_size_to_steal = 2 * FFI::MINIMUM_DOWNLOAD_SEGMENT_SIZE;
 
     auto* download = mutable_download_or_null(download_id);
     auto* active = active_download(download_id);
@@ -865,7 +879,6 @@ bool FileDownloader::retry_segment_request(u64 download_id, size_t segment_index
 
 void FileDownloader::handle_rate_limited_segment(u64 download_id, size_t segment_index, HTTP::HeaderList const& response_headers)
 {
-    static constexpr auto minimum_retry_delay = AK::Duration::from_seconds(1);
     static constexpr auto maximum_retry_delay = AK::Duration::from_seconds(60);
 
     auto* download = mutable_download_or_null(download_id);
@@ -880,11 +893,11 @@ void FileDownloader::handle_rate_limited_segment(u64 download_id, size_t segment
         return;
     }
 
-    auto delay = parse_retry_after(response_headers).value_or_lazy_evaluated([&] {
-        auto backoff = 1u << min(active->segments[segment_index].retry_count, static_cast<u8>(5));
-        return AK::Duration::from_seconds(minimum_retry_delay.to_seconds() * backoff);
-    });
-    delay = min(delay, maximum_retry_delay);
+    auto headers = lend_to_ffi(response_headers);
+    u32 seconds = 0;
+    if (!FFI::webview_download_retry_after(headers.data(), headers.size(), &seconds))
+        seconds = 1u << min(active->segments[segment_index].retry_count, static_cast<u8>(5));
+    auto delay = min(AK::Duration::from_seconds(seconds), maximum_retry_delay);
 
     if (!retry_segment_request(download_id, segment_index, delay)) {
         fail_download(download_id, "The server is refusing further requests for this file"_string);
@@ -1518,8 +1531,8 @@ void FileDownloader::persist_download_snapshot(u64 id, PersistUrgency urgency)
         .destination = download->destination.string(),
         .temporary_destination = active->temporary_destination.string(),
         .total_size = static_cast<i64>(*download->total_size),
-        .etag = active->range_support.validator.etag,
-        .last_modified = active->range_support.validator.last_modified,
+        .etag = active->range_support.etag,
+        .last_modified = active->range_support.last_modified,
         .segments = {},
         .created_time = active->created_time,
         .can_restart_from_zero = active->can_restart_from_zero,
@@ -1642,9 +1655,8 @@ bool FileDownloader::restore_persisted_download(DownloadRecord& record)
     active->created_time = record.created_time;
     active->restored_from_disk = true;
     active->range_support.supports_ranges = true;
-    active->range_support.total_size = total_size;
-    active->range_support.validator.etag = move(record.etag);
-    active->range_support.validator.last_modified = move(record.last_modified);
+    active->range_support.etag = move(record.etag);
+    active->range_support.last_modified = move(record.last_modified);
 
     active->segments.ensure_capacity(record.segments.size());
     for (auto const& segment : record.segments) {
