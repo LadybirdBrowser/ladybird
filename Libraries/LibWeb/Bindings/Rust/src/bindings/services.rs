@@ -37,11 +37,4 @@ unsafe extern "C" {
         message: &mut usize,
         dom_exception: &mut *mut c_void,
     ) -> u8;
-
-    /// The WindowProxy, a pointer to an HTML::WindowProxy, whose object scripts of the wrapper world, a
-    /// Web::Bindings::WrapperWorld, see for the WindowProxy, or null if it is null.
-    pub(crate) fn web_bindings_window_proxy_in_world(
-        window_proxy: *mut c_void,
-        wrapper_world: *mut c_void,
-    ) -> *mut c_void;
 }

@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2022-2023, Linus Groh <linusg@serenityos.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -15,28 +16,25 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     Gc, Object, PrimitiveString, PropertyDescriptor, PropertyKey, RawNativeFunction, Throw, ThrowCompletionOr,
-    Utf16View, Value, Vm, call, host_data_of, set_host_data, utf16_formatted, wrappable_of,
+    Utf16View, Value, Vm, call, host_data_of, set_host_data, utf16_formatted,
 };
 
 use crate::bindings::Exception;
-use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
+use crate::bindings::conversions::window_proxy_from_object;
+use crate::bindings::dom_event_target::WindowOrRemoteWindow;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 #[cfg(web_idl_bindings)]
 use crate::bindings::generated;
 use crate::bindings::interface::{SecurityCheckType, implementation_if_wrapper};
 use crate::html::location::Location;
+use crate::html::window_proxy::window_proxy_core;
 
 unsafe extern "C" {
-    /// Whether the WindowProxy, or else the wrappable of the platform object, is a Window object (or the WindowProxy of
-    /// one) that is not same origin-domain with the current settings object.
-    fn web_html_is_cross_origin_window(window_proxy: *mut c_void, wrappable: *mut c_void) -> bool;
+    /// IsPlatformObjectSameOrigin(O), for a Window.
+    fn web_html_is_platform_object_same_origin(window: *mut c_void) -> bool;
 
     /// A new, empty HTML::CrossOriginPropertyDescriptorMap.
     fn web_html_create_cross_origin_property_descriptor_map() -> NonNull<c_void>;
-
-    /// The HTML::CrossOriginPropertyDescriptorMap of the RemoteWindow that is the [[Window]] of the WindowProxy, for a
-    /// Window hosted by another process.
-    fn web_html_window_proxy_remote_cross_origin_property_descriptor_map(window_proxy: *mut c_void) -> *mut c_void;
 
     /// The entry of the map whose key is crossOriginKey, made of the current realm, the relevant settings object (null
     /// for a Window hosted by another process) and the index of the property of the entry of CrossOriginProperties(O),
@@ -69,12 +67,22 @@ unsafe extern "C" {
 /// object of that Window lives in the process hosting it, and is the same for every entry, so it is null.
 fn cross_origin_property_descriptor_map(platform_object: Gc<Object>) -> (*mut c_void, *mut c_void) {
     if let Some(window_proxy) = window_proxy_from_object(platform_object) {
-        // SAFETY: The WindowProxy is live, and its [[Window]] is a RemoteWindow, as only the WindowProxy of a Window
-        //         hosted by another process is O.
-        let map = unsafe {
-            web_html_window_proxy_remote_cross_origin_property_descriptor_map(window_proxy_cell(window_proxy))
-        };
-        return (map, core::ptr::null_mut());
+        let window_proxy = window_proxy_core(&window_proxy);
+        assert!(
+            window_proxy.remote_window().is_some(),
+            "only the WindowProxy of a Window hosted by another process is O"
+        );
+        let map = window_proxy
+            .remote_cross_origin_property_descriptor_map()
+            .unwrap_or_else(|| {
+                // SAFETY: C++ returns a live map, which the WindowProxy keeps alive once it holds it.
+                unsafe {
+                    let map = web_html_create_cross_origin_property_descriptor_map();
+                    window_proxy.set_remote_cross_origin_property_descriptor_map(Some(map));
+                    map
+                }
+            });
+        return (map.as_ptr(), core::ptr::null_mut());
     }
     let location = implementation_if_wrapper::<Location>(platform_object);
     let existing_map = match &location {
@@ -197,14 +205,25 @@ fn cross_origin_object(object: Gc<Object>) -> Option<CrossOriginObject> {
     if let Some(location) = implementation_if_wrapper::<Location>(object) {
         return (!location.is_platform_object_same_origin()).then_some(CrossOriginObject::Location);
     }
-    let window_proxy = window_proxy_from_object(object).map_or(core::ptr::null_mut(), window_proxy_cell);
-    let wrappable = if window_proxy.is_null() {
-        wrappable_of(&object).map_or(core::ptr::null_mut(), NonNull::as_ptr)
-    } else {
-        core::ptr::null_mut()
-    };
-    // SAFETY: The WindowProxy and the wrappable are null or live.
-    unsafe { web_html_is_cross_origin_window(window_proxy, wrappable) }.then_some(CrossOriginObject::Window)
+    // NB: A WindowProxy is checked against its [[Window]].
+    let window = WindowOrRemoteWindow::of_object(object)?;
+    (!is_platform_object_same_origin(window)).then_some(CrossOriginObject::Window)
+}
+
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#isplatformobjectsameorigin-(-o-)
+#[inline(always)]
+pub(crate) fn is_platform_object_same_origin(window: WindowOrRemoteWindow) -> bool {
+    // 1. Return true if the current settings object's origin is same origin-domain with O's relevant settings object's
+    //    origin, and false otherwise.
+    match window {
+        // SAFETY: The Window is live.
+        WindowOrRemoteWindow::Window(window) => unsafe {
+            web_html_is_platform_object_same_origin(NonNull::from(window.cell()).as_ptr().cast())
+        },
+        // NB: O's relevant settings object lives in the process hosting the Window. A document same origin-domain with
+        //     it is hosted there too, so no document of this process is.
+        WindowOrRemoteWindow::RemoteWindow(_) => false,
+    }
 }
 
 /// Steps 2 and 3 of performing a security check on a platform object that is not same origin-domain with the current

@@ -22,7 +22,6 @@
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
-#include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
@@ -117,7 +116,6 @@ void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSett
 double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject*);
 void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-HTML::WindowProxy* web_bindings_window_proxy_in_world(HTML::WindowProxy* window_proxy, WrapperWorld* wrapper_world);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
@@ -399,14 +397,6 @@ void web_bindings_environment_settings_object_encoding_parse_url(HTML::Environme
         return;
     auto rust_url = result->to_rust();
     on_url(parsed_url, &rust_url);
-}
-
-// The WindowProxy whose object scripts of the wrapper world see for the WindowProxy, or null if it is null.
-HTML::WindowProxy* web_bindings_window_proxy_in_world(HTML::WindowProxy* window_proxy, WrapperWorld* wrapper_world)
-{
-    if (!window_proxy)
-        return nullptr;
-    return &window_proxy->main_world_window_proxy().window_proxy_for(*wrapper_world);
 }
 
 // Takes the exception that the slot holds: 0 for a simple exception, whose type and message it writes, 1 for a

@@ -14,22 +14,13 @@ use core::ptr::NonNull;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell, OnMainThreadByContract};
 use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE};
+use libweb_rust::html::window_proxy::WindowProxyCore;
 
-use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
+use crate::bindings::conversions::window_proxy_from_object;
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 use crate::bindings::world::on_main_thread;
-
-unsafe extern "C" {
-    /// The Window of the HTML::WindowProxy, or null if it has none in this process.
-    pub(crate) fn web_bindings_window_of_window_proxy(window_proxy: *mut c_void) -> *mut EventTargetCell;
-
-    /// The Window of the HTML::WindowProxy, or null with the RemoteWindow that stands for its Window hosted by another
-    /// process written to `remote_window`, which is null if it has neither.
-    fn web_bindings_window_or_remote_window_of_window_proxy(
-        window_proxy: *mut c_void,
-        remote_window: *mut *mut c_void,
-    ) -> *mut EventTargetCell;
-}
+use crate::html::window_proxy::window_proxy_core;
 
 /// An event target that a binding runs on, as the start of its cell.
 ///
@@ -68,6 +59,15 @@ impl DomEventTarget {
     pub(crate) fn has_flag(&self, flags: u8) -> bool {
         // SAFETY: A DomEventTarget lives only on the stack of the main thread.
         dom_bindings::event_target_has_flag(unsafe { OnMainThreadByContract::new() }, self.cell(), flags)
+    }
+
+    pub(crate) fn of_window(window: &CppWindow) -> Self {
+        Self(window.non_null().cast())
+    }
+
+    /// The Window of the WindowProxy, if it has one in this process.
+    pub(crate) fn window_of_window_proxy(window_proxy: &WindowProxyCore) -> Option<Self> {
+        window_proxy.window().map(|window| Self(window.cast()))
     }
 
     /// The event target that the object wraps, if it is a wrapper of one.
@@ -189,6 +189,25 @@ pub(crate) enum WindowOrRemoteWindow {
 }
 
 impl WindowOrRemoteWindow {
+    /// The value of the [[Window]] internal slot of the WindowProxy, if it has one.
+    #[inline(always)]
+    pub(crate) fn of_window_proxy(window_proxy: &WindowProxyCore) -> Option<Self> {
+        if let Some(remote_window) = window_proxy.remote_window() {
+            return Some(Self::RemoteWindow(remote_window));
+        }
+        DomEventTarget::window_of_window_proxy(window_proxy).map(Self::Window)
+    }
+
+    /// The Window that the object, a Window or a WindowProxy, stands for, if it is one.
+    pub(crate) fn of_object(object: Gc<Object>) -> Option<Self> {
+        if let Some(window_proxy) = window_proxy_from_object(object) {
+            return Self::of_window_proxy(window_proxy_core(&window_proxy));
+        }
+        DomEventTarget::of_wrapper(&object)
+            .filter(|target| target.has_flag(EVENT_TARGET_IS_WINDOW))
+            .map(Self::Window)
+    }
+
     /// The Window, or null, and the RemoteWindow, or null, as C++ takes them.
     #[inline(always)]
     pub(crate) fn to_abi(self) -> (*mut c_void, *mut c_void) {
@@ -245,24 +264,11 @@ fn window_or_remote_window_of_window_proxy(
     if this_value.is_object()
         && let Some(window_proxy) = window_proxy_from_object(this_value.as_object())
     {
-        let object = window_proxy.wrapper();
-        let mut remote_window = core::ptr::null_mut();
-        // SAFETY: The WindowProxy is live, and the remote window slot is lent for the call.
-        let window = unsafe {
-            web_bindings_window_or_remote_window_of_window_proxy(
-                window_proxy_cell(window_proxy),
-                &raw mut remote_window,
-            )
-        };
-        if let Some(remote_window) = NonNull::new(remote_window) {
+        match WindowOrRemoteWindow::of_window_proxy(window_proxy_core(&window_proxy)) {
             // NB: The steps run in the current realm on a RemoteWindow, as the realm of its Window is in another process.
-            return Ok((WindowOrRemoteWindow::RemoteWindow(remote_window), current_realm));
-        }
-        if let Some(window) = NonNull::new(window) {
-            return Ok((
-                WindowOrRemoteWindow::Window(DomEventTarget(window)),
-                object.shape().realm(),
-            ));
+            Some(remote_window @ WindowOrRemoteWindow::RemoteWindow(_)) => return Ok((remote_window, current_realm)),
+            Some(window) => return Ok((window, window_proxy.wrapper().shape().realm())),
+            None => {}
         }
     }
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Window"])
@@ -287,10 +293,8 @@ fn window_of_window_proxy(
         && let Some(window_proxy) = window_proxy_from_object(this_value.as_object())
     {
         let object = window_proxy.wrapper();
-        // SAFETY: The WindowProxy is live.
-        let window = unsafe { web_bindings_window_of_window_proxy(window_proxy_cell(window_proxy)) };
-        if let Some(window) = NonNull::new(window) {
-            return Ok(Some((DomEventTarget(window), object.shape().realm())));
+        if let Some(window) = DomEventTarget::window_of_window_proxy(window_proxy_core(&window_proxy)) {
+            return Ok(Some((window, object.shape().realm())));
         }
     }
     Ok(None)
@@ -315,10 +319,8 @@ fn this_is_no_event_target(
         && let Some(window_proxy) = window_proxy_from_object(this_value.as_object())
     {
         let object = window_proxy.wrapper();
-        // SAFETY: The WindowProxy is live.
-        let window = unsafe { web_bindings_window_of_window_proxy(window_proxy_cell(window_proxy)) };
-        if let Some(window) = NonNull::new(window) {
-            return Ok((DomEventTarget(window), object.shape().realm()));
+        if let Some(window) = DomEventTarget::window_of_window_proxy(window_proxy_core(&window_proxy)) {
+            return Ok((window, object.shape().realm()));
         }
     }
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"EventTarget"])

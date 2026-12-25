@@ -709,6 +709,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "MathMLElementPrefix".to_string(),
         "RustEventTargetPrefix".to_string(),
         "WindowPrefix".to_string(),
+        "WindowProxyPrefix".to_string(),
         "WorkerGlobalScopePrefix".to_string(),
         "DedicatedWorkerGlobalScopePrefix".to_string(),
         "ServiceWorkerGlobalScopePrefix".to_string(),
@@ -773,6 +774,15 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "WindowEnvironmentSettingsObjectMember",
             "GC::Member<Web::HTML::WindowEnvironmentSettingsObject>",
         ),
+        ("WindowProxyWindowMember", "GC::Member<Web::HTML::Window>"),
+        ("RemoteWindowMember", "GC::Member<Web::HTML::RemoteWindow>"),
+        ("WindowProxyMember", "GC::Member<Web::HTML::WindowProxy>"),
+        (
+            "CrossOriginPropertyDescriptorMapMember",
+            "GC::Member<Web::HTML::CrossOriginPropertyDescriptorMap>",
+        ),
+        // NB: Only Rust reads the field.
+        ("OtherWorldWindowProxiesField", "void const*"),
         ("ForeignCellMember", "GC::Member<GC::ForeignCell>"),
         ("SelectionMember", "GC::Member<Web::Selection::Selection>"),
         ("DomStringListMember", "GC::Member<Web::HTML::DOMStringList>"),
@@ -902,7 +912,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     expose_css_pixel_types_as_web_types(&mut dom_config);
     declare_style_record_groups_of_computed_values_header(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class Document; class DocumentObserver; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class AudioTrackList; class CustomElementDefinition; class CustomElementRegistry; class DOMStringList; class LocalNavigable; class MediaError; class Navigable; class TextTrackList; class VideoTrackList; class Window; class WindowEnvironmentSettingsObject; }\nnamespace Web::MediaSourceExtensions { class MediaSource; }\nnamespace Web::NavigationTiming { class PerformanceNavigationTiming; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS { class CSSStyleProperties; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class Document; class DocumentObserver; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; enum class ScrollIntoViewMode : uint8_t; }\nnamespace Web::Bindings { class RustInterfaceCell; enum class ScrollBehavior : uint8_t; enum class ScrollLogicalPosition : uint8_t; }\nnamespace Web::HTML { class AudioTrackList; class CrossOriginPropertyDescriptorMap; class CustomElementDefinition; class CustomElementRegistry; class DOMStringList; class LocalNavigable; class MediaError; class Navigable; class RemoteWindow; class TextTrackList; class VideoTrackList; class Window; class WindowEnvironmentSettingsObject; class WindowProxy; }\nnamespace Web::MediaSourceExtensions { class MediaSource; }\nnamespace Web::NavigationTiming { class PerformanceNavigationTiming; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiNaturalSize; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS { class CSSStyleProperties; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
     generate_ffi_header_strict(
         dom_config,
@@ -1003,6 +1013,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/pointer_input.rs"),
             manifest_dir.join("src/html/tokenized_features.rs"),
             manifest_dir.join("src/html/window.rs"),
+            manifest_dir.join("src/html/window_proxy.rs"),
             manifest_dir.join("src/html/worker_global_scope.rs"),
             manifest_dir.join("src/html/dedicated_worker_global_scope.rs"),
             manifest_dir.join("src/service_worker/service_worker_global_scope.rs"),

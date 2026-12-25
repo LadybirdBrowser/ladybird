@@ -34,9 +34,7 @@ use libweb_rust::html::pointer_input;
 use crate::animations::animation::{Animation, existing_animation_object};
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::{
-    BufferSource, ByteString, CppInterface, UsvString, window_proxy_cell, window_proxy_from_object,
-};
+use crate::bindings::conversions::{BufferSource, ByteString, CppInterface, UsvString, window_proxy_from_object};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{
     DomNode, dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
@@ -75,7 +73,7 @@ use crate::html::message_port::MessagePort;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any, unsafe_shared_current_time};
-use crate::html::window_proxy::web_html_window_proxy_window;
+use crate::html::window_proxy::{window_in_this_process, window_proxy_core};
 use crate::infra::json::utf16_string_of_utf8;
 use crate::internals::byte_stream::stream_of_bytes;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
@@ -255,9 +253,6 @@ unsafe extern "C" {
         document: *mut c_void,
         relevant_settings_object: *mut c_void,
     ) -> bool;
-
-    /// The HTML::Window of the HTML::WindowProxy, if it is not null, or else the wrappable if it is a Window, or null.
-    fn web_internals_window_of(window_proxy: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
 
     /// Whether the wrappable, a global object, is a Window whose associated document has been destroyed.
     fn web_internals_window_has_destroyed_document(global: NonNull<c_void>) -> bool;
@@ -842,19 +837,20 @@ fn properties_text<F: FnMut(&DebuggerObjectProperties) -> PropertiesError>(
     }
 }
 
-/// The HTML::Window of the object, a WindowProxy or a Window, if it has one.
-fn window_of_object(object: Gc<Object>) -> Option<NonNull<c_void>> {
-    let window_proxy = window_proxy_from_object(object).map_or(core::ptr::null_mut(), window_proxy_cell);
-    let wrappable = wrappable_of(&object).map_or(core::ptr::null_mut(), NonNull::as_ptr);
-    // SAFETY: The object keeps its WindowProxy or its wrappable alive.
-    NonNull::new(unsafe { web_internals_window_of(window_proxy, wrappable) })
+/// The Window of the object, a WindowProxy or a Window, if it has one.
+fn window_of_object(object: Gc<Object>) -> Option<CppWindow> {
+    let Some(window_proxy) = window_proxy_from_object(object) else {
+        return window_from_global_object(object);
+    };
+    // SAFETY: The WindowProxy keeps its Window alive.
+    window_proxy_core(&window_proxy)
+        .window()
+        .map(|window| unsafe { CppWindow::from_raw(window.as_ptr()) })
 }
 
 /// The timers of the window of the object, a WindowProxy or a Window, if it has one that armed any.
 fn timers_of_window_object(vm: &Vm, object: Gc<Object>) -> Option<GlobalTimersRef> {
-    let window = window_of_object(object)?;
-    // SAFETY: The object keeps its window alive.
-    timers_of_window_if_any(vm, &unsafe { CppWindow::from_raw(window.as_ptr()) })
+    timers_of_window_if_any(vm, &window_of_object(object)?)
 }
 
 /// The timers of the Window of the Internals object.
@@ -1907,8 +1903,7 @@ impl Internals {
         _cx: &BrandedCallContext<'_>,
         window: CppInterface,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The WindowProxy object keeps its WindowProxy alive.
-        Ok(!unsafe { web_html_window_proxy_window(window_proxy_cell(window)) }.is_null())
+        Ok(window_in_this_process(window_proxy_core(&window)).is_some())
     }
 
     pub(crate) fn force_parallel_layout(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {

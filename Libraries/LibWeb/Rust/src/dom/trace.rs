@@ -168,7 +168,7 @@ impl ForeignCellMember {
     }
 
     /// Stores the cell that starts at `cell`, as GC::Member's assignment does, through the write barrier hook.
-    pub(super) fn set(&self, cell: NonNull<c_void>) {
+    pub(crate) fn set(&self, cell: NonNull<c_void>) {
         let compressed = libgc_api::member::compress(heap_region_base(), cell.as_ptr().expose_provenance());
         libgc_api::member::store_member(&self.0, compressed);
     }

@@ -139,5 +139,6 @@ pub(crate) mod title;
 pub mod tokenized_features;
 pub mod web_view_hints;
 pub mod window;
+pub mod window_proxy;
 pub mod worker_global_scope;
 pub(crate) mod xml_parser;
