@@ -135,7 +135,7 @@ fn aarch64_bit_assertions_fall_through_on_success() {
 
 #[test]
 fn folds_the_tag_shift_into_comparisons_on_aarch64() {
-    for (tag, register) in [("INT32_TAG", "x22"), ("OBJECT_TAG", "x9")] {
+    for (tag, register) in [("INT32_TAG", "x22"), ("OBJECT_TAG", "x25"), ("STRING_TAG", "x9")] {
         let assembly = compile(
             &format!("assert(extract_tag(load(input)) == {tag});"),
             Architecture::Aarch64,

@@ -1154,8 +1154,8 @@ fn generate_entry_point(out: &mut String, program: &Program, fmt: ObjectFormat) 
     // Save callee-saved registers and link register.
     // Pinned: x19(dispatch), x20(vm), x21(ip), x26(pb), x27(values), x28(exec_ctx)
     // x21 = ip (instruction pointer = pb + pc), the primary dispatch register.
-    // x25 is only used when DSL code writes to pc directly (rare).
-    // x22 = INT32_TAG, x23 = primitive storage cage mask, x24 = heap region base.
+    // x17 is only used when DSL code writes to pc directly (rare), which it does right before it dispatches.
+    // x22 = INT32_TAG, x25 = OBJECT_TAG, x23 = primitive storage cage mask, x24 = heap region base.
     // d8 is pinned to hold CANON_NAN_BITS (callee-saved FP register).
     let frame_size = frame_size_for_format(fmt);
     w!(out, "    stp x29, x30, [sp, #-{frame_size}]!");
@@ -1217,6 +1217,8 @@ fn generate_entry_point(out: &mut String, program: &Program, fmt: ObjectFormat) 
     w!(out, "    fmov d8, x9              // d8 = CANON_NAN_BITS");
     emit_mov_imm(out, registers::X22, runtime[KnownLayoutConstant::Int32Tag]);
     w!(out, "    // x22 = INT32_TAG");
+    emit_mov_imm(out, registers::X25, runtime[KnownLayoutConstant::ObjectTag]);
+    w!(out, "    // x25 = OBJECT_TAG");
     // The mask is fixed before interpreter entry. Keep it across calls for typed array and feedback accesses.
     emit_symbol_addr(out, "x23", "asm_cage_offset_mask", fmt);
     w!(out, "    ldr x23, [x23]");
@@ -1601,6 +1603,7 @@ mod tests {
                     ("VM_HEAP_REGION_BASE".into(), 24),
                     ("CANON_NAN_BITS".into(), 0x7ff8_0000_0000_0000u64 as i64),
                     ("INT32_TAG".into(), 0xfffau64 as i64),
+                    ("OBJECT_TAG".into(), 0xfff9),
                     ("BOOLEAN_TAG".into(), 0xfffbu64 as i64),
                     ("NAN_BASE_TAG".into(), 0xfff8u64 as i64),
                     ("EXECUTION_CONTEXT_EXECUTABLE".into(), 16),
@@ -1742,7 +1745,7 @@ mod tests {
         }]));
 
         assert!(output.contains("    sub w0, w21, w26"));
-        assert!(!output.contains("    mov x0, x25"));
+        assert!(!output.contains("    mov x0, x17"));
     }
 
     #[test]
@@ -1764,8 +1767,39 @@ mod tests {
             },
         ]));
 
-        assert!(output.contains("    mov w25, w0"));
-        assert!(output.contains("    add x21, x26, w25, uxtw"));
+        assert!(output.contains("    mov w17, w0"));
+        assert!(output.contains("    add x21, x26, w17, uxtw"));
+    }
+
+    #[test]
+    fn rejects_calls_between_assigning_the_program_counter_and_dispatching_on_it() {
+        let program_counter = SourceOperand::InterpreterRegister(crate::types::InterpreterRegister::ProgramCounter);
+        let register = |register| SourceOperand::PhysicalRegister(register);
+        let program = coff_program(vec![
+            SourceInstruction {
+                opcode: opcode(Operation::Move(IntegerWidth::U32)),
+                operands: vec![program_counter.clone(), register(crate::target::registers::aarch64::X0)],
+            },
+            SourceInstruction {
+                opcode: opcode(Operation::Call(CallKind::RawNative)),
+                operands: vec![
+                    register(crate::target::registers::aarch64::X8),
+                    register(crate::target::registers::aarch64::X0),
+                    register(crate::target::registers::aarch64::X1),
+                ],
+            },
+            SourceInstruction {
+                opcode: opcode(Operation::Control(
+                    crate::target::description::ControlOperation::GotoHandler,
+                )),
+                operands: vec![program_counter],
+            },
+        ]);
+
+        let Err(error) = select_program(program, Architecture::Aarch64) else {
+            panic!("the call would destroy the assigned program counter");
+        };
+        assert!(error.message.contains("would lose 'pc'"));
     }
 
     #[test]

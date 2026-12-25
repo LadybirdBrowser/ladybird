@@ -33,7 +33,7 @@ use crate::target::ir::{
 use crate::target::machine_verify::emit_machine_instructions as emit;
 use crate::target::registers::{
     PhysicalRegister,
-    aarch64::{X9, X21, X22, X23, X24, X25, X26, XZR},
+    aarch64::{X9, X17, X21, X22, X23, X24, X25, X26, XZR},
 };
 use crate::{Architecture, CompileError, CompileStage, Target};
 
@@ -80,7 +80,12 @@ fn push_equality_branch(emit: &mut Emit<'_>, condition: EqualityCondition, targe
 }
 
 pub(crate) fn pinned_constant(runtime: &RuntimeConstants, value: i64) -> Option<PhysicalRegister> {
-    (runtime.get(KnownLayoutConstant::Int32Tag) == Some(value)).then_some(X22)
+    [
+        (KnownLayoutConstant::Int32Tag, X22),
+        (KnownLayoutConstant::ObjectTag, X25),
+    ]
+    .into_iter()
+    .find_map(|(constant, register)| (runtime.get(constant) == Some(value)).then_some(register))
 }
 
 pub(crate) fn move_immediate(emit: &mut Emit<'_>, destination: PhysicalRegister, value: i64, width: IntegerWidth) {
@@ -225,7 +230,7 @@ pub(crate) fn memory_address(
             Ok((MemoryAddressing::Base, MachineMemoryAddress::base(scratch)))
         }
         (Some(index), None, Some(offset)) => {
-            if base == X26 && index == X25 {
+            if base == X26 && index == X17 {
                 return base_offset_address(emit, width, X21, offset, forbidden_scratch, scratch_registers);
             }
 
@@ -737,12 +742,12 @@ fn pair_base(
     excluded: &[PhysicalRegister],
     scratch_registers: &[PhysicalRegister],
 ) -> Result<PhysicalRegister, CompileError> {
-    use crate::target::registers::aarch64::{X21, X25, X26};
+    use crate::target::registers::aarch64::{X17, X21, X26};
 
     let Some(index) = index else {
         return Ok(base);
     };
-    if base == X26 && index == X25 {
+    if base == X26 && index == X17 {
         return Ok(X21);
     }
     let mut forbidden = excluded.to_vec();
@@ -1719,11 +1724,11 @@ impl Backend for Aarch64Backend {
 
     fn dispatch_current(&self, emit: &mut Emit<'_>, scratches: &[AllocatedOperand]) -> Result<(), CompileError> {
         let [opcode_scratch, target_scratch] = scratches.physical_registers();
-        use crate::target::registers::aarch64::X25;
+        use crate::target::registers::aarch64::X17;
 
         // An absolute instruction pointer is already in x21.
         if emit.profile.program_counter_addressing() == crate::profile::ProgramCounterAddressing::BaseRelative {
-            emit!(emit.output, Aarch64; Opcode::SetInstructionPointer => [register X25];);
+            emit!(emit.output, Aarch64; Opcode::SetInstructionPointer => [register X17];);
         }
         dispatch_from_instruction_pointer(emit, opcode_scratch, target_scratch)
             .map_err(|error| memory_address_compile_error(emit.handler, error))
@@ -2024,7 +2029,7 @@ impl Backend for Aarch64Backend {
                 address_offset(emit, destination, base, offset, scratch);
             }
             (Some(index), None, None) => {
-                if base == X26 && index == X25 {
+                if base == X26 && index == X17 {
                     emit!(emit.output, Aarch64; Opcode::MoveRegister(IntegerWidth::U64) => [register destination, register X21];);
                 } else {
                     address_add_register(emit, destination, base, index);
@@ -2055,7 +2060,7 @@ impl Backend for Aarch64Backend {
                 }
             }
             (Some(index), None, Some(offset)) => {
-                if base == X26 && index == X25 {
+                if base == X26 && index == X17 {
                     address_offset(emit, destination, X21, offset, scratch);
                 } else {
                     address_add_register(emit, destination, base, index);
