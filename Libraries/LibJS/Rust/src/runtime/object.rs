@@ -4984,6 +4984,20 @@ impl Object {
         }
     }
 
+    /// Makes room for `capacity` packed elements in an object without elements, for a caller that appends them next.
+    pub(crate) fn reserve_packed_elements(&self, capacity: u32) {
+        assert!(self.indexed_array_like_size() == 0);
+        assert!(matches!(
+            self.indexed_storage_kind(),
+            IndexedStorageKind::None | IndexedStorageKind::Packed
+        ));
+        if capacity == 0 {
+            return;
+        }
+        self.ensure_indexed_elements(capacity);
+        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+    }
+
     fn ensure_indexed_elements(&self, needed_capacity: u32) {
         assert!(!self.is_ecmascript_function_object());
         self.make_room_for_indexed_storage();
