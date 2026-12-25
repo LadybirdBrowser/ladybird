@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #block { font: 10px/10px Ahem; overflow-wrap: break-word; }
+</style>
+<div id="block">aa <span id="outer">bb <span id="inner">cc</span>dd ee</span> ff</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const block = document.getElementById("block");
+        const outer = document.getElementById("outer");
+        const inner = document.getElementById("inner");
+
+        function check(width) {
+            block.style.width = width + "px";
+            const origin = block.getBoundingClientRect();
+            const rects = Array.from(outer.getClientRects(), rect =>
+                `${rect.left - origin.left},${rect.top - origin.top} ${rect.width}x${rect.height}`);
+            const middle = inner.getBoundingClientRect();
+            println(`height ${origin.height}, outer ${rects.join(" + ")}, inner at ${middle.left - origin.left},${middle.top - origin.top}`);
+        }
+
+        // The entire word "ccdd" has to fit, including the part outside the inner span.
+        check(100);
+        check(90);
+        check(70);
+        check(160);
+        block.style.textIndent = "10px";
+        check(100);
+        block.style.textIndent = "";
+        outer.style.whiteSpace = "nowrap";
+        check(90);
+        outer.style.whiteSpace = "";
+        check(90);
+    });
+</script>
