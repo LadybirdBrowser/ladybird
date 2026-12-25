@@ -1039,10 +1039,57 @@ impl PerLine {
 struct PerNode {
     node: Node,
     parent_index: Option<usize>,
+    // NB: Depth starts at one. Zero means no fragment has linked this box to its ancestors yet.
     depth: u32,
     lines: Vec<PerLine>,
     first_line_with_content: Option<usize>,
     last_line_with_content: Option<usize>,
+}
+
+fn ensure_inline_box(node: Node, per_nodes: &mut Vec<PerNode>, indices: &mut HashMap<Node, usize>) -> usize {
+    *indices.entry(node).or_insert_with(|| {
+        let index = per_nodes.len();
+        per_nodes.push(PerNode {
+            node,
+            parent_index: None,
+            depth: 0,
+            lines: Vec::new(),
+            first_line_with_content: None,
+            last_line_with_content: None,
+        });
+        index
+    })
+}
+
+/// Link the boxes up to the first known ancestor, then use its depth to fill in the missing depths.
+fn link_inline_box_ancestors(
+    context: &InlineFormattingContext,
+    first: usize,
+    per_nodes: &mut Vec<PerNode>,
+    indices: &mut HashMap<Node, usize>,
+) {
+    let mut index = first;
+    let mut distance = 0;
+    while per_nodes[index].depth == 0 {
+        let parent = context.nearest_fragmented_inline_ancestor(per_nodes[index].node);
+        if parent.is_invalid() {
+            per_nodes[index].depth = 1;
+            break;
+        }
+        let parent_index = ensure_inline_box(parent, per_nodes, indices);
+        per_nodes[index].parent_index = Some(parent_index);
+        index = parent_index;
+        distance += 1;
+    }
+    let mut depth = per_nodes[index].depth + distance;
+    index = first;
+    while per_nodes[index].depth == 0 {
+        per_nodes[index].depth = depth;
+        index = per_nodes[index]
+            .parent_index
+            .expect("only the outermost inline box has no parent");
+        depth -= 1;
+    }
 }
 
 fn ensure_line(per_node: &mut PerNode, line_index: usize) -> &mut PerLine {
@@ -1242,30 +1289,18 @@ pub(crate) fn compute(
                 None
             };
 
-            let mut direct = true;
-            let mut previous: Option<usize> = None;
-            let mut ancestor = context.inline_box_for_fragment(fragment.layout_node);
-            while !ancestor.is_invalid() {
-                let node_index = if let Some(index) = node_to_index.get(&ancestor) {
-                    *index
-                } else {
-                    let index = per_nodes.len();
-                    per_nodes.push(PerNode {
-                        node: ancestor,
-                        parent_index: None,
-                        depth: nesting_depth(context, ancestor),
-                        lines: Vec::new(),
-                        first_line_with_content: None,
-                        last_line_with_content: None,
-                    });
-                    node_to_index.insert(ancestor, index);
-                    index
-                };
-                if let Some(previous) = previous {
-                    per_nodes[previous].parent_index = Some(node_index);
-                }
-                previous = Some(node_index);
+            let owner = context.inline_box_for_fragment(fragment.layout_node);
+            if owner.is_invalid() {
+                return;
+            }
+            let first = ensure_inline_box(owner, &mut per_nodes, &mut node_to_index);
+            if per_nodes[first].depth == 0 {
+                link_inline_box_ancestors(context, first, &mut per_nodes, &mut node_to_index);
+            }
+            let mut next = Some(first);
+            while let Some(node_index) = next {
                 let per_node = &mut per_nodes[node_index];
+                next = per_node.parent_index;
                 let line = piece_for_fragment(
                     per_node,
                     line_index,
@@ -1276,10 +1311,9 @@ pub(crate) fn compute(
                 line.note_fragment(fragment_index, visual_index, fragment.bidi_position);
                 if let Some(interrupting_block) = interrupting_block {
                     line.interrupting_block.get_or_insert(interrupting_block);
-                    ancestor = context.nearest_fragmented_inline_ancestor(ancestor);
                     continue;
                 }
-                if direct {
+                if node_index == first {
                     note_contribution(line, inline_start, inline_end);
                     if !fragment.is_atomic_inline {
                         line.first_direct_fragment_block_start.get_or_insert(block_start);
@@ -1288,8 +1322,6 @@ pub(crate) fn compute(
                 }
                 per_node.first_line_with_content.get_or_insert(line_index);
                 per_node.last_line_with_content = Some(line_index);
-                direct = false;
-                ancestor = context.nearest_fragmented_inline_ancestor(ancestor);
             }
         };
         if line.bidi_reordered {
@@ -1309,17 +1341,7 @@ pub(crate) fn compute(
         }
         // An inline box that's on the line by its strut alone gets a piece there too, as wide as nothing.
         for strut in &line.inline_box_struts {
-            let node_index = *node_to_index.entry(strut.box_).or_insert_with(|| {
-                per_nodes.push(PerNode {
-                    node: strut.box_,
-                    parent_index: None,
-                    depth: nesting_depth(context, strut.box_),
-                    lines: Vec::new(),
-                    first_line_with_content: None,
-                    last_line_with_content: None,
-                });
-                per_nodes.len() - 1
-            });
+            let node_index = ensure_inline_box(strut.box_, &mut per_nodes, &mut node_to_index);
             let per_node = &mut per_nodes[node_index];
             let per_line = ensure_line(per_node, line_index);
             if per_line.first_fragment_index.is_some() {
@@ -1371,6 +1393,13 @@ pub(crate) fn compute(
     } else {
         HashMap::default()
     };
+    // NB: Boxes seen only through struts still need a depth for sorting, but their pieces
+    //     don't contribute to a parent.
+    for per_node in &mut per_nodes {
+        if per_node.depth == 0 {
+            per_node.depth = nesting_depth(context, per_node.node);
+        }
+    }
     let mut deepest_first: Vec<_> = (0..per_nodes.len()).collect();
     deepest_first.sort_by(|left, right| {
         per_nodes[*right]
