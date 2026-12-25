@@ -17,6 +17,7 @@
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
 #include <QProcess>
+#include <QThread>
 #include <QtCore/qtestsupport_core.h>
 
 using Ladybird::SystemAppearance;
@@ -37,6 +38,18 @@ public:
 
         auto namespace_ = message.arguments()[0].toString();
         auto key = message.arguments()[1].toString();
+        if (namespace_ == "org.gnome.desktop.interface" && (key == "cursor-theme" || key == "cursor-size")) {
+            if (ignored_cursor_keys.contains(key)) {
+                message.setDelayedReply(true);
+                return true;
+            }
+            if (message.member() != (legacy ? "Read" : "ReadOne"))
+                return connection.send(message.createErrorReply(QDBusError::UnknownMethod, "Unknown method"));
+            auto value = QVariant::fromValue(QDBusVariant(key == "cursor-theme" ? cursor_theme : cursor_size));
+            if (legacy)
+                value = QVariant::fromValue(QDBusVariant(value));
+            return connection.send(message.createReply(value));
+        }
         if (namespace_ == "org.gnome.desktop.wm.preferences" && key == "button-layout") {
             if (message.member() == "ReadOne" && !legacy)
                 return connection.send(message.createReply(QVariant::fromValue(QDBusVariant("appmenu:close"))));
@@ -57,7 +70,61 @@ public:
     }
 
     bool legacy { false };
+    QStringList ignored_cursor_keys;
+    QVariant cursor_theme { QStringLiteral("TestTheme") };
+    QVariant cursor_size { 32 };
 };
+
+static void check_cursor_settings(SettingsPortal& portal, QDBusConnection& bus)
+{
+    auto check = [](char const* theme, char const* size, bool flatpak = true, QString platform = "wayland") {
+        auto* reader = QThread::create([&] { SystemAppearance::read_cursor_settings(flatpak, platform); });
+        reader->start();
+        EXPECT(QTest::qWaitFor([&] { return reader->isFinished(); }, 10000));
+        reader->wait();
+        delete reader;
+        EXPECT(qgetenv("XCURSOR_THEME") == QByteArray(theme));
+        EXPECT(qgetenv("XCURSOR_SIZE") == QByteArray(size));
+        qunsetenv("XCURSOR_THEME");
+        qunsetenv("XCURSOR_SIZE");
+    };
+
+    qunsetenv("XCURSOR_THEME");
+    qunsetenv("XCURSOR_SIZE");
+    qputenv("XDG_CURRENT_DESKTOP", "Zorin:GNOME");
+    check("TestTheme", "32");
+    qputenv("XCURSOR_THEME", "Override");
+    check("Override", "32");
+    qputenv("XCURSOR_SIZE", "48");
+    check("TestTheme", "48");
+    check(nullptr, nullptr, false);
+    check(nullptr, nullptr, true, "xcb");
+    qputenv("XDG_CURRENT_DESKTOP", "KDE");
+    check(nullptr, nullptr);
+    qputenv("XDG_CURRENT_DESKTOP", "GNOME");
+    portal.legacy = true;
+    check("TestTheme", "32");
+    portal.legacy = false;
+    portal.cursor_theme = QString {};
+    portal.cursor_size = -1;
+    check(nullptr, nullptr);
+    portal.cursor_theme = 123;
+    portal.cursor_size = QStringLiteral("42");
+    check(nullptr, nullptr);
+    portal.cursor_theme = QStringLiteral("OtherTheme");
+    portal.cursor_size = 0;
+    check("OtherTheme", nullptr);
+    portal.cursor_size = 100000;
+    check("OtherTheme", "128");
+    portal.cursor_size = 32;
+    portal.ignored_cursor_keys = { "cursor-size" };
+    check("OtherTheme", nullptr);
+    portal.ignored_cursor_keys = { "cursor-theme", "cursor-size" };
+    check(nullptr, nullptr);
+    portal.ignored_cursor_keys.clear();
+    bus.unregisterObject(path);
+    check(nullptr, nullptr);
+}
 
 TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
 {
@@ -109,4 +176,5 @@ TEST_CASE(desktop_appearance_and_window_buttons_from_the_settings_portal)
     portal.legacy = true;
     Ladybird::read_portal_button_layout();
     EXPECT(QTest::qWaitFor([&] { return !buttons.minimize->isHidden() && buttons.maximize->isHidden() && !buttons.close->isHidden(); }));
+    check_cursor_settings(portal, bus);
 }

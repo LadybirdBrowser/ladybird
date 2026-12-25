@@ -18,6 +18,7 @@
 #include <QWidget>
 
 #if defined(AK_OS_LINUX)
+#    include <LibFileSystem/FileSystem.h>
 #    include <UI/Qt/StringUtils.h>
 
 #    include <QDBusArgument>
@@ -25,7 +26,11 @@
 #    include <QDBusMessage>
 #    include <QDBusPendingCallWatcher>
 #    include <QDBusPendingReply>
+#    include <QDBusReply>
 #    include <QDBusVariant>
+#    include <QDeadlineTimer>
+#    include <QSemaphore>
+#    include <QSharedPointer>
 #    include <QThreadPool>
 #endif
 
@@ -51,6 +56,9 @@ static void notify_widgets_of_palette_change()
 
 SystemAppearance::SystemAppearance()
 {
+#if defined(AK_OS_LINUX)
+    read_cursor_settings(FileSystem::exists("/.flatpak-info"sv), QGuiApplication::platformName());
+#endif
     m_prefers_dark = query_system_prefers_dark();
 
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
@@ -155,6 +163,70 @@ static constexpr auto ENABLE_ANIMATIONS_KEY = "enable-animations";
 static constexpr auto KDE_GLOBALS_NAMESPACE = "org.kde.kdeglobals.KDE";
 static constexpr auto ANIMATION_DURATION_FACTOR_KEY = "AnimationDurationFactor";
 static constexpr auto FONT_NAME_KEY = "font-name";
+static constexpr auto MAX_CURSOR_SIZE = 128;
+
+static QVariant portal_setting_value(QDBusVariant const& reply, bool use_deprecated_read)
+{
+    // Portals before version 2 have only Settings.Read, which wraps the value in one more variant.
+    auto value = reply.variant();
+    if (use_deprecated_read && value.typeId() == qMetaTypeId<QDBusVariant>())
+        return value.value<QDBusVariant>().variant();
+    return value;
+}
+
+void SystemAppearance::read_cursor_settings(bool is_flatpak, QString const& platform)
+{
+    if (!is_flatpak || !platform.startsWith("wayland"))
+        return;
+    auto desktops = qgetenv("XDG_CURRENT_DESKTOP").split(':');
+    if (!desktops.contains("GNOME") || desktops.contains("KDE"))
+        return;
+
+    auto needs_theme = !qEnvironmentVariableIsSet("XCURSOR_THEME");
+    auto needs_size = !qEnvironmentVariableIsSet("XCURSOR_SIZE");
+    if (!needs_theme && !needs_size)
+        return;
+
+    struct CursorSettings {
+        QVariant theme;
+        QVariant size;
+        QSemaphore ready;
+    };
+    auto settings = QSharedPointer<CursorSettings>::create();
+    QDeadlineTimer deadline(500);
+    QThreadPool::globalInstance()->start([settings, needs_theme, needs_size, deadline] {
+        auto bus = QDBusConnection::sessionBus();
+        auto read = [&](QString const& key) -> QVariant {
+            for (bool legacy : { false, true }) {
+                if (deadline.hasExpired())
+                    break;
+                auto message = QDBusMessage::createMethodCall(PORTAL_BUS_NAME, PORTAL_OBJECT_PATH, SETTINGS_INTERFACE, legacy ? "Read" : "ReadOne");
+                message << QString(GNOME_INTERFACE_NAMESPACE) << key;
+                QDBusReply<QDBusVariant> reply = bus.call(message, QDBus::Block, deadline.remainingTime());
+                if (reply.isValid())
+                    return portal_setting_value(reply.value(), legacy);
+                if (reply.error().type() != QDBusError::UnknownMethod)
+                    break;
+            }
+            return {};
+        };
+        if (needs_theme)
+            settings->theme = read("cursor-theme");
+        settings->ready.release();
+        if (needs_size)
+            settings->size = read("cursor-size");
+        settings->ready.release();
+    });
+
+    if (!settings->ready.tryAcquire(1, deadline))
+        return;
+    if (settings->theme.typeId() == QMetaType::QString && !settings->theme.toString().isEmpty())
+        qputenv("XCURSOR_THEME", settings->theme.toString().toUtf8());
+    if (!settings->ready.tryAcquire(1, deadline))
+        return;
+    if (settings->size.typeId() == QMetaType::Int && settings->size.toInt() > 0)
+        qputenv("XCURSOR_SIZE", QByteArray::number(qMin(settings->size.toInt(), MAX_CURSOR_SIZE)));
+}
 
 // NB: Only Qt's GTK platform theme reads GNOME's interface font, and where Qt cannot load it, such as with the Qt
 //     we bundle, Qt falls back to a font of its own. The font then comes from the portal, which serves GNOME's settings
@@ -386,11 +458,7 @@ void SystemAppearance::read_portal_setting(QString const& namespace_, QString co
             return;
         }
 
-        // Portals before version 2 have only Settings.Read, which wraps the value in one more variant.
-        auto value = reply.value().variant();
-        if (use_deprecated_read && value.typeId() == qMetaTypeId<QDBusVariant>())
-            value = value.value<QDBusVariant>().variant();
-        apply_portal_setting(namespace_, key, value);
+        apply_portal_setting(namespace_, key, portal_setting_value(reply.value(), use_deprecated_read));
     });
 }
 
