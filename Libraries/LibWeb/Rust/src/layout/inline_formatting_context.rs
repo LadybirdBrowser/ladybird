@@ -2930,7 +2930,6 @@ impl<'context> InlineFormattingContext<'context> {
 
         if !prepared.box_events.is_empty()
             || !prepared.tab_stops.is_empty()
-            || !prepared.soft_wraps.is_empty()
             || prepared.has_soft_hyphen
             || !prepared.autospace_gaps.is_empty()
         {
@@ -2955,7 +2954,7 @@ impl<'context> InlineFormattingContext<'context> {
 
         let mut min = LinesWithoutLineBoxes::<true>::indented_by(text_indentation);
         let mut max = LinesWithoutLineBoxes::<false>::indented_by(text_indentation);
-        for item in &prepared.items {
+        for (item_index, item) in prepared.items.iter().enumerate() {
             if item.node() != first.node()
                 || item.type_() != inline_level_iterator::ItemType::Text
                 || item.length_in_node() == 0
@@ -2988,8 +2987,29 @@ impl<'context> InlineFormattingContext<'context> {
             if min.ends_in_whitespace || (!space && item.has(PreparedItem::CAN_BREAK_BEFORE)) {
                 min.finish();
             }
-            min.append(width, space, CssPixels::default());
             max.append(width, false, CssPixels::default());
+            if item.has(PreparedItem::SOFT_WRAPS) {
+                // At min-content the text also breaks inside this item, where each part is shaped on its own.
+                let text = self.pass.text_content(item.node());
+                let end = item.offset_in_node() + item.length_in_node();
+                let mut start = item.offset_in_node();
+                for offset in prepared.soft_wrap_offsets(item_index, start..end).chain([end]) {
+                    if start != item.offset_in_node() {
+                        min.finish();
+                    }
+                    let width = prepared.soft_wrap_segment_width(
+                        item,
+                        &text.text,
+                        start..offset,
+                        style.letter_spacing().to_double() as f32,
+                        style.word_spacing().to_double() as f32,
+                    );
+                    min.append(CssPixels::nearest_value_for_f32(width), false, CssPixels::default());
+                    start = offset;
+                }
+                continue;
+            }
+            min.append(width, space, CssPixels::default());
         }
         Some(self.finish_content_sizes(min, max))
     }

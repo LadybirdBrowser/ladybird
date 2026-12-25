@@ -2,6 +2,14 @@ normal "  xx   xxxx x   " indent 0: 40 90
 normal "   " indent 0: 0 0
 normal "xx xx" indent 15px: 35 65
 normal "xx-xx x" indent 0: 30 70
+normal "x-xxx xx-xx-x" indent 0: 30 130
+normal "xx-xx" indent 15px: 45 65
+normal "xx- x" indent 0: 30 50
+break-spaces "x  xx-xxxx " indent 0: 50 110
+nowrap "xx-xx x" indent 0: 70 70
+normal "x-xxx xx" indent 0: 45 120
+normal "xxx xx" indent 0: 10 60
+normal "xxxx x" indent 15px: 25 75
 break-spaces "xx   x " indent 0: 30 70
 break-spaces "   " indent 0: 10 30
 break-spaces "  x xxx" indent 50px: 60 120
