@@ -727,6 +727,12 @@ impl<'q> SelectorTree for DomTree<'q> {
     fn host_of(self, shadow_root: DomNode<'q>) -> Option<DomNode<'q>> {
         shadow_root.host()
     }
+
+    #[inline]
+    fn shadow_host_of(self, node: DomNode<'q>) -> Option<DomNode<'q>> {
+        let root = node.root();
+        root.is_shadow_root().then(|| root.host()).flatten()
+    }
 }
 
 /// The live DOM as a subject of one query.
@@ -1058,8 +1064,9 @@ impl<'q> SelectorSubject for DomSubject<'q> {
 
     const REMEMBERS_SIBLING_ANSWERS: bool = true;
 
-    // NB: A query's walks share their bindings, and a compound left of `~` is behind no other
-    //     combinator, so its answers share the ancestors' table.
+    // NB: A query's walks share their bindings, but for the tree that `:host-context()` binds on its way up, which a
+    //     query passes once. A compound left of `~` is behind no other combinator, so its answers share the ancestors'
+    //     table.
     type WalkAnswers = crate::css::style::selector_evaluation::SelectorKey;
 
     #[inline]

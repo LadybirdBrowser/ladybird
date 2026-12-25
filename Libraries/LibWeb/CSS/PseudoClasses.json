@@ -93,6 +93,9 @@
   "host": {
     "argument": "<compound-selector>?"
   },
+  "host-context": {
+    "argument": "<compound-selector>"
+  },
   "hover": {
     "argument": "",
     "style-engine-state": true

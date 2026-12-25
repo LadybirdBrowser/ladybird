@@ -8,7 +8,7 @@
 //! buckets it is in, whether it revalidates, the ids and classes it tests for, and the key a compound reached
 //! by no name is bucketed by.
 
-use super::component_matching::{CompoundTarget, EntrySelector, compound_target, mentions};
+use super::component_matching::{CompoundTarget, EntrySelector, compound_target, is_host_pseudo_class, mentions};
 use super::index::DispatchKey;
 use super::{HashSet, StyleAtomID};
 use crate::css::selector::{
@@ -48,9 +48,10 @@ impl EntryFacts {
             host: scoped || names_the_host(&first),
             // A direct :host in the subject requires the host. One on an ancestor or in an
             // alternative like :is(:host, button) can still match elements inside the tree.
-            host_only: first.simple_selectors.iter().any(|simple| {
-                matches!(simple, SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Host)
-            }),
+            host_only: first
+                .simple_selectors
+                .iter()
+                .any(|simple| is_host_pseudo_class(&simple)),
             slotted: pseudo_element == Some(PseudoElementType::Slotted),
             part: pseudo_element == Some(PseudoElementType::Part),
         }
@@ -92,7 +93,7 @@ fn names_the_host(compound: &CompoundRef<'_>) -> bool {
             SimpleSelector::PseudoClass(pseudo_class) => {
                 matches!(
                     pseudo_class.pseudo_class,
-                    PseudoClassType::Host | PseudoClassType::Scope
+                    PseudoClassType::Host | PseudoClassType::HostContext | PseudoClassType::Scope
                 )
             }
             SimpleSelector::Nesting(Nesting::Root | Nesting::Scope) => true,

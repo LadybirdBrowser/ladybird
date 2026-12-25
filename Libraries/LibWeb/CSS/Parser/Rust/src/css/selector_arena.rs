@@ -1575,7 +1575,10 @@ impl<'a> Selector<'a> {
                         PseudoClassType::Has | PseudoClassType::Is | PseudoClassType::Not => {
                             greatest(pseudo_class.argument_selector_list)
                         }
-                        PseudoClassType::NthChild | PseudoClassType::NthLastChild | PseudoClassType::Host => {
+                        PseudoClassType::NthChild
+                        | PseudoClassType::NthLastChild
+                        | PseudoClassType::Host
+                        | PseudoClassType::HostContext => {
                             class.saturating_add(greatest(pseudo_class.argument_selector_list))
                         }
                         PseudoClassType::Where => Specificity::default(),
@@ -2903,7 +2906,10 @@ impl SelectorArena {
             ComponentKind::PseudoClass => matches!(
                 self.decode(at),
                 SimpleSelector::PseudoClass(pseudo_class)
-                    if matches!(pseudo_class.pseudo_class, PseudoClassType::Scope | PseudoClassType::Host)
+                    if matches!(
+                        pseudo_class.pseudo_class,
+                        PseudoClassType::Scope | PseudoClassType::Host | PseudoClassType::HostContext
+                    )
             ),
             _ => false,
         });

@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	":host-context(.a)" should be a valid selector
+Pass	":host-context(div.a)" should be a valid selector
+Pass	":host-context" should be an invalid selector
+Pass	":host-context()" should be an invalid selector
+Pass	":host-context(.a, .b)" should be an invalid selector
+Pass	":host-context(.a + .b)" should be an invalid selector
+Pass	":host-context(.a + .b, #c > #d)" should be an invalid selector

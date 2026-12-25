@@ -151,9 +151,10 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         let tree = self.subject.tree();
         let scope_host = self.bindings.scope_shadow_root.and_then(|root| tree.host_of(root));
         let mentions_the_host = rest.is_some_and(|rest| {
-            rest.first_compound().simple_selectors.iter().any(|simple| {
-                matches!(simple, SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Host)
-            })
+            rest.first_compound()
+                .simple_selectors
+                .iter()
+                .any(|simple| is_host_pseudo_class(&simple))
         });
         for level_host in self.subject.part_exposure_hosts(node) {
             let reaches_a_hosted_tree = tree.shadow_host_of(level_host) == scope_host;
@@ -878,7 +879,6 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     ) -> Answer<S> {
         // https://drafts.csswg.org/css-scoping/#host-element-in-tree
         // In the context of its shadow tree, the shadow host is featureless: only `:host` and the like match it.
-        // FIXME: `:host-context()`, which makes a compound match it.
         if let Some(shadow_root) = self.bindings.scope_shadow_root
             && self.subject.tree().shadow_root_of(node) == Some(shadow_root)
             && !self.bindings.matching_host_argument
@@ -1046,7 +1046,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     }
 
     /// Whether the shadow host `node`, featureless in the tree whose selectors are matched, matches `compound`:
-    /// every simple selector in it is a `:host` its argument matches.
+    /// every simple selector in it is a `:host` or `:host-context()` its argument matches.
     ///
     /// https://drafts.csswg.org/css-scoping/#host-selector
     fn matches_featureless_host_components(
@@ -1103,6 +1103,13 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 }
                 continue;
             }
+            if pseudo_class.pseudo_class == PseudoClassType::HostContext {
+                if !self.matches_host_context(pseudo_class.argument_selector_list, node, context)? {
+                    return Ok(false);
+                }
+                names_the_host = true;
+                continue;
+            }
             if pseudo_class.pseudo_class != PseudoClassType::Host {
                 return Ok(false);
             }
@@ -1118,6 +1125,33 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             }
         }
         Ok(names_the_host)
+    }
+
+    /// https://drafts.csswg.org/css-shadow-1/#selectordef-host-context
+    fn matches_host_context(
+        &mut self,
+        arguments: SelectorListView<'_>,
+        host: S::Node,
+        context: MatchContext<'_>,
+    ) -> Answer<S> {
+        let tree = self.subject.tree();
+        let scope_shadow_root = self.bindings.scope_shadow_root;
+        let mut next_host = Some(host);
+        let mut answer = Ok(false);
+        while let Some(host) = next_host
+            && matches!(answer, Ok(false))
+        {
+            next_host = tree.shadow_host_of(host);
+            let shadow_root = next_host.and_then(|host| tree.shadow_root_of(host));
+            self.bindings.scope_shadow_root = shadow_root;
+            answer = std::iter::successors(Some(host), |&node| tree.live_parent(node))
+                .take_while(|&node| Some(node) != shadow_root)
+                .map(|node| self.matches_any(arguments, node, context))
+                .find(|answer| !matches!(answer, Ok(false)))
+                .unwrap_or(Ok(false));
+        }
+        self.bindings.scope_shadow_root = scope_shadow_root;
+        answer
     }
 
     /// Whether `node` is what `:scope` names: the bound scoping root, or else the root of its tree.
@@ -1474,6 +1508,14 @@ enum DecodedTest {
     Unknown,
 }
 
+pub(crate) fn is_host_pseudo_class(simple: &SimpleSelector<'_>) -> bool {
+    matches!(
+        simple,
+        SimpleSelector::PseudoClass(pseudo_class)
+            if matches!(pseudo_class.pseudo_class, PseudoClassType::Host | PseudoClassType::HostContext)
+    )
+}
+
 /// A compound with no written type or universal selector has one implied unless it names the host.
 /// A default namespace constrains that implied selector too, except across trees and on the subject
 /// of a logical pseudo-class's argument.
@@ -1485,8 +1527,7 @@ fn has_implied_universal(compound: &CompoundRef<'_>) -> bool {
     };
     !written.iter().any(|simple| match simple {
         SimpleSelector::Universal(_) | SimpleSelector::TagName(_) => true,
-        SimpleSelector::PseudoClass(pseudo_class) => pseudo_class.pseudo_class == PseudoClassType::Host,
-        _ => false,
+        _ => is_host_pseudo_class(&simple),
     })
 }
 
