@@ -15,9 +15,7 @@
 
 #include <QApplication>
 #include <QDialog>
-#include <QDir>
 #include <QEvent>
-#include <QFileDialog>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
@@ -45,11 +43,12 @@ static QWidget* dialog_parent()
 
 void choose_extension_to_install()
 {
-    auto path = QFileDialog::getOpenFileName(dialog_parent(), "Install Extension", QDir::homePath(), "Extensions (*.xpi *.zip);;All Files (*)");
-    if (path.isEmpty())
-        return;
-    if (auto* hub = HubConnection::the_if_connected())
-        hub->async_install_extension_from_file(ak_byte_string_from_qstring(path));
+    Application::show_open_file_picker(dialog_parent(), "Install Extension", "Extensions (*.xpi *.zip);;All Files (*)", [](QUrl const& file) {
+        if (!file.isLocalFile())
+            return;
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_install_extension_from_file(ak_byte_string_from_qstring(file.toLocalFile()));
+    });
 }
 
 // NB: A label wraps only between words, so a word wider than the dialog, as one that a package names, would be cut off.

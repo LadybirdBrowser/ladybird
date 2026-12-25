@@ -7,10 +7,13 @@
 #include "../../LibWebView/PageServer.h"
 #include "BrowserTest.h"
 #include <AK/AnyOf.h>
+#include <AK/ScopeGuard.h>
 #include <AK/TemporaryChange.h>
 #include <Hub/LaunchArguments.h>
+#include <LibCore/File.h>
 #include <LibCore/Promise.h>
 #include <LibGfx/Bitmap.h>
+#include <LibTest/TemporaryDirectory.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
@@ -32,6 +35,7 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/Tab.h>
 #include <UI/Qt/WebContentView.h>
 
 #include <QAction>
@@ -39,6 +43,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QEventLoop>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -60,6 +65,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QtCore/qtestsupport_core.h>
+#include <QtWidgets/qtestsupport_widgets.h>
 
 using namespace Ladybird;
 
@@ -2066,4 +2072,55 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
     EXPECT(QTest::qWaitFor([&] { return received; }));
     hub.stop_request(id);
     Application::settings().remove_custom_search_engine(engine);
+}
+
+static QFileDialog* show_open_file_picker(Tab& tab)
+{
+    bool returned = false;
+    // Lets the test fail, rather than hang, if the picker runs an event loop of its own.
+    QTimer::singleShot(0, &tab, [&returned] {
+        if (auto* dialog = QApplication::activeModalWidget(); dialog && !returned)
+            dialog->close();
+    });
+    tab.open_file();
+    returned = true;
+    QApplication::processEvents();
+    auto* picker = tab.findChild<QFileDialog*>();
+    VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+    return picker;
+}
+
+TEST_CASE(closing_a_tab_closes_its_open_file_picker)
+{
+    auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank() });
+    ScopeGuard cleanup = [&] { window.deleteLater(); };
+    QPointer tab = window.current_tab();
+    QPointer picker = show_open_file_picker(*tab);
+    tab->request_close();
+    EXPECT(QTest::qWaitFor([&] { return !tab; }));
+    EXPECT(!picker);
+}
+
+TEST_CASE(open_file_loads_the_chosen_file)
+{
+    Test::TemporaryDirectory directory { "TestBrowserUI"sv };
+    auto path = directory.path().append("page.html"sv).string();
+    auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Write));
+    TRY_OR_FAIL(file->write_until_depleted("<title>Chosen</title>"sv));
+    file->close();
+
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    ScopeGuard cleanup = [&] { window.deleteLater(); };
+    auto* tab = window.current_tab();
+    QPointer canceled_picker = show_open_file_picker(*tab);
+    canceled_picker->reject();
+    VERIFY(QTest::qWaitFor([&] { return !canceled_picker; }));
+    EXPECT_EQ(tab->view().url(), URL::about_blank());
+
+    QPointer picker = show_open_file_picker(*tab);
+    picker->setFocus();
+    picker->selectFile(qstring_from_ak_string(path));
+    static_cast<QDialog&>(*picker).accept();
+    EXPECT(QTest::qWaitFor([&] { return tab->view().title() == "Chosen"_utf16; }));
+    EXPECT(QTest::qWaitFor([&] { return !picker; }));
 }

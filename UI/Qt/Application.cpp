@@ -1965,12 +1965,37 @@ void Application::update_feedback_buttons()
     }
 }
 
+void Application::show_open_file_picker(QWidget* parent, QString const& title, QString const& name_filter, Function<void(QUrl const&)> on_chosen)
+{
+    // NB: A page can close its tab or window, and so destroy the parent, while the user is choosing. The picker must
+    //     not run an event loop of its own then, as a platform's native picker is destroyed inside that loop.
+    auto* dialog = new QFileDialog(parent, title, QDir::homePath(), name_filter);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setFileMode(QFileDialog::ExistingFile);
+
+    QObject::connect(dialog, &QDialog::finished, dialog, [dialog, on_chosen = move(on_chosen)](int result) {
+        auto urls = dialog->selectedUrls();
+        if (result == QDialog::Accepted && !urls.isEmpty())
+            on_chosen(urls.first());
+    });
+
+    dialog->open();
+}
+
+void Application::choose_file_to_open(QWidget* parent, Function<void(URL::URL)> on_chosen)
+{
+    show_open_file_picker(parent, "Open file", "All Files (*.*)", [on_chosen = move(on_chosen)](QUrl const& file) {
+        if (auto url = ak_url_from_qurl(file); url.has_value())
+            on_chosen(url.release_value());
+    });
+}
+
 void Application::open_file()
 {
     if (!m_active_window) {
-        auto filename = QFileDialog::getOpenFileUrl(nullptr, "Open file", QDir::homePath(), "All Files (*.*)");
-        if (auto url = ak_url_from_qurl(filename); url.has_value())
-            new_window({ url.release_value() });
+        choose_file_to_open(nullptr, [this](URL::URL url) {
+            new_window({ move(url) });
+        });
         return;
     }
 
