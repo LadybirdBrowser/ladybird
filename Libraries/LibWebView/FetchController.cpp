@@ -28,6 +28,7 @@
 #include <LibFetch/Loader/LocalResources.h>
 #include <LibFetch/WebDriver/BiDiNetwork.h>
 #include <LibHTTP/Cache/Utilities.h>
+#include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/HSTSPreloadData.h>
 #include <LibHTTP/Header.h>
 #include <LibRequests/Request.h>
@@ -60,7 +61,7 @@ public:
 
     virtual Optional<bool> known_answer(String const& host) const override
     {
-        if (HTTP::HSTSPreloadData::the().is_known_preloaded_hsts_host(host.to_ascii_lowercase()))
+        if (HTTP::HSTSPreloadData::the().is_known_preloaded_hsts_host(HTTP::HSTS::canonicalize_domain_name(host)))
             return true;
         auto session = m_session.strong_ref();
         return session && session->hsts_store && session->hsts_store->is_known_hsts_host(host);
