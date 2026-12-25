@@ -18,6 +18,15 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+// Keeps this process from dumping core when it crashes. A limit of 0 does not keep Linux from piping a core dump to a
+// program, and the process then only ends once that has read all of it, but a limit of exactly 1 byte does.
+inline void prevent_core_dump()
+{
+    struct rlimit limit { 1, 1 };
+    // NB: This fails if the hard limit is 0, which is as close as it gets.
+    setrlimit(RLIMIT_CORE, &limit);
+}
+
 // Runs `crash` in a child process whose crash handler writes to `report`, and returns how the child ended. The child
 // dumps no core, and exits with 0 if `crash` returns.
 template<typename Crash>
@@ -26,8 +35,7 @@ int crash_child_running(WebView::CrashReport& report, Crash crash)
     auto pid = fork();
     VERIFY(pid >= 0);
     if (pid == 0) {
-        struct rlimit limit { 0, 0 };
-        setrlimit(RLIMIT_CORE, &limit);
+        prevent_core_dump();
         MUST(Core::CrashHandler::initialize(report.fd()));
         crash();
         _exit(0);
