@@ -794,6 +794,9 @@ the interpreter records what it met, so that observation reaches the hint with t
 discard or refusal. A run that ends before one of those leaves the site with the feedback from
 before the exit, which keeps the failed speculation out all the same.
 
+A hint leaves out exits at code that had no feedback. The next run may compile the function before
+that code runs too, and would then compile it without feedback and never learn better.
+
 Property lookup caches that went megamorphic, of the first 16 of a function, start megamorphic in
 the next run when the function got code in the last one. A megamorphic cache makes compiled code
 look its entries up instead of speculating on a shape, so it causes no exits, and the hint keeps
