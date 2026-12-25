@@ -13,7 +13,7 @@ use core::cell::{Cell, RefCell};
 use core::ops::Deref;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
@@ -94,7 +94,7 @@ pub(crate) struct IDBCursor {
     // A cursor has a key and a value which represent the key and the value of the last iterated record.
     #[gc(untraced)]
     key: RefCell<Option<Rc<Key>>>,
-    value: Cell<Option<StoredValue>>,
+    value: RecordedCell<Option<StoredValue>>,
 
     // A cursor has a position within its range.
     #[gc(untraced)]
@@ -118,7 +118,7 @@ pub(crate) struct IDBCursor {
     range: Ref<IDBKeyRange>,
 
     // A cursor has a request, which is the request used to open the cursor.
-    request: Cell<Option<Ref<IDBRequest>>>,
+    request: RecordedCell<Option<Ref<IDBRequest>>>,
 
     // A cursor also has a key only flag, that indicates whether the cursor’s value is exposed via the API.
     key_only: bool,
@@ -127,7 +127,7 @@ pub(crate) struct IDBCursor {
     cached_primary_key_value: GcRefCell<CachedKeyValue>,
 
     // NB: The cursor as the interface it was created as, for the members of IDBCursor to return and pass on.
-    this: Cell<Option<AnyIDBCursor>>,
+    this: RecordedCell<Option<AnyIDBCursor>>,
 
     #[gc(untraced)]
     remote_id: Cell<u64>,
@@ -135,7 +135,7 @@ pub(crate) struct IDBCursor {
     // NB: What an iteration found, which the cursor takes on just before its request's success event fires.
     #[gc(untraced)]
     found: RefCell<Option<Option<IteratedRecord>>>,
-    found_value: Cell<Option<StoredValue>>,
+    found_value: RecordedCell<Option<StoredValue>>,
 }
 
 impl Wrappable for IDBCursor {}
@@ -153,7 +153,7 @@ impl IDBCursor {
         key_only: bool,
     ) -> Self {
         Self {
-            value: Cell::new(value.map(StoredValue::from)),
+            value: RecordedCell::new(value.map(StoredValue::from)),
             position: RefCell::new(position),
             object_store_position: RefCell::new(None),
             direction,
@@ -161,7 +161,7 @@ impl IDBCursor {
             key: RefCell::new(key),
             source_handle,
             range,
-            request: Cell::new(None),
+            request: RecordedCell::new(None),
             key_only,
             cached_key_value: GcRefCell::new(CachedKeyValue {
                 key: None,
@@ -171,10 +171,10 @@ impl IDBCursor {
                 key: None,
                 value: StoredValue::UNDEFINED,
             }),
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             remote_id: Cell::new(0),
             found: RefCell::new(None),
-            found_value: Cell::new(None),
+            found_value: RecordedCell::new(None),
         }
     }
 

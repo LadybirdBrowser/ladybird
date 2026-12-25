@@ -6,11 +6,11 @@
 
 //! URL, https://url.spec.whatwg.org/#url-class
 
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{RecordedCell, Trace, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::{ExcludeFragment, State};
 use liburl_rust::{BasicParseOptions, Url, basic_parse, basic_parse_with_state_override};
@@ -53,7 +53,7 @@ pub(crate) struct URL {
     #[gc(untraced)]
     url: RefCell<Url>,
     // https://url.spec.whatwg.org/#concept-url-query-object
-    query: Cell<Option<Ref<URLSearchParams>>>,
+    query: RecordedCell<Option<Ref<URLSearchParams>>>,
 }
 
 impl Wrappable for URL {}
@@ -84,7 +84,7 @@ impl URL {
         // 2. Set url's URL to urlRecord.
         Self {
             url: RefCell::new(url_record),
-            query: Cell::new(None),
+            query: RecordedCell::new(None),
         }
     }
 

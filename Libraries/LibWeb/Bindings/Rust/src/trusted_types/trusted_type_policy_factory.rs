@@ -7,10 +7,10 @@
 
 //! TrustedTypePolicyFactory, https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory
 
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Trace, Utf16View, Vm, utf16_formatted};
+use libjs_rust::api::{Gc, Object, Realm, RecordedCell, Trace, Utf16View, Vm, utf16_formatted};
 
 use crate::bindings::global_object::relevant_global_object;
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_if_wrapper};
@@ -40,13 +40,13 @@ pub(crate) struct TrustedTypePolicyFactory {
     created_policy_names: RefCell<Vec<Utf16String>>,
 
     // https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory-default-policy
-    default_policy: Cell<Option<Ref<TrustedTypePolicy>>>,
+    default_policy: RecordedCell<Option<Ref<TrustedTypePolicy>>>,
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyhtml
-    empty_html: Cell<Option<Ref<TrustedHTML>>>,
+    empty_html: RecordedCell<Option<Ref<TrustedHTML>>>,
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyscript
-    empty_script: Cell<Option<Ref<TrustedScript>>>,
+    empty_script: RecordedCell<Option<Ref<TrustedScript>>>,
 }
 
 impl Wrappable for TrustedTypePolicyFactory {
@@ -60,9 +60,9 @@ impl TrustedTypePolicyFactory {
         allocate(vm, |_| Self {
             realm,
             created_policy_names: RefCell::new(Vec::new()),
-            default_policy: Cell::new(None),
-            empty_html: Cell::new(None),
-            empty_script: Cell::new(None),
+            default_policy: RecordedCell::new(None),
+            empty_html: RecordedCell::new(None),
+            empty_script: RecordedCell::new(None),
         })
     }
 

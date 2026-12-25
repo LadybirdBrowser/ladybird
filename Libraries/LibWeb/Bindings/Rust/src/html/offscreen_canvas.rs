@@ -14,7 +14,7 @@ use std::rc::Rc;
 use ak::Utf16String;
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -177,7 +177,7 @@ pub(crate) struct OffscreenCanvas {
     /// OffscreenCanvas that transferControlToOffscreen() returns, and the realm of the OffscreenCanvas otherwise.
     environment_realm: Gc<Realm>,
     /// The rendering context, which is the context mode of the OffscreenCanvas unless it is none or detached.
-    context: Cell<Option<Context>>,
+    context: RecordedCell<Option<Context>>,
     /// The dimensions of the bitmap.
     #[gc(untraced)]
     width: Cell<u64>,
@@ -227,7 +227,7 @@ impl OffscreenCanvas {
             event_target: CppEventTarget::new(),
             realm,
             environment_realm,
-            context: Cell::new(None),
+            context: RecordedCell::new(None),
             width: Cell::new(width),
             height: Cell::new(height),
             placeholder_link: Cell::new(None),

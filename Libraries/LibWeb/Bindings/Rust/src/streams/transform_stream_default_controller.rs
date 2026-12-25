@@ -7,9 +7,7 @@
 //! TransformStreamDefaultController, https://streams.spec.whatwg.org/#ts-default-controller-class, and its abstract
 //! operations, https://streams.spec.whatwg.org/#ts-default-controller-abstract-ops
 
-use core::cell::Cell;
-
-use libjs_rust::api::{GcRefCell, Throw, Trace, Value};
+use libjs_rust::api::{GcRefCell, RecordedCell, Throw, Trace, Value};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
@@ -34,13 +32,13 @@ pub(crate) struct TransformStreamDefaultController {
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-cancelalgorithm
     cancel_algorithm: GcRefCell<Option<CancelAlgorithm>>,
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-finishpromise
-    finish_promise: Cell<Option<StoredPromise>>,
+    finish_promise: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-flushalgorithm
     flush_algorithm: GcRefCell<Option<FlushAlgorithm>>,
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-transformalgorithm
     transform_algorithm: GcRefCell<Option<TransformAlgorithm>>,
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-stream
-    stream: Cell<Option<Ref<TransformStream>>>,
+    stream: RecordedCell<Option<Ref<TransformStream>>>,
 }
 
 impl Wrappable for TransformStreamDefaultController {}
@@ -49,10 +47,10 @@ impl TransformStreamDefaultController {
     pub(crate) fn new() -> Self {
         Self {
             cancel_algorithm: GcRefCell::new(None),
-            finish_promise: Cell::new(None),
+            finish_promise: RecordedCell::new(None),
             flush_algorithm: GcRefCell::new(None),
             transform_algorithm: GcRefCell::new(None),
-            stream: Cell::new(None),
+            stream: RecordedCell::new(None),
         }
     }
 

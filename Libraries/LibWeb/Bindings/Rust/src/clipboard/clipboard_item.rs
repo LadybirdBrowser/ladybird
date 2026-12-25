@@ -10,7 +10,7 @@
 use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Value, Vm};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::{FrozenArray, WorldArrays};
@@ -77,7 +77,7 @@ impl Representation {
 // https://w3c.github.io/clipboard-apis/#clipboard-item-interface
 #[derive(Trace)]
 pub(crate) struct ClipboardItem {
-    this: Cell<Option<Ref<ClipboardItem>>>,
+    this: RecordedCell<Option<Ref<ClipboardItem>>>,
 
     // https://w3c.github.io/clipboard-apis/#list-of-representations
     representations: GcRefCell<Vec<Representation>>,
@@ -145,7 +145,7 @@ fn resolve_with_blob(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, blob: Re
 impl ClipboardItem {
     pub(crate) fn create(vm: &Vm) -> Ref<ClipboardItem> {
         let item = allocate(vm, |_| ClipboardItem {
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             representations: GcRefCell::new(Vec::new()),
             presentation_style: Cell::new(PresentationStyle::Unspecified),
             types: RefCell::new(Vec::new()),

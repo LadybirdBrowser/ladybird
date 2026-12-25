@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<div id="host"></div>
+<script src="../include.js"></script>
+<script>
+    // Minor collections skip old objects that did not change, so each store into one has to make the next collection
+    // visit it. Every case stores new objects that only old objects hold, collects young garbage, and looks for them.
+    const COUNT = 200;
+    const host = document.getElementById("host");
+
+    // Takes the place of the objects that a collection freed by mistake.
+    function churn() {
+        const garbage = [];
+        for (let i = 0; i < 2000; ++i) {
+            garbage.push({ marker: -1 }, () => i, document.createElement("p"), new Event("garbage"));
+        }
+        return garbage.length;
+    }
+
+    function collectYoung() {
+        internals.gcYoung();
+        churn();
+        internals.gcYoung();
+        churn();
+    }
+
+    async function runCase(name, make, store, check, count = COUNT) {
+        const objects = [];
+        for (let i = 0; i < count; ++i) objects.push(make(i));
+        internals.gc();
+        internals.gc();
+        for (let i = 0; i < count; ++i) store(objects[i], i);
+        collectYoung();
+        let survivors = 0;
+        for (let i = 0; i < count; ++i) {
+            if (await check(objects[i], i)) ++survivors;
+        }
+        println(`${name}: ${survivors === count ? "PASS" : `FAIL, ${survivors} of ${count} survived`}`);
+    }
+
+    // Stores an object in an expando of what `get` makes on each old object, which has it keep its wrapper alive.
+    function expandoCase(name, make, get) {
+        return runCase(
+            name,
+            make,
+            (object, i) => (get(object).expando = { marker: i }),
+            (object, i) => get(object).expando?.marker === i
+        );
+    }
+
+    promiseTest(async () => {
+        await runCase(
+            "details of custom events",
+            () => new CustomEvent("x"),
+            (event, i) => event.initCustomEvent("x", false, false, { marker: i }),
+            (event, i) => event.detail?.marker === i
+        );
+        await runCase(
+            "data of message events",
+            () => new MessageEvent("x"),
+            (event, i) => event.initMessageEvent("x", false, false, { marker: i }),
+            (event, i) => event.data?.marker === i
+        );
+        await runCase(
+            "targets of dispatched events",
+            () => new Event("x"),
+            (event, i) => {
+                const target = new EventTarget();
+                target.expando = { marker: i };
+                target.dispatchEvent(event);
+            },
+            (event, i) => event.target?.expando?.marker === i
+        );
+
+        await runCase(
+            "reasons of abort signals",
+            () => new AbortController(),
+            (controller, i) => controller.abort({ marker: i }),
+            (controller, i) => controller.signal.reason?.marker === i
+        );
+        let calls = new Set();
+        await runCase(
+            "abort event handlers",
+            () => new AbortController(),
+            (controller, i) => (controller.signal.onabort = () => calls.add(i)),
+            (controller, i) => (controller.abort(), calls.has(i))
+        );
+        await runCase(
+            "chunks of readable streams",
+            () => {
+                const state = {};
+                state.stream = new ReadableStream({ start: controller => void (state.controller = controller) });
+                return state;
+            },
+            (state, i) => state.controller.enqueue({ marker: i }),
+            async (state, i) => (await state.stream.getReader().read()).value?.marker === i
+        );
+        await runCase(
+            "errors of readable streams",
+            () => {
+                const state = {};
+                state.stream = new ReadableStream({ start: controller => void (state.controller = controller) });
+                return state;
+            },
+            (state, i) => state.controller.error({ marker: i }),
+            async (state, i) => (await state.stream.getReader().read().catch(error => error)).marker === i
+        );
+        await runCase(
+            "writers of writable streams",
+            () => {
+                const state = {};
+                state.stream = new WritableStream({ start: controller => void (state.controller = controller) });
+                return state;
+            },
+            (state, i) => (state.closed = state.stream.getWriter().closed),
+            async (state, i) => {
+                state.controller.error({ marker: i });
+                return (await state.closed.catch(error => error))?.marker === i;
+            }
+        );
+        await expandoCase("search params of URLs", i => new URL(`http://a/?${i}`), url => url.searchParams);
+        await expandoCase("load promises of font faces", i => new FontFace(`f${i}`, "local(x)"), font => font.loaded);
+        await runCase(
+            "objects that navigators make once",
+            () => {
+                const frame = host.appendChild(document.createElement("iframe"));
+                return frame.contentWindow.navigator;
+            },
+            (navigator, i) => (navigator.permissions.expando = { marker: i }),
+            (navigator, i) => navigator.permissions.expando?.marker === i,
+            20
+        );
+        host.replaceChildren();
+        await runCase(
+            "message port event handlers",
+            () => new MessageChannel(),
+            (channel, i) => (channel.port1.onmessageerror = Object.assign(() => {}, { marker: i })),
+            (channel, i) => channel.port1.onmessageerror?.marker === i
+        );
+    });
+</script>

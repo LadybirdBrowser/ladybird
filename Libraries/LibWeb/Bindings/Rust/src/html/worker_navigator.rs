@@ -12,10 +12,8 @@
 //! The members of the mixins that WorkerNavigator includes run the steps of crate::html::navigator_mixins, which
 //! Navigator shares.
 
-use core::cell::OnceCell;
-
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{RecordedOnceCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::FrozenArray;
@@ -37,10 +35,10 @@ pub(crate) struct WorkerNavigator {
     languages: navigator_mixins::Languages,
 
     // https://w3c.github.io/media-capabilities/#dom-workernavigator-mediacapabilities
-    media_capabilities: OnceCell<Ref<MediaCapabilities>>,
+    media_capabilities: RecordedOnceCell<Ref<MediaCapabilities>>,
 
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
-    permissions: OnceCell<Ref<Permissions>>,
+    permissions: RecordedOnceCell<Ref<Permissions>>,
 }
 
 impl Wrappable for WorkerNavigator {}
@@ -152,8 +150,8 @@ impl WorkerNavigator {
         allocate(vm, |_| WorkerNavigator {
             global_scope,
             languages: navigator_mixins::Languages::default(),
-            media_capabilities: OnceCell::new(),
-            permissions: OnceCell::new(),
+            media_capabilities: RecordedOnceCell::new(),
+            permissions: RecordedOnceCell::new(),
         })
     }
 }

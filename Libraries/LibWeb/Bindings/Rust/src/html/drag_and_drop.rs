@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::css_pixels::CssPixelPoint;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, RecordedCell, Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, event_target_of_node};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -117,9 +117,9 @@ pub(crate) struct DragAndDropOperation {
     /// https://html.spec.whatwg.org/multipage/dnd.html#source-node
     source_node: Option<DomNode>,
     /// https://html.spec.whatwg.org/multipage/dnd.html#immediate-user-selection
-    immediate_user_selection: Cell<Option<DomNode>>,
+    immediate_user_selection: RecordedCell<Option<DomNode>>,
     /// https://html.spec.whatwg.org/multipage/dnd.html#current-target-element
-    current_target_element: Cell<Option<DomNode>>,
+    current_target_element: RecordedCell<Option<DomNode>>,
     /// https://html.spec.whatwg.org/multipage/dnd.html#current-drag-operation
     #[gc(untraced)]
     current_drag_operation: RefCell<Utf16FlyString>,
@@ -688,8 +688,8 @@ pub(crate) fn start_drag_and_drop(
         drag_data_store: RefCell::new(Some(drag_data_store)),
         feedback_document,
         source_node,
-        immediate_user_selection: Cell::new(None),
-        current_target_element: Cell::new(None),
+        immediate_user_selection: RecordedCell::new(None),
+        current_target_element: RecordedCell::new(None),
         current_drag_operation: RefCell::new(none()),
         iteration_running: Cell::new(false),
         deferred_end: Cell::new(None),

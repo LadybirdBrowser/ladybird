@@ -7,11 +7,25 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{ForeignCellSlot, Gc, GcWeak, Trace, Vm};
+use libgc_api::visitor::EdgeStores;
+use libjs_rust::api::{ForeignCellSlot, Gc, GcWeak, Trace, Visitor, Vm};
 
-/// A cell of LibWeb's C++ code, which this keeps alive.
-#[derive(Trace)]
+/// A cell of LibWeb's C++ code, which this keeps alive. It never holds another one, so that a list of them outside the
+/// heap needs no records of its own, see Trace::edge_stores().
 pub(crate) struct CppCell(ForeignCellSlot);
+
+// SAFETY: Visits the one cell in the slot.
+unsafe impl Trace for CppCell {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.0.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: Only from_raw() sets the slot, before it returns the CppCell.
+        unsafe { EdgeStores::assume_immutable() }
+    }
+}
 
 impl Clone for CppCell {
     fn clone(&self) -> Self {

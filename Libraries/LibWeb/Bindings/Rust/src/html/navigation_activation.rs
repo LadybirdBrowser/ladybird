@@ -8,7 +8,7 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -20,9 +20,9 @@ use crate::html::navigation_type::NavigationType;
 #[derive(Trace)]
 pub(crate) struct NavigationActivation {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-activation-old-entry
-    from: Cell<Option<Ref<NavigationHistoryEntry>>>,
+    from: RecordedCell<Option<Ref<NavigationHistoryEntry>>>,
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-activation-new-entry
-    entry: Cell<Ref<NavigationHistoryEntry>>,
+    entry: RecordedCell<Ref<NavigationHistoryEntry>>,
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-activation-navigation-type
     #[gc(untraced = "an enum holds no cells")]
     navigation_type: Cell<NavigationType>,
@@ -38,8 +38,8 @@ impl NavigationActivation {
         navigation_type: NavigationType,
     ) -> Ref<Self> {
         allocate(vm, |_| Self {
-            from: Cell::new(from),
-            entry: Cell::new(entry),
+            from: RecordedCell::new(from),
+            entry: RecordedCell::new(entry),
             navigation_type: Cell::new(navigation_type),
         })
     }

@@ -19,7 +19,7 @@ use indexmap::IndexSet;
 use libfetch_rust::infrastructure::http::request::ReferrerPolicy as RequestReferrerPolicy;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, PropertyDescriptor, PropertyKey,
-    Trace, Value, Vm, is_host_instance_of,
+    RecordedCell, Trace, Value, Vm, is_host_instance_of,
 };
 use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, Url};
@@ -113,19 +113,19 @@ pub(crate) struct Window {
     window: CppWindow,
 
     // https://dom.spec.whatwg.org/#window-current-event
-    current_event: Cell<Option<AnyEvent>>,
+    current_event: RecordedCell<Option<AnyEvent>>,
     // AD-HOC: The current event of each world other than the main one, as script of a world sees an event only while a
     //         listener of its own world runs. At least one other browser keeps the current event for each world too.
     current_event_of_other_worlds: GcRefCell<Vec<(WrapperWorld, AnyEvent)>>,
 
     // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
-    media_devices: Cell<Option<Ref<MediaDevices>>>,
+    media_devices: RecordedCell<Option<Ref<MediaDevices>>>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
     close_watcher_manager: CloseWatcherManager,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
-    navigation: Cell<Option<Ref<Navigation>>>,
+    navigation: RecordedCell<Option<Ref<Navigation>>>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-data-model
     last_activation_timestamp: Cell<f64>,
@@ -817,11 +817,11 @@ pub extern "C" fn web_html_window_create(window: &LentCppCell<cpp_class::Window>
     let vm = window.vm();
     let state = WINDOW_CLASS.allocate(vm, |_| Window {
         window: CppWindow::from_lent(window),
-        current_event: Cell::new(None),
+        current_event: RecordedCell::new(None),
         current_event_of_other_worlds: GcRefCell::new(Vec::new()),
-        media_devices: Cell::new(None),
+        media_devices: RecordedCell::new(None),
         close_watcher_manager: CloseWatcherManager::default(),
-        navigation: Cell::new(None),
+        navigation: RecordedCell::new(None),
         last_activation_timestamp: Cell::new(f64::INFINITY),
         has_history_action_activation: Cell::new(false),
         has_sticky_activation: Cell::new(false),

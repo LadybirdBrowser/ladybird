@@ -6,10 +6,8 @@
 
 //! RTCEncodedAudioFrame, https://w3c.github.io/webrtc-encoded-transform/#rtcencodedaudioframe
 
-use core::cell::Cell;
-
 use ak::Utf16String;
-use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
@@ -38,7 +36,7 @@ pub(crate) struct RTCEncodedAudioFrameOptions {
 #[derive(Trace)]
 pub(crate) struct RTCEncodedAudioFrame {
     // [[data]]
-    data: Cell<FrameData>,
+    data: RecordedCell<FrameData>,
     // [[metadata]]
     #[gc(untraced)]
     metadata: RTCEncodedAudioFrameMetadata,
@@ -72,7 +70,7 @@ impl RTCEncodedAudioFrame {
         }
 
         Ok(Self {
-            data: Cell::new(FrameData::new(data)),
+            data: RecordedCell::new(FrameData::new(data)),
             metadata,
         })
     }
@@ -210,7 +208,7 @@ impl Serializable for RTCEncodedAudioFrame {
             .ok_or_else(|| data_clone_error(b"RTCEncodedAudioFrame.[[data]] did not deserialize to an ArrayBuffer"))?;
 
         Ok(Self {
-            data: Cell::new(FrameData::new(data)),
+            data: RecordedCell::new(FrameData::new(data)),
             metadata,
         })
     }
@@ -248,7 +246,7 @@ pub(crate) fn create_frame(
         ..RTCEncodedAudioFrameMetadata::default()
     };
     allocate(vm, |_| RTCEncodedAudioFrame {
-        data: Cell::new(FrameData::new(data)),
+        data: RecordedCell::new(FrameData::new(data)),
         metadata,
     })
 }
@@ -258,7 +256,7 @@ pub(crate) fn create_frame(
 pub(crate) fn create_frame_of_bytes(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> Ref<RTCEncodedAudioFrame> {
     let data = ArrayBuffer::create_from_bytes(vm, realm, bytes, ArrayBufferShared::No);
     allocate(vm, |_| RTCEncodedAudioFrame {
-        data: Cell::new(FrameData::new(data)),
+        data: RecordedCell::new(FrameData::new(data)),
         metadata: RTCEncodedAudioFrameMetadata::default(),
     })
 }

@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decode_base64, encode_base64};
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm,
 };
 use liburl_rust::origin::Origin;
 use libweb_rust::dom::bindings as dom_bindings;
@@ -107,43 +107,43 @@ pub(crate) fn trusted_types(global_object: Gc<Object>) -> Ref<TrustedTypePolicyF
 #[derive(Default, Trace)]
 pub(crate) struct GlobalScopeObjects {
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
-    pub(crate) location: Cell<Option<Ref<Location>>>,
+    pub(crate) location: RecordedCell<Option<Ref<Location>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-locationbar
-    pub(crate) locationbar: Cell<Option<Ref<BarProp>>>,
+    pub(crate) locationbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-menubar
-    pub(crate) menubar: Cell<Option<Ref<BarProp>>>,
+    pub(crate) menubar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-personalbar
-    pub(crate) personalbar: Cell<Option<Ref<BarProp>>>,
+    pub(crate) personalbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-scrollbars
-    pub(crate) scrollbars: Cell<Option<Ref<BarProp>>>,
+    pub(crate) scrollbars: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-statusbar
-    pub(crate) statusbar: Cell<Option<Ref<BarProp>>>,
+    pub(crate) statusbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-toolbar
-    pub(crate) toolbar: Cell<Option<Ref<BarProp>>>,
+    pub(crate) toolbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-external
-    pub(crate) external: Cell<Option<Ref<External>>>,
+    pub(crate) external: RecordedCell<Option<Ref<External>>>,
     /// https://wicg.github.io/speech-api/#dom-window-speechsynthesis
-    pub(crate) speech_synthesis: Cell<Option<Ref<SpeechSynthesis>>>,
+    pub(crate) speech_synthesis: RecordedCell<Option<Ref<SpeechSynthesis>>>,
     /// https://drafts.csswg.org/cssom-view/#dom-window-screen
-    pub(crate) screen: Cell<Option<Ref<Screen>>>,
-    crypto: Cell<Option<Ref<Crypto>>>,
-    caches: Cell<Option<Ref<CacheStorage>>>,
-    indexed_db: Cell<Option<Ref<IDBFactory>>>,
-    trusted_types: Cell<Option<Ref<TrustedTypePolicyFactory>>>,
+    pub(crate) screen: RecordedCell<Option<Ref<Screen>>>,
+    crypto: RecordedCell<Option<Ref<Crypto>>>,
+    caches: RecordedCell<Option<Ref<CacheStorage>>>,
+    indexed_db: RecordedCell<Option<Ref<IDBFactory>>>,
+    trusted_types: RecordedCell<Option<Ref<TrustedTypePolicyFactory>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
-    pub(crate) navigator: Cell<Option<Ref<Navigator>>>,
+    pub(crate) navigator: RecordedCell<Option<Ref<Navigator>>>,
     /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
     // NOTE: While the WorkerLocation object is created after the WorkerGlobalScope object, this is not problematic as it
     //       cannot be observed from script.
-    pub(crate) worker_location: Cell<Option<Ref<WorkerLocation>>>,
+    pub(crate) worker_location: RecordedCell<Option<Ref<WorkerLocation>>>,
     /// https://html.spec.whatwg.org/multipage/workers.html#dom-worker-navigator
-    pub(crate) worker_navigator: Cell<Option<Ref<WorkerNavigator>>>,
+    pub(crate) worker_navigator: RecordedCell<Option<Ref<WorkerNavigator>>>,
     // https://storage.spec.whatwg.org/#api
     // Each environment settings object has an associated StorageManager object.
-    pub(crate) storage_manager: Cell<Option<Ref<StorageManager>>>,
+    pub(crate) storage_manager: RecordedCell<Option<Ref<StorageManager>>>,
     // https://w3c.github.io/web-locks/#navigator-mixins
     // Each environment settings object has a LockManager object.
-    pub(crate) lock_manager: Cell<Option<Ref<LockManager>>>,
+    pub(crate) lock_manager: RecordedCell<Option<Ref<LockManager>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
     #[gc(untraced)]
     pub(crate) status: RefCell<Utf16String>,
@@ -158,13 +158,13 @@ pub(crate) struct GlobalScopeObjects {
     /// The objects that this global keeps alive while they have pending activity, by address.
     pub(crate) objects_with_pending_activity: GcRefCell<HashMap<usize, CppEventTarget>>,
     /// The associated CookieStore of a Window or a ServiceWorkerGlobalScope, https://cookiestore.spec.whatwg.org/#globals
-    pub(crate) cookie_store: Cell<Option<Ref<CookieStore>>>,
+    pub(crate) cookie_store: RecordedCell<Option<Ref<CookieStore>>>,
     /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
-    pub(crate) service_worker_clients: Cell<Option<Ref<Clients>>>,
+    pub(crate) service_worker_clients: RecordedCell<Option<Ref<Clients>>>,
     /// The font computer of a WorkerGlobalScope, once something asks for its fonts. That of a Window is its document's.
-    pub(crate) worker_font_computer: Cell<Option<FontComputerRef>>,
+    pub(crate) worker_font_computer: RecordedCell<Option<FontComputerRef>>,
     /// The state of an AudioWorkletGlobalScope, which the AudioWorklet that created it makes with it.
-    pub(crate) audio_worklet_global_scope: Cell<Option<Gc<EmbedderCell<AudioWorkletGlobalScope>>>>,
+    pub(crate) audio_worklet_global_scope: RecordedCell<Option<Gc<EmbedderCell<AudioWorkletGlobalScope>>>>,
 }
 
 static GLOBAL_SCOPE_OBJECTS_CLASS: EmbedderClass<GlobalScopeObjects> = EmbedderClass::new("GlobalScopeObjects");
@@ -228,7 +228,7 @@ pub extern "C" fn web_html_clear_objects_with_pending_activity(
 pub(crate) fn global_scope_object_in<T: Interface>(
     vm: &Vm,
     realm: Gc<Realm>,
-    slot: fn(&GlobalScopeObjects) -> &Cell<Option<Ref<T>>>,
+    slot: fn(&GlobalScopeObjects) -> &RecordedCell<Option<Ref<T>>>,
     create: impl FnOnce() -> Ref<T>,
 ) -> Ref<T> {
     let objects = global_scope_objects(vm, realm);
@@ -245,7 +245,7 @@ pub(crate) fn global_scope_object_in<T: Interface>(
 pub(crate) fn wrapped_global_scope_object<T: Interface>(
     this: &DomEventTarget,
     cx: &BrandedCallContext<'_>,
-    slot: fn(&GlobalScopeObjects) -> &Cell<Option<Ref<T>>>,
+    slot: fn(&GlobalScopeObjects) -> &RecordedCell<Option<Ref<T>>>,
     create: impl FnOnce(&Vm, Gc<Realm>) -> Ref<T>,
 ) -> WebIdlResult<Value> {
     let realm = global_object_of(this).shape().realm();

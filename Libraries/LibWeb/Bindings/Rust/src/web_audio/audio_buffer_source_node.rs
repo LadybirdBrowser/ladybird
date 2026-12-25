@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{RecordedCell, Trace};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::audio_data::AudioBufferContents;
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetBufferSourceParameters, StartBufferSource};
@@ -34,7 +34,7 @@ use crate::bindings::{Exception, WebIdlResult};
 #[repr(C)]
 pub(crate) struct AudioBufferSourceNode {
     node: AudioScheduledSourceNode,
-    buffer: Cell<Option<Ref<AudioBuffer>>>,
+    buffer: RecordedCell<Option<Ref<AudioBuffer>>>,
     playback_rate: Ref<AudioParam>,
     detune: Ref<AudioParam>,
     loop_start: Cell<f64>,
@@ -263,7 +263,7 @@ impl AudioBufferSourceNode {
 
         let node = allocate(cx.vm(), |defer_gc| Self {
             node: AudioScheduledSourceNode::new(defer_gc, context),
-            buffer: Cell::new(None),
+            buffer: RecordedCell::new(None),
             playback_rate: AudioParam::create(
                 cx.vm(),
                 context,

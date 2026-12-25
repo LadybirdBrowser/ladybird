@@ -21,7 +21,7 @@ use libgfx_rust::face_font::RenderingTypeface;
 use libgfx_rust::font::PendingFontState;
 use libgfx_rust::typeface::Typeface;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Realm, Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Realm, RecordedCell, Trace, Value, Vm,
 };
 use libweb_rust::NativeStyleSheet;
 use libweb_rust::fonts::{
@@ -157,14 +157,14 @@ enum FontDisplayPeriod {
 // https://drafts.csswg.org/css-font-loading/#fontface
 #[derive(Trace)]
 pub(crate) struct FontFace {
-    this: Cell<Option<Ref<FontFace>>>,
+    this: RecordedCell<Option<Ref<FontFace>>>,
     environment: CppEnvironmentSettingsObject,
     #[gc(untraced)]
     id: FontFaceId,
 
-    font_status_promise: Cell<Option<StoredPromise>>, // [[FontStatusPromise]]
+    font_status_promise: RecordedCell<Option<StoredPromise>>, // [[FontStatusPromise]]
     #[gc(untraced)]
-    data: RefCell<Box<[u8]>>,      // [[Data]]
+    data: RefCell<Box<[u8]>>,              // [[Data]]
     #[gc(untraced)]
     urls: RefCell<Rc<[LoadableFontSource]>>, // [[Urls]]
     #[gc(untraced)]
@@ -178,7 +178,7 @@ pub(crate) struct FontFace {
     /// period has not failed.
     #[gc(untraced)]
     rendering_typeface: RenderingTypeface,
-    font_loader: Cell<Option<FontLoaderRef>>,
+    font_loader: RecordedCell<Option<FontLoaderRef>>,
 
     // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
     #[gc(untraced)]
@@ -192,7 +192,7 @@ pub(crate) struct FontFace {
     font_download_completed: Cell<bool>,
 
     is_from_injected_style_sheet: bool,
-    css_connection: Cell<Option<CssConnectionRef>>,
+    css_connection: RecordedCell<Option<CssConnectionRef>>,
     containing_sets: GcRefCell<Vec<Ref<FontFaceSet>>>,
 }
 
@@ -224,17 +224,17 @@ impl FontFace {
     fn create(vm: &Vm, environment: CppEnvironmentSettingsObject, is_from_injected_style_sheet: bool) -> Ref<Self> {
         let id = FontFaceId::next();
         let font_face = allocate(vm, |_| Self {
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             environment,
             id,
-            font_status_promise: Cell::new(None),
+            font_status_promise: RecordedCell::new(None),
             data: RefCell::default(),
             urls: RefCell::new(Rc::new([])),
             status: Cell::new(FontFaceLoadStatus::Unloaded),
             values: RefCell::default(),
             parsed_font: RefCell::new(None),
             rendering_typeface: RenderingTypeface::default(),
-            font_loader: Cell::new(None),
+            font_loader: RecordedCell::new(None),
             font_download_timer_start: Cell::new(None),
             font_download_timer: GcRefCell::new(None),
             font_display_time_for_testing: Cell::new(None),
@@ -242,7 +242,7 @@ impl FontFace {
             font_display_failed: Cell::new(false),
             font_download_completed: Cell::new(false),
             is_from_injected_style_sheet,
-            css_connection: Cell::new(None),
+            css_connection: RecordedCell::new(None),
             containing_sets: GcRefCell::new(Vec::new()),
         });
         font_face.this.set(Some(font_face));

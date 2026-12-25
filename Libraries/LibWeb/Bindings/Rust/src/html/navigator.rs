@@ -10,14 +10,17 @@
 
 //! Navigator, https://html.spec.whatwg.org/multipage/system-state.html#navigator
 
-use core::cell::{Cell, OnceCell, RefCell};
+use core::cell::RefCell;
 use std::rc::Rc;
 
 use ak::Utf16String;
 use libfetch_rust::infrastructure::http::request::{CredentialsMode, InitiatorType, RequestOrigin};
 use libhttp_rust::header::Header;
 use libhttp_rust::header_list::HeaderList;
-use libjs_rust::api::{Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, StackFrameSyntax, Trace, Vm, utf16_formatted};
+use libjs_rust::api::{
+    Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, RecordedCell, RecordedOnceCell, StackFrameSyntax, Trace, Vm,
+    utf16_formatted,
+};
 use liburl_rust::origin::Origin;
 use libwebcommon_rust::fetch::cors::is_cors_safelisted_request_header;
 
@@ -72,35 +75,35 @@ pub(crate) struct Navigator {
     languages: navigator_mixins::Languages,
 
     // https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
-    clipboard: OnceCell<Ref<Clipboard>>,
+    clipboard: RecordedOnceCell<Ref<Clipboard>>,
 
     // https://w3c.github.io/geolocation/#navigator_interface
-    geolocation: OnceCell<Ref<Geolocation>>,
+    geolocation: RecordedOnceCell<Ref<Geolocation>>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
-    user_activation: OnceCell<Ref<UserActivation>>,
+    user_activation: RecordedOnceCell<Ref<UserActivation>>,
 
     // https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
-    media_capabilities: OnceCell<Ref<MediaCapabilities>>,
+    media_capabilities: RecordedOnceCell<Ref<MediaCapabilities>>,
 
     // https://w3c.github.io/mediasession/#dom-navigator-mediasession
-    media_session: OnceCell<Ref<MediaSession>>,
+    media_session: RecordedOnceCell<Ref<MediaSession>>,
 
     // https://w3c.github.io/webappsec-credential-management/#framework-credential-management
-    credentials: OnceCell<Ref<CredentialsContainer>>,
+    credentials: RecordedOnceCell<Ref<CredentialsContainer>>,
 
     // https://w3c.github.io/battery/#dom-navigator-getbattery
     // [[BatteryPromise]]
-    battery_promise: Cell<Option<StoredPromise>>,
+    battery_promise: RecordedCell<Option<StoredPromise>>,
 
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
-    permissions: OnceCell<Ref<Permissions>>,
+    permissions: RecordedOnceCell<Ref<Permissions>>,
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins
-    plugins: OnceCell<Ref<PluginArray>>,
+    plugins: RecordedOnceCell<Ref<PluginArray>>,
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
-    mime_types: OnceCell<Ref<MimeTypeArray>>,
+    mime_types: RecordedOnceCell<Ref<MimeTypeArray>>,
 }
 
 impl Wrappable for Navigator {}
@@ -126,16 +129,16 @@ impl Navigator {
         let navigator = allocate(vm, |_| Self {
             window: window.clone(),
             languages: navigator_mixins::Languages::default(),
-            clipboard: OnceCell::new(),
-            geolocation: OnceCell::new(),
-            user_activation: OnceCell::new(),
-            media_capabilities: OnceCell::new(),
-            media_session: OnceCell::new(),
-            credentials: OnceCell::new(),
-            battery_promise: Cell::new(None),
-            permissions: OnceCell::new(),
-            plugins: OnceCell::new(),
-            mime_types: OnceCell::new(),
+            clipboard: RecordedOnceCell::new(),
+            geolocation: RecordedOnceCell::new(),
+            user_activation: RecordedOnceCell::new(),
+            media_capabilities: RecordedOnceCell::new(),
+            media_session: RecordedOnceCell::new(),
+            credentials: RecordedOnceCell::new(),
+            battery_promise: RecordedCell::new(None),
+            permissions: RecordedOnceCell::new(),
+            plugins: RecordedOnceCell::new(),
+            mime_types: RecordedOnceCell::new(),
         });
         // NB: The steps for a connected gamepad look up the Navigator, so it has to be in place before they run.
         objects.navigator.set(Some(navigator));

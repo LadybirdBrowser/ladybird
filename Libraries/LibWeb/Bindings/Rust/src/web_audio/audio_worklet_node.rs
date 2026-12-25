@@ -6,7 +6,6 @@
 
 #![allow(clippy::collapsible_if, reason = "preserve the C++ branch structure")]
 
-use std::cell::Cell;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -15,7 +14,7 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, GcWeak, MarkedVec, Object, PropertyKey,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, GcWeak, MarkedVec, Object, PropertyKey, RecordedCell,
     TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
 };
 use libjs_rust::api::{Gc, Trace};
@@ -63,7 +62,7 @@ pub(crate) struct AudioWorkletNode {
     parameter_names: Vec<Utf16String>, // descriptor order; keys for the `parameters` argument
     port: Ref<MessagePort>,
     scope: Gc<EmbedderCell<AudioWorkletGlobalScope>>,
-    processor: Cell<Option<Ref<AudioWorkletProcessor>>>,
+    processor: RecordedCell<Option<Ref<AudioWorkletProcessor>>>,
     #[gc(untraced)]
     pipe: RefCell<Option<Arc<AudioWorkletPipe>>>,
 }
@@ -216,7 +215,7 @@ impl AudioWorkletNode {
             parameter_names: descriptors.iter().map(|descriptor| descriptor.name.clone()).collect(),
             port: node_port,
             scope,
-            processor: Cell::new(None),
+            processor: RecordedCell::new(None),
             pipe: RefCell::new(None),
         });
         node.node.set_this(AnyAudioNode::AudioWorkletNode(node));

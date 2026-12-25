@@ -20,7 +20,7 @@ use indexmap::IndexMap;
 use libipc_rust::AsyncMessage;
 use libipc_rust::wire::Utf8String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, PropertyKey, Realm, Trace, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, PropertyKey, Realm, RecordedCell, Trace, Vm,
 };
 use libwebrtcclient_rust::TransceiverState;
 use libwebrtcclient_rust::webrtc_client_server::{self, messages};
@@ -278,13 +278,13 @@ pub(crate) struct RTCPeerConnection {
     #[gc(untraced)]
     pub(super) last_created_answer: RefCell<Utf16String>,
     // [[CurrentLocalDescription]]
-    pub(super) current_local_description: Cell<Option<Ref<RTCSessionDescription>>>,
+    pub(super) current_local_description: RecordedCell<Option<Ref<RTCSessionDescription>>>,
     // [[PendingLocalDescription]]
-    pub(super) pending_local_description: Cell<Option<Ref<RTCSessionDescription>>>,
+    pub(super) pending_local_description: RecordedCell<Option<Ref<RTCSessionDescription>>>,
     // [[CurrentRemoteDescription]]
-    pub(super) current_remote_description: Cell<Option<Ref<RTCSessionDescription>>>,
+    pub(super) current_remote_description: RecordedCell<Option<Ref<RTCSessionDescription>>>,
     // [[PendingRemoteDescription]]
-    pub(super) pending_remote_description: Cell<Option<Ref<RTCSessionDescription>>>,
+    pub(super) pending_remote_description: RecordedCell<Option<Ref<RTCSessionDescription>>>,
 
     #[gc(untraced)]
     set_local_description_was_called: Cell<bool>,
@@ -292,7 +292,7 @@ pub(crate) struct RTCPeerConnection {
     pub(super) restart_ice: Cell<bool>,
 
     /// The promise of the operation that was chained last, which the next one waits for.
-    last_operation: Cell<Option<StoredPromise>>,
+    last_operation: RecordedCell<Option<StoredPromise>>,
 
     // https://w3c.github.io/webrtc-pc/#transceivers-set
     pub(super) transceivers: GcRefCell<Vec<Ref<RTCRtpTransceiver>>>,
@@ -415,13 +415,13 @@ impl RTCPeerConnection {
             connection_state: Cell::new(RTCPeerConnectionState::New),
             last_created_offer: RefCell::default(),
             last_created_answer: RefCell::default(),
-            current_local_description: Cell::new(None),
-            pending_local_description: Cell::new(None),
-            current_remote_description: Cell::new(None),
-            pending_remote_description: Cell::new(None),
+            current_local_description: RecordedCell::new(None),
+            pending_local_description: RecordedCell::new(None),
+            current_remote_description: RecordedCell::new(None),
+            pending_remote_description: RecordedCell::new(None),
             set_local_description_was_called: Cell::new(false),
             restart_ice: Cell::new(false),
-            last_operation: Cell::new(None),
+            last_operation: RecordedCell::new(None),
             transceivers: GcRefCell::default(),
             data_channels: GcRefCell::default(),
             remote_streams: GcRefCell::default(),

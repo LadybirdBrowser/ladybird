@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Trace, Value};
+use libjs_rust::api::{Gc, RecordedCell, Trace, Value};
 use libjs_rust::api::{TypedArrayBase, TypedArrayKind, create_typed_array};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::audio_data::WaveShaperCurve;
@@ -38,7 +38,7 @@ pub(crate) struct WaveShaperNode {
     node: AudioNode,
 
     // https://webaudio.github.io/web-audio-api/#dom-waveshapernode-curve
-    curve: Cell<StoredValue>,
+    curve: RecordedCell<StoredValue>,
 
     // When this attribute is set, an internal copy of the curve is created by the WaveShaperNode.
     #[gc(untraced)]
@@ -88,7 +88,7 @@ impl WaveShaperNode {
         // initialize the AudioNode this, with context and options as arguments.
         let node = allocate(cx.vm(), |defer_gc| Self {
             node: AudioNode::new(defer_gc, context, 2),
-            curve: Cell::new(StoredValue::NULL),
+            curve: RecordedCell::new(StoredValue::NULL),
             curve_copy: RefCell::new(None),
             curve_set: Cell::new(false),
             oversample: Cell::new(OverSampleType::None),

@@ -9,7 +9,7 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{DeferGc, GcRefCell, Throw, Trace, Value, Vm};
+use libjs_rust::api::{DeferGc, GcRefCell, RecordedCell, Throw, Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
@@ -49,7 +49,7 @@ pub(crate) struct ReadableStreamDefaultController {
     // https://streams.spec.whatwg.org/#readablestreamdefaultcontroller-strategysizealgorithm
     strategy_size_algorithm: GcRefCell<Option<SizeAlgorithm>>,
     // https://streams.spec.whatwg.org/#readablestreamdefaultcontroller-stream
-    stream: Cell<Option<Ref<ReadableStream>>>,
+    stream: RecordedCell<Option<Ref<ReadableStream>>>,
 }
 
 impl Wrappable for ReadableStreamDefaultController {}
@@ -66,7 +66,7 @@ impl ReadableStreamDefaultController {
             started: Cell::new(false),
             strategy_hwm: Cell::new(0.0),
             strategy_size_algorithm: GcRefCell::new(None),
-            stream: Cell::new(None),
+            stream: RecordedCell::new(None),
         }
     }
 

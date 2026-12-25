@@ -17,7 +17,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::{TimeMarchesOnReason, TrackElementAttribute};
 use libweb_rust::dom::node::NodeCell;
@@ -96,7 +96,7 @@ pub(crate) enum ReadinessState {
 #[derive(Trace)]
 pub(crate) struct TextTrack {
     event_target: CppEventTarget,
-    this: Cell<Option<Ref<TextTrack>>>,
+    this: RecordedCell<Option<Ref<TextTrack>>>,
 
     // https://html.spec.whatwg.org/multipage/media.html#text-track-kind
     #[gc(untraced = "an enum holds no cells")]
@@ -211,7 +211,7 @@ impl TextTrack {
     pub(crate) fn create(vm: &Vm, track_element: Option<CppCell>) -> Ref<TextTrack> {
         let track = allocate(vm, |_| TextTrack {
             event_target: CppEventTarget::new(),
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             kind: Cell::new(TextTrackKind::Subtitles),
             label: RefCell::default(),
             language: RefCell::default(),

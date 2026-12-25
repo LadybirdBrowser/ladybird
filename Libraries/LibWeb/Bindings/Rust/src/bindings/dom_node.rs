@@ -14,6 +14,7 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
     ErrorKind, ErrorType, Gc, JS_HOST_OBJECT_WRAPPABLE_OFFSET, NodeClassIds, Object, Realm, Throw, ThrowCompletionOr,
     Trace, Value, Visitor, Vm, wrappable_of,
@@ -190,6 +191,11 @@ unsafe impl<Class> Trace for DomNode<Class> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: A DomNode holds a live node, see above.
         unsafe { visitor.visit_foreign_cell(self.0.cast()) };
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: Nothing changes the node of a DomNode.
+        unsafe { EdgeStores::assume_immutable() }
     }
 }
 

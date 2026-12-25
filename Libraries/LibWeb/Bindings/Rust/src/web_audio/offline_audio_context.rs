@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, PromiseCapability, Trace, Vm};
+use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, PromiseCapability, RecordedCell, Trace, Vm};
 use libweb_webaudio::rendering::offline_audio_renderer::{OfflineAudioRenderer, OfflineAudioRendererClient};
 
 use super::audio_array::overwrite_float32_array;
@@ -50,7 +50,7 @@ pub(crate) struct OfflineAudioContext {
     length: u32,
     number_of_channels: u32,
     rendering_started: Cell<bool>,
-    rendered_buffer: Cell<Option<Ref<AudioBuffer>>>,
+    rendered_buffer: RecordedCell<Option<Ref<AudioBuffer>>>,
     #[gc(untraced)]
     renderer: RefCell<Option<Arc<OfflineAudioRenderer>>>,
 
@@ -133,7 +133,7 @@ impl OfflineAudioContext {
             length: context_options.length,
             number_of_channels: context_options.number_of_channels,
             rendering_started: Cell::new(false),
-            rendered_buffer: Cell::new(None),
+            rendered_buffer: RecordedCell::new(None),
             renderer: RefCell::new(None),
             suspend_promises: GcRefCell::new(Vec::new()),
         });

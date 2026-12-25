@@ -7,13 +7,13 @@
 
 //! DedicatedWorkerGlobalScope, https://html.spec.whatwg.org/multipage/workers.html#dedicatedworkerglobalscope
 
-use core::cell::{Cell, OnceCell};
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use ak::time::Duration;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, RecordedOnceCell, Trace, Value, Vm};
 use libweb_rust::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScopeCore;
 
 use crate::bindings::WebIdlResult;
@@ -33,7 +33,7 @@ use crate::platform::timer::CppTimer;
 #[derive(Trace)]
 pub(crate) struct DedicatedWorkerGlobalScope {
     worker_global_scope: WorkerGlobalScopeRef,
-    rendering_update_timer: OnceCell<CppTimer>,
+    rendering_update_timer: RecordedOnceCell<CppTimer>,
     rendering_update_is_scheduled: Cell<bool>,
 }
 
@@ -204,7 +204,7 @@ pub extern "C" fn web_html_dedicated_worker_global_scope_create(
 ) -> DedicatedWorkerGlobalScopeRef {
     DEDICATED_WORKER_GLOBAL_SCOPE_CLASS.allocate(global_scope.vm(), |_| DedicatedWorkerGlobalScope {
         worker_global_scope,
-        rendering_update_timer: OnceCell::new(),
+        rendering_update_timer: RecordedOnceCell::new(),
         rendering_update_is_scheduled: Cell::new(false),
     })
 }

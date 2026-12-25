@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{RecordedCell, Trace, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -123,7 +123,7 @@ pub(crate) struct VTTCue {
     text_alignment: Cell<AlignSetting>,
 
     // https://w3c.github.io/webvtt/#webvtt-cue-region
-    region: Cell<Option<Ref<VTTRegion>>>,
+    region: RecordedCell<Option<Ref<VTTRegion>>>,
 }
 
 inherits!(VTTCue, TextTrackCue, cue);
@@ -164,7 +164,7 @@ impl VTTCue {
             cue: TextTrackCue::new(start_time, end_time),
 
             // 7. Let cue’s WebVTT cue region be null.
-            region: Cell::new(None),
+            region: RecordedCell::new(None),
 
             // 8. Let cue’s WebVTT cue writing direction be horizontal.
             writing_direction: Cell::new(WritingDirection::Horizontal),

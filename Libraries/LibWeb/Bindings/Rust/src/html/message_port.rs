@@ -23,7 +23,8 @@ use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libipc_rust::transport::Transport;
 use libipc_rust::{Decoder, Encoder, TransportHandle};
 use libjs_rust::api::{
-    CellRoot, DeferGc, EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, Realm, Trace, Value, Vm, is_host_instance_of,
+    CellRoot, DeferGc, EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, Realm, RecordedCell, Trace, Value, Vm,
+    is_host_instance_of,
 };
 
 use crate::bindings::event_target::{CppEventTarget, GetTheParent, set_event_handler_attribute};
@@ -58,7 +59,7 @@ pub(crate) struct MessagePort {
     message_event_target: GcRefCell<CppEventTarget>,
 
     // The port this port is entangled with, if that port is in this agent. A port entangled over a transport has none.
-    remote_port: Cell<Option<Ref<MessagePort>>>,
+    remote_port: RecordedCell<Option<Ref<MessagePort>>>,
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#has-been-shipped
     has_been_shipped: Cell<bool>,
@@ -150,7 +151,7 @@ impl MessagePort {
             message_event_target: GcRefCell::new(event_target.clone()),
             event_target,
             realm,
-            remote_port: Cell::new(None),
+            remote_port: RecordedCell::new(None),
             has_been_shipped: Cell::new(false),
             has_ever_been_entangled: Cell::new(false),
             fail_next_transfer_for_testing: Cell::new(false),

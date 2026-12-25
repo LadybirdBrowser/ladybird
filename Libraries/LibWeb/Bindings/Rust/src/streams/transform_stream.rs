@@ -9,7 +9,7 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{Gc, Realm, Throw, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, Throw, Trace, Value, Vm};
 
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of, wrap};
@@ -44,20 +44,20 @@ use crate::streams::writable_stream_default_controller::writable_stream_default_
 #[derive(Trace)]
 pub(crate) struct TransformStream {
     /// The realm of the stream, which its promises and the results of its operations are created in.
-    realm: Cell<Gc<Realm>>,
+    realm: RecordedCell<Gc<Realm>>,
     // https://streams.spec.whatwg.org/#transformstream-backpressure
     #[gc(untraced)]
     backpressure: Cell<Option<bool>>,
     // https://streams.spec.whatwg.org/#transformstream-backpressurechangepromise
-    backpressure_change_promise: Cell<Option<StoredPromise>>,
+    backpressure_change_promise: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#transformstream-controller
-    controller: Cell<Option<Ref<TransformStreamDefaultController>>>,
+    controller: RecordedCell<Option<Ref<TransformStreamDefaultController>>>,
     // https://streams.spec.whatwg.org/#transformstream-detached
     detached: Cell<bool>,
     // https://streams.spec.whatwg.org/#transformstream-readable
-    readable: Cell<Option<Ref<ReadableStream>>>,
+    readable: RecordedCell<Option<Ref<ReadableStream>>>,
     // https://streams.spec.whatwg.org/#transformstream-writable
-    writable: Cell<Option<Ref<WritableStream>>>,
+    writable: RecordedCell<Option<Ref<WritableStream>>>,
 }
 
 impl Wrappable for TransformStream {}
@@ -65,13 +65,13 @@ impl Wrappable for TransformStream {}
 impl TransformStream {
     pub(crate) fn new(realm: Gc<Realm>) -> Self {
         Self {
-            realm: Cell::new(realm),
+            realm: RecordedCell::new(realm),
             backpressure: Cell::new(Some(false)),
-            backpressure_change_promise: Cell::new(None),
-            controller: Cell::new(None),
+            backpressure_change_promise: RecordedCell::new(None),
+            controller: RecordedCell::new(None),
             detached: Cell::new(false),
-            readable: Cell::new(None),
-            writable: Cell::new(None),
+            readable: RecordedCell::new(None),
+            writable: RecordedCell::new(None),
         }
     }
 

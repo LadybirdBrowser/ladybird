@@ -12,7 +12,8 @@ use std::collections::VecDeque;
 use core::cell::Cell;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, NativeFunction, PropertyKey, Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, NativeFunction, PropertyKey, RecordedCell,
+    Trace, Value, Vm,
 };
 
 use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callbacks};
@@ -78,7 +79,7 @@ pub(crate) struct PipeTo {
     signal: GcRefCell<Option<Ref<AbortSignal>>>,
     #[gc(untraced)]
     signal_algorithm_id: Cell<Option<u64>>,
-    last_write_promise: Cell<Option<StoredPromise>>,
+    last_write_promise: RecordedCell<Option<StoredPromise>>,
     unwritten_chunks: GcRefCell<VecDeque<StoredValue>>,
     #[gc(untraced)]
     prevent_close: bool,
@@ -558,7 +559,7 @@ pub(crate) fn readable_stream_pipe_to(
         writer,
         signal: GcRefCell::new(None),
         signal_algorithm_id: Cell::new(None),
-        last_write_promise: Cell::new(None),
+        last_write_promise: RecordedCell::new(None),
         unwritten_chunks: GcRefCell::new(VecDeque::new()),
         prevent_close,
         prevent_abort,

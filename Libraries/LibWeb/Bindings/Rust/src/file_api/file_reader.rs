@@ -16,7 +16,7 @@ use ak::{Base64Alphabet, Utf16String, encode_base64};
 use encoding_rs::{Encoding, UTF_8};
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must as _, Object, PropertyKey,
-    Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
+    Realm, RecordedCell, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
 };
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::url::ExcludeFragment;
@@ -83,7 +83,7 @@ pub(crate) struct FileReader {
     #[gc(untraced)]
     pending_tasks: RefCell<Vec<TaskId>>,
     // The read operation being processed, which abort() terminates, and which a later read replaces.
-    current_read: Cell<Option<ReadOperationRef>>,
+    current_read: RecordedCell<Option<ReadOperationRef>>,
 
     // A FileReader has an associated state, that is "empty", "loading", or "done". It is initially "empty".
     // https://w3c.github.io/FileAPI/#filereader-state
@@ -228,7 +228,7 @@ impl FileReader {
             event_target: CppEventTarget::new(),
             realm,
             pending_tasks: RefCell::new(Vec::new()),
-            current_read: Cell::new(None),
+            current_read: RecordedCell::new(None),
             state: Cell::new(State::Empty),
             result: RefCell::new(None),
             result_array_buffers: WorldEntries::default(),

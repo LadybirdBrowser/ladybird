@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, Gc, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, RecordedCell, Trace, Vm};
 
 use super::audio_worklet_global_scope::{AudioParamDescriptor, AudioWorkletGlobalScope};
 use super::base_audio_context::AnyBaseAudioContext;
@@ -26,7 +26,7 @@ pub(crate) struct AudioWorklet {
     port: Ref<MessagePort>,
 
     // https://html.spec.whatwg.org/multipage/worklets.html#concept-worklet-global-scopes
-    global_scope: Cell<Option<Gc<EmbedderCell<AudioWorkletGlobalScope>>>>,
+    global_scope: RecordedCell<Option<Gc<EmbedderCell<AudioWorkletGlobalScope>>>>,
 
     // https://webaudio.github.io/web-audio-api/#node-name-to-parameter-descriptor-map
     #[gc(untraced)]
@@ -45,7 +45,7 @@ impl AudioWorklet {
             worklet: Worklet::new(realm),
             context,
             port,
-            global_scope: Cell::new(None),
+            global_scope: RecordedCell::new(None),
             node_name_to_parameter_descriptor_map: RefCell::new(Vec::new()),
         });
         worklet.worklet.set_this(AnyWorklet::AudioWorklet(worklet));

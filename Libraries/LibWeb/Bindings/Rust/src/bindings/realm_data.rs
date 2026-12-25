@@ -11,8 +11,8 @@
 use core::cell::{Cell, RefCell};
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, FunctionObject, Gc, GcRefCell, GcWeak, Object, Promise, Realm, Trace,
-    Vm, WeakMap,
+    EmbedderCell, EmbedderClass, EmbedderValue, FunctionObject, Gc, GcRefCell, GcWeak, Object, Promise, Realm,
+    RecordedCell, Trace, Vm, WeakMap,
 };
 
 use crate::bindings::interface::Ref;
@@ -54,37 +54,37 @@ pub(crate) struct RealmData {
     /// The objects that the bindings created in the realm on first use.
     pub(crate) intrinsics: Intrinsics,
     /// https://streams.spec.whatwg.org/#count-queuing-strategy-size-function
-    pub(crate) count_queuing_strategy_size_function: Cell<Option<Gc<FunctionObject>>>,
+    pub(crate) count_queuing_strategy_size_function: RecordedCell<Option<Gc<FunctionObject>>>,
     /// https://streams.spec.whatwg.org/#byte-length-queuing-strategy-size-function
-    pub(crate) byte_length_queuing_strategy_size_function: Cell<Option<Gc<FunctionObject>>>,
+    pub(crate) byte_length_queuing_strategy_size_function: RecordedCell<Option<Gc<FunctionObject>>>,
     /// The NativeError prototypes and constructors of the WebAssembly error types,
     /// https://webassembly.github.io/spec/js-api/#error-objects
-    pub(crate) webassembly_error_prototypes: [Cell<Option<Gc<Object>>>; 4],
-    pub(crate) webassembly_error_constructors: [Cell<Option<Gc<Object>>>; 4],
+    pub(crate) webassembly_error_prototypes: [RecordedCell<Option<Gc<Object>>>; 4],
+    pub(crate) webassembly_error_constructors: [RecordedCell<Option<Gc<Object>>>; 4],
     /// The Tag object of the JavaScript exception tag, https://webassembly.github.io/spec/js-api/#javascript-exception-tag
-    pub(crate) webassembly_js_tag: Cell<Option<Ref<Tag>>>,
+    pub(crate) webassembly_js_tag: RecordedCell<Option<Ref<Tag>>>,
     /// https://w3c.github.io/performance-timeline/#performance-timeline
-    pub(crate) performance_timeline: Cell<Option<PerformanceTimelineRef>>,
+    pub(crate) performance_timeline: RecordedCell<Option<PerformanceTimelineRef>>,
     /// https://w3c.github.io/performance-timeline/#supportedentrytypes-attribute
-    pub(crate) performance_observer_supported_entry_types: Cell<Option<Gc<Object>>>,
+    pub(crate) performance_observer_supported_entry_types: RecordedCell<Option<Gc<Object>>>,
     /// https://w3c.github.io/event-timing/#sec-modifications-HTML
-    pub(crate) event_timing_state: Cell<Option<WindowEventTimingStateRef>>,
+    pub(crate) event_timing_state: RecordedCell<Option<WindowEventTimingStateRef>>,
     /// What the Window of the realm keeps of requestIdleCallback(), if this is its principal realm and it was asked
     /// for an idle callback.
-    pub(crate) idle_callbacks: Cell<Option<WindowIdleCallbacksRef>>,
+    pub(crate) idle_callbacks: RecordedCell<Option<WindowIdleCallbacksRef>>,
     /// The animation frame callbacks of the Window or the DedicatedWorkerGlobalScope of the realm, if this is its
     /// relevant realm and it was asked for one.
-    pub(crate) animation_frame_callbacks: Cell<Option<AnimationFrameCallbacksRef>>,
+    pub(crate) animation_frame_callbacks: RecordedCell<Option<AnimationFrameCallbacksRef>>,
     /// The timers of the Window, the WorkerGlobalScope or the WorkletGlobalScope of the realm, if this is its relevant
     /// realm and it armed one.
-    pub(crate) timers: Cell<Option<GlobalTimersRef>>,
+    pub(crate) timers: RecordedCell<Option<GlobalTimersRef>>,
     /// The objects that the Window or the WorkerGlobalScope of the realm created on first use, if this is its relevant
     /// realm and it created one.
-    pub(crate) global_scope_objects: Cell<Option<Gc<EmbedderCell<GlobalScopeObjects>>>>,
+    pub(crate) global_scope_objects: RecordedCell<Option<Gc<EmbedderCell<GlobalScopeObjects>>>>,
     /// https://w3c.github.io/paint-timing/#sec-reporting-paint-timing
-    pub(crate) paint_timing_state: Cell<Option<DocumentPaintTimingStateRef>>,
+    pub(crate) paint_timing_state: RecordedCell<Option<DocumentPaintTimingStateRef>>,
     /// https://w3c.github.io/gamepad/#internal-slots
-    pub(crate) navigator_gamepad: Cell<Option<NavigatorGamepadRef>>,
+    pub(crate) navigator_gamepad: RecordedCell<Option<NavigatorGamepadRef>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-plugin-objects
     pub(crate) pdf_viewer_plugin_objects: GcRefCell<Vec<Ref<Plugin>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-mime-type-objects
@@ -102,20 +102,20 @@ pub(crate) struct RealmData {
     pub(crate) has_no_decoded_svg_documents: Cell<bool>,
     /// The clones in the realm of the values that objects store once for every wrapper world, keyed by the value, if
     /// the realm is of a world that read such a value of another world, see crate::bindings::world_value.
-    pub(crate) world_value_clones: Cell<Option<Gc<WeakMap>>>,
+    pub(crate) world_value_clones: RecordedCell<Option<Gc<WeakMap>>>,
     #[gc(untraced)]
     pub(crate) page_access_active: Cell<bool>,
-    pub(crate) extension_request_sites: Cell<Option<Gc<WeakMap>>>,
+    pub(crate) extension_request_sites: RecordedCell<Option<Gc<WeakMap>>>,
     /// The arrays of the realm that view the adoptedStyleSheets of the main world, keyed by its array, if the realm is
     /// of a world that read such an array, see crate::dom::adopted_style_sheets.
-    pub(crate) adopted_style_sheets_views: Cell<Option<Gc<WeakMap>>>,
+    pub(crate) adopted_style_sheets_views: RecordedCell<Option<Gc<WeakMap>>>,
     /// The arrays of other worlds that view the observable arrays of adoptedStyleSheets of the realm, an internal Array
     /// keyed by the array of the realm, if script of another world read one, see crate::dom::adopted_style_sheets.
-    pub(crate) adopted_style_sheets_world_views: Cell<Option<Gc<WeakMap>>>,
+    pub(crate) adopted_style_sheets_world_views: RecordedCell<Option<Gc<WeakMap>>>,
     /// The promises of the realm that mirror the promises that objects store once for every wrapper world, keyed by the
     /// stored promise, if the realm is of a world that read such a promise of another world, see
     /// crate::bindings::world_value.
-    pub(crate) world_promise_mirrors: Cell<Option<Gc<WeakMap>>>,
+    pub(crate) world_promise_mirrors: RecordedCell<Option<Gc<WeakMap>>>,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-global-import-map
     #[gc(untraced)]
     pub(crate) import_map: RefCell<ImportMap>,
@@ -137,7 +137,7 @@ pub(crate) struct RealmData {
     /// https://w3c.github.io/ServiceWorker/#environment-settings-object-service-worker-registration-object-map
     pub(crate) service_worker_registration_objects: GcRefCell<Vec<Ref<ServiceWorkerRegistration>>>,
     /// The ServiceWorkerContainer whose service worker client is the realm's settings object.
-    pub(crate) service_worker_container: Cell<Option<Ref<ServiceWorkerContainer>>>,
+    pub(crate) service_worker_container: RecordedCell<Option<Ref<ServiceWorkerContainer>>>,
     /// https://w3c.github.io/ServiceWorker/#dfn-client-message-queue
     #[gc(untraced)]
     pub(crate) service_worker_client_message_queue: ClientMessageQueue,
@@ -181,7 +181,7 @@ pub(crate) fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Rea
 }
 
 /// The weak map of the realm in the slot of its data, which the first use creates.
-pub(crate) fn weak_map_in(vm: &Vm, realm: Gc<Realm>, slot: &Cell<Option<Gc<WeakMap>>>) -> Gc<WeakMap> {
+pub(crate) fn weak_map_in(vm: &Vm, realm: Gc<Realm>, slot: &RecordedCell<Option<Gc<WeakMap>>>) -> Gc<WeakMap> {
     if let Some(map) = slot.get() {
         return map;
     }

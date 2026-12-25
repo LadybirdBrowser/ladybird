@@ -14,7 +14,7 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{self as raw, Gc, GcWeak, ThrowCompletionOr, Trace, Vm};
+use libjs_rust::api::{self as raw, Gc, GcWeak, RecordedCell, ThrowCompletionOr, Trace, Vm};
 use libweb_rust::crypto::crypto::generate_random_uuid;
 
 use super::canvas_capture_media_stream_track::CanvasCaptureMediaStreamTrack;
@@ -76,7 +76,7 @@ impl DisplayCaptureSurface {
 #[derive(Trace)]
 pub(crate) struct MediaStreamTrack {
     event_target: CppEventTarget,
-    this: Cell<Option<AnyMediaStreamTrack>>,
+    this: RecordedCell<Option<AnyMediaStreamTrack>>,
     media: CppCell,
 
     // [[Kind]]
@@ -145,7 +145,7 @@ impl MediaStreamTrack {
         // NB: TrackMedia holds [[Source]], which whoever makes the track gives it.
         Self {
             event_target: CppEventTarget::new(),
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             // SAFETY: LibWeb returns a new, live TrackMedia.
             media: unsafe { CppCell::from_raw(web_track_media_create()) },
 

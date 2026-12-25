@@ -8,10 +8,8 @@
 
 //! PromiseRejectionEvent, https://html.spec.whatwg.org/multipage/webappapis.html#promiserejectionevent
 
-use core::cell::Cell;
-
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -34,7 +32,7 @@ pub(crate) struct PromiseRejectionEvent {
     promise: StoredValue,
     reason: StoredValue,
     /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
-    world_realm: Cell<Option<Gc<Realm>>>,
+    world_realm: RecordedCell<Option<Gc<Realm>>>,
 }
 
 inherits_event!(PromiseRejectionEvent, Event, event);
@@ -53,7 +51,7 @@ impl PromiseRejectionEvent {
             event,
             promise: event_init.promise,
             reason: event_init.reason.unwrap_or(StoredValue::UNDEFINED),
-            world_realm: Cell::new(None),
+            world_realm: RecordedCell::new(None),
         })
     }
 

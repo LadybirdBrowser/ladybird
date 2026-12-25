@@ -14,9 +14,10 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::Utf16String;
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, Throw, Trace, Value, Visitor,
-    Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Throw, Trace,
+    Value, Visitor, Vm,
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
@@ -162,6 +163,11 @@ struct NavigationApiKey(Utf16String);
 // SAFETY: A string holds no cells.
 unsafe impl Trace for NavigationApiKey {
     fn trace(&self, _: &mut Visitor) {}
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: The value holds no cells.
+        unsafe { EdgeStores::assume_no_edges() }
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-api-method-tracker
@@ -170,10 +176,10 @@ pub(crate) struct NavigationApiMethodTracker {
     navigation: Ref<Navigation>,
     #[gc(untraced = "a string holds no cells")]
     key: Option<Utf16String>,
-    info: Cell<StoredValue>,
+    info: RecordedCell<StoredValue>,
     #[gc(untraced = "serialized state holds no cells")]
     serialized_state: RefCell<Option<Vec<u8>>>,
-    committed_to_entry: Cell<Option<Ref<NavigationHistoryEntry>>>,
+    committed_to_entry: RecordedCell<Option<Ref<NavigationHistoryEntry>>>,
     committed_promise: StoredPromise,
     finished_promise: StoredPromise,
     #[gc(untraced)]
@@ -230,14 +236,14 @@ pub(crate) struct Navigation {
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-navigation-transition
     // Each Navigation has a transition, which is a NavigationTransition or null, initially null.
-    transition: Cell<Option<Ref<NavigationTransition>>>,
+    transition: RecordedCell<Option<Ref<NavigationTransition>>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-activation
     // Each Navigation has an associated activation, which is null or a NavigationActivation object, initially null.
-    activation: Cell<Option<Ref<NavigationActivation>>>,
+    activation: RecordedCell<Option<Ref<NavigationActivation>>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#ongoing-navigate-event
-    ongoing_navigate_event: Cell<Option<Ref<NavigateEvent>>>,
+    ongoing_navigate_event: RecordedCell<Option<Ref<NavigateEvent>>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#focus-changed-during-ongoing-navigation
     #[gc(untraced)]
@@ -248,7 +254,7 @@ pub(crate) struct Navigation {
     suppress_normal_scroll_restoration_during_ongoing_navigation: Cell<bool>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#ongoing-api-method-tracker
-    ongoing_api_method_tracker: Cell<Option<TrackerRef>>,
+    ongoing_api_method_tracker: RecordedCell<Option<TrackerRef>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#upcoming-traverse-api-method-trackers
     upcoming_traverse_api_method_trackers: GcRefCell<HashMap<NavigationApiKey, TrackerRef>>,
@@ -350,12 +356,12 @@ impl Navigation {
             window,
             entry_list: GcRefCell::new(Vec::new()),
             current_entry_index: Cell::new(-1),
-            transition: Cell::new(None),
-            activation: Cell::new(None),
-            ongoing_navigate_event: Cell::new(None),
+            transition: RecordedCell::new(None),
+            activation: RecordedCell::new(None),
+            ongoing_navigate_event: RecordedCell::new(None),
             focus_changed_during_ongoing_navigation: Cell::new(false),
             suppress_normal_scroll_restoration_during_ongoing_navigation: Cell::new(false),
-            ongoing_api_method_tracker: Cell::new(None),
+            ongoing_api_method_tracker: RecordedCell::new(None),
             upcoming_traverse_api_method_trackers: GcRefCell::new(HashMap::new()),
             was_initial_about_blank_opened: Cell::new(false),
         });
@@ -972,9 +978,9 @@ impl Navigation {
         NAVIGATION_API_METHOD_TRACKER_CLASS.allocate(vm, |_| NavigationApiMethodTracker {
             navigation: self.this(vm),
             key: None,
-            info: Cell::new(info),
+            info: RecordedCell::new(info),
             serialized_state: RefCell::new(serialized_state),
-            committed_to_entry: Cell::new(None),
+            committed_to_entry: RecordedCell::new(None),
             committed_promise,
             finished_promise,
             pending: Cell::new(pending),
@@ -1011,9 +1017,9 @@ impl Navigation {
         let api_method_tracker = NAVIGATION_API_METHOD_TRACKER_CLASS.allocate(vm, |_| NavigationApiMethodTracker {
             navigation: self.this(vm),
             key: Some(destination_key.clone()),
-            info: Cell::new(info),
+            info: RecordedCell::new(info),
             serialized_state: RefCell::new(None),
-            committed_to_entry: Cell::new(None),
+            committed_to_entry: RecordedCell::new(None),
             committed_promise,
             finished_promise,
             pending: Cell::new(false),

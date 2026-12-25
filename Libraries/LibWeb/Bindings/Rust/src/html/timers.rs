@@ -13,8 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
 use ak::time::{Duration, MonotonicTime};
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Object, Realm, Trace, Utf16View, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Object, Realm, Trace, Utf16View, Value, Visitor, Vm,
 };
 
 use crate::bindings::WebIdlResult;
@@ -115,9 +116,20 @@ struct DocumentState {
 
 /// The arguments of a timer whose handler is a Function, which the timer initialization steps keep in the task that
 /// invokes the handler, and pass again when they run for a repeating timer.
-#[derive(Trace)]
 pub(crate) struct TimerArguments {
     values: Box<[StoredValue]>,
+}
+
+// SAFETY: Visits every argument.
+unsafe impl Trace for TimerArguments {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.values.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: The arguments are made before the cell, and nothing changes them.
+        unsafe { EdgeStores::assume_immutable() }
+    }
 }
 
 static TIMER_ARGUMENTS_CLASS: EmbedderClass<TimerArguments> = EmbedderClass::new("HTMLTimerArguments");

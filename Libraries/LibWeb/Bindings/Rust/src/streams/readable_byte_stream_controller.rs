@@ -13,8 +13,8 @@ use core::cell::Cell;
 
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType,
-    FunctionObject, Gc, GcRefCell, MarkedVec, Must, Throw, Trace, TypedArrayBase, Value, Vm, clone_array_buffer,
-    construct,
+    FunctionObject, Gc, GcRefCell, MarkedVec, Must, RecordedCell, Throw, Trace, TypedArrayBase, Value, Vm,
+    clone_array_buffer, construct,
 };
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
@@ -50,7 +50,7 @@ pub(crate) enum ReaderType {
 #[derive(Trace)]
 pub(crate) struct PullIntoDescriptor {
     // https://streams.spec.whatwg.org/#pull-into-descriptor-buffer
-    pub(crate) buffer: Cell<Gc<ArrayBuffer>>,
+    pub(crate) buffer: RecordedCell<Gc<ArrayBuffer>>,
     // https://streams.spec.whatwg.org/#pull-into-descriptor-buffer-byte-length
     #[gc(untraced)]
     pub(crate) buffer_byte_length: Cell<u64>,
@@ -104,7 +104,7 @@ pub(crate) struct ReadableByteStreamController {
     #[gc(untraced)]
     auto_allocate_chunk_size: Cell<Option<u64>>,
     // https://streams.spec.whatwg.org/#readablebytestreamcontroller-byobrequest
-    byob_request: Cell<Option<Ref<ReadableStreamBYOBRequest>>>,
+    byob_request: RecordedCell<Option<Ref<ReadableStreamBYOBRequest>>>,
     // https://streams.spec.whatwg.org/#readablebytestreamcontroller-cancelalgorithm
     cancel_algorithm: GcRefCell<Option<CancelAlgorithm>>,
     // https://streams.spec.whatwg.org/#readablebytestreamcontroller-closerequested
@@ -128,7 +128,7 @@ pub(crate) struct ReadableByteStreamController {
     #[gc(untraced)]
     strategy_hwm: Cell<f64>,
     // https://streams.spec.whatwg.org/#readablebytestreamcontroller-stream
-    stream: Cell<Option<Ref<ReadableStream>>>,
+    stream: RecordedCell<Option<Ref<ReadableStream>>>,
 }
 
 impl Wrappable for ReadableByteStreamController {}
@@ -137,7 +137,7 @@ impl ReadableByteStreamController {
     pub(crate) fn new(_: &DeferGc<'_>) -> Self {
         Self {
             auto_allocate_chunk_size: Cell::new(None),
-            byob_request: Cell::new(None),
+            byob_request: RecordedCell::new(None),
             cancel_algorithm: GcRefCell::new(None),
             close_requested: Cell::new(false),
             pull_again: Cell::new(false),
@@ -148,7 +148,7 @@ impl ReadableByteStreamController {
             queue_total_size: Cell::new(0.0),
             started: Cell::new(false),
             strategy_hwm: Cell::new(0.0),
-            stream: Cell::new(None),
+            stream: RecordedCell::new(None),
         }
     }
 
@@ -333,7 +333,7 @@ impl ReadableByteStreamController {
             //    view constructor         %Uint8Array%
             //    reader type              "default"
             let pull_into_descriptor = PULL_INTO_DESCRIPTOR_CLASS.allocate(vm, |_| PullIntoDescriptor {
-                buffer: Cell::new(buffer),
+                buffer: RecordedCell::new(buffer),
                 buffer_byte_length: Cell::new(auto_allocate_chunk_size),
                 byte_offset: Cell::new(0),
                 byte_length: Cell::new(auto_allocate_chunk_size),
@@ -1358,7 +1358,7 @@ pub(crate) fn readable_byte_stream_controller_pull_into(
     //     view constructor         ctor
     //     reader type              "byob"
     let pull_into_descriptor = PULL_INTO_DESCRIPTOR_CLASS.allocate(vm, |_| PullIntoDescriptor {
-        buffer: Cell::new(buffer),
+        buffer: RecordedCell::new(buffer),
         buffer_byte_length: Cell::new(buffer.byte_length() as u64),
         byte_offset: Cell::new(byte_offset),
         byte_length: Cell::new(byte_length),

@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -63,14 +63,14 @@ pub(crate) struct ServiceWorkerRegistration {
     update_via_cache: Cell<ServiceWorkerUpdateViaCache>,
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-installing
-    installing: Cell<Option<Ref<ServiceWorker>>>,
+    installing: RecordedCell<Option<Ref<ServiceWorker>>>,
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-waiting
-    waiting: Cell<Option<Ref<ServiceWorker>>>,
+    waiting: RecordedCell<Option<Ref<ServiceWorker>>>,
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-active
-    active: Cell<Option<Ref<ServiceWorker>>>,
+    active: RecordedCell<Option<Ref<ServiceWorker>>>,
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-navigationpreload
-    navigation_preload: Cell<Option<Ref<NavigationPreloadManager>>>,
+    navigation_preload: RecordedCell<Option<Ref<NavigationPreloadManager>>>,
 }
 
 impl Wrappable for ServiceWorkerRegistration {
@@ -349,10 +349,10 @@ pub(crate) fn get_the_service_worker_registration_object(
         id: registration.id,
         scope_url: UsvString::from_utf8(&registration.scope_url),
         update_via_cache: Cell::new(registration.update_via_cache),
-        installing: Cell::new(None),
-        waiting: Cell::new(None),
-        active: Cell::new(None),
-        navigation_preload: Cell::new(None),
+        installing: RecordedCell::new(None),
+        waiting: RecordedCell::new(None),
+        active: RecordedCell::new(None),
+        navigation_preload: RecordedCell::new(None),
     });
     registration_object.event_target.set_owner(registration_object);
     REGISTRATION_OBJECTS.with_borrow_mut(|objects| objects.add(vm, registration_object));

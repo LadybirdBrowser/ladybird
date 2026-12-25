@@ -7,7 +7,7 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::DocumentCell;
 
@@ -27,7 +27,7 @@ use crate::html::visibility_state::VisibilityState;
 #[derive(Trace)]
 pub(crate) struct DocumentViewTransitions {
     // https://drafts.csswg.org/css-view-transitions-1/#document-active-view-transition
-    active_view_transition: Cell<Option<Ref<ViewTransition>>>,
+    active_view_transition: RecordedCell<Option<Ref<ViewTransition>>>,
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-show-view-transition-tree
     #[gc(untraced)]
@@ -55,7 +55,7 @@ impl CppDocument {
     fn ensure_view_transitions(&self, vm: &Vm) -> DocumentViewTransitionsRef {
         self.view_transitions().unwrap_or_else(|| {
             let view_transitions = DOCUMENT_VIEW_TRANSITIONS_CLASS.allocate(vm, |_| DocumentViewTransitions {
-                active_view_transition: Cell::new(None),
+                active_view_transition: RecordedCell::new(None),
                 show_view_transition_tree: Cell::new(false),
                 update_callback_queue: GcRefCell::default(),
             });

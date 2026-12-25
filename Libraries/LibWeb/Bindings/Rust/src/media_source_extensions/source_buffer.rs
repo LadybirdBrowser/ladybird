@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use ak::time::Duration;
-use libjs_rust::api::{Gc, Realm, Throw, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, Throw, Trace, Value, Vm};
 use libmedia_rust::media_source_extensions::source_buffer_processor as processor;
 use libmedia_rust::track::Track;
 use libmediaclient_rust::remote_source_buffer::RemoteSourceBuffer;
@@ -365,7 +365,7 @@ impl Deref for AnySourceBuffer {
 #[derive(Trace)]
 pub(crate) struct SourceBuffer {
     event_target: CppEventTarget,
-    this: Cell<Option<Ref<SourceBuffer>>>,
+    this: RecordedCell<Option<Ref<SourceBuffer>>>,
     media_source: AnyMediaSource,
     #[gc(untraced = "the engine holds no cells")]
     engine: OnceCell<SourceBufferEngine>,
@@ -453,7 +453,7 @@ impl SourceBuffer {
     pub(crate) fn create(vm: &Vm, media_source: AnyMediaSource) -> Ref<Self> {
         let source_buffer = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             media_source,
             engine: OnceCell::new(),
             updating: Cell::new(false),

@@ -46,6 +46,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use libgc_api::ForeignCellRoot;
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
     CellRoot, EmbedderCell, ErrorKind, ErrorType, Gc, GcWeak, Object, Realm, Throw, ThrowCompletionOr, Trace, Value,
     Visitor, Vm,
@@ -87,6 +88,11 @@ unsafe impl<T: Entity + 'static> Trace for EntityRef<T> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.visit(visitor);
     }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: A handle is a plain value, which nothing changes in place.
+        unsafe { EdgeStores::assume_immutable() }
+    }
 }
 
 impl<T: Entity + 'static> EntityRef<T> {
@@ -109,6 +115,11 @@ unsafe impl Trace for CellReference {
         let cell = NonNull::new(self.0 as *mut c_void).expect("a reference is the address of a cell");
         // SAFETY: The reference is the address of a live cell of the heap.
         unsafe { visitor.visit_foreign_cell(cell) };
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: A reference is a plain value, which nothing changes in place.
+        unsafe { EdgeStores::assume_immutable() }
     }
 }
 
