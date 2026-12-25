@@ -51,7 +51,6 @@
 #include <LibWeb/HTML/Scripting/ScriptRegistry.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
@@ -407,7 +406,6 @@ public:
     void set_cookie_version_index(Core::SharedVersionIndex cookie_version_index) { m_cookie_version_index = cookie_version_index; }
     void reset_cookie_version() { m_cookie_version = Core::INVALID_SHARED_VERSION; }
 
-    Utf16String const& referrer() const { return m_referrer; }
     void set_referrer(Utf16String);
 
     void set_url(URL::URL const& url);
@@ -421,8 +419,6 @@ public:
     // Lent until the document base URL changes.
     StringView serialized_base_url() const;
     // What a hover of the render clock tells the page the link it is over with.
-
-    Utf16String url_string_for_bindings() const { return utf16_string_from_url_ascii(m_url.to_string()); }
 
     URL::Origin const& origin() const;
     void set_origin(URL::Origin const& origin);
@@ -782,8 +778,6 @@ public:
     void report_finished_loading();
     void notify_of_readiness();
 
-    Optional<AK::UnixDateTime> last_modified() const { return m_last_modified; }
-
     [[nodiscard]] GC::Ptr<HTML::Window> window() const { return m_document_core.window; }
 
     void set_window(HTML::Window&);
@@ -797,16 +791,12 @@ public:
     GC::Ptr<HTML::WindowProxy const> default_view() const;
     GC::Ptr<HTML::WindowProxy> default_view();
 
-    Utf16FlyString const& content_type() const { return m_content_type; }
-    void set_content_type(Utf16FlyString content_type) { m_content_type = move(content_type); }
+    Utf16FlyString const& content_type() const { return m_document_core.content_type; }
+    void set_content_type(Utf16FlyString content_type) { m_document_core.content_type = move(content_type); }
 
-    bool has_encoding() const { return m_encoding.has_value(); }
-    Optional<Utf16String> const& encoding() const { return m_encoding; }
-    Utf16String encoding_or_default() const { return m_encoding.value_or("UTF-8"_utf16); }
-    void set_encoding(Optional<Utf16String> encoding) { m_encoding = move(encoding); }
-
-    // NOTE: These are intended for the JS bindings
-    Utf16String character_set() const { return encoding_or_default(); }
+    Optional<Utf16String> const& encoding() const { return m_document_core.encoding; }
+    Utf16String encoding_or_default() const { return m_document_core.encoding.value_or("UTF-8"_utf16); }
+    void set_encoding(Optional<Utf16String> encoding) { m_document_core.encoding = move(encoding); }
 
     bool ready_for_post_load_tasks() const { return m_ready_for_post_load_tasks; }
     bool active_parser_was_aborted() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted); }
@@ -1220,7 +1210,6 @@ public:
     void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
 
     bool design_mode_enabled_state() const { return in_editable_subtree(); }
-    Utf16FlyString design_mode() const;
     WebIDL::ExceptionOr<void> set_design_mode(Utf16View);
 
     GC::Ptr<Element const> scrolling_element() const;
@@ -1707,9 +1696,6 @@ private:
     GC::Ptr<Document> m_associated_inert_template_document;
 
     bool m_has_service_worker_jobs_waiting_for_dom_content_loaded { false };
-    Utf16FlyString m_content_type { "application/xml"_utf16_fly_string };
-    Optional<Utf16String> m_encoding;
-
     bool m_ready_for_post_load_tasks { false };
     bool m_opened_contents_still_loading { false };
 
@@ -1776,9 +1762,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-coop
     HTML::OpenerPolicy m_opener_policy;
-
-    // https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
-    Utf16String m_referrer;
 
     // https://dom.spec.whatwg.org/#concept-document-origin
     URL::Origin m_origin { URL::Origin::create_opaque() };
@@ -1922,8 +1905,6 @@ private:
     // Class/id tokens already covered by the cached content blocker stylesheet.
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_classes;
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_ids;
-
-    Optional<AK::UnixDateTime> m_last_modified;
 
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
 

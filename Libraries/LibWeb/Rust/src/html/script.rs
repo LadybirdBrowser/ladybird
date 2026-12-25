@@ -130,9 +130,6 @@ unsafe extern "C" {
     /// https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
     pub(crate) fn web_dom_element_unblock_rendering(element: NonNull<NodeCell>);
 
-    /// The name of the encoding of `document`, whose reference passes to the caller.
-    /// https://dom.spec.whatwg.org/#concept-document-encoding
-    fn web_dom_document_encoding_or_default(document: NonNull<NodeCell>) -> usize;
     /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
     /// sheet no longer blocks scripts.
     pub(crate) fn web_dom_document_schedule_html_parser_end_check(document: NonNull<NodeCell>);
@@ -1030,10 +1027,8 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
     //     charset attribute.
     //     If el does not have a charset attribute, or if getting an encoding failed, then let encoding be el's node
     //     document's the encoding.
-    let encoding = encoding_of_charset_attribute(main_thread, element).unwrap_or_else(|| {
-        // SAFETY: The document is live, and the reference to the string passes to the caller.
-        unsafe { ak::Utf16String::from_raw_owned(web_dom_document_encoding_or_default(document.cell().into())) }
-    });
+    let encoding = encoding_of_charset_attribute(main_thread, element)
+        .unwrap_or_else(|| document.document_core().encoding_or_default());
 
     // 24. Let classic script CORS setting be the current state of el's crossorigin content attribute.
     // NB: The options hold it.

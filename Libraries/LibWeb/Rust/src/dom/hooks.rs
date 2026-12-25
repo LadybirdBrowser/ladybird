@@ -457,8 +457,6 @@ pub struct ElementStepHooks {
     pub text_control_step: extern "C" fn(text_control: RawNodeRef, step: TextControlStep) -> bool,
     /// See [`form_step`].
     pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef) -> bool,
-    /// See [`form_string`].
-    pub form_string: extern "C" fn(target: RawNodeRef, string: FormString) -> usize,
     /// See [`fire_formdata_event`].
     pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
     /// See [`plan_form_navigation`].
@@ -1163,32 +1161,6 @@ pub(crate) fn form_step(
     other: Option<NodeRef>,
 ) -> bool {
     (hooks(main_thread).element_steps.form_step)(target, step, other.into())
-}
-
-/// A string that C++ works out for a form element or one of its controls, see [`form_string`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormString {
-    /// The name of the character encoding of the target, a document.
-    /// https://dom.spec.whatwg.org/#concept-document-encoding
-    DocumentEncoding,
-    /// The URL of the target, a document, serialized.
-    /// https://dom.spec.whatwg.org/#concept-document-url
-    DocumentUrl,
-}
-
-/// The string `string` of `target`, or none where it is null.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn form_string(
-    main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    string: FormString,
-) -> Option<ak::Utf16String> {
-    let raw = (hooks(main_thread).element_steps.form_string)(target, string);
-    // SAFETY: See above.
-    (raw != 0).then(|| unsafe { ak::Utf16String::from_raw_owned(raw) })
 }
 
 /// Fires an event named formdata at `form` using FormDataEvent, with the formData attribute initialized to `form_data`, a

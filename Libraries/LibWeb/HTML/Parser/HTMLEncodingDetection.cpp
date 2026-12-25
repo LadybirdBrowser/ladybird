@@ -39,7 +39,7 @@ void web_html_encoding_sniffing_document_facts(DOM::Document& document, DOM::Doc
     ByteString container_document_encoding;
     GC::Ptr<DOM::Document> container_document = loading_container_document ? loading_container_document : document.container_document();
     if (container_document && container_document->origin().is_same_origin(document.origin()))
-        container_document_encoding = container_document->character_set().to_byte_string();
+        container_document_encoding = container_document->encoding_or_default().to_byte_string();
 
     ByteString domain;
     if (auto const& host = document.url().host(); host.has_value() && host->is_domain())

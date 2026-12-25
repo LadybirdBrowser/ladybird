@@ -1560,17 +1560,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static size_t form_string(Node* target, RustFFI::FormString string)
-    {
-        switch (string) {
-        case RustFFI::FormString::DocumentEncoding:
-            return as<Document>(*target).encoding_or_default().into_raw();
-        case RustFFI::FormString::DocumentUrl:
-            return as<Document>(*target).url_string_for_bindings().into_raw();
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static void fire_formdata_event(Node* form, void* form_data)
     {
         HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
@@ -2243,7 +2232,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
         .form_step = RustDOMHooks::form_step,
-        .form_string = RustDOMHooks::form_string,
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .fire_command_event = RustDOMHooks::fire_command_event,

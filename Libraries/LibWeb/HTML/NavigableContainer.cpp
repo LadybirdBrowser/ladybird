@@ -412,11 +412,6 @@ bool web_html_navigable_container_documents_are_same_origin_domain(Node* a, Node
     return as<Document>(*a).origin().is_same_origin_domain(as<Document>(*b).origin());
 }
 
-bool web_html_navigable_container_document_is_svg(Node* document)
-{
-    return as<Document>(*document).content_type() == u"image/svg+xml"sv;
-}
-
 void web_html_navigable_container_report_state(Node* node)
 {
     auto& container = as<HTML::NavigableContainer>(*node);

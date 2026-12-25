@@ -801,6 +801,14 @@ pub struct DocumentCore {
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
     /// it creates the document.
     http_content_language: OptionalStringField,
+    /// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
+    referrer: StringField,
+    /// https://dom.spec.whatwg.org/#concept-document-content-type
+    content_type: FlyStringField,
+    /// https://dom.spec.whatwg.org/#concept-document-encoding
+    encoding: OptionalStringField,
+    /// In milliseconds since the epoch, where has_last_modified is set.
+    last_modified: Cell<i64>,
     /// The stamp of the last change to the set of style sheets of the document or of any of its shadow roots.
     style_sheet_set_generation: Cell<u64>,
     /// The stamp of the last change to what the style environment of the document gives the rules of its sheets.
@@ -838,6 +846,7 @@ pub struct DocumentCore {
     accessibility_interested: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
     is_fully_active: Cell<bool>,
+    has_last_modified: Cell<bool>,
     /// The cell of the MediaQueryLists of the document, or none where script made none, see
     /// Bindings/Rust/src/css/document_media_query_lists.rs.
     media_query_lists: WrappableMember,
@@ -887,7 +896,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 504);
+const _: () = assert!(size_of::<DocumentCore>() == 536);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -947,6 +956,10 @@ impl DocumentCore {
             target_element: NodeMember::null(),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
+            referrer: StringField::from_owned(ak::Utf16String::default()),
+            content_type: FlyStringField::from_owned(ak::Utf16FlyString::from_utf8("application/xml")),
+            encoding: OptionalStringField::none(),
+            last_modified: Cell::new(0),
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
@@ -962,6 +975,7 @@ impl DocumentCore {
             needs_media_query_list_evaluation: Cell::new(false),
             accessibility_interested: Cell::new(false),
             is_fully_active: Cell::new(false),
+            has_last_modified: Cell::new(false),
             media_query_lists: WrappableMember::null(),
             adopted_style_sheets: WrappableMember::null(),
             shadow_roots: ShadowRootLists::default(),
@@ -993,6 +1007,43 @@ impl DocumentCore {
             .or_else(|| self.http_content_language.get())
     }
 
+    /// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
+    pub(crate) fn referrer(&self) -> &StringField {
+        &self.referrer
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-content-type
+    pub(crate) fn content_type(&self) -> &FlyStringField {
+        &self.content_type
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-content-type
+    pub(crate) fn set_content_type(&self, content_type: ak::Utf16FlyString) {
+        // SAFETY: The field holds a live AK::Utf16FlyString, whose code units nothing borrows across a write.
+        drop(unsafe { self.content_type.replace(content_type) });
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-encoding
+    pub(crate) fn encoding(&self) -> Option<&StringField> {
+        self.encoding.get()
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-encoding
+    pub(crate) fn set_encoding(&self, encoding: ak::Utf16String) {
+        // SAFETY: The field holds a live AK::Optional<AK::Utf16String>, whose code units nothing borrows across a write.
+        drop(unsafe { self.encoding.replace(Some(encoding)) });
+    }
+
+    pub(crate) fn encoding_or_default(&self) -> ak::Utf16String {
+        self.encoding
+            .get()
+            .map_or_else(|| ak::Utf16String::from_ascii(b"UTF-8"), StringField::to_utf16_string)
+    }
+
+    pub(crate) fn last_modified(&self) -> Option<i64> {
+        self.has_last_modified.get().then(|| self.last_modified.get())
+    }
+
     /// The heap the document was allocated in.
     #[inline(always)]
     pub(crate) fn heap(&self) -> *mut GCHeap {
@@ -1022,6 +1073,14 @@ impl DocumentCore {
         unsafe { self.accessibility.release() };
         // SAFETY: As above.
         unsafe { self.hover_links.release() };
+        // SAFETY: Nothing reads the strings of a document that is being destroyed.
+        unsafe {
+            drop(self.pragma_set_default_language.replace(None));
+            drop(self.http_content_language.replace(None));
+            drop(self.referrer.take());
+            drop(self.content_type.take());
+            drop(self.encoding.replace(None));
+        }
     }
 
     #[inline(always)]

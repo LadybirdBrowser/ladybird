@@ -27,6 +27,7 @@ use crate::dom::collection;
 use crate::dom::collection::CollectionCell;
 use crate::dom::collection::CollectionFilter;
 use crate::dom::collection::cached_collection;
+use crate::dom::document::serialized_document_url;
 use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
 use crate::dom::element_core::FORM_FIRING_SUBMISSION_EVENTS;
@@ -53,7 +54,6 @@ use crate::dom::element_steps;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::FormStep;
-use crate::dom::hooks::FormString;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::TokenListAttribute;
 use crate::dom::node_class::NodeClassId;
@@ -665,7 +665,7 @@ pub(crate) fn submit_form(
 
     // 13. If action is the empty string, let action be the URL of the form document.
     if action.is_empty() {
-        action = hooks::form_string(main_thread, form_document, FormString::DocumentUrl).unwrap_or_default();
+        action = serialized_document_url(form_document.cell());
     }
 
     let encoding_type = encoding_type_of(main_thread, form, submitter);
@@ -921,7 +921,7 @@ pub(crate) fn action(main_thread: &mut MainThread<'_>, form: NodeRef) -> ak::Utf
     let action = attribute_in_no_namespace(as_element(main_thread, form), ak::fly_string_raw!("action"))
         .filter(|action| !action.is_empty());
     let Some(action) = action else {
-        return hooks::form_string(main_thread, form.document(), FormString::DocumentUrl).unwrap_or_default();
+        return serialized_document_url(form.document().cell());
     };
     form.document_object()
         .encoding_parse_and_serialize_url(action.units())
@@ -945,7 +945,7 @@ pub(crate) fn form_action(main_thread: &mut MainThread<'_>, element: NodeRef) ->
     )
     .filter(|form_action| !form_action.is_empty());
     let Some(form_action) = form_action else {
-        return hooks::form_string(main_thread, element.document(), FormString::DocumentUrl).unwrap_or_default();
+        return serialized_document_url(element.document().cell());
     };
     element
         .document_object()

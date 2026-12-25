@@ -125,7 +125,6 @@ unsafe extern "C" {
         html: usize,
         configuration: Option<Box<SanitizerConfiguration>>,
     );
-    fn web_dom_document_set_content_type(document: *mut c_void, content_type: usize);
     fn web_dom_document_set_origin(document: *mut c_void, origin: *const FfiOrigin);
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
@@ -311,9 +310,12 @@ impl CppDocument {
 
     /// https://dom.spec.whatwg.org/#concept-document-content-type
     pub(crate) fn set_content_type(&self, content_type: &str) {
-        let content_type = Utf16String::from_utf8(content_type);
-        // SAFETY: The Document is live, and the string is lent for the call.
-        unsafe { web_dom_document_set_content_type(self.0.as_ptr(), content_type.raw_identity()) };
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::set_document_content_type(
+            unsafe { OnMainThreadByContract::new() },
+            self.cell(),
+            Utf16FlyString::from_utf8(content_type),
+        );
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
@@ -541,7 +543,8 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
     pub(crate) fn referrer(&self) -> Utf16String {
-        document_string(&self.node(), DocumentString::Referrer).unwrap_or_default()
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_referrer(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
@@ -1061,17 +1064,6 @@ pub(crate) fn create_attribute_ns(
     }
 }
 
-/// The strings of a document that web_dom_document_string() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum DocumentString {
-    Url = 0,
-    CharacterSet = 1,
-    ContentType = 2,
-    Referrer = 3,
-    DesignMode = 4,
-}
-
 /// The objects of a document that web_dom_document_object() reads.
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -1081,8 +1073,6 @@ enum DocumentObject {
 }
 
 unsafe extern "C" {
-    fn web_dom_document_string(document: *mut c_void, which: DocumentString) -> usize;
-    fn web_dom_document_last_modified(document: *mut c_void, milliseconds_since_epoch: *mut i64) -> bool;
     fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
     fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
     fn web_dom_document_set_design_mode(exception: *mut HookException, document: *mut c_void, value: usize) -> bool;
@@ -1110,39 +1100,28 @@ unsafe extern "C" {
     fn web_dom_document_exit_picture_in_picture(document: *mut c_void, promise: *mut c_void);
 }
 
-/// The string of the document, which C++ keeps.
-fn document_string(this: &DomNode, which: DocumentString) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, the bindings run on the main thread, and LibWeb returns an owned string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_dom_document_string(
-            NonNull::from(this.cell()).cast().as_ptr(),
-            which,
-        ))
-    })
-}
-
 /// https://dom.spec.whatwg.org/#dom-document-url
-pub(crate) fn url(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    document_string(this, DocumentString::Url)
+pub(crate) fn url(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::serialized_document_url(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-characterset
-pub(crate) fn character_set(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    document_string(this, DocumentString::CharacterSet)
+pub(crate) fn character_set(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_encoding_or_default(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-contenttype
-pub(crate) fn content_type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    document_string(this, DocumentString::ContentType)
+pub(crate) fn content_type(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_content_type(cx, this.cell()).into())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
-pub(crate) fn referrer(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    document_string(this, DocumentString::Referrer)
+pub(crate) fn referrer(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_referrer(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-lastmodified
-pub(crate) fn last_modified(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+pub(crate) fn last_modified(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // The lastModified attribute, on getting, must return the date and time of the Document's source file's last
     // modification, in the user's local time zone, in the following format:
 
@@ -1162,11 +1141,8 @@ pub(crate) fn last_modified(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
     // networking protocols used, e.g. from the value of the HTTP `Last-Modified` header of the document, or from
     // metadata in the file system for local files. If the last modification date and time are not known, the attribute
     // must return the current date and time in the above format.
-    let mut milliseconds_since_epoch = 0;
-    // SAFETY: The node is a live document.
-    if !unsafe { web_dom_document_last_modified(document_ptr(this), &raw mut milliseconds_since_epoch) } {
-        milliseconds_since_epoch = File::default_last_modified();
-    }
+    let milliseconds_since_epoch =
+        dom_bindings::document_last_modified(cx, this.cell()).unwrap_or_else(File::default_last_modified);
     let time = local_time(milliseconds_since_epoch as f64);
     Ok(Utf16String::from_utf8(&format!(
         "{:02}/{:02}/{:04} {:02}:{:02}:{:02}",
@@ -1478,8 +1454,15 @@ pub(crate) fn window_proxy_of_document(document: &DomNode) -> *mut c_void {
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
-pub(crate) fn design_mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    document_string(this, DocumentString::DesignMode)
+pub(crate) fn design_mode(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // The designMode getter steps are to return "on" if this's design mode enabled is true; otherwise "off".
+    Ok(Utf16String::from_ascii(
+        if dom_bindings::document_design_mode_enabled(cx, this.cell()) {
+            b"on"
+        } else {
+            b"off"
+        },
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode

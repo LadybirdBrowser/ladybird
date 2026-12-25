@@ -18,6 +18,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashSet;
 
+use ak::Utf16View;
 use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use libwebcommon_rust::high_resolution_time::clocks::coarsened_shared_current_time;
@@ -49,7 +50,6 @@ unsafe extern "C" {
     fn web_html_navigable_container_viewport_scrolling_changed(container: RawNodeRef);
     /// Whether the origins of the documents are same origin-domain.
     fn web_html_navigable_container_documents_are_same_origin_domain(a: RawNodeRef, b: RawNodeRef) -> bool;
-    fn web_html_navigable_container_document_is_svg(document: RawNodeRef) -> bool;
     /// Reports the state of `container`, which has a content navigable, to the UI process.
     fn web_html_navigable_container_report_state(container: RawNodeRef);
     /// Performs the URL and history update steps given the active document of the content navigable of `container` and
@@ -668,8 +668,7 @@ pub fn get_svg_document(cx: impl OnMainThread, container: &NodeCell) -> Option<N
 
     // 2. If document is non-null and was created by the page load processing model for XML files section because the computed type of the resource in the navigate algorithm was image/svg+xml, then return document.
     if let Some(document) = document
-        // SAFETY: The document is live.
-        && unsafe { web_html_navigable_container_document_is_svg(document) }
+        && Utf16View::from(document.document_core().content_type().units()) == "image/svg+xml"
     {
         return Some(document);
     }
