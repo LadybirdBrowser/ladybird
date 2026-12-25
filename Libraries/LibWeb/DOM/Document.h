@@ -1260,8 +1260,8 @@ public:
 
     Optional<ContainerDocumentOrigins> const& container_document_origins() const { return m_container_document_origins; }
     void set_container_document_origins(Optional<ContainerDocumentOrigins> origins) { m_container_document_origins = move(origins); }
-    Optional<Vector<URL::Origin>>& internal_ancestor_origin_objects_list() { return m_internal_ancestor_origin_objects_list; }
-    void set_internal_ancestor_origin_objects_list(Optional<Vector<URL::Origin>>&& list) { m_internal_ancestor_origin_objects_list = move(list); }
+    Optional<Vector<URL::Origin>> internal_ancestor_origin_objects_list() const;
+    void set_internal_ancestor_origin_objects_list(Vector<URL::Origin> const&);
 
     GC::Ref<HTML::DOMStringList> ancestor_origins_list_creation_steps() const;
     void set_ancestor_origins_list(GC::Ref<HTML::DOMStringList> list) { m_document_core.ancestor_origins_list = list; }
@@ -1696,8 +1696,6 @@ private:
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
     ClipboardAccessGrantedByEmbedder m_clipboard_access_granted_by_embedder;
 
-    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
-    Optional<Vector<URL::Origin>> m_internal_ancestor_origin_objects_list;
     Optional<ContainerDocumentOrigins> m_container_document_origins;
 };
 

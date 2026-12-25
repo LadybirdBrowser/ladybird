@@ -5787,6 +5787,32 @@ void Document::ensure_cookie_version_index(URL::URL const& new_url, URL::URL con
     m_cookie_version_index = {};
 }
 
+static RustFFI::OriginList* origin_list_to_rust(Vector<URL::Origin> const& origins)
+{
+    auto* list = RustFFI::rust_dom_create_origin_list();
+    for (auto const& origin : origins)
+        URL::RustIntegration::lend_origin_to_ffi(origin, [&](auto const& ffi_origin) { RustFFI::rust_dom_origin_list_append(list, &ffi_origin); });
+    return list;
+}
+
+// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+Optional<Vector<URL::Origin>> Document::internal_ancestor_origin_objects_list() const
+{
+    Vector<URL::Origin> list;
+    auto has_list = RustFFI::rust_dom_document_internal_ancestor_origin_objects_list(this, &list, [](void* list, URL::FFI::FfiOrigin const* origin) {
+        static_cast<Vector<URL::Origin>*>(list)->append(URL::RustIntegration::origin_from_ffi(*origin));
+    });
+    if (!has_list)
+        return {};
+    return list;
+}
+
+// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+void Document::set_internal_ancestor_origin_objects_list(Vector<URL::Origin> const& list)
+{
+    RustFFI::rust_dom_document_set_internal_ancestor_origin_objects_list(this, origin_list_to_rust(list));
+}
+
 // Defined in Bindings/Rust/src/dom/document.rs.
 extern "C" void* web_dom_document_ancestor_origins_list_creation_steps(Document const*);
 
