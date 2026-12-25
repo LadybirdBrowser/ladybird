@@ -12,7 +12,7 @@
 
 namespace Web::StorageAPI {
 
-Optional<StorageKey> obtain_a_storage_key(HTML::Environment const&);
-StorageKey obtain_a_storage_key_for_non_storage_purposes(HTML::Environment const&);
+Optional<StorageKey> obtain_a_storage_key(HTML::EnvironmentSettingsObject const&);
+StorageKey obtain_a_storage_key_for_non_storage_purposes(HTML::EnvironmentSettingsObject const&);
 
 }

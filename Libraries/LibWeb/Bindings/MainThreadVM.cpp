@@ -425,7 +425,6 @@ HTML::Window& create_a_window_for_testing(URL::Origin top_level_origin)
         *page,
         URL::about_blank(),
         execution_context,
-        nullptr,
         URL::about_blank(),
         move(top_level_origin),
         {},

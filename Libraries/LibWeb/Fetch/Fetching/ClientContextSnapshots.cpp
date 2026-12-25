@@ -8,7 +8,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
-#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
@@ -16,6 +15,7 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/MixedContent/SettingsObject.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
 
 namespace Web::Fetch::Fetching {
 
@@ -147,42 +147,15 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
     });
 }
 
-static Optional<Infrastructure::SettingsObjectContext> settings_object_context(HTML::Environment const& environment)
+static Infrastructure::SettingsObjectContext settings_object_context(HTML::EnvironmentSettingsObject const& settings_object)
 {
-    auto const* settings_object = as_if<HTML::EnvironmentSettingsObject>(environment);
-    if (!settings_object)
-        return {};
     return Infrastructure::SettingsObjectContext {
-        .origin = settings_object->origin(),
-        .has_cross_site_ancestor = settings_object->has_cross_site_ancestor() ? Infrastructure::HasCrossSiteAncestor::Yes : Infrastructure::HasCrossSiteAncestor::No,
+        .origin = settings_object.origin(),
+        .has_cross_site_ancestor = settings_object.has_cross_site_ancestor() ? Infrastructure::HasCrossSiteAncestor::Yes : Infrastructure::HasCrossSiteAncestor::No,
     };
 }
 
-static Variant<Infrastructure::ReservedClientContext::Environment, Infrastructure::SettingsObjectContext> reserved_client_kind(HTML::Environment const& reserved_client)
-{
-    using Context = Infrastructure::ReservedClientContext;
-
-    if (auto context = settings_object_context(reserved_client); context.has_value())
-        return context.release_value();
-
-    Context::Environment environment;
-    auto const& target_browsing_context = reserved_client.target_browsing_context;
-    if (!target_browsing_context)
-        return environment;
-    environment.target_browsing_context = target_browsing_context->is_top_level() ? Context::TargetBrowsingContext::TopLevel : Context::TargetBrowsingContext::Nested;
-
-    auto const* document = target_browsing_context->active_document();
-    auto navigable = document ? document->navigable() : nullptr;
-    if (auto parent = navigable ? navigable->parent() : nullptr) {
-        environment.parent = Context::Parent {
-            .active_document_origin = parent->active_document_origin(),
-            .active_document_has_cross_site_ancestor = parent->active_document_has_cross_site_ancestor() ? Infrastructure::HasCrossSiteAncestor::Yes : Infrastructure::HasCrossSiteAncestor::No,
-        };
-    }
-    return environment;
-}
-
-NonnullRefPtr<Infrastructure::ReservedClientContextSnapshot const> snapshot_reserved_client_context(HTML::Environment const& reserved_client)
+NonnullRefPtr<Infrastructure::ReservedClientContextSnapshot const> snapshot_reserved_client_context(HTML::EnvironmentSettingsObject const& reserved_client)
 {
     using Context = Infrastructure::ReservedClientContext;
 
@@ -190,12 +163,12 @@ NonnullRefPtr<Infrastructure::ReservedClientContextSnapshot const> snapshot_rese
         .id = reserved_client.id,
         .environment = reserved_client.serialized_environment(),
         .is_secure_context = HTML::is_secure_context(reserved_client) ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
-        .kind = reserved_client_kind(reserved_client),
+        .kind = settings_object_context(reserved_client),
     });
 }
 
 // https://fetch.spec.whatwg.org/#determine-the-network-partition-key
-Optional<Infrastructure::NetworkPartitionKey> determine_the_network_partition_key(HTML::Environment const& environment)
+Optional<Infrastructure::NetworkPartitionKey> determine_the_network_partition_key(HTML::EnvironmentSettingsObject const& environment)
 {
     return Infrastructure::determine_the_network_partition_key(environment.serialized_environment(), settings_object_context(environment));
 }

@@ -18,13 +18,13 @@ namespace Web::HTML {
 
 extern "C" {
 // Called by Bindings/Rust/src/html/policy_container.rs.
-PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch::Infrastructure::ResponseView const&, Environment&);
+PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch::Infrastructure::ResponseView const&, EnvironmentSettingsObject&);
 EmbedderPolicyValue web_html_policy_container_embedder_policy_value(PolicyContainer const&);
 void web_html_policy_container_inherit_insecure_requests_policy(PolicyContainer&, PolicyContainer const& context);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#creating-a-policy-container-from-a-fetch-response
-NonnullRefPtr<PolicyContainer> create_a_policy_container_from_a_fetch_response(GC::Ref<Fetch::Infrastructure::ResponseView const> response, GC::Ptr<Environment> environment)
+NonnullRefPtr<PolicyContainer> create_a_policy_container_from_a_fetch_response(GC::Ref<Fetch::Infrastructure::ResponseView const> response, GC::Ptr<EnvironmentSettingsObject> environment)
 {
     // NB: The entry is in this process's store if this process added it, and otherwise in the user agent's, which has
     //     the environment's policy container serialized. An entry that is gone has no policy container to clone.
@@ -44,7 +44,7 @@ NonnullRefPtr<PolicyContainer> create_a_policy_container_from_a_fetch_response(G
     return create_a_policy_container_from_a_fetch_response(*response->record(), move(blob_url_entry_environment_policy_container), environment_is_a_non_secure_context);
 }
 
-PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch::Infrastructure::ResponseView const& response, Environment& environment)
+PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch::Infrastructure::ResponseView const& response, EnvironmentSettingsObject& environment)
 {
     return &create_a_policy_container_from_a_fetch_response(response, environment).leak_ref();
 }

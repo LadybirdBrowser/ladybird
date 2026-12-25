@@ -165,7 +165,6 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
         page,
         URL::about_blank(),
         move(realm_execution_context),
-        {},
         top_level_creation_url,
         top_level_origin,
         agent_cluster_id,

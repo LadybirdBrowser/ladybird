@@ -347,7 +347,6 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
             browsing_context->page(),
             creation_url,
             move(realm_execution_context),
-            navigation_params.reserved_environment_target_browsing_context,
             new_window.top_level_creation_url,
             new_window.top_level_origin,
             new_window.agent_cluster_id,

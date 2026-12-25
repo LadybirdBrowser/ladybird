@@ -13,7 +13,6 @@
 #include <LibFetch/Fetch/Infrastructure/KeepaliveQuotaAccountant.h>
 #include <LibFetch/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
 #include <LibGC/Cell.h>
-#include <LibGC/Weak.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
@@ -34,13 +33,18 @@ class PrincipalHostDefined;
 
 namespace Web::HTML {
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#environment
-struct WEB_API Environment : public GC::Cell {
-    GC_CELL(Environment, GC::Cell);
-    GC_DECLARE_ALLOCATOR(Environment);
+enum class RunScriptDecision {
+    Run,
+    DoNotRun,
+};
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#environment-settings-object
+// NB: Every environment of an agent is an environment settings object. The Hub holds those that a navigation reserves.
+struct WEB_API EnvironmentSettingsObject : public GC::Cell {
+    GC_CELL(EnvironmentSettingsObject, GC::Cell);
 
 public:
-    virtual ~Environment() override;
+    virtual void finalize() override;
 
     // An id https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
     EnvironmentId id;
@@ -58,36 +62,13 @@ public:
     // it is the top-level origin of its creator. For a shared or service worker it is an implementation-defined value.
     Optional<URL::Origin> top_level_origin;
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-target-browsing-context
-    GC::Weak<BrowsingContext> target_browsing_context;
-
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-active-service-worker
     Optional<ServiceWorker::ServiceWorkerDescriptor> active_service_worker;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-execution-ready-flag
     bool execution_ready { false };
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#environment-discarding-steps
-    virtual void discard_environment() { }
-
     [[nodiscard]] SerializedEnvironment serialized_environment() const;
-
-protected:
-    Environment() = default;
-    Environment(EnvironmentId id, URL::URL creation_url, Optional<URL::URL> top_level_creation_url, Optional<URL::Origin> top_level_origin, GC::Ptr<BrowsingContext> target_browsing_context);
-};
-
-enum class RunScriptDecision {
-    Run,
-    DoNotRun,
-};
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#environment-settings-object
-struct WEB_API EnvironmentSettingsObject : public Environment {
-    GC_CELL(EnvironmentSettingsObject, Environment);
-
-public:
-    virtual void finalize() override;
 
     EnvironmentSettingsObjectAddress address() const { return m_address; }
 
@@ -144,7 +125,8 @@ public:
     [[nodiscard]] bool discarded() const { return m_discarded; }
     void set_discarded(bool b) { m_discarded = b; }
 
-    virtual void discard_environment() override;
+    // https://html.spec.whatwg.org/multipage/webappapis.html#environment-discarding-steps
+    void discard_environment();
 
     void add_owned_worker_agent(WorkerAgentParent&);
     void remove_owned_worker_agent(WorkerAgentParent&);
@@ -225,7 +207,7 @@ WEB_API EnvironmentSettingsObject& relevant_settings_object_of_global_scope(DOM:
 WEB_API Window& relevant_window(DOM::Node const&);
 
 EnvironmentSettingsObject& entry_settings_object();
-[[nodiscard]] WEB_API bool is_secure_context(Environment const&);
-[[nodiscard]] bool is_non_secure_context(Environment const&);
+[[nodiscard]] WEB_API bool is_secure_context(EnvironmentSettingsObject const&);
+[[nodiscard]] bool is_non_secure_context(EnvironmentSettingsObject const&);
 
 }

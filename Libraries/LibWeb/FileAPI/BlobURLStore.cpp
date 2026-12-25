@@ -87,7 +87,7 @@ ErrorOr<Utf16String> add_entry_to_blob_url_store(BlobURLEntry::Object object)
 }
 
 // https://www.w3.org/TR/FileAPI/#check-for-same-partition-blob-url-usage
-bool check_for_same_partition_blob_url_usage(URL::Origin const& blob_url_entry_origin, GC::Ref<HTML::Environment> environment)
+bool check_for_same_partition_blob_url_usage(URL::Origin const& blob_url_entry_origin, GC::Ref<HTML::EnvironmentSettingsObject> environment)
 {
     // 2. Let environmentStorageKey be the result of obtaining a storage key for non-storage purposes with environment.
     auto environment_storage_key = StorageAPI::obtain_a_storage_key_for_non_storage_purposes(environment);
