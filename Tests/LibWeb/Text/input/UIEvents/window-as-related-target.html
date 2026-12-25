@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<div id="target"></div>
+<script>
+    test(() => {
+        const frameWindow = frame.contentWindow;
+
+        for (const Interface of [FocusEvent, MouseEvent, PointerEvent, WheelEvent, DragEvent]) {
+            println(`${Interface.name}, own window: ${new Interface("test", { relatedTarget: window }).relatedTarget === window}`);
+            println(`${Interface.name}, frame window: ${new Interface("test", { relatedTarget: frameWindow }).relatedTarget === frameWindow}`);
+        }
+
+        const mouseEvent = document.createEvent("MouseEvent");
+        mouseEvent.initMouseEvent("test", true, true, window, 0, 0, 0, 0, 0, false, false, false, false, 0, window);
+        println(`initMouseEvent: ${mouseEvent.relatedTarget === window}`);
+        println(`fromElement: ${mouseEvent.fromElement}`);
+
+        println(`Touch: ${new Touch({ identifier: 1, target: window }).target === window}`);
+
+        target.addEventListener("test", event => {
+            println(`While dispatched: ${event.relatedTarget === window}`);
+        });
+        target.dispatchEvent(new MouseEvent("test", { relatedTarget: window }));
+
+        const event = new MouseEvent("test", { relatedTarget: frameWindow });
+        frame.remove();
+        println(`After the frame is gone: ${event.relatedTarget === frameWindow}`);
+
+        for (const value of [{}, Object.create(window), location]) {
+            try {
+                new MouseEvent("test", { relatedTarget: value });
+                println("FAIL: No exception");
+            } catch (error) {
+                println(`Not an event target: ${error.name}`);
+            }
+        }
+    });
+</script>

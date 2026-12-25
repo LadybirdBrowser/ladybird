@@ -1,0 +1,18 @@
+FocusEvent, own window: true
+FocusEvent, frame window: true
+MouseEvent, own window: true
+MouseEvent, frame window: true
+PointerEvent, own window: true
+PointerEvent, frame window: true
+WheelEvent, own window: true
+WheelEvent, frame window: true
+DragEvent, own window: true
+DragEvent, frame window: true
+initMouseEvent: true
+fromElement: null
+Touch: true
+While dispatched: true
+After the frame is gone: true
+Not an event target: TypeError
+Not an event target: TypeError
+Not an event target: TypeError

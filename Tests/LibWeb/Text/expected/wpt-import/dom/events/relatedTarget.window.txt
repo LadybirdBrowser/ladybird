@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 6 tests
+
+3 Pass
+3 Fail
+Pass	Reset if target pointed to a shadow tree
+Fail	Retarget a shadow-tree relatedTarget
+Pass	Reset if target pointed to a shadow tree pre-dispatch
+Pass	Retarget a shadow-tree relatedTarget, part 2
+Fail	Reset targets on early return
+Fail	Reset targets before activation behavior

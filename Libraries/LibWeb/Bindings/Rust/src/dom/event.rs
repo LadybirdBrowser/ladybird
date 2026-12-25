@@ -47,9 +47,9 @@ pub(crate) struct EventInit {
 /// The values of an event that web_dom_event_window_proxy() finds the WindowProxy of a Window for.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-enum EventWindowValue {
+pub(crate) enum EventWindowValue {
     TargetOrComposedPath = 0,
-    CurrentTarget = 1,
+    OtherTarget = 1,
 }
 
 unsafe extern "C" {
@@ -115,7 +115,7 @@ impl Wrappable for Event {}
 /// # Safety
 ///
 /// The event target must be live.
-unsafe fn event_target_to_js(
+pub(crate) unsafe fn event_target_to_js(
     cx: &BrandedCallContext<'_>,
     target: NonNull<EventTargetCell>,
     which: EventWindowValue,
@@ -267,7 +267,7 @@ impl Event {
     pub(crate) fn current_target_wrapper(&self, cx: &BrandedCallContext<'_>) -> Option<Gc<Object>> {
         let current_target = dom_bindings::event_current_target(cx, &self.core)?;
         // SAFETY: The event keeps its current target alive.
-        Some(unsafe { event_target_to_js(cx, current_target, EventWindowValue::CurrentTarget) })
+        Some(unsafe { event_target_to_js(cx, current_target, EventWindowValue::OtherTarget) })
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-currenttarget
@@ -427,6 +427,15 @@ impl Event {
     /// https://dom.spec.whatwg.org/#event-relatedtarget
     pub(crate) fn related_target(&self) -> Option<NonNull<EventTargetCell>> {
         dom_bindings::event_related_target(on_main_thread(), &self.core)
+    }
+
+    /// The value of the relatedTarget attribute of the interfaces that have one.
+    pub(crate) fn related_target_attribute(&self, cx: &BrandedCallContext<'_>) -> Option<CppInterface> {
+        let related_target = self.related_target()?;
+        // SAFETY: The event keeps its related target alive.
+        Some(unsafe {
+            CppInterface::from_wrapper(event_target_to_js(cx, related_target, EventWindowValue::OtherTarget))
+        })
     }
 
     /// https://dom.spec.whatwg.org/#event-relatedtarget

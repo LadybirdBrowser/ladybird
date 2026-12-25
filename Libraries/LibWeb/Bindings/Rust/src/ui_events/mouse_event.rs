@@ -346,11 +346,7 @@ impl MouseEvent {
     }
 
     pub(crate) fn related_target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        Ok(self.event().related_target().map(|target| {
-            // SAFETY: The event keeps its related target alive, an EventTarget, which is a
-            //         Bindings::GCAllocatedWrappable.
-            unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target.cast())) }
-        }))
+        Ok(self.event().related_target_attribute(cx))
     }
 
     fn legacy_endpoint(&self, cx: &BrandedCallContext<'_>, to_element: bool) -> Option<CppInterface> {
