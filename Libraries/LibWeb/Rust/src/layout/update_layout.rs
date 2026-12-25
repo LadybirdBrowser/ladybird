@@ -9,6 +9,7 @@
 //! answer through a callback table registered once per arena.
 
 use super::commit::{CommitNotifications, FfiCommitMessageKind};
+use super::committed_layout_reads::CommittedRect;
 use super::formatting_context::{FfiLayoutHostCallbacks, LayoutStageFacts, lay_out_boundary, lay_out_root};
 use super::host_tables::ShellFacts;
 use super::layout_changes::{LayoutChange, LayoutWrite};
@@ -23,7 +24,7 @@ use super::tree_plan::GeneratedImage;
 use super::{ArenaHandle, LayoutNodeArena};
 use crate::abort_on_panic;
 use crate::css::computed_value_views::StyleRecordGroups;
-use crate::css::css_pixels::CssPixelPoint;
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::css::style::engine_calls::{
     has_size_containers_needing_evaluation_after_layout, may_have_styles_decided_by_size_containers, with_engine,
 };
@@ -39,6 +40,7 @@ use crate::stage::MainThread;
 use std::ffi::c_void;
 
 mod main_thread_entries;
+pub(crate) use main_thread_entries::run_layout_update;
 
 /// Runs `job`, a layout round of `host`'s document, on the document's render state, and answers what the round owes the
 /// host, in `read`.
@@ -73,89 +75,51 @@ fn read_arena<A, R>(host: &DocumentHost, read: &BegunRead, args: A, answer: fn(&
 ///
 /// `chain` names the elements whose boxes the box is laid out in, from its own element up. `inherited_from` names every element
 /// that the element of the box inherits its style through. None of those may be marked to have its box built again.
-/// The viewport size and scroll offset are those of the document now, in raw CSS pixels.
-///
-/// # Safety
-/// `chain` and `inherited_from` must point at `chain_length` and `inherited_from_length` readable style node IDs.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn render_state_committed_box_size_holds(
+/// `viewport` is the viewport of the document now, where it is scrolled to and its size.
+pub(crate) fn committed_box_size_holds(
     host: &DocumentHost,
     read: &BegunRead,
     node: NodeSlotId,
-    chain: *const u32,
-    chain_length: usize,
-    inherited_from: *const u32,
-    inherited_from_length: usize,
-    viewport_inline_size_raw: i32,
-    viewport_block_size_raw: i32,
-    viewport_scroll_offset_x_raw: i32,
-    viewport_scroll_offset_y_raw: i32,
+    chain: &[u32],
+    inherited_from: &[u32],
+    viewport: CssPixelRect,
     reads_block_size: bool,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (chain, inherited_from) = unsafe {
-        (
-            crate::css::style::bridge::borrow(chain, chain_length),
-            crate::css::style::bridge::borrow(inherited_from, inherited_from_length),
-        )
-    };
     committed_layout_answers_read(host, read, inherited_from, |arena| {
         arena.committed_box_size_holds(
             node,
             chain,
-            (viewport_inline_size_raw, viewport_block_size_raw),
-            (viewport_scroll_offset_x_raw, viewport_scroll_offset_y_raw),
+            (viewport.width.raw_value(), viewport.height.raw_value()),
+            (viewport.x.raw_value(), viewport.y.raw_value()),
             reads_block_size,
         )
     })
 }
 
-/// Whether the committed border box of the box `node` still holds, with its place in the viewport, while layout work is
-/// pending. A read of its client rects can then take them as they stand. See
-/// [`render_state_committed_box_size_holds`].
+/// How the committed border box of the box `node` still holds, with its place in the viewport, while layout work is
+/// pending. A read of its client rects can then take them as they stand. See [`committed_box_size_holds`].
 ///
-/// Where it holds, `place_is_in_scrolled_document` says whether the committed place is a place in the document. The
-/// caller then has to take the scroll offset of the viewport off it.
-///
-/// # Safety
-/// `chain` and `inherited_from` must point at `chain_length` and `inherited_from_length` readable style node IDs.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn render_state_committed_box_rect_holds(
+/// Where the committed place is a place in the document, the caller has to take the scroll offset of the viewport off
+/// it.
+pub(crate) fn committed_box_rect_holds(
     host: &DocumentHost,
     read: &BegunRead,
     node: NodeSlotId,
-    chain: *const u32,
-    chain_length: usize,
-    inherited_from: *const u32,
-    inherited_from_length: usize,
-    viewport_inline_size_raw: i32,
-    viewport_block_size_raw: i32,
-    viewport_scroll_offset_x_raw: i32,
-    viewport_scroll_offset_y_raw: i32,
-    place_is_in_scrolled_document: &mut bool,
-) -> bool {
-    use super::committed_layout_reads::CommittedRect;
-    // SAFETY: Guaranteed by the caller.
-    let (chain, inherited_from) = unsafe {
-        (
-            crate::css::style::bridge::borrow(chain, chain_length),
-            crate::css::style::bridge::borrow(inherited_from, inherited_from_length),
-        )
-    };
+    chain: &[u32],
+    inherited_from: &[u32],
+    viewport: CssPixelRect,
+) -> CommittedRect {
     let mut committed_rect = CommittedRect::DoesNotHold;
     committed_layout_answers_read(host, read, inherited_from, |arena| {
         committed_rect = arena.committed_box_rect_holds(
             node,
             chain,
-            (viewport_inline_size_raw, viewport_block_size_raw),
-            (viewport_scroll_offset_x_raw, viewport_scroll_offset_y_raw),
+            (viewport.width.raw_value(), viewport.height.raw_value()),
+            (viewport.x.raw_value(), viewport.y.raw_value()),
         );
         committed_rect != CommittedRect::DoesNotHold
     });
-    *place_is_in_scrolled_document = committed_rect == CommittedRect::HoldsInScrolledDocument;
-    committed_rect != CommittedRect::DoesNotHold
+    committed_rect
 }
 
 /// Whether the committed layout answers a read of a box, as `holds` says of the boxes. `inherited_from` names the

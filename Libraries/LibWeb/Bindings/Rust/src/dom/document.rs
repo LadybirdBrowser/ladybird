@@ -22,6 +22,7 @@ use libweb_rust::dom::bindings::{
     CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError, KeptObject,
     OnMainThreadByContract, SetBodyError,
 };
+use libweb_rust::dom::cssom_view;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::{
@@ -1079,7 +1080,6 @@ unsafe extern "C" {
     fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
     fn web_dom_document_set_design_mode(exception: *mut HookException, document: *mut c_void, value: usize) -> bool;
     fn web_dom_document_picture_in_picture_enabled(document: *mut c_void) -> bool;
-    pub(crate) fn web_dom_document_scrolling_element(document: *mut c_void) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
@@ -1185,14 +1185,8 @@ pub(crate) fn head(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
-pub(crate) fn scrolling_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document, the bindings run on the main thread, and LibWeb returns a live element or
-    //         null.
-    Ok(unsafe {
-        web_dom_document_scrolling_element(NonNull::from(this.cell()).cast().as_ptr())
-            .as_ref()
-            .map(DomNode::from)
-    })
+pub(crate) fn scrolling_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(cssom_view::scrolling_element(cx, this.cell()).map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate

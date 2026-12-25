@@ -124,6 +124,15 @@ impl<'host> MainThread<'host> {
             not_send_or_sync: PhantomData,
         }
     }
+
+    /// This token, for a call into the render state of `host`. It stays borrowed for as long.
+    #[inline(always)]
+    pub(crate) fn with_host<'a>(&'a mut self, host: &'a DocumentHost) -> MainThread<'a> {
+        MainThread {
+            host: Some(host),
+            not_send_or_sync: PhantomData,
+        }
+    }
 }
 
 /// Defines `MainThreadFfiEntry`, the marker of a module whose FFI entry points mint main thread tokens, which only that

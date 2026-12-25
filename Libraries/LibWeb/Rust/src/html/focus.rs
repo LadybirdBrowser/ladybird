@@ -26,7 +26,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::{document_element, host_of, layout_node};
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
-use crate::dom::document::is_fully_active;
+use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::editability;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
@@ -44,7 +44,6 @@ use crate::dom::highlight_states::next_in_pre_order;
 use crate::dom::hooks;
 use crate::dom::hooks::FocusAction;
 use crate::dom::hooks::FocusStep;
-use crate::dom::hooks::GeometryRead;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE;
@@ -871,7 +870,11 @@ fn is_focusable_scroll_container(main_thread: &mut MainThread<'_>, element: Node
         return false;
     }
 
-    hooks::prepare_geometry_read(main_thread, element, GeometryRead::FocusableScrollContainer);
+    update_layout(
+        main_thread,
+        element.document(),
+        UpdateLayoutReason::ElementIsFocusableScrollContainer,
+    );
     let Some(host) = host_of(main_thread, element) else {
         return false;
     };

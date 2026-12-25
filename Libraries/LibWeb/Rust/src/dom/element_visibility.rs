@@ -20,13 +20,14 @@ use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::{document_element, host_of, layout_node, viewport_rect};
 use crate::dom::dispatch;
+use crate::dom::document::{UpdateLayoutReason, update_layout, update_layout_if_needed_for_node};
 use crate::dom::element::as_element;
 use crate::dom::element_core::{
     ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION, ELEMENT_STATE_IS_CLOSE_TO_THE_VIEWPORT,
     ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED,
 };
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, FocusStep, GeometryRead};
+use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
@@ -78,7 +79,11 @@ pub(crate) fn update_style_for_rendering(main_thread: &mut MainThread<'_>, eleme
     let has_style = update_style_stopping_at_display_none(main_thread, element);
     // NB: The display that a size container query decides is only known once layout is up to date.
     if container_query_style_awaits_layout(main_thread, element) {
-        hooks::prepare_geometry_read(main_thread, element, GeometryRead::FocusableAreaRendering);
+        update_layout(
+            main_thread,
+            element.document(),
+            UpdateLayoutReason::ElementFocusableAreaRendering,
+        );
         return update_style_stopping_at_display_none(main_thread, element);
     }
     has_style
@@ -150,7 +155,7 @@ pub(crate) fn is_delegating_its_rendering_to_its_children(main_thread: &mut Main
 /// https://drafts.csswg.org/cssom-view/#dom-element-checkvisibility
 fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, options: CheckVisibilityOptions) -> bool {
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    hooks::prepare_geometry_read(main_thread, element, GeometryRead::CheckVisibility);
+    update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::ElementCheckVisibility);
     let main_thread = &*main_thread;
 
     // 1. If this does not have an associated box, return false.
@@ -248,18 +253,13 @@ fn set_proximity_to_the_viewport(element: NodeRef, proximity: ProximityToTheView
 
 /// Determines the proximity to the viewport of `element`, whose box has the rect `absolute_rect`.
 /// https://drafts.csswg.org/css-contain/#proximity-to-the-viewport
-fn determine_proximity_to_the_viewport(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    absolute_rect: CssPixelRect,
-) {
+fn determine_proximity_to_the_viewport(element: NodeRef, absolute_rect: CssPixelRect) {
     // An element that has content-visibility: auto is in one of three states when it comes to its proximity to the viewport:
 
     // - The element is close to the viewport: In this state, the element is considered "on-screen": its paint
     //   containment box's overflow clip edge intersects with the viewport, or a user-agent defined margin around the
     //   viewport.
-    let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState);
-    let viewport = viewport_rect(&facts);
+    let viewport = viewport_rect(element.document());
     // NOTE: This margin is meant to allow the user agent to begin preparing for an element to be in the
     // viewport soon. A margin of 50% is suggested as a reasonable default.
     let viewport_with_margin = CssPixelRect::new(
@@ -384,7 +384,7 @@ pub extern "C" fn rust_dom_determine_content_visibility(document: EntryNode<'_>,
 
         // 2. Determine proximity to the viewport for element.
         let absolute_rect = host.read_rows(read, false, |rows| absolute_rect_or_default(rows, slot));
-        determine_proximity_to_the_viewport(&mut main_thread, element, absolute_rect);
+        determine_proximity_to_the_viewport(element, absolute_rect);
 
         // 3. If checkForInitialDetermination is true and element is now relevant to the user, then set hadInitialVisibleContentVisibilityDetermination to true.
         let is_relevant = is_relevant_to_the_user(&main_thread, element);

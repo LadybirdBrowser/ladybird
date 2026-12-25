@@ -17,25 +17,19 @@ use crate::render_state::BegunRead;
 /// either a partial relayout of the registered boundaries or a full pass, until nothing is
 /// pending. The document-side steps run through the registered layout update host.
 ///
-/// # Safety
-///
-/// `host` must have registered layout and layout update hosts, with no layout update running, and what `inputs` points at
-/// must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_update_layout(
-    host: EntryHost<'_>,
+/// `host` must have registered layout and layout update hosts, with no layout update running.
+pub(crate) fn run_layout_update(
+    main_thread: &MainThread<'_>,
+    host: &DocumentHost,
     read: &BegunRead,
     inputs: &FfiLayoutUpdateInputs,
 ) {
-    let (main_thread, host) = host.enter();
-    abort_on_panic(|| {
-        let running = &host.host_tables().update_layout_running;
-        assert!(!running.replace(true), "a layout update is already running");
-        relayout_position_options_after_scroll(host);
-        update_layout(&main_thread, host, read, inputs);
-        attach_owed_image_resources(&main_thread, host, read);
-        assert!(running.replace(false), "no layout update is running");
-    });
+    let running = &host.host_tables().update_layout_running;
+    assert!(!running.replace(true), "a layout update is already running");
+    relayout_position_options_after_scroll(host);
+    update_layout(main_thread, host, read, inputs);
+    attach_owed_image_resources(main_thread, host, read);
+    assert!(running.replace(false), "no layout update is running");
 }
 
 /// Attaches the image resources the tree builds of a layout update owe, once its layout is done.
@@ -57,7 +51,7 @@ fn attach_owed_image_resources(main_thread: &MainThread, host: &DocumentHost, re
 ///
 /// # Safety
 ///
-/// As for [`render_state_update_layout`], and `elements` must hold `count` style nodes
+/// As for [`run_layout_update`], and `elements` must hold `count` style nodes
 /// and `scroll_timelines` `scroll_timeline_count` live timelines. `hover` must be null or point at inputs as
 /// `HoverPlan::from_ffi` takes them.
 #[unsafe(no_mangle)]
@@ -122,7 +116,7 @@ pub unsafe extern "C" fn render_state_seal_clock_plan(
 ///
 /// # Safety
 ///
-/// As for [`render_state_update_layout`], with no frame of the document in flight.
+/// As for [`run_layout_update`], with no frame of the document in flight.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
     host: EntryHost<'_>,

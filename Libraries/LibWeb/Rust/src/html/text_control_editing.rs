@@ -17,6 +17,7 @@ use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::character_data::word_segmenter;
 use crate::dom::cssom_view::{self, LayoutMetric, ScrollBox, host_of};
 use crate::dom::dispatch;
+use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
@@ -617,7 +618,7 @@ fn move_cursor_on_lines(
     let Some(text) = text_node(&control) else {
         return;
     };
-    hooks::update_layout_if_needed_for_node(main_thread, text, hooks::LayoutRead::CaretGeometry);
+    update_layout_if_needed_for_node(main_thread, text, UpdateLayoutReason::CursorLineNavigation);
     let core = text_control_core(&control);
     let moved = {
         let Some(host) = host_of(main_thread, text) else {
@@ -773,7 +774,7 @@ fn move_cursor_without_layout(
 /// `collapse` says so, as the user does.
 fn move_cursor_by_page(main_thread: &mut MainThread<'_>, control: NodeRef, forward: bool, collapse: bool) {
     hooks::with_temporary_execution_context(main_thread, control, |main_thread| {
-        hooks::update_layout_if_needed_for_node(main_thread, control, hooks::LayoutRead::CaretGeometry);
+        update_layout_if_needed_for_node(main_thread, control, UpdateLayoutReason::CursorLineNavigation);
         let document = control.document();
         // SAFETY: The main thread token proves that this runs on the main thread.
         let cx = unsafe { OnMainThreadByContract::new() };

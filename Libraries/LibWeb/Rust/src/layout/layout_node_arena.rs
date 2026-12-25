@@ -21,6 +21,7 @@ use crate::css::style::{
     engine_sample::NeedsHost,
     layout_style::{AnonymousStyleKind, AnonymousStyleOverrides, DerivedStyleRecord, LayoutStyle},
 };
+use crate::dom::document::KnownLayoutStaleness;
 use crate::dom::node_class::NodeClassId;
 use crate::fork_vec::ForkVec;
 use crate::layout::ComputedValuesView;
@@ -7879,8 +7880,8 @@ fn known_layout_is_up_to_date(host: &DocumentHost, _: &crate::render_state::NoFr
     Some(up_to_date && !host.read_marks(super::tree_update_marks::LayoutTreeUpdateMarks::need_build))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_layout_is_up_to_date(host: &DocumentHost) -> bool {
+/// Whether the layout of `host`'s document is up to date.
+pub(crate) fn layout_is_up_to_date(host: &DocumentHost) -> bool {
     // A frame in flight, or a round that flew and is not paid yet, brings layout the host waits for. The document's
     // layout tree update marks are the frame's, so they are read only once no frame holds them.
     let Some(here) = host.layout_waits_for_no_frame() else {
@@ -7892,32 +7893,17 @@ pub extern "C" fn render_state_layout_is_up_to_date(host: &DocumentHost) -> bool
     host.ask(here, |state| state.arena_mut().layout_is_up_to_date(false))
 }
 
-/// What the host knows, without asking, keeps the layout of a document from being up to date.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FfiKnownLayoutStaleness {
-    /// Nothing the host knows of: only the render state can tell whether layout is up to date.
-    NoneKnown,
-    /// A frame is still being rendered off the main thread, or a layout round rendered with it isn't taken in yet.
-    FrameInFlight,
-    /// The render state's layout is out of date.
-    LayoutOutOfDate,
-    /// The layout tree's update marks ask for a build.
-    TreeNeedsBuild,
-}
-
 /// What the host knows, without asking, keeps the layout of `host`'s document from being up to date, if anything.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_known_layout_staleness(host: &DocumentHost) -> FfiKnownLayoutStaleness {
+pub(crate) fn known_layout_staleness(host: &DocumentHost) -> KnownLayoutStaleness {
     let Some(here) = host.layout_waits_for_no_frame() else {
-        return FfiKnownLayoutStaleness::FrameInFlight;
+        return KnownLayoutStaleness::FrameInFlight;
     };
     match known_layout_is_up_to_date(host, &here) {
         Some(false) if host.known_layout_up_to_date_unless_built() == Some(true) => {
-            FfiKnownLayoutStaleness::TreeNeedsBuild
+            KnownLayoutStaleness::LayoutTreeNeedsBuild
         }
-        Some(false) => FfiKnownLayoutStaleness::LayoutOutOfDate,
-        _ => FfiKnownLayoutStaleness::NoneKnown,
+        Some(false) => KnownLayoutStaleness::LayoutOutOfDate,
+        _ => KnownLayoutStaleness::NoneKnown,
     }
 }
 

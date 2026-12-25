@@ -21,7 +21,8 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
-use crate::dom::hooks::{self, GeometryRead};
+use crate::dom::document::{UpdateLayoutReason, update_layout};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::{NodeMember, NodeType};
 use crate::dom::node_ref::NodeRef;
@@ -646,7 +647,7 @@ pub(crate) fn selected_string(main_thread: &mut MainThread<'_>, core: &Selection
     if core.is_collapsed_steps(main_thread) {
         return ak::Utf16String::default();
     }
-    hooks::prepare_geometry_read(main_thread, document, GeometryRead::SelectedText);
+    update_layout(main_thread, document, UpdateLayoutReason::NavigableSelectedText);
     crate::editing::clipboard::serialize_selection_as_plain_text(main_thread, range)
 }
 

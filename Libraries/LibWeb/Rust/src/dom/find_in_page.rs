@@ -15,14 +15,15 @@ use libgc_api::ForeignCellRoot;
 
 use super::bindings::{main_thread, main_thread_and_node};
 use super::cssom_view::host_of;
-use super::document::is_fully_active;
+use super::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use super::document_highlights;
-use super::hooks::{self, GeometryRead};
+use super::hooks;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::range::{
     RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point_in_flat_tree, range_boundary_points,
 };
+use super::slots::assign_slottables_of_document_if_needed;
 use crate::html::text_control::{self, SelectionSource};
 use crate::layout::script_entries;
 use crate::selection::core::{get_selection, remove_all_ranges_of, selection_range_of};
@@ -82,7 +83,8 @@ fn find(
 ) -> Vec<script_entries::TextMatch> {
     // Ensure the layout tree exists before searching for text matches.
     // NB: The search compares positions in the flat tree, which reads the assigned nodes of slots.
-    hooks::prepare_geometry_read(main_thread, document, GeometryRead::FindMatchingText);
+    update_layout(main_thread, document, UpdateLayoutReason::DocumentFindMatchingText);
+    assign_slottables_of_document_if_needed(main_thread, document);
     let Some(host) = host_of(main_thread, document) else {
         return Vec::new();
     };

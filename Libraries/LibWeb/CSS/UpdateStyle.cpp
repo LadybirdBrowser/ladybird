@@ -1104,11 +1104,6 @@ void StyleEngineFFI::web_css_prepare_to_take_frame_in(DOM::Node const* element)
     }
 }
 
-bool StyleEngineFFI::web_css_layout_is_up_to_date(DOM::Node const* document)
-{
-    return document->document().layout_is_up_to_date();
-}
-
 bool StyleEngineFFI::web_css_container_query_style_awaits_layout(DOM::Node const* element, u8 pseudo_element)
 {
     auto abstract_element = abstract_element_from_rust(element, pseudo_element);

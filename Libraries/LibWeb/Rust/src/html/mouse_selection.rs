@@ -22,11 +22,13 @@ use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::{describe_box, describe_node};
 use crate::dom::cssom_view::{
     ClientRect, document_element, forced_read, range_get_bounding_client_rect, range_get_client_rects,
+    viewport_and_page_facts, viewport_rect,
 };
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
+use crate::dom::document::{self, UpdateLayoutReason, update_layout_that_sizes_viewport_of};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_steps::element_box_kind;
-use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts, ImageStep};
+use crate::dom::hooks::{self, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
@@ -289,33 +291,33 @@ pub(super) struct MouseSelector<'a, 'm> {
     pub(super) main_thread: &'a mut MainThread<'m>,
     state: &'a MouseSelection,
     document: NodeRef,
-    facts: GeometryReadFacts,
     outcome: MouseSelectionOutcome,
 }
 
 impl<'a, 'm> MouseSelector<'a, 'm> {
-    /// A selector of the document, whose facts it reads first. The steps that bring layout up to date themselves read
-    /// the facts of the document again as they do.
     pub(super) fn new(main_thread: &'a mut MainThread<'m>, state: &'a MouseSelection, document: NodeRef) -> Self {
-        let mut selector = Self {
+        Self {
             main_thread,
             state,
             document,
-            facts: GeometryReadFacts::default(),
             outcome: MouseSelectionOutcome::default(),
-        };
-        selector.prepare(GeometryRead::DocumentState);
-        selector
+        }
     }
 
-    /// Brings layout up to date where `read` asks for it, and answers whether the document has its viewport's box.
-    fn prepare(&mut self, read: GeometryRead) -> bool {
-        self.facts = hooks::prepare_geometry_read(self.main_thread, self.document, read);
-        self.facts.is_rendered
-    }
-
+    /// Brings layout up to date, and answers whether the document has the committed box of its viewport.
     fn update_layout(&mut self) -> bool {
-        self.prepare(GeometryRead::MouseSelection)
+        document::update_layout(
+            self.main_thread,
+            self.document,
+            UpdateLayoutReason::EventHandlerHandleMouseDown,
+        );
+        self.document.cpp_flags().is_rendered()
+    }
+
+    /// Brings layout up to date for the hit test of a point in the viewport, once the viewport has its size.
+    fn update_layout_of_sized_viewport(&mut self, reason: UpdateLayoutReason) {
+        update_layout_that_sizes_viewport_of(self.main_thread, self.document);
+        document::update_layout(self.main_thread, self.document, reason);
     }
 
     pub(super) fn host(&self) -> Option<&DocumentHost> {
@@ -325,7 +327,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     /// The hit test query of the document, after it published its image map areas and prepared its paint properties.
     fn hit_test_query(&mut self, visual_animation_sample_time_ns: Option<i64>) -> Option<FfiHitTestQuery> {
-        if !self.facts.is_rendered {
+        if !self.document.cpp_flags().is_rendered() {
             return None;
         }
         let document = self.document;
@@ -337,9 +339,10 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let root_element = document_element(document)
             .and_then(|element| element.read(self.main_thread).core().style_node_id())
             .map_or(0, StyleNodeID::raw);
+        let facts = viewport_and_page_facts(document);
         Some(FfiHitTestQuery {
-            device_pixels_per_css_pixel: self.facts.device_pixels_per_css_pixel,
-            chrome_metrics: chrome_metrics(self.facts.zoom_level),
+            device_pixels_per_css_pixel: facts.device_pixels_per_css_pixel,
+            chrome_metrics: chrome_metrics(facts.zoom_level),
             has_visual_animation_sample_time: visual_animation_sample_time_ns.is_some(),
             visual_animation_sample_time_ns: visual_animation_sample_time_ns.unwrap_or(0),
             root_element,
@@ -509,9 +512,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         cell.map(|cell| NodeRef::from_cell(cell, self.main_thread))
     }
 
-    fn is_active(&mut self) -> bool {
-        self.prepare(GeometryRead::DocumentState);
-        self.facts.is_active
+    fn is_active(&self) -> bool {
+        document::is_active(self.document)
     }
 
     fn focus(&mut self, target: NodeRef, trigger: FocusTrigger) {
@@ -1710,11 +1712,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             x: CssPixels::nearest_value_for(x),
             y: CssPixels::nearest_value_for(y),
         };
+        let viewport = viewport_rect(self.document);
         // FIXME: This should account for the size of the scroll bar.
-        let is_outside = x < 0.0
-            || y < 0.0
-            || position.x > CssPixels::from_raw(self.facts.viewport_width)
-            || position.y > CssPixels::from_raw(self.facts.viewport_height);
+        let is_outside = x < 0.0 || y < 0.0 || position.x > viewport.width || position.y > viewport.height;
         (!is_outside).then_some(position)
     }
 
@@ -1810,7 +1810,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
         //    return null.
         // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
-        self.prepare(GeometryRead::CaretPositionFromPoint);
+        self.update_layout_of_sized_viewport(UpdateLayoutReason::DocumentCaretPositionFromPoint);
         let position = self.point_in_viewport(x, y)?;
 
         // 3. If at the coordinates x,y in the viewport no text insertion point indicator would have been inserted when
@@ -2015,7 +2015,7 @@ pub unsafe fn element_from_point(
     //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any), or
     //    there is no viewport associated with the document, return null and terminate these steps.
     // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
-    selector.prepare(GeometryRead::ElementFromPoint);
+    selector.update_layout_of_sized_viewport(UpdateLayoutReason::DocumentElementFromPoint);
     let position = selector.point_in_viewport(x, y)?;
 
     // 2. If there is a box in the viewport that would be a target for hit testing at coordinates x,y, when applying the transforms
@@ -2055,7 +2055,7 @@ pub fn point_is_in_viewport_outside_other_shadow_trees(
     //    * x is greater than the viewport width excluding the size of a rendered scroll bar (if any)
     //    * y is greater than the viewport height excluding the size of a rendered scroll bar (if any)
     // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
-    selector.prepare(GeometryRead::ElementFromPoint);
+    selector.update_layout_of_sized_viewport(UpdateLayoutReason::DocumentElementFromPoint);
     let Some(position) = selector.point_in_viewport(x, y) else {
         return false;
     };
@@ -2097,7 +2097,7 @@ pub fn elements_from_point(
     //    or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
     //    or there is no viewport associated with the document, return sequence and terminate these steps.
     // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
-    selector.prepare(GeometryRead::ElementsFromPoint);
+    selector.update_layout_of_sized_viewport(UpdateLayoutReason::DocumentElementsFromPoint);
     let Some(position) = selector.point_in_viewport(x, y) else {
         return;
     };

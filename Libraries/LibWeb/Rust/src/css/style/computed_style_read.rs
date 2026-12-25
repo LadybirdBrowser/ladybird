@@ -41,9 +41,9 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::bindings::{self, OnMainThread};
 use crate::dom::cssom_view::{forced_read, host_of};
+use crate::dom::document::{UpdateLayoutReason, layout_is_up_to_date, update_layout_if_needed_for_node};
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -71,7 +71,6 @@ unsafe extern "C" {
         count: usize,
         pseudo_element: u8,
     );
-    fn web_css_layout_is_up_to_date(document: &NodeCell) -> bool;
     fn web_css_prepare_to_take_frame_in(element: &NodeCell);
     fn web_css_prepare_to_disconnect(node: &NodeCell);
     fn web_css_update_view_transition_pseudo_element_styles(document: &NodeCell);
@@ -299,9 +298,7 @@ impl AbstractElement {
         if box_of_read != BoxOfRead::Present && is_in_display_none_subtree(style) {
             return true;
         }
-        // SAFETY: The document is live.
-        let layout_is_up_to_date = || unsafe { web_css_layout_is_up_to_date(self.element.document().cell()) };
-        (box_of_read == BoxOfRead::Absent || !layout_is_up_to_date())
+        (box_of_read == BoxOfRead::Absent || !layout_is_up_to_date(self.element.document()))
             && has_inclusive_ancestor_hidden_by_display_none(main_thread, self.element)
     }
 
@@ -578,7 +575,11 @@ impl AbstractElement {
 
         let mut needs_layout = self.property_needs_layout_for_resolved_value(main_thread, property);
         if needs_layout {
-            hooks::prepare_geometry_read(main_thread, self.element, GeometryRead::ComputedStyleProperty);
+            update_layout_if_needed_for_node(
+                main_thread,
+                self.element,
+                UpdateLayoutReason::ResolvedCSSStyleDeclarationProperty,
+            );
             row = self.row(main_thread);
             let mode = if self.needs_display_none_style_update(main_thread, row.into()) {
                 FfiStyleUpdateMode::Normal
@@ -593,7 +594,11 @@ impl AbstractElement {
         // getComputedStyle() call; only elements that actually depend on a query container need the post-layout style.
         // SAFETY: The element is live.
         if unsafe { web_css_container_query_style_awaits_layout(self.element.cell(), self.pseudo_element_for_host()) } {
-            hooks::prepare_geometry_read(main_thread, self.element, GeometryRead::ComputedStyleProperty);
+            update_layout_if_needed_for_node(
+                main_thread,
+                self.element,
+                UpdateLayoutReason::ResolvedCSSStyleDeclarationProperty,
+            );
             row = self.row(main_thread);
             // NB: The style update of the layout skips display:none subtrees, so a style read below one is answered
             //     again against the container sizes the layout settled.
@@ -1289,10 +1294,6 @@ mod ffi_test_stubs {
     extern "C" fn web_css_install_pseudo_element_styles_for_cssom(_: *const *const NodeCell, _: usize, _: u8) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_layout_is_up_to_date(_: &NodeCell) -> bool {
-        true
-    }
     #[unsafe(no_mangle)]
     extern "C" fn web_css_container_query_style_awaits_layout(_: &NodeCell, _: u8) -> bool {
         false

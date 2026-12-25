@@ -16,8 +16,8 @@ use crate::css::property_metadata::{expanded_longhands_for_shorthand, property_i
 use crate::css::serialize::{SerializationMode, TextSink, serialize_a_css_declaration_block, serialize_style_value};
 use crate::css::style_value::StyleValueData;
 use crate::dom::cssom_view::{forced_read, host_of};
+use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::element::{as_element, inline_style_declarations};
-use crate::dom::hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 use ak::Utf16String;
@@ -102,7 +102,7 @@ pub(crate) fn inline_style_without_redundant_declarations(
     let Some(inline_style) = inline_style_declarations(main_thread, element) else {
         return InlineStyleRedundancy::None;
     };
-    hooks::update_layout_if_needed_for_node(main_thread, element, hooks::LayoutRead::ComputedStyle);
+    update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::NavigableSelectedText);
     let Some(with_inline_style) = as_element(main_thread, element).installed_style() else {
         return InlineStyleRedundancy::None;
     };

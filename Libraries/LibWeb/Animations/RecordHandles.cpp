@@ -497,9 +497,6 @@ extern "C" {
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document*);
 RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document*);
 void web_animation_prepare_to_take_frame_in(DOM::Document*);
-
-// Declared in Rust/src/animations/timeline_source.rs.
-void web_animation_update_layout_for_timeline_source(DOM::Element*, bool is_view);
 }
 
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document* document)
@@ -522,11 +519,6 @@ RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document* document)
             return HighResolutionTime::relative_high_resolution_time(document->load_timing_info().navigation_start_time, settings);
         }),
     };
-}
-
-void web_animation_update_layout_for_timeline_source(DOM::Element* target, bool is_view)
-{
-    target->document().update_layout(is_view ? DOM::UpdateLayoutReason::ViewTimelineSource : DOM::UpdateLayoutReason::ScrollTimelineSource);
 }
 
 // NB: What committing the computed styles of an animation answers its bindings.

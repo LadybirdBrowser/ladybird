@@ -108,6 +108,7 @@ use crate::layout::node_data::NodeSlotId;
 use crate::layout::node_data::{AncestorFact, ElementFact};
 pub(crate) use abspos_inputs::AbsposAxisAlignment;
 pub(crate) use box_alignment::AxisEdge;
+pub(crate) use committed_layout_reads::CommittedRect;
 pub(crate) use formatting_context::{
     DerivedBaselines, FfiLayoutHostCallbacks, FormattingContextRun, Node, SizingAxis, SizingProperty,
 };
@@ -119,6 +120,7 @@ pub(crate) use geometry::{
 pub(crate) use host_tables::{ArenaHandle, HostTables};
 pub(crate) use layout_node_arena::HeldNode as ArenaHeldNode;
 pub(crate) use layout_node_arena::StyledRows;
+pub(crate) use layout_node_arena::{known_layout_staleness, layout_is_up_to_date};
 pub(crate) use layout_pass::LayoutPass;
 pub(crate) use node_facts::NodeFacts;
 pub(crate) use rendered_text::{PublishedTextSlot, RenderedText, RenderedTextBoundary, TextFragments};
@@ -131,5 +133,8 @@ use std::cell::RefMut;
 use std::ffi::c_void;
 pub(crate) use style_values::StyleValues;
 pub(crate) use tree_builder::{code_point_category_facts, node_kind_for_element_box_kind, skips_contents};
-pub(crate) use update_layout::{ClockRound, ClockRoundDeclined, FlownRound, SealedRound};
+pub(crate) use update_layout::{
+    ClockRound, ClockRoundDeclined, FfiLayoutUpdateInputs, FlownRound, SealedRound, committed_box_rect_holds,
+    committed_box_size_holds, document_host_update_layout_is_running, run_layout_update,
+};
 pub(crate) use used_values::{BoxMetricCells, BoxMetricCellsMut, FfiCssPixelPoint, FfiCssPixelRect, FfiCssPixelSize};

@@ -433,8 +433,6 @@ pub struct ElementStepHooks {
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
     /// See [`accessibility_tree_changed`].
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
-    /// See [`update_known_stale_layout`].
-    pub update_known_stale_layout: extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`set_link_color`].
     pub set_link_color: extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
     /// See [`hyperlink_state_changed`].
@@ -475,8 +473,6 @@ pub struct ElementStepHooks {
     pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManager>,
     /// See [`window_step`].
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
-    /// See [`update_layout_if_needed_for_node`].
-    pub update_layout_if_needed_for_node: extern "C" fn(node: RawNodeRef, read: LayoutRead),
     /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
     /// Rust to Rust.
     pub fire_a_synthetic_pointer_event:
@@ -590,9 +586,6 @@ pub struct ElementStepHooks {
     /// See [`offset_parent_step`].
     pub offset_parent_step:
         unsafe extern "C" fn(read: *const c_void, element: RawNodeRef, step: OffsetParentStep) -> bool,
-    /// See [`prepare_geometry_read`].
-    pub prepare_geometry_read:
-        unsafe extern "C" fn(element: RawNodeRef, read: GeometryRead, facts: &mut GeometryReadFacts),
     /// See [`intersection_observation_facts`].
     pub intersection_observation_facts: unsafe extern "C" fn(
         document: RawNodeRef,
@@ -1296,25 +1289,6 @@ pub enum WindowStep {
 pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetRef, step: WindowStep) -> bool {
     // SAFETY: The callback is called on the main thread with a live window.
     unsafe { (hooks(main_thread).element_steps.window_step)(window, step) }
-}
-
-/// What a caller of [`update_layout_if_needed_for_node`] goes on to read.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LayoutRead {
-    /// The geometry of the boxes, as caret navigation reads it. Pending style that cannot change it may stay pending.
-    CaretGeometry,
-    /// The computed styles.
-    ComputedStyle,
-}
-
-/// Updates the layout of the document of `node`, where `node` is connected, for `read`, and catches up with the
-/// animations whose style a throttled update skipped that `node` and its subtree show.
-///
-/// Allocates and updates the layout. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn update_layout_if_needed_for_node(main_thread: &mut MainThread<'_>, node: NodeRef, read: LayoutRead) {
-    (hooks(main_thread).element_steps.update_layout_if_needed_for_node)(node, read);
 }
 
 /// What the editing algorithms ask of the resolved value of the 'display' of an element, or none where it has none.
@@ -2529,14 +2503,6 @@ pub(crate) fn accessibility_tree_changed(main_thread: &mut MainThread<'_>, node:
     (hooks(main_thread).element_steps.accessibility_tree_changed)(node);
 }
 
-/// Updates the layout of `document` where it is known to be stale without reading the render state, and answers whether
-/// it was.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn update_known_stale_layout(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    (hooks(main_thread).element_steps.update_known_stale_layout)(document)
-}
-
 /// Which of the colors of the links of a document the link, alink or vlink attribute of a body element gives.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3003,168 +2969,6 @@ pub(crate) fn offset_parent_step(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live element and the read that the caller holds.
     unsafe { (hooks(main_thread).element_steps.offset_parent_step)(read, element, step) }
-}
-
-/// The read of an element's geometry that a CSSOM View algorithm makes, which says how C++ brings layout up to date for
-/// it, see [`prepare_geometry_read`].
-/// https://drafts.csswg.org/cssom-view/
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GeometryRead {
-    /// Brings nothing up to date, for the facts of the document alone.
-    DocumentState,
-    /// Brings the layout of the containers of the document's navigable up to date, which size its viewport.
-    ViewportSize,
-    /// Brings what the scroll offset of the document's viewport depends on up to date.
-    ViewportScrollOffset,
-    /// Brings layout up to date for the element, as scrollTop reads it.
-    ScrollTop,
-    /// Brings layout up to date for the element, as scrollLeft reads it.
-    ScrollLeft,
-    /// Brings the whole layout up to date, as scrollWidth reads it.
-    ScrollWidth,
-    /// Brings the whole layout up to date, as scrollHeight reads it.
-    ScrollHeight,
-    /// Finds the box whose committed size answers clientWidth, or brings layout up to date for it.
-    ClientWidth,
-    /// Finds the box whose committed size answers clientHeight, or brings layout up to date for it.
-    ClientHeight,
-    /// Brings layout up to date for the element, as offsetTop reads it.
-    OffsetTop,
-    /// Brings layout up to date for the element, as offsetLeft reads it.
-    OffsetLeft,
-    /// Finds the box whose committed size answers offsetWidth, or brings layout up to date for it.
-    OffsetWidth,
-    /// Finds the box whose committed size answers offsetHeight, or brings layout up to date for it.
-    OffsetHeight,
-    /// Brings layout up to date for the element, as offsetParent reads it.
-    OffsetParent,
-    /// Says whether the element, the body element, is potentially scrollable, which brings the whole layout up to date.
-    IsPotentiallyScrollable,
-    /// Finds the box whose committed rect answers getClientRects() for the element, or brings layout up to date for
-    /// it, where the document has a navigable.
-    ClientRects,
-    /// Brings the whole layout up to date, as scroll() reads it.
-    ElementScroll,
-    /// Brings the whole layout up to date, as setting scrollTop reads it.
-    ElementSetScrollTop,
-    /// Brings the whole layout up to date, as setting scrollLeft reads it.
-    ElementSetScrollLeft,
-    /// Brings the whole layout up to date, as getClientRects() of a range reads it, where the document of the node, a
-    /// boundary point's node, has a navigable.
-    RangeClientRects,
-    /// Brings the layout of the element up to date, as getBBox() of an SVG graphics element reads it.
-    SVGGraphicsElementGetBBox,
-    /// Brings the layout of the element up to date, as getScreenCTM() of an SVG graphics element reads it.
-    SVGGraphicsElementGetScreenCTM,
-    /// Brings the layout of the element up to date, as getCTM() of an SVG graphics element reads it.
-    SVGGraphicsElementGetCTM,
-    /// Brings layout up to date for the element, as x of an image element reads it.
-    HTMLImageElementX,
-    /// Brings layout up to date for the element, as y of an image element reads it.
-    HTMLImageElementY,
-    /// Brings layout up to date for the element, as width of an image element reads it.
-    HTMLImageElementWidth,
-    /// Brings layout up to date for the element, as height of an image element reads it.
-    HTMLImageElementHeight,
-    /// Brings layout up to date for the element, as width of an input element reads it.
-    HTMLInputElementWidth,
-    /// Brings layout up to date for the element, as height of an input element reads it.
-    HTMLInputElementHeight,
-    /// Brings layout up to date for the element, as the SVG DOM text methods of a text content element read it.
-    SVGTextContentElementTextQuery,
-    /// Brings the whole layout of the node's document up to date, as a test reads it through Internals.
-    Internals,
-    /// Brings the whole layout of the node, a document, up to date, as a press that selects text reads it.
-    MouseSelection,
-    /// Brings the whole layout of the node, a document, up to date, as caretPositionFromPoint() reads it.
-    CaretPositionFromPoint,
-    /// Brings the whole layout of the node, a document, up to date, as elementFromPoint() reads it.
-    ElementFromPoint,
-    /// Brings the whole layout of the node, a document, up to date, as elementsFromPoint() reads it.
-    ElementsFromPoint,
-    /// Brings the whole layout of the node, a document, up to date, as a scroll of its viewport reads it.
-    NavigableViewportScroll,
-    /// Brings the whole layout of the node, a document, up to date, as a key that scrolls it reads it.
-    KeyScroll,
-    /// Brings the whole layout of the node, a document, up to date, as an auto scroll of a selection reads it.
-    AutoScroll,
-    /// Brings the whole layout of the node's document up to date, as scrolling an element into view reads it.
-    ElementScrollIntoView,
-    /// Brings the whole layout of the node, a document, up to date, as scroll() on its window reads it.
-    WindowScroll,
-    /// Brings the whole layout of the node, a document, up to date, as a report of its accessibility tree reads it.
-    AccessibilityTree,
-    /// Brings the whole layout of the node, a document, up to date, as a search for text reads it, and then the
-    /// assigned nodes of its slots.
-    FindMatchingText,
-    /// Brings the whole layout of the node, a document, up to date, as serializing what is selected reads it.
-    SelectedText,
-    /// Says whether the layout of the node, a document, is up to date and not being updated.
-    LayoutIsUsable,
-    /// Brings layout up to date for the element, as a property of its computed style reads it.
-    ComputedStyleProperty,
-    /// Brings the whole layout of the node's document up to date, as the rendering requirements of a focusable area, whose
-    /// style depends on the size of a query container, read it.
-    FocusableAreaRendering,
-    /// Brings layout up to date for the element, as checkVisibility() reads it.
-    CheckVisibility,
-    /// Brings the whole layout of the node's document up to date, as whether a scroll container is a focusable area reads
-    /// it.
-    FocusableScrollContainer,
-    /// Brings the whole layout of the node, a document, up to date, as the matches of a MediaQueryList of a document in
-    /// a frame of it read it, whose viewport that can resize.
-    MediaQueryListMatches,
-}
-
-/// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GeometryReadFacts {
-    /// Whether the document is the active document of its navigable.
-    pub is_active: bool,
-    /// Whether the document has the committed box of its viewport.
-    pub is_rendered: bool,
-    /// For [`GeometryRead::IsPotentiallyScrollable`], whether the element is potentially scrollable.
-    pub is_potentially_scrollable: bool,
-    /// The device pixels per CSS pixel of the document's page.
-    pub device_pixels_per_css_pixel: f64,
-    /// The viewport of the document's navigable, as raw CSS pixels: where it is scrolled to and its size, or zero
-    /// without a navigable.
-    pub viewport_x: i32,
-    pub viewport_y: i32,
-    pub viewport_width: i32,
-    pub viewport_height: i32,
-    /// The index of the slot of the box whose committed size or rect answers the read, or the invalid index where
-    /// layout was brought up to date instead.
-    pub committed_box: u32,
-    /// For [`GeometryRead::ClientRects`], the scroll offset of the viewport, as raw CSS pixels, that the committed rect
-    /// of the box is to be moved back by.
-    pub committed_rect_scroll_offset_x: i32,
-    pub committed_rect_scroll_offset_y: i32,
-    /// Whether the document has a navigable.
-    pub has_navigable: bool,
-    /// Whether the document has the box of its layout root.
-    pub has_layout_root: bool,
-    /// The zoom level of the document's page.
-    pub zoom_level: f64,
-    /// For [`GeometryRead::LayoutIsUsable`], whether layout is up to date and not being updated.
-    pub layout_is_usable: bool,
-}
-
-/// Has C++ bring layout up to date for `read` of the geometry of `element`, and answers the facts of its document.
-///
-/// Can allocate and run layout. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn prepare_geometry_read(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    read: GeometryRead,
-) -> GeometryReadFacts {
-    let mut facts = GeometryReadFacts::default();
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.prepare_geometry_read)(element, read, &mut facts) };
-    facts
 }
 
 /// What C++ answers of a document for the intersection observations of a rendering update, see

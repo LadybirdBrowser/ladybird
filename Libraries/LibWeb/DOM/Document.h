@@ -119,27 +119,7 @@ enum class QuirksMode {
     Yes
 };
 
-// What may stop a geometry read from answering without the pending work. See Document.cpp.
-enum class GeometryReadConcern : u32;
-// How layout stands for a geometry read. See Document.cpp.
-enum class LayoutForGeometryRead : u8;
-
-// What keeps a document's layout from being up to date, as far as the host knows without reading the render state.
-enum class KnownLayoutStaleness : u8 {
-    NoneKnown,
-    // A style update computed off the main thread isn't applied yet.
-    FlownStyleUpdate,
-    // The document has no layout node arena, so no layout tree either.
-    NoLayoutNodeArena,
-    // A frame is still being rendered off the main thread, or a layout round rendered with it isn't taken in yet.
-    FrameInFlight,
-    // The render state's layout is out of date.
-    LayoutOutOfDate,
-    // The layout tree's update marks ask for a build.
-    LayoutTreeNeedsBuild,
-    // An element joins or leaves the top layer, which rebuilds its box once the rendering update gets to it.
-    TopLayerChangePending,
-};
+using KnownLayoutStaleness = RustFFI::KnownLayoutStaleness;
 
 // The parts of the document's environment a style change moves, as the style engine's StyleEnvironment bits. Each
 // restyles the elements whose computation read it.
@@ -175,121 +155,6 @@ enum class InvalidateLayoutTreeReason {
 };
 
 [[nodiscard]] Utf16View to_string(InvalidateLayoutTreeReason);
-
-// The second argument says whether up-to-date layout geometry is all that a read naming the reason
-// needs, so that the read can be answered from what committed layout already holds. A read that
-// also consults computed style, paint state or the visual context tree is not one of these, even
-// when it reads geometry as well, and neither is anything that mutates. False is the conservative
-// answer, and is what every reason whose call sites have not been checked keeps.
-#define ENUMERATE_UPDATE_LAYOUT_REASONS(X)          \
-    X(AnimationCommitStyles, false)                 \
-    X(AutoScrollSelection, false)                   \
-    X(CanvasFont, false)                            \
-    X(ChildDocumentStyleUpdate, false)              \
-    X(CursorLineNavigation, true)                   \
-    X(Debugging, false)                             \
-    X(GetAnimations, false)                         \
-    X(DocumentElementFromPoint, false)              \
-    X(DocumentElementsFromPoint, false)             \
-    X(DocumentCaretPositionFromPoint, false)        \
-    X(DocumentFindMatchingText, false)              \
-    X(DocumentReadinessComplete, false)             \
-    X(DocumentSetDesignMode, false)                 \
-    X(DumpDisplayList, false)                       \
-    X(ElementCheckVisibility, false)                \
-    X(ElementClientHeight, true)                    \
-    X(ElementClientWidth, true)                     \
-    X(ElementGetClientRects, true)                  \
-    X(ElementFocusableAreaRendering, false)         \
-    X(ElementIsFocusableScrollContainer, false)     \
-    X(ElementIsPotentiallyScrollable, false)        \
-    X(ElementScroll, false)                         \
-    X(ElementScrollHeight, false)                   \
-    X(ElementScrollIntoView, false)                 \
-    X(ElementScrollLeft, true)                      \
-    X(ElementScrollTop, true)                       \
-    X(ElementScrollWidth, false)                    \
-    X(ElementSetScrollLeft, false)                  \
-    X(ElementSetScrollTop, false)                   \
-    X(EventHandlerDispatchChromeWidgetEvent, false) \
-    X(EventHandlerHandleDragAndDrop, false)         \
-    X(EventHandlerHandleKeyDown, false)             \
-    X(EventHandlerHandleMouseCancel, false)         \
-    X(EventHandlerHandleMouseDown, false)           \
-    X(EventHandlerHandleMouseMove, false)           \
-    X(EventHandlerHandleMouseUp, false)             \
-    X(EventHandlerHandleMouseWheel, false)          \
-    X(EventHandlerPointerCaptureEvents, false)      \
-    X(EventHandlerRunActivationBehavior, false)     \
-    X(EventHandlerShowContextMenu, false)           \
-    X(EventHandlerTargetNodeAtPosition, false)      \
-    X(ExtensionPopupPreferredSize, false)           \
-    X(FontFaceSetReady, false)                      \
-    X(HTMLEmbedElement, false)                      \
-    X(HTMLElementGetTheTextSteps, false)            \
-    X(HTMLElementOffsetHeight, true)                \
-    X(HTMLElementOffsetLeft, true)                  \
-    X(HTMLElementOffsetParent, true)                \
-    X(HTMLElementOffsetTop, true)                   \
-    X(HTMLElementOffsetWidth, true)                 \
-    X(HTMLElementScrollParent, true)                \
-    X(HTMLEventLoopRenderingUpdate, false)          \
-    X(HTMLImageElementHeight, true)                 \
-    X(HTMLImageElementWidth, true)                  \
-    X(HTMLImageElementX, true)                      \
-    X(HTMLImageElementY, true)                      \
-    X(HTMLInputElementHeight, true)                 \
-    X(HTMLInputElementWidth, true)                  \
-    X(HTMLLabelElementActivationBehavior, false)    \
-    X(HTMLTextAreaElementHardWrap, false)           \
-    X(InspectAccessibilityTree, false)              \
-    X(InspectDOMTree, false)                        \
-    X(InspectDevToolsLayoutData, false)             \
-    X(InputCaretRect, false)                        \
-    X(InternalsHitTest, false)                      \
-    X(MediaQueryListMatches, false)                 \
-    X(NavigableSelectedText, false)                 \
-    X(NavigableViewportScroll, false)               \
-    X(NodeNameOrDescription, false)                 \
-    X(RangeGetClientRects, false)                   \
-    X(RasterizeElement, false)                      \
-    X(ResolvedCSSStyleDeclarationProperty, false)   \
-    X(SVGDecodedImageDataRender, false)             \
-    X(ScrollCursorIntoView, false)                  \
-    X(ScrollTimelineSource, false)                  \
-    X(ProcessScreenshot, false)                     \
-    X(SVGGraphicsElementGetBBox, true)              \
-    X(SVGGraphicsElementGetCTM, false)              \
-    X(SVGGraphicsElementGetScreenCTM, false)        \
-    X(SVGLengthValue, false)                        \
-    X(SVGPathLength, false)                         \
-    X(SVGTextContentElementTextQuery, true)         \
-    X(ViewTimelineSource, false)                    \
-    X(ViewTransitionCapture, false)                 \
-    X(ViewTransitionPseudoElementStyles, false)     \
-    X(ViewportScrollOffset, false)                  \
-    X(ViewportSize, true)                           \
-    X(WindowScroll, false)
-
-enum class UpdateLayoutReason {
-#define ENUMERATE_UPDATE_LAYOUT_REASON(e, reads_layout_geometry) e,
-    ENUMERATE_UPDATE_LAYOUT_REASONS(ENUMERATE_UPDATE_LAYOUT_REASON)
-#undef ENUMERATE_UPDATE_LAYOUT_REASON
-};
-
-[[nodiscard]] constexpr bool reason_reads_layout_geometry(UpdateLayoutReason reason)
-{
-    switch (reason) {
-#define ENUMERATE_UPDATE_LAYOUT_REASON(e, reads_layout_geometry) \
-    case UpdateLayoutReason::e:                                  \
-        return reads_layout_geometry;
-        ENUMERATE_UPDATE_LAYOUT_REASONS(ENUMERATE_UPDATE_LAYOUT_REASON)
-#undef ENUMERATE_UPDATE_LAYOUT_REASON
-    }
-    VERIFY_NOT_REACHED();
-}
-
-[[nodiscard]] Utf16View to_string(UpdateLayoutReason);
 
 #define ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASONS(X) \
     X(AnchorNamesUnregisteredByElementRemoval)       \
@@ -609,30 +474,19 @@ public:
     };
     bool update_style_for_element(AbstractElement const&);
     bool update_style_for_element(AbstractElement const&, StyleUpdateMode);
-    enum class ThrottledAnimationSamplingScope : u8 {
-        Document,
-        Element,
-    };
     void update_layout(UpdateLayoutReason);
-    void update_layout(UpdateLayoutReason, ThrottledAnimationSamplingScope);
-    void update_style_and_layout_once(Layout::BegunRead const&, UpdateLayoutReason, ThrottledAnimationSamplingScope);
     void update_layout_if_needed_for_node(Node const&, UpdateLayoutReason);
-    // Lays out the containers of the document's navigable, which give its viewport its size.
-    void update_layout_that_sizes_viewport();
-    // Lays out what a read of the scroll offset of the viewport depends on.
-    void update_layout_for_viewport_scroll_offset();
-    // The slot of the box of the element, where the committed layout answers a read of its size for the reason.
-    // Otherwise empty, with layout brought up to date for the read.
-    Optional<Compositing::RustFFI::NodeSlotId> box_whose_committed_size_answers_read(Element const&, UpdateLayoutReason, Layout::BegunRead const&);
-    // The slot of the box of the element, where the committed layout answers a read of its client rects. Otherwise
-    // empty, with layout brought up to date for the read.
-    Optional<Compositing::RustFFI::NodeSlotId> box_whose_committed_rect_answers_read(Element const&, Layout::BegunRead const&, CSSPixelPoint& viewport_scroll_offset_to_take_off);
     [[nodiscard]] bool layout_is_up_to_date() const;
     bool reads_layout_as_it_flew() const { return m_reads_layout_as_it_flew; }
     // Whether anything the document's style depends on may have moved since its last style update.
     [[nodiscard]] bool has_style_work(Layout::BegunRead const&) const;
     [[nodiscard]] bool layout_is_known_stale() const;
     [[nodiscard]] KnownLayoutStaleness known_layout_staleness() const;
+    [[nodiscard]] RustFFI::DocumentLayoutState layout_state() const;
+    [[nodiscard]] RustFFI::DocumentPendingWork pending_work();
+    // Answers what the step answers, or false where it answers nothing.
+    bool take_layout_step(RustFFI::DocumentLayoutStep);
+    [[nodiscard]] bool pending_tree_build_may_reconcile_stale_list_above(ReadonlySpan<u32> inherited_from) const;
     void clear_devtools_layout_inspection_data();
     void sample_animation_effects_needing_style_update();
     void update_style_computer_viewport_rect();
@@ -1215,8 +1069,6 @@ public:
     void schedule_scroll_container_resnap() { m_needs_scroll_container_resnap = true; }
     void cancel_scheduled_scroll_container_resnap() { m_needs_scroll_container_resnap = false; }
     [[nodiscard]] bool needs_scroll_container_resnap() const { return m_needs_scroll_container_resnap; }
-    // A re-snap is scheduled after every layout change, but only one with snap areas to re-snap can move a scroll offset.
-    [[nodiscard]] bool has_pending_scroll_container_resnap() const { return m_needs_scroll_container_resnap && m_may_have_scroll_snap_areas; }
     void set_may_have_scroll_snap_areas() { m_may_have_scroll_snap_areas = true; }
     [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_may_have_scroll_snap_areas; }
 
@@ -1462,14 +1314,7 @@ private:
     // Whether the first round of a rendering update's layout may be sealed: list items that wait to be renumbered and top
     // layer work are the layout update's to do first.
     Layout::RustFFI::FfiLayoutUpdateInputs first_layout_round_inputs() const;
-    [[nodiscard]] GeometryReadConcern pending_work_concerns(Layout::BegunRead const&) const;
-    [[nodiscard]] GeometryReadConcern geometry_read_concerns(Layout::BegunRead const&) const;
-    [[nodiscard]] bool settle_geometry_read_by_deferring_pending_style(Layout::BegunRead const&, GeometryReadConcern);
-    [[nodiscard]] bool pending_tree_build_may_reconcile_stale_list_above(ReadonlySpan<u32> inherited_from) const;
-    void relayout_position_options_after_scroll();
     [[nodiscard]] bool can_keep_style_for_geometry_read(Layout::BegunRead const&);
-    [[nodiscard]] LayoutForGeometryRead prepare_geometry_read(Element const&, Layout::BegunRead const&);
-    [[nodiscard]] Optional<Compositing::RustFFI::NodeSlotId> committed_box_of_element(Element const&, UpdateLayoutReason, Layout::BegunRead const&, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in);
 
     friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;

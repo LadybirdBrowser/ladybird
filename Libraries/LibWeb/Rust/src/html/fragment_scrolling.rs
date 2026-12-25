@@ -25,13 +25,13 @@ use liburl_rust::origin::Origin;
 use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
 use crate::css::style::bridge::FfiStateFact;
 use crate::dom::bindings;
-use crate::dom::cssom_view::snap_align_positions;
+use crate::dom::cssom_view::{snap_align_positions, viewport_and_page_facts};
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, fire_an_event};
-use crate::dom::document::is_fully_active;
+use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::find_in_page::FoundRange;
-use crate::dom::hooks::{self, FocusStep, GeometryRead};
+use crate::dom::hooks::{self, FocusStep};
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node::NodeCell;
@@ -51,6 +51,7 @@ use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
 use crate::html::focus::{FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, run_focusing_steps};
 use crate::html::html_element::set_attribute_value;
 use crate::html::navigable::UserNavigationInvolvement;
+use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
 use crate::html::text_directive::{TextDirective, invoke_text_directives, parse_the_fragment_directive};
@@ -499,7 +500,7 @@ fn scroll_to_the_indicated_part(
     // AD-HOC: Revealing ancestors changes their layout participation. Refresh layout before
     //         computing the range geometry used for scrolling.
     if range.is_some() {
-        hooks::prepare_geometry_read(main_thread, document, GeometryRead::RangeClientRects);
+        update_layout(main_thread, document, UpdateLayoutReason::RangeGetClientRects);
     }
 
     //    9. Let blockPosition be "center" if scrollTarget is a range, "start" otherwise.
@@ -510,7 +511,7 @@ fn scroll_to_the_indicated_part(
     } else {
         scroll_element_fragment_into_view(main_thread, document, target);
         if !is_completely_loaded(document)
-            && let Some(scroll_offset) = viewport_scroll_offset(main_thread, document)
+            && let Some(scroll_offset) = viewport_scroll_offset(document)
         {
             ensure_document_fragment(main_thread, document)
                 .element_scrolled_to_while_loading
@@ -648,9 +649,9 @@ fn is_completely_loaded(document: NodeRef) -> bool {
 }
 
 /// Where the viewport of the navigable of `document` is scrolled to, as raw CSS pixels, if it has a navigable.
-fn viewport_scroll_offset(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<(i32, i32)> {
-    let facts = hooks::prepare_geometry_read(main_thread, document, GeometryRead::DocumentState);
-    facts.has_navigable.then_some((facts.viewport_x, facts.viewport_y))
+fn viewport_scroll_offset(document: NodeRef) -> Option<(i32, i32)> {
+    let facts = viewport_and_page_facts(document);
+    node_navigable(document).map(|_| (facts.viewport_x, facts.viewport_y))
 }
 
 fn scroll_range_into_view(main_thread: &mut MainThread<'_>, range: &RangeCell) {
@@ -673,7 +674,7 @@ fn scroll_element_fragment_into_view(main_thread: &mut MainThread<'_>, document:
     //          an alignment, as Gecko does.
     // NB: Layout is brought up to date first, as a container query can give the element another alignment once it
     //     knows its container's new size.
-    hooks::prepare_geometry_read(main_thread, document, GeometryRead::ElementScrollIntoView);
+    update_layout(main_thread, document, UpdateLayoutReason::ElementScrollIntoView);
     let (block, inline) = snap_align_positions(main_thread, element);
     scroll_element_into_view(
         main_thread,
@@ -714,7 +715,7 @@ pub(crate) fn try_to_scroll_to_the_fragment(
     //         repeat the search so script-driven changes to the matching text are observed.
     if let Some(range) = first_text_fragment_range(document) {
         if allow_text_directive_scroll {
-            hooks::prepare_geometry_read(main_thread, document, GeometryRead::RangeClientRects);
+            update_layout(main_thread, document, UpdateLayoutReason::RangeGetClientRects);
             // SAFETY: The document keeps the range alive.
             scroll_range_into_view(main_thread, unsafe { range.as_ref() });
         }
@@ -778,7 +779,7 @@ pub(super) fn scroll_to_the_element_fragment_again_if_nothing_scrolled_since(
     else {
         return;
     };
-    if viewport_scroll_offset(main_thread, document) == Some(scroll_offset) {
+    if viewport_scroll_offset(document) == Some(scroll_offset) {
         scroll_element_fragment_into_view(main_thread, document, element);
     }
 }

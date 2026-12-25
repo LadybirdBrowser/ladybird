@@ -32,14 +32,12 @@ FlatPtr web_dom_document_cookie_string(Document*);
 void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
 bool web_dom_document_set_design_mode(RustFFI::HookException*, Document*, FlatPtr value);
 bool web_dom_document_picture_in_picture_enabled(Document*);
-Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 
 // Called by Bindings/Rust/src/css/font_face_set.rs.
 void web_css_record_loading_fonts(Document const&, size_t count);
-void web_css_update_layout_for_fonts(Document&, bool skip_if_running);
 
 FlatPtr web_dom_document_cookie_string(Document* document)
 {
@@ -61,11 +59,6 @@ bool web_dom_document_picture_in_picture_enabled(Document* document)
     return document->picture_in_picture_enabled();
 }
 
-Element* web_dom_document_scrolling_element(Document* document)
-{
-    return const_cast<Element*>(document->scrolling_element().ptr());
-}
-
 void* web_dom_document_object(Document* document, DocumentObject which)
 {
     switch (which) {
@@ -80,12 +73,6 @@ void* web_dom_document_object(Document* document, DocumentObject which)
 void web_css_record_loading_fonts(Document const& document, size_t count)
 {
     set_rendering_pending(document, RenderingPendingReason::FontLoads, count);
-}
-
-void web_css_update_layout_for_fonts(Document& document, bool skip_if_running)
-{
-    if (!skip_if_running || !document.is_running_update_layout())
-        document.update_layout(UpdateLayoutReason::FontFaceSetReady);
 }
 
 // NB: The bindings convert the WindowProxy to the object that scripts of the realm of the call see for it.

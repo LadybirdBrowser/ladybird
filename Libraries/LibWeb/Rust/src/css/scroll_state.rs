@@ -31,7 +31,7 @@ use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts::{kind_and_style_make_scroll_container, kind_is_text};
 use crate::layout::render_state_row_scroll_offset;
-use crate::layout::shell_reads::{layout_row_bound_to_style_node, layout_row_containing_block_if_live};
+use crate::layout::shell_reads::layout_row_containing_block_if_live;
 use crate::painting::ffi::{
     FfiOptionalOverflowData, is_scroll_snap_container, layout_row_paintable_maximum_scroll_offset,
     layout_row_paintable_minimum_scroll_offset, layout_row_paintable_wheel_scrollable_axes,
@@ -149,7 +149,11 @@ fn style_node_id(main_thread: &MainThread<'_>, element: NodeRef) -> u32 {
 }
 
 fn row_of(host: &DocumentHost, read: &BegunRead, style_node: u32) -> Option<NodeSlotId> {
-    Some(layout_row_bound_to_style_node(host, read, style_node)).filter(|row| !row.is_invalid())
+    let style_node = StyleNodeID::from_raw(style_node)?;
+    let identities = host.row_identities(read);
+    identities
+        .bound_row(style_node)
+        .filter(|&row| identities.shell_facts(row).is_some())
 }
 
 fn is_scroll_container(host: &DocumentHost, read: &BegunRead, row: NodeSlotId) -> bool {
@@ -411,10 +415,6 @@ pub(crate) fn did_scroll_relatively(
     }
 }
 
-// https://github.com/whatwg/html/pull/11613
-/// Snapshots the scroll state of the containers, or only of those not snapshotted yet, invalidating the styles that
-/// queried a state that changed. Returns whether any did.
-///
 /// # Safety
 ///
 /// The document must be live, `read` a read of it, and the call must be made on the main thread.
@@ -425,7 +425,18 @@ pub unsafe extern "C" fn rust_css_snapshot_post_layout_state(
     new_containers_only: bool,
 ) -> bool {
     let (mut main_thread, document) = document.enter();
-    let main_thread = &mut main_thread;
+    snapshot_post_layout_state(&mut main_thread, document, read, new_containers_only)
+}
+
+// https://github.com/whatwg/html/pull/11613
+/// Snapshots the scroll state of the containers, or only of those not snapshotted yet, invalidating the styles that
+/// queried a state that changed. Returns whether any did.
+pub(crate) fn snapshot_post_layout_state(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    read: &BegunRead,
+    new_containers_only: bool,
+) -> bool {
     let host = document
         .document_core()
         .style_engine_host()

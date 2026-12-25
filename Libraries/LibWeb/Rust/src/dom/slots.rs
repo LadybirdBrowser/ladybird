@@ -1213,8 +1213,12 @@ pub(super) fn run_name_attribute_change_steps(
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_assign_slottables_if_needed(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
+    assign_slottables_of_document_if_needed(&mut main_thread, document);
+}
+
+pub(crate) fn assign_slottables_of_document_if_needed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     while let Some(shadow_root) = document_shadow_roots::first(document, ShadowRootList::NeedingSlotAssignment) {
-        assign_slottables_if_needed(&mut main_thread, shadow_root);
+        assign_slottables_if_needed(main_thread, shadow_root);
     }
 }
 

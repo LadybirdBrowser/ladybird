@@ -1726,6 +1726,11 @@ impl DocumentCore {
             .set(self.extra_flags.get() | DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE);
     }
 
+    pub(crate) fn has_scroll_state_query_containers(&self) -> bool {
+        self.extra_flags.get() & DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS != 0
+    }
+
+    #[inline(always)]
     pub(crate) fn set_has_scroll_state_query_containers(&self, value: bool) {
         let flags = self.extra_flags.get() & !DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS;
         self.extra_flags.set(match value {

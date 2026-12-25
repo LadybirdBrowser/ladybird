@@ -1309,15 +1309,6 @@ public:
             page.client().page_did_change_accessibility_tree();
     }
 
-    static bool update_known_stale_layout(Node* document_node)
-    {
-        auto& document = as<Document>(*document_node);
-        if (!document.layout_is_known_stale())
-            return false;
-        document.update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-        return true;
-    }
-
     static void slot_assignment_changed(Node* slot)
     {
         auto& slot_element = static_cast<HTML::HTMLSlotElement&>(*slot);
@@ -1627,12 +1618,6 @@ public:
             return false;
         }
         VERIFY_NOT_REACHED();
-    }
-
-    static void update_layout_if_needed_for_node(Node* node, RustFFI::LayoutRead read)
-    {
-        auto reason = read == RustFFI::LayoutRead::CaretGeometry ? UpdateLayoutReason::CursorLineNavigation : UpdateLayoutReason::NavigableSelectedText;
-        node->document().update_layout_if_needed_for_node(*node, reason);
     }
 
     // The top-level traversable whose currently focused area the focus algorithms compare against.
@@ -2225,7 +2210,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
-        .update_known_stale_layout = RustDOMHooks::update_known_stale_layout,
         .set_link_color = RustDOMHooks::set_link_color,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
@@ -2240,7 +2224,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
-        .update_layout_if_needed_for_node = RustDOMHooks::update_layout_if_needed_for_node,
         .fire_a_synthetic_pointer_event = UIEvents::web_ui_events_fire_a_synthetic_pointer_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
@@ -2276,7 +2259,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .issue_speculative_fetch = web_html_issue_speculative_fetch,
         .rendered_text_box = HTML::read_rendered_text_box,
         .offset_parent_step = HTML::run_offset_parent_step,
-        .prepare_geometry_read = Element::rust_prepare_geometry_read,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .stays_at_scroll_origin = Element::rust_stays_at_scroll_origin,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,

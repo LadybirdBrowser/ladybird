@@ -165,20 +165,6 @@ pub extern "C" fn layout_row_bound_shell(host: &DocumentHost, read: &BegunRead, 
     bound_shell(host, read, |identities| identities.bound_row(style_node))
 }
 
-/// The row the element or text node with `style_node` is bound to, or the invalid slot if the node has no row. It makes
-/// no layout node.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_bound_to_style_node(host: &DocumentHost, read: &BegunRead, style_node: u32) -> NodeSlotId {
-    let Some(style_node) = StyleNodeID::from_raw(style_node) else {
-        return NodeSlotId::INVALID;
-    };
-    let identities = identities(host, read);
-    identities
-        .bound_row(style_node)
-        .filter(|&id| identities.shell_facts(id).is_some())
-        .unwrap_or(NodeSlotId::INVALID)
-}
-
 /// The layout node of the row the pseudo-element of kind `generated_for` on the element with `style_node` is bound to,
 /// made if nothing has asked for it yet, or null.
 #[unsafe(no_mangle)]

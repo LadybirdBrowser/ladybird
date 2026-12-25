@@ -12,8 +12,8 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
 
+use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::element::as_element;
-use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node_directory::{node_from_unique_id, unique_id};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::push_units;
@@ -34,7 +34,7 @@ pub(crate) struct TrackedTree {
 }
 
 fn update_layout(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    hooks::prepare_geometry_read(main_thread, document, GeometryRead::AccessibilityTree);
+    document::update_layout(main_thread, document, UpdateLayoutReason::InspectAccessibilityTree);
 }
 
 fn text_of(string: &Utf16String) -> String {

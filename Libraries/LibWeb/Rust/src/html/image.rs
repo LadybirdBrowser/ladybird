@@ -31,11 +31,10 @@ use crate::css::style::bridge::ElementBoxKind;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::cssom_view::{forced_read, host_of, layout_node};
-use crate::dom::document::is_fully_active;
+use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout_if_needed_for_node};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks;
-use crate::dom::hooks::GeometryRead;
 use crate::dom::hooks::IMAGE_CONTINUATION_DELAYS_LOAD_EVENT;
 use crate::dom::hooks::IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET;
 use crate::dom::hooks::IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS;
@@ -1722,7 +1721,7 @@ pub(super) fn concrete_object_size_width_if_rendered(
     img: NodeRef,
 ) -> Option<CssPixels> {
     // FIXME: Account for object-fit, which can make the concrete object size differ from the content box.
-    rendered_content_size(main_thread, img, GeometryRead::HTMLImageElementWidth).map(|size| size.width)
+    rendered_content_size(main_thread, img, UpdateLayoutReason::HTMLImageElementWidth).map(|size| size.width)
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
@@ -1762,7 +1761,7 @@ pub(super) struct Dimensions {
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#img-dimensions
-fn dimensions(main_thread: &mut MainThread<'_>, image: NodeRef, read: GeometryRead) -> Dimensions {
+fn dimensions(main_thread: &mut MainThread<'_>, image: NodeRef, reason: UpdateLayoutReason) -> Dimensions {
     // 1. Let naturalDimensions be null.
     let mut natural_dimensions = None;
 
@@ -1772,16 +1771,16 @@ fn dimensions(main_thread: &mut MainThread<'_>, image: NodeRef, read: GeometryRe
     }
 
     // 3. Return the result of determining the dimensions of image given naturalDimensions.
-    determine_the_dimensions(main_thread, image, natural_dimensions, read)
+    determine_the_dimensions(main_thread, image, natural_dimensions, reason)
 }
 
-/// The size of the content box of `element`, if it is being rendered, once the layout is up to date for `read`.
+/// The size of the content box of `element`, if it is being rendered, once the layout is up to date for `reason`.
 fn rendered_content_size(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    read: GeometryRead,
+    reason: UpdateLayoutReason,
 ) -> Option<FfiCssPixelSize> {
-    hooks::prepare_geometry_read(main_thread, element, read);
+    update_layout_if_needed_for_node(main_thread, element, reason);
     let host = host_of(main_thread, element)?;
     let slot = layout_node(main_thread, host, element)?;
     host.read_rows(forced_read(), false, |rows| {
@@ -1795,10 +1794,10 @@ pub(super) fn determine_the_dimensions(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     natural_dimensions: Option<CssPixelSize>,
-    read: GeometryRead,
+    reason: UpdateLayoutReason,
 ) -> Dimensions {
     // 1. If element is being rendered, then return the width and height of element's content box, in CSS pixels. [CSS]
-    if let Some(content_size) = rendered_content_size(main_thread, element, read) {
+    if let Some(content_size) = rendered_content_size(main_thread, element, reason) {
         return Dimensions {
             width: content_size.width.to_double(),
             height: content_size.height.to_double(),
@@ -1857,13 +1856,13 @@ pub(super) fn determine_the_dimensions(
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
 pub(crate) fn width(main_thread: &mut MainThread<'_>, img: NodeRef) -> u32 {
     // The width getter steps are to return the width of this's dimensions.
-    dimensions(main_thread, img, GeometryRead::HTMLImageElementWidth).width as u32
+    dimensions(main_thread, img, UpdateLayoutReason::HTMLImageElementWidth).width as u32
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-height
 pub(crate) fn height(main_thread: &mut MainThread<'_>, img: NodeRef) -> u32 {
     // The height getter steps are to return the height of this's dimensions.
-    dimensions(main_thread, img, GeometryRead::HTMLImageElementHeight).height as u32
+    dimensions(main_thread, img, UpdateLayoutReason::HTMLImageElementHeight).height as u32
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
@@ -2013,7 +2012,7 @@ pub(super) fn update_the_image_data_for_relevant_mutation(main_thread: &mut Main
     // NB: Step 2 waits for a fully active document, but dimension hints follow DOM changes right away.
     update_dimension_attribute_source(main_thread, img);
     // NB: This selects a source for the viewport as it is, so only another viewport is a change in the environment.
-    note_viewport_size(main_thread, img);
+    note_viewport_size(img);
     update_the_image_data(main_thread, image_of(img), flags);
 }
 

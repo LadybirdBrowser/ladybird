@@ -20,11 +20,12 @@ use crate::css::style::fast_hash::FastMap as HashMap;
 use crate::css::style_value::{BackgroundSizePayload, StyleValueData};
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::box_description::dom_node_of_row;
-use crate::dom::cssom_view::{forced_read, host_of, layout_node};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node, viewport_and_page_facts, viewport_rect};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::html::navigable_container::node_navigable;
 use crate::painting::host::FfiLayerImageList;
 use crate::painting::layer_image_paint_facts::LayerImagePaintFacts;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
@@ -712,22 +713,15 @@ pub fn paint_timing_frame(
         });
     });
 
-    let facts = crate::dom::hooks::prepare_geometry_read(
-        &mut main_thread,
-        document,
-        crate::dom::hooks::GeometryRead::DocumentState,
-    );
-    let scroll_offset = CssPixelPoint {
-        x: CssPixels::from_raw(facts.viewport_x),
-        y: CssPixels::from_raw(facts.viewport_y),
-    };
+    let viewport = viewport_rect(document);
+    let scroll_offset = CssPixelPoint::new(viewport.x, viewport.y);
     answer_paint_timing_rows(
         &mut main_thread,
         host,
         read,
         document,
         scroll_offset,
-        facts.device_pixels_per_css_pixel as f32,
+        viewport_and_page_facts(document).device_pixels_per_css_pixel as f32,
         &mut rows,
         &mut frame.painted_content,
     );
@@ -792,20 +786,17 @@ pub fn paint_timing_frame(
 /// The bounding client rect of the element `element`, as of layout that is up to date, and the content box of its box
 /// within it, or the bounding client rect where its box was not laid out.
 pub fn bounding_client_rect_and_content_box(cx: impl OnMainThread, element: &NodeCell) -> (CssPixelRect, CssPixelRect) {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
-    let facts = crate::dom::hooks::prepare_geometry_read(
-        &mut main_thread,
-        element.document(),
-        crate::dom::hooks::GeometryRead::DocumentState,
-    );
-    let Some(host) = host_of(&main_thread, element).filter(|_| facts.has_navigable) else {
+    let (main_thread, element) = main_thread_and_node(cx, element);
+    let document = element.document();
+    let Some(host) = host_of(&main_thread, element).filter(|_| node_navigable(document).is_some()) else {
         return Default::default();
     };
     let Some(slot) = layout_node(&main_thread, host, element) else {
         return Default::default();
     };
     let read = host.begun_read_of_script_call(forced_read());
-    let mapping = resolved_viewport_mapping(&main_thread, host, read, facts.device_pixels_per_css_pixel as f32);
+    let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+    let mapping = resolved_viewport_mapping(&main_thread, host, read, device_pixels_per_css_pixel as f32);
     host.read_rows(read, false, |rows| {
         let principal_box = crate::dom::cssom_view::principal_box(rows, slot);
         let border_box = crate::painting::client_rects::bounding_client_rect(rows, principal_box, &mapping.mapping());
@@ -827,22 +818,13 @@ pub fn bounding_client_rect_and_content_box(cx: impl OnMainThread, element: &Nod
 
 /// The size of the viewport of the navigable of `document`, or none where it has no navigable.
 pub fn viewport_size(cx: impl OnMainThread, document: &NodeCell) -> Option<(CssPixels, CssPixels)> {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
-    viewport_size_of_document(&mut main_thread, document)
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    viewport_size_of_document(&main_thread, document)
 }
 
-pub(crate) fn viewport_size_of_document(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-) -> Option<(CssPixels, CssPixels)> {
-    let facts =
-        crate::dom::hooks::prepare_geometry_read(main_thread, document, crate::dom::hooks::GeometryRead::DocumentState);
-    facts.has_navigable.then(|| {
-        (
-            CssPixels::from_raw(facts.viewport_width),
-            CssPixels::from_raw(facts.viewport_height),
-        )
-    })
+pub(crate) fn viewport_size_of_document(_: &MainThread<'_>, document: NodeRef) -> Option<(CssPixels, CssPixels)> {
+    let viewport = viewport_rect(document);
+    node_navigable(document).map(|_| (viewport.width, viewport.height))
 }
 
 /// The natural width and height of the decoded image data `image_data`, where it has both.
