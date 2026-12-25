@@ -63,6 +63,9 @@ pub(crate) static GET_MONTH_FUNCTION: RawNativeFunctionPointer = raw_native!(Dat
 pub(crate) static GET_SECONDS_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_seconds);
 /// %Date.prototype.getTime% and %Date.prototype.valueOf%, which JIT code computes without calling them.
 pub(crate) static GET_TIME_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_time);
+/// %Date.prototype%[@@toPrimitive], which Date::time_value_if_it_converts_to_it() looks for.
+pub(crate) static SYMBOL_TO_PRIMITIVE_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(DatePrototype::symbol_to_primitive);
 /// %Date.prototype.getTimezoneOffset%, which JIT code computes without calling it.
 pub(crate) static GET_TIMEZONE_OFFSET_FUNCTION: RawNativeFunctionPointer =
     raw_native!(DatePrototype::get_timezone_offset);
@@ -447,7 +450,7 @@ impl DatePrototype {
             vm,
             realm,
             &PropertyKey::from(vm.well_known_symbols().to_primitive),
-            raw_native!(DatePrototype::symbol_to_primitive),
+            SYMBOL_TO_PRIMITIVE_FUNCTION,
             1,
             PropertyAttributes::new(Attribute::CONFIGURABLE),
             None,
