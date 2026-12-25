@@ -2613,6 +2613,12 @@ impl RuleIndex {
     ) {
         let placement = self.placement(program, sheet, group);
         let groups = self.indexed.sheets.entry(sheet).or_default();
+        // NB: The conditions of the rules of a sheet that decided nowhere may have moved without the index hearing of it.
+        if groups.is_empty() {
+            for rule in program.all_rules_in_sheet(sheet) {
+                self.indexed.gate_of_rule.remove(&rule);
+            }
+        }
         debug_assert!(groups.iter().all(|&(indexed, _)| indexed != group));
         groups.push((group, placement.sheet_rank));
         self.indexed
