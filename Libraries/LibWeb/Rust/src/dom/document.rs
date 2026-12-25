@@ -568,6 +568,70 @@ pub unsafe extern "C" fn rust_dom_document_origin(
     });
 }
 
+/// Origins that C++ gathers to hand them over.
+pub struct OriginList(Vec<Origin>);
+
+impl OriginList {
+    /// # Safety
+    ///
+    /// `list` must be a list of rust_dom_create_origin_list() that C++ hands over.
+    unsafe fn into_origins(list: NonNull<Self>) -> Vec<Origin> {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { Box::from_raw(list.as_ptr()) }.0
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_create_origin_list() -> NonNull<OriginList> {
+    NonNull::from(Box::leak(Box::new(OriginList(Vec::new()))))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_origin_list_append(list: &mut OriginList, origin: &FfiOrigin) {
+    // SAFETY: The caller lends the origin for the call.
+    list.0.push(unsafe { origin.to_origin() });
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+///
+/// # Safety
+///
+/// `list` must be a list of rust_dom_create_origin_list() that C++ hands over.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_set_internal_ancestor_origin_objects_list(
+    document: EntryNode<'_>,
+    list: NonNull<OriginList>,
+) {
+    let (_, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    let list = unsafe { OriginList::into_origins(list) };
+    document.document_core().set_internal_ancestor_origin_objects_list(list);
+}
+
+/// Calls `on_origin` with `context` and each origin of the list, or returns false if the list is null.
+/// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+///
+/// # Safety
+/// The callback must take `context`, and copy the origin before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_internal_ancestor_origin_objects_list(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+) -> bool {
+    let (_, document) = document.enter();
+    let Some(list) = document.document_core().internal_ancestor_origin_objects_list.get() else {
+        return false;
+    };
+    for origin in list.iter() {
+        // SAFETY: Guaranteed by the caller.
+        FfiOrigin::with_origin(origin, |origin| unsafe {
+            on_origin(context, origin);
+        });
+    }
+    true
+}
+
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
 pub(crate) fn set_the_url(main_thread: &mut MainThread<'_>, document: NodeRef, url: Url) {
     // NB: Link URLs resolve against the document's URL.

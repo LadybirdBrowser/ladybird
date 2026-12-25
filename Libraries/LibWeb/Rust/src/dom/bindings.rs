@@ -2515,6 +2515,17 @@ pub fn set_document_origin(cx: impl OnMainThread, this: &NodeCell, origin: Rc<Or
     document_steps::set_document_origin(&mut main_thread, document, origin);
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+pub fn document_internal_ancestor_origin_objects_list(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+) -> Option<Rc<Vec<Origin>>> {
+    node(cx, this)
+        .document_core()
+        .internal_ancestor_origin_objects_list
+        .get()
+}
+
 /// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
 pub fn document_referrer(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     node(cx, this).document_core().referrer().to_utf16_string()

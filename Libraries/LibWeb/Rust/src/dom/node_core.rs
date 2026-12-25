@@ -80,22 +80,30 @@ impl NodePointer {
     }
 }
 
-/// A field of a document's core that holds a URL or null, which only Rust reads.
-#[derive(Default)]
+/// A field of a document's core that holds a value or null, which only Rust reads.
 #[repr(transparent)]
-pub struct OptionalUrlField(Cell<Option<Rc<Url>>>);
+pub struct OptionalSharedField<T>(Cell<Option<Rc<T>>>);
+
+pub type OptionalUrlField = OptionalSharedField<Url>;
+pub type OptionalOriginListField = OptionalSharedField<Vec<Origin>>;
 
 const _: () = assert!(size_of::<OptionalUrlField>() == 8);
 
-impl OptionalUrlField {
-    pub(crate) fn get(&self) -> Option<Rc<Url>> {
-        let url = self.0.take();
-        self.0.set(url.clone());
-        url
+impl<T> Default for OptionalSharedField<T> {
+    fn default() -> Self {
+        Self(Cell::new(None))
+    }
+}
+
+impl<T> OptionalSharedField<T> {
+    pub(crate) fn get(&self) -> Option<Rc<T>> {
+        let value = self.0.take();
+        self.0.set(value.clone());
+        value
     }
 
-    pub(crate) fn set(&self, url: Option<Rc<Url>>) {
-        self.0.set(url);
+    pub(crate) fn set(&self, value: Option<Rc<T>>) {
+        self.0.set(value);
     }
 }
 
@@ -1033,6 +1041,9 @@ pub struct DocumentCore {
     active_sandboxing_flag_set: Cell<SandboxingFlagSet>,
     /// https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
     was_created_via_cross_origin_redirects: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+    #[gc(untraced = "an origin holds no cells")]
+    pub(crate) internal_ancestor_origin_objects_list: OptionalOriginListField,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
     #[gc(untraced = "the document holds its navigable weakly")]
     node_navigable: WeakNavigableMember,
@@ -1052,7 +1063,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 680);
+const _: () = assert!(size_of::<DocumentCore>() == 688);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1159,6 +1170,7 @@ impl DocumentCore {
             policy_container: PolicyContainerField::null(),
             active_sandboxing_flag_set: Cell::default(),
             was_created_via_cross_origin_redirects: Cell::new(false),
+            internal_ancestor_origin_objects_list: OptionalOriginListField::default(),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
             full_activity_epoch: Cell::new(0),
@@ -1220,6 +1232,11 @@ impl DocumentCore {
     /// https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
     pub(crate) fn was_created_via_cross_origin_redirects(&self) -> bool {
         self.was_created_via_cross_origin_redirects.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+    pub(crate) fn set_internal_ancestor_origin_objects_list(&self, list: Vec<Origin>) {
+        self.internal_ancestor_origin_objects_list.set(Some(Rc::new(list)));
     }
 
     pub(crate) fn last_modified(&self) -> Option<i64> {
