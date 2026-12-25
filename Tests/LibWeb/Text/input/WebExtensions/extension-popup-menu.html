@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus"));
+        try {
+            const { nextMessage } = messageQueue();
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/war/popup-menu.html`;
+            document.body.appendChild(frame);
+            const { errors } = await nextMessage(message => message.errors);
+            if (errors.length) return println(`rejected: ${errors.join(", ")}`);
+            const titles = async context => {
+                const items = JSON.parse(await internals.extensionMenuItemsForTesting(JSON.stringify(context)));
+                return items.filter(item => item.extension === id).map(item => item.title);
+            };
+            const selectionText = "Selected text";
+            const other = "moz-extension://other/page.html";
+            println(`items on the web page: ${(await titles({ selectionText })).length}`);
+            println(`items in another extension's frame: ${(await titles({ selectionText, frameUrl: other })).length}`);
+            println(`link target: ${(await titles({ linkUrl: other })).join(", ")}`);
+            println(`open popup: "${await internals.clickExtensionAction(id)}"`);
+            const { titles: popupTitles, selection } = await nextMessage(message => message.titles);
+            println(`items in the popup: ${popupTitles.join(", ")}`);
+            println(`selection: ${selection}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

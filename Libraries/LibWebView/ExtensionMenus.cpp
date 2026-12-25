@@ -128,7 +128,7 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json
 
 bool shows_extension_items(ViewImplementation const& view)
 {
-    return ExtensionTabs::is_tab(view);
+    return ExtensionTabs::is_tab(view) || (view.is_extension_popup() && Application::the().extension_popup_may_show(view.view_id(), view.url()));
 }
 
 bool shows_selection_items(ViewImplementation const& view)
@@ -196,7 +196,7 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
 Vector<ExtensionMenu> button_menu_for(ViewImplementation& view, StringView extension_id)
 {
     shown_menus().remove(view.view_id());
-    if (!shows_extension_items(view))
+    if (!ExtensionTabs::is_tab(view))
         return {};
     // NB: The menu of the toolbar button is for the tab, and for no document of its page.
     JsonObject context;
