@@ -479,31 +479,23 @@ pub extern "C" fn web_html_current_settings_object() -> *mut c_void {
     current_settings_object(vm).as_ptr()
 }
 
-/// What creating a new JavaScript realm asks C++ for a browsing context, with the customizations that C++ passed: the
-/// WindowProxy that it creates before the global object is created, and the WindowProxy that is the global this
-/// binding. These bindings create the exotic object of either in the new realm if it has none yet.
-pub type NewRealmCreateWindowProxyCallback = unsafe extern "C" fn(customizations: *mut c_void) -> NonNull<c_void>;
-pub type NewRealmGlobalThisWindowProxyCallback = unsafe extern "C" fn(customizations: *mut c_void) -> NonNull<c_void>;
-
 /// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
 ///
 /// NB: agent is given as whether its agent cluster's cross-origin isolation mode is "none", which is all these steps read
 ///     of it, and is the agent of the current thread. The customizations are given as the Bindings::Wrappable that the
-///     global object wraps and, for a browsing context, the callbacks that create its WindowProxy before the global
-///     object exists and give the WindowProxy that is the global this binding. The realm execution context is returned
-///     in a new RealmExecutionContext cell, which the caller keeps alive.
+///     global object wraps and, for a browsing context, the WindowProxy that is the global this binding, whose exotic
+///     object this creates in the new realm if it has none yet. The realm execution context is returned in a new
+///     RealmExecutionContext cell, which the caller keeps alive.
 ///
 /// # Safety
 ///
-/// `global` must be the start of the cell of a live Bindings::Wrappable, and the callbacks must return a live
-/// WindowProxy.
+/// `global` must be the start of the cell of a live Bindings::Wrappable, and `window_proxy` null or a live
+/// HTML::WindowProxy.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     cross_origin_isolation_mode_is_none: bool,
     global: NonNull<c_void>,
-    customizations: *mut c_void,
-    create_window_proxy: Option<NewRealmCreateWindowProxyCallback>,
-    global_this_window_proxy: Option<NewRealmGlobalThisWindowProxyCallback>,
+    window_proxy: Option<NonNull<c_void>>,
 ) -> NonNull<c_void> {
     let vm = Vm::of_this_thread();
     let cell = REALM_EXECUTION_CONTEXT_CLASS.allocate(vm, |_| RealmExecutionContext {
@@ -512,11 +504,6 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     let new_context = &*cell.context;
 
     let create_global_object = |realm: Gc<Realm>| -> Gc<Object> {
-        if let Some(create_window_proxy) = create_window_proxy {
-            // SAFETY: The realm is live, C++ passed the callback with its customizations, and it returns a live
-            //         WindowProxy.
-            unsafe { ensure_window_proxy_object(vm, create_window_proxy(customizations), realm) };
-        }
         // SAFETY: The realm is live, and the caller guarantees that the global is.
         let wrapper = unsafe { create_wrapper(vm, realm, global) };
         // NB: Until the bindings remember the global object wrapper for its realm, which waits for C++ to set up the
@@ -530,10 +517,9 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
         wrapper
     };
     let create_global_this_value = |realm: Gc<Realm>| -> Gc<Object> {
-        let global_this_window_proxy = global_this_window_proxy.expect("the global this binding is a WindowProxy");
-        // SAFETY: The realm is live, C++ passed the callback with its customizations, and it returns a live
-        //         WindowProxy.
-        unsafe { ensure_window_proxy_object(vm, global_this_window_proxy(customizations), realm) }
+        let window_proxy = window_proxy.expect("the global this binding is a WindowProxy");
+        // SAFETY: The realm is live, and the caller guarantees that the WindowProxy is.
+        unsafe { ensure_window_proxy_object(vm, window_proxy, realm) }
     };
 
     // 1. Perform InitializeHostDefinedRealm() with the provided customizations for creating the global object and the
@@ -550,7 +536,7 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
         vm,
         new_context,
         Some(&create_global_object),
-        global_this_window_proxy
+        window_proxy
             .is_some()
             .then_some(&create_global_this_value as &dyn Fn(Gc<Realm>) -> Gc<Object>),
         shared_array_buffer,

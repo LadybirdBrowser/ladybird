@@ -280,18 +280,9 @@ void set_keeps_long_stack_traces(bool keeps_long_stack_traces)
 }
 
 // NB: The Rust bindings create a new JavaScript realm, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs, and
-//     keep its global object wrapper alive until set_host_defined_of_new_realm() runs for the realm. They ask for the
-//     WindowProxy of a browsing context with these callbacks.
-struct NewRealmCustomizations {
-    GC::Ptr<HTML::BrowsingContext> browsing_context;
-    GC::Ptr<WrapperWorld> wrapper_world;
-};
-
-using NewRealmCreateWindowProxyCallback = HTML::WindowProxy* (*)(void* customizations);
-using NewRealmGlobalThisWindowProxyCallback = HTML::WindowProxy* (*)(void* customizations);
-
+//     keep its global object wrapper alive until set_host_defined_of_new_realm() runs for the realm.
 extern "C" {
-GC::Cell* web_html_create_a_new_javascript_realm(bool cross_origin_isolation_mode_is_none, Wrappable* global, void* customizations, NewRealmCreateWindowProxyCallback, NewRealmGlobalThisWindowProxyCallback);
+GC::Cell* web_html_create_a_new_javascript_realm(bool cross_origin_isolation_mode_is_none, Wrappable* global, HTML::WindowProxy* window_proxy);
 Wrappable* web_html_global_of_realm_execution_context(GC::Cell*);
 void web_html_set_host_defined_of_new_realm(GC::Cell*, GC::Cell* host_defined);
 void web_html_push_realm_execution_context(GC::Cell*);
@@ -300,29 +291,18 @@ void web_html_push_realm_execution_context(GC::Cell*);
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
 GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> browsing_context, GC::Ptr<WrapperWorld> wrapper_world)
 {
-    NewRealmCustomizations customizations { browsing_context, wrapper_world };
-
-    NewRealmCreateWindowProxyCallback create_window_proxy = nullptr;
-    NewRealmGlobalThisWindowProxyCallback global_this_window_proxy = nullptr;
+    GC::Ptr<HTML::WindowProxy> window_proxy;
     if (browsing_context) {
-        // NB: A browsing context without a WindowProxy gets one in the new realm, before the global object exists.
-        if (!wrapper_world && !browsing_context->window_proxy()) {
-            create_window_proxy = [](void* customizations) -> HTML::WindowProxy* {
-                auto& browsing_context = *static_cast<NewRealmCustomizations*>(customizations)->browsing_context;
-                if (!browsing_context.window_proxy())
-                    browsing_context.set_window_proxy(HTML::WindowProxy::create());
-                return browsing_context.window_proxy();
-            };
+        if (wrapper_world) {
+            window_proxy = browsing_context->window_proxy_for(*wrapper_world);
+        } else {
+            if (!browsing_context->window_proxy())
+                browsing_context->set_window_proxy(HTML::WindowProxy::create());
+            window_proxy = browsing_context->window_proxy();
         }
-        global_this_window_proxy = [](void* customizations) -> HTML::WindowProxy* {
-            auto& [browsing_context, wrapper_world] = *static_cast<NewRealmCustomizations*>(customizations);
-            if (wrapper_world)
-                return browsing_context->window_proxy_for(*wrapper_world);
-            return browsing_context->window_proxy();
-        };
     }
 
-    return *web_html_create_a_new_javascript_realm(agent_cluster_cross_origin_isolation_mode == HTML::CrossOriginIsolationMode::None, global.ptr(), &customizations, create_window_proxy, global_this_window_proxy);
+    return *web_html_create_a_new_javascript_realm(agent_cluster_cross_origin_isolation_mode == HTML::CrossOriginIsolationMode::None, global.ptr(), window_proxy.ptr());
 }
 
 extern "C" {
