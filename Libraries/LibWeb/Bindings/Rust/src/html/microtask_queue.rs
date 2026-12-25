@@ -22,7 +22,6 @@ use libjs_rust::api::{
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
-use crate::bindings::interface::report_an_exception;
 use crate::bindings::realm_data::{host_realm_may_see_frames_of_realm, realm_data};
 use crate::dom::mutation_observer::notify_mutation_observers;
 use crate::html::async_wait_hooks::install_async_wait_hooks;
@@ -32,6 +31,7 @@ use crate::html::environments::{
     prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, run_in_realm_of_world,
     set_up_agent_data,
 };
+use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::finalization_registry_cleanup::host_enqueue_finalization_registry_cleanup_job;
 use crate::html::host_hooks::{
     host_ensure_can_add_private_element, host_ensure_can_compile_strings, host_get_code_for_eval,
@@ -105,6 +105,8 @@ pub(crate) struct PromiseJobMicrotask {
     job: PromiseJob,
     /// The realm whose settings object is the job settings.
     realm: Gc<Realm>,
+    /// The realm whose global object an exception of the job is reported for.
+    reporting_realm: Gc<Realm>,
     script_or_module: ScriptOrModule,
     decoded_svg_document: Option<CppCell>,
 }
@@ -310,7 +312,20 @@ fn run_promise_job(vm: &Vm, job: &PromiseJobMicrotask) {
 
     // 4. If result is an abrupt completion, then report the exception given by result.[[Value]].
     if let Err(error) = result {
-        report_an_exception(job.realm, error.value());
+        // NB: The script is not the running script anymore, so it is passed on for its muted errors.
+        let script = match job.script_or_module {
+            ScriptOrModule::Script(record) => record.host_defined(),
+            ScriptOrModule::Module(record) => record.host_defined(),
+            ScriptOrModule::Empty => None,
+        };
+        report_an_exception(
+            vm,
+            job.reporting_realm.global_object(),
+            error.value(),
+            None,
+            OmitError::No,
+            script,
+        );
     }
 }
 
@@ -418,10 +433,15 @@ fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) 
     // AD-HOC: The spec leaves a job with a null realm without job settings, since no author code would run. But such a
     //         job can still run a getter for "then" or a resolving function of a Promise subclass. So, it gets the
     //         realm of the active script, or the current realm if there is none.
+    let explicit_or_current_realm = realm.or_else(|| vm.current_realm());
     let realm = realm
         .or(active_script_realm)
-        .or_else(|| vm.current_realm())
+        .or(explicit_or_current_realm)
         .expect("a promise job is enqueued in a realm");
+
+    // AD-HOC: The spec leaves open which global object an exception of a job with a null realm is reported for, so it is
+    //         that of the current realm. See: https://github.com/whatwg/html/issues/10526
+    let reporting_realm = explicit_or_current_realm.unwrap_or(realm);
 
     // 2. Queue a microtask to perform the following steps:
     // This instance of "queue a microtask" uses the "implied document". The best fit for "implied document" here is
@@ -436,6 +456,7 @@ fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) 
         Microtask::PromiseJob(PromiseJobMicrotask {
             job,
             realm,
+            reporting_realm,
             script_or_module,
             decoded_svg_document,
         }),
