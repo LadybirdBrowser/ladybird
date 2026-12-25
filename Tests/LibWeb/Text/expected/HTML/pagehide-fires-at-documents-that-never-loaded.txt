@@ -1,0 +1,2 @@
+initial about:blank: pagehide persisted=false, visibilitychange hidden
+still loading: pagehide persisted=false, visibilitychange hidden

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const removeAndLog = async (name, iframe) => {
+            const { contentWindow, contentDocument } = iframe;
+            const events = [];
+            contentWindow.addEventListener("pagehide", event => {
+                events.push(`pagehide persisted=${event.persisted}`);
+            });
+            const becameHidden = new Promise(resolve => {
+                contentDocument.addEventListener("visibilitychange", () => {
+                    events.push(`visibilitychange ${contentDocument.visibilityState}`);
+                    resolve();
+                });
+            });
+            iframe.remove();
+            await becameHidden;
+            println(`${name}: ${events.join(", ")}`);
+        };
+
+        const initial = document.createElement("iframe");
+        document.body.append(initial);
+        await removeAndLog("initial about:blank", initial);
+
+        const loading = document.createElement("iframe");
+        const parsing = new Promise(resolve => {
+            window.childIsParsing = resolve;
+        });
+        loading.srcdoc = "<script>parent.childIsParsing();<\/script>";
+        document.body.append(loading);
+        await parsing;
+        await removeAndLog("still loading", loading);
+
+        done();
+    });
+</script>
