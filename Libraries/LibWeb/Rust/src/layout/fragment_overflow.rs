@@ -372,7 +372,10 @@ fn scrollable_overflow_of<'link>(
     // INTEROP: Blink only does this when the grid container is a scroll container, so the grid does not reach the
     //          scrollable overflow of its ancestors.
     if box_is_scroll_container && let Some(tracks) = fragment.grid().and_then(|grid| grid.used_tracks.as_ref()) {
-        let grid_area = tracks.grid_area.translated_by(own.content_box.location());
+        let grid_area = tracks
+            .frame
+            .rect_to_physical(tracks.grid_area, own.content_size)
+            .translated_by(own.content_box.location());
         // NB: A grid with tracks in one axis only, e.g. columns but no rows, still reaches the overflow in that axis.
         if grid_area.width > CssPixels::default() {
             scrollable_overflow_rect.unite_horizontally(grid_area);

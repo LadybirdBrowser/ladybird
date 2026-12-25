@@ -260,8 +260,10 @@ impl OwnedUsedGridTrackList {
 pub(crate) struct OwnedUsedGridTracks {
     pub(crate) columns: OwnedUsedGridTrackList,
     pub(crate) rows: OwnedUsedGridTrackList,
-    /// The area the grid's tracks and gutters cover, relative to the container's content box.
+    /// The area the grid's tracks and gutters cover, in `frame`, relative to the container's content box.
     pub(crate) grid_area: CssPixelRect,
+    /// The frame the grid was laid out in.
+    pub(crate) frame: geometry::Frame,
     pub(crate) gaps: Option<GridGapGeometry>,
 }
 
@@ -7372,12 +7374,18 @@ impl<'pass> GridFormattingContext<'pass> {
                 column_axis.opposite(),
                 self.is_subgridded(column_axis.opposite(), grid_style),
             ),
+            // NB: The columns run along the vertical axis of the frame if the grid is orthogonal to it.
             grid_area: CssPixelRect::new(
-                self.physical_offset(Axis::Column, start(Axis::Column), self.track_sum(Axis::Column)),
-                self.physical_offset(Axis::Row, start(Axis::Row), self.track_sum(Axis::Row)),
-                self.track_sum(Axis::Column),
-                self.track_sum(Axis::Row),
+                self.physical_offset(column_axis, start(column_axis), self.track_sum(column_axis)),
+                self.physical_offset(
+                    column_axis.opposite(),
+                    start(column_axis.opposite()),
+                    self.track_sum(column_axis.opposite()),
+                ),
+                self.track_sum(column_axis),
+                self.track_sum(column_axis.opposite()),
             ),
+            frame: self.run.pass.frame,
             gaps: self.lanes.is_none().then(|| self.gap_geometry()),
         }
     }
