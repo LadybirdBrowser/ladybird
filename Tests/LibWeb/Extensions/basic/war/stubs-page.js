@@ -25,22 +25,26 @@
     ])
         report(`${name}: ${typeof browser[name]}`);
 
-    const closed = new Promise(resolve => browser.notifications.onClosed.addListener((...args) => resolve(args)));
-    report(
-        `notifications.create(): ${await settle(browser.notifications.create({ type: "basic", title: "t", message: "m" }))}`
-    );
+    const nextClose = () =>
+        new Promise(resolve =>
+            browser.notifications.onClosed.addListener(function listener(...args) {
+                browser.notifications.onClosed.removeListener(listener);
+                resolve(args);
+            })
+        );
+    const options = { type: "basic", title: "t", message: "m" };
+    const closed = nextClose();
+    report(`notifications.create(): ${await settle(browser.notifications.create(options))}`);
     report(`notifications.onClosed: ${JSON.stringify(await closed)}`);
-    const closedInBrowser = new Promise(resolve =>
-        browser.notifications.onClosed.addListener(function listener(...args) {
-            browser.notifications.onClosed.removeListener(listener);
-            resolve(args);
-        })
-    );
-    chrome.notifications.create("from-chrome", { type: "basic", title: "t", message: "m" });
+    const closedInBrowser = nextClose();
+    chrome.notifications.create("from-chrome", options);
     report(`chrome notification closes in browser: ${JSON.stringify(await closedInBrowser)}`);
+    const closedWithGeneratedId = nextClose();
+    const generated = await chrome.notifications.create("", options);
     report(
-        `notifications.create("id"): ${await settle(browser.notifications.create("id", { type: "basic", title: "t", message: "m" }))}`
+        `notifications.create(""): ${generated}, closed with same ID: ${(await closedWithGeneratedId)[0] === generated}`
     );
+    report(`notifications.create("id"): ${await settle(browser.notifications.create("id", options))}`);
     report(`notifications.update(): ${await settle(browser.notifications.update("id", {}))}`);
     report(`notifications.clear(): ${await settle(browser.notifications.clear("id"))}`);
     report(`notifications.getAll(): ${await settle(browser.notifications.getAll())}`);

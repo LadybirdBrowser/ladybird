@@ -10,6 +10,7 @@ browserAction: object
 notifications.create(): resolves "notification-1"
 notifications.onClosed: ["notification-1",true]
 chrome notification closes in browser: ["from-chrome",true]
+notifications.create(""): notification-2, closed with same ID: true
 notifications.create("id"): resolves "id"
 notifications.update(): resolves false
 notifications.clear(): resolves false
