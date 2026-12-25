@@ -1,0 +1,8 @@
+clamped, after: scroll, frame 1, frame 2
+snapped, after: scroll, frame 1, frame 2
+clamped, beside: scroll, frame 1, frame 2
+snapped, beside: scroll, frame 1, frame 2
+clamped, focused, after: scroll, frame 1, frame 2
+snapped, focused, after: scroll, frame 1, frame 2
+clamped, focused, beside: scroll, frame 1, frame 2
+snapped, focused, beside: scroll, frame 1, frame 2

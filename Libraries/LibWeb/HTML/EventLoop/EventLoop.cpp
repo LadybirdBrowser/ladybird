@@ -1142,6 +1142,11 @@ void EventLoop::update_the_rendering()
     if (m_rendering_update_in_flight)
         observe_intersections_in_layout_in_flight_of(m_rendering_update_in_flight->document());
 
+    // The scroll offsets follow the layout of the last rendering update, and the scroll steps of this one tell script so.
+    if (m_rendering_update_in_flight && !m_rendering_update_in_flight->held_for_testing && m_rendering_update_in_flight->ended()
+        && m_rendering_update_in_flight->layout_flew && m_rendering_update_in_flight->document().layout_may_move_scroll_offsets())
+        finish_ended_rendering_update_in_flight();
+
     m_input_events_wait_for_rendering_update_in_flight = false;
     auto documents_with_lanes = take_clock_lanes_and_input_events_in(m_rendering_update_serial);
 

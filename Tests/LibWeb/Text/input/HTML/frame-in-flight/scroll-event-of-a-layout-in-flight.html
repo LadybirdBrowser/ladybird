@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #tail { height: 8000px; }
+    #tail.short { height: 3000px; }
+    #scroller { width: 100px; height: 20px; display: flex; gap: 10px; overflow-x: scroll; scroll-snap-type: x mandatory; }
+    #scroller div { flex: none; width: 100px; scroll-snap-align: start; }
+    #scroller.wide div { width: 150px; }
+</style>
+<button id="button">button</button>
+<div id="scroller"><div></div><div></div><div></div></div>
+<div id="tail"></div>
+<script>
+    // A layout that moves a scroll offset has the next rendering update dispatch the scroll event, before its animation
+    // frame callbacks, also where that update begins beside the layout.
+    async function settled() {
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+    }
+
+    async function run(element, className, beside) {
+        element.className = "";
+        scrollTo(0, 5000);
+        scroller.scrollLeft = 110;
+        await twoFramesLanded();
+        await twoFramesLanded();
+        const log = [];
+        const listener = () => log.push("scroll");
+        addEventListener("scroll", listener, true);
+        let now = performance.now();
+        internals.setManualRenderingOpportunities(true);
+        requestAnimationFrame(() => {
+            if (beside)
+                internals.holdNextFrame("layout");
+            element.className = className;
+        });
+        internals.injectRenderingOpportunity((now += 16));
+        if (beside) {
+            while (internals.frameSchedulerState() !== "laying-out")
+                await nextTask();
+        } else {
+            await settled();
+        }
+        for (let i = 1; i <= 2; ++i) {
+            await new Promise(resolve => {
+                requestAnimationFrame(() => {
+                    log.push(`frame ${i}`);
+                    resolve();
+                });
+                internals.injectRenderingOpportunity((now += 16));
+            });
+            internals.releaseHeldFrame();
+            await settled();
+        }
+        removeEventListener("scroll", listener, true);
+        internals.setManualRenderingOpportunities(false);
+        return log.join(", ");
+    }
+
+    promiseTest(async () => {
+        for (const focused of [false, true]) {
+            focused ? button.focus({ preventScroll: true }) : button.blur();
+            for (const beside of [false, true]) {
+                const when = `${focused ? "focused, " : ""}${beside ? "beside" : "after"}`;
+                println(`clamped, ${when}: ${await run(tail, "short", beside)}`);
+                println(`snapped, ${when}: ${await run(scroller, "wide", beside)}`);
+            }
+        }
+    });
+</script>
