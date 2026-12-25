@@ -1,0 +1,501 @@
+Backport of upstream ANGLE commit 0be1fe5a4857143c1f047974d2e99dd8ee4015a3
+"Avoid SKIP_IMAGES, IMAGE_HEIGHT with TexImage2D"
+
+diff --git a/src/libANGLE/capture/capture_gles_2_0_params.cpp b/src/libANGLE/capture/capture_gles_2_0_params.cpp
+index 701eb3c4e3..28d54b4e97 100644
+--- a/src/libANGLE/capture/capture_gles_2_0_params.cpp
++++ b/src/libANGLE/capture/capture_gles_2_0_params.cpp
+@@ -716,14 +716,10 @@ void CaptureTexImage2D_pixels(const State &glState,
+     const gl::PixelUnpackState &unpack           = glState.getUnpackState();
+ 
+     GLuint srcRowPitch = 0;
+-    (void)internalFormatInfo.computeRowPitch(type, width, unpack.alignment, unpack.rowLength,
+-                                             &srcRowPitch);
+     GLuint srcDepthPitch = 0;
+-    (void)internalFormatInfo.computeDepthPitch(height, unpack.imageHeight, srcRowPitch,
+-                                               &srcDepthPitch);
+     GLuint srcSkipBytes = 0;
+-    (void)internalFormatInfo.computeSkipBytes(type, srcRowPitch, srcDepthPitch, unpack, false,
+-                                              &srcSkipBytes);
++    (void)internalFormatInfo.computeRowDepthSkipBytes(type, width, height, unpack, false,
++                                                      &srcRowPitch, &srcDepthPitch, &srcSkipBytes);
+ 
+     // For the last row of pixels, we don't round up to the unpack alignment. This often affects
+     // 1x1 sized textures because they may be 1 or 2 bytes wide with an alignment of 4 bytes.
+diff --git a/src/libANGLE/formatutils.cpp b/src/libANGLE/formatutils.cpp
+index 0545f11dbf..8a2e19be28 100644
+--- a/src/libANGLE/formatutils.cpp
++++ b/src/libANGLE/formatutils.cpp
+@@ -1748,6 +1748,68 @@ bool InternalFormat::computePalettedImageRowPitch(GLsizei width, GLuint *resultO
+     }
+ }
+ 
++bool InternalFormat::computeRowDepthSkipBytes(GLenum formatType,
++                                              GLsizei width,
++                                              GLsizei height,
++                                              const gl::PixelStoreStateBase &unpack,
++                                              bool is3D,
++                                              GLuint *rowPitchOut,
++                                              GLuint *depthPitchOut,
++                                              GLuint *skipBytesOut) const
++{
++    GLuint rowPitch = 0;
++    if (!computeRowPitch(formatType, width, unpack.alignment, unpack.rowLength, &rowPitch))
++    {
++        return false;
++    }
++    // Compute depthPitch for 2D textures too. It is used to size the full texture uploads.
++    GLuint depthPitch       = 0;
++    const GLint imageHeight = is3D ? unpack.imageHeight : 0;
++    if (rowPitch > 0 && !computeDepthPitch(height, imageHeight, rowPitch, &depthPitch))
++    {
++        return false;
++    }
++    GLuint skipBytes        = 0;
++    const GLuint skipRows   = static_cast<GLuint>(unpack.skipRows);
++    const GLuint skipPixels = static_cast<GLuint>(unpack.skipPixels);
++    const GLuint skipImages = is3D ? static_cast<GLuint>(unpack.skipImages) : 0u;
++    if (!computeSkipBytes(formatType, rowPitch, depthPitch, skipRows, skipPixels, skipImages,
++                          &skipBytes))
++    {
++        return false;
++    }
++    *rowPitchOut   = rowPitch;
++    *depthPitchOut = depthPitch;
++    *skipBytesOut  = skipBytes;
++    return true;
++}
++
++bool InternalFormat::computeRowSkipBytes(GLenum formatType,
++                                         GLsizei width,
++                                         const gl::PixelPackState &pack,
++                                         GLuint *rowPitchOut,
++                                         GLuint *skipBytesOut) const
++{
++    GLuint rowPitch = 0;
++    if (!computeRowPitch(formatType, width, pack.alignment, pack.rowLength, &rowPitch))
++    {
++        return false;
++    }
++    GLuint skipBytes        = 0;
++    const GLuint depthPitch = 0;
++    const GLuint skipRows   = static_cast<GLuint>(pack.skipRows);
++    const GLuint skipPixels = static_cast<GLuint>(pack.skipPixels);
++    const GLuint skipImages = 0u;
++    if (!computeSkipBytes(formatType, rowPitch, depthPitch, skipRows, skipPixels, skipImages,
++                          &skipBytes))
++    {
++        return false;
++    }
++    *rowPitchOut  = rowPitch;
++    *skipBytesOut = skipBytes;
++    return true;
++}
++
+ bool InternalFormat::computeRowPitch(GLenum formatType,
+                                      GLsizei width,
+                                      GLint alignment,
+@@ -1918,23 +1980,14 @@ std::pair<GLuint, GLuint> InternalFormat::getCompressedImageMinBlocks() const
+ bool InternalFormat::computeSkipBytes(GLenum formatType,
+                                       GLuint rowPitch,
+                                       GLuint depthPitch,
+-                                      const PixelStoreStateBase &state,
+-                                      bool is3D,
++                                      GLuint skipRows,
++                                      GLuint skipPixels,
++                                      GLuint skipImages,
+                                       GLuint *resultOut) const
+ {
+-    CheckedNumeric<GLuint> checkedRowPitch(rowPitch);
+-    CheckedNumeric<GLuint> checkedDepthPitch(depthPitch);
+-    CheckedNumeric<GLuint> checkedSkipImages(static_cast<GLuint>(state.skipImages));
+-    CheckedNumeric<GLuint> checkedSkipRows(static_cast<GLuint>(state.skipRows));
+-    CheckedNumeric<GLuint> checkedSkipPixels(static_cast<GLuint>(state.skipPixels));
+-    CheckedNumeric<GLuint> checkedPixelBytes(computePixelBytes(formatType));
+-    auto checkedSkipImagesBytes = checkedSkipImages * checkedDepthPitch;
+-    if (!is3D)
+-    {
+-        checkedSkipImagesBytes = 0;
+-    }
+-    auto skipBytes = checkedSkipImagesBytes + checkedSkipRows * checkedRowPitch +
+-                     checkedSkipPixels * checkedPixelBytes;
++    auto skipBytes = CheckedNumeric<GLuint>{skipImages} * depthPitch +
++                     CheckedNumeric<GLuint>{skipRows} * rowPitch +
++                     CheckedNumeric<GLuint>{skipPixels} * computePixelBytes(formatType);
+     return CheckedMathResult(skipBytes, resultOut);
+ }
+ 
+@@ -1945,13 +1998,10 @@ bool InternalFormat::computePackUnpackEndByte(GLenum formatType,
+                                               GLuint *resultOut) const
+ {
+     GLuint rowPitch = 0;
+-    if (!computeRowPitch(formatType, size.width, state.alignment, state.rowLength, &rowPitch))
+-    {
+-        return false;
+-    }
+-
+     GLuint depthPitch = 0;
+-    if (is3D && !computeDepthPitch(size.height, state.imageHeight, rowPitch, &depthPitch))
++    GLuint skipBytes  = 0;
++    if (!computeRowDepthSkipBytes(formatType, size.width, size.height, state, is3D, &rowPitch,
++                                  &depthPitch, &skipBytes))
+     {
+         return false;
+     }
+@@ -1981,12 +2031,6 @@ bool InternalFormat::computePackUnpackEndByte(GLenum formatType,
+         }
+     }
+ 
+-    GLuint skipBytes = 0;
+-    if (!computeSkipBytes(formatType, rowPitch, depthPitch, state, is3D, &skipBytes))
+-    {
+-        return false;
+-    }
+-
+     CheckedNumeric<GLuint> endByte = checkedCopyBytes + CheckedNumeric<GLuint>(skipBytes);
+ 
+     return CheckedMathResult(endByte, resultOut);
+diff --git a/src/libANGLE/formatutils.h b/src/libANGLE/formatutils.h
+index 3cff8bbddc..cdc66b8404 100644
+--- a/src/libANGLE/formatutils.h
++++ b/src/libANGLE/formatutils.h
+@@ -206,11 +206,25 @@ struct InternalFormat
+ 
+     [[nodiscard]] std::pair<GLuint, GLuint> getCompressedImageMinBlocks() const;
+ 
++    [[nodiscard]] bool computeRowDepthSkipBytes(GLenum formatType,
++                                                GLsizei width,
++                                                GLsizei height,
++                                                const gl::PixelStoreStateBase &unpack,
++                                                bool is3D,
++                                                GLuint *rowPitchOut,
++                                                GLuint *depthPitchOut,
++                                                GLuint *skipBytesOut) const;
++    [[nodiscard]] bool computeRowSkipBytes(GLenum formatType,
++                                           GLsizei width,
++                                           const gl::PixelPackState &pack,
++                                           GLuint *rowPitchOut,
++                                           GLuint *skipBytesOut) const;
+     [[nodiscard]] bool computeSkipBytes(GLenum formatType,
+                                         GLuint rowPitch,
+                                         GLuint depthPitch,
+-                                        const PixelStoreStateBase &state,
+-                                        bool is3D,
++                                        GLuint skipRows,
++                                        GLuint skipPixels,
++                                        GLuint skipImages,
+                                         GLuint *resultOut) const;
+ 
+     [[nodiscard]] bool computePackUnpackEndByte(GLenum formatType,
+diff --git a/src/libANGLE/renderer/d3d/FramebufferD3D.cpp b/src/libANGLE/renderer/d3d/FramebufferD3D.cpp
+index f70dbfa782..13a2be584e 100644
+--- a/src/libANGLE/renderer/d3d/FramebufferD3D.cpp
++++ b/src/libANGLE/renderer/d3d/FramebufferD3D.cpp
+@@ -220,13 +220,10 @@ angle::Result FramebufferD3D::readPixels(const gl::Context *context,
+     ContextD3D *contextD3D = GetImplAs<ContextD3D>(context);
+ 
+     GLuint outputPitch = 0;
+-    ANGLE_CHECK_GL_MATH(contextD3D,
+-                        sizedFormatInfo.computeRowPitch(type, area.width, pack.alignment,
+-                                                        pack.rowLength, &outputPitch));
+-
+     GLuint outputSkipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextD3D, sizedFormatInfo.computeSkipBytes(type, outputPitch, 0, pack,
+-                                                                     false, &outputSkipBytes));
++
++    ANGLE_CHECK_GL_MATH(contextD3D, sizedFormatInfo.computeRowSkipBytes(
++                                        type, area.width, pack, &outputPitch, &outputSkipBytes));
+     outputSkipBytes += (clippedArea.x - area.x) * sizedFormatInfo.pixelBytes +
+                        (clippedArea.y - area.y) * outputPitch;
+ 
+diff --git a/src/libANGLE/renderer/d3d/d3d11/Image11.cpp b/src/libANGLE/renderer/d3d/d3d11/Image11.cpp
+index a12ff37603..323c761758 100644
+--- a/src/libANGLE/renderer/d3d/d3d11/Image11.cpp
++++ b/src/libANGLE/renderer/d3d/d3d11/Image11.cpp
+@@ -277,16 +277,13 @@ angle::Result Image11::loadData(const gl::Context *context,
+     Context11 *context11 = GetImplAs<Context11>(context);
+ 
+     const gl::InternalFormat &formatInfo = gl::GetSizedInternalFormatInfo(mInternalFormat);
+-    GLuint inputRowPitch                 = 0;
+-    ANGLE_CHECK_GL_MATH(context11, formatInfo.computeRowPitch(type, area.width, unpack.alignment,
+-                                                              unpack.rowLength, &inputRowPitch));
++
++    GLuint inputRowPitch   = 0;
+     GLuint inputDepthPitch = 0;
+-    ANGLE_CHECK_GL_MATH(context11, formatInfo.computeDepthPitch(area.height, unpack.imageHeight,
+-                                                                inputRowPitch, &inputDepthPitch));
+     GLuint inputSkipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(context11,
+-                        formatInfo.computeSkipBytes(type, inputRowPitch, inputDepthPitch, unpack,
+-                                                    applySkipImages, &inputSkipBytes));
++    ANGLE_CHECK_GL_MATH(context11, formatInfo.computeRowDepthSkipBytes(
++                                       type, area.width, area.height, unpack, applySkipImages,
++                                       &inputRowPitch, &inputDepthPitch, &inputSkipBytes));
+ 
+     const d3d11::DXGIFormatSize &dxgiFormatInfo = d3d11::GetDXGIFormatSizeInfo(mDXGIFormat);
+     GLuint outputPixelSize                      = dxgiFormatInfo.pixelBytes;
+diff --git a/src/libANGLE/renderer/d3d/d3d11/TextureStorage11.cpp b/src/libANGLE/renderer/d3d/d3d11/TextureStorage11.cpp
+index a0511833d8..62677d8938 100644
+--- a/src/libANGLE/renderer/d3d/d3d11/TextureStorage11.cpp
++++ b/src/libANGLE/renderer/d3d/d3d11/TextureStorage11.cpp
+@@ -904,16 +904,12 @@ angle::Result TextureStorage11::setData(const gl::Context *context,
+     const int height   = destBox ? destBox->height : static_cast<int>(image->getHeight());
+     const int depth    = destBox ? destBox->depth : static_cast<int>(image->getDepth());
+     GLuint srcRowPitch = 0;
+-    ANGLE_CHECK_GL_MATH(context11,
+-                        internalFormatInfo.computeRowPitch(type, width, unpack.alignment,
+-                                                           unpack.rowLength, &srcRowPitch));
+     GLuint srcDepthPitch = 0;
+-    ANGLE_CHECK_GL_MATH(context11, internalFormatInfo.computeDepthPitch(
+-                                       height, unpack.imageHeight, srcRowPitch, &srcDepthPitch));
+     GLuint srcSkipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(
+-        context11, internalFormatInfo.computeSkipBytes(type, srcRowPitch, srcDepthPitch, unpack,
+-                                                       index.usesTex3D(), &srcSkipBytes));
++
++    ANGLE_CHECK_GL_MATH(context11, internalFormatInfo.computeRowDepthSkipBytes(
++                                       type, width, height, unpack, index.usesTex3D(), &srcRowPitch,
++                                       &srcDepthPitch, &srcSkipBytes));
+ 
+     const d3d11::Format &d3d11Format =
+         d3d11::Format::Get(image->getInternalFormat(), mRenderer->getRenderer11DeviceCaps());
+diff --git a/src/libANGLE/renderer/gl/FramebufferGL.cpp b/src/libANGLE/renderer/gl/FramebufferGL.cpp
+index 8374185892..1284ed45ba 100644
+--- a/src/libANGLE/renderer/gl/FramebufferGL.cpp
++++ b/src/libANGLE/renderer/gl/FramebufferGL.cpp
+@@ -358,13 +358,10 @@ angle::Result RearrangeEXTTextureNorm16Pixels(const gl::Context *context,
+         gl::GetInternalFormatInfo(originalReadFormat, type);
+ 
+     GLuint originalReadFormatRowBytes = 0;
+-    ANGLE_CHECK_GL_MATH(
+-        contextGL, glFormatOriginal.computeRowPitch(type, area.width, pack.alignment,
+-                                                    pack.rowLength, &originalReadFormatRowBytes));
+     GLuint originalReadFormatSkipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL,
+-                        glFormatOriginal.computeSkipBytes(type, originalReadFormatRowBytes, 0, pack,
+-                                                          false, &originalReadFormatSkipBytes));
++    ANGLE_CHECK_GL_MATH(contextGL, glFormatOriginal.computeRowSkipBytes(
++                                       type, area.width, pack, &originalReadFormatRowBytes,
++                                       &originalReadFormatSkipBytes));
+ 
+     GLuint originalReadFormatPixelBytes = glFormatOriginal.computePixelBytes(type);
+     GLuint alphaChannelBytes            = glFormatOriginal.alphaBits / 8;
+@@ -1591,11 +1588,9 @@ angle::Result FramebufferGL::readPixelsRowByRow(const gl::Context *context,
+     const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
+ 
+     GLuint rowBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeRowPitch(type, area.width, pack.alignment,
+-                                                            pack.rowLength, &rowBytes));
+     GLuint skipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL,
+-                        glFormat.computeSkipBytes(type, rowBytes, 0, pack, false, &skipBytes));
++    ANGLE_CHECK_GL_MATH(
++        contextGL, glFormat.computeRowSkipBytes(type, area.width, pack, &rowBytes, &skipBytes));
+ 
+     ScopedEXTTextureNorm16ReadbackWorkaround workaround;
+     angle::Result result =
+@@ -1646,11 +1641,9 @@ angle::Result FramebufferGL::readPixelsAllAtOnce(const gl::Context *context,
+     const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
+ 
+     GLuint rowBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeRowPitch(type, area.width, pack.alignment,
+-                                                            pack.rowLength, &rowBytes));
+     GLuint skipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL,
+-                        glFormat.computeSkipBytes(type, rowBytes, 0, pack, false, &skipBytes));
++    ANGLE_CHECK_GL_MATH(
++        contextGL, glFormat.computeRowSkipBytes(type, area.width, pack, &rowBytes, &skipBytes));
+ 
+     ScopedEXTTextureNorm16ReadbackWorkaround workaround;
+     angle::Result result =
+diff --git a/src/libANGLE/renderer/gl/TextureGL.cpp b/src/libANGLE/renderer/gl/TextureGL.cpp
+index 038e19ea47..5796ded379 100644
+--- a/src/libANGLE/renderer/gl/TextureGL.cpp
++++ b/src/libANGLE/renderer/gl/TextureGL.cpp
+@@ -439,17 +439,15 @@ angle::Result TextureGL::setSubImageRowByRowWorkaround(const gl::Context *contex
+     ANGLE_TRY(stateManager->setPixelUnpackBuffer(context, unpackBuffer));
+ 
+     const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
+-    GLuint rowBytes                    = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeRowPitch(type, area.width, unpack.alignment,
+-                                                            unpack.rowLength, &rowBytes));
+-    GLuint imageBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeDepthPitch(area.height, unpack.imageHeight,
+-                                                              rowBytes, &imageBytes));
+ 
+-    bool useTexImage3D = nativegl::UseTexImage3D(getType());
++    GLuint rowBytes    = 0;
++    GLuint imageBytes  = 0;
+     GLuint skipBytes   = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeSkipBytes(type, rowBytes, imageBytes, unpack,
+-                                                             useTexImage3D, &skipBytes));
++    bool useTexImage3D = nativegl::UseTexImage3D(getType());
++
++    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeRowDepthSkipBytes(
++                                       type, area.width, area.height, unpack, useTexImage3D,
++                                       &rowBytes, &imageBytes, &skipBytes));
+ 
+     GLint rowsPerChunk =
+         std::min(std::max(static_cast<GLint>(maxBytesUploadedPerChunk / rowBytes), 1), area.height);
+@@ -514,15 +512,13 @@ angle::Result TextureGL::setSubImagePaddingWorkaround(const gl::Context *context
+ 
+     const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
+     GLuint rowBytes                    = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeRowPitch(type, area.width, unpack.alignment,
+-                                                            unpack.rowLength, &rowBytes));
+-    GLuint imageBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeDepthPitch(area.height, unpack.imageHeight,
+-                                                              rowBytes, &imageBytes));
++    GLuint imageBytes                  = 0;
+     bool useTexImage3D = nativegl::UseTexImage3D(getType());
+     GLuint skipBytes   = 0;
+-    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeSkipBytes(type, rowBytes, imageBytes, unpack,
+-                                                             useTexImage3D, &skipBytes));
++
++    ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeRowDepthSkipBytes(
++                                       type, area.width, area.height, unpack, useTexImage3D,
++                                       &rowBytes, &imageBytes, &skipBytes));
+ 
+     ANGLE_TRY(stateManager->setPixelUnpackState(context, unpack));
+     ANGLE_TRY(stateManager->setPixelUnpackBuffer(context, unpackBuffer));
+diff --git a/src/libANGLE/renderer/metal/FrameBufferMtl.mm b/src/libANGLE/renderer/metal/FrameBufferMtl.mm
+index 32a2973098..877a007665 100644
+--- a/src/libANGLE/renderer/metal/FrameBufferMtl.mm
++++ b/src/libANGLE/renderer/metal/FrameBufferMtl.mm
+@@ -329,12 +329,9 @@ angle::Result FramebufferMtl::readPixels(const gl::Context *context,
+     const gl::InternalFormat &sizedFormatInfo = gl::GetInternalFormatInfo(format, type);
+ 
+     GLuint outputPitch = 0;
+-    ANGLE_CHECK_GL_MATH(contextMtl,
+-                        sizedFormatInfo.computeRowPitch(type, area.width, pack.alignment,
+-                                                        pack.rowLength, &outputPitch));
+     GLuint outputSkipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextMtl, sizedFormatInfo.computeSkipBytes(type, outputPitch, 0, pack,
+-                                                                     false, &outputSkipBytes));
++    ANGLE_CHECK_GL_MATH(contextMtl, sizedFormatInfo.computeRowSkipBytes(
++                                        type, area.width, pack, &outputPitch, &outputSkipBytes));
+ 
+     outputSkipBytes += (clippedArea.x - area.x) * sizedFormatInfo.pixelBytes +
+                        (clippedArea.y - area.y) * outputPitch;
+diff --git a/src/libANGLE/renderer/metal/TextureMtl.mm b/src/libANGLE/renderer/metal/TextureMtl.mm
+index 0d93222108..bb84d477c4 100644
+--- a/src/libANGLE/renderer/metal/TextureMtl.mm
++++ b/src/libANGLE/renderer/metal/TextureMtl.mm
+@@ -2185,14 +2185,9 @@ angle::Result TextureMtl::setSubImageImpl(const gl::Context *context,
+     GLuint sourceRowPitch   = 0;
+     GLuint sourceDepthPitch = 0;
+     GLuint sourceSkipBytes  = 0;
+-    ANGLE_CHECK_GL_MATH(contextMtl, formatInfo.computeRowPitch(type, area.width, unpack.alignment,
+-                                                               unpack.rowLength, &sourceRowPitch));
+-    ANGLE_CHECK_GL_MATH(
+-        contextMtl, formatInfo.computeDepthPitch(area.height, unpack.imageHeight, sourceRowPitch,
+-                                                 &sourceDepthPitch));
+-    ANGLE_CHECK_GL_MATH(contextMtl,
+-                        formatInfo.computeSkipBytes(type, sourceRowPitch, sourceDepthPitch, unpack,
+-                                                    index.usesTex3D(), &sourceSkipBytes));
++    ANGLE_CHECK_GL_MATH(contextMtl, formatInfo.computeRowDepthSkipBytes(
++                                        type, area.width, area.height, unpack, index.usesTex3D(),
++                                        &sourceRowPitch, &sourceDepthPitch, &sourceSkipBytes));
+ 
+     // Get corresponding source data's ANGLE format
+     angle::FormatID srcAngleFormatId;
+diff --git a/src/libANGLE/renderer/null/FramebufferNULL.cpp b/src/libANGLE/renderer/null/FramebufferNULL.cpp
+index 8874d3e28d..f29a2b8cd9 100644
+--- a/src/libANGLE/renderer/null/FramebufferNULL.cpp
++++ b/src/libANGLE/renderer/null/FramebufferNULL.cpp
+@@ -119,12 +119,9 @@ angle::Result FramebufferNULL::readPixels(const gl::Context *context,
+     ContextNULL *contextNull = GetImplAs<ContextNULL>(context);
+ 
+     GLuint rowBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextNull, glFormat.computeRowPitch(type, origArea.width, pack.alignment,
+-                                                              pack.rowLength, &rowBytes));
+-
+     GLuint skipBytes = 0;
+-    ANGLE_CHECK_GL_MATH(contextNull,
+-                        glFormat.computeSkipBytes(type, rowBytes, 0, pack, false, &skipBytes));
++    ANGLE_CHECK_GL_MATH(contextNull, glFormat.computeRowSkipBytes(type, origArea.width, pack,
++                                                                  &rowBytes, &skipBytes));
+     pixels += skipBytes;
+ 
+     // Skip OOB region up to first in bounds pixel
+diff --git a/src/libANGLE/renderer/vulkan/vk_helpers.cpp b/src/libANGLE/renderer/vulkan/vk_helpers.cpp
+index 5f77debdaf..2c1a96a599 100644
+--- a/src/libANGLE/renderer/vulkan/vk_helpers.cpp
++++ b/src/libANGLE/renderer/vulkan/vk_helpers.cpp
+@@ -9425,17 +9425,9 @@ angle::Result ImageHelper::calculateBufferInfo(ContextVk *contextVk,
+         return angle::Result::Continue;
+     }
+ 
+-    ANGLE_VK_CHECK_MATH(contextVk,
+-                        formatInfo.computeRowPitch(type, glExtents.width, unpack.alignment,
+-                                                   unpack.rowLength, inputRowPitch));
+-
+-    ANGLE_VK_CHECK_MATH(contextVk,
+-                        formatInfo.computeDepthPitch(glExtents.height, unpack.imageHeight,
+-                                                     *inputRowPitch, inputDepthPitch));
+-
+-    ANGLE_VK_CHECK_MATH(
+-        contextVk, formatInfo.computeSkipBytes(type, *inputRowPitch, *inputDepthPitch, unpack, is3D,
+-                                               inputSkipBytes));
++    ANGLE_VK_CHECK_MATH(contextVk, formatInfo.computeRowDepthSkipBytes(
++                                       type, glExtents.width, glExtents.height, unpack, is3D,
++                                       inputRowPitch, inputDepthPitch, inputSkipBytes));
+ 
+     return angle::Result::Continue;
+ }
+@@ -11395,11 +11387,8 @@ angle::Result ImageHelper::GetReadPixelsParams(ContextVk *contextVk,
+     const gl::InternalFormat &sizedFormatInfo = gl::GetInternalFormatInfo(format, type);
+ 
+     GLuint outputPitch = 0;
+-    ANGLE_VK_CHECK_MATH(contextVk,
+-                        sizedFormatInfo.computeRowPitch(type, area.width, packState.alignment,
+-                                                        packState.rowLength, &outputPitch));
+-    ANGLE_VK_CHECK_MATH(contextVk, sizedFormatInfo.computeSkipBytes(type, outputPitch, 0, packState,
+-                                                                    false, skipBytesOut));
++    ANGLE_VK_CHECK_MATH(contextVk, sizedFormatInfo.computeRowSkipBytes(type, area.width, packState,
++                                                                       &outputPitch, skipBytesOut));
+ 
+     ANGLE_TRY(GetPackPixelsParams(sizedFormatInfo, outputPitch, packState, packBuffer, area,
+                                   clippedArea, paramsOut, skipBytesOut));
+diff --git a/src/libANGLE/renderer/wgpu/TextureWgpu.cpp b/src/libANGLE/renderer/wgpu/TextureWgpu.cpp
+index 061212992f..ae1eba7fdf 100644
+--- a/src/libANGLE/renderer/wgpu/TextureWgpu.cpp
++++ b/src/libANGLE/renderer/wgpu/TextureWgpu.cpp
+@@ -436,14 +436,12 @@ angle::Result TextureWgpu::setSubImageImpl(const gl::Context *context,
+     gl::Extents glExtents                 = gl::Extents(area.width, area.height, area.depth);
+ 
+     GLuint inputRowPitch = 0;
+-    ANGLE_CHECK_GL_MATH(contextWgpu, inputInternalFormatInfo.computeRowPitch(
+-                                         type, glExtents.width, unpack.alignment, unpack.rowLength,
+-                                         &inputRowPitch));
+-
+     GLuint inputDepthPitch = 0;
+-    ANGLE_CHECK_GL_MATH(
+-        contextWgpu, inputInternalFormatInfo.computeDepthPitch(glExtents.height, unpack.imageHeight,
+-                                                               inputRowPitch, &inputDepthPitch));
++    GLuint inputSkipBytes  = 0;
++    ANGLE_CHECK_GL_MATH(contextWgpu,
++                        inputInternalFormatInfo.computeRowDepthSkipBytes(
++                            type, glExtents.width, glExtents.height, unpack, index.usesTex3D(),
++                            &inputRowPitch, &inputDepthPitch, &inputSkipBytes));
+ 
+     const angle::Format &actualFormat = webgpuFormat.getActualImageFormat();
+     uint32_t outputRowPitch           = roundUp(actualFormat.pixelBytes * glExtents.width,
+diff --git a/src/libANGLE/renderer/wgpu/wgpu_helpers.cpp b/src/libANGLE/renderer/wgpu/wgpu_helpers.cpp
+index 1d1644dc17..4145d6ca17 100644
+--- a/src/libANGLE/renderer/wgpu/wgpu_helpers.cpp
++++ b/src/libANGLE/renderer/wgpu/wgpu_helpers.cpp
+@@ -355,11 +355,8 @@ angle::Result ImageHelper::getReadPixelsParams(rx::ContextWgpu *contextWgpu,
+     const gl::InternalFormat &sizedFormatInfo = gl::GetInternalFormatInfo(format, type);
+ 
+     GLuint outputPitch = 0;
+-    ANGLE_CHECK_GL_MATH(contextWgpu,
+-                        sizedFormatInfo.computeRowPitch(type, area.width, packState.alignment,
+-                                                        packState.rowLength, &outputPitch));
+-    ANGLE_CHECK_GL_MATH(contextWgpu, sizedFormatInfo.computeSkipBytes(
+-                                         type, outputPitch, 0, packState, false, skipBytesOut));
++    ANGLE_CHECK_GL_MATH(contextWgpu, sizedFormatInfo.computeRowSkipBytes(
++                                         type, area.width, packState, &outputPitch, skipBytesOut));
+ 
+     ANGLE_TRY(GetPackPixelsParams(sizedFormatInfo, outputPitch, packState, packBuffer, area,
+                                   clippedArea, paramsOut, skipBytesOut));

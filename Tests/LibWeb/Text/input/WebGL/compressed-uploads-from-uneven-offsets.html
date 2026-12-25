@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const size = 256;
+    const blocksPerSide = size / 4;
+    const layers = 2;
+
+    function redForBlockRow(blockRow) {
+        const layer = Math.floor(blockRow / blocksPerSide);
+        return Math.round(((blockRow + layer * 5) % 16) * 31 / 15);
+    }
+
+    // Every texel of a block has the same color, which only depends on the block's row and layer.
+    function blocks(bytesPerBlock, blockRows) {
+        const data = new Uint8Array(blockRows * blocksPerSide * bytesPerBlock);
+        for (let index = 0; index < blockRows * blocksPerSide; ++index) {
+            const color = redForBlockRow(Math.floor(index / blocksPerSide)) << 11;
+            const colorBlock = [color & 0xff, color >> 8, color & 0xff, color >> 8, 0, 0, 0, 0];
+            const alphaBlock = bytesPerBlock === 16 ? [255, 255, 0, 0, 0, 0, 0, 0] : [];
+            data.set([...alphaBlock, ...colorBlock], index * bytesPerBlock);
+        }
+        return data;
+    }
+
+    function program(gl, sampler, coordinate) {
+        const vertexSource = `#version 300 es
+            void main() {
+                gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
+            }`;
+        const fragmentSource = `#version 300 es
+            precision highp float;
+            uniform highp ${sampler} source;
+            out vec4 color;
+            void main() {
+                color = texelFetch(source, ${coordinate}, 0);
+            }`;
+        const program = gl.createProgram();
+        for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            gl.attachShader(program, shader);
+        }
+        gl.linkProgram(program);
+        return program;
+    }
+
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const gl = canvas.getContext("webgl2");
+        const extension = gl.getExtension("WEBGL_compressed_texture_s3tc");
+        const program2D = program(gl, "sampler2D", "ivec2(gl_FragCoord.xy)");
+        const programArray = program(gl, "sampler2DArray", `ivec3(gl_FragCoord.xy, ${layers - 1})`);
+
+        function wrongBlockRows(firstBlockRow) {
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            const pixels = new Uint8Array(size * size * 4);
+            gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            let count = 0;
+            for (let blockRow = 0; blockRow < blocksPerSide; ++blockRow) {
+                const expected = redForBlockRow(firstBlockRow + blockRow) * 255 / 31;
+                if (Math.abs(pixels[blockRow * 4 * size * 4] - expected) > 2)
+                    ++count;
+            }
+            return count;
+        }
+
+        function upload(target, bytesPerBlock, blockRows, offset, callback) {
+            const texture = gl.createTexture();
+            gl.bindTexture(target, texture);
+            gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            const data = blocks(bytesPerBlock, blockRows);
+            gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, gl.createBuffer());
+            gl.bufferData(gl.PIXEL_UNPACK_BUFFER, offset + data.length, gl.STATIC_DRAW);
+            gl.bufferSubData(gl.PIXEL_UNPACK_BUFFER, offset, data);
+            callback(data.length);
+            gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+            return gl.getError();
+        }
+
+        for (const [name, bytesPerBlock] of [["RGB_S3TC_DXT1", 8], ["RGBA_S3TC_DXT1", 8], ["RGBA_S3TC_DXT5", 16]]) {
+            for (const offset of [0, 1, 4]) {
+                // Not every device supports the extension.
+                if (!extension) {
+                    println(`${name} at offset ${offset}: errors 0 0 0, wrong block rows 0 0 0`);
+                    continue;
+                }
+                const format = extension[`COMPRESSED_${name}_EXT`];
+
+                gl.useProgram(program2D);
+                const imageError = upload(gl.TEXTURE_2D, bytesPerBlock, blocksPerSide, offset, length =>
+                    gl.compressedTexImage2D(gl.TEXTURE_2D, 0, format, size, size, 0, length, offset));
+                const imageRows = wrongBlockRows(0);
+                const updateError = upload(gl.TEXTURE_2D, bytesPerBlock, blocksPerSide, offset, length => {
+                    gl.texStorage2D(gl.TEXTURE_2D, 1, format, size, size);
+                    gl.compressedTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, size, size, format, length, offset);
+                });
+                const updateRows = wrongBlockRows(0);
+
+                gl.useProgram(programArray);
+                const arrayError = upload(gl.TEXTURE_2D_ARRAY, bytesPerBlock, blocksPerSide * layers, offset, length =>
+                    gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, format, size, size, layers, 0, length, offset));
+                const arrayRows = wrongBlockRows(blocksPerSide * (layers - 1));
+
+                println(`${name} at offset ${offset}: errors ${imageError} ${updateError} ${arrayError}, `
+                    + `wrong block rows ${imageRows} ${updateRows} ${arrayRows}`);
+            }
+        }
+    });
+</script>

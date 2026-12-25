@@ -52,6 +52,9 @@ vcpkg_from_github(
     PATCHES
         001-fix-builder-error.patch
         002-bsd-support.patch
+        003-metal-depth-upload-size.patch
+        004-ignore-image-height-in-2d-uploads.patch
+        005-metal-compressed-upload-pitch.patch
 )
 
 # Generate angle_commit.h
