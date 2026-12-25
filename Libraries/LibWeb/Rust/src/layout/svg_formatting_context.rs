@@ -3820,17 +3820,36 @@ impl<'pass> SvgFormattingContext<'pass> {
             }
         }
 
+        // https://drafts.csswg.org/css-viewport/#zoom-property
+        // NB: The lengths of SVG content are not zoomed, so the content of an outermost <svg> element without a
+        //     viewBox is zoomed as a whole, as the element's own lengths are.
+        let content_zoom = if active_view_box.is_none()
+            && box_establishes_viewport
+            && formatting_context::is_outermost_svg_box(&self.run.pass, self.run.box_)
+        {
+            self.style(self.run.box_).effective_zoom()
+        } else {
+            1.0
+        };
+
         if box_establishes_viewport {
             // FIXME: This should allow just one of width or height to be specified.
             // E.g. We should be able to layout <svg width="100%"> where height is unspecified/auto.
             // The initial value for preserveAspectRatio is xMidYMid meet.
-            let mut viewport_transform = active_view_box.map_or_else(FfiAffineTransform::default, |_| {
-                let viewport = match marker_viewport {
-                    Some(size) => SvgViewportSize::Marker(size),
-                    None => SvgViewportSize::Layout(cells.content_inline_size(), cells.content_block_size()),
-                };
-                view_box_transform(attributes, viewport)
-            });
+            let mut viewport_transform = active_view_box.map_or_else(
+                || FfiAffineTransform {
+                    a: content_zoom,
+                    d: content_zoom,
+                    ..FfiAffineTransform::default()
+                },
+                |_| {
+                    let viewport = match marker_viewport {
+                        Some(size) => SvgViewportSize::Marker(size),
+                        None => SvgViewportSize::Layout(cells.content_inline_size(), cells.content_block_size()),
+                    };
+                    view_box_transform(attributes, viewport)
+                },
+            );
             // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
             // The current translate pans the content of the outermost svg element, after its viewBox transform.
             if formatting_context::is_outermost_svg_box(&self.run.pass, self.run.box_) {
@@ -3846,7 +3865,10 @@ impl<'pass> SvgFormattingContext<'pass> {
                 CssPixels::nearest_value_for(view_box.width),
                 CssPixels::nearest_value_for(view_box.height),
             ),
-            (None, None) => (cells.content_inline_size(), cells.content_block_size()),
+            (None, None) => (
+                cells.content_inline_size().scaled(1.0 / f64::from(content_zoom)),
+                cells.content_block_size().scaled(1.0 / f64::from(content_zoom)),
+            ),
         };
         let viewport_user_rect = FloatRect::new(
             active_view_box.map_or(0.0, |view_box| view_box.min_x as f32),

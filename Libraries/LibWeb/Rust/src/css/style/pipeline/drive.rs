@@ -88,18 +88,32 @@ impl RetainedState {
             ancestor = self.projection.inheritance_parent(node);
         }
         views.reverse();
+        // NB: An outermost <svg> element computes the font-size its content inherits at an effective zoom of 1, as the
+        //     content is zoomed as a whole.
+        let is_outermost_svg_at = |index: usize| {
+            self.is_outermost_svg_element(
+                self.projection.adjustment_facts(views[index].0),
+                index.checked_sub(1).map(|parent| views[parent].0),
+            )
+        };
         let mut inherited_zoom = 1.0;
         let zooms: Vec<_> = views
             .iter()
-            .map(|(_, view)| {
+            .enumerate()
+            .map(|(index, (_, view))| {
                 if let Some(view) = view {
                     inherited_zoom = f64::from(view.longhands().effective_zoom());
                 }
-                inherited_zoom
+                if is_outermost_svg_at(index) {
+                    1.0
+                } else {
+                    inherited_zoom
+                }
             })
             .collect();
         let applies_zoom_at = |index: usize| {
             self.projection.adjustment_facts(views[index].0) & bridge::element_adjustment_fact::IS_SVG_ELEMENT == 0
+                || is_outermost_svg_at(index)
         };
         let value_at = |index: usize| {
             views[index]
@@ -371,7 +385,21 @@ impl RetainedState {
             parent_writing_mode,
         );
         input.parent_inlinifies = parent_inlinifies;
+        input.is_outermost_svg_element = target == crate::css::style_compute::StyleAdjustmentTarget::Element
+            && self.is_outermost_svg_element(facts, parent);
         input
+    }
+
+    /// Whether an element with `facts`, the child of `parent`, is an <svg> element outside other SVG content, which is
+    /// laid out as a CSS box.
+    fn is_outermost_svg_element(&self, facts: u32, parent: Option<StyleNodeID>) -> bool {
+        facts & bridge::element_adjustment_fact::IS_SVG_ELEMENT != 0
+            && facts & bridge::element_adjustment_fact::REQUIRES_SVG_CONTAINER == 0
+            && parent.is_none_or(|parent| {
+                let parent_facts = self.projection.adjustment_facts(parent);
+                parent_facts & bridge::element_adjustment_fact::IS_SVG_ELEMENT == 0
+                    || parent_facts & bridge::element_adjustment_fact::IS_SVG_FOREIGN_OBJECT_ELEMENT != 0
+            })
     }
 
     /// The box-type transformation input of the composition the host samples over the record of
@@ -708,11 +736,15 @@ impl RetainedState {
         let parent_effective_zoom = parent_view
             .as_ref()
             .map_or(1.0, |parent_view| f64::from(parent_view.longhands().effective_zoom()));
-        // NB: Zoom does not apply to the lengths of SVG elements.
-        let applies_zoom =
-            self.projection.adjustment_facts(target.node()) & bridge::element_adjustment_fact::IS_SVG_ELEMENT == 0;
-        let own_zoom = if applies_zoom {
+        // NB: Zoom does not apply to the lengths of SVG elements. The line height of an outermost <svg> element is
+        //     unzoomed for its content, which is zoomed as a whole.
+        let target_facts = self.projection.adjustment_facts(target.node());
+        let own_zoom = if target_facts & bridge::element_adjustment_fact::IS_SVG_ELEMENT == 0 {
             f64::from(writer.effective_zoom()) / parent_effective_zoom
+        } else if !target.is_pseudo()
+            && self.is_outermost_svg_element(target_facts, self.projection.inheritance_parent(target.node()))
+        {
+            1.0 / parent_effective_zoom
         } else {
             1.0
         };

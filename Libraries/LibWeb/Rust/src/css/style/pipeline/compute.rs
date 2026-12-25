@@ -526,8 +526,11 @@ impl RetainedState {
         // A winner that needs nothing but its value absolutized against the element's context, with
         // what it computes against known from how it was written, is applied as it is. An element
         // whose every winner is one takes no drive, whatever it declares.
+        // NB: An element under an unzoomed parent can still be under a zoomed document element, as in the content of
+        //     an outermost <svg> element, whose zoom starts over. Its root font metrics take a drive to unzoom.
         let can_take_plain_values = !pseudo_kind::is_highlight(target_pseudo_kind)
-            && parent_longhands.is_some_and(|longhands| longhands.effective_zoom() == 1.0);
+            && parent_longhands.is_some_and(|longhands| longhands.effective_zoom() == 1.0)
+            && !(fonts.root.effective_zoom() > 0.0 && fonts.root.effective_zoom() != 1.0);
         let is_select = !is_pseudo_element
             && self.element_construction_facts(node) & bridge::element_construction_fact::IS_HTML_SELECT_ELEMENT != 0;
         let may_revert_native_appearance = !cascade.native_appearance_sources().is_empty()
