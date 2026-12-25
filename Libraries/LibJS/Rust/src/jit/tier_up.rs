@@ -81,6 +81,16 @@ fn compile_wait_budget(options: &Options) -> i32 {
     (threshold_budget(options) / 8).max(tier_up_costs::FUNCTION_ENTRY)
 }
 
+/// Has the interpreter collect feedback for `executable`, of `function` if it has one, which warmed up until now. Its
+/// tier-up threshold counts from here.
+pub(super) fn start_profiling(vm: &Vm, executable: &Executable, function: Option<Gc<EcmascriptFunctionObject>>) {
+    executable.set_interpreter_tier(InterpreterTier::Profiling);
+    executable.head.tier_up_budget.set(initial_tier_up_budget(&vm.jit));
+    if let Some(function) = function {
+        super::hints::note_warmed_up(vm, executable, function);
+    }
+}
+
 /// The budget of an executable whose code was discarded, or not installed. It compiles again sooner than it first did:
 /// it collected feedback for longer, and its exit sites keep the new code from speculating where the old code exited.
 pub fn recompile_budget(jit: &JitState) -> i32 {
@@ -271,16 +281,19 @@ fn tier_up(vm: &Vm, executable: Gc<Executable>, pc: u32, is_loop: bool) {
             refuse_jit_compile(vm, &executable, RefusalReason::NeverCompiled);
             return;
         }
-        executable.set_interpreter_tier(InterpreterTier::Profiling);
-        executable.head.tier_up_budget.set(initial_tier_up_budget(&vm.jit));
-        super::hints::note_warmed_up(vm, &executable);
+        let function = vm
+            .running_execution_context_ref()
+            .function
+            .get()
+            .and_then(as_ecmascript_function_object);
+        start_profiling(vm, &executable, function);
         return;
     }
 
     if let Some(feedback) = executable.feedback() {
         feedback.update_value_feedback();
     }
-    if super::hints::keep_profiling(&executable) {
+    if super::hints::keep_profiling(vm, &executable) {
         return;
     }
     if options.dump_feedback && !executable.has_dumped_feedback() {
