@@ -1,0 +1,2 @@
+Frame: NotSupportedError
+Nested frame: NotSupportedError

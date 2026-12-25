@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<img id="image" usemap="#map" width="50" height="50" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+<map name="map"><area id="area" href="#target" shape="rect" coords="0,0,50,50"></map>
+<script>
+    test(() => {
+        const area = document.getElementById("area");
+        for (const visibility of ["visible", "hidden"]) {
+            document.getElementById("image").style.visibility = visibility;
+            area.focus();
+            println(`${visibility}: ${document.activeElement.localName}`);
+            area.blur();
+        }
+    });
+</script>

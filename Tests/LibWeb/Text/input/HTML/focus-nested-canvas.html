@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<button id="start">Start</button>
+<canvas>
+    <button id="fallback">Fallback</button>
+    <canvas id="inner">
+        <button id="nested">Nested fallback</button>
+        <div id="contents" tabindex="-1" style="display: contents">Nested contents</div>
+    </canvas>
+</canvas>
+<script>
+    test(() => {
+        const start = document.getElementById("start");
+        function tryFocus(id) {
+            start.focus();
+            document.getElementById(id).focus();
+            println(`After focusing ${id}: ${document.activeElement.id}`);
+        }
+        tryFocus("fallback");
+        tryFocus("nested");
+        tryFocus("contents");
+
+        document.body.appendChild(document.getElementById("inner"));
+        tryFocus("nested");
+        tryFocus("contents");
+    });
+</script>

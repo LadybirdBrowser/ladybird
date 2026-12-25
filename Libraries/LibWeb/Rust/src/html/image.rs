@@ -2393,11 +2393,7 @@ pub(crate) fn first_image_associated_with_area(
     None
 }
 
-/// Whether an img element associated with the map element that is an ancestor of the area element `area` is being
-/// rendered and is not inert, as makes the shapes of the area a focusable area.
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-///
-/// Updates the style of the img elements it asks about. Runs no script, and leaves the tree as it is.
 pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_>, area: NodeRef) -> bool {
     let Some(map) = map_of_area(area) else {
         return false;
@@ -2407,7 +2403,9 @@ pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_
     while let Some(current) = image {
         // The shapes of area elements in an image map associated with an img element that is being rendered and is
         // not inert.
-        if crate::html::focus::meets_focusable_area_rendering_requirements(main_thread, current)
+        // NB: Elements whose boxes are not visible cannot be focused, and neither can the shapes over them.
+        if crate::dom::element_visibility::is_being_rendered(main_thread, current)
+            && crate::html::focus::is_visible_for_focus(main_thread, current)
             && !crate::html::focus::is_inert(current)
         {
             return true;

@@ -7,6 +7,7 @@
 
 //! The canvas element, https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
 
+use crate::dom::element_visibility::is_being_rendered;
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -14,6 +15,7 @@ use core::ptr::NonNull;
 
 use crate::dom::hooks;
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
@@ -36,6 +38,22 @@ pub(crate) fn represents_embedded_content(main_thread: &mut MainThread<'_>, canv
     // has been enabled, then the canvas element represents embedded content consisting of a dynamically created image,
     // the element's bitmap.
     !hooks::scripting_is_disabled(main_thread, canvas)
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#being-used-as-relevant-canvas-fallback-content
+pub(crate) fn is_being_used_as_relevant_canvas_fallback_content(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> bool {
+    // An element whose nearest canvas element ancestor is being rendered and represents embedded content is an element
+    // that is being used as relevant canvas fallback content.
+    let Some(canvas) = element
+        .ancestors()
+        .find(|ancestor| ancestor.class_id() == NodeClassId::HTMLCanvasElement)
+    else {
+        return false;
+    };
+    is_being_rendered(main_thread, canvas) && represents_embedded_content(main_thread, canvas)
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode

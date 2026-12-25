@@ -29,6 +29,7 @@ use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_steps::ChildrenChangeKind;
+use crate::dom::element_visibility::is_being_rendered;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -48,7 +49,6 @@ use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
-use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::set_attribute_value;
 use crate::html::key_input::editing_host_focus_changed;
@@ -843,8 +843,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
     }
 
     // 4. If this is a select element, and this is not being rendered, then throw a "NotSupportedError" DOMException.
-    // NB: This treats an element outside a display: none subtree as being rendered, without forcing layout.
-    if !meets_focusable_area_rendering_requirements(main_thread, select) {
+    if !is_being_rendered(main_thread, select) {
         return Err(ShowPickerException {
             name: "NotSupportedError",
             message: "Element is not being rendered",
@@ -859,7 +858,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
 pub(crate) fn handle_dropdown_mousedown(main_thread: &mut MainThread<'_>, select: NodeRef) {
     if !select::renders_as_list_box(main_thread, select)
         && !select::has_flag(select, SELECT_IS_OPEN)
-        && meets_focusable_area_rendering_requirements(main_thread, select)
+        && is_being_rendered(main_thread, select)
     {
         show_the_picker_if_applicable(main_thread, select);
     }
