@@ -204,9 +204,8 @@ inline fn load_property_lookup_cache(
     let executable = exec_ctx.executable;
     assert(executable != 0);
     let mut property_cache = executable.property_lookup_caches[load(cache)];
-    guard property_cache != 0 else fail;
     and(property_cache, PROPERTY_LOOKUP_CACHE_DATA_POINTER_MASK);
-    assert(property_cache != 0);
+    guard property_cache != 0 else fail;
     property_cache
 }
 
@@ -3205,7 +3204,6 @@ handler GetById(
     let shape = object.shape;
     guard let property_cache = load_property_lookup_cache(cache) else slow;
     guard property_cache.shape == shape else try_polymorphic_entries(object, shape);
-    guard property_cache.entry_type != PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_MISSING_PROPERTY else missing_property(object, property_cache, shape);
     let load_cached_value = |holder: Object, object: Object, property_cache: PropertyLookupCache, shape: Shape| {
         guard property_cache.shape_dictionary_generation == shape.dictionary_generation else try_cache;
         let value = holder.named_properties[property_cache.property_offset];
@@ -3216,6 +3214,7 @@ handler GetById(
     };
 
     guard property_cache.entry_type == PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_OWN_PROPERTY else @cold {
+        guard property_cache.entry_type != PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_MISSING_PROPERTY else missing_property(object, property_cache, shape);
         let prototype_chain_validity = property_cache.prototype_chain_validity;
         guard prototype_chain_validity != 0 else try_cache;
         guard prototype_chain_validity.valid != 0 else try_cache;
