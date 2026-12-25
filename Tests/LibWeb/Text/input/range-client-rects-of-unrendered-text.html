@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0; }
+div { position: absolute; font: 20px/30px Ahem; }
+#wrapped { left: 10px; top: 10px; width: 80px; }
+#collapsed { left: 100px; top: 10px; }
+#pre { left: 300px; top: 10px; white-space: pre; }
+#vertical { left: 400px; top: 10px; writing-mode: vertical-rl; height: 80px; }
+#nodes { left: 500px; top: 10px; width: 80px; }
+</style>
+<div id="wrapped">aaa bbb</div>
+<div id="collapsed">  a   b  </div>
+<div id="pre">a
+
+b
+</div>
+<div id="vertical">aaa bbb</div>
+<div id="nodes">aaa <b>bbb</b></div>
+<script src="include.js"></script>
+<script>
+    // Text that a range selects but that renders nothing has a rect with no width beside the rendered text.
+    test(() => {
+        const format = rect => `${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)}`;
+        const printRects = (label, startNode, start, endNode, end) => {
+            const range = document.createRange();
+            range.setStart(startNode, start);
+            range.setEnd(endNode, end);
+            const rects = [...range.getClientRects()].map(format).join(" ") || "none";
+            println(`${label} ${start}-${end}: ${rects}, bounding ${format(range.getBoundingClientRect())}`);
+        };
+        for (const [id, ranges] of [
+            ["wrapped", [[3, 4], [2, 4], [3, 5]]],
+            ["collapsed", [[0, 1], [0, 2], [0, 3], [3, 4], [4, 5], [5, 6], [7, 8], [8, 9]]],
+            ["pre", [[1, 2], [2, 3], [4, 5]]],
+            ["vertical", [[3, 4]]],
+        ]) {
+            const text = document.getElementById(id).firstChild;
+            for (const [start, end] of ranges)
+                printRects(id, text, start, text, end);
+        }
+
+        // The rect with no width does not count toward the bounding rect when there is another one.
+        const [first, bold] = document.getElementById("nodes").childNodes;
+        printRects("nodes", first, 3, bold.firstChild, 2);
+        printRects("nodes", first, 4, bold.firstChild, 2);
+        printRects("nodes", first, 3, bold.firstChild, 0);
+    });
+</script>

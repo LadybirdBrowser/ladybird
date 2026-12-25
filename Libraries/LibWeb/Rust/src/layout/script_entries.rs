@@ -11,7 +11,7 @@
 
 use super::FfiCssPixelRect;
 use super::node_data::NodeSlotId;
-use super::query::inline_cursor::{self, CaretPosition, InlineCursor};
+use super::query::inline_cursor::{self, CaretPosition, CaretRect, InlineCursor};
 use super::used_values::{FfiCssPixelPoint, FfiCssPixelSize};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::css::style::style_nodes::node_for_style_node;
@@ -96,21 +96,8 @@ pub(crate) fn text_range_rects(
             let root = position.line.root;
             let side = arena.committed_side_data(root);
             let fragment = &side.fragments()[index as usize];
-            let mut rect = cursor
-                .caret_rect_in_fragment(root, fragment, range_start_offset, true)
-                .rect;
-            if crate::painting::text_fragment::is_horizontal(fragment) {
-                rect.width = CssPixels::default();
-            } else {
-                rect.height = CssPixels::default();
-            }
-            push_rect(viewport_mapping.line_content_rect_to_viewport(
-                arena,
-                root,
-                fragment.layout_node,
-                rect,
-                ViewportSpace::LayoutViewport,
-            ));
+            let caret = cursor.caret_rect_in_fragment(root, fragment, range_start_offset, true);
+            push_rect(caret_rect_without_width(arena, caret, viewport_mapping));
         }
         return;
     }
@@ -147,6 +134,36 @@ pub(crate) fn text_range_rects(
         push_rect(rect_in_viewport_space);
         true
     });
+}
+
+/// The rect, which has no width, of the text of the text node `primary` from the DOM offset `offset` on, if that renders
+/// nothing, in the coordinates of the viewport that `viewport_mapping` maps to.
+pub(crate) fn unrendered_text_rect(
+    arena: &PaintSource<'_>,
+    primary: NodeSlotId,
+    offset: usize,
+    viewport_mapping: &crate::painting::viewport_mapping::ViewportMapping<'_>,
+) -> Option<CssPixelRect> {
+    let caret = InlineCursor::new(arena).caret_rect_for_unrendered_text(primary, offset)?;
+    Some(caret_rect_without_width(arena, caret, viewport_mapping))
+}
+
+/// The rect of `caret` with no size along its line, in the coordinates of the viewport that `viewport_mapping` maps to.
+fn caret_rect_without_width(
+    arena: &PaintSource<'_>,
+    caret: CaretRect,
+    viewport_mapping: &crate::painting::viewport_mapping::ViewportMapping<'_>,
+) -> CssPixelRect {
+    let mut rect = caret.rect;
+    let is_vertical = arena
+        .node_style_if_live(caret.style_source)
+        .is_some_and(|style| style.writing_mode() != crate::css::css_enums::writing_mode::HORIZONTAL_TB);
+    if is_vertical {
+        rect.height = CssPixels::default();
+    } else {
+        rect.width = CssPixels::default();
+    }
+    viewport_mapping.line_content_rect_to_viewport(arena, caret.owner, caret.node, rect, ViewportSpace::LayoutViewport)
 }
 
 /// Calls `push_source` with what the character geometry of the text node `primary` is computed from: for each of its

@@ -1,0 +1,18 @@
+wrapped 3-4: 70,15 0x20, bounding 70,15 0x20
+wrapped 2-4: 50,15 20x20, bounding 50,15 20x20
+wrapped 3-5: 10,45 20x20, bounding 10,45 20x20
+collapsed 0-1: 100,15 0x20, bounding 100,15 0x20
+collapsed 0-2: 100,15 0x20, bounding 100,15 0x20
+collapsed 0-3: 100,15 20x20, bounding 100,15 20x20
+collapsed 3-4: 120,15 20x20, bounding 120,15 20x20
+collapsed 4-5: 140,15 0x20, bounding 140,15 0x20
+collapsed 5-6: 140,15 0x20, bounding 140,15 0x20
+collapsed 7-8: 160,15 0x20, bounding 160,15 0x20
+collapsed 8-9: 160,15 0x20, bounding 160,15 0x20
+pre 1-2: 320,15 0x20, bounding 320,15 0x20
+pre 2-3: 300,45 0x20, bounding 300,45 0x20
+pre 4-5: 320,75 0x20, bounding 320,75 0x20
+vertical 3-4: 435,70 20x0, bounding 435,70 20x0
+nodes 3-2: 560,15 0x20 500,45 40x20, bounding 500,45 40x20
+nodes 4-2: 500,45 40x20, bounding 500,45 40x20
+nodes 3-0: 560,15 0x20, bounding 560,15 0x20

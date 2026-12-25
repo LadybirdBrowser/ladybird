@@ -287,6 +287,31 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             .collect()
     }
 
+    /// The caret that stands for the DOM text from `offset` on, whose layout node is `text`, if that renders nothing: on
+    /// the empty line that it ends, at the end of the rendered text in front of it, or else at the start of the text
+    /// after it.
+    pub(crate) fn caret_rect_for_unrendered_text(&self, text: NodeSlotId, offset: usize) -> Option<CaretRect> {
+        if let Some(position) = self.line_of(text, offset, true)
+            && position.fragment.is_none()
+        {
+            return self.caret_rect_on_empty_line(position.line);
+        }
+        let mut nearest = None;
+        let fragments = self.arena.text_fragments(text);
+        text_fragment::for_each_fragment_of_nodes(self.arena, fragments.as_slice(), |root, index, fragment| {
+            let starts_after_offset = fragment.dom_start_offset_in_node() > offset;
+            if nearest.is_none() || !starts_after_offset {
+                nearest = Some((root, index));
+            }
+            !starts_after_offset
+        });
+        let (root, index) = nearest?;
+        let side = self.arena.committed_side_data(root);
+        let fragment = &side.fragments()[index as usize];
+        let rendered_offset = offset.clamp(fragment.dom_start_offset_in_node(), fragment.dom_end_offset_in_node());
+        Some(self.caret_rect_in_fragment(root, fragment, rendered_offset, false))
+    }
+
     /// The caret at `offset` in the DOM text of the text fragment `fragment` of the line root `root`.
     pub(crate) fn caret_rect_in_fragment(
         &self,
