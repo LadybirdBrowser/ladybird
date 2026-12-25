@@ -197,8 +197,7 @@ impl RenderState {
             },
             arena: ArenaFacts {
                 layout_is_up_to_date_unless_built: arena.layout_is_up_to_date(false),
-                rendering_preparation_pending: crate::painting::paint_passes::rendering_preparation_pending(arena)
-                    .is_some(),
+                rendering_preparation_pending: crate::painting::paint_passes::is_rendering_preparation_pending(arena),
                 may_have_auto_content_visibility: arena.may_have_auto_content_visibility(),
                 may_have_position_options: arena.may_have_position_options(),
             },

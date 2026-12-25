@@ -326,12 +326,22 @@ impl PendingPreparation {
 /// preparation changed what it answers.
 pub(crate) fn rendering_preparation_pending(arena: &LayoutNodeArena) -> Option<PendingPreparation> {
     let root_background_source = crate::layout::viewport_propagation::root_background_source(arena);
-    let overflow = &arena.scrollable_overflow;
-    let pending = arena.paint_state().root_background_source != Some(root_background_source)
-        || overflow.change_awaits_preparation()
-        || !overflow.scroll_offset_clamp_candidates.is_empty()
-        || !arena.scrollable_overflow_is_settled();
+    let pending = overflow_awaits_preparation(arena)
+        || arena.paint_state().root_background_source != Some(root_background_source);
     pending.then_some(PendingPreparation { root_background_source })
+}
+
+/// Whether [`rendering_preparation_pending`] would answer that something is pending. It only looks for the root
+/// background source where nothing cheaper tells.
+pub(crate) fn is_rendering_preparation_pending(arena: &LayoutNodeArena) -> bool {
+    overflow_awaits_preparation(arena) || rendering_preparation_pending(arena).is_some()
+}
+
+fn overflow_awaits_preparation(arena: &LayoutNodeArena) -> bool {
+    let overflow = &arena.scrollable_overflow;
+    overflow.change_awaits_preparation()
+        || !overflow.scroll_offset_clamp_candidates.is_empty()
+        || !arena.scrollable_overflow_is_settled()
 }
 
 /// Asks the render state of `host`'s document in `read` whether preparing it for rendering has something to do, unless
