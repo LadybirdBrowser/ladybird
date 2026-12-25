@@ -32,6 +32,7 @@ use crate::runtime::boolean_object::BooleanObject;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::date::Date;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::number_object::NumberObject;
@@ -426,6 +427,12 @@ impl Value {
             // OPTIMIZATION: A String object with the builtin conversion methods converts to its [[StringData]].
             if let Some(string) = StringObject::string_data_if_it_converts_to_it(vm, &object) {
                 return Ok(Value::from_string(string));
+            }
+            // OPTIMIZATION: A Date with the builtin conversion methods converts to its [[DateValue]] as a number.
+            if preferred_type == PreferredType::Number
+                && let Some(time) = Date::time_value_if_it_converts_to_it(vm, &object)
+            {
+                return Ok(Value::from_f64(time));
             }
 
             // a. Let exoticToPrim be ? GetMethod(input, @@toPrimitive).
