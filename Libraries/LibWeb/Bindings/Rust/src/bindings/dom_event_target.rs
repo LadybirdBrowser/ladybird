@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE};
 
 use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
@@ -43,6 +44,22 @@ impl DomEventTarget {
     pub(crate) fn cell(&self) -> &EventTargetCell {
         // SAFETY: A DomEventTarget holds a live event target, see above.
         unsafe { self.0.as_ref() }
+    }
+
+    /// The Window or WorkerGlobalScope that the Bindings::Wrappable is, if it is one.
+    ///
+    /// # Safety
+    ///
+    /// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+    pub(crate) unsafe fn global_scope_of_wrappable(vm: &Vm, wrappable: NonNull<c_void>) -> Option<Self> {
+        // SAFETY: Guaranteed by the caller.
+        let target = unsafe { dom_bindings::wrappable_is_event_target(wrappable) }.then(|| Self(wrappable.cast()))?;
+        dom_bindings::event_target_has_flag(
+            on_main_thread(vm),
+            target.cell(),
+            EVENT_TARGET_IS_WINDOW | EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
+        )
+        .then_some(target)
     }
 
     /// The event target that the object wraps, if it is a wrapper of one.

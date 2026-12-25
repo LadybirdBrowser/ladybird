@@ -12,8 +12,8 @@ use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint
 use libjs_rust::api::{Value, Vm};
 use libweb_rust::dom::cssom_view::{ScrollBox, ScrollLayoutUpdate, normalize_non_finite_values};
 
-use super::{NodeCell, ScrollBehavior, on_main_thread, scrolling_of_document};
-use crate::bindings::global_object::web_bindings_window_associated_document;
+use super::{ScrollBehavior, on_main_thread, scrolling_of_document};
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::StoredPromise;
@@ -38,12 +38,12 @@ pub(crate) fn scroll(
     relative_displacement: Option<CssPixelPoint>,
 ) {
     let vm = Vm::of_this_thread();
-    // SAFETY: The window is live, and so is its associated Document.
-    let document = unsafe { &*web_bindings_window_associated_document(window).cast::<NodeCell>() };
+    // SAFETY: The window is live.
+    let document = unsafe { CppWindow::from_raw(window) }.associated_document();
 
     // 4. If there is no viewport, return a resolved Promise and abort the remaining steps.
     // AD-HOC: Done here as step 1 requires the viewport.
-    let Some(scrolling) = scrolling_of_document(document) else {
+    let Some(scrolling) = scrolling_of_document(document.cell()) else {
         if let Some(promise) = promise {
             promise.resolve(vm, Value::UNDEFINED);
         }
@@ -157,9 +157,9 @@ pub(crate) fn scroll_by(
     let left = left.map_or(0.0, normalize_non_finite_values);
     let top = top.map_or(0.0, normalize_non_finite_values);
 
-    // SAFETY: The window is live, and so is its associated Document.
-    let document = unsafe { &*web_bindings_window_associated_document(window).cast::<NodeCell>() };
-    let viewport_rect = scrolling_of_document(document).map(|scrolling| scrolling.facts().viewport_rect);
+    // SAFETY: The window is live.
+    let document = unsafe { CppWindow::from_raw(window) }.associated_document();
+    let viewport_rect = scrolling_of_document(document.cell()).map(|scrolling| scrolling.facts().viewport_rect);
 
     // 3. Add the value of scrollX to the left dictionary member.
     let left_option = left + viewport_rect.map_or(0.0, |rect| rect.x.to_double());

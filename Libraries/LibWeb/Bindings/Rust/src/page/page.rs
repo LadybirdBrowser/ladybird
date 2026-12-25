@@ -24,6 +24,8 @@ unsafe extern "C" {
         origin: *mut c_void,
         on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
     );
+    fn web_page_pdf_viewer_supported(page: *mut c_void) -> bool;
+    fn web_page_is_webdriver_active(page: *mut c_void) -> bool;
     fn web_page_window_position(page: *mut c_void, position: &mut IntPoint);
     fn web_page_window_size(page: *mut c_void, size: &mut IntSize);
     fn web_page_prepare_canvas_contexts_for_compositing(page: *mut c_void);
@@ -66,6 +68,18 @@ impl CppPage {
         // SAFETY: The page is live, the URL is lent for the call, and the origin outlives it.
         unsafe { web_page_blob_url_entry_origin(self.as_ptr(), &raw const url, (&raw mut origin).cast(), on_origin) };
         origin
+    }
+
+    /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-supported
+    pub(crate) fn pdf_viewer_supported(&self) -> bool {
+        // SAFETY: The page is live.
+        unsafe { web_page_pdf_viewer_supported(self.as_ptr()) }
+    }
+
+    /// https://w3c.github.io/webdriver/#dfn-webdriver-active-flag
+    pub(crate) fn is_webdriver_active(&self) -> bool {
+        // SAFETY: The page is live.
+        unsafe { web_page_is_webdriver_active(self.as_ptr()) }
     }
 
     /// The position of the client window, in device pixels.

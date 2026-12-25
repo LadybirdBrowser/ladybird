@@ -42,8 +42,6 @@ void set_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget&, boo
 bool has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
 void clear_objects_with_pending_activity(EnvironmentSettingsObject&);
 
-Optional<URL::Origin> window_or_worker_global_scope_extract_an_origin(EnvironmentSettingsObject const&);
-
 WEB_API void set_experimental_interfaces_exposed(bool);
 bool expose_experimental_interfaces();
 bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);

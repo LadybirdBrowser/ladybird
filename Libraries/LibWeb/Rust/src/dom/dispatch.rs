@@ -64,6 +64,7 @@ use crate::html::label;
 use crate::html::media_controls;
 use crate::html::press_targets::is_disabled_form_control;
 use crate::html::radio_button_group::forget_legacy_pre_activation_state;
+use crate::html::window::WindowCore;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -154,6 +155,9 @@ pub struct EventHooks {
     /// WindowProxy, and it is composed.
     pub create_focus_event:
         fn(target: &NodeCell, event_type: FocusEventType, related_target: Option<&NodeCell>) -> EventRef,
+    /// See [`create_page_transition_event`].
+    pub create_page_transition_event:
+        fn(window: &EventTargetCell, event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
     /// See [`add_event_handler_listener`].
     pub add_event_handler_listener: AddEventHandlerListener,
 }
@@ -198,8 +202,6 @@ unsafe extern "C" {
     fn web_dom_window_of_document(document: RawNodeRef, which: WindowOfDocument) -> RawNullableEventTargetRef;
     /// See [`relevant_window`].
     fn web_dom_relevant_window_of_event_target(target: RawEventTargetRef) -> RawNullableEventTargetRef;
-    /// Sets the has dispatched scroll event flag of `window`.
-    fn web_html_window_set_has_dispatched_scroll_event(window: RawEventTargetRef);
 }
 
 /// The type of a focus event, https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
@@ -334,6 +336,20 @@ fn create_event(main_thread: &mut MainThread<'_>, target: NodeRef, event_type: u
     // SAFETY: The caller keeps the interned string alive.
     let event_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(event_type) };
     (hooks(main_thread).create_event)(target.cell(), event_type, init)
+}
+
+/// `event_name` is the raw word of an interned string that the caller keeps alive.
+///
+/// Allocates. Runs no script.
+pub(crate) fn create_page_transition_event(
+    main_thread: &mut MainThread<'_>,
+    window: EventTargetRef,
+    event_name: usize,
+    persisted: bool,
+) -> EventRef {
+    // SAFETY: The caller keeps the interned string alive.
+    let event_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(event_name) };
+    (hooks(main_thread).create_page_transition_event)(window.cell(), event_name, persisted)
 }
 
 /// Fires an event named `event_type`, the raw word of an interned string that the caller keeps alive, at `target`,
@@ -560,7 +576,7 @@ pub(super) fn window_of_document(
 /// The relevant global object of `target`, if `target` is a node or a Window and that is a Window, which C++ keeps.
 ///
 /// Runs no script, and leaves the tree as it is.
-pub(super) fn relevant_window(_main_thread: &mut MainThread<'_>, target: EventTargetRef) -> Option<EventTargetRef> {
+pub(crate) fn relevant_window(_main_thread: &mut MainThread<'_>, target: EventTargetRef) -> Option<EventTargetRef> {
     // SAFETY: The function is called on the main thread with a live target.
     unsafe { web_dom_relevant_window_of_event_target(target) }.into()
 }
@@ -1821,8 +1837,7 @@ pub(crate) fn dispatch_event(
         && event_type == SCROLL
         && let Some(window) = relevant_window(main_thread, target)
     {
-        // SAFETY: The function is called on the main thread with a live Window.
-        unsafe { web_html_window_set_has_dispatched_scroll_event(window) };
+        WindowCore::of_event_target(&window).set_has_dispatched_scroll_event();
     }
 
     // https://w3c.github.io/event-timing/#sec-modifications-DOM
@@ -1958,36 +1973,6 @@ pub(crate) fn dispatch_untrusted_event(
 
     // 13. Return false if event's canceled flag is set; otherwise true.
     !event.core().canceled()
-}
-
-/// Dispatches `event` to `target`, for C++, see [`dispatch_event`].
-///
-/// # Safety
-///
-/// The event and the targets must be live, which the caller keeps them for as long as the call takes, and the call
-/// must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_dispatch(
-    event: &EventCell,
-    target: &EventTargetCell,
-    target_override: &EventTargetCell,
-    legacy_output_did_listeners_throw: &mut bool,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let (event, target, target_override) = (
-        EventRef::from_cell(event, &main_thread),
-        EventTargetRef::from_cell(target, &main_thread),
-        EventTargetRef::from_cell(target_override, &main_thread),
-    );
-    dispatch_event(
-        &mut main_thread,
-        event,
-        target,
-        target_override,
-        legacy_output_did_listeners_throw,
-    )
-    .not_canceled
 }
 
 /// Where a target goes in the composed path of an event: before or after the targets it already has.

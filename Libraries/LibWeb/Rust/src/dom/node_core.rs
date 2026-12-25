@@ -142,7 +142,7 @@ impl DocumentMember {
 
     /// Stores `document`, as GC::Member's assignment does, through the write barrier hook.
     #[inline(always)]
-    fn set(&self, document: NodePointer) {
+    pub(crate) fn set(&self, document: NodePointer) {
         let compressed = document.compressed();
         store_member(&self.0, compressed);
     }

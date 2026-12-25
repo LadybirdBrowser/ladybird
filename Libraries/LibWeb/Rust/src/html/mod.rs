@@ -137,4 +137,5 @@ pub(crate) mod the_end;
 pub(crate) mod title;
 pub mod tokenized_features;
 pub mod web_view_hints;
+pub mod window;
 pub(crate) mod xml_parser;

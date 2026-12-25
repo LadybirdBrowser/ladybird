@@ -2271,6 +2271,8 @@ void web_page_client_request_extension_change_for_testing(HTML::Window& window, 
 
 // Called by Bindings/Rust/src/page/page.rs.
 PageClient* web_page_client(Page&);
+bool web_page_pdf_viewer_supported(Page const&);
+bool web_page_is_webdriver_active(Page const&);
 void web_page_window_position(Page const&, Gfx::IntPoint&);
 void web_page_window_size(Page const&, Gfx::IntSize&);
 void web_page_prepare_canvas_contexts_for_compositing(Page&);
@@ -2350,6 +2352,16 @@ void DOM::RustFFI::web_page_client_did_leave_tooltip_area(void* page_client)
 PageClient* web_page_client(Page& page)
 {
     return &page.client();
+}
+
+bool web_page_pdf_viewer_supported(Page const& page)
+{
+    return page.pdf_viewer_supported();
+}
+
+bool web_page_is_webdriver_active(Page const& page)
+{
+    return page.is_webdriver_active();
 }
 
 void web_page_window_position(Page const& page, Gfx::IntPoint& position)

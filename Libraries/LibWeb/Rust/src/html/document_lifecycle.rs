@@ -32,10 +32,12 @@ use super::parser::active_parser;
 use super::script;
 use super::speculative_html_parser::document_origin;
 use super::the_end;
+use super::window::fire_a_page_transition_event;
 use super::xml_parser;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::dispatch::fire_an_event_at_the_window;
+use crate::dom::dispatch::relevant_window;
 use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
@@ -161,8 +163,6 @@ unsafe extern "C" {
         unload_event_start_time: f64,
         unload_event_end_time: f64,
     );
-    /// `event_name` is the raw word of an interned string.
-    fn web_html_fire_a_page_transition_event(document: RawNodeRef, event_name: usize, persisted: bool);
     /// Answers false if the event was canceled.
     fn web_html_fire_beforeunload(document: RawNodeRef, return_value_is_empty: &mut bool) -> bool;
     /// `check_id` is an HTML::CrossProcessId.
@@ -392,14 +392,13 @@ fn unload(
 
     // 2. Fire a page transition event named pagehide at oldDocument's relevant global object with oldDocument's
     //    salvageable state.
-    // SAFETY: The document is live.
-    unsafe {
-        web_html_fire_a_page_transition_event(
-            old_document,
-            ak::fly_string_raw!("pagehide"),
-            is_salvageable(old_document),
-        );
-    }
+    let window = relevant_window(main_thread, old_document.into()).expect("a document that is unloaded has a Window");
+    fire_a_page_transition_event(
+        main_thread,
+        window,
+        ak::fly_string_raw!("pagehide"),
+        is_salvageable(old_document),
+    );
 
     // 3. Update the visibility state of oldDocument to "hidden".
     update_the_visibility_state(main_thread, old_document, DOCUMENT_VISIBILITY_STATE_HIDDEN);

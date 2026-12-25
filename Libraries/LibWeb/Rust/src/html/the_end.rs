@@ -40,6 +40,7 @@ use crate::html::fragment_scrolling::{
 };
 use crate::html::parser::HtmlParser;
 use crate::html::script;
+use crate::html::window::fire_a_page_transition_event;
 use crate::stage::MainThread;
 
 /// The phases of the steps that spin the event loop.
@@ -96,12 +97,10 @@ enum Operation {
     SetReadyForPostLoadTasks,
     SetLoadEventStartTime,
     LogLoadStatsEvent,
-    FireLoadEventAtWindow,
     InvokeWebDriverBiDiLoadComplete,
     ClearDuringLoadingNavigationId,
     SetLoadEventEndTime,
     SetPageShowing,
-    FirePageshow,
     QueueNavigationTimingEntry,
     RunThePrintingSteps,
 }
@@ -709,16 +708,15 @@ impl EndState {
         run(document, Operation::LogLoadStatsEvent);
 
         // 5. Fire an event named load at window, with legacy target override flag set.
-        run(document, Operation::FireLoadEventAtWindow);
+        // SAFETY: The document is live, and the steps run on the main thread.
+        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+        dispatch::fire_an_event_at_the_window(&mut main_thread, document_ref, ak::fly_string_raw!("load"));
 
         // INTEROP: A load event handler can call document.open(), which associates a replacement parser after the old
         //          parser was detached above. Do not let this completion continue into the replacement document.
         if parser_generation(document) != generation {
             return;
         }
-
-        // SAFETY: The document is live, and the steps run on the main thread.
-        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
 
         // AD-HOC: Perform the final lifecycle-driven text-fragment search after all
         //         load-event-delaying resources have settled and the load event has run. This also
@@ -774,7 +772,9 @@ impl EndState {
         run(document, Operation::SetPageShowing);
 
         // 11. Fire a page transition event named pageshow at window with false.
-        run(document, Operation::FirePageshow);
+        let window = dispatch::relevant_window(&mut main_thread, document_ref.into())
+            .expect("a document with a browsing context has a Window");
+        fire_a_page_transition_event(&mut main_thread, window, ak::fly_string_raw!("pageshow"), false);
 
         // INTEROP: Step 11 can run a pageshow event handler which calls document.open(). As with the load event above,
         //          do not let this completion continue into the replacement document contents.

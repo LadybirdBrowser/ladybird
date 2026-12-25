@@ -40,8 +40,8 @@ use std::collections::HashMap;
 
 use libjs_rust::api::{
     CellHeader, Gc, GcWeak, JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_OBJECT, JSHostClass, JSObject, Object,
-    PropertyKey, Realm, ThrowCompletionOr, Trace, Visitor, Vm, host_class_of, host_data_of, is_host_instance_of,
-    object_from_abi, wrappable_of,
+    Realm, ThrowCompletionOr, Trace, Visitor, Vm, host_class_of, host_data_of, is_host_instance_of, object_from_abi,
+    wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
@@ -493,30 +493,6 @@ pub unsafe extern "C" fn web_bindings_invalidate_property_lookup_caches_of_main_
         // SAFETY: The wrapper is live.
         wrapper.invalidate_property_lookup_caches(unsafe { vm_of_cell(wrapper.as_ptr().cast()) });
     }
-}
-
-/// Clears the value that the wrapper of the wrappable in the main world, if it has one, cached for the accessor of
-/// the name, for C++.
-///
-/// # Safety
-///
-/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, and `name` must point to `name_length`
-/// bytes of UTF-8.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_clear_cached_accessor_value_of_main_world_wrapper(
-    wrappable: NonNull<c_void>,
-    name: *const u8,
-    name_length: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let Some(wrapper) = (unsafe { main_world_wrapper(wrappable) }) else {
-        return;
-    };
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { core::str::from_utf8_unchecked(ak::slice_from_raw_parts(name, name_length)) };
-    // SAFETY: The wrapper is live.
-    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
-    wrapper.clear_cached_accessor_value(vm, &PropertyKey::from_utf8(name));
 }
 
 /// The preserve_identity hook of wrappers: script made the identity of the wrapper outlive the references to it, so the

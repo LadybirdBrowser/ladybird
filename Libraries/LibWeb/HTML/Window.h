@@ -8,42 +8,19 @@
 #pragma once
 
 #include <AK/Badge.h>
-#include <AK/Function.h>
-#include <AK/IterationDecision.h>
-#include <AK/Optional.h>
-#include <AK/Utf16FlyString.h>
+#include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/DOM/EventTarget.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/WindowEventHandlers.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/UserActivationConsumption.h>
 #include <LibWebCommon/WebIDL/Types.h>
-
-namespace Web::HTML {
-
-class Window;
-
-}
-
-namespace JS {
-
-class HostObject;
-
-}
-
-namespace Web::Bindings {
-
-class WrapperWorld;
-
-WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&, GC::Cell& realm_execution_context);
-
-}
 
 namespace Web::HTML {
 
@@ -51,30 +28,23 @@ class WEB_API Window final : public DOM::EventTarget {
     WEB_WRAPPABLE(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
 
-    friend WebIDL::ExceptionOr<void> Bindings::initialize_window_web_interfaces(Window&, GC::Cell&);
-
 public:
     [[nodiscard]] static GC::Ref<Window> create();
 
     ~Window();
 
-    GC::Ref<GC::ForeignCell> state() const { return m_state; }
+    GC::Ref<GC::ForeignCell> state() const { return m_core.state.as_nonnull(); }
 
     EnvironmentSettingsObject& relevant_settings_object() const;
     void set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject&);
-
-    // ^DOM::EventTarget
-    bool dispatch_event_with_legacy_target_override(DOM::Event&);
-
-    virtual Optional<URL::Origin> extract_an_origin() const override;
 
     Page& page();
     Page const& page() const;
 
     // https://html.spec.whatwg.org/multipage/window-object.html#concept-document-window
-    DOM::Document const& associated_document() const { return *m_associated_document; }
-    DOM::Document& associated_document() { return *m_associated_document; }
-    GC::Ptr<DOM::Document> associated_document_if_any() const { return m_associated_document; }
+    DOM::Document const& associated_document() const { return *m_core.associated_document; }
+    DOM::Document& associated_document() { return *m_core.associated_document; }
+    GC::Ptr<DOM::Document> associated_document_if_any() const { return m_core.associated_document; }
     void set_associated_document(DOM::Document&);
 
     // https://html.spec.whatwg.org/multipage/window-object.html#window-bc
@@ -85,10 +55,6 @@ public:
 
     // The targetNavigable of the window open steps, or null if they choose none or throw.
     static GC::Ptr<Navigable> open_window(Utf16String const& url, Utf16String const& target, Utf16String const& features);
-
-    CSS::Parser::ValueParserFFI::MediaFeatureEnvironment media_feature_environment() const;
-
-    void fire_a_page_transition_event(Utf16FlyString const& event_name, bool persisted);
 
     // Null if the getter of the attribute throws.
     GC::Ptr<Storage> local_storage();
@@ -139,21 +105,13 @@ public:
     static bool in_test_mode();
     static void set_enable_test_mode(bool);
     static void set_internals_object_exposed(bool);
-    static bool is_internals_object_exposed();
-
-    static void for_each_active(Function<IterationDecision(Window&)> callback);
 
 private:
     Window();
 
     virtual void visit_edges(Cell::Visitor&) override;
 
-    // https://html.spec.whatwg.org/multipage/window-object.html#concept-document-window
-    GC::Ptr<DOM::Document> m_associated_document;
-    GC::Ptr<WindowEnvironmentSettingsObject> m_environment_settings_object;
-
-    // The Window of Bindings/Rust/src/html/window.rs.
-    GC::Ref<GC::ForeignCell> m_state;
+    DOM::RustFFI::WindowCore m_core {};
 };
 
 }
