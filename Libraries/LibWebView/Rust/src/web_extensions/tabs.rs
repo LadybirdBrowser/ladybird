@@ -766,13 +766,16 @@ impl TabAccess {
         object.insert("audible".to_owned(), json!(tab.audible));
         object.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
         object.insert("sharingState".to_owned(), tab.sharing_state());
-        // NB: The browser hides no tab, has no reader mode, draws no attention to a tab, and keeps no successor of one.
-        object.insert("hidden".to_owned(), json!(false));
+        for (key, value) in SHARED_TAB_FLAGS {
+            object.insert(key.to_owned(), json!(value));
+        }
+        for key in UNASSIGNED_TAB_IDS {
+            object.insert(key.to_owned(), json!(-1));
+        }
+        // NB: The browser has no reader mode and keeps no successor of a tab.
         object.insert("isArticle".to_owned(), json!(false));
         object.insert("isInReaderMode".to_owned(), json!(false));
-        object.insert("attention".to_owned(), json!(false));
         object.insert("successorTabId".to_owned(), json!(-1));
-        object.insert("discarded".to_owned(), json!(false));
         object.insert("incognito".to_owned(), json!(tab.incognito));
         object.insert("cookieStoreId".to_owned(), json!(cookies::store_id(tab.incognito)));
         object.insert(
@@ -1487,13 +1490,23 @@ impl TabAccess {
     }
 }
 
+// These properties have the same value for every tab, both in Tab objects and in tabs.query().
+// FIXME: Tell extensions which tabs are discarded.
+const SHARED_TAB_FLAGS: [(&str, bool); 5] = [
+    ("attention", false),
+    ("autoDiscardable", true),
+    ("discarded", false),
+    ("frozen", false),
+    ("hidden", false),
+];
+const UNASSIGNED_TAB_IDS: [&str; 2] = ["groupId", "splitViewId"];
+
 fn matches_shared_tab_properties(query: &Map<String, Value>) -> Result<bool, String> {
-    let mut matches = optional_bool(query, "autoDiscardable")? != Some(false);
-    // FIXME: Tell extensions which tabs are discarded.
-    for key in ["attention", "discarded", "frozen", "hidden"] {
-        matches &= optional_bool(query, key)? != Some(true);
+    let mut matches = true;
+    for (key, value) in SHARED_TAB_FLAGS {
+        matches &= optional_bool(query, key)?.is_none_or(|wanted| wanted == value);
     }
-    for key in ["groupId", "splitViewId"] {
+    for key in UNASSIGNED_TAB_IDS {
         if let Some(value) = query.get(key).filter(|value| !value.is_null()) {
             let id = value
                 .as_i64()

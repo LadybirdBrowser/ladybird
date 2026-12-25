@@ -2826,6 +2826,7 @@
         };
         const tabs = {
             TAB_ID_NONE: -1,
+            SPLIT_VIEW_ID_NONE: -1,
             query: tabsFunction("query", normalizeTabQuery),
             get: tabsFunction("get"),
             getCurrent: tabsFunction("getCurrent", () => [], undefinedForNull),
