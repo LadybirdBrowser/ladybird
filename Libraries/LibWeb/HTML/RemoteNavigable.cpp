@@ -139,16 +139,6 @@ Vector<GC::Root<Navigable>> RemoteNavigable::document_tree_child_navigables()
     return navigables;
 }
 
-Vector<GC::Root<Navigable>> RemoteNavigable::active_document_inclusive_descendant_navigables()
-{
-    // The navigable's subtree as the UI process replicates it: itself, then each child's inclusive descendants.
-    Vector<GC::Root<Navigable>> navigables;
-    navigables.append(*this);
-    for (auto& child : m_children)
-        navigables.extend(child->active_document_inclusive_descendant_navigables());
-    return navigables;
-}
-
 void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
 {
     auto was_delaying_the_load_event_of_its_container = m_replicated_state.delays_the_load_event_of_its_container;

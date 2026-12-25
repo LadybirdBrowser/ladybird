@@ -181,6 +181,11 @@ pub(crate) fn any_navigable_container(predicate: impl Fn(NodeRef) -> bool) -> bo
     NAVIGABLE_CONTAINERS.with_borrow(|containers| containers.iter().any(|&container| predicate(container)))
 }
 
+/// `on_container` must neither make nor collect a navigable container.
+pub(crate) fn for_each_navigable_container(on_container: impl FnMut(NodeRef)) {
+    NAVIGABLE_CONTAINERS.with_borrow(|containers| containers.iter().copied().for_each(on_container));
+}
+
 /// Calls `on_container` with `context` and each navigable container, which must neither make nor collect one.
 ///
 /// # Safety
@@ -191,16 +196,12 @@ pub unsafe extern "C" fn rust_html_for_each_navigable_container(
     context: *mut c_void,
     on_container: unsafe extern "C" fn(context: *mut c_void, container: RawNodeRef),
 ) {
-    NAVIGABLE_CONTAINERS.with_borrow(|containers| {
-        for &container in containers {
-            // SAFETY: The container is live, and the caller passes the context that the callback takes.
-            unsafe { on_container(context, container) };
-        }
-    });
+    // SAFETY: The container is live, and the caller passes the context that the callback takes.
+    for_each_navigable_container(|container| unsafe { on_container(context, container) });
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
-pub(super) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
+pub(crate) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
     state(container)?.content_navigable.get()
 }
 

@@ -906,14 +906,6 @@ SandboxingFlagSet LocalNavigable::active_document_sandboxing_flag_set() const
     return m_active_document->active_sandboxing_flag_set();
 }
 
-Vector<GC::Root<Navigable>> LocalNavigable::active_document_inclusive_descendant_navigables()
-{
-    // AD-HOC: Skip a navigable that doesn't have an active document.
-    if (!m_active_document)
-        return {};
-    return m_active_document->inclusive_descendant_navigables();
-}
-
 bool LocalNavigable::active_document_is_fully_active() const
 {
     return m_active_document && m_active_document->is_fully_active();

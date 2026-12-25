@@ -10,7 +10,8 @@ use core::hash::BuildHasherDefault;
 use ak::{FastHasher, Utf16FlyString, Utf16String};
 use indexmap::IndexMap;
 use libcompositing_rust::css_pixels::FfiCssPixelRect;
-use libjs_rust::api::{MarkedVec, Trace};
+use libgc_api::ForeignCellRoot;
+use libjs_rust::api::{MarkedVec, Trace, Vm};
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
@@ -135,6 +136,15 @@ pub(crate) fn document_tree_child_navigable_target_name_property_set<'a>(
 
     // 6. Return names.
     names
+}
+
+pub(crate) fn marked_navigables<'vm>(vm: &'vm Vm, roots: &[ForeignCellRoot]) -> MarkedVec<'vm, CppNavigable> {
+    let navigables = MarkedVec::new(vm);
+    for root in roots {
+        // SAFETY: The root was made from a live navigable.
+        navigables.push(unsafe { CppNavigable::from_raw(root.cell().as_ptr()) });
+    }
+    navigables
 }
 
 /// Appends the navigable to `navigables`.

@@ -19,6 +19,7 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16View;
+use libgc_api::ForeignCellRoot;
 use liburl_rust::origin::{OpaqueOriginKind, Origin};
 use liburl_rust::url::{ExcludeFragment, UrlInput, UrlRef};
 use liburl_rust::{FfiOrigin, RustUrl, Url};
@@ -46,6 +47,7 @@ use super::pre_insert::PreInsertValidity;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::is_valid_element_local_name;
 use super::qualified_name::validate_and_extract;
+use super::queries::is_before;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
@@ -62,6 +64,12 @@ use crate::html::html_image_element::republish_presentational_hints;
 use crate::html::navigable::NavigableRef;
 use crate::html::navigable::RawNullableNavigableRef;
 use crate::html::navigable::ReceiveLentValue;
+use crate::html::navigable::ReceiveNavigable;
+use crate::html::navigable::lend_navigables;
+use crate::html::navigable::root_navigable;
+use crate::html::navigable::rooted_navigable;
+use crate::html::navigable_container::content_navigable;
+use crate::html::navigable_container::for_each_navigable_container;
 use crate::html::navigable_container::node_navigable;
 use crate::html::navigable_container::url_matches_about_blank;
 use crate::html::navigable_container::url_matches_about_srcdoc;
@@ -758,4 +766,204 @@ pub unsafe extern "C" fn rust_dom_document_encoding_parse_url(
     // SAFETY: The callback copies the URL before returning.
     unsafe { on_url(result, &RustUrl::from_url(&url)) };
     true
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
+pub(crate) fn ancestor_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
+    // FIXME: The document's node navigable should not be null here. But we currently do not implement the "unload a
+    //        document and its descendants" steps correctly, and the navigable becomes null during unloading. We are
+    //        essentially destroying the document too early. See: https://github.com/LadybirdBrowser/ladybird/issues/7825
+    let Some(document_node_navigable) = node_navigable(document) else {
+        return Vec::new();
+    };
+
+    // 1. Let navigable be document's node navigable's parent.
+    let mut navigable = document_node_navigable.parent();
+
+    // 2. Let ancestors be an empty list.
+    let mut ancestors = Vec::new();
+
+    // 3. While navigable is not null:
+    while let Some(ancestor) = navigable {
+        // 1. Prepend navigable to ancestors.
+        ancestors.insert(0, root_navigable(ancestor));
+
+        // 2. Set navigable to navigable's parent.
+        navigable = ancestor.parent();
+    }
+
+    // 4. Return ancestors.
+    ancestors
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-ancestor-navigables
+fn inclusive_ancestor_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
+    // FIXME: The document's node navigable should not be null here. But we currently do not implement the "unload a
+    //        document and its descendants" steps correctly, and the navigable becomes null during unloading. We are
+    //        essentially destroying the document too early. See: https://github.com/LadybirdBrowser/ladybird/issues/7825
+    let Some(document_node_navigable) = node_navigable(document) else {
+        return Vec::new();
+    };
+
+    // 1. Let navigables be document's ancestor navigables.
+    let mut navigables = ancestor_navigables(document);
+
+    // 2. Append document's node navigable to navigables.
+    navigables.push(root_navigable(*document_node_navigable));
+
+    // 3. Return navigables.
+    navigables
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
+pub(crate) fn descendant_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
+    // 1. Let navigables be new list.
+    let mut navigables = Vec::new();
+
+    // 2. Let navigableContainers be a list of all shadow-including descendants of document that are navigable
+    //    containers, in shadow-including tree order.
+    // 3. For each navigableContainer of navigableContainers:
+    for navigable_container in shadow_including_inclusive_descendants(document).skip(1) {
+        // 1. If navigableContainer's content navigable is null, then continue.
+        let Some(content_navigable) = content_navigable(navigable_container) else {
+            continue;
+        };
+
+        // 2. Extend navigables with navigableContainer's content navigable's active document's inclusive descendant
+        //    navigables.
+        navigables.extend(content_navigable.active_document_inclusive_descendant_navigables());
+    }
+
+    // 4. Return navigables.
+    navigables
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-descendant-navigables
+pub(crate) fn inclusive_descendant_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
+    // FIXME: The document's node navigable should not be null here. But we currently do not implement the "unload a
+    //        document and its descendants" steps correctly, and the navigable becomes null during unloading. We are
+    //        essentially destroying the document too early. See: https://github.com/LadybirdBrowser/ladybird/issues/7825
+    let Some(document_node_navigable) = node_navigable(document) else {
+        return Vec::new();
+    };
+
+    // 1. Let navigables be « document's node navigable ».
+    let mut navigables = vec![root_navigable(*document_node_navigable)];
+
+    // 2. Extend navigables with document's descendant navigables.
+    navigables.extend(descendant_navigables(document));
+
+    // 3. Return navigables.
+    navigables
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
+pub(crate) fn document_tree_child_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
+    // 1. If document's node navigable is null, then return the empty list.
+    // AD-HOC: A document in a destroyed navigable's subtree is no longer in the navigable tree, although it keeps its
+    //         navigable until the destruction completes.
+    if node_navigable(document).is_none_or(|navigable| navigable.is_in_a_destroyed_subtree()) {
+        return Vec::new();
+    }
+
+    // 2. Let navigables be new list.
+    let mut navigables: Vec<ForeignCellRoot> = Vec::new();
+
+    // 3. Let navigableContainers be a list of all descendants of document that are navigable containers, in tree order.
+    // 4. For each navigableContainer of navigableContainers:
+    //     1. If navigableContainer's content navigable is null, then continue.
+    //     2. Append navigableContainer's content navigable to navigables.
+    // OPTIMIZATION: Iterate all navigable containers to avoid a full tree traversal.
+    for_each_navigable_container(|navigable_container| {
+        let Some(content_navigable) = content_navigable(navigable_container) else {
+            return;
+        };
+        if !document.is_ancestor_of(navigable_container) {
+            return;
+        }
+        let index = navigables
+            .iter()
+            .position(|navigable| {
+                let container = rooted_navigable(navigable).container();
+                is_before(
+                    navigable_container,
+                    container.expect("a content navigable has a container"),
+                )
+            })
+            .unwrap_or(navigables.len());
+        navigables.insert(index, root_navigable(content_navigable));
+    });
+
+    // 5. Return navigables.
+    navigables
+}
+
+/// # Safety
+///
+/// `receive` must take `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_ancestor_navigables(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    receive: ReceiveNavigable,
+) {
+    let (_, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { lend_navigables(&ancestor_navigables(document), context, receive) };
+}
+
+/// # Safety
+///
+/// `receive` must take `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_inclusive_ancestor_navigables(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    receive: ReceiveNavigable,
+) {
+    let (_, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { lend_navigables(&inclusive_ancestor_navigables(document), context, receive) };
+}
+
+/// # Safety
+///
+/// `receive` must take `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_descendant_navigables(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    receive: ReceiveNavigable,
+) {
+    let (_, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { lend_navigables(&descendant_navigables(document), context, receive) };
+}
+
+/// # Safety
+///
+/// `receive` must take `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_inclusive_descendant_navigables(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    receive: ReceiveNavigable,
+) {
+    let (_, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { lend_navigables(&inclusive_descendant_navigables(document), context, receive) };
+}
+
+/// # Safety
+///
+/// `receive` must take `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_document_tree_child_navigables(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    receive: ReceiveNavigable,
+) {
+    let (_, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { lend_navigables(&document_tree_child_navigables(document), context, receive) };
 }

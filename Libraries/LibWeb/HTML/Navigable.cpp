@@ -118,6 +118,18 @@ GC::Ptr<DOM::Node> Navigable::focused_area_shown_by_focused_navigable_regardless
     return nullptr;
 }
 
+void append_navigable(void* navigables, Navigable* navigable)
+{
+    static_cast<Vector<GC::Root<Navigable>>*>(navigables)->append(*navigable);
+}
+
+Vector<GC::Root<Navigable>> Navigable::active_document_inclusive_descendant_navigables()
+{
+    Vector<GC::Root<Navigable>> navigables;
+    DOM::RustFFI::rust_html_navigable_active_document_inclusive_descendant_navigables(this, &navigables, append_navigable);
+    return navigables;
+}
+
 void Navigable::set_parent(GC::Ptr<Navigable> parent)
 {
     m_core.parent = parent;
@@ -312,6 +324,12 @@ HTML::Navigable* web_html_local_navigable_choose_a_navigable(HTML::LocalNavigabl
 {
     auto name = Utf16String::from_raw(raw_name);
     return navigable->choose_a_navigable(name, no_opener ? HTML::TokenizedFeature::NoOpener::Yes : HTML::TokenizedFeature::NoOpener::No, static_cast<HTML::ActivateTab>(activate_tab)).navigable.ptr();
+}
+
+void web_html_remote_navigable_for_each_child_navigable(HTML::Navigable* navigable, void* context, ReceiveNavigable receive)
+{
+    for (auto const& child : as<HTML::RemoteNavigable>(*navigable).children())
+        receive(context, child.ptr());
 }
 
 void* web_html_navigable_active_window_proxy(HTML::Navigable* navigable)
