@@ -2725,6 +2725,8 @@
             //          the base, so that even an absolute URL gives a URL of the extension.
             getURL(path) {
                 if (typeof path !== "string") throw new TypeErrorConstructor("The path is not a string");
+                // Firefox accepts the extension's own URLs, such as those returned by getManifest(), as is.
+                if (call(StringPrototypeStartsWith, path, bootstrap.baseURL)) return path;
                 if (call(StringPrototypeStartsWith, path, "/")) path = call(StringPrototypeSlice, path, 1);
                 return new URLConstructor(bootstrap.baseURL + path).href;
             },

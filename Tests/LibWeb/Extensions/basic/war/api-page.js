@@ -15,6 +15,8 @@
     report(`typeof browser: ${typeof browser}, typeof chrome: ${typeof chrome}, same: ${browser === chrome}`);
     report(`runtime.id: ${browser.runtime.id}`);
     report(`runtime.getURL(): ${browser.runtime.getURL("/war/page.html")}`);
+    const script = browser.runtime.getManifest().background.scripts[0];
+    report(`runtime.getURL() of a manifest URL: ${browser.runtime.getURL(script) === script}`);
     for (const path of ["war/page.html", "", "https://example.com/x", "//example.com/x", "../../x", "a?b#c"])
         report(`runtime.getURL(${JSON.stringify(path)}): ${browser.runtime.getURL(path)}`);
     for (const path of [undefined, 1]) {

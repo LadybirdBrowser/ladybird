@@ -2,6 +2,7 @@ this page: undefined [loadTimes,csi,app]
 typeof browser: object, typeof chrome: object, same: false
 runtime.id: basic@extensions.tests.ladybird.org
 runtime.getURL(): moz-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
+runtime.getURL() of a manifest URL: true
 runtime.getURL("war/page.html"): moz-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
 runtime.getURL(""): moz-extension://c0ffee00-0000-4000-8000-000000000001/
 runtime.getURL("https://example.com/x"): moz-extension://c0ffee00-0000-4000-8000-000000000001/https://example.com/x
