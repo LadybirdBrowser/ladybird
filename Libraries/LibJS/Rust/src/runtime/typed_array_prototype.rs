@@ -295,7 +295,7 @@ pub(crate) fn fill_typed_array(
         if k < final_ {
             let element_type = typed_array.kind().element_type();
             let size = element_type.size();
-            let bits = u64::from_le_bytes(numeric_to_raw_bytes(vm, element_type, value, true));
+            let bits = numeric_to_raw_bytes(vm, element_type, value, true);
             buffer.fill_elements(typed_array.byte_offset() + k * size, size, bits, final_ - k);
         }
         return true;

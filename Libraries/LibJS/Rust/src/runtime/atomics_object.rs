@@ -473,16 +473,11 @@ impl AtomicsObject {
         // AD-HOC: A single sequentially-consistent compare-exchange on the live block implements both branches: for a
         //         shared block, it's the required atomic operation (step 12.a); for a non-shared block, there's no
         //         concurrency — so it's equivalent to the plain read-compare-store (steps 13.a-b).
-        let mut raw_bytes_read =
+        let raw_bytes_read =
             buffer.atomic_compare_exchange(byte_index_in_buffer, element_size, expected_bytes, replacement_bytes);
 
         // 14. Return RawBytesToNumeric(elementType, rawBytesRead, isLittleEndian).
-        Ok(raw_bytes_to_numeric(
-            vm,
-            element_type,
-            &mut raw_bytes_read[..element_size],
-            is_little_endian,
-        ))
+        Ok(raw_bytes_to_numeric(vm, element_type, raw_bytes_read, is_little_endian))
     }
 
     // 25.4.7 Atomics.exchange ( typedArray, index, value ), https://tc39.es/ecma262/#sec-atomics.exchange
