@@ -380,6 +380,14 @@ impl ElementsKind {
             _ => Repr::Tagged,
         }
     }
+
+    /// Where the values of the elements are.
+    pub fn locations(self) -> Locations {
+        match self {
+            ElementsKind::TypedArray(_) => Locations::BUFFER_BYTES,
+            _ => Locations::ELEMENTS,
+        }
+    }
 }
 
 /// An arithmetic or bitwise operation of two operands.
@@ -958,7 +966,7 @@ define_ops! {
         /// address of the typed array, like for `LoadElementAt`. Its value
         /// (but for stores) is the old element as a `Repr::Int32`: the bits of
         /// a Uint32, and the others sign- or zero-extended. It reads the
-        /// elements of buffers and writes `Locations::SYNCHRONIZED`, even a
+        /// bytes of buffers and writes `Locations::SYNCHRONIZED`, even a
         /// load: another thread may have written the elements and changed the
         /// time zone by the time it synchronizes with that thread.
         AtomicsAccess {

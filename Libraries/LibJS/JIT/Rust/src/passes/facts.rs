@@ -557,7 +557,11 @@ impl Location {
             }
             | Location::TypedArrayDataOffset { .. } => Locations::TYPED_ARRAY_STORAGE,
             Location::ElementCount { .. } => Locations::ELEMENT_COUNTS,
-            Location::Element { .. } => Locations::ELEMENTS_AND_COUNTS,
+            // NB: Which bytes the elements are depends on the storage too.
+            Location::Element { kind, .. } => kind.locations().union(match kind {
+                ElementsKind::TypedArray(_) => Locations::TYPED_ARRAY_STORAGE,
+                _ => Locations::ELEMENT_COUNTS,
+            }),
             Location::DateValue { .. } => Locations::DATES,
         }
     }

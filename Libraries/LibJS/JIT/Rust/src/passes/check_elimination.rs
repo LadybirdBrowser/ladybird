@@ -1132,8 +1132,8 @@ fn index_value(graph: &Graph, decisions: &Decisions, index: NodeId) -> NodeId {
 fn storage_object(graph: &Graph, decisions: &Decisions, address: NodeId) -> NodeId {
     // NB: Before value numbering, an object may have several addresses,
     //     and every access of a typed array computes its data address.
-    //     Writes of element counts, which change the storage offset, forget
-    //     the elements of every storage.
+    //     Writes that change the storage offset of a typed array, or how
+    //     objects store their elements, forget the elements of every storage.
     let node = graph.node(address);
     match node.op {
         Op::CellAddress => decisions.value(graph, node.inputs[0]),

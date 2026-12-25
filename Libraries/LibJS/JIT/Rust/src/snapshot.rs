@@ -1569,8 +1569,8 @@ intrinsics! {
     //     elements of an array source.
     TypedArrayPrototypeSet: helper(
         Value; [Value, Int32 { absent: Some(0) }] => Value,
-        reads(ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE),
-        writes(ELEMENTS),
+        reads(ELEMENTS_AND_COUNTS | BUFFER_BYTES | TYPED_ARRAY_STORAGE),
+        writes(BUFFER_BYTES),
     );
     /// `%TypedArray%.prototype.fill`.
     // NB: The end is undefined or an int32. The helper declines for
@@ -1578,7 +1578,7 @@ intrinsics! {
     //     values of another type than the elements, which the builtin
     //     converts, and ends of other types.
     TypedArrayPrototypeFill: helper(
-        Value; [Value, Int32 { absent: Some(0) }, OptionalValue] => Value, reads(TYPED_ARRAY_STORAGE), writes(ELEMENTS)
+        Value; [Value, Int32 { absent: Some(0) }, OptionalValue] => Value, reads(TYPED_ARRAY_STORAGE), writes(BUFFER_BYTES)
     );
     /// `%TypedArray%.prototype.subarray`.
     // NB: The end is undefined or an int32. The helper declines for
@@ -1652,7 +1652,7 @@ intrinsics! {
     //     indices and accesses out of bounds, which the builtins
     //     throw for.
     DataViewPrototypeGetFloat16: helper(
-        Value; [Int32 { absent: Some(0) }, Int32 { absent: Some(0) }] => Value, reads(ELEMENTS | TYPED_ARRAY_STORAGE)
+        Value; [Int32 { absent: Some(0) }, Int32 { absent: Some(0) }] => Value, reads(BUFFER_BYTES | TYPED_ARRAY_STORAGE)
     );
     /// `DataView.prototype.getBigInt64`, like `DataViewPrototypeGetFloat16`.
     DataViewPrototypeGetBigInt64: like(DataViewPrototypeGetFloat16);
@@ -1666,7 +1666,7 @@ intrinsics! {
     DataViewPrototypeSetFloat16: helper(
         Value; [Int32 { absent: Some(0) }, Value, Int32 { absent: Some(0) }] => Value,
         reads(TYPED_ARRAY_STORAGE),
-        writes(ELEMENTS),
+        writes(BUFFER_BYTES),
     );
     /// `DataView.prototype.setBigInt64`, like `DataViewPrototypeSetFloat16`.
     DataViewPrototypeSetBigInt64: like(DataViewPrototypeSetFloat16);
