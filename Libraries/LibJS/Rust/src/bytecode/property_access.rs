@@ -81,10 +81,20 @@ pub(crate) fn call_cached_getter(
     call_getter(vm, getter, accessor_this_value(&getter, this_value))
 }
 
-/// Whether an addition to `object` can go through a cache. Objects with a magical length need to know `property_key`.
+/// Has the embedder keep `object` from now on, where it drops objects without properties of their own that it can
+/// recreate. Returns false where it wants to define each property of the object itself.
+#[inline(always)]
+pub(crate) fn lets_embedder_keep_object_for_added_property(object: &Object) -> bool {
+    if object.requires_slow_add_own_property() {
+        object.preserve_identity();
+    }
+    !object.requires_slow_add_own_property()
+}
+
+/// Whether an addition to `object` can go through a cache, if `lets_embedder_keep_object_for_added_property()` too.
+/// Objects with a magical length need to know `property_key`.
 pub fn property_addition_is_cacheable(object: &Object, property_key: Option<&PropertyKey>) -> bool {
     !object.may_interfere_with_indexed_property_access()
-        && !object.requires_slow_add_own_property()
         && (!object.has_magical_length_property()
             || property_key.is_some_and(|key| !key.is_string() || key.as_string() != NAMES.length.as_string()))
 }
@@ -753,6 +763,9 @@ pub(crate) fn prepare_cached_property_addition(
     let Some(new_shape) = entry.new_shape.get() else {
         return false;
     };
+    if !lets_embedder_keep_object_for_added_property(&object) {
+        return false;
+    }
     object.unsafe_set_shape(new_shape);
     true
 }

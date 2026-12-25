@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="container"></div>
+<script>
+    function addExpando(object, value) {
+        object.expando = value;
+    }
+
+    test(() => {
+        // The put below is cached for the first few elements, and adds the first own property of the rest through the cache.
+        for (let i = 0; i < 100; ++i) {
+            container.appendChild(document.createElement("span"));
+            addExpando(container.lastChild, i);
+        }
+        internals.gc();
+        let survived = 0;
+        for (let i = 0; i < 100; ++i) {
+            if (container.childNodes[i].expando === i)
+                ++survived;
+        }
+        println(`Expandos that survived: ${survived}`);
+
+        // Legacy platform objects have a say in the properties that script adds.
+        for (let i = 0; i < 100; ++i)
+            addExpando(document.createElement("div").dataset, i);
+        const element = document.createElement("div");
+        addExpando(element.dataset, "value");
+        println(`Attribute: ${element.getAttribute("data-expando")}`);
+
+        const frozen = Object.preventExtensions(document.createElement("span"));
+        addExpando(frozen, 1);
+        println(`Non-extensible: ${frozen.expando}`);
+    });
+</script>

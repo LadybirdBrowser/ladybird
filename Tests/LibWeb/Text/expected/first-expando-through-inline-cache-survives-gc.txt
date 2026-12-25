@@ -1,0 +1,3 @@
+Expandos that survived: 100
+Attribute: value
+Non-extensible: undefined
