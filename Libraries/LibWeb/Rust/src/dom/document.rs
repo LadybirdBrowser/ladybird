@@ -19,9 +19,11 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16View;
+use liburl_rust::origin::{OpaqueOriginKind, Origin};
 use liburl_rust::url::{ExcludeFragment, UrlInput, UrlRef};
-use liburl_rust::{RustUrl, Url};
+use liburl_rust::{FfiOrigin, RustUrl, Url};
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::attributes::fly_string_of;
 use super::attributes::release_qualified_name;
@@ -57,10 +59,15 @@ use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::document_accessibility;
 use crate::html::form_owner;
 use crate::html::html_image_element::republish_presentational_hints;
+use crate::html::navigable::NavigableRef;
+use crate::html::navigable::RawNullableNavigableRef;
+use crate::html::navigable::ReceiveLentValue;
+use crate::html::navigable_container::node_navigable;
 use crate::html::navigable_container::url_matches_about_blank;
 use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::speculative_html_parser::document_origin;
 use crate::html::speculative_html_parser::document_url;
 use crate::namespace;
 use crate::stage::MainThread;
@@ -77,6 +84,10 @@ unsafe extern "C" {
     fn web_dom_document_content_type_is_xhtml(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_shared_element_data_cache(document: NonNull<NodeCell>) -> *mut core::ffi::c_void;
+    /// The bits of the active sandboxing flag set of `document`.
+    fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
+    /// The navigable that `document` was made for and is not active in yet, or null.
+    fn web_dom_document_navigable_awaiting_activation(document: RawNodeRef) -> RawNullableNavigableRef;
 }
 
 /// The initial attribute lists a document keeps for its elements to share.
@@ -620,6 +631,91 @@ pub extern "C" fn rust_dom_document_set_base_url_override(document: EntryNode<'_
     // SAFETY: The caller lends the URL for the call.
     let url = unsafe { url.to_url() };
     document.document_core().base_url_override.set(Some(Rc::new(url)));
+}
+
+/// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
+pub(crate) fn active_sandboxing_flag_set(document: NodeRef) -> SandboxingFlagSet {
+    // SAFETY: The document is live.
+    SandboxingFlagSet::from_bits(unsafe { web_dom_document_active_sandboxing_flag_set(document) })
+}
+
+/// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#document-requests
+fn site_for_cookies(document: NodeRef) -> Origin {
+    let opaque_origin = || Origin::new_opaque(OpaqueOriginKind::Standard);
+
+    // Note: This algorithm only applies when the entire chain of documents from top-document to document are all active.
+    // NB: A pending document can fetch Link header preloads before activation.
+    let document_navigable = node_navigable(document).map(|navigable| *navigable).or_else(|| {
+        // SAFETY: The document is live.
+        unsafe { web_dom_document_navigable_awaiting_activation(document) }.into()
+    });
+    let Some(document_navigable) = document_navigable else {
+        return opaque_origin();
+    };
+
+    // NB: Ancestors may be hosted by another process, so their documents are read through their navigables. This
+    //     document is read directly, since it may not be its navigable's active document yet.
+    let origin_for_cookies = |navigable: NavigableRef| {
+        if navigable == document_navigable {
+            return Some(
+                if active_sandboxing_flag_set(document).contains(SandboxingFlagSet::SANDBOXED_ORIGIN) {
+                    document_url(document.cell()).origin()
+                } else {
+                    document_origin(document.cell())
+                },
+            );
+        }
+        if navigable
+            .active_document_sandboxing_flag_set()
+            .contains(SandboxingFlagSet::SANDBOXED_ORIGIN)
+        {
+            return navigable.active_document_url().map(|url| url.origin());
+        }
+        navigable.active_document_origin()
+    };
+
+    // 1. Let top-document be the active document in document's navigable's top-level traversable.
+    let top_document_navigable = document_navigable.top_level_traversable();
+
+    // 2. Let top-origin be the origin of top-document's URI if top-document's sandboxed origin browsing context flag
+    //    is set, and top-document's origin otherwise.
+    let Some(top_origin) = origin_for_cookies(top_document_navigable) else {
+        return opaque_origin();
+    };
+
+    // 3. Let documents be a list consisting of the active documents of document's inclusive ancestor navigables.
+    // 4. For each item in documents:
+    for item in document_navigable.inclusive_ancestors() {
+        // 1. Let origin be the origin of item's URI if item's sandboxed origin browsing context flag is set, and
+        //    item's origin otherwise.
+        let origin = origin_for_cookies(item);
+
+        // 2. If origin is not same-site with top-origin, return an origin set to an opaque origin.
+        if !origin.is_some_and(|origin| origin.is_same_site(&top_origin)) {
+            return opaque_origin();
+        }
+    }
+
+    // 5. Return top-origin.
+    top_origin
+}
+
+/// Calls `receive` with the site for cookies of `document`, a URL::FFI::FfiOrigin.
+///
+/// # Safety
+///
+/// `receive` must take `context`, and copy the origin before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_site_for_cookies(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    receive: ReceiveLentValue,
+) {
+    let (_, document) = document.enter();
+    FfiOrigin::with_origin(&site_for_cookies(document), |origin| {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { receive(context, (&raw const *origin).cast()) };
+    });
 }
 
 /// # Safety

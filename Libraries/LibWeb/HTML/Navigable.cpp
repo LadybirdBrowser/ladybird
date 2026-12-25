@@ -347,6 +347,16 @@ void web_html_navigable_active_document_origin(HTML::Navigable* navigable, void*
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
+u32 web_html_navigable_active_document_sandboxing_flag_set(HTML::Navigable* navigable)
+{
+    return to_underlying(navigable->active_document_sandboxing_flag_set());
+}
+
+HTML::Navigable* web_dom_document_navigable_awaiting_activation(Node* document)
+{
+    return as<Document>(*document).navigable_awaiting_activation().ptr();
+}
+
 HTML::Navigable* web_html_navigable_one_permitted_sandboxed_navigator(HTML::Navigable* navigable)
 {
     return navigable->active_browsing_context_one_permitted_sandboxed_navigator().ptr();

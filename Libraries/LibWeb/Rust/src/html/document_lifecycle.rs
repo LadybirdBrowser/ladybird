@@ -36,6 +36,7 @@ use super::xml_parser;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::dispatch::fire_an_event_at_the_window;
+use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
@@ -166,7 +167,6 @@ unsafe extern "C" {
     fn web_html_fire_beforeunload(document: RawNodeRef, return_value_is_empty: &mut bool) -> bool;
     /// `check_id` is an HTML::CrossProcessId.
     fn web_html_confirm_unload(document: RawNodeRef, check_id: *const c_void) -> bool;
-    fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
     fn web_dom_document_for_each_descendant_navigable(
         document: RawNodeRef,
         context: *mut c_void,
@@ -986,9 +986,7 @@ fn steps_to_fire_beforeunload(
     // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.
     run(main_thread, document, Operation::DecrementTerminationNestingLevel);
 
-    // SAFETY: The document is live.
-    let sandboxing_flags =
-        SandboxingFlagSet::from_bits(unsafe { web_dom_document_active_sandboxing_flag_set(document) });
+    let sandboxing_flags = active_sandboxing_flag_set(document);
 
     // 6. If all of the following are true:
     //    - unloadPromptShown is false;

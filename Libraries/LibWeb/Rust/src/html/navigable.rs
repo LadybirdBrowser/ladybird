@@ -36,7 +36,7 @@ use crate::stage::{MainThread, OnMainThread};
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Receives a URL::FFI::FfiOrigin or URL::FFI::RustUrl that C++ lends for the call.
-pub(super) type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, value: *const c_void);
+pub(crate) type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, value: *const c_void);
 
 unsafe extern "C" {
     /// The core of `navigable`, which lives as long as the navigable.
@@ -71,6 +71,8 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
+    /// The bits of the active sandboxing flag set of the active document of `navigable`.
+    fn web_html_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> u32;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, or null.
     fn web_html_navigable_one_permitted_sandboxed_navigator(navigable: RawNavigableRef) -> RawNullableNavigableRef;
     fn web_html_snapshot_source_snapshot_params(source_document: RawNullableNodeRef) -> SourceSnapshotParams;
@@ -321,7 +323,7 @@ impl NavigableRef {
     }
 
     /// The navigable and its ancestors, from the innermost one out.
-    fn inclusive_ancestors(self) -> impl Iterator<Item = NavigableRef> {
+    pub(crate) fn inclusive_ancestors(self) -> impl Iterator<Item = NavigableRef> {
         core::iter::successors(Some(self), |navigable| navigable.parent())
     }
 
@@ -358,7 +360,7 @@ impl NavigableRef {
         self.parent().is_none()
     }
 
-    fn active_document_url(self) -> Option<Url> {
+    pub(crate) fn active_document_url(self) -> Option<Url> {
         // SAFETY: The navigable is live.
         receive_from(|context| unsafe { web_html_navigable_active_document_url(self, context, receive_url) })
     }
@@ -366,6 +368,11 @@ impl NavigableRef {
     pub fn active_document_origin(self) -> Option<Origin> {
         // SAFETY: The navigable is live.
         receive_from(|context| unsafe { web_html_navigable_active_document_origin(self, context, receive_origin) })
+    }
+
+    pub(crate) fn active_document_sandboxing_flag_set(self) -> SandboxingFlagSet {
+        // SAFETY: The navigable is live.
+        SandboxingFlagSet::from_bits(unsafe { web_html_navigable_active_document_sandboxing_flag_set(self) })
     }
 
     /// The active HTML::WindowProxy of the navigable, or null.

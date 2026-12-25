@@ -36,6 +36,7 @@ use smallvec::SmallVec;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -86,8 +87,6 @@ unsafe extern "C" {
     );
     /// Calls `receive` with the top-level origin of the relevant settings object of `element`, if it has one.
     fn web_dom_element_top_level_origin(element: RawNodeRef, context: *mut c_void, receive: ReceiveLentValue);
-    /// The bits of the active sandboxing flag set.
-    fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
     /// Fires a download request navigate event at the navigation API of the relevant global object of `source_element`,
     /// and returns whether to continue. `url` is a URL::FFI::RustUrl, and `filename` the raw word of a string.
     fn web_html_fire_a_download_request_navigate_event(
@@ -1126,9 +1125,7 @@ fn download_the_hyperlink(
 
     // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag set,
     //    then return.
-    // SAFETY: The document is live.
-    let sandboxing_flags = unsafe { web_dom_document_active_sandboxing_flag_set(subject.document()) };
-    if SandboxingFlagSet::from_bits(sandboxing_flags).contains(SandboxingFlagSet::SANDBOXED_DOWNLOADS) {
+    if active_sandboxing_flag_set(subject.document()).contains(SandboxingFlagSet::SANDBOXED_DOWNLOADS) {
         return;
     }
 
