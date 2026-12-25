@@ -15,6 +15,7 @@ use crate::asm::Fpr;
 use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
+use crate::ir::NodeId;
 use crate::ir::value;
 
 /// How many floating point registers lowerings compute with (see
@@ -140,6 +141,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(nan);
         self.masm.move_imm64(dst, value::CANONICAL_NAN);
         self.masm.bind(done);
+    }
+
+    /// Branches to `fail` unless input `index` of `node` has `tag`, which
+    /// takes no code if the graph knows that it does.
+    pub(super) fn branch_unless_input_has_tag(&mut self, node: NodeId, index: usize, tag: u16, fail: Label) {
+        if self.graph.known_tag(self.graph.node(node).inputs[index]) != Some(tag) {
+            let (value, scratch) = (self.input(node, index), self.pinned.scratch);
+            self.branch_on_tag(Condition::NotEqual, value, tag, scratch, fail);
+        }
+    }
+
+    /// Branches to `fail` unless input `index` of `node` is an object; puts
+    /// the object's address in `dst` otherwise.
+    pub(super) fn unbox_object_input_or_branch(&mut self, dst: Gpr, node: NodeId, index: usize, fail: Label) {
+        self.branch_unless_input_has_tag(node, index, value::OBJECT_TAG, fail);
+        self.emit_unbox_cell(dst, self.input(node, index));
     }
 
     /// Branches to `fail` unless `value` is an object; puts the object's

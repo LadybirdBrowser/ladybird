@@ -677,7 +677,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             failure.0
         };
 
-        self.unbox_object_or_branch(object, base, failure.0);
+        self.unbox_object_input_or_branch(object, node, 0, failure.0);
         self.emit_load_compressed_cell(shape, &Address::new(object, self.runtime.offsets.object_shape as i32));
         self.property_cache_address(entry, executable, cache_index)?;
         self.masm.load64(entry, &Address::new(entry, 0));
