@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    div { font: 10px/20px Ahem; }
+</style>
+<div id="block"><span>A</span> <span><span>B</span>C</span> <span>D E <span>F</span></span> G</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const block = document.getElementById("block");
+        const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+        const letters = [];
+        while (walker.nextNode()) {
+            const text = walker.currentNode;
+            for (let i = 0; i < text.length; ++i) {
+                if (text.data[i] === " ")
+                    continue;
+                const range = document.createRange();
+                range.setStart(text, i);
+                range.setEnd(text, i + 1);
+                letters.push(range);
+            }
+        }
+        for (const width of [120, 90, 60, 120]) {
+            block.style.width = width + "px";
+            const origin = block.getBoundingClientRect();
+            const positions = letters.map(letter => {
+                const rect = letter.getBoundingClientRect();
+                return `${rect.left - origin.left},${rect.top - origin.top}`;
+            });
+            println(`${width} ${positions.join(" ")}`);
+        }
+    });
+</script>

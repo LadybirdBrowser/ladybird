@@ -717,6 +717,18 @@ impl Item {
             || self.exited_right_to_left_end_margin != none
     }
 
+    /// Text whose whole contribution to a fitting line is its non-negative advance.
+    pub(super) fn is_simple_wrapping_text(&self) -> bool {
+        self.type_ == ItemType::Text
+            && self.has_simple_breaks
+            && self.length_in_node != 0
+            && self.inline_size >= CssPixels::default()
+            && (self.is_collapsible_whitespace || self.trailing_whitespace.length_in_code_units == 0)
+            && !self.carries_inline_box_edges()
+            && self.bidi_inline_box_edges.is_none()
+            && self.owned_glyph_run.is_none()
+    }
+
     /// A text item always takes its style from the text node's parent.
     fn text_style<'a>(&self, context: &inline_formatting_context::InlineFormattingContext<'a>) -> StyleValues<'a> {
         debug_assert_eq!(self.type_, ItemType::Text);
