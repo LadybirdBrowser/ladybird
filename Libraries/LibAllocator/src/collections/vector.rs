@@ -135,7 +135,7 @@ impl<T: Element> Vector<T> {
     where
         T: Clone,
     {
-        self.0.extend_from_slice(slice);
+        self.extend(slice.iter().cloned());
     }
 
     pub fn into_boxed_slice(self) -> BoxedSlice<T> {
@@ -150,7 +150,20 @@ impl<T: Element> BoxedSlice<T> {
 }
 
 impl<T: Element> Extend<T> for Vector<T> {
+    // OPTIMIZATION: allocator_api2 checks the capacity and stores the length for each element. Here the elements that the
+    //               iterator promises go into reserved slots in a plain loop, which compiles to a copy for slices.
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        let mut iter = iter.into_iter();
+        let (promised, _) = iter.size_hint();
+        self.0.reserve(promised);
+        let mut written = 0;
+        // NB: The slots come first, so that the last step of the loop takes no element without a slot for it.
+        for (slot, value) in self.0.spare_capacity_mut()[..promised].iter_mut().zip(iter.by_ref()) {
+            slot.write(value);
+            written += 1;
+        }
+        // SAFETY: The loop initialized the first `written` slots after the elements.
+        unsafe { self.0.set_len(self.0.len() + written) };
         self.0.extend(iter);
     }
 }
