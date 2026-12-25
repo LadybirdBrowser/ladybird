@@ -29,7 +29,7 @@ PASS: insert an unclosed open-quote at the start of a section
 PASS: remove the counter reset of a section
 PASS: append to the long list
 PASS: contain the style of a section
-FAIL: change the quotes of the root
+PASS: change the quotes of the root
 section-3: 41 boxes: BlockContainer=8 BlockContainer(anonymous)=2 GeneratedTextNode(anonymous)=11 ImageBox(anonymous)=1 InlineNode=6 InlineNode(anonymous)=7 TextNode=6
   text: [ 0 a b 3 1 ] 2 4 5 :  3 [ 4 5 ]
 section-4: 53 boxes: BlockContainer=7 BlockContainer(anonymous)=10 Box(anonymous)=5 GeneratedTextNode(anonymous)=12 InlineNode=6 InlineNode(anonymous)=3 ListItemBox(anonymous)=1 ListItemMarkerBox(anonymous)=1 TableWrapper(anonymous)=2 TextNode=6

@@ -594,6 +594,11 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
     ) {
         return StyleInvalidation::rebuild_layout_tree_from(REBUILD_ROOT_SELF);
     }
+    // NB: Only the content of a pseudo-element opens or closes quotes, which spells the quotation marks its style names.
+    if property == property_id::QUOTES && (old.content_opens_or_closes_quotes() || new.content_opens_or_closes_quotes())
+    {
+        return StyleInvalidation::rebuild_layout_tree_from(REBUILD_ROOT_SELF);
+    }
     if matches!(
         property,
         property_id::LIST_STYLE_TYPE | property_id::LIST_STYLE_IMAGE | property_id::LIST_STYLE_POSITION
