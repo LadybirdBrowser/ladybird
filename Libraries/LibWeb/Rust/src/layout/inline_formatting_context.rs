@@ -5538,6 +5538,18 @@ impl<'context> InlineFormattingContext<'context> {
     /// Runs after all line post-processing and after atomic-inline placement,
     /// so everything that reads static offsets has already read them.
     fn fold_inline_ancestor_relative_insets_into_line_data(&self) {
+        // NB: Fragments and pieces start with a zero delta. Only inline boxes entered here
+        //     and floats laid out by this context can contribute to the sum.
+        if self.used_insets_of_floats.borrow().is_empty()
+            && self.entered_inline_boxes.borrow().values().all(|entered| {
+                let insets = entered.insets.used_insets.unwrap_or_default();
+                insets.left == CssPixels::default() && insets.top == CssPixels::default()
+            })
+            && !self.pass.is_discarded_run()
+        {
+            return;
+        }
+
         let mut data = self.line_data_mut();
         let mut accumulated_relative_offset_by_chain_start = HashMap::<Node, FfiCssPixelPoint>::default();
         let mut accumulated_relative_offset_from = |first_ancestor: Node| -> FfiCssPixelPoint {

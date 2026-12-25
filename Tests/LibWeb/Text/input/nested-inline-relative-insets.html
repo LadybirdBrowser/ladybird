@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #block { width: 40px; font: 10px/20px Ahem; }
+    span { position: relative; }
+    .horizontal #outer { left: 25%; }
+    .vertical #inner { bottom: 1px; }
+    .moved #outer { left: 25%; top: 4px; }
+    .moved #inner { right: 3px; bottom: 1px; }
+</style>
+<div id="block"><span id="outer"><span id="inner">aa bb</span></span></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const block = document.getElementById("block");
+        const inner = document.getElementById("inner");
+        const secondWord = document.createRange();
+        secondWord.setStart(inner.firstChild, 3);
+        secondWord.setEnd(inner.firstChild, 5);
+        for (const style of ["normal", "horizontal", "vertical", "moved", "normal"]) {
+            block.className = style;
+            const origin = block.getBoundingClientRect();
+            const position = rect => `${rect.left - origin.left},${rect.top - origin.top}`;
+            println(`${style} boxes ${Array.from(inner.getClientRects(), position).join(" ")}`);
+            println(`${style} word ${position(secondWord.getBoundingClientRect())}`);
+        }
+    });
+</script>

@@ -1,0 +1,10 @@
+normal boxes 0,5 0,25
+normal word 0,25
+horizontal boxes 10,5 10,25
+horizontal word 10,25
+vertical boxes 0,4 0,24
+vertical word 0,24
+moved boxes 7,8 7,28
+moved word 7,28
+normal boxes 0,5 0,25
+normal word 0,25
