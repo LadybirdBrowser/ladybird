@@ -1782,7 +1782,7 @@ static void populate_navigation_error_document(GC::Ref<DOM::Document> document, 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
     // 2. Make document unsalvageable given entry's document state's document and "navigation-failure".
     // AD-HOC: Run once the document is created, for this step and for the HTTP error page alike.
-    document->make_unsalvageable("navigation-failure"_utf16);
+    document->make_unsalvageable("navigation-failure"sv);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response

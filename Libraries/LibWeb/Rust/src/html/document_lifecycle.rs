@@ -1,0 +1,994 @@
+/*
+ * Copyright (c) 2018-2025, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2021-2023, Linus Groh <linusg@serenityos.org>
+ * Copyright (c) 2021-2025, Luke Wilde <luke@ladybird.org>
+ * Copyright (c) 2021-2026, Sam Atkins <sam@ladybird.org>
+ * Copyright (c) 2024, Matthew Olsson <mattco@serenityos.org>
+ * Copyright (c) 2025, Jelle Raaijmakers <jelle@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! https://html.spec.whatwg.org/multipage/document-lifecycle.html
+
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+use std::rc::Rc;
+
+use libgc_api::ForeignCellRoot;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
+
+use super::event_loop::task::TaskSource;
+use super::event_loop::task::queue_a_global_task;
+use super::event_loop::task::queue_a_task_without_a_document;
+use super::navigable::LocalNavigableRef;
+use super::navigable::NavigableRef;
+use super::navigable::RawLocalNavigableRef;
+use super::navigable::RawNavigableRef;
+use super::navigable_container::node_navigable;
+use super::parser::active_parser;
+use super::script;
+use super::speculative_html_parser::document_origin;
+use super::the_end;
+use super::xml_parser;
+use crate::dom::dispatch::EVENT_INIT_BUBBLES;
+use crate::dom::dispatch::fire_an_event;
+use crate::dom::dispatch::fire_an_event_at_the_window;
+use crate::dom::entry_node::EntryNode;
+use crate::dom::hooks;
+use crate::dom::node::NodeCell;
+use crate::dom::node_core::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
+use crate::dom::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
+use crate::dom::node_core::DOCUMENT_VISIBILITY_STATE_HIDDEN;
+use crate::dom::node_core::DOCUMENT_VISIBILITY_STATE_VISIBLE;
+use crate::dom::node_core::DocumentLifecycleFlag;
+use crate::dom::node_core::DocumentLoadingFlag;
+use crate::dom::node_core::DocumentReadyState;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
+use crate::dom::node_ref::RawNullableNodeRef;
+use crate::stage::MainThread;
+
+use DocumentLifecycleOperation as Operation;
+use DocumentLifecycleQuery as Query;
+
+/// See DOM::Document::run_lifecycle_operation().
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum DocumentLifecycleOperation {
+    // Both unloading and firing beforeunload.
+    IncrementTerminationNestingLevel,
+    DecrementTerminationNestingLevel,
+    InvalidateFullActivity,
+
+    // Unloading.
+    DidStopBeingActiveDocumentInNavigable,
+
+    // The unloading document cleanup steps.
+    ForciblyCloseAllEventSources,
+    ClearMapOfActiveTimers,
+    CloseConnections,
+    ClearObjectsWithPendingActivity,
+    RunUnloadingCleanupStepsOfOtherSpecifications,
+
+    // Updating the visibility state.
+    RenderingPendingDocumentChanged,
+    QueueVisibilityStateEntry,
+    RunViewTransitionPageVisibilityChangeSteps,
+    RunPageVisibilityChangeSteps,
+    ResumeRendering,
+
+    // Destroying.
+    TellBrowserDocumentIsGoingAway,
+    StopActivity,
+    TellObserversDocumentBecameInactive,
+    DisentanglePorts,
+    TearDownRendering,
+    RemoveTasks,
+    TellResizeObserversDocumentWasDestroyed,
+    ClearBrowsingContext,
+    DestroyNavigablesOfContainers,
+    LeaveNavigable,
+    RemoveFromOwnerSetsOfWorkers,
+    DidAbandonPage,
+    DidAbandonDocument,
+
+    // Aborting.
+    ForgetNavigationCacheMode,
+    AbortNavigationForWebDriverBiDi,
+    ForgetDeferredParserStart,
+    DidChangeWhetherItDelaysItsContainer,
+    UnblockRendering,
+}
+
+/// See DOM::Document::answer_lifecycle_query().
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum DocumentLifecycleQuery {
+    NavigableHasOngoingNavigation,
+    WindowHasStickyActivation,
+    ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless,
+}
+
+type ReceiveNavigable = unsafe extern "C" fn(context: *mut c_void, navigable: RawNavigableRef);
+
+unsafe extern "C" {
+    /// NB: Can run script.
+    fn web_dom_document_run_lifecycle_operation(document: RawNodeRef, operation: DocumentLifecycleOperation);
+    fn web_dom_document_answer_lifecycle_query(document: RawNodeRef, query: DocumentLifecycleQuery) -> bool;
+    /// Answers whether this affected any WebSocket objects.
+    fn web_dom_document_make_disappear_all_web_sockets(document: RawNodeRef) -> bool;
+    /// Answers whether the fetch was ongoing.
+    fn web_dom_document_cancel_navigation_fetch(document: RawNodeRef) -> bool;
+    /// Answers whether any fetch was ongoing.
+    fn web_dom_document_cancel_other_fetches(document: RawNodeRef) -> bool;
+    fn web_dom_document_was_created_via_cross_origin_redirects(document: RawNodeRef) -> bool;
+    fn web_dom_document_set_previous_document_unload_timing(
+        document: RawNodeRef,
+        unload_event_start_time: f64,
+        unload_event_end_time: f64,
+    );
+    /// Answers the unsafe shared current time if `new_document` is null.
+    fn web_dom_document_unload_event_time(old_document: RawNodeRef, new_document: RawNullableNodeRef) -> f64;
+    /// `unload` is an optional DOM::UnloadOfReplacedDocument.
+    fn web_dom_document_set_unload_of_replaced_document(
+        document: RawNodeRef,
+        unload: NonNull<c_void>,
+        unload_event_start_time: f64,
+        unload_event_end_time: f64,
+    );
+    /// `event_name` is the raw word of an interned string.
+    fn web_html_fire_a_page_transition_event(document: RawNodeRef, event_name: usize, persisted: bool);
+    /// Answers false if the event was canceled.
+    fn web_html_fire_beforeunload(document: RawNodeRef, return_value_is_empty: &mut bool) -> bool;
+    /// `check_id` is an HTML::CrossProcessId.
+    fn web_html_confirm_unload(document: RawNodeRef, check_id: *const c_void) -> bool;
+    fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
+    fn web_dom_document_for_each_descendant_navigable(
+        document: RawNodeRef,
+        context: *mut c_void,
+        receive: ReceiveNavigable,
+    );
+    /// Leaves out the child navigables that another process hosts.
+    fn web_html_local_navigable_for_each_child_navigable(
+        navigable: RawLocalNavigableRef,
+        context: *mut c_void,
+        receive: ReceiveNavigable,
+    );
+    fn web_html_local_navigable_stop_ongoing_navigation(navigable: RawLocalNavigableRef);
+    fn web_html_request_remote_document_abort(document: RawNodeRef, navigable: RawNavigableRef);
+    /// `after_all_destruction` is a GC::Function<void()>.
+    fn web_html_run_after_all_destruction(after_all_destruction: NonNull<c_void>);
+    fn web_html_start_destruction_timeout() -> NonNull<c_void>;
+    fn web_html_stop_destruction_timeout(timer: NonNull<c_void>);
+}
+
+fn run(_: &mut MainThread<'_>, document: NodeRef, operation: Operation) {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_run_lifecycle_operation(document, operation) };
+}
+
+fn query(_: &mut MainThread<'_>, document: NodeRef, query: Query) -> bool {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_answer_lifecycle_query(document, query) }
+}
+
+fn is_salvageable(document: NodeRef) -> bool {
+    !document
+        .document_core()
+        .has_lifecycle_flag(DocumentLifecycleFlag::IsUnsalvageable)
+}
+
+fn clear_salvageable(document: NodeRef) {
+    document
+        .document_core()
+        .set_lifecycle_flag(DocumentLifecycleFlag::IsUnsalvageable);
+}
+
+fn root_document(document: NodeRef) -> ForeignCellRoot {
+    // SAFETY: The document is live, and tasks are dropped before the heap is destroyed.
+    unsafe { ForeignCellRoot::new(NonNull::from(document.cell()).cast()) }
+}
+
+fn rooted_document(root: &ForeignCellRoot) -> NodeRef {
+    // SAFETY: The root was made from a document, and keeps it alive.
+    unsafe { NodeRef::from_cell_unchecked(root.cell().cast::<NodeCell>()) }
+}
+
+fn root_navigables(for_each: impl FnOnce(*mut c_void, ReceiveNavigable)) -> Vec<ForeignCellRoot> {
+    unsafe extern "C" fn receive(context: *mut c_void, navigable: RawNavigableRef) {
+        // SAFETY: The context is the list below, which nothing else refers to while the callback runs.
+        let navigables = unsafe { &mut *context.cast::<Vec<ForeignCellRoot>>() };
+        let cell = NonNull::new(navigable.as_ptr()).expect("a navigable is never null");
+        // SAFETY: The navigable is live.
+        navigables.push(unsafe { ForeignCellRoot::new(cell) });
+    }
+    let mut navigables: Vec<ForeignCellRoot> = Vec::new();
+    for_each((&raw mut navigables).cast(), receive);
+    navigables
+}
+
+fn rooted_navigable(root: &ForeignCellRoot) -> NavigableRef {
+    // SAFETY: The root was made from a navigable, and keeps it alive.
+    unsafe { NavigableRef::from_cell(root.cell()) }
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-document-unsalvageable
+fn make_document_unsalvageable(document: NodeRef, _reason: &str) {
+    // FIXME: 1. Let details be a new not restored reason details whose reason is reason.
+    // FIXME: 2. Append details to document's bfcache blocking details.
+
+    // 3. Set document's salvageable state to false.
+    clear_salvageable(document);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_make_document_unsalvageable(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    // FIXME: Pass the reason on.
+    make_document_unsalvageable(document, "");
+}
+
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
+fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeRef, visibility_state: u8) {
+    let core = document.document_core();
+
+    // 1. If document's visibility state equals visibilityState, then return.
+    if core.visibility_state() == visibility_state {
+        return;
+    }
+
+    // 2. Set document's visibility state to visibilityState.
+    core.set_visibility_state(visibility_state);
+    run(main_thread, document, Operation::RenderingPendingDocumentChanged);
+
+    // 3. Queue a new VisibilityStateEntry whose visibility state is visibilityState and whose timestamp is the current
+    //    high resolution time given document's relevant global object.
+    run(main_thread, document, Operation::QueueVisibilityStateEntry);
+
+    // FIXME: 4. Run the screen orientation change steps with document.
+
+    // 5. Run the view transition page visibility change steps with document.
+    run(
+        main_thread,
+        document,
+        Operation::RunViewTransitionPageVisibilityChangeSteps,
+    );
+
+    // 6. Run any page visibility change steps which may be defined in other specifications, with visibility state and
+    //    document.
+    run(main_thread, document, Operation::RunPageVisibilityChangeSteps);
+
+    // 7. Fire an event named visibilitychange at document, with its bubbles attribute initialized to true.
+    fire_an_event(
+        main_thread,
+        document,
+        ak::fly_string_raw!("visibilitychange"),
+        EVENT_INIT_BUBBLES,
+    );
+
+    if core.visibility_state() == DOCUMENT_VISIBILITY_STATE_VISIBLE {
+        run(main_thread, document, Operation::ResumeRendering);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_update_the_visibility_state(document: EntryNode<'_>, visibility_state: u8) {
+    let (mut main_thread, document) = document.enter();
+    update_the_visibility_state(&mut main_thread, document, visibility_state);
+}
+
+#[derive(Clone, Copy)]
+enum UnloadTimingRecipient {
+    NewDocument(NodeRef),
+    /// An optional DOM::UnloadOfReplacedDocument, which newDocument takes the times from once it is created.
+    UnloadOfReplacedDocument(NonNull<c_void>),
+}
+
+impl UnloadTimingRecipient {
+    fn current_time(self, old_document: NodeRef) -> f64 {
+        let new_document = match self {
+            Self::NewDocument(new_document) => Some(new_document),
+            Self::UnloadOfReplacedDocument(_) => None,
+        };
+        // SAFETY: The documents are live.
+        unsafe { web_dom_document_unload_event_time(old_document, new_document.into()) }
+    }
+}
+
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document
+fn unload(
+    main_thread: &mut MainThread<'_>,
+    old_document: NodeRef,
+    unload_timing_recipient: Option<UnloadTimingRecipient>,
+) {
+    let core = old_document.document_core();
+
+    // FIXME: 1. Assert: this is running as part of a task queued on oldDocument's event loop.
+
+    // 2. Let unloadTimingInfo be a new document unload timing info.
+    let mut unload_event_start_time = 0.0;
+    let mut unload_event_end_time = 0.0;
+
+    // 3. If newDocument is not given, then set unloadTimingInfo to null.
+    // NB: unloadTimingInfo is null where unload_timing_recipient is none.
+
+    // 4. Otherwise, if newDocument's event loop is not oldDocument's event loop, then the user agent may be unloading
+    //    oldDocument in parallel. In that case, the user agent should set unloadTimingInfo to null.
+    // NOTE: We unload oldDocument synchronously, so unloadTimingInfo remains non-null when newDocument is given.
+
+    // 5. Let intendToKeepInBfcache be true if the user agent intends to keep oldDocument alive in a session history
+    //    entry, such that it can later be used for history traversal.
+    let intend_to_keep_in_bfcache = false;
+
+    // 6. Let eventLoop be oldDocument's relevant agent's event loop.
+    // 7. Increase eventLoop's termination nesting level by 1.
+    run(main_thread, old_document, Operation::IncrementTerminationNestingLevel);
+
+    // 8. Increase oldDocument's unload counter by 1.
+    core.increment_unload_counter();
+    run(main_thread, old_document, Operation::InvalidateFullActivity);
+
+    // 9. If intendToKeepInBfcache is false, then set oldDocument's salvageable state to false.
+    if !intend_to_keep_in_bfcache {
+        clear_salvageable(old_document);
+    }
+
+    // 10. If oldDocument's page showing is true:
+    // INTEROP: Other browsers run these steps for every document they unload, such as an initial about:blank or one that
+    //          is still loading.
+    //          https://github.com/whatwg/html/issues/12288
+    // 1. Set oldDocument's page showing to false.
+    core.set_loading_flag(DocumentLoadingFlag::PageShowing, false);
+
+    // 2. Fire a page transition event named pagehide at oldDocument's relevant global object with oldDocument's
+    //    salvageable state.
+    // SAFETY: The document is live.
+    unsafe {
+        web_html_fire_a_page_transition_event(
+            old_document,
+            ak::fly_string_raw!("pagehide"),
+            is_salvageable(old_document),
+        );
+    }
+
+    // 3. Update the visibility state of oldDocument to "hidden".
+    update_the_visibility_state(main_thread, old_document, DOCUMENT_VISIBILITY_STATE_HIDDEN);
+
+    // 11. If unloadTimingInfo is not null, then set unloadTimingInfo's unload event start time to the current high
+    //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
+    //     object's cross-origin isolated capability.
+    if let Some(recipient) = unload_timing_recipient {
+        unload_event_start_time = recipient.current_time(old_document);
+    }
+
+    // 12. If oldDocument's salvageable state is false, then fire an event named unload at oldDocument's relevant global
+    //     object, with legacy target override flag set.
+    if !is_salvageable(old_document) {
+        fire_an_event_at_the_window(main_thread, old_document, ak::fly_string_raw!("unload"));
+    }
+
+    // 13. If unloadTimingInfo is not null, then set unloadTimingInfo's unload event end time to the current high
+    //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
+    //     object's cross-origin isolated capability.
+    if let Some(recipient) = unload_timing_recipient {
+        unload_event_end_time = recipient.current_time(old_document);
+    }
+    if let Some(UnloadTimingRecipient::UnloadOfReplacedDocument(unload)) = unload_timing_recipient {
+        // SAFETY: The document is live, and C++ keeps the unload for the call.
+        unsafe {
+            web_dom_document_set_unload_of_replaced_document(
+                old_document,
+                unload,
+                unload_event_start_time,
+                unload_event_end_time,
+            );
+        }
+    }
+
+    // 14. Decrease eventLoop's termination nesting level by 1.
+    run(main_thread, old_document, Operation::DecrementTerminationNestingLevel);
+
+    // FIXME: 15. Set oldDocument's suspension time to the current high resolution time given document's relevant global object.
+
+    // FIXME: 16. Set oldDocument's suspended timer handles to the result of getting the keys for the map of active timers.
+
+    // FIXME: 17. Set oldDocument's has been scrolled by the user to false.
+
+    // 18. Run any unloading document cleanup steps for oldDocument that are defined by this specification and other
+    //     applicable specifications.
+    run_unloading_document_cleanup_steps(main_thread, old_document);
+
+    // FIXME: 19. If oldDocument's node navigable is a top-level traversable, build not restored reasons for a top-level
+    //     traversable and its descendants given oldDocument's node navigable.
+
+    // 20. If oldDocument's salvageable state is false, then destroy oldDocument.
+    if !is_salvageable(old_document) {
+        destroy(main_thread, old_document);
+    }
+
+    // 21. Decrease oldDocument's unload counter by 1.
+    core.decrement_unload_counter();
+    run(main_thread, old_document, Operation::InvalidateFullActivity);
+
+    // 22. If newDocument is given, newDocument's was created via cross-origin redirects is false, and newDocument's
+    //     origin is the same as oldDocument's origin, then set newDocument's previous document unload timing to
+    //     unloadTimingInfo.
+    if let Some(UnloadTimingRecipient::NewDocument(new_document)) = unload_timing_recipient {
+        // SAFETY: The document is live.
+        let was_created_via_cross_origin_redirects =
+            unsafe { web_dom_document_was_created_via_cross_origin_redirects(new_document) };
+        if !was_created_via_cross_origin_redirects
+            && document_origin(new_document.cell()).is_same_origin(&document_origin(old_document.cell()))
+        {
+            // SAFETY: The document is live.
+            unsafe {
+                web_dom_document_set_previous_document_unload_timing(
+                    new_document,
+                    unload_event_start_time,
+                    unload_event_end_time,
+                );
+            }
+        }
+    }
+
+    run(
+        main_thread,
+        old_document,
+        Operation::DidStopBeingActiveDocumentInNavigable,
+    );
+}
+
+/// # Safety
+///
+/// `unload_of_replaced_document` must be null or point at an optional DOM::UnloadOfReplacedDocument that outlives the
+/// call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_unload_a_document(
+    old_document: EntryNode<'_>,
+    new_document: Option<&NodeCell>,
+    unload_of_replaced_document: *mut c_void,
+) {
+    let (mut main_thread, old_document) = old_document.enter();
+    let unload_timing_recipient = match new_document {
+        Some(new_document) => {
+            let new_document = NodeRef::from_cell(new_document, &main_thread);
+            Some(UnloadTimingRecipient::NewDocument(new_document))
+        }
+        None => NonNull::new(unload_of_replaced_document).map(UnloadTimingRecipient::UnloadOfReplacedDocument),
+    };
+    unload(&mut main_thread, old_document, unload_timing_recipient);
+}
+
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unloading-document-cleanup-steps
+fn run_unloading_document_cleanup_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // 1. Let window be document's relevant global object.
+
+    // 2. For each WebSocket object webSocket whose relevant global object is window, make disappear webSocket.
+    //    If this affected any WebSocket objects, then make document unsalvageable given document and "websocket".
+    // SAFETY: The document is live.
+    if unsafe { web_dom_document_make_disappear_all_web_sockets(document) } {
+        make_document_unsalvageable(document, "websocket");
+    }
+
+    // FIXME: 3. For each WebTransport object transport whose relevant global object is window, run the context cleanup steps given transport.
+
+    // 4. If document's salvageable state is false, then:
+    if !is_salvageable(document) {
+        // 1. For each EventSource object eventSource whose relevant global object is equal to window, forcibly close eventSource.
+        run(main_thread, document, Operation::ForciblyCloseAllEventSources);
+
+        // 2. Clear window's map of active timers.
+        run(main_thread, document, Operation::ClearMapOfActiveTimers);
+    }
+
+    // https://w3c.github.io/IndexedDB/#database-connection
+    // If the execution context where the connection was created is destroyed
+    // (for example due to the user navigating away from that page), the connection is closed.
+    // AD-HOC: We have no way to detect when the execution context that created the connection is destroyed, and
+    //         making LibJS notify us of that would undoubtedly be very costly to performance. All other browsers also
+    //         opt not to follow the spec exactly in regards to this, instead letting the connection stay open until
+    //         GC collects it. However, we need to be proactive about this when navigating for the sake of test-web.
+    run(main_thread, document, Operation::CloseConnections);
+
+    // AD-HOC: An unloaded document's objects have no activity left to finish, so the window stops keeping them alive.
+    run(main_thread, document, Operation::ClearObjectsWithPendingActivity);
+
+    run(
+        main_thread,
+        document,
+        Operation::RunUnloadingCleanupStepsOfOtherSpecifications,
+    );
+}
+
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
+fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    run(main_thread, document, Operation::TellBrowserDocumentIsGoingAway);
+
+    // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
+
+    // NB: Every way a page goes away ends up here: navigating, closing its tab, and discarding it. When the process
+    //     lives on, nothing else would tell the heap that the page has just become garbage. Frames can come and go
+    //     frequently, so let the heap reclaim their old cells at the next collection without scheduling one.
+    let core = document.document_core();
+    let garbage_navigable =
+        node_navigable(document).filter(|_| !core.has_loading_flag(DocumentLoadingFlag::IsInitialAboutBlank));
+    let document_becomes_garbage = garbage_navigable.is_some();
+    let page_becomes_garbage = garbage_navigable.is_some_and(|navigable| navigable.is_top_level_traversable());
+
+    // 2. Abort document.
+    abort(main_thread, document);
+
+    run(main_thread, document, Operation::StopActivity);
+
+    // AD-HOC: Notify document observers that this document became inactive.
+    //         This handles iframe-removal destruction, which doesn't otherwise go through
+    //         did_stop_being_active_document_in_navigable().
+    run(main_thread, document, Operation::TellObserversDocumentBecameInactive);
+
+    // 3. Set document's salvageable state to false.
+    clear_salvageable(document);
+
+    // AD-HOC: Disentangle the ports of the window's realm, which closes the transports of the channels that document
+    //         took part in, so that the ports at their other ends learn that nothing arrives any more. A window that
+    //         was reused for another document, or that the document created once this one is unloaded takes over, keeps
+    //         its ports. The specification once did this here, as steps of destroying a document, and no longer does.
+    run(main_thread, document, Operation::DisentanglePorts);
+
+    // 4. Run any unloading document cleanup steps for document that are defined by this specification and other applicable specifications.
+    run_unloading_document_cleanup_steps(main_thread, document);
+
+    // AD-HOC: Destruction does not go through did_stop_being_active_document_in_navigable().
+    //         Tear the layout tree down now instead of holding it until finalization.
+    run(main_thread, document, Operation::TearDownRendering);
+
+    // 5. Remove any tasks whose document is document from any task queue (without running those tasks).
+    // AD-HOC: Except for a task that's kept while unrunnable, since its element can still be adopted into a document
+    //         that can run it.
+    run(main_thread, document, Operation::RemoveTasks);
+
+    // AD-HOC: Destroying the document abandons "the end", whose remaining steps run in tasks that step 5 just
+    //         removed. Cancel its state, so that its timeout doesn't report it as stuck.
+    the_end::cancel(document.cell());
+
+    // AD-HOC: Mark this document as destroyed so we can remove tasks from the queue that will never be able to run.
+    core.set_lifecycle_flag(DocumentLifecycleFlag::HasBeenDestroyed);
+    run(main_thread, document, Operation::RenderingPendingDocumentChanged);
+    run(
+        main_thread,
+        document,
+        Operation::TellResizeObserversDocumentWasDestroyed,
+    );
+
+    // 6. Set document's browsing context to null.
+    run(main_thread, document, Operation::ClearBrowsingContext);
+    core.set_editing_flag(DOCUMENT_EDITING_HAS_BROWSING_CONTEXT, false);
+
+    // Not in the spec:
+    run(main_thread, document, Operation::DestroyNavigablesOfContainers);
+
+    // 7. Set document's node navigable's active session history entry's document state's document to null.
+    run(main_thread, document, Operation::LeaveNavigable);
+
+    // 8. Remove document from the owner set of each WorkerGlobalScope object whose set contains document.
+    run(main_thread, document, Operation::RemoveFromOwnerSetsOfWorkers);
+
+    // FIXME: 9. For each workletGlobalScope in document's worklet global scopes, terminate workletGlobalScope.
+
+    if page_becomes_garbage {
+        run(main_thread, document, Operation::DidAbandonPage);
+    } else if document_becomes_garbage {
+        run(main_thread, document, Operation::DidAbandonDocument);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_destroy_a_document(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    destroy(&mut main_thread, document);
+}
+
+// NB: The garbage collector does not trace these, so they must root the cells they capture.
+type AfterAllDestruction = Box<dyn FnOnce(&mut MainThread<'_>)>;
+
+struct Destruction {
+    document: ForeignCellRoot,
+    /// The size of childNavigables, less numberDestroyed.
+    remaining_child_navigables: Cell<usize>,
+    after_all_destruction: Cell<Option<AfterAllDestruction>>,
+    timeout: ForeignCellRoot,
+}
+
+impl Destruction {
+    fn increment_number_destroyed(&self, main_thread: &mut MainThread<'_>) {
+        let remaining = self.remaining_child_navigables.get() - 1;
+        self.remaining_child_navigables.set(remaining);
+
+        // 5. Wait until numberDestroyed equals childNavigable's size.
+        if remaining > 0 {
+            return;
+        }
+        // SAFETY: The root keeps the timer alive.
+        unsafe { web_html_stop_destruction_timeout(self.timeout.cell()) };
+
+        // 6. Queue a global task on the navigation and traversal task source given document's relevant global object to
+        //    perform the following steps:
+        // NB: The document may have stopped being fully active, in which case a task of its own would never run.
+        let after_all_destruction = self.after_all_destruction.take();
+        queue_a_task_without_a_document(
+            main_thread,
+            rooted_document(&self.document),
+            TaskSource::NavigationAndTraversal,
+            |main_thread, document| finish_destroying(main_thread, document, after_all_destruction),
+        );
+    }
+}
+
+fn finish_destroying(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    after_all_destruction: Option<AfterAllDestruction>,
+) {
+    // 1. Destroy document.
+    destroy(main_thread, document);
+
+    // 2. If afterAllDestruction was given, then run it.
+    if let Some(after_all_destruction) = after_all_destruction {
+        after_all_destruction(main_thread);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document-and-its-descendants
+fn destroy_a_document_and_its_descendants(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    after_all_destruction: Option<AfterAllDestruction>,
+) {
+    // 1. If document is not fully active, then:
+    if !hooks::is_fully_active(main_thread, document) {
+        // 1. Let reason be a string from user-agent specific blocking reasons. If none apply, then let reason be
+        //    "masked".
+        // FIXME: user-agent specific blocking reasons.
+        let reason = "masked";
+
+        // 2. Make document unsalvageable given document and reason.
+        make_document_unsalvageable(document, reason);
+
+        // FIXME: 3. If document's node navigable is a top-level traversable, build not restored reasons for a top-level
+        //    traversable and its descendants given document's node navigable.
+    }
+
+    // 2. Let childNavigables be document's child navigables.
+    let navigable =
+        node_navigable(document).expect("only the active document of a navigable has descendants to destroy");
+    // SAFETY: The navigable is live.
+    let child_navigables = root_navigables(|context, receive| unsafe {
+        web_html_local_navigable_for_each_child_navigable(navigable, context, receive);
+    });
+
+    if child_navigables.is_empty() {
+        // 6. Queue a global task on the navigation and traversal task source given document's relevant global object to
+        //    perform the following steps:
+        queue_a_global_task(
+            main_thread,
+            document,
+            TaskSource::NavigationAndTraversal,
+            |main_thread, document| finish_destroying(main_thread, document, after_all_destruction),
+        );
+        return;
+    }
+
+    // 3. Let numberDestroyed be 0.
+    let destruction = Rc::new(Destruction {
+        document: root_document(document),
+        remaining_child_navigables: Cell::new(child_navigables.len()),
+        after_all_destruction: Cell::new(after_all_destruction),
+        // SAFETY: C++ returns a live timer, which is dropped before the heap is destroyed.
+        timeout: unsafe { ForeignCellRoot::new(web_html_start_destruction_timeout()) },
+    });
+
+    // 4. For each childNavigable of childNavigables, queue a global task on the navigation and traversal task source
+    //    given childNavigable's active window to perform the following steps:
+    for child_navigable in child_navigables {
+        // 1. Let incrementDestroyed be an algorithm step which increments numberDestroyed.
+        let destruction = Rc::clone(&destruction);
+        let increment_destroyed =
+            move |main_thread: &mut MainThread<'_>| destruction.increment_number_destroyed(main_thread);
+
+        // A child navigable may have already unloaded its active document (and window) by the time
+        // the parent starts destruction. In that case there is no global task target; it is already
+        // destroyed for the purposes of this algorithm.
+        let Some(active_document) = active_document_of(&child_navigable) else {
+            increment_destroyed(main_thread);
+            continue;
+        };
+
+        // 2. Destroy a document and its descendants given childNavigable's active document and incrementDestroyed.
+        queue_a_global_task(
+            main_thread,
+            active_document,
+            TaskSource::NavigationAndTraversal,
+            move |main_thread, _| match active_document_of(&child_navigable) {
+                Some(active_document) => {
+                    destroy_a_document_and_its_descendants(
+                        main_thread,
+                        active_document,
+                        Some(Box::new(increment_destroyed)),
+                    );
+                }
+                None => increment_destroyed(main_thread),
+            },
+        );
+    }
+}
+
+fn active_document_of(navigable: &ForeignCellRoot) -> Option<NodeRef> {
+    rooted_navigable(navigable)
+        .as_local()
+        .and_then(LocalNavigableRef::active_document)
+}
+
+/// # Safety
+///
+/// `after_all_destruction` must be null or a live GC::Function<void()>.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_destroy_a_document_and_its_descendants(
+    document: EntryNode<'_>,
+    after_all_destruction: *mut c_void,
+) {
+    let (mut main_thread, document) = document.enter();
+    let after_all_destruction = NonNull::new(after_all_destruction).map(|function| {
+        // SAFETY: The function is live, and tasks are dropped before the heap is destroyed.
+        let function = unsafe { ForeignCellRoot::new(function) };
+        // SAFETY: The root keeps the function alive.
+        let run: AfterAllDestruction =
+            Box::new(move |_| unsafe { web_html_run_after_all_destruction(function.cell()) });
+        run
+    });
+    destroy_a_document_and_its_descendants(&mut main_thread, document, after_all_destruction);
+}
+
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
+fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let core = document.document_core();
+
+    // 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
+
+    // 2. Cancel any instances of the fetch algorithm in the context of document,
+    //    discarding any tasks queued for them, and discarding any further data received from the network for them.
+    //    If this resulted in any instances of the fetch algorithm being canceled
+    //    or any queued tasks or any network data getting discarded,
+    //    then make document unsalvageable given document and "fetch".
+    // SAFETY: The document is live.
+    let canceled_navigation_fetch = unsafe { web_dom_document_cancel_navigation_fetch(document) };
+
+    // NB: An aborted document may never become completely loaded. Its load is over, so the requests it makes from now
+    //     on must not use the cache mode of its navigation anymore.
+    run(main_thread, document, Operation::ForgetNavigationCacheMode);
+
+    // SAFETY: The document is live.
+    let canceled_other_fetches = unsafe { web_dom_document_cancel_other_fetches(document) };
+    if canceled_navigation_fetch || canceled_other_fetches {
+        make_document_unsalvageable(document, "fetch");
+    }
+
+    // 3. If document's during-loading navigation ID for WebDriver BiDi is non-null, then:
+    //     1. Invoke WebDriver BiDi navigation aborted with document's node navigable and a new WebDriver BiDi navigation
+    //        status whose id is document's during-loading navigation ID for WebDriver BiDi, status is "canceled", and
+    //        url is document's URL.
+    //     2. Set document's during-loading navigation ID for WebDriver BiDi to null.
+    run(main_thread, document, Operation::AbortNavigationForWebDriverBiDi);
+
+    let parser = active_parser(document);
+    // SAFETY: The document keeps its parser alive.
+    let parser_has_stopped = parser.is_some_and(|parser| unsafe { parser.as_ref() }.is_stopped());
+    // AD-HOC: Don't complete a document that's being replaced, or discard fetched scripts on a page whose
+    //         script-inserted scripts wait for the parser's scripts to finish.
+    let preserve_deferred_scripts = parser_has_stopped
+        && (core.unload_counter() > 0
+            || query(main_thread, document, Query::NavigableHasOngoingNavigation)
+            || script::script_inserted_scripts_wait_for_parsing(document));
+
+    // AD-HOC: Step 4 would prevent document.open() from writing replacement contents when it stops a navigation.
+    //         Once parsing ends, cancel the pending scripts and load event without marking the parser aborted.
+    if !preserve_deferred_scripts && core.parser().is_some() && core.parser_end_state().get().is_some() {
+        the_end::stop_loading_after_parsing(document.cell());
+    }
+    // 4. If document has an active parser, then:
+    else if (parser.is_some() && !preserve_deferred_scripts)
+        || core.has_loading_flag(DocumentLoadingFlag::XmlParserActive)
+    {
+        // 1. Set document's active parser was aborted to true.
+        core.set_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted, true);
+
+        // 2. Abort that parser with updateReadiness set to true.
+        match parser {
+            // SAFETY: The document keeps its parser alive.
+            Some(parser) => unsafe { parser.as_ref() }.abort(true),
+            None => xml_parser::abort_parser(document.cell()),
+        }
+
+        // 3. Make document unsalvageable given document and "parser-aborted".
+        make_document_unsalvageable(document, "parser-aborted");
+    }
+    // AD-HOC: Abort a navigation's parser that hasn't been created yet too, as step 11 of document.open() does, and
+    //         update the document's readiness as aborting it with updateReadiness set to true would.
+    else if core.has_loading_flag(DocumentLoadingFlag::NavigationParserIsPending) {
+        core.set_loading_flag(DocumentLoadingFlag::NavigationParserIsPending, false);
+        core.set_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted, true);
+        core.set_open_flag(DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, true);
+        run(main_thread, document, Operation::ForgetDeferredParserStart);
+        the_end::update_the_current_document_readiness(document.cell(), DocumentReadyState::Interactive);
+        the_end::update_the_current_document_readiness(document.cell(), DocumentReadyState::Complete);
+        the_end::release_service_worker_jobs(document.cell());
+    }
+
+    if core.has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted) {
+        run(main_thread, document, Operation::DidChangeWhetherItDelaysItsContainer);
+    }
+
+    // NB: Stopped fetches discard their completion tasks, so their elements cannot release rendering themselves.
+    run(main_thread, document, Operation::UnblockRendering);
+}
+
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants
+fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
+
+    // 2. Let descendantNavigables be document's descendant navigables.
+    // SAFETY: The document is live.
+    let descendant_navigables = root_navigables(|context, receive| unsafe {
+        web_dom_document_for_each_descendant_navigable(document, context, receive);
+    });
+
+    // 3. For each descendantNavigable of descendantNavigables, queue a global task on the navigation and traversal task source given descendantNavigable's active window to perform the following steps:
+    for descendant_navigable in descendant_navigables {
+        // NB: The active window of a descendant hosted by another process is there. The Hub process queues the task in
+        //     that process, on the descendant's document, whose descendants that process aborts in turn; the
+        //     salvageable state it finds does not come back here, and Ladybird keeps no document alive on it.
+        let navigable = rooted_navigable(&descendant_navigable);
+        let Some(local_navigable) = navigable.as_local() else {
+            if navigable.parent().is_some_and(|parent| parent.as_local().is_some()) {
+                // SAFETY: The document and the navigable are live.
+                unsafe { web_html_request_remote_document_abort(document, navigable) };
+            }
+            continue;
+        };
+
+        let active_document = local_navigable
+            .active_document()
+            .expect("a descendant navigable has an active document");
+        let document = root_document(document);
+        queue_a_global_task(
+            main_thread,
+            active_document,
+            TaskSource::NavigationAndTraversal,
+            move |main_thread, _| {
+                let local_navigable = rooted_navigable(&descendant_navigable)
+                    .as_local()
+                    .expect("a local navigable stays one");
+
+                // NOTE: This is not in the spec but we need to abort ongoing navigations in all descendant navigables.
+                //       See https://github.com/whatwg/html/issues/9711
+                // SAFETY: The navigable is live.
+                unsafe { web_html_local_navigable_stop_ongoing_navigation(local_navigable) };
+
+                // 1. Abort descendantNavigable's active document.
+                let active_document = local_navigable
+                    .active_document()
+                    .expect("the task only runs while the navigable has an active document");
+                abort(main_thread, active_document);
+
+                // 2. If descendantNavigable's active document's salvageable is false, then set document's salvageable to false.
+                if !is_salvageable(active_document) {
+                    clear_salvageable(rooted_document(&document));
+                }
+            },
+        );
+    }
+
+    // 4. Abort document.
+    abort(main_thread, document);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_abort_a_document_and_its_descendants(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    abort_a_document_and_its_descendants(&mut main_thread, document);
+}
+
+#[repr(C)]
+pub struct StepsToFireBeforeunloadResult {
+    pub unload_prompt_shown: bool,
+    pub unload_prompt_canceled: bool,
+}
+
+/// Runs script.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload
+fn steps_to_fire_beforeunload(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    mut unload_prompt_shown: bool,
+    check_id: *const c_void,
+) -> StepsToFireBeforeunloadResult {
+    let core = document.document_core();
+
+    // 1. Let unloadPromptCanceled be false.
+    let mut unload_prompt_canceled = false;
+
+    // 2. Increase the document's unload counter by 1.
+    core.increment_unload_counter();
+    run(main_thread, document, Operation::InvalidateFullActivity);
+
+    // 3. Increase document's relevant agent's event loop's termination nesting level by 1.
+    run(main_thread, document, Operation::IncrementTerminationNestingLevel);
+
+    // 4. Let eventFiringResult be the result of firing an event named beforeunload at document's relevant global object,
+    //    using BeforeUnloadEvent, with the cancelable attribute initialized to true.
+    let mut return_value_is_empty = true;
+    // SAFETY: The document is live.
+    let event_firing_result = unsafe { web_html_fire_beforeunload(document, &mut return_value_is_empty) };
+
+    // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.
+    run(main_thread, document, Operation::DecrementTerminationNestingLevel);
+
+    // SAFETY: The document is live.
+    let sandboxing_flags =
+        SandboxingFlagSet::from_bits(unsafe { web_dom_document_active_sandboxing_flag_set(document) });
+
+    // 6. If all of the following are true:
+    //    - unloadPromptShown is false;
+    if !unload_prompt_shown
+        //    - document's active sandboxing flag set does not have its sandboxed modals flag set;
+        && !sandboxing_flags.contains(SandboxingFlagSet::SANDBOXED_MODALS)
+        //    - document's relevant global object has sticky activation;
+        && query(main_thread, document, Query::WindowHasStickyActivation)
+        //    - eventFiringResult is false, or the returnValue attribute of event is not the empty string; and
+        && (!event_firing_result || !return_value_is_empty)
+        //    - showing an unload prompt is unlikely to be annoying, deceptive, or pointless,
+        && query(main_thread, document, Query::ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless)
+    {
+        // 1. Set unloadPromptShown to true.
+        unload_prompt_shown = true;
+
+        // FIXME: 2. Invoke WebDriver BiDi user prompt opened with document's relevant global object, "beforeunload", and "".
+        // 3. Ask the user to confirm that they wish to unload the document, and pause while waiting for the user's response.
+        // SAFETY: The document is live, and the caller keeps the ID for the call.
+        let confirmed = unsafe { web_html_confirm_unload(document, check_id) };
+
+        // 4. If the user did not confirm the page navigation, set unloadPromptCanceled to true.
+        if !confirmed {
+            unload_prompt_canceled = true;
+        }
+
+        // FIXME: 5. Invoke WebDriver BiDi user prompt closed with document's relevant global object and true if unloadPromptCanceled is false or false otherwise.
+    }
+
+    // 7. Decrease document's unload counter by 1.
+    core.decrement_unload_counter();
+    run(main_thread, document, Operation::InvalidateFullActivity);
+
+    // 8. Return (unloadPromptShown, unloadPromptCanceled).
+    StepsToFireBeforeunloadResult {
+        unload_prompt_shown,
+        unload_prompt_canceled,
+    }
+}
+
+/// # Safety
+///
+/// `check_id` must point at an HTML::CrossProcessId that outlives the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_steps_to_fire_beforeunload(
+    document: EntryNode<'_>,
+    unload_prompt_shown: bool,
+    check_id: *const c_void,
+) -> StepsToFireBeforeunloadResult {
+    let (mut main_thread, document) = document.enter();
+    steps_to_fire_beforeunload(&mut main_thread, document, unload_prompt_shown, check_id)
+}

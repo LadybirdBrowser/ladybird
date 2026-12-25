@@ -653,6 +653,9 @@ pub enum DocumentLifecycleFlag {
     IsCompletelyLoaded = 1 << 0,
     /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
     HasBeenDestroyed = 1 << 1,
+    /// Whether the salvageable state of the document is false.
+    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#concept-document-salvageable
+    IsUnsalvageable = 1 << 2,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
@@ -1183,10 +1186,28 @@ impl DocumentCore {
         self.unload_counter.get()
     }
 
+    pub(crate) fn increment_unload_counter(&self) {
+        self.unload_counter.set(self.unload_counter.get() + 1);
+    }
+
+    pub(crate) fn decrement_unload_counter(&self) {
+        self.unload_counter.set(self.unload_counter.get() - 1);
+    }
+
     /// How deeply calls of document.write() on the document nest.
     #[inline(always)]
     pub(crate) fn document_write_depth(&self) -> &Cell<u8> {
         &self.document_write_depth
+    }
+
+    /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
+    pub(crate) fn visibility_state(&self) -> u8 {
+        self.visibility_state.get()
+    }
+
+    /// Sets only the value, see update_the_visibility_state().
+    pub(crate) fn set_visibility_state(&self, visibility_state: u8) {
+        self.visibility_state.set(visibility_state);
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
@@ -1198,6 +1219,10 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn has_lifecycle_flag(&self, flag: DocumentLifecycleFlag) -> bool {
         self.lifecycle_flags.get() & flag as u8 != 0
+    }
+
+    pub(crate) fn set_lifecycle_flag(&self, flag: DocumentLifecycleFlag) {
+        self.lifecycle_flags.set(self.lifecycle_flags.get() | flag as u8);
     }
 
     #[inline(always)]

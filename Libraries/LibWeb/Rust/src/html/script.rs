@@ -564,10 +564,14 @@ pub(crate) fn discard_scripts_waiting_for_parsing(document: NodeRef) {
 }
 
 /// Whether the script-inserted scripts of `document` wait for the scripts of its parser.
+pub(super) fn script_inserted_scripts_wait_for_parsing(document: NodeRef) -> bool {
+    document_scripts(document).is_some_and(|scripts| scripts.script_inserted_scripts_wait_for_parsing.get())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_document_script_inserted_scripts_wait_for_parsing(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
-    document_scripts(document).is_some_and(|scripts| scripts.script_inserted_scripts_wait_for_parsing.get())
+    script_inserted_scripts_wait_for_parsing(document)
 }
 
 /// The first script in the list of scripts that will execute when `document` has finished parsing.

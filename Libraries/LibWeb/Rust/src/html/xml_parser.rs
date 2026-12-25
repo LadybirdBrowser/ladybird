@@ -592,8 +592,7 @@ impl<'a> XmlDocumentBuilder<'a> {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn rust_xml_abort_parser(document: &NodeCell) {
+pub(super) fn abort_parser(document: &NodeCell) {
     the_end::abort(document);
     update_the_current_document_readiness(document, DocumentReadyState::Interactive);
     update_the_current_document_readiness(document, DocumentReadyState::Complete);

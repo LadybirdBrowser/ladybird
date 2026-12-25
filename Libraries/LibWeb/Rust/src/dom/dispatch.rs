@@ -360,6 +360,25 @@ pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, e
     // 8. Return result.
 }
 
+/// Fires an event named `event_type`, the raw word of an interned string that the caller keeps alive, at the relevant
+/// global object of `document`, a Window whose associated Document it is, with legacy target override flag set.
+/// https://dom.spec.whatwg.org/#concept-event-fire
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_an_event_at_the_window(main_thread: &mut MainThread<'_>, document: NodeRef, event_type: usize) {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = create_event(main_thread, document, event_type, 0);
+    let window = relevant_window(main_thread, document.into()).expect("the document has a Window");
+    let mut legacy_output_did_listeners_throw = false;
+    dispatch_event(
+        main_thread,
+        event,
+        window,
+        document.into(),
+        &mut legacy_output_did_listeners_throw,
+    );
+}
+
 /// Fires an event whose type is the interned string whose raw word is `event_type`, with the EVENT_INIT_* bits `init`,
 /// at `target`, which is `document` or is in it.
 pub(crate) fn fire_an_event_at(

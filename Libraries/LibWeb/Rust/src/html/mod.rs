@@ -42,6 +42,7 @@ pub(crate) mod details;
 pub(crate) mod dialog;
 pub(crate) mod directionality;
 pub(crate) mod document_accessibility;
+pub mod document_lifecycle;
 pub mod drag_and_drop;
 pub(crate) mod embed;
 pub(crate) mod event_loop;
