@@ -34,6 +34,7 @@ use crate::runtime::object::{
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
+use crate::runtime::regexp_prototype::RegexCacheKey;
 use crate::runtime::value::same_value;
 use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
 
@@ -370,12 +371,15 @@ impl RegExpObject {
 
         // OPTIMIZATION: A pattern that the VM has compiled with these flags is valid, and shares its compiled regex.
         // NB: Pattern and flag coercion can reenter and populate the cache of this object, which this replaces.
-        let compiled = match vm.regex_cache().get(&pattern, flag_bits) {
+        let key = RegexCacheKey {
+            pattern: pattern.clone(),
+            flags: flag_bits,
+        };
+        let compiled = match vm.regex_cache().get(&key) {
             Some(compiled) => compiled,
             None => {
                 let compiled = Rc::new(Self::compile_pattern(&pattern, flag_bits)?);
-                vm.regex_cache()
-                    .insert(pattern.clone(), flag_bits, Rc::clone(&compiled));
+                vm.regex_cache().insert(key, Rc::clone(&compiled));
                 compiled
             }
         };

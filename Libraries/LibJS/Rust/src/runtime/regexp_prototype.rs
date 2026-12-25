@@ -227,9 +227,9 @@ fn increment_last_index(
     )
 }
 
-struct RegexCacheKey {
-    pattern: Utf16String,
-    flags: RegExpFlags,
+pub(crate) struct RegexCacheKey {
+    pub(crate) pattern: Utf16String,
+    pub(crate) flags: RegExpFlags,
 }
 
 impl PartialEq for RegexCacheKey {
@@ -255,18 +255,12 @@ pub struct RegexCache {
 }
 
 impl RegexCache {
-    pub(crate) fn get(&self, pattern: &Utf16String, flags: RegExpFlags) -> Option<Rc<EcmaScriptRegex>> {
-        let key = RegexCacheKey {
-            pattern: pattern.clone(),
-            flags,
-        };
-        self.regexes.borrow().get(&key).cloned()
+    pub(crate) fn get(&self, key: &RegexCacheKey) -> Option<Rc<EcmaScriptRegex>> {
+        self.regexes.borrow().get(key).cloned()
     }
 
-    pub(crate) fn insert(&self, pattern: Utf16String, flags: RegExpFlags, regex: Rc<EcmaScriptRegex>) {
-        self.regexes
-            .borrow_mut()
-            .insert(RegexCacheKey { pattern, flags }, regex);
+    pub(crate) fn insert(&self, key: RegexCacheKey, regex: Rc<EcmaScriptRegex>) {
+        self.regexes.borrow_mut().insert(key, regex);
     }
 
     /// Lets go of every regex, for a process that is short of memory.
@@ -291,10 +285,13 @@ fn get_or_compile_regex(vm: &Vm, regexp_object: &RegExpObject) -> Option<Rc<Ecma
         return Some(cached);
     }
 
-    let pattern = regexp_object.pattern();
     let flag_bits = regexp_object.flag_bits();
+    let key = RegexCacheKey {
+        pattern: regexp_object.pattern(),
+        flags: flag_bits,
+    };
 
-    if let Some(cached) = vm.regex_cache().get(&pattern, flag_bits) {
+    if let Some(cached) = vm.regex_cache().get(&key) {
         regexp_object.set_cached_regex(Some(Rc::clone(&cached)));
         return Some(cached);
     }
@@ -304,14 +301,14 @@ fn get_or_compile_regex(vm: &Vm, regexp_object: &RegExpObject) -> Option<Rc<Ecma
 
     // Normalize non-ASCII code units to ASCII escapes before compiling the pattern.
     let mut pattern_code_units = Vector::new();
-    Utf16View::of_string(&pattern).append_to(&mut pattern_code_units);
+    Utf16View::of_string(&key.pattern).append_to(&mut pattern_code_units);
     let normalized_pattern = parse_regex_pattern(&pattern_code_units, unicode, unicode_sets).ok()?;
 
     let compiled =
         EcmaScriptRegex::compile(Utf16View::Utf16(&normalized_pattern), compile_flags_for(flag_bits)).ok()?;
 
     let compiled = Rc::new(compiled);
-    vm.regex_cache().insert(pattern, flag_bits, Rc::clone(&compiled));
+    vm.regex_cache().insert(key, Rc::clone(&compiled));
     regexp_object.set_cached_regex(Some(Rc::clone(&compiled)));
     Some(compiled)
 }
