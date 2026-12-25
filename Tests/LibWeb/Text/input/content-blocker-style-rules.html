@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="./include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        // Rules that set a style only apply if they name a site.
+        const site = location.hostname;
+        for (const rule of [
+            ":style(opacity: 0.5)",
+            " { opacity: 0.5 }",
+            ":style(opacity: 0.5; background: linear-gradient(red, blue))",
+            ":style(opacity: 0.5; background-image: none)",
+            ":style(opacity: 0.5; background: var(--color, red))",
+            `:style(opacity: 0.5; content: "{")`,
+            ":style(opacity: 0.5; background: url(image.png))",
+            ":style(opacity: 0.5; background: URL('image.png'))",
+            ":style(opacity: 0.5; background: url(data:image/png,))",
+            String.raw`:style(opacity: 0.5; background: u\72l(image.png))`,
+            `:style(opacity: 0.5; background: src("image.png"))`,
+            `:style(opacity: 0.5; background: image-set("image.png" 1x))`,
+            `:style(opacity: 0.5; background: -webkit-image-set("image.png" 1x))`,
+            ":style(opacity: 0.5; --image: url(image.png); background: var(--image))",
+            ":style(opacity: 0.5; cursor: url(image.png), auto)",
+            ":style(opacity: 0.5; /* comment */)",
+            ":style(opacity: 0.5 } #target { color: red)",
+            `:style(opacity: 0.5; content: ")`,
+            " { opacity: 0.5; background: url(image.png) }",
+            "{ opacity: 0.5; background: url(image.png) } a",
+        ]) {
+            internals.setContentBlockers(`${site}###target${rule}\n${site}###target:style(z-index: 1)`);
+            const { opacity, zIndex } = getComputedStyle(target);
+            println(`${rule}: ${opacity === "1" ? "ignored" : "applied"}${zIndex === "1" ? "" : ", next rule lost"}`);
+        }
+        internals.setContentBlockers("");
+    });
+</script>
