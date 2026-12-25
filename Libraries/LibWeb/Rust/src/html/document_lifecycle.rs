@@ -130,6 +130,7 @@ pub enum DocumentLifecycleQuery {
     NavigableHasOngoingNavigation,
     WindowHasStickyActivation,
     ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless,
+    WasFetchedByPost,
 }
 
 type ReceiveNavigable = unsafe extern "C" fn(context: *mut c_void, navigable: RawNavigableRef);
@@ -190,7 +191,7 @@ pub(super) fn run(_: &mut MainThread<'_>, document: NodeRef, operation: Operatio
     unsafe { web_dom_document_run_lifecycle_operation(document, operation) };
 }
 
-fn query(_: &mut MainThread<'_>, document: NodeRef, query: Query) -> bool {
+pub(super) fn query(_: &mut MainThread<'_>, document: NodeRef, query: Query) -> bool {
     // SAFETY: The document is live.
     unsafe { web_dom_document_answer_lifecycle_query(document, query) }
 }

@@ -1122,6 +1122,7 @@ public:
     void make_unsalvageable(StringView reason);
 
     void run_lifecycle_operation(RustFFI::DocumentLifecycleOperation);
+    void create_active_refresh_timer(AK::Duration time, URL::URL url_record, bool meta_is_given);
     bool answer_lifecycle_query(RustFFI::DocumentLifecycleQuery) const;
     bool cancel_navigation_fetch();
     bool cancel_other_fetches();
@@ -1156,8 +1157,6 @@ public:
     void stop_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
     // Whether the last update of intersection observations found the video near enough to the viewport to be shown.
     bool video_intersects_viewport(HTML::HTMLVideoElement const&) const;
-
-    void shared_declarative_refresh_steps(Utf16View input, GC::Ptr<HTML::HTMLMetaElement const> meta_element = nullptr);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }
@@ -1856,10 +1855,6 @@ private:
     GC::Ptr<IntersectionObserver::IntersectionObserver> m_video_viewport_intersection_observer;
 
     GC::Ptr<GC::ForeignCell> m_resize_observers;
-
-    // https://html.spec.whatwg.org/multipage/semantics.html#will-declaratively-refresh
-    // A Document object has an associated will declaratively refresh (a boolean). It is initially false.
-    bool m_will_declaratively_refresh { false };
 
     RefPtr<Core::Timer> m_active_refresh_timer;
     RefPtr<Core::Timer> m_compositor_animation_wakeup_timer;

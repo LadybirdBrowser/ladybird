@@ -415,8 +415,6 @@ pub struct ElementStepHooks {
     pub obtain_supported_color_schemes: extern "C" fn(document: RawNodeRef),
     /// See [`set_referrer_policy_from_meta_content`].
     pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
-    /// See [`run_shared_declarative_refresh_steps`].
-    pub run_shared_declarative_refresh_steps: unsafe extern "C" fn(meta_element: RawNodeRef, input: usize),
     /// See [`enforce_meta_content_security_policy`].
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
     /// See [`first_base_elements_changed`].
@@ -2651,22 +2649,6 @@ pub(crate) fn set_referrer_policy_from_meta_content(
     // SAFETY: The callback is called on the main thread with a live document and a live string.
     unsafe {
         (hooks(main_thread).element_steps.set_referrer_policy_from_meta_content)(document, content.raw_identity());
-    }
-}
-
-/// Runs the shared declarative refresh steps with the node document of `meta_element`, `input`, and `meta_element`.
-/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#shared-declarative-refresh-steps
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn run_shared_declarative_refresh_steps(
-    main_thread: &mut MainThread<'_>,
-    meta_element: NodeRef,
-    input: &ak::Utf16String,
-) {
-    // SAFETY: The callback is called on the main thread with a live meta element and a live string.
-    unsafe {
-        (hooks(main_thread).element_steps.run_shared_declarative_refresh_steps)(meta_element, input.raw_identity());
     }
 }
 

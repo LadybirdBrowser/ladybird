@@ -552,7 +552,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
         auto value = TextCodec::isomorphic_decode_to_utf16(maybe_refresh.value());
 
         // 2. Run the shared declarative refresh steps with document and value.
-        document->shared_declarative_refresh_steps(value, nullptr);
+        RustFFI::rust_html_shared_declarative_refresh_steps(document.ptr(), value.raw_identity());
     }
 
     // FIXME: 24. If navigationParams's commit early hints is not null, then call navigationParams's commit early hints
@@ -4496,6 +4496,10 @@ bool Document::answer_lifecycle_query(RustFFI::DocumentLifecycleQuery query) con
         return HTML::relevant_window(*this).has_sticky_activation();
     case RustFFI::DocumentLifecycleQuery::ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless:
         return showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless();
+    case RustFFI::DocumentLifecycleQuery::WasFetchedByPost: {
+        auto active_entry = navigable()->active_session_history_entry();
+        return active_entry && active_entry->document_state()->resource().has<HTML::POSTResource>();
+    }
     }
     VERIFY_NOT_REACHED();
 }
@@ -4929,95 +4933,12 @@ bool Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) co
     return m_video_viewport_intersection_observer->target_is_intersecting(const_cast<HTML::HTMLVideoElement&>(video));
 }
 
-// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
-void Document::shared_declarative_refresh_steps(Utf16View input, GC::Ptr<HTML::HTMLMetaElement const> meta_element)
+void Document::create_active_refresh_timer(AK::Duration time, URL::URL url_record, bool meta_is_given)
 {
-    // 1. If document's will declaratively refresh is true, then return.
-    if (m_will_declaratively_refresh)
-        return;
-
-    // AD-HOC: A destroyed document never refreshes. A script that holds on to it can still insert a meta element into
-    //         it, and nothing would stop a timer started now until the document is collected.
-    if (has_been_destroyed())
-        return;
-
-    // NB: Steps 2 to 11.1, up to the parsing of urlString, run in Rust/src/html/microsyntaxes.rs.
-    u32 time = 0;
-    bool has_url_string = false;
-    size_t url_string_start = 0;
-    size_t url_string_length = 0;
-    bool should_refresh = input.has_latin1_storage()
-        ? RustFFI::rust_html_parse_declarative_refresh(input.latin1_span().data(), nullptr, input.length_in_code_units(), &time, &has_url_string, &url_string_start, &url_string_length)
-        : RustFFI::rust_html_parse_declarative_refresh(nullptr, reinterpret_cast<u16 const*>(input.utf16_span().data()), input.length_in_code_units(), &time, &has_url_string, &url_string_start, &url_string_length);
-    if (!should_refresh)
-        return;
-
-    // 9. Let urlRecord be document's URL.
-    auto url_record = url();
-
-    // 11. If position is not past the end of input, then:
-    if (has_url_string) {
-        // 11. Parse: Set urlRecord to the result of encoding-parsing a URL given urlString, relative to document.
-        // 12. If urlRecord is failure, then return.
-        auto maybe_url_record = encoding_parse_url(input.substring_view(url_string_start, url_string_length));
-        if (!maybe_url_record.has_value())
-            return;
-
-        url_record = maybe_url_record.release_value();
-
-        // 13. If urlRecord's scheme is "javascript", then return.
-        if (url_record.scheme() == "javascript"sv)
-            return;
-    }
-
-    // 12. Set document's will declaratively refresh to true.
-    m_will_declaratively_refresh = true;
-
-    // 13. Perform one or more of the following steps:
-    // - After the refresh has come due (as defined below), if the user has not canceled the redirect and, if meta is
-    //   given, document's active sandboxing flag set does not have the sandboxed automatic features browsing context
-    //   flag set, then navigate document's node navigable to urlRecord using document, with historyHandling set to
-    //   "replace".
-    m_active_refresh_timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(time), [this, has_meta_element = !!meta_element, url_record = move(url_record)]() {
-        // AD-HOC: Navigate from a task, so that the refresh comes after the tasks that "completely finish loading"
-        //         queued, such as the one that fires the load event at the container, as the refresh is due only
-        //         after the document has completely loaded.
-        HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }, has_meta_element, url_record), [](auto& document, auto& has_meta_element, auto& url_record) {
-            if (has_meta_element && has_flag(document->active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedAutomaticFeatures))
-                return;
-
-            auto navigable = document->navigable();
-            if (!navigable || navigable->has_been_destroyed())
-                return;
-
-            // INTEROP: Other engines reload the document where the refresh is to its own URL. A reload of a document that a
-            //          POST request fetched would send that request again, so such a document navigates instead.
-            auto active_entry = navigable->active_session_history_entry();
-            auto fetched_by_post = active_entry && active_entry->document_state()->resource().template has<HTML::POSTResource>();
-            if (url_record == document->url() && !fetched_by_post) {
-                navigable->reload();
-                return;
-            }
-
-            MUST(navigable->navigate({ .url = url_record, .source_document = document, .history_handling = HTML::NavigationHistoryBehavior::Replace }));
-        }));
+    m_active_refresh_timer = Core::Timer::create_single_shot(time, [this, url_record = move(url_record), meta_is_given] {
+        auto rust_url_record = url_record.to_rust();
+        RustFFI::rust_html_declarative_refresh_came_due(this, &rust_url_record, meta_is_given);
     });
-
-    // For the purposes of the previous paragraph, a refresh is said to have come due as soon as the later of the
-    // following two conditions occurs:
-
-    // - At least time seconds have elapsed since document's completely loaded time, adjusted to take into
-    //   account user or user agent preferences.
-    // m_active_refresh_timer is started in completely_finished_loading after setting the completely loaded time.
-
-    // - If meta is given, at least time seconds have elapsed since meta was inserted into the document document,
-    // adjusted to take into account user or user agent preferences.
-    // NOTE: This is only done if completely loaded time has a value because shared_declarative_refresh_steps is called
-    // by HTMLMetaElement::inserted and if the document hasn't finished loading when the meta element was inserted,
-    // then the document completely finishing loading will _always_ come after inserting the meta element.
-    if (meta_element && is_completely_loaded()) {
-        m_active_refresh_timer->start();
-    }
 }
 
 void Document::cancel_active_refresh()
@@ -7174,6 +7095,13 @@ void web_dom_document_set_unload_of_replaced_document(Node* document, void* unlo
         .unload_event_start_time = unload_event_start_time,
         .unload_event_end_time = unload_event_end_time,
     };
+}
+
+void web_dom_document_create_active_refresh_timer(Node* document, u32 time, void const* url_record, bool meta_is_given)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(url_record));
+    as<Document>(*document).create_active_refresh_timer(AK::Duration::from_seconds(time), move(url), meta_is_given);
 }
 
 void web_html_fire_a_page_transition_event(Node* document, size_t event_name, bool persisted)

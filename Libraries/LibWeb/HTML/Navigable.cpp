@@ -293,6 +293,11 @@ void web_html_local_navigable_stop_delaying_load_events(HTML::LocalNavigable* na
     navigable->set_delaying_load_events(false);
 }
 
+void web_html_local_navigable_reload(HTML::LocalNavigable* navigable)
+{
+    navigable->reload();
+}
+
 void web_html_inform_the_navigation_api_about_child_navigable_destruction(HTML::LocalNavigable* navigable)
 {
     navigable->inform_the_navigation_api_about_child_navigable_destruction();
