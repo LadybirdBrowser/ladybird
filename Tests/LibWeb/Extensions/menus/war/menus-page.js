@@ -74,7 +74,8 @@ const commands = {
         return id;
     },
     async order() {
-        browser.menus.create({ id: "first", title: "First", contexts: ["audio"] });
+        // Moving an item without specifying contexts picks up the contexts of its new parent.
+        browser.menus.create({ id: "first", title: "First", contexts: ["video"] });
         browser.menus.create({ id: "second", title: "Second", contexts: ["audio"] });
         report(`move first: ${await describe(browser.menus.update("first", { parentId: "second" }))}`);
     },

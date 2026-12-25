@@ -389,8 +389,8 @@ impl ExtensionMenus {
                 if self.depth_of(Some(parent)) + height > MAX_DEPTH {
                     return Err(format!("A menu goes at most {MAX_DEPTH} levels deep"));
                 }
-                // NB: As in the other browser, a new item without contexts of its own takes those of its parent.
-                if is_new && properties.get("contexts").is_none_or(Value::is_null) {
+                // When creating or moving an item, omitted contexts are inherited from its parent.
+                if properties.get("contexts").is_none_or(Value::is_null) {
                     item.contexts = self.items[index].contexts;
                 }
             }
