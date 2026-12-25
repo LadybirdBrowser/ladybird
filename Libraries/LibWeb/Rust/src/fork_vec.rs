@@ -26,9 +26,8 @@ use std::sync::{Arc, OnceLock, Weak};
 /// What a vector saved of its rows while a fork made from it, or the log after it, was alive.
 struct Log<T> {
     rows_at_fork: usize,
-    /// Each saved row by its index, or where the vector saves rows with their segment (see [`ForkVec::SAVES_SEGMENTS`]),
-    /// each saved segment by its index. In a box of its own, so that a reference a fork holds stays good as the log
-    /// grows.
+    /// Each saved segment (see [`ForkVec::ROWS_PER_SEGMENT`]) by its index. In a box of its own, so that a reference a
+    /// fork holds stays good as the log grows.
     saved: UnsafeCell<FastMap<usize, Box<[T]>>>,
     /// The log of the next fork, which saved what this log leaves out from when that fork was made.
     next: UnsafeCell<Option<Arc<Log<T>>>>,
@@ -42,9 +41,6 @@ struct ForkSide<T> {
     default_row: OnceLock<T>,
 }
 
-/// How many rows a segment of a vector holds: a row that owns nothing beside itself is saved with its segment.
-const ROWS_PER_SEGMENT: usize = 256;
-
 pub(crate) struct ForkVec<T> {
     /// The rows of the vector, which a fork reads none of here: its `len` is 0, so it leaves the fast path.
     rows: *mut T,
@@ -55,8 +51,7 @@ pub(crate) struct ForkVec<T> {
     /// How many rows the newest fork was made with, and 0 without a log: a write to a row past them saves nothing, and
     /// so does not ask whether a fork still reads the log.
     rows_at_newest_fork: Cell<usize>,
-    /// Which segments the log of the newest fork saved, a bit each, where the vector saves rows with their segment: a
-    /// write to a row of one of them saves nothing again.
+    /// Which segments the log of the newest fork saved, a bit each: a write to a row of one of them saves nothing again.
     segments_saved_since_newest_fork: UnsafeCell<Vec<u64>>,
     fork: Option<Box<ForkSide<T>>>,
 }
@@ -83,10 +78,10 @@ impl<T> Default for ForkVec<T> {
 }
 
 impl<T: Clone + Default> ForkVec<T> {
-    /// Whether a row is saved with its segment: a row that owns nothing beside itself copies as its bytes do, so its
-    /// segment copies for little more than one row, and a vector writes many rows near each other, as a build filling
-    /// the free slots of a chunk does.
-    const SAVES_SEGMENTS: bool = !std::mem::needs_drop::<T>();
+    /// How many rows are saved together: a row that owns nothing beside itself copies as its bytes do, so its segment
+    /// copies for little more than one row, and a vector writes many rows near each other, as a build filling the free
+    /// slots of a chunk does. Any other row is a segment of its own.
+    const ROWS_PER_SEGMENT: usize = if std::mem::needs_drop::<T>() { 1 } else { 256 };
 
     fn storage_mut(&mut self) -> &mut Vec<T> {
         // SAFETY: `&mut self` and holding the slot rule out any other reference into the rows.
@@ -132,8 +127,8 @@ impl<T: Clone + Default> ForkVec<T> {
         let mut log = &fork.log;
         loop {
             // SAFETY: Only the vector writes the log, and not while this reference lives: see the module documentation.
-            if let Some(saved) = unsafe { &*log.saved.get() }.get(&Self::saved_key(index)) {
-                return saved.get(Self::saved_offset(index));
+            if let Some(saved) = unsafe { &*log.saved.get() }.get(&(index / Self::ROWS_PER_SEGMENT)) {
+                return saved.get(index % Self::ROWS_PER_SEGMENT);
             }
             // SAFETY: As above.
             match unsafe { &*log.next.get() } {
@@ -169,7 +164,7 @@ impl<T: Clone + Default> ForkVec<T> {
             return false;
         }
         // SAFETY: Only the vector writes the log, and `&mut self` rules out any other reference into it.
-        !unsafe { &*log.saved.get() }.contains_key(&Self::saved_key(index))
+        !unsafe { &*log.saved.get() }.contains_key(&(index / Self::ROWS_PER_SEGMENT))
     }
 
     /// The log of the newest fork, forgetting it once no fork reads it.
@@ -189,35 +184,17 @@ impl<T: Clone + Default> ForkVec<T> {
         }
     }
 
-    /// Where a log keeps what it saved of the row at `index`, and where in that the row is.
-    fn saved_key(index: usize) -> usize {
-        if Self::SAVES_SEGMENTS {
-            index / ROWS_PER_SEGMENT
-        } else {
-            index
-        }
-    }
-
-    fn saved_offset(index: usize) -> usize {
-        if Self::SAVES_SEGMENTS {
-            index % ROWS_PER_SEGMENT
-        } else {
-            0
-        }
-    }
-
     fn segment_saved_since_newest_fork(&mut self, segment: usize) -> bool {
-        Self::SAVES_SEGMENTS
-            && self
-                .segments_saved_since_newest_fork
-                .get_mut()
-                .get(segment / 64)
-                .is_some_and(|word| word & (1 << (segment % 64)) != 0)
+        self.segments_saved_since_newest_fork
+            .get_mut()
+            .get(segment / 64)
+            .is_some_and(|word| word & (1 << (segment % 64)) != 0)
     }
 
     #[cold]
     fn save_row_in_log(&mut self, index: usize) {
-        if self.segment_saved_since_newest_fork(index / ROWS_PER_SEGMENT) {
+        let segment = index / Self::ROWS_PER_SEGMENT;
+        if self.segment_saved_since_newest_fork(segment) {
             return;
         }
         // NB: The last fork reading the log may go on another thread at any moment, so this holds it.
@@ -227,29 +204,19 @@ impl<T: Clone + Default> ForkVec<T> {
         if index >= log.rows_at_fork {
             return;
         }
-        if Self::SAVES_SEGMENTS {
-            let segment = index / ROWS_PER_SEGMENT;
-            // NB: The segment holds every row of it the fork reads: a write to any of them, a pop included, saves it
-            //     before it changes.
-            // SAFETY: Only the vector writes the log, and `&mut self` rules out any other reference into it.
-            unsafe { &mut *log.saved.get() }.entry(segment).or_insert_with(|| {
-                let rows = self.storage_mut();
-                let start = segment * ROWS_PER_SEGMENT;
-                rows[start..rows.len().min(start + ROWS_PER_SEGMENT)].into()
-            });
-            let saved = self.segments_saved_since_newest_fork.get_mut();
-            if saved.len() <= segment / 64 {
-                saved.resize(segment / 64 + 1, 0);
-            }
-            saved[segment / 64] |= 1 << (segment % 64);
-            return;
-        }
+        // NB: The segment holds every row of it the fork reads: a write to any of them, a pop included, saves it before
+        //     it changes.
         // SAFETY: Only the vector writes the log, and `&mut self` rules out any other reference into it.
-        let saved = unsafe { &mut *log.saved.get() };
-        // SAFETY: `index` is a row of the storage, which the caller checked.
-        saved
-            .entry(index)
-            .or_insert_with(|| Box::new([unsafe { (*self.rows.add(index)).clone() }]));
+        unsafe { &mut *log.saved.get() }.entry(segment).or_insert_with(|| {
+            let rows = self.storage_mut();
+            let start = segment * Self::ROWS_PER_SEGMENT;
+            rows[start..rows.len().min(start + Self::ROWS_PER_SEGMENT)].into()
+        });
+        let saved = self.segments_saved_since_newest_fork.get_mut();
+        if saved.len() <= segment / 64 {
+            saved.resize(segment / 64 + 1, 0);
+        }
+        saved[segment / 64] |= 1 << (segment % 64);
     }
 
     #[cold]
@@ -319,13 +286,9 @@ impl<T: Clone + Default> ForkVec<T> {
         let Some(log) = self.live_log() else {
             return;
         };
+        let entries = rows.min(log.rows_at_fork.div_ceil(Self::ROWS_PER_SEGMENT));
         // SAFETY: Only the vector writes the log, and `&mut self` rules out any other reference into it. The rows it
         //         saved are boxes of their own, which growing the log does not move.
-        let entries = if Self::SAVES_SEGMENTS {
-            rows.min(log.rows_at_fork.div_ceil(ROWS_PER_SEGMENT))
-        } else {
-            rows
-        };
         unsafe { &mut *log.saved.get() }.reserve(entries);
     }
 
@@ -419,11 +382,9 @@ impl<T: Clone + Default> Clone for ForkVec<T> {
         let current = unsafe { &mut *self.log.get() };
         let previous = current.replace(Arc::downgrade(&log));
         self.rows_at_newest_fork.set(self.len);
-        if Self::SAVES_SEGMENTS {
-            // SAFETY: As above.
-            // NB: The words take their room as segments are saved, so that a fork allocates nothing for them.
-            unsafe { &mut *self.segments_saved_since_newest_fork.get() }.fill(0);
-        }
+        // SAFETY: As above.
+        // NB: The words take their room as segments are saved, so that a fork allocates nothing for them.
+        unsafe { &mut *self.segments_saved_since_newest_fork.get() }.fill(0);
         if let Some(previous) = previous.as_ref().and_then(Weak::upgrade) {
             // SAFETY: As above.
             unsafe { *previous.next.get() = Some(Arc::clone(&log)) };
