@@ -83,13 +83,13 @@ public:
 
     static void environment_was_discarded(Web::HTML::EnvironmentId const&);
 
-    using NavigationFetchEventId = u64;
-    Optional<NavigationFetchEventId> handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&, Web::Fetch::Infrastructure::Request const&, NavigationFrame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete);
+    using HubFetchEventId = u64;
+    Optional<HubFetchEventId> handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&, Web::Fetch::Infrastructure::Request const&, NavigationFrame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete);
 
-    // The navigation's fetch was stopped before its fetch event settled, so on_complete never runs.
-    void cancel_fetch_event_of_navigation(NavigationFetchEventId);
+    // The fetch was stopped before its fetch event settled, so on_complete never runs.
+    void cancel_hub_fetch_event(HubFetchEventId);
 
-    void cancel_navigation_preload(NavigationFetchEventId);
+    void cancel_navigation_preload(HubFetchEventId);
     Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match_reserved_client_of_worker(ServiceWorkerClientEnvironment const&, URL::URL const& url);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> reserved_client_became_window(Web::HTML::EnvironmentId const& reserved_client_id, Web::HTML::EnvironmentId const& window_id);
     static void environment_became_execution_ready(Web::HTML::EnvironmentId const&);
@@ -208,13 +208,14 @@ private:
         RefPtr<Web::ServiceWorker::FetchEventChannel> fetch_channel_of_hub;
     };
 
-    struct NavigationFetchEvent {
+    struct HubFetchEvent {
         Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
         Web::HTML::EnvironmentId reserved_client;
         Function<void(Web::ServiceWorker::FetchEventResult)> on_complete;
     };
-    void service_worker_stopped_before_navigation_fetch_event_settled(NavigationFetchEventId);
+    Optional<HubFetchEventId> handle_fetch(Optional<Partition> const&, Web::HTML::EnvironmentId const& reserved_client, Web::Fetch::Infrastructure::Request const&, NavigationFrame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete);
+    void service_worker_stopped_before_hub_fetch_event_settled(HubFetchEventId);
 
     // https://w3c.github.io/ServiceWorker/#dfn-service-worker-client
     struct ControlledClient {
@@ -475,15 +476,15 @@ private:
     Vector<WaitingClientsGet> m_clients_gets_waiting_for_execution_ready;
     ServiceWorkerCacheStorage m_cache_storage;
 
-    HashMap<NavigationFetchEventId, NavigationFetchEvent> m_navigation_fetch_events;
+    HashMap<HubFetchEventId, HubFetchEvent> m_hub_fetch_events;
 
     struct NavigationPreload {
         NonnullRefPtr<ServiceWorkerNavigationPreload> preload;
         Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
     };
-    HashMap<NavigationFetchEventId, NavigationPreload> m_navigation_preloads;
-    NavigationFetchEventId m_next_navigation_fetch_event_id { 0 };
+    HashMap<HubFetchEventId, NavigationPreload> m_navigation_preloads;
+    HubFetchEventId m_next_hub_fetch_event_id { 0 };
 
     Web::ServiceWorker::ServiceWorkerRegistrationId m_next_registration_id { 0 };
     Web::ServiceWorker::ServiceWorkerId m_next_service_worker_id { 0 };
