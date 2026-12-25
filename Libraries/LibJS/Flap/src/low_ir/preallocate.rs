@@ -42,6 +42,9 @@ pub(crate) fn materialize_program_counter_reads(instructions: &mut Vec<Instructi
                 )
         });
         if is_assigned {
+            if description.is_call && !description.terminal {
+                return Err("a call between an assignment to 'pc' and the dispatch on it would lose 'pc'".to_string());
+            }
             // The assignment stays live until the terminator dispatches on it.
             is_assigned = !description.terminal;
             index += 1;

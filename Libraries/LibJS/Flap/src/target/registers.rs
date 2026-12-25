@@ -268,8 +268,9 @@ pub(crate) mod aarch64 {
 ///   materialization, dispatch tail, pair-memory base computation), and
 ///   d16 is FPR scratch for double-to-int32 round-trip checks. x21
 ///   caches `pb + pc` for fast dispatch. x22 holds the int32 tag, x23 the
-///   primitive storage cage mask and x24 the heap region base. None of these
-///   are addressable by DSL name.
+///   primitive storage cage mask, x24 the heap region base and x25 the object
+///   tag. None of these are addressable by DSL name. x17 holds `pc` from where
+///   a handler assigns it to where the handler dispatches on it.
 pub(crate) struct TargetRegisterInfo {
     pub(crate) interpreter: [Option<PhysicalRegister>; InterpreterRegister::COUNT],
     pub(crate) temporaries: &'static [PhysicalRegister],
@@ -328,7 +329,7 @@ pub(crate) const X86_64_REGS: TargetRegisterInfo = TargetRegisterInfo {
 
 pub(crate) const AARCH64_REGS: TargetRegisterInfo = TargetRegisterInfo {
     interpreter: [
-        Some(aarch64::X25),
+        Some(aarch64::X17),
         Some(aarch64::X26),
         Some(aarch64::X27),
         Some(aarch64::X28),
