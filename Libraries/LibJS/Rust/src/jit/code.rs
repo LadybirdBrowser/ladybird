@@ -271,9 +271,9 @@ impl JitCode {
         defer_gc: &DeferGc<'_>,
     ) -> Self {
         let entry = entry_at(&memory, 0);
-        let addresses: Vec<u64> = embedded_cells.iter().map(|cell| cell.as_ptr() as u64).collect();
-        let mut slots: CellSlots = addresses.iter().map(|&address| (address, None)).collect();
-        let (embedded_cells, function_cells) = split_function_cells(embedded_cells, &mut slots, defer_gc);
+        let mut slots: CellSlots = embedded_cells.iter().map(|cell| (cell.as_ptr() as u64, None)).collect();
+        let (embedded_cells, function_cells, relocated_cells) =
+            split_function_cells(embedded_cells, &mut slots, defer_gc);
         // NB: Inlining a particular function embeds it. For calls guarded by shared
         //     code, exits recover the actual closure from the frame. Drop samples
         //     that no call needs so the snapshot does not retain their environments.
@@ -284,16 +284,6 @@ impl JitCode {
                 snapshot.function = None;
             }
         }
-        let relocated_cells = addresses
-            .into_iter()
-            .map(|address| {
-                let slot = slots[&address].expect("the code keeps every cell it embeds");
-                RelocatedCell {
-                    held: Cell::new(address),
-                    slot,
-                }
-            })
-            .collect();
         Self {
             exit_count: Cell::new(0),
             interpreted_frames: RefCell::new(HashMap::default()),
@@ -622,12 +612,13 @@ type CellSlots = HashMap<u64, Option<CellSlot>>;
 type FunctionCells = Vec<(Gc<CellHeader>, Gc<CellHeader>)>;
 
 /// Splits the cells that belong to an ECMAScript function among `embedded_cells` off them (see
-/// `JitCode::function_cells`), returning the other embedded cells and those cells, with their functions.
+/// `JitCode::function_cells`), returning the other embedded cells, those cells with their functions, and where the code
+/// keeps each cell that it embeds, in the order of `embedded_cells`.
 fn split_function_cells(
     mut embedded_cells: Vec<Gc<CellHeader>>,
     slots: &mut CellSlots,
     _defer_gc: &DeferGc<'_>,
-) -> (Vec<Gc<CellHeader>>, FunctionCells) {
+) -> (Vec<Gc<CellHeader>>, FunctionCells, Vec<RelocatedCell>) {
     // The relocation table initially names exactly the embedded cells, with no slots assigned.
     // Finish testing membership before adding environments that the code does not embed directly.
     let mut function_cells = Vec::new();
@@ -658,18 +649,22 @@ fn split_function_cells(
             .get_or_insert(CellSlot::Function(index(position)));
     }
     let mut retained = 0;
+    let mut relocated_cells = Vec::with_capacity(embedded_cells.len());
     embedded_cells.retain(|cell| {
-        let slot = slots
-            .get_mut(&(cell.as_ptr() as u64))
-            .expect("every embedded cell has an entry");
-        if matches!(slot, Some(CellSlot::Function(_))) {
-            return false;
-        }
-        slot.get_or_insert(CellSlot::Embedded(index(retained)));
-        retained += 1;
-        true
+        let address = cell.as_ptr() as u64;
+        let slot = *slots
+            .get_mut(&address)
+            .expect("every embedded cell has an entry")
+            .get_or_insert(CellSlot::Embedded(index(retained)));
+        relocated_cells.push(RelocatedCell {
+            held: Cell::new(address),
+            slot,
+        });
+        let is_retained = matches!(slot, CellSlot::Embedded(_));
+        retained += usize::from(is_retained);
+        is_retained
     });
-    (embedded_cells, function_cells)
+    (embedded_cells, function_cells, relocated_cells)
 }
 
 /// The realm of a realm, a shape or an object, which code that embeds the cell keeps alive only while the realm is
