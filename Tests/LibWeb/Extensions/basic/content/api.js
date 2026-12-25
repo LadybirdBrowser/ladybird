@@ -71,7 +71,10 @@
         await browser.runtime.sendMessage({ kind: "setSessionThenLocal", key: sessionKey });
         await sawLocal;
         report(`storage areas that changed: ${areas.join(", ")}`);
-        report(`getManifest: ${browser.runtime.getManifest().name}`);
+        const manifest = browser.runtime.getManifest();
+        report(`getManifest: ${manifest.name}`);
+        const entry = manifest.content_scripts.find(script => script.css?.length);
+        report(`content script URLs: ${entry.js[0]}, ${entry.css[0]}`);
         await browser.storage.local.remove(key);
         const port = browser.runtime.connect({ name: "echo:content script" });
         const echoed = new Promise(resolve => port.onMessage.addListener(resolve));

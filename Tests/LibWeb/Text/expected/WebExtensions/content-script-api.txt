@@ -13,6 +13,7 @@ storage: "stored"
 storage.session: object
 storage areas that changed: local, local
 getManifest: Basic test extension
+content script URLs: moz-extension://c0ffee00-0000-4000-8000-000000000001/content/end.js, moz-extension://c0ffee00-0000-4000-8000-000000000001/content/style.css
 port: from a content script, sender tab object
 frame sender: url true, frameId true
 to the top frame: {"answer":"top","fromExtensionPage":true,"senderId":true}
