@@ -66,7 +66,7 @@ def has_legacy_override_built_ins_interface_extended_attribute(interface: Interf
     return "LegacyOverrideBuiltIns" in interface.extended_attributes
 
 
-# The fields of LegacyPlatformObjectInfo (LibWeb/Bindings/PlatformObject.h), in declaration order.
+# The fields of LegacyPlatformObjectInfo (LibWeb/Bindings/Rust/src/bindings/platform_object.rs), in declaration order.
 LEGACY_PLATFORM_OBJECT_INFO_FIELDS = (
     "supports_indexed_properties",
     "supports_named_properties",

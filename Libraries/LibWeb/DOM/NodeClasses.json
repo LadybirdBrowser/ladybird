@@ -35,7 +35,7 @@
                     "HTML::HTMLDivElement": "shell",
                     "HTML::HTMLFieldSetElement": "shell",
                     "HTML::HTMLFontElement": "shell",
-                    "HTML::HTMLFormElement": ["shell", "inlines", "named properties"],
+                    "HTML::HTMLFormElement": ["shell", "inlines"],
                     "HTML::HTMLFrameSetElement": "shell",
                     "HTML::HTMLHRElement": "shell",
                     "HTML::HTMLHeadElement": "shell",

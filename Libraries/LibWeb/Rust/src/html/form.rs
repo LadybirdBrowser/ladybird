@@ -1089,7 +1089,11 @@ pub(crate) fn remove_past_names_of_associated_element(form: NodeRef, element: No
 }
 
 /// Whether `name` is a supported property name of `form`.
-fn is_supported_property_name(main_thread: &MainThread<'_>, form: NodeRef, name: ak::Utf16StringUnits<'_>) -> bool {
+pub(crate) fn is_supported_property_name(
+    main_thread: &MainThread<'_>,
+    form: NodeRef,
+    name: ak::Utf16StringUnits<'_>,
+) -> bool {
     // OPTIMIZATION: This finds whether supported_property_names() has the name without sorting or allocating.
     if let Some(elements) = associated_elements(form) {
         for index in 0..elements.len() {
@@ -1110,7 +1114,7 @@ fn is_supported_property_name(main_thread: &MainThread<'_>, form: NodeRef, name:
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#the-form-element:supported-property-names
-fn supported_property_names(main_thread: &MainThread<'_>, form: NodeRef) -> Vec<ak::Utf16FlyString> {
+pub(crate) fn supported_property_names(main_thread: &MainThread<'_>, form: NodeRef) -> Vec<ak::Utf16FlyString> {
     // The supported property names consist of the names obtained from the following algorithm, in the order obtained
     // from this algorithm:
 
@@ -1286,41 +1290,4 @@ fn as_form(form: NodeRef) -> NodeRef {
 pub extern "C" fn rust_html_form_set_planned_navigation(form: EntryNode<'_>, task_id: u64) {
     let (_, form) = form.enter();
     set_planned_navigation(as_form(form), task_id);
-}
-
-/// Whether the fly string whose raw word is `name` is a supported property name of `node`, a node of a shell class with
-/// named properties, for its Bindings::Wrappable override.
-///
-/// # Safety
-///
-/// The node and the string must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_supported_property_name(node: EntryNode<'_>, name: usize) -> bool {
-    let (main_thread, node) = node.enter();
-    // NB: The form element is the only shell class with named properties.
-    let form = as_form(node);
-    // SAFETY: The caller lends the string for the call.
-    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(name) };
-    is_supported_property_name(&main_thread, form, name.as_units())
-}
-
-/// Calls `append` with `names` and the raw word of each supported property name of `node`, a node of a shell class
-/// with named properties, in order, for its Bindings::Wrappable override, which takes a reference to each.
-///
-/// # Safety
-///
-/// The node must be live, `append` must be callable with `names`, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_supported_property_names(
-    node: EntryNode<'_>,
-    names: *mut c_void,
-    append: unsafe extern "C" fn(names: *mut c_void, name: usize),
-) {
-    let (main_thread, node) = node.enter();
-    // NB: The form element is the only shell class with named properties.
-    let form = as_form(node);
-    for name in supported_property_names(&main_thread, form) {
-        // SAFETY: Guaranteed by the caller, and the string lives for the call.
-        unsafe { append(names, name.raw_identity()) };
-    }
 }
