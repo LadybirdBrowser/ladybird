@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    const throwingPromiseSource = `
+        function promiseWithThrowingReactions(promise) {
+            class ThrowingPromise extends Promise {
+                constructor(executor) {
+                    const fail = () => {
+                        throw new RangeError("thrown by a resolving function");
+                    };
+                    super(() => executor(fail, fail));
+                }
+            }
+            promise.constructor = { [Symbol.species]: ThrowingPromise };
+            return promise;
+        }`;
+    window.eval(throwingPromiseSource);
+
+    let reports = [];
+
+    function recordErrors(global, name) {
+        global.addEventListener("error", event => {
+            event.preventDefault();
+            reports.push(`${name} (${event.message.includes("thrown by a resolving function") ? "message" : event.message}, ${event.error?.name ?? event.error})`);
+        });
+    }
+
+    async function createFrame(name) {
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        frame.srcdoc = `<!DOCTYPE html><script>
+            function callThen(promise, ...handlers) { promise.then(...handlers); }
+            function callResolve(resolve) { resolve(); }
+        <\/script>`;
+        document.body.append(frame);
+        await loaded;
+        recordErrors(frame.contentWindow, name);
+        return frame.contentWindow;
+    }
+
+    promiseTest(async () => {
+        removeTestErrorHandler();
+        recordErrors(window, "top");
+        const a = await createFrame("frame A");
+        const b = await createFrame("frame B");
+
+        const cases = {
+            "then(null, null)": () => {
+                promiseWithThrowingReactions(Promise.resolve()).then(null, null);
+            },
+            "then(null, null) of a rejected promise": () => {
+                promiseWithThrowingReactions(Promise.reject()).then(null, null);
+            },
+            "then() with handlers": () => {
+                promiseWithThrowingReactions(Promise.resolve()).then(() => {}, () => {});
+            },
+            "then() with a handler of frame B": () => {
+                promiseWithThrowingReactions(Promise.resolve()).then(b.Function(""));
+            },
+            "promise of frame A": () => {
+                promiseWithThrowingReactions(a.Promise.resolve()).then(null, null);
+            },
+            "then() of frame B": () => {
+                b.Promise.prototype.then.call(promiseWithThrowingReactions(Promise.resolve()), null, null);
+            },
+            "then() of frame B on a promise of frame A": () => {
+                b.Promise.prototype.then.call(promiseWithThrowingReactions(a.Promise.resolve()), null, null);
+            },
+            "then() called by frame A": () => {
+                a.callThen(promiseWithThrowingReactions(Promise.resolve()), null, null);
+            },
+            "promise resolved by frame A": () => {
+                const { promise, resolve } = Promise.withResolvers();
+                promiseWithThrowingReactions(promise).then(null, null);
+                a.callResolve(resolve);
+            },
+            "promise of frame A resolved by top": () => {
+                const { promise, resolve } = a.Promise.withResolvers();
+                promiseWithThrowingReactions(promise).then(null, null);
+                resolve();
+            },
+            "cross-origin script": async () => {
+                const script = document.createElement("script");
+                script.src = await httpTestServer().createEcho("GET", "/promise-job-exception-reporting.js", {
+                    status: 200,
+                    headers: { "Content-Type": "text/javascript" },
+                    body: `{ ${throwingPromiseSource} promiseWithThrowingReactions(Promise.resolve()).then(null, null); }`,
+                });
+                const loaded = new Promise(resolve => (script.onload = resolve));
+                document.body.append(script);
+                await loaded;
+            },
+        };
+
+        for (const [name, run] of Object.entries(cases)) {
+            reports = [];
+            await run();
+            await timeout(0);
+            println(`${name}: ${reports.join(", ") || "nothing"}`);
+        }
+    });
+</script>
