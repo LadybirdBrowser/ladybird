@@ -149,6 +149,20 @@ impl WrappableMember {
     }
 }
 
+/// Laid out as C++'s GC::Member<GC::ForeignCell>.
+#[repr(transparent)]
+pub struct ForeignCellMember(core::cell::Cell<u32>);
+
+member_fields!(ForeignCellMember);
+
+impl ForeignCellMember {
+    /// The cell the field holds, if any.
+    #[inline(always)]
+    pub(crate) fn get(&self) -> Option<NonNull<c_void>> {
+        member_cell_address(self.0.get())
+    }
+}
+
 /// An object of an interface that the Rust bindings implement, such as a File, which this crate cannot name. It is held
 /// on the stack, which keeps it alive. The bindings check which interface it is of as they read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

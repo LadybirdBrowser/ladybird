@@ -21,6 +21,7 @@ use libjs_rust::api::{
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object};
+use crate::bindings::global_object::{is_service_worker_global_scope, is_worklet_global_scope};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{ReactionSteps, react_to_promise};
 use crate::bindings::realm_data::wrapper_world_if_set_up;
@@ -36,11 +37,6 @@ use crate::html::fetching::{
 };
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::javascript_state_of;
-
-unsafe extern "C" {
-    /// Whether the global object of the settings object implements WorkletGlobalScope or ServiceWorkerGlobalScope.
-    fn web_html_global_object_is_worklet_or_service_worker_global_scope(settings_object: *mut c_void) -> bool;
-}
 
 /// The TypeError that resolving a module specifier threw, with the message.
 fn resolution_error(vm: &Vm, world_realm: Option<Gc<Realm>>, message: Utf16String) -> Value {
@@ -187,9 +183,8 @@ pub(crate) fn host_load_imported_module(
 
     // 2. If settingsObject's global object implements WorkletGlobalScope or ServiceWorkerGlobalScope and loadState is
     //    undefined, then:
-    // SAFETY: The settings object is live.
-    if load_state.is_none()
-        && unsafe { web_html_global_object_is_worklet_or_service_worker_global_scope(settings_object.as_ptr()) }
+    let global_object = settings_object.global_object();
+    if (is_worklet_global_scope(global_object) || is_service_worker_global_scope(global_object)) && load_state.is_none()
     {
         // 1. Perform FinishLoadingImportedModule(referrer, moduleRequest, payload, ThrowCompletion(a new TypeError)).
         let error = ErrorKind::TypeError.create(

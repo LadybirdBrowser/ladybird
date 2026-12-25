@@ -13,6 +13,10 @@ use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libjs_rust::api::{Gc, Object, Realm, Trace, Vm, wrappable_of};
 
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libweb_rust::dom::event_target::{
+    EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_WINDOW,
+    EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_WORKLET_GLOBAL_SCOPE,
+};
 use libweb_rust::html::window::WindowCore;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -27,6 +31,7 @@ use crate::bindings::wrapper::web_bindings_wrappable_interface_name;
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
+use crate::html::dedicated_worker_global_scope::{DedicatedWorkerGlobalScope, DedicatedWorkerGlobalScopeRef};
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::window::{Window, WindowRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
@@ -37,30 +42,9 @@ use crate::page::page_client::CppPageClient;
 use crate::service_worker::service_worker_global_scope::{ServiceWorkerGlobalScope, ServiceWorkerGlobalScopeRef};
 use libweb_rust::dom::bindings::OnMainThread;
 
-unsafe extern "C" {
-    fn web_bindings_wrappable_is_dedicated_worker_global_scope(wrappable: *mut c_void) -> bool;
-    fn web_bindings_wrappable_is_service_worker_global_scope(wrappable: *mut c_void) -> bool;
-    fn web_bindings_wrappable_as_worker_global_scope(wrappable: *mut c_void) -> *mut c_void;
-}
-
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window
 #[derive(Clone, Trace)]
 pub(crate) struct CppWindow(CppCell);
-
-/// The cell of a C++ object that LibWeb returns, or None for a null pointer.
-///
-/// # Safety
-///
-/// `cell` must be null or a live cell of LibWeb's C++ code.
-unsafe fn cell_if_not_null(cell: *mut c_void) -> Option<CppCell> {
-    // SAFETY: The caller passes a live cell.
-    NonNull::new(cell).map(|cell| unsafe { CppCell::from_raw(cell.as_ptr()) })
-}
-
-/// The Bindings::Wrappable that the global object wraps, or null if it wraps none.
-fn wrappable_of_global_object(global_object: Gc<Object>) -> *mut c_void {
-    wrappable_of(&global_object).map_or(core::ptr::null_mut(), NonNull::as_ptr)
-}
 
 /// The value of Web::Bindings::InterfaceName of the interface that the global object implements.
 #[cfg(web_idl_bindings)]
@@ -78,12 +62,18 @@ pub(crate) fn relevant_global_object<T: Wrappable>(object: &T) -> Gc<Object> {
         .global_object()
 }
 
-/// The Window that the global object is, if it is one, as the start of its cell, which the global object keeps alive.
-pub(crate) fn window_cell_of_global_object(global_object: Gc<Object>) -> Option<NonNull<EventTargetCell>> {
+/// The event target that the global object is, if it is one that has any of the EVENT_TARGET_* flags, as the start of its
+/// cell, which the global object keeps alive.
+fn event_target_with_flag_of_global_object(global_object: Gc<Object>, flags: u8) -> Option<NonNull<EventTargetCell>> {
     let wrappable = wrappable_of(&global_object)?;
     // SAFETY: The wrappable slot of a platform object holds a live Bindings::Wrappable, and the bindings run on the
     //         main thread of the realm's agent.
-    unsafe { dom_bindings::wrappable_as_window(OnMainThreadByContract::new(), wrappable) }
+    unsafe { dom_bindings::wrappable_as_event_target_with_flag(OnMainThreadByContract::new(), wrappable, flags) }
+}
+
+/// The Window that the global object is, if it is one, as the start of its cell, which the global object keeps alive.
+pub(crate) fn window_cell_of_global_object(global_object: Gc<Object>) -> Option<NonNull<EventTargetCell>> {
+    event_target_with_flag_of_global_object(global_object, EVENT_TARGET_IS_WINDOW)
 }
 
 /// The Window that the global object is, if it is one.
@@ -110,46 +100,51 @@ pub(crate) fn global_object_is_window(global_object: Gc<Object>) -> bool {
 
 /// The WorkerGlobalScope that the global object is, if it is one.
 pub(crate) fn worker_global_scope_from_global_object(global_object: Gc<Object>) -> Option<WorkerGlobalScopeRef> {
-    // SAFETY: The wrappable is null or live, and LibWeb returns null or the live WorkerGlobalScope that it is.
-    unsafe {
-        let global_scope = web_bindings_wrappable_as_worker_global_scope(wrappable_of_global_object(global_object));
-        (!global_scope.is_null()).then(|| WorkerGlobalScope::of(global_scope))
-    }
+    // SAFETY: The global object keeps the WorkerGlobalScope alive.
+    event_target_with_flag_of_global_object(global_object, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE)
+        .map(|global_scope| unsafe { WorkerGlobalScope::of(global_scope.as_ptr().cast()) })
 }
 
 /// Whether the global object is a DedicatedWorkerGlobalScope, which the [Exposed=DedicatedWorker] members of an
 /// interface exposed elsewhere as well are defined for.
 pub(crate) fn is_dedicated_worker_global_scope(global_object: Gc<Object>) -> bool {
-    // SAFETY: The wrappable is null or live.
-    unsafe { web_bindings_wrappable_is_dedicated_worker_global_scope(wrappable_of_global_object(global_object)) }
+    event_target_with_flag_of_global_object(global_object, EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE).is_some()
+}
+
+/// The DedicatedWorkerGlobalScope that the global object is, if it is one.
+pub(crate) fn dedicated_worker_global_scope_from_global_object(
+    global_object: Gc<Object>,
+) -> Option<DedicatedWorkerGlobalScopeRef> {
+    // SAFETY: The global object keeps the DedicatedWorkerGlobalScope alive.
+    event_target_with_flag_of_global_object(global_object, EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE)
+        .map(|global_scope| unsafe { DedicatedWorkerGlobalScope::of(global_scope.as_ptr().cast()) })
 }
 
 pub(crate) fn is_service_worker_global_scope(global_object: Gc<Object>) -> bool {
-    // SAFETY: The wrappable is null or live.
-    unsafe { web_bindings_wrappable_is_service_worker_global_scope(wrappable_of_global_object(global_object)) }
+    event_target_with_flag_of_global_object(global_object, EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE).is_some()
+}
+
+pub(crate) fn is_worklet_global_scope(global_object: Gc<Object>) -> bool {
+    event_target_with_flag_of_global_object(global_object, EVENT_TARGET_IS_WORKLET_GLOBAL_SCOPE).is_some()
 }
 
 /// The ServiceWorkerGlobalScope that the global object is, if it is one.
 pub(crate) fn service_worker_global_scope_from_global_object(
     global_object: Gc<Object>,
 ) -> Option<ServiceWorkerGlobalScopeRef> {
-    // SAFETY: The global object keeps the ServiceWorkerGlobalScope alive, which is a WorkerGlobalScope.
-    is_service_worker_global_scope(global_object).then(|| unsafe {
-        ServiceWorkerGlobalScope::of(web_bindings_wrappable_as_worker_global_scope(
-            wrappable_of_global_object(global_object),
-        ))
-    })
+    // SAFETY: The global object keeps the ServiceWorkerGlobalScope alive.
+    event_target_with_flag_of_global_object(global_object, EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE)
+        .map(|global_scope| unsafe { ServiceWorkerGlobalScope::of(global_scope.as_ptr().cast()) })
 }
 
 pub(crate) fn window_or_worker_global_scope_from_global_object(
     global_object: Gc<Object>,
 ) -> Option<CppWindowOrWorkerGlobalScope> {
-    if window_from_global_object(global_object).is_some()
-        || worker_global_scope_from_global_object(global_object).is_some()
-    {
-        return Some(CppWindowOrWorkerGlobalScope(relevant_settings_object(global_object)));
-    }
-    None
+    event_target_with_flag_of_global_object(
+        global_object,
+        EVENT_TARGET_IS_WINDOW | EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
+    )
+    .map(|_| CppWindowOrWorkerGlobalScope(relevant_settings_object(global_object)))
 }
 
 impl CppWindow {

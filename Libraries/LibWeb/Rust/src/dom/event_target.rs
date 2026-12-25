@@ -172,6 +172,8 @@ pub const EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE: u8 = 1 << 4;
 pub const EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE: u8 = 1 << 5;
 /// Whether the target is a ServiceWorkerGlobalScope object.
 pub const EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE: u8 = 1 << 6;
+/// Whether the target is a WorkletGlobalScope object.
+pub const EVENT_TARGET_IS_WORKLET_GLOBAL_SCOPE: u8 = 1 << 7;
 
 /// The flag of the embedder flags of the cell of an event target that is no node, which C++ sets as it constructs the
 /// target, so that the bindings can tell an event target from any other wrappable without calling into C++. The

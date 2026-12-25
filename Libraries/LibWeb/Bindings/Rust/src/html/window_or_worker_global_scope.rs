@@ -288,7 +288,7 @@ pub(crate) enum TimerHandler {
     TrustedScript(Ref<TrustedScript>),
 }
 
-/// The global scope that a binding runs on, as LibWeb's exports for the bindings take it: the start of its cell.
+/// The start of the cell of the global scope that a binding runs on.
 #[inline(always)]
 pub(crate) fn global_scope_cell(this: &DomEventTarget) -> *mut c_void {
     core::ptr::from_ref(this.cell()).cast_mut().cast()

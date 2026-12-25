@@ -22,18 +22,13 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_core::DocumentMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::EventTargetPrefix;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::{ForeignCellMember, WrappableMember};
 use crate::stage::MainThread;
 
 /// Laid out as C++'s GC::Member<HTML::WindowEnvironmentSettingsObject>.
 #[derive(Trace)]
 #[repr(transparent)]
 pub struct WindowEnvironmentSettingsObjectMember(WrappableMember);
-
-/// Laid out as C++'s GC::Member<GC::ForeignCell>.
-#[derive(Trace)]
-#[repr(transparent)]
-pub struct WindowStateMember(WrappableMember);
 
 #[derive(Trace)]
 #[repr(C)]
@@ -42,7 +37,7 @@ pub struct WindowCore {
     associated_document: DocumentMember,
     environment_settings_object: WindowEnvironmentSettingsObjectMember,
     /// The Window of Bindings/Rust/src/html/window.rs.
-    state: WindowStateMember,
+    state: ForeignCellMember,
     /// https://w3c.github.io/largest-contentful-paint/#has-dispatched-scroll-event
     // Each Window has has dispatched scroll event, a boolean which is initially set to false.
     #[gc(untraced)]
@@ -97,7 +92,6 @@ impl WindowCore {
     #[inline(always)]
     pub fn state(&self) -> NonNull<c_void> {
         self.state
-            .0
             .get()
             .expect("a Window has its state from its construction on")
     }
