@@ -2115,7 +2115,7 @@
                 let index = 0;
                 while (end < message.length && message[end] >= "0" && message[end] <= "9")
                     index = index * 10 + (message[end++] - 0);
-                if (index <= list.length) result += StringConstructor(list[index - 1]);
+                if (index <= list.length && index - 1 in list) result += StringConstructor(list[index - 1]);
             } else {
                 result += "$";
             }

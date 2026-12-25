@@ -27,6 +27,7 @@
     report(`runtime.getManifest().name: ${browser.runtime.getManifest().name}`);
     report(`runtime.getManifest() is a copy: ${browser.runtime.getManifest() !== browser.runtime.getManifest()}`);
     report(`i18n.getMessage("greeting"): ${browser.i18n.getMessage("greeting", "extension")}`);
+    report(`i18n.getMessage with a missing substitution: ${browser.i18n.getMessage("greeting", new Array(1))}`);
     report(`i18n.getMessage("price"): ${browser.i18n.getMessage("price")}`);
     report(`i18n.getMessage("@@extension_id"): ${browser.i18n.getMessage("@@extension_id")}`);
     report(`i18n.getMessage("missing"): "${browser.i18n.getMessage("missing")}"`);

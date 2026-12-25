@@ -13,6 +13,7 @@ runtime.getURL(1): TypeError
 runtime.getManifest().name: Basic test extension
 runtime.getManifest() is a copy: true
 i18n.getMessage("greeting"): Hello, extension!
+i18n.getMessage with a missing substitution: Hello, !
 i18n.getMessage("price"): $5
 i18n.getMessage("@@extension_id"): c0ffee00-0000-4000-8000-000000000001
 i18n.getMessage("missing"): ""
