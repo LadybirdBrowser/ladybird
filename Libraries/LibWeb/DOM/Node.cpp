@@ -68,7 +68,6 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
-#include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
@@ -1443,13 +1442,6 @@ public:
         return node->is_scripting_disabled();
     }
 
-    static void run_shared_declarative_refresh_steps(Node* meta_element, size_t raw_input)
-    {
-        auto input = Utf16String::from_raw(raw_input);
-        auto& element = as<HTML::HTMLMetaElement>(*meta_element);
-        element.document().shared_declarative_refresh_steps(input, &element);
-    }
-
     // https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy
     static void enforce_meta_content_security_policy(Node* document_node, size_t raw_input)
     {
@@ -2283,7 +2275,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
-        .run_shared_declarative_refresh_steps = RustDOMHooks::run_shared_declarative_refresh_steps,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .navigable_container = RustDOMHooks::navigable_container,

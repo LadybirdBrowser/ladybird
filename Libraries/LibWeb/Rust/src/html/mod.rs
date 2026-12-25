@@ -37,6 +37,7 @@ pub(crate) mod data_list;
 pub(crate) mod data_list_suggestions;
 pub(crate) mod date_time_fields;
 pub(crate) mod dates;
+pub mod declarative_refresh;
 pub mod decoded_image;
 pub(crate) mod details;
 pub(crate) mod dialog;

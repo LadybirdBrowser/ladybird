@@ -8,6 +8,7 @@
 
 use ak::Utf16StringUnits;
 
+use super::declarative_refresh::shared_declarative_refresh_steps;
 use super::presentational_hints::attribute;
 use super::presentational_hints::attribute_in_no_namespace;
 use crate::css::style::language_inputs;
@@ -199,7 +200,12 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
             // 3. Run the shared declarative refresh steps with the meta element's node document, input, and the meta
             //    element.
-            hooks::run_shared_declarative_refresh_steps(main_thread, inserted_node, &input);
+            shared_declarative_refresh_steps(
+                main_thread,
+                inserted_node.document(),
+                input.as_units(),
+                Some(inserted_node),
+            );
         }
         HttpEquivAttributeState::SetCookie => {
             // https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-set-cookie

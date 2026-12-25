@@ -658,6 +658,8 @@ pub enum DocumentLifecycleFlag {
     IsUnsalvageable = 1 << 2,
     /// Whether the document completely loaded without a node navigable, whose steps wait for one.
     CompletelyLoadedIsDeferred = 1 << 3,
+    /// https://html.spec.whatwg.org/multipage/semantics.html#will-declaratively-refresh
+    WillDeclarativelyRefresh = 1 << 4,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
