@@ -857,8 +857,8 @@ public:
     bool is_completely_loaded() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::IsCompletelyLoaded); }
 
     // https://html.spec.whatwg.org/multipage/origin.html#active-sandboxing-flag-set
-    HTML::SandboxingFlagSet active_sandboxing_flag_set() const;
-    void set_active_sandboxing_flag_set(HTML::SandboxingFlagSet);
+    HTML::SandboxingFlagSet active_sandboxing_flag_set() const { return m_document_core.active_sandboxing_flag_set; }
+    void set_active_sandboxing_flag_set(HTML::SandboxingFlagSet sandboxing_flag_set) { m_document_core.active_sandboxing_flag_set = sandboxing_flag_set; }
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy
     PermissionsPolicy::PermissionsPolicy const& permissions_policy() const { return m_permissions_policy; }
@@ -897,8 +897,6 @@ public:
     RustFFI::DocumentLoadTimingInfo& load_timing_info() { return m_document_core.load_timing_info; }
     RustFFI::DocumentLoadTimingInfo const& load_timing_info() const { return m_document_core.load_timing_info; }
     void set_load_timing_info(RustFFI::DocumentLoadTimingInfo const& load_timing_info) { m_document_core.load_timing_info = load_timing_info; }
-
-    bool was_created_via_cross_origin_redirects() const { return m_was_created_via_cross_origin_redirects; }
 
     // Whether the user changed the value of a text control or the content of an editing host in this document, which
     // they would lose if the document were unloaded without asking them.
@@ -1555,19 +1553,10 @@ private:
 
     RefPtr<Fetch::Engine::NetworkTransportHandle> m_ongoing_navigation_fetch;
 
-    // https://html.spec.whatwg.org/multipage/origin.html#active-sandboxing-flag-set
-    HTML::SandboxingFlagSet m_active_sandboxing_flag_set;
-
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy
     PermissionsPolicy::PermissionsPolicy m_permissions_policy { PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };
 
-    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container
-    mutable RefPtr<HTML::PolicyContainer> m_policy_container;
-
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
-
-    // https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
-    bool m_was_created_via_cross_origin_redirects { false };
 
     // https://w3c.github.io/selection-api/#dfn-selection
 

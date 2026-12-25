@@ -36,7 +36,6 @@ use smallvec::SmallVec;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::document::is_fully_active;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
@@ -1154,7 +1153,12 @@ fn download_the_hyperlink(
 
     // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag set,
     //    then return.
-    if active_sandboxing_flag_set(subject.document()).contains(SandboxingFlagSet::SANDBOXED_DOWNLOADS) {
+    if subject
+        .document()
+        .document_core()
+        .active_sandboxing_flag_set()
+        .contains(SandboxingFlagSet::SANDBOXED_DOWNLOADS)
+    {
         return;
     }
 

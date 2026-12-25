@@ -93,7 +93,7 @@ DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Docum
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
-void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
+void web_bindings_policy_container_unref(void*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
@@ -254,9 +254,9 @@ HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer
     return &policy_container->clone().leak_ref();
 }
 
-void web_bindings_policy_container_unref(HTML::PolicyContainer const* policy_container)
+void web_bindings_policy_container_unref(void* policy_container)
 {
-    policy_container->unref();
+    static_cast<HTML::PolicyContainer const*>(policy_container)->unref();
 }
 
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)

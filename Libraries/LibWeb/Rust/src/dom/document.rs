@@ -124,8 +124,6 @@ unsafe extern "C" {
     fn web_dom_document_origin_changed(document: RawNodeRef);
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_shared_element_data_cache(document: NonNull<NodeCell>) -> *mut core::ffi::c_void;
-    /// The bits of the active sandboxing flag set of `document`.
-    fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
     fn web_dom_document_layout_state(document: RawNodeRef, state: &mut DocumentLayoutState);
     fn web_dom_document_pending_work(document: RawNodeRef, work: &mut DocumentPendingWork);
     fn web_dom_document_layout_step(document: RawNodeRef, step: DocumentLayoutStep) -> bool;
@@ -779,12 +777,6 @@ pub extern "C" fn rust_dom_document_is_cookie_averse(document: EntryNode<'_>) ->
     is_cookie_averse(document)
 }
 
-/// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
-pub(crate) fn active_sandboxing_flag_set(document: NodeRef) -> SandboxingFlagSet {
-    // SAFETY: The document is live.
-    SandboxingFlagSet::from_bits(unsafe { web_dom_document_active_sandboxing_flag_set(document) })
-}
-
 /// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#document-requests
 fn site_for_cookies(document: NodeRef) -> Origin {
     let opaque_origin = || Origin::new_opaque(OpaqueOriginKind::Standard);
@@ -803,7 +795,11 @@ fn site_for_cookies(document: NodeRef) -> Origin {
     let origin_for_cookies = |navigable: NavigableRef| {
         if navigable == document_navigable {
             return Some(
-                if active_sandboxing_flag_set(document).contains(SandboxingFlagSet::SANDBOXED_ORIGIN) {
+                if document
+                    .document_core()
+                    .active_sandboxing_flag_set()
+                    .contains(SandboxingFlagSet::SANDBOXED_ORIGIN)
+                {
                     document.document_core().url.get().origin()
                 } else {
                     Origin::clone(&document.document_core().origin.get())

@@ -34,7 +34,6 @@ use super::navigable::NavigationHistoryBehavior;
 use super::navigable::RawLocalNavigableRef;
 use super::navigable::navigate;
 use super::navigable_container::node_navigable;
-use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
@@ -269,7 +268,10 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
         TaskSource::DOMManipulation,
         move |main_thread, document| {
             if meta_is_given
-                && active_sandboxing_flag_set(document).contains(SandboxingFlagSet::SANDBOXED_AUTOMATIC_FEATURES)
+                && document
+                    .document_core()
+                    .active_sandboxing_flag_set()
+                    .contains(SandboxingFlagSet::SANDBOXED_AUTOMATIC_FEATURES)
             {
                 return;
             }

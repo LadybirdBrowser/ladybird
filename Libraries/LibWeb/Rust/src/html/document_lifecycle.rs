@@ -39,7 +39,6 @@ use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::dispatch::fire_an_event_at_the_window;
 use crate::dom::dispatch::relevant_window;
-use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::document::descendant_navigables;
 use crate::dom::document::invalidate_full_activity;
 use crate::dom::document::is_fully_active;
@@ -149,7 +148,6 @@ unsafe extern "C" {
     fn web_dom_document_cancel_navigation_fetch(document: RawNodeRef) -> bool;
     /// Answers whether any fetch was ongoing.
     fn web_dom_document_cancel_other_fetches(document: RawNodeRef) -> bool;
-    fn web_dom_document_was_created_via_cross_origin_redirects(document: RawNodeRef) -> bool;
     /// Answers the unsafe shared current time if `new_document` is null.
     fn web_dom_document_unload_event_time(old_document: RawNodeRef, new_document: RawNullableNodeRef) -> f64;
     /// `unload` is an optional DOM::UnloadOfReplacedDocument.
@@ -435,24 +433,20 @@ fn unload(
     // 22. If newDocument is given, newDocument's was created via cross-origin redirects is false, and newDocument's
     //     origin is the same as oldDocument's origin, then set newDocument's previous document unload timing to
     //     unloadTimingInfo.
-    if let Some(UnloadTimingRecipient::NewDocument(new_document)) = unload_timing_recipient {
-        // SAFETY: The document is live.
-        let was_created_via_cross_origin_redirects =
-            unsafe { web_dom_document_was_created_via_cross_origin_redirects(new_document) };
-        if !was_created_via_cross_origin_redirects
-            && new_document
-                .document_core()
-                .origin
-                .get()
-                .is_same_origin(&old_document.document_core().origin.get())
-        {
-            new_document
-                .document_core()
-                .set_previous_document_unload_timing(DocumentUnloadTimingInfo {
-                    unload_event_start_time,
-                    unload_event_end_time,
-                });
-        }
+    if let Some(UnloadTimingRecipient::NewDocument(new_document)) = unload_timing_recipient
+        && !new_document.document_core().was_created_via_cross_origin_redirects()
+        && new_document
+            .document_core()
+            .origin
+            .get()
+            .is_same_origin(&old_document.document_core().origin.get())
+    {
+        new_document
+            .document_core()
+            .set_previous_document_unload_timing(DocumentUnloadTimingInfo {
+                unload_event_start_time,
+                unload_event_end_time,
+            });
     }
 
     run(
@@ -957,7 +951,7 @@ fn steps_to_fire_beforeunload(
     // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.
     run(main_thread, document, Operation::DecrementTerminationNestingLevel);
 
-    let sandboxing_flags = active_sandboxing_flag_set(document);
+    let sandboxing_flags = document.document_core().active_sandboxing_flag_set();
 
     // 6. If all of the following are true:
     //    - unloadPromptShown is false;

@@ -2496,11 +2496,6 @@ void web_dom_document_blob_url_entry_origin(Node* document, void const* rust_url
         URL::RustIntegration::lend_origin_to_ffi(entry->origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
-u32 web_dom_document_active_sandboxing_flag_set(Node* document)
-{
-    return to_underlying(as<Document>(*document).active_sandboxing_flag_set());
-}
-
 bool web_html_fire_a_download_request_navigate_event(Node* source_element, void const* rust_url, UserNavigationInvolvement user_involvement, size_t filename)
 {
     URL::URL destination_url;
