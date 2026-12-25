@@ -327,8 +327,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         {
             let origin = text_fragment::absolute_rect(arena, fragment);
             let caret_rect_in = |geometry: Option<&ClusterGeometry>| {
-                let mut rect =
-                    text_fragment::rect_for_selection_offsets_in_geometry(fragment, origin, offsets, || geometry);
+                let mut rect = text_fragment::text_rect_for_offsets_in_geometry(fragment, origin, offsets, || geometry);
                 if let Some(coordinate) = geometry.and_then(|geometry| geometry.x_for_offset(offsets.start, downstream))
                 {
                     let coordinate = CssPixels::nearest_value_for_f32(coordinate);

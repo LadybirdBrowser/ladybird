@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<style>
+@font-face {
+    font-family: TallFallback;
+    src: url(../../Assets/NotoSansArabic-yeh-subset.ttf);
+    ascent-override: 200%;
+    descent-override: 100%;
+}
+body { margin: 0; }
+div { position: absolute; left: 10px; font: 20px/30px Ahem, TallFallback; }
+#horizontal { top: 50px; }
+#vertical { top: 150px; writing-mode: vertical-rl; }
+</style>
+<div id="horizontal" dir="rtl"><span>&#x64a;&#x64a; &#x64a;</span></div>
+<div id="vertical"><span>aa &#x64a;</span></div>
+<script src="include.js"></script>
+<script>
+    // All the text of a line has the block position and size that its own font gives it, also where the glyphs come from
+    // a taller fallback font.
+    promiseTest(async () => {
+        await document.fonts.load("20px TallFallback", "\u064a");
+        for (const id of ["horizontal", "vertical"]) {
+            const span = document.querySelector(`#${id} span`);
+            const text = span.firstChild;
+            const blockExtent = ({ left, top, width, height }) =>
+                (id === "horizontal" ? `top ${top}, height ${height}` : `left ${left}, width ${width}`);
+            const blockExtentOfRange = (start, end) => {
+                const range = document.createRange();
+                range.setStart(text, start);
+                range.setEnd(text, end);
+                return blockExtent(range.getBoundingClientRect());
+            };
+            println(`${id} span: ${blockExtent(span.getBoundingClientRect())}`);
+            println(`${id} text: ${blockExtentOfRange(0, text.length)}`);
+            for (let offset = 0; offset < text.length; ++offset)
+                println(`${id} ${offset}: ${blockExtentOfRange(offset, offset + 1)}, caret ${blockExtentOfRange(offset, offset)}`);
+        }
+    });
+</script>
