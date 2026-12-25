@@ -1,0 +1,34 @@
+Backport of upstream ANGLE commit 95a32cb37edbb90eac0b83727b38fedbbb32307b
+"Metal: Don't use pixelsDepthPitch to size buffers."
+
+diff --git a/src/libANGLE/renderer/metal/TextureMtl.mm b/src/libANGLE/renderer/metal/TextureMtl.mm
+index ad105b75fa..0d93222108 100644
+--- a/src/libANGLE/renderer/metal/TextureMtl.mm
++++ b/src/libANGLE/renderer/metal/TextureMtl.mm
+@@ -2335,9 +2335,9 @@ angle::Result TextureMtl::setPerSliceSubImage(const gl::Context *context,
+             {
+                 // Current command buffer implementation does not support 64-bit offsets.
+                 ANGLE_CHECK_GL_MATH(contextMtl, offset <= std::numeric_limits<uint32_t>::max());
++                size_t imageSize = pixelsRowPitch * mtlArea.size.height;
+                 mtl::BufferRef stagingBuffer;
+-                ANGLE_TRY(
+-                    mtl::Buffer::MakeBuffer(contextMtl, pixelsDepthPitch, nullptr, &stagingBuffer));
++                ANGLE_TRY(mtl::Buffer::MakeBuffer(contextMtl, imageSize, nullptr, &stagingBuffer));
+ 
+                 ASSERT(pixelsAngleFormat.pixelBytes == 4 && offset % 4 == 0);
+                 ANGLE_TRY(SaturateDepth(contextMtl, sourceBuffer, stagingBuffer,
+@@ -2348,11 +2348,13 @@ angle::Result TextureMtl::setPerSliceSubImage(const gl::Context *context,
+                 offset       = 0;
+             }
+ 
++            size_t srcBytesPerImage = mtlArea.size.depth > 1 ? pixelsDepthPitch : 0;
++
+             // Use blit encoder to copy
+             mtl::BlitCommandEncoder *blitEncoder =
+                 GetBlitCommandEncoderForResources(contextMtl, {sourceBuffer.get(), image.get()});
+             CopyBufferToOriginalTextureIfDstIsAView(
+-                contextMtl, blitEncoder, sourceBuffer, offset, pixelsRowPitch, pixelsDepthPitch,
++                contextMtl, blitEncoder, sourceBuffer, offset, pixelsRowPitch, srcBytesPerImage,
+                 mtlArea.size, image, slice, mtl::kZeroNativeMipLevel, mtlArea.origin,
+                 mFormat.isPVRTC() ? MTLBlitOptionRowLinearPVRTC : MTLBlitOptionNone);
+         }
