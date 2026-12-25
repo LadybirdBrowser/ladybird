@@ -2025,8 +2025,11 @@ struct DriveZoom {
     parent_effective_zoom: f64,
     zoom: f64,
     root_effective_zoom: f64,
-    /// FIXME: Zoom SVG content as a whole, instead of leaving the lengths of SVG elements unzoomed.
+    /// NB: The content of an outermost <svg> element is zoomed as a whole by its viewport transform, so only the
+    ///     outermost <svg> element's own lengths are zoomed.
     applies_to_lengths: bool,
+    /// Whether the element is an outermost <svg> element, whose font metrics are unzoomed like those of its content.
+    is_outermost_svg: bool,
 }
 
 /// AD-HOC: The effective zoom is kept within a range where the lengths it multiplies, and the unscaled values that
@@ -2061,9 +2064,25 @@ impl DriveZoom {
         }
     }
 
+    /// The zoom of one property. The values of an outermost <svg> element that its content inherits are unzoomed, as
+    /// the content is zoomed as a whole: they compute at an effective zoom of 1, undoing the zoom of those the element
+    /// inherits in turn.
+    fn for_property(self, property_id: u16) -> Self {
+        if self.is_outermost_svg && crate::css::property_metadata::property_is_inherited(property_id) {
+            return Self {
+                zoom: 1.0 / self.parent_effective_zoom,
+                is_outermost_svg: false,
+                ..self
+            };
+        }
+        self
+    }
+
     fn is_identity(self) -> bool {
-        !self.applies_to_lengths
-            || (self.zoom == 1.0 && self.parent_effective_zoom == 1.0 && self.root_effective_zoom == 1.0)
+        if !self.applies_to_lengths {
+            return self.root_effective_zoom == 1.0;
+        }
+        self.zoom == 1.0 && self.parent_effective_zoom == 1.0 && self.root_effective_zoom == 1.0
     }
 
     /// The context the lengths of a value resolve against. The lengths of a value inherited from the parent are
@@ -2084,9 +2103,19 @@ impl DriveZoom {
             ideographic_advance: metrics.ideographic_advance * factor,
         };
         let mut context = *context;
+        // NB: The lengths of SVG content are not zoomed, but its root font metrics, which are those of the document
+        //     element, are zoomed by that element's effective zoom, and must be unzoomed to match the content's own.
+        if !self.applies_to_lengths {
+            context.root_font_metrics = scaled(context.root_font_metrics, 1.0 / self.root_effective_zoom);
+            return context;
+        }
         let own_zoom = self.own_zoom();
         context.zoom = if inherited { own_zoom } else { self.effective_zoom() };
-        if font_metrics_are_parents && own_zoom != 1.0 {
+        if self.is_outermost_svg {
+            // NB: An outermost <svg> element keeps its font metrics unzoomed for its content, so its own lengths
+            //     take its effective zoom on them as well.
+            context.font_metrics = scaled(context.font_metrics, self.effective_zoom());
+        } else if font_metrics_are_parents && own_zoom != 1.0 {
             context.font_metrics = scaled(context.font_metrics, own_zoom);
         }
         // NB: The root font metrics are those of the document element, zoomed by its effective zoom.
@@ -2266,14 +2295,24 @@ pub(crate) unsafe fn drive_property_computation(
     // computed values of zoom.
     // NB: A drive that does not compute zoom reads what an earlier phase computed.
     let mut zoom = DriveZoom {
-        parent_effective_zoom: snapshot.map_or(1.0, |snapshot| f64::from(snapshot.longhands.effective_zoom())),
+        // NB: The content of an outermost <svg> element is zoomed as a whole by its viewport transform, so the zoom of
+        //     the content, and of HTML in a foreignObject in it, starts over from 1.
+        parent_effective_zoom: if environment.box_type_input.is_svg_element
+            && !environment.box_type_input.is_outermost_svg_element
+        {
+            1.0
+        } else {
+            snapshot.map_or(1.0, |snapshot| f64::from(snapshot.longhands.effective_zoom()))
+        },
         zoom: used_zoom(writer.get(prop::ZOOM).and_then(RetainedStyleValueData::optional_data)),
         root_effective_zoom: if environment.root_effective_zoom > 0.0 {
             environment.root_effective_zoom
         } else {
             1.0
         },
-        applies_to_lengths: !environment.box_type_input.is_svg_element,
+        applies_to_lengths: !environment.box_type_input.is_svg_element
+            || environment.box_type_input.is_outermost_svg_element,
+        is_outermost_svg: environment.box_type_input.is_outermost_svg_element,
     };
     let mut pending_overflow_x_store: Option<ComputedStoreEntry> = None;
     let mut pending_effective_color_scheme: i16 = -1;
@@ -2305,6 +2344,7 @@ pub(crate) unsafe fn drive_property_computation(
 
     // The partial order already includes exactly the selected longhands and their required inputs.
     for &property_id in computation_order {
+        let property_zoom = zoom.for_property(property_id);
         if BACKGROUND_LAYER_LONGHANDS.contains(&property_id) {
             writer.set_uncoordinated_background_value(property_id, None);
         }
@@ -2372,10 +2412,10 @@ pub(crate) unsafe fn drive_property_computation(
             && (!has_winning_declaration || new_font_size_includes_cascaded_value)
         {
             // NB: The recascade walks the ancestors. The inherited result still takes this element's own zoom.
-            if zoom.length_zoom() != 1.0 {
+            if property_zoom.length_zoom() != 1.0 {
                 let recascaded = writer.get(property_id).and_then(|value| {
                     if let StyleValueData::Length { value, unit } = value.data() {
-                        Some((value * zoom.length_zoom(), *unit))
+                        Some((value * property_zoom.length_zoom(), *unit))
                     } else {
                         None
                     }
@@ -2471,24 +2511,24 @@ pub(crate) unsafe fn drive_property_computation(
         //     element's effective zoom as they compute. A drive that resolves no lengths has nothing to zoom.
         let zooms_value = length_resolution_context.is_some()
             && if use_initial {
-                zoom.length_effective_zoom() != 1.0
+                property_zoom.length_effective_zoom() != 1.0
             } else {
-                zoom.length_zoom() != 1.0 && inherit_fetch_attempted
+                property_zoom.length_zoom() != 1.0 && inherit_fetch_attempted
             };
         let requires_computation = property_requires_computation_level(property_id) >= required_level || zooms_value;
 
         let mut zoomed_length_resolution_context;
         let length_resolution_context = match length_resolution_context {
             Some(context)
-                if !zoom.is_identity()
+                if !property_zoom.is_identity()
                     || computed_writing_mode.is_some_and(|writing_mode| {
                         context.subject_inline_axis_is_horizontal != (writing_mode == writing_mode::HORIZONTAL_TB)
                     }) =>
             {
-                zoomed_length_resolution_context = if zoom.is_identity() {
+                zoomed_length_resolution_context = if property_zoom.is_identity() {
                     *context
                 } else {
-                    zoom.context(
+                    property_zoom.context(
                         context,
                         inherit_fetch_attempted && !use_initial,
                         phase == LONGHAND_DRIVE_PHASE_FONT,
@@ -2868,12 +2908,13 @@ pub(crate) unsafe fn drive_property_computation(
                                     // https://drafts.csswg.org/css-viewport/#zoom-property
                                     // NB: The parent's font-size is zoomed by its effective zoom already, so it takes
                                     //     the element's own zoom alone.
-                                    Some((*value * zoom.length_zoom(), math_depth))
+                                    Some((*value * property_zoom.length_zoom(), math_depth))
                                 }
                                 _ => None,
                             },
                             None => Some((
-                                CssPixels::from_raw(initial_font_size_raw).to_double() * zoom.length_effective_zoom(),
+                                CssPixels::from_raw(initial_font_size_raw).to_double()
+                                    * property_zoom.length_effective_zoom(),
                                 0,
                             )),
                         };
@@ -2886,7 +2927,7 @@ pub(crate) unsafe fn drive_property_computation(
                                     inherited_font_size,
                                     inherited_math_depth,
                                     CssPixels::from_raw(default_font_size_raw),
-                                    zoom.length_effective_zoom(),
+                                    property_zoom.length_effective_zoom(),
                                 ) {
                                     Some(ComputedNumber::Unchanged) => {
                                         absolutized.map_or(NativeValue::Unchanged, NativeValue::Px)
@@ -5080,6 +5121,7 @@ unsafe fn create_document_style_record(
             writing_mode: crate::css::css_enums::writing_mode::HORIZONTAL_TB,
             parent_writing_mode: crate::css::css_enums::writing_mode::HORIZONTAL_TB,
             is_svg_element: false,
+            is_outermost_svg_element: false,
             parent_display: FfiDisplay::block(),
             is_wbr_element: false,
             disallow_display_contents: false,

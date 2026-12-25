@@ -1233,10 +1233,9 @@ impl<'pass> NodeFacts<'pass> {
 
     fn zoomed_physical_replaced_content(&self) -> ReplacedContentFacts {
         let mut facts = self.unzoomed_physical_replaced_content();
-        // NB: SVG geometry and explicit intrinsic inner sizes already resolve against computed lengths.
-        if self.data().kind.get() == NodeKind::SVGSVGBox
-            || (self.data().kind.get() != NodeKind::SVGImageBox && self.node_has_size_containment())
-        {
+        // NB: Explicit intrinsic inner sizes already resolve against computed lengths. The natural size of an <svg>
+        //     element is resolved from its attributes, unzoomed, and the zoom of an <svg> element in SVG content is 1.
+        if self.data().kind.get() != NodeKind::SVGImageBox && self.node_has_size_containment() {
             return facts;
         }
         // https://drafts.csswg.org/css-viewport/#zoom-property

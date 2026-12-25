@@ -33,6 +33,8 @@ pub struct FfiBoxTypeTransformationInput {
     pub parent_writing_mode: u8,
     /// Whether the element is an SVG element, whose boxes are not laid out by the CSS display types.
     pub is_svg_element: bool,
+    /// Whether the element is an <svg> element outside other SVG content, which is laid out as a CSS box.
+    pub is_outermost_svg_element: bool,
     pub is_wbr_element: bool,
     pub disallow_display_contents: bool,
     pub rewrite_inline_flow: bool,
@@ -86,6 +88,7 @@ pub(crate) fn rust_box_type_transformation_input(
         writing_mode: crate::css::css_enums::writing_mode::HORIZONTAL_TB,
         parent_writing_mode,
         is_svg_element: has(fact::IS_SVG_ELEMENT),
+        is_outermost_svg_element: false,
         is_wbr_element: adjust_element && has(fact::IS_WBR),
         disallow_display_contents: adjust_element && has(fact::DISALLOW_DISPLAY_CONTENTS),
         rewrite_inline_flow: adjust_element && has(fact::REWRITE_INLINE_FLOW),
