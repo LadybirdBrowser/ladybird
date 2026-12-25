@@ -33,6 +33,8 @@ use crate::snapshot::DirectGetter;
 #[derive(Debug, Clone, Copy)]
 pub(in crate::codegen) enum KeyName {
     Value(Gpr),
+    /// Like `Value`, for a value that is known to be a string.
+    String(Gpr),
     Identity(u64),
 }
 
@@ -49,7 +51,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     fn emit_keyed_lookup_cache_get(
         &mut self,
         base: Gpr,
-        key: Gpr,
+        key: KeyName,
         registers: CacheRegisters,
         output: Gpr,
         miss: Label,
@@ -62,7 +64,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .then(|| self.masm.new_label());
         let Some(property) = self.emit_vm_keyed_cache_probe(
             base,
-            KeyName::Value(key),
+            key,
             &registers,
             layout.keyed_lookup_cache_entries,
             entry_type,
@@ -222,7 +224,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         Some(Address::indexed(shape, scratch, Scale::Eight, 0))
     }
 
-    /// Finds the entry for `key` and the shape of the object in
+    /// The name that input `index` of `node` is for a lookup in a VM-wide
+    /// keyed cache.
+    fn key_name(&self, node: NodeId, index: usize) -> KeyName {
+        let key = self.input(node, index);
+        match self.graph.known_tag(self.graph.node(node).inputs[index]) {
+            Some(value::STRING_TAG) => KeyName::String(key),
+            _ => KeyName::Value(key),
+        }
+    }
+
+    /// Finds the entry for `key_name` and the shape of the object in
     /// `base` in a VM-wide keyed cache with `entries` (laid out like the
     /// keyed property lookup cache's), for the shape's dictionary
     /// generation, and puts its address in the object register and the
@@ -232,7 +244,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(in crate::codegen) fn emit_vm_keyed_cache_entry(
         &mut self,
         base: Gpr,
-        key: KeyName,
+        key_name: KeyName,
         registers: &CacheRegisters,
         entries: u64,
         miss: Label,
@@ -247,9 +259,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // The identity of a string's name is the word of its storage, if that is a fly string; no entry has the
         // storage word of another string.
         let name = entry;
-        match key {
-            KeyName::Value(key) => {
-                self.branch_on_tag(Condition::NotEqual, key, value::STRING_TAG, scratch, miss);
+        match key_name {
+            KeyName::Value(key) | KeyName::String(key) => {
+                if matches!(key_name, KeyName::Value(_)) {
+                    self.branch_on_tag(Condition::NotEqual, key, value::STRING_TAG, scratch, miss);
+                }
                 self.emit_unbox_cell(name, key);
                 self.branch_if_string_is_deferred(name, miss);
                 self.masm
@@ -418,7 +432,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let (object, shape, entry) = (self.temp(node, 0), self.temp(node, 1), self.temp(node, 2));
         let (failure, done) = (self.probe_failure_label(), self.masm.new_label());
         let fail = failure.0;
-        self.unbox_object_or_branch(object, base, fail);
+        self.unbox_object_input_or_branch(object, node, 0, fail);
         if self.graph.node(node).inputs.len() == 4 {
             let probe = self.masm.new_label();
             self.emit_enumerated_property(node, object, [shape, entry], true, output, done, probe);
@@ -467,6 +481,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.jump(done);
 
         self.masm.bind(lookup_cache);
+        let key = self.key_name(node, 1);
         self.emit_keyed_lookup_cache_get(base, key, registers, output, fail, loaded);
         self.bind_probe_failure(output, value::EMPTY, failure, done);
         Ok(())
@@ -492,7 +507,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         let (failure, stored, done) = (self.probe_failure_label(), self.masm.new_label(), self.masm.new_label());
         let fail = failure.0;
-        self.unbox_object_or_branch(object, base, fail);
+        self.unbox_object_input_or_branch(object, node, 0, fail);
         let store_cache = self.masm.new_label();
         let registers = CacheRegisters { object, shape, entry };
         self.probe_cache_entry(
@@ -528,16 +543,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.jump(stored);
 
         self.masm.bind(store_cache);
-        self.emit_keyed_store_cache_put(
-            node,
-            base,
-            KeyName::Value(key),
-            source,
-            registers,
-            storage,
-            fail,
-            stored,
-        );
+        let key = self.key_name(node, 1);
+        self.emit_keyed_store_cache_put(node, base, key, source, registers, storage, fail, stored);
         self.masm.bind(stored);
         self.masm.move_imm32(output, 1);
         self.bind_probe_failure(output, 0, failure, done);
@@ -552,7 +559,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         executable: u32,
         cache: u32,
     ) -> Result<(), CompileFailure> {
-        let (base, key, source) = (self.input(node, 0), self.input(node, 1), self.input(node, 2));
+        let (key, source) = (self.input(node, 1), self.input(node, 2));
         let output = self.output(node);
         let registers = CacheRegisters {
             object: self.temp(node, 0),
@@ -562,7 +569,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let storage = self.temp(node, 3);
         let (failure, done) = (self.probe_failure_label(), self.masm.new_label());
         let fail = failure.0;
-        self.unbox_object_or_branch(registers.object, base, fail);
+        self.unbox_object_input_or_branch(registers.object, node, 0, fail);
         // NB: The embedder has a say in what gets private elements.
         self.masm.load16(
             registers.shape,
@@ -607,7 +614,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             hit: done,
             miss: failure.0,
         });
-        self.branch_on_tag(Condition::NotEqual, object, value::OBJECT_TAG, scratch, failure.0);
+        self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, failure.0);
         // An own property also answers `in`, even when the loop iterates over
         // a different object of the same shape.
         if self.graph.node(node).inputs.len() == 4 {
@@ -624,19 +631,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             );
             self.masm.bind(probe_cache);
         }
-        // NB: An element of the storage is an own property. A constant key
-        //     that is no int32 names none.
-        let key_node = self.graph.node(node).inputs[1];
-        if self
-            .graph
-            .constant_value(key_node)
-            .is_none_or(|bits| value::tag(bits) == value::INT32_TAG)
-        {
+        // NB: An element of the storage is an own property. A key that is
+        //     known to be no int32 names none.
+        let key_tag = self.graph.known_tag(self.graph.node(node).inputs[1]);
+        if key_tag.is_none_or(|tag| tag == value::INT32_TAG) {
             self.emit_has_element(object, key, &registers, output, probe, done);
         }
         if self.emit_vm_keyed_cache_entry(
             object,
-            KeyName::Value(key),
+            self.key_name(node, 1),
             &registers,
             layout.keyed_lookup_cache_entries,
             probe,

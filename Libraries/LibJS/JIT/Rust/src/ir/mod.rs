@@ -2540,6 +2540,19 @@ impl<'z> Graph<'z> {
         }
     }
 
+    /// The tag that the tagged value `id` has whenever the code runs, if its node alone tells.
+    pub fn known_tag(&self, id: NodeId) -> Option<u16> {
+        let node = self.node(self.unrefined(id));
+        match node.op {
+            Op::Constant(bits) if node.repr == Some(Repr::Tagged) => Some(value::tag(bits)),
+            Op::AllocateObject { .. } | Op::AllocateArray { .. } | Op::AllocateFunction { .. } => {
+                Some(value::OBJECT_TAG)
+            }
+            Op::LoadPropertyIteratorKey => Some(value::STRING_TAG),
+            _ => None,
+        }
+    }
+
     /// The value of `id`, if it is a `Repr::Int32` constant.
     pub fn int32_constant(&self, id: NodeId) -> Option<i32> {
         let node = self.node(self.unrefined(id));
