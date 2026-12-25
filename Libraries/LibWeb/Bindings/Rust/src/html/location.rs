@@ -22,12 +22,14 @@ use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::{dom_exception, hook_exception};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
+use crate::html::cross_origin::is_platform_object_same_origin;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::environments::{entry_settings_object, incumbent_window};
 use crate::html::location_internal_methods::{initialize_location_object, web_html_location_wrapper_hooks};
@@ -37,7 +39,6 @@ use crate::html::window_or_worker_global_scope::global_scope_object_in;
 
 unsafe extern "C" {
     fn web_html_location_window_active_document(window: *mut c_void) -> *mut c_void;
-    fn web_html_location_window_is_same_origin(window: *mut c_void) -> bool;
     fn web_html_location_remote_window_navigable(remote_window: *mut c_void) -> *mut c_void;
     fn web_html_location_navigable_active_document_is_completely_loaded(navigable: *mut c_void) -> bool;
     fn web_html_location_navigate(
@@ -103,16 +104,12 @@ impl Location {
         )
     }
 
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#isplatformobjectsameorigin-(-o-)
+    /// IsPlatformObjectSameOrigin(O), for the Location.
     pub(crate) fn is_platform_object_same_origin(&self) -> bool {
-        // 1. Return true if the current settings object's origin is same origin-domain with O's relevant settings
-        //    object's origin, and false otherwise.
-        match &self.relevant_global_object {
-            // SAFETY: The Window is live.
-            RelevantGlobalObject::Window(window) => unsafe { web_html_location_window_is_same_origin(window.as_ptr()) },
-            // NB: No document of this process is same origin-domain with a document hosted by another process.
-            RelevantGlobalObject::RemoteWindow(_) => false,
-        }
+        is_platform_object_same_origin(match &self.relevant_global_object {
+            RelevantGlobalObject::Window(window) => WindowOrRemoteWindow::Window(DomEventTarget::of_window(window)),
+            RelevantGlobalObject::RemoteWindow(window) => WindowOrRemoteWindow::RemoteWindow(window.non_null()),
+        })
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#relevant-document

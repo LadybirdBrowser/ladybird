@@ -9,8 +9,6 @@
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
-#include <LibGC/Root.h>
-#include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakHashSet.h>
 #include <LibGC/WeakInlines.h>
 #include <LibURL/Origin.h>
@@ -69,41 +67,5 @@ WEB_API bool is_of_principal_realm_of_window(GC::Cell const&, HTML::Window const
 // NB: Whether the cell is an object that holds the other cell as its host data, as the wrapper of an object that is
 //     implemented in Rust does.
 WEB_API bool is_wrapper_with_host_data(GC::Cell const&, GC::Cell const& host_data);
-
-template<typename T>
-class WrapperWorldWeakValueCache {
-public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    [[nodiscard]] GC::Ptr<T> get(WrapperWorld const& wrapper_world)
-    {
-        return m_values.get(wrapper_world);
-    }
-
-    void set(WrapperWorld const& wrapper_world, GC::Ptr<T> value)
-    {
-        if (value)
-            m_values.set(wrapper_world, *value);
-        else
-            m_values.remove(wrapper_world);
-    }
-
-    template<typename Callback>
-    void for_each(Callback callback)
-    {
-        m_values.for_each_live_value([&](T& live_value) {
-            auto value = GC::make_root(live_value);
-            callback(*value);
-        });
-    }
-
-    void clear()
-    {
-        m_values.clear();
-    }
-
-private:
-    GC::WeakHashMap<WrapperWorld, T> m_values;
-};
 
 }

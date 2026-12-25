@@ -5,6 +5,7 @@
  */
 
 #include <AK/Utf16String.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -45,6 +46,8 @@ WindowProxy* web_html_remote_window_top(RemoteWindow const&);
 WindowProxy* web_html_remote_window_opener(RemoteWindow const&);
 WindowProxy* web_html_remote_window_parent(RemoteWindow const&);
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
+void web_html_remote_window_document_tree_child_navigables(RemoteWindow&, void* navigables, void (*on_navigable)(void*, Navigable*));
+void web_html_remote_window_origin(RemoteWindow const&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
@@ -138,6 +141,17 @@ WindowProxy* web_html_remote_window_parent(RemoteWindow const& remote_window)
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow* remote_window)
 {
     return remote_window->post_message_target().ptr();
+}
+
+void web_html_remote_window_document_tree_child_navigables(RemoteWindow& remote_window, void* navigables, void (*on_navigable)(void*, Navigable*))
+{
+    for (auto const& navigable : remote_window.document_tree_child_navigables())
+        on_navigable(navigables, navigable.ptr());
+}
+
+void web_html_remote_window_origin(RemoteWindow const& remote_window, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
+{
+    URL::RustIntegration::lend_origin_to_ffi(remote_window.origin(), [&](auto const& ffi_origin) { on_origin(origin, &ffi_origin); });
 }
 
 void web_html_window_did_request_animation_frame(DOM::EventTarget* target, size_t callback_count)

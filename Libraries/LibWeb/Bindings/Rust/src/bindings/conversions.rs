@@ -31,11 +31,12 @@ use crate::bindings::interface::{Interface, Ref, create_dictionary_object, wrap}
 use crate::bindings::intrinsics::cpp_wrapper_class;
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
-use crate::bindings::services::web_bindings_window_proxy_in_world;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::html::window_proxy::{WINDOW_PROXY_CLASS, ensure_window_proxy_object, window_proxy_object_if_created};
+use crate::html::window_proxy::{
+    WINDOW_PROXY_CLASS, ensure_window_proxy_object, window_proxy_for, window_proxy_object_if_created,
+};
 
 /// A USVString, a string without lone surrogates. Its UTF-16 code units are always well-formed.
 #[repr(transparent)]
@@ -1623,9 +1624,8 @@ pub(crate) unsafe fn window_proxy_of_realm(
 ) -> Option<CppInterface> {
     let vm = Vm::of_this_thread();
     let wrapper_world = wrapper_world_of(vm, realm);
-    // SAFETY: Guaranteed by the caller, the world is live, and LibWeb returns null or a live WindowProxy.
-    let window_proxy =
-        NonNull::new(unsafe { web_bindings_window_proxy_in_world(window_proxy, wrapper_world.as_ptr()) })?;
+    // SAFETY: Guaranteed by the caller.
+    let window_proxy = unsafe { window_proxy_for(NonNull::new(window_proxy)?, wrapper_world) };
     // SAFETY: As above.
     Some(CppInterface(unsafe {
         ensure_window_proxy_object(vm, window_proxy, realm)

@@ -7,7 +7,6 @@
 //! Origin, https://html.spec.whatwg.org/multipage/browsers.html#the-origin-interface
 
 use ak::Utf16String;
-use core::ptr::NonNull;
 
 use libjs_rust::api::{Trace, Value, is_host_instance_of, wrappable_of};
 use liburl_rust::origin::{OpaqueOriginKind, Origin as OriginValue};
@@ -16,14 +15,15 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use super::url::URL;
-use crate::bindings::conversions::{to_dom_string, window_proxy_cell, window_proxy_from_object};
-use crate::bindings::dom_event_target::{DomEventTarget, web_bindings_window_of_window_proxy};
+use crate::bindings::conversions::{to_dom_string, window_proxy_from_object};
+use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::message_event::MessageEvent;
 use crate::html::window_or_worker_global_scope;
+use crate::html::window_proxy::window_proxy_core;
 use crate::service_worker::extendable_message_event::ExtendableMessageEvent;
 
 #[derive(Trace)]
@@ -123,11 +123,7 @@ fn extract_an_origin(cx: &BrandedCallContext<'_>, value: Value) -> Option<Origin
 
     // NB: IDL only ever sees a WindowProxy, but its Window extracts the origin.
     let wrappable = match window_proxy_from_object(object) {
-        Some(window_proxy) => {
-            // SAFETY: The WindowProxy is live.
-            NonNull::new(unsafe { web_bindings_window_of_window_proxy(window_proxy_cell(window_proxy)) })
-                .map(NonNull::cast)
-        }
+        Some(window_proxy) => window_proxy_core(&window_proxy).window(),
         None => wrappable_of(&object),
     }?;
 

@@ -10,7 +10,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/NavigateParams.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
@@ -29,7 +28,6 @@ void* web_html_location_create(RemoteWindow&);
 
 // Called by Bindings/Rust/src/html/location.rs.
 DOM::Document* web_html_location_window_active_document(Window*);
-bool web_html_location_window_is_same_origin(Window*);
 Navigable* web_html_location_remote_window_navigable(RemoteWindow*);
 bool web_html_location_navigable_active_document_is_completely_loaded(Navigable*);
 bool web_html_location_navigate(DOM::RustFFI::HookException*, Navigable*, URL::FFI::RustUrl const*, DOM::Document* source_document, Bindings::NavigationHistoryBehavior);
@@ -44,11 +42,6 @@ DOM::Document* web_html_location_window_active_document(Window* window)
 {
     auto browsing_context = window->browsing_context();
     return browsing_context ? browsing_context->active_document() : nullptr;
-}
-
-bool web_html_location_window_is_same_origin(Window* window)
-{
-    return is_platform_object_same_origin(*window);
 }
 
 Navigable* web_html_location_remote_window_navigable(RemoteWindow* window)

@@ -444,7 +444,7 @@ HTML::WindowProxy const* BrowsingContext::window_proxy() const
 HTML::WindowProxy* BrowsingContext::window_proxy_for(Bindings::WrapperWorld& wrapper_world)
 {
     VERIFY(m_window_proxy);
-    return &m_window_proxy->window_proxy_for(wrapper_world);
+    return m_window_proxy->window_proxy_for(wrapper_world).ptr();
 }
 
 void BrowsingContext::set_active_window(GC::Ref<HTML::Window> window)

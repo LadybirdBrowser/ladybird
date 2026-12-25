@@ -6,9 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
-#include <LibWeb/HTML/RemoteWindow.h>
-#include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WindowProxy.h>
 
 namespace Web::Bindings {
 
@@ -54,26 +51,4 @@ RustEventTarget* web_bindings_create_event_target();
 RustEventTarget* web_bindings_create_event_target()
 {
     return RustEventTarget::create().ptr();
-}
-
-// Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/dom_event_target.rs.
-extern "C" {
-
-DOM::EventTarget* web_bindings_window_of_window_proxy(HTML::WindowProxy&);
-DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(HTML::WindowProxy&, HTML::RemoteWindow** remote_window);
-}
-
-DOM::EventTarget* web_bindings_window_of_window_proxy(HTML::WindowProxy& window_proxy)
-{
-    return window_proxy.window().ptr();
-}
-
-DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(HTML::WindowProxy& window_proxy, HTML::RemoteWindow** remote_window)
-{
-    *remote_window = nullptr;
-    if (auto remote = window_proxy.remote_window()) {
-        *remote_window = remote.ptr();
-        return nullptr;
-    }
-    return window_proxy.window().ptr();
 }

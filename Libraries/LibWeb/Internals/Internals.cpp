@@ -73,7 +73,6 @@
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
-#include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Internals/Internals.h>
@@ -1148,7 +1147,6 @@ FlatPtr web_internals_devtools_properties_text(void* context, DevToolsProperties
 GC::Cell* web_internals_world_realm_execution_context(HTML::Window&, FlatPtr world_name);
 GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject&, GC::Cell& world_realm, FlatPtr source);
 bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, HTML::EnvironmentSettingsObject&);
-HTML::Window* web_internals_window_of(HTML::WindowProxy*, Bindings::Wrappable*);
 bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
 }
 
@@ -1174,13 +1172,6 @@ bool web_internals_has_pending_activity(Bindings::Wrappable& wrappable, DOM::Doc
     if (document)
         return document->window() && HTML::has_pending_activity(document->window()->relevant_settings_object(), *target);
     return HTML::has_pending_activity(relevant_settings_object, *target);
-}
-
-HTML::Window* web_internals_window_of(HTML::WindowProxy* window_proxy, Bindings::Wrappable* wrappable)
-{
-    if (window_proxy)
-        return window_proxy->window().ptr();
-    return wrappable ? as_if<HTML::Window>(*wrappable) : nullptr;
 }
 
 bool web_internals_window_has_destroyed_document(Bindings::Wrappable& global)
