@@ -966,8 +966,8 @@ impl DocumentHost {
         if !self.changes.holds_style.get()
             && !self.changes.sets_writes_aside()
             && self
-                .known_engine_facts_ignoring_unpublished_writes()
-                .is_some_and(|facts| !facts.has_deferred_element_style_inputs)
+                .facts_where(|moves| !moves.deferred_element_style_inputs)
+                .is_some_and(|facts| !facts.engine.has_deferred_element_style_inputs)
         {
             return;
         }

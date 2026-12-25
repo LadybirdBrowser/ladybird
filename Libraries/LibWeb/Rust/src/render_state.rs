@@ -520,6 +520,7 @@ impl ArenaChange {
         Moves {
             rows: self.row_write(),
             engine_facts,
+            deferred_element_style_inputs: engine_facts && !self.never_defers_element_style_input(),
             arena_facts,
             selectors: matches!(
                 self,
@@ -529,6 +530,17 @@ impl ArenaChange {
                 }
             ),
         }
+    }
+
+    /// Whether the change is one of the writes a node makes as it leaves the document which may move another fact of
+    /// the engine, but never defer the style input of an element.
+    fn never_defers_element_style_input(&self) -> bool {
+        use crate::css::style::boundary::StyleChange;
+        use crate::css::style::engine_calls::EngineWrite;
+        matches!(
+            self,
+            Self::Style(StyleChange::ConsumeElementStyleInput { .. }) | Self::Engine(EngineWrite::RetireTexts(_))
+        )
     }
 
     /// How far the change may write the rows.
@@ -622,6 +634,8 @@ struct Moves {
     rows: RowWrite,
     /// A fact of the engine (see [`EngineFacts`]).
     engine_facts: bool,
+    /// Whether the engine defers style inputs of elements, by adding one.
+    deferred_element_style_inputs: bool,
     /// A fact of the arena (see [`ArenaFacts`]).
     arena_facts: bool,
     /// What the engine's selectors ask of the host, which only a rule write that publishes selectors adds to.
@@ -679,6 +693,7 @@ impl ChangeQueue {
         self.moves.set(Moves {
             rows: moves.rows.max(change.rows),
             engine_facts: moves.engine_facts || change.engine_facts,
+            deferred_element_style_inputs: moves.deferred_element_style_inputs || change.deferred_element_style_inputs,
             arena_facts: moves.arena_facts || change.arena_facts,
             selectors: moves.selectors || change.selectors,
         });
