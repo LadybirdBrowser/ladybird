@@ -72,6 +72,9 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case "later":
             setTimeout(() => sendResponse("answered later"), 0);
             return true;
+        case "late callback":
+            queueMicrotask(() => sendResponse("expired"));
+            return false;
         case "reject":
             return Promise.reject(new Error("the listener rejected"));
         case "function":
@@ -183,7 +186,11 @@ browser.runtime.onConnect.addListener(port => {
 });
 
 // A second listener, which answers only what the first does not.
-browser.runtime.onMessage.addListener(message => {
+browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.kind === "late callback") {
+        queueMicrotask(() => sendResponse("kept open"));
+        return true;
+    }
     if (message.kind === "second") return Promise.resolve("answered by the second listener");
 });
 

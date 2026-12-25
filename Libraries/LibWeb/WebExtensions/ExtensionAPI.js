@@ -1215,13 +1215,20 @@
         };
         let willAnswer = false;
         call(MapPrototypeForEach, listeners, (value, listener) => {
+            // Only a listener that returns true keeps its own sendResponse callback after it returns.
+            let canRespond = true;
+            const respond = response => {
+                if (canRespond) sendResponse(response);
+            };
             let result;
             try {
-                result = call(listener, undefined, message, sender, sendResponse);
+                result = call(listener, undefined, message, sender, respond);
             } catch (exception) {
                 if (!isAnswered) answer(null, errorMessage(exception));
                 report(exception);
                 return;
+            } finally {
+                canRespond = result === true;
             }
             let then;
             try {

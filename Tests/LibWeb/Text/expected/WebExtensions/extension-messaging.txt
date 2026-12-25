@@ -5,6 +5,7 @@ promise: "answered with a promise"
 later: "answered later"
 reject: error: the listener rejected
 second listener: "answered by the second listener"
+late callback: "kept open"
 no answer: undefined
 own ID: "answered with a promise"
 other ID: error: Could not establish connection. Receiving end does not exist.
