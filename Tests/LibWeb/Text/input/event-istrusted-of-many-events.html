@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        class CustomizedEvent extends MouseEvent {
+            field = 1;
+        }
+
+        const describe = event => {
+            const { get, set, enumerable, configurable } = Object.getOwnPropertyDescriptor(event, "isTrusted");
+            return `${Object.getOwnPropertyNames(event)}: ${event.isTrusted} ${get.name} ${set} ${enumerable} ${configurable}`;
+        };
+
+        for (const constructor of [Event, MouseEvent, CustomizedEvent]) {
+            const first = new constructor("first");
+            first.expando = 1;
+            Object.freeze(first);
+            const second = new constructor("second");
+            const third = new constructor("third");
+            third.expando = 1;
+
+            println(constructor.name);
+            for (const event of [first, second, third]) println(`  ${describe(event)}`);
+            const getters = [first, second, third].map(
+                event => Object.getOwnPropertyDescriptor(event, "isTrusted").get
+            );
+            println(`  shares the getter: ${getters.every(getter => getter === getters[0])}`);
+            println(`  can delete: ${Reflect.deleteProperty(second, "isTrusted")}`);
+            println(`  can redefine: ${Reflect.defineProperty(second, "isTrusted", { value: true })}`);
+        }
+
+        let trusted;
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        document.body.append(input);
+        input.addEventListener("input", event => {
+            trusted = describe(event);
+        });
+        input.click();
+        println(`trusted event: ${trusted}`);
+        input.remove();
+    });
+</script>

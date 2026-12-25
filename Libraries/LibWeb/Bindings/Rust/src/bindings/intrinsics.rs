@@ -14,6 +14,7 @@
 
 use core::ffi::c_void;
 use core::hash::BuildHasherDefault;
+use core::ops::ControlFlow;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
@@ -76,6 +77,9 @@ struct UnforgeableFunctionKey(u16, &'static str, UnforgeableFunctionType);
 pub(crate) struct Intrinsics {
     objects: GcRefCell<IntrinsicMap<IntrinsicKey>>,
     unforgeable_functions: GcRefCell<IntrinsicMap<UnforgeableFunctionKey>>,
+    /// The unforgeable members of the wrappers of an interface, by the value of Web::Bindings::InterfaceName, once a
+    /// wrapper was created that has any.
+    unforgeable_members: GcRefCell<HashMap<u16, UnforgeableMembers, BuildHasherDefault<FastHasher>>>,
     /// The table of interfaces, by the value of Web::Bindings::InterfaceName, which is empty until the first interface
     /// is added to it.
     /// OPTIMIZATION: Each new wrapper needs the interface prototype object of its interface, which the table gives by
@@ -95,6 +99,16 @@ struct InterfaceEntry {
     /// OPTIMIZATION: A new wrapper finds its shape, its runtime class and its allocator with one look at the table.
     #[gc(untraced)]
     wrapper_allocator: Option<HostObjectAllocator>,
+}
+
+/// The unforgeable members that each new wrapper of an interface in a realm has, which are its only own properties. They
+/// are not configurable, so nothing changes their accessors, and the wrappers share them.
+#[derive(Trace)]
+struct UnforgeableMembers {
+    /// The shape of a wrapper with the members.
+    shape: Gc<Shape>,
+    /// The values of the members, in the order of the shape.
+    values: Vec<Value>,
 }
 
 impl Intrinsics {
@@ -733,6 +747,40 @@ pub(crate) fn define_unforgeable_attribute(
 pub(crate) fn define_unforgeable_members(vm: &Vm, realm: Gc<Realm>, wrapper: Gc<Object>, interface_name: u16) {
     if let Some(define) = interface_definition(interface_name).define_unforgeable_members {
         define(vm, realm, wrapper);
+    }
+}
+
+/// Defines the unforgeable members of the interface `unforgeable_members_interface` on a new wrapper of the interface
+/// `interface_name`, which inherits from it or is the same.
+/// OPTIMIZATION: Events get a wrapper each, so the realm keeps the members of the first wrapper of an interface whose
+///               new wrappers share their shape, and the next wrappers take them as they are.
+pub(crate) fn define_unforgeable_members_of_new_wrapper(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    wrapper: Gc<Object>,
+    interface_name: u16,
+    unforgeable_members_interface: u16,
+) {
+    let intrinsics = &realm_data(vm, realm).intrinsics;
+    if let Some(members) = intrinsics.unforgeable_members.borrow().get(&interface_name) {
+        wrapper.initialize_named_properties(members.shape, &members.values);
+        return;
+    }
+    define_unforgeable_members(vm, realm, wrapper, unforgeable_members_interface);
+    if intrinsics.wrapper_shape_and_allocator(interface_name).is_some() {
+        let shape = wrapper.shape();
+        let mut unforgeable_members = intrinsics.unforgeable_members.borrow_mut(vm);
+        let members = unforgeable_members.entry(interface_name).or_insert(UnforgeableMembers {
+            shape,
+            values: Vec::new(),
+        });
+        shape.for_each_property_in_insertion_order(|_, metadata| {
+            let value = wrapper.get_direct(metadata.offset);
+            // NB: Wrappers can only share members that nothing can change through one of them.
+            assert!(!metadata.attributes.is_configurable() && value.is_accessor());
+            members.values.push(value);
+            ControlFlow::Continue(())
+        });
     }
 }
 

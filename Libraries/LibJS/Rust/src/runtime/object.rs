@@ -4707,11 +4707,20 @@ impl Object {
             .cast_mut()
     }
 
+    /// Gives a new object without named properties the ones of `shape`, which other objects may have too.
+    pub fn initialize_named_properties(&self, shape: Gc<Shape>, values: &[Value]) {
+        assert!(self.shape().property_count() == 0 && !self.shape().is_prototype_shape());
+        // NB: Dictionary shapes and prototype shapes belong to one object each.
+        assert!(!shape.is_dictionary() && !shape.is_prototype_shape());
+        self.insert_named_properties(shape, 0, values);
+    }
+
     /// Puts the property values in front of the existing one in slot `index`, as `shape` has them.
     pub(crate) fn insert_named_properties(&self, shape: Gc<Shape>, index: u32, values: &[Value]) {
         let existing_count = self.shape().property_count();
         assert!(index <= existing_count);
-        self.ensure_named_storage_capacity(existing_count + values.len() as u32);
+        assert_eq!(shape.property_count() as usize, existing_count as usize + values.len());
+        self.ensure_named_storage_capacity(shape.property_count());
         // SAFETY: The named storage has room for the existing and the new values, and `index` is at most the number of
         //         existing values.
         unsafe {
