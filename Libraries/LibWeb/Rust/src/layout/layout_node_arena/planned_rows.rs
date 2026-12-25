@@ -766,6 +766,7 @@ impl LayoutNodeArena {
     /// order.
     pub(crate) fn note_kept_child_moved(&mut self, parent: NodeSlotId, child: NodeSlotId) {
         self.note_layout_subtree_attached(child);
+        self.forget_recently_invalidated_ancestors();
         self.note_child_attached(parent, child);
     }
 
@@ -774,7 +775,7 @@ impl LayoutNodeArena {
     pub(crate) fn note_child_list_restructured(&mut self, parent: NodeSlotId) {
         self.invalidate_self_and_ancestors(
             parent,
-            AncestorInvalidation::StructuralChanges(1),
+            AncestorInvalidation::ChildListChange,
             AncestorIntrinsicSizes::Reset,
         );
     }

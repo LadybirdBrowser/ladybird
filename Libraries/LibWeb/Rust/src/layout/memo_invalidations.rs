@@ -27,8 +27,12 @@ struct SlotNotes {
     in_flow_block_entries_dropped: bool,
     intrinsic_sizes_dropped: bool,
     fragment_cache_epoch_bumped: bool,
-    structural_inline_changes: u32,
+    /// Whether anything but child lists changed.
+    content_changed: bool,
     generation: u8,
+    /// The fragment cache epochs of the box before the first bump noted and after the last.
+    first_epoch: u32,
+    last_epoch: u32,
 }
 
 const NOTES_PER_PAGE: usize = 256;
@@ -62,7 +66,6 @@ impl MemoInvalidations {
         let notes = self.notes_of(slot);
         notes.run_cache_entries_dropped = true;
         notes.fragment_cache_epoch_bumped = false;
-        notes.structural_inline_changes = 0;
     }
 
     /// The box in `slot` left the arena, which drops all its memo entries.
@@ -80,11 +83,12 @@ impl MemoInvalidations {
         self.dropped_text_states.push(text_state);
     }
 
-    /// The fragment cache epoch of `node` moved on: its run cache entries need the sweep, and its in-flow block entry
-    /// and prepared inline content, valid for one epoch only, are dropped.
+    /// The fragment cache epoch of `node` moved on to `epoch`: its run cache entries need the sweep, and its in-flow
+    /// block entry and prepared inline content, valid for one epoch only, are dropped.
     pub(super) fn note_fragment_cache_epoch_bumped(
         &mut self,
         node: NodeSlotId,
+        epoch: u32,
         invalidation: AncestorInvalidation,
         reset_intrinsic_sizes: bool,
     ) {
@@ -93,11 +97,13 @@ impl MemoInvalidations {
         notes.prepared_inline_content_dropped = true;
         notes.intrinsic_sizes_dropped |= reset_intrinsic_sizes;
         if !notes.run_cache_entries_dropped {
-            notes.fragment_cache_epoch_bumped = true;
-            notes.generation = node.generation();
-            if let AncestorInvalidation::StructuralChanges(count) = invalidation {
-                notes.structural_inline_changes += count;
+            if !notes.fragment_cache_epoch_bumped {
+                notes.fragment_cache_epoch_bumped = true;
+                notes.first_epoch = epoch.wrapping_sub(1);
             }
+            notes.last_epoch = epoch;
+            notes.generation = node.generation();
+            notes.content_changed |= invalidation == AncestorInvalidation::ContentChange;
         }
     }
 
@@ -122,8 +128,8 @@ impl MemoInvalidations {
                 in_flow_block_cache.remove_slot(slot);
             } else if notes.fragment_cache_epoch_bumped {
                 let node = NodeSlotId::new(slot, notes.generation);
-                if notes.structural_inline_changes != 0 {
-                    run_cache.note_inline_layout_damage(node, notes.structural_inline_changes);
+                if !notes.content_changed {
+                    run_cache.note_child_list_changes(node, notes.first_epoch, notes.last_epoch);
                 }
                 run_cache.note_invalidated_entry(node);
             }

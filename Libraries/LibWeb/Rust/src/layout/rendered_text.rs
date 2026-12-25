@@ -841,6 +841,7 @@ mod tests {
         arena.write_shape(node).set_parent(parent);
         let sharp_s_first = || content("SSS", 0, 2, vec![edit(0, 1, 0, 2)]);
         arena.set_text_content(node, sharp_s_first());
+        drop(arena.take_memo_invalidations());
         let epoch = arena.data(parent).fragment_cache_epoch;
         assert_eq!(arena.rendered_text_offset_for_dom_offset(node, 1, Start), 2);
         arena.set_text_content(node, sharp_s_first());
@@ -884,6 +885,7 @@ mod tests {
             ..Default::default()
         };
         arena.set_text_content(node, rendered.clone());
+        drop(arena.take_memo_invalidations());
         let epoch = arena.data(parent).fragment_cache_epoch;
         change.apply(&mut arena, MarkedBox::Row(node));
         let next = arena.data(parent).fragment_cache_epoch;
@@ -895,6 +897,7 @@ mod tests {
         arena.set_text_content(node, rendered);
         arena.finish_text_content_sync(node);
         assert!(arena.node_needs_layout_update(node));
+        drop(arena.take_memo_invalidations());
         change.apply(&mut arena, MarkedBox::Row(node));
         assert_ne!(next, arena.data(parent).fragment_cache_epoch);
     }

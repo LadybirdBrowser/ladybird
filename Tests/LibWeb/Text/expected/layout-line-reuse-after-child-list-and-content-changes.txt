@@ -1,0 +1,20 @@
+in the block: remove: same as fresh layout
+in the block: align: same as fresh layout
+in the block: remove, align: same as fresh layout
+in the block: align, remove: same as fresh layout
+in the block: append, align: same as fresh layout
+in the block: align, append: same as fresh layout
+in the block: append, remove, align: same as fresh layout
+in the block: align, append, remove: same as fresh layout
+in the block: remove, layout, align, append: same as fresh layout
+in the block: align, layout, append, remove: same as fresh layout
+in a span: remove: same as fresh layout
+in a span: align: same as fresh layout
+in a span: remove, align: same as fresh layout
+in a span: align, remove: same as fresh layout
+in a span: append, align: same as fresh layout
+in a span: align, append: same as fresh layout
+in a span: append, remove, align: same as fresh layout
+in a span: align, append, remove: same as fresh layout
+in a span: remove, layout, align, append: same as fresh layout
+in a span: align, layout, append, remove: same as fresh layout

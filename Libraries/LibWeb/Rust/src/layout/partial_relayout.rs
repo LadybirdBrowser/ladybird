@@ -685,7 +685,7 @@ impl LayoutNodeArena {
             // NB: A boundary lays out alone, as a child list change cannot change its own box.
             let propagate_through_ancestors = !self.node_is_partial_relayout_boundary(parent);
             if !build_changes_are_confined {
-                self.set_needs_layout_update(parent, propagate_through_ancestors);
+                self.set_needs_layout_update_for_child_list_change(parent, propagate_through_ancestors);
                 continue;
             }
             let mut inserted = inserted
@@ -710,7 +710,12 @@ impl LayoutNodeArena {
                     self.confined_abspos_layout_inputs.extend(confined_inputs);
                 }
                 None => {
-                    self.set_needs_layout_update_with(parent, propagate_through_ancestors, AnonymousChildren::Leave);
+                    self.set_needs_layout_update_with(
+                        parent,
+                        propagate_through_ancestors,
+                        AnonymousChildren::Leave,
+                        AncestorInvalidation::ChildListChange,
+                    );
                 }
             }
         }
@@ -852,7 +857,7 @@ impl LayoutNodeArena {
     /// that still describe it and the scrollable overflow it contributed to are invalidated.
     pub(crate) fn note_contained_abspos_child_removal(&mut self, parent: NodeSlotId, child: NodeSlotId) {
         if !self.can_confine_abspos_child_change(parent, child, false) {
-            self.set_needs_layout_update(parent, true);
+            self.set_needs_layout_update_for_child_list_change(parent, true);
             return;
         }
         self.note_contained_child_list_change(parent);
@@ -914,13 +919,38 @@ impl LayoutNodeArena {
 
     pub(crate) fn set_needs_layout_update(&mut self, node: NodeSlotId, propagate_through_ancestors: bool) {
         self.note_row_marked_for_layout_itself(node);
-        self.set_needs_layout_update_with(node, propagate_through_ancestors, AnonymousChildren::Mark);
+        self.set_needs_layout_update_with(
+            node,
+            propagate_through_ancestors,
+            AnonymousChildren::Mark,
+            AncestorInvalidation::ContentChange,
+        );
+    }
+
+    /// Marks `node` for layout because its child list changed, and nothing else about it.
+    pub(crate) fn set_needs_layout_update_for_child_list_change(
+        &mut self,
+        node: NodeSlotId,
+        propagate_through_ancestors: bool,
+    ) {
+        self.note_row_marked_for_layout_itself(node);
+        self.set_needs_layout_update_with(
+            node,
+            propagate_through_ancestors,
+            AnonymousChildren::Mark,
+            AncestorInvalidation::ChildListChange,
+        );
     }
 
     pub(super) fn relayout_boundary_contents(&mut self, node: NodeSlotId) {
         // The tree update already recorded whether the box itself changed. Marking it again would force layout
         // on a geometry read even when only its child list changed.
-        self.set_needs_layout_update_with(node, false, AnonymousChildren::Mark);
+        self.set_needs_layout_update_with(
+            node,
+            false,
+            AnonymousChildren::Mark,
+            AncestorInvalidation::ContentChange,
+        );
     }
 
     fn set_needs_layout_update_with(
@@ -928,6 +958,7 @@ impl LayoutNodeArena {
         node: NodeSlotId,
         propagate_through_ancestors: bool,
         anonymous_children: AnonymousChildren,
+        invalidation: AncestorInvalidation,
     ) {
         let data = self.data(node);
         let (node_was_already_dirty, node_is_box, first_child, parent) = {
@@ -946,7 +977,7 @@ impl LayoutNodeArena {
         } else {
             AncestorIntrinsicSizes::Reset
         };
-        self.invalidate_one(node, AncestorInvalidation::ContentChange, node_is_box);
+        self.invalidate_one(node, invalidation, node_is_box);
 
         // A dirty node normally implies dirty ancestors, but the walk that marked a partial
         // relayout boundary stopped there and left its ancestors clean, so a through-ancestors
@@ -958,11 +989,7 @@ impl LayoutNodeArena {
             // NB: A dirty node does not imply that its whole ancestor chain was bumped for the current epoch values or
             //     had its intrinsic sizes reset: the walk that dirtied it may have stopped resetting below it. Doing
             //     either again is free.
-            self.invalidate_ancestors_for_change_below(
-                parent,
-                AncestorInvalidation::ContentChange,
-                ancestor_intrinsic_sizes,
-            );
+            self.invalidate_ancestors_for_change_below(parent, invalidation, ancestor_intrinsic_sizes);
             return;
         }
 
@@ -994,11 +1021,13 @@ impl LayoutNodeArena {
         let mut descendant = node;
         let mut ancestor = parent;
         while !ancestor.is_invalid() {
-            let ancestor_parent = self.invalidate_ancestor_for_change_below(
-                ancestor,
-                AncestorInvalidation::ContentChange,
-                &mut ancestor_intrinsic_sizes,
-            );
+            if !marks_ancestors_for_layout_update
+                && self.ancestor_is_already_invalidated(ancestor, invalidation, ancestor_intrinsic_sizes)
+            {
+                break;
+            }
+            let ancestor_parent =
+                self.invalidate_ancestor_for_change_below(ancestor, invalidation, &mut ancestor_intrinsic_sizes);
             if marks_ancestors_for_layout_update {
                 let data = self.data(ancestor);
                 if node_facts::has_flag(data, NodeFlag::NeedsLayoutUpdate) {
