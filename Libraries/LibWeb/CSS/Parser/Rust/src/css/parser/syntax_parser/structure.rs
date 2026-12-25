@@ -804,10 +804,12 @@ impl<'a, U: Unit> Core<'a, U> {
                 | RuleContext::AtMedia
                 | RuleContext::AtStartingStyle
                 | RuleContext::AtSupports,
-            ) => self
-                .rule_context
-                .iter()
-                .any(|context| matches!(context, RuleContext::Style | RuleContext::AtFunction)),
+            ) => self.rule_context.iter().any(|context| {
+                matches!(
+                    context,
+                    RuleContext::Style | RuleContext::AtScope | RuleContext::AtFunction
+                )
+            }),
             _ => true,
         };
         loop {
@@ -994,7 +996,17 @@ impl<'a, U: Unit> Core<'a, U> {
                 | RuleContext::AtMedia
                 | RuleContext::AtStartingStyle
                 | RuleContext::AtSupports,
-            ) => self.rule_context.contains(&RuleContext::Style),
+            ) => {
+                // NB: What stands in a group rule within @function declares its descriptors, whatever is around the
+                //     @function.
+                let innermost = self.rule_context.iter().rev().find(|context| {
+                    matches!(
+                        context,
+                        RuleContext::Style | RuleContext::AtScope | RuleContext::AtFunction
+                    )
+                });
+                innermost.is_some_and(|&context| context != RuleContext::AtFunction)
+            }
             _ => false,
         }
     }

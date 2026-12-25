@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div class="card"><div class="in"></div></div>
+<script>
+    // Declarations may stand directly in a group rule within @scope, as they may in @scope itself.
+    test(() => {
+        const card = document.querySelector(".card");
+        const inner = document.querySelector(".in");
+        const style = document.createElement("style");
+        document.head.append(style);
+        const groups = ["@media all", "@supports (color: red)", "@layer base", "@container (min-width: 1px)"];
+        document.body.style.containerType = "inline-size";
+        for (const group of groups) {
+            style.textContent = `@scope (.card) { ${group} { z-index: 3; .in { z-index: 4; } } }`;
+            println(`${group}: card ${getComputedStyle(card).zIndex}, inner ${getComputedStyle(inner).zIndex}, rules ${style.sheet.cssRules[0].cssRules[0].cssRules.length}`);
+        }
+
+        style.textContent = "@scope (.card) { @media all { .in { z-index: 4; } } }";
+        style.sheet.cssRules[0].cssRules[0].insertRule("z-index: 5");
+        println(`inserted: card ${getComputedStyle(card).zIndex}, inner ${getComputedStyle(inner).zIndex}`);
+
+        style.textContent = "@scope (.card) { @function --f() { @media all { --local: 8; result: var(--local); } } }";
+        println(`@function in @scope: ${style.sheet.cssRules[0].cssRules.length} rules`);
+
+        style.textContent = "@media all { z-index: 6; .in { z-index: 7; } }";
+        println(`outside @scope: card ${getComputedStyle(card).zIndex}`);
+    });
+</script>

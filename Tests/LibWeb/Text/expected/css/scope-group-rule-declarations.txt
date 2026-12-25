@@ -1,0 +1,7 @@
+@media all: card 3, inner 4, rules 2
+@supports (color: red): card 3, inner 4, rules 2
+@layer base: card 3, inner 4, rules 2
+@container (min-width: 1px): card 3, inner 4, rules 2
+inserted: card 5, inner 4
+@function in @scope: 1 rules
+outside @scope: card auto
