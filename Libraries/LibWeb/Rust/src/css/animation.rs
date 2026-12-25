@@ -1028,7 +1028,7 @@ unsafe fn handled_borrowed_value(value: &StyleValueData) -> AnimationValueResult
     })
 }
 
-/// A handled result holding a copy of `value`, a keyword or display value, which is cheap to copy.
+/// A handled result holding a copy of `value`, which may live outside of a shared style value allocation.
 fn handled_copied_value(value: &StyleValueData) -> AnimationValueResult {
     handled_retained_value(RetainedStyleValueData::from_owned(value.clone()))
 }
@@ -4484,11 +4484,15 @@ fn composite_scalar_value(
         (StyleValueData::Keyword { keyword }, StyleValueData::Transformation(transformation))
             if *keyword == crate::css::style_compute::none_keyword()
                 && is_individual_transform_property(transformation.property) =>
-        unsafe { handled_borrowed_value(animated) },
+        {
+            handled_copied_value(animated)
+        }
         (StyleValueData::Transformation(transformation), StyleValueData::Keyword { keyword })
             if *keyword == crate::css::style_compute::none_keyword()
                 && is_individual_transform_property(transformation.property) =>
-        unsafe { handled_borrowed_value(underlying) },
+        {
+            handled_copied_value(underlying)
+        }
         _ => handled_without_value(),
     }
 }
@@ -4601,7 +4605,9 @@ fn interpolate_scalar_value(
         }
         (from_value @ StyleValueData::Keyword { keyword: from }, StyleValueData::Keyword { keyword: to })
             if from == to =>
-        unsafe { handled_borrowed_value(from_value) },
+        {
+            handled_copied_value(from_value)
+        }
         (StyleValueData::Tuple { values: from_values }, StyleValueData::Tuple { values: to_values }) => {
             // https://drafts.csswg.org/web-animations-1/#animating-properties
             // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
@@ -11010,6 +11016,58 @@ mod tests {
                 Some(sum)
             );
         }
+    }
+
+    #[test]
+    fn composing_a_transform_property_with_none_copies_its_value() {
+        use crate::css::property_metadata::property_id;
+        // The word before a shared value is its reference count. This value isn't shared, so nothing may change the word.
+        #[repr(C)]
+        struct Unshared {
+            preceding_word: std::sync::atomic::AtomicUsize,
+            value: StyleValueData,
+        }
+        let none = StyleValueData::Keyword {
+            keyword: crate::css::style_compute::none_keyword(),
+        };
+        for (property, source) in [
+            (property_id::TRANSLATE, "4px 8px"),
+            (property_id::ROTATE, "30deg"),
+            (property_id::SCALE, "2 3"),
+        ] {
+            let transform = Unshared {
+                preceding_word: 1234.into(),
+                value: (*parsed(property, source)).clone(),
+            };
+            for (underlying, animated) in [(&none, &transform.value), (&transform.value, &none)] {
+                let sum = composite_scalar_value(underlying, animated, FfiCompositeOperation::Add)
+                    .into_value()
+                    .unwrap()
+                    .into_arc();
+                assert_eq!(
+                    transform.preceding_word.load(std::sync::atomic::Ordering::Relaxed),
+                    1234,
+                    "{source}"
+                );
+                assert!(*sum == transform.value);
+            }
+        }
+    }
+
+    #[test]
+    fn accumulating_onto_none_returns_a_value_of_its_own() {
+        use crate::css::property_metadata::property_id;
+        let none = StyleValueData::Keyword {
+            keyword: crate::css::style_compute::none_keyword(),
+        };
+        let last = parsed(property_id::TRANSLATE, "4px 8px");
+        let sum = accumulate_smil_value(&animation_context(true), &none, &last, 3.0).unwrap();
+        let sum = sum.into_arc();
+        assert!(StyleValueArc::is_unique(&sum));
+        assert_eq!(
+            serialized(handled_retained_value(RetainedStyleValueData::from_arc(sum))).as_deref(),
+            Some("12px 24px")
+        );
     }
 
     #[test]
