@@ -1,0 +1,4 @@
+first eighth: in in out
+second eighth: out out in
+fifth eighth: in in out
+first eighth, rotated by a quarter turn: in in out
