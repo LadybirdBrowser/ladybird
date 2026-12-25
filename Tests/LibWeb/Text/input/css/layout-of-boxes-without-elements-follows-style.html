@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .quote::before { content: open-quote; }
+    .contents { display: contents; }
+    .contents::before { content: "before"; }
+    .cell { display: table-cell; }
+</style>
+<body>
+<script>
+    // Each change has to leave the marked element where it is in a fresh copy of the changed markup.
+    test(() => {
+        const cases = {
+            "quotes": [`<p><q class="quote">x</q><i class="marked">y</i></p>`, host => host.querySelector("q").style.quotes = "none"],
+            "inherited quotes": [`<p><q class="quote">x</q><i class="marked">y</i></p>`, host => host.firstChild.style.quotes = `"<<<<" ">>>>"`],
+            "display: contents element with a ::before removed": [`<p><s class="contents"></s><i class="marked">y</i></p>`, host => host.querySelector("s").remove()],
+            "direction of an anonymous table": [`<div><span class="cell">a</span><span class="cell marked">bbbbb</span></div>`, host => host.firstChild.dir = "rtl"],
+            "border-spacing of an anonymous table": [`<div><span class="cell">a</span><span class="cell marked">b</span></div>`, host => host.firstChild.style.borderSpacing = "20px"],
+            "border-spacing of an anonymous inline table": [`<div>x<span class="cell">a</span><span class="cell marked">b</span></div>`, host => host.firstChild.style.borderSpacing = "20px"],
+        };
+        const makeHost = markup => {
+            const host = document.createElement("div");
+            host.innerHTML = markup;
+            document.body.append(host);
+            return host;
+        };
+        const placeOfMarked = host => {
+            const rect = host.querySelector(".marked").getBoundingClientRect();
+            const hostRect = host.getBoundingClientRect();
+            return `${rect.x - hostRect.x},${rect.y - hostRect.y} ${rect.width}x${rect.height}`;
+        };
+        for (const [name, [markup, change]] of Object.entries(cases)) {
+            const host = makeHost(markup);
+            const before = placeOfMarked(host);
+            change(host);
+            const after = placeOfMarked(host);
+            const fresh = makeHost(host.innerHTML);
+            println(`${name}: moved ${after !== before}, as a fresh one ${after === placeOfMarked(fresh)}`);
+            host.remove();
+            fresh.remove();
+        }
+    });
+</script>
