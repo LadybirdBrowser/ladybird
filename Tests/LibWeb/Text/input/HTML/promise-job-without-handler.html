@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    // Each promise is resolved with an object before the object gets its "then", so the job that passes the object on to
+    // the next promise is the first to find it.
+    function promiseOfThenable(thenable = resolve => resolve("resolved"), PromiseConstructor = Promise) {
+        const object = {};
+        const promise = PromiseConstructor.resolve(object);
+        object.then = function (...args) {
+            delete object.then;
+            return thenable(...args);
+        };
+        return promise;
+    }
+
+    function promiseOfObjectWithThenGetter(get, PromiseConstructor = Promise) {
+        const object = {};
+        const promise = PromiseConstructor.resolve(object);
+        Object.defineProperty(object, "then", { configurable: true, get });
+        return promise;
+    }
+
+    async function outcome(promise) {
+        return promise.then(value => `fulfilled with ${value}`, error => `rejected with ${error}`);
+    }
+
+    async function withFrame(steps) {
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        frame.srcdoc = "<!DOCTYPE html>";
+        document.body.append(frame);
+        await loaded;
+        const result = await steps(frame.contentWindow, frame);
+        frame.remove();
+        return result;
+    }
+
+    async function sourceOfMessage(PromiseConstructor) {
+        const message = new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+        promiseOfObjectWithThenGetter(window.postMessage.bind(window, "message", "*"), PromiseConstructor).catch(() => {}).then(() => {});
+        return (await message).source === window ? "this window" : "another window";
+    }
+
+    async function runJobThatThrows(settle) {
+        removeTestErrorHandler();
+        class ThrowingPromise extends Promise {
+            constructor(executor) {
+                const fail = () => {
+                    throw new RangeError("thrown by a resolving function");
+                };
+                super(() => executor(fail, fail));
+            }
+        }
+        const promise = settle();
+        promise.constructor = { [Symbol.species]: ThrowingPromise };
+        promise.then(null, null);
+        await timeout(0);
+        return "the page still runs";
+    }
+
+    const cases = {
+        "catch()": () => outcome(promiseOfThenable().catch(() => {})),
+        "then() without handlers": () => outcome(promiseOfThenable().then()),
+        "finally()": () => outcome(promiseOfThenable().finally(() => {})),
+        "rejection without a handler": () => outcome(Promise.reject("reason").then(() => {})),
+        "async function": async () => {
+            const object = {};
+            const promise = (async () => object)().catch(() => {});
+            object.then = resolve => {
+                delete object.then;
+                resolve("resolved");
+            };
+            return outcome(promise);
+        },
+        "module script": async () => {
+            const { promise } = await import(`data:text/javascript,
+                const object = {};
+                const settled = Promise.resolve(object);
+                object.then = resolve => { delete object.then; resolve("resolved in a module"); };
+                export const promise = [settled.catch(() => {})];`);
+            return outcome(promise[0]);
+        },
+        "promise that no script resolves": async () => {
+            let gets = 0;
+            Object.defineProperty(Response.prototype, "then", {
+                configurable: true,
+                get() {
+                    if (++gets === 1)
+                        return undefined;
+                    delete Response.prototype.then;
+                    return resolve => resolve("resolved");
+                },
+            });
+            return outcome(fetch("data:text/plain,").catch(() => {}));
+        },
+        "promise that no script rejects": () =>
+            outcome(fetch("data:").then(() => {}).catch(error => Promise.reject(error.name))),
+        "then method that throws": () => outcome(promiseOfThenable(() => { throw new RangeError("thrown by then"); }).catch(() => {})),
+        "getter that throws": () => outcome(promiseOfObjectWithThenGetter(() => { throw new RangeError("thrown by a getter"); }).catch(() => {})),
+        "source of a message from a getter": () => sourceOfMessage(Promise),
+        "source of a message with a promise of a frame": () => withFrame(frameWindow => sourceOfMessage(frameWindow.Promise)),
+        "navigation by a getter": () => withFrame(async (frameWindow, frame) => {
+            const { location } = frameWindow;
+            promiseOfObjectWithThenGetter(location.replace.bind(location, "about:srcdoc#fragment")).catch(() => {}).then(() => {});
+            await waitForCondition(() => location.hash);
+            return location.href;
+        }),
+        "promise of a frame": () => withFrame(frameWindow => outcome(promiseOfThenable(undefined, frameWindow.Promise).catch(() => {}))),
+        "promise of a removed frame": () => withFrame((frameWindow, frame) => {
+            const FramePromise = frameWindow.Promise;
+            frame.remove();
+            return outcome(promiseOfThenable(undefined, FramePromise).catch(() => {}));
+        }),
+        "then method of a removed frame": () => withFrame((frameWindow, frame) => {
+            const promise = promiseOfThenable(frameWindow.Function("resolve", "resolve('resolved in a frame')")).catch(() => {});
+            frame.remove();
+            return outcome(promise);
+        }),
+        "resolve function that throws": () => runJobThatThrows(() => Promise.resolve()),
+        "reject function that throws": () => runJobThatThrows(() => Promise.reject()),
+    };
+
+    promiseTest(async () => {
+        for (const [name, run] of Object.entries(cases))
+            println(`${name}: ${await run()}`);
+    });
+</script>

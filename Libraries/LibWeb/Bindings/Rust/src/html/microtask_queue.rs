@@ -103,8 +103,8 @@ pub(crate) enum Microtask {
 #[derive(Trace)]
 pub(crate) struct PromiseJobMicrotask {
     job: PromiseJob,
-    /// The realm whose settings object is the job settings, if any.
-    realm: Option<Gc<Realm>>,
+    /// The realm whose settings object is the job settings.
+    realm: Gc<Realm>,
     script_or_module: ScriptOrModule,
     decoded_svg_document: Option<CppCell>,
 }
@@ -279,65 +279,38 @@ fn run_microtask(vm: &Vm, microtask: Microtask) {
 /// The steps that HostEnqueuePromiseJob queues a microtask to perform.
 // https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
 fn run_promise_job(vm: &Vm, job: &PromiseJobMicrotask) {
-    let job_settings = job.realm.map(|realm| settings_object_of_realm(vm, realm));
+    let job_settings = settings_object_of_realm(vm, job.realm);
 
-    // NB: The dummy execution context has to be kept up here to keep it alive for the duration of the function.
-    let mut dummy_execution_context = None;
+    // 1. If job settings is not null, then prepare to run script with job settings.
+    prepare_to_run_script(vm, &job_settings);
 
-    if let Some(job_settings) = &job_settings {
-        // 1. If job settings is not null, then prepare to run script with job settings.
-        prepare_to_run_script(vm, job_settings);
+    // IMPLEMENTATION DEFINED: Additionally to preparing to run a script, we also prepare to run a callback here. This
+    //                         matches WebIDL's callback invocation, and prevents a crash in host_make_job_callback()
+    //                         when getting the incumbent settings object.
+    prepare_to_run_a_callback(vm, &job_settings);
 
-        // IMPLEMENTATION DEFINED: Additionally to preparing to run a script, we also prepare to run a callback here.
-        //                         This matches WebIDL's callback invocation, and prevents a crash in
-        //                         host_make_job_callback() when getting the incumbent settings object.
-        prepare_to_run_a_callback(vm, job_settings);
-
-        // IMPLEMENTATION DEFINED: Per the previous "implementation defined" comment, we must now make the script or
-        //                         module the active script or module. Since the only active execution context currently
-        //                         is the realm execution context of job settings, lets attach it here.
-        // SAFETY: The settings object owns its live realm execution context.
-        unsafe { realm_execution_context(job_settings).as_ref() }.set_script_or_module(job.script_or_module);
-    } else {
-        // FIXME: We need to setup a dummy execution context in case a native function is called when processing the
-        //        job. This is because a native function call expects something to be on the execution context stack to
-        //        be able to get the caller context to initialize the environment. Do note that the JS spec gives _no_
-        //        guarantee that the execution context stack has something on it if HostEnqueuePromiseJob was called
-        //        with a null realm: https://tc39.es/ecma262/#job-preparedtoevaluatecode
-        let context = OwnedExecutionContext::create(0, 0, 0);
-        context.set_script_or_module(job.script_or_module);
-        vm.push_execution_context(context.as_non_null());
-        dummy_execution_context = Some(context);
-    }
+    // IMPLEMENTATION DEFINED: Per the previous "implementation defined" comment, we must now make the script or module
+    //                         the active script or module. Since the only active execution context currently is the
+    //                         realm execution context of job settings, lets attach it here.
+    // SAFETY: The settings object owns its live realm execution context.
+    unsafe { realm_execution_context(&job_settings).as_ref() }.set_script_or_module(job.script_or_module);
 
     // 2. Let result be job().
-    let result = match job.realm.zip(job_settings.as_ref()) {
-        Some((realm, job_settings)) => {
-            run_in_realm_of_world(vm, realm, job_settings, job.script_or_module, || job.job.run(vm))
-        }
-        None => job.job.run(vm),
-    };
+    let result = run_in_realm_of_world(vm, job.realm, &job_settings, job.script_or_module, || job.job.run(vm));
 
     // 3. If job settings is not null, then clean up after running script with job settings.
-    if let Some(job_settings) = &job_settings {
-        // IMPLEMENTATION DEFINED: Disassociate the realm execution context from the script or module.
-        // SAFETY: As above.
-        unsafe { realm_execution_context(job_settings).as_ref() }.set_script_or_module(ScriptOrModule::Empty);
+    // IMPLEMENTATION DEFINED: Disassociate the realm execution context from the script or module.
+    // SAFETY: As above.
+    unsafe { realm_execution_context(&job_settings).as_ref() }.set_script_or_module(ScriptOrModule::Empty);
 
-        // IMPLEMENTATION DEFINED: See comment above, we need to clean up the non-standard prepare_to_run_callback()
-        //                         call.
-        clean_up_after_running_a_callback(vm, job_settings);
+    // IMPLEMENTATION DEFINED: See comment above, we need to clean up the non-standard prepare_to_run_callback() call.
+    clean_up_after_running_a_callback(vm, &job_settings);
 
-        clean_up_after_running_script(vm, job_settings);
-    } else {
-        // Pop off the dummy execution context. See the above FIXME block about why this is done.
-        vm.pop_execution_context();
-    }
-    drop(dummy_execution_context);
+    clean_up_after_running_script(vm, &job_settings);
 
     // 4. If result is an abrupt completion, then report the exception given by result.[[Value]].
     if let Err(error) = result {
-        report_an_exception(job.realm.expect("a job that throws has job settings"), error.value());
+        report_an_exception(job.realm, error.value());
     }
 }
 
@@ -437,9 +410,18 @@ fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) 
     //                         now and passing it through to the microtask.
     let script_or_module = vm.get_active_script_or_module();
 
+    let active_script_realm = active_script_realm(script_or_module);
+
     // 1. If realm is not null, then let job settings be the settings object for realm. Otherwise, let job settings be
     //    null.
     // NB: The microtask finds the settings object for the realm when it runs.
+    // AD-HOC: The spec leaves a job with a null realm without job settings, since no author code would run. But such a
+    //         job can still run a getter for "then" or a resolving function of a Promise subclass. So, it gets the
+    //         realm of the active script, or the current realm if there is none.
+    let realm = realm
+        .or(active_script_realm)
+        .or_else(|| vm.current_realm())
+        .expect("a promise job is enqueued in a realm");
 
     // 2. Queue a microtask to perform the following steps:
     // This instance of "queue a microtask" uses the "implied document". The best fit for "implied document" here is
@@ -448,7 +430,7 @@ fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) 
     // of it: https://github.com/whatwg/html/issues/4980
     // NB: A script's settings object is the settings object of its record's realm.
     let decoded_svg_document =
-        active_script_realm(script_or_module).and_then(|script_realm| decoded_svg_document_of_realm(vm, script_realm));
+        active_script_realm.and_then(|script_realm| decoded_svg_document_of_realm(vm, script_realm));
     queue_a_microtask(
         vm,
         Microtask::PromiseJob(PromiseJobMicrotask {
