@@ -356,6 +356,7 @@ impl ScrollSnapController {
             start_offset: Some(step_start),
             displacement: delta,
             starting_positions_boundary: Some(unsnapped_destination),
+            is_page_scroll: false,
         };
         let evaluated_axes = axes_to_evaluate(geometry.axes, &strategy);
         let selection = select_snap_destination_with_candidates(
@@ -407,6 +408,7 @@ impl ScrollSnapController {
         scroll_node_index: SpatialNodeIndex,
         delta: CssPixelPoint,
         strategy_type: SnapSelectionStrategyType,
+        is_page_scroll: bool,
         scroll_in_flight_destination: Option<CssPixelPoint>,
         now: MonotonicTime,
     ) -> Option<StepDecision> {
@@ -436,6 +438,7 @@ impl ScrollSnapController {
             start_offset: Some(step_start),
             displacement: delta,
             starting_positions_boundary: None,
+            is_page_scroll,
         };
         if strategy_type == SnapSelectionStrategyType::Direction {
             strategy.starting_positions_boundary = Some(unsnapped_destination);
@@ -526,6 +529,7 @@ impl ScrollSnapController {
             start_offset: Some(step_start),
             displacement: remaining_displacement,
             starting_positions_boundary: None,
+            is_page_scroll: false,
         };
         let evaluated_axes = axes_to_evaluate(geometry.axes, &strategy);
         let selection = select_snap_destination_with_candidates(
@@ -598,6 +602,7 @@ impl ScrollSnapController {
                     y: current_scroll_offset.y - gesture_start.offset.y,
                 },
                 starting_positions_boundary: None,
+                is_page_scroll: false,
             };
             let evaluated_axes = axes_to_evaluate(geometry.axes, &strategy);
             if evaluated_axes.is_empty() {

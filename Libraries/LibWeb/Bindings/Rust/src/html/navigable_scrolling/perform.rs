@@ -386,6 +386,7 @@ impl NavigableScrolling {
                     start_offset: Some(initial_scroll_offset),
                     displacement,
                     starting_positions_boundary: None,
+                    is_page_scroll: false,
                 };
             }
             if let Some(snap_destination) =
@@ -623,8 +624,15 @@ impl NavigableScrolling {
         scroll_container: ScrollBox,
         delta: CssPixelPoint,
         strategy_type: SnapSelectionStrategyType,
+        is_page_scroll: bool,
     ) -> bool {
-        if self.perform_a_snapped_scroll_for_key_input(scroll_container, delta, strategy_type, ScrollKind::Relative) {
+        if self.perform_a_snapped_scroll_for_key_input(
+            scroll_container,
+            delta,
+            strategy_type,
+            ScrollKind::Relative,
+            is_page_scroll,
+        ) {
             return true;
         }
 
@@ -681,6 +689,7 @@ impl NavigableScrolling {
         delta: CssPixelPoint,
         strategy_type: SnapSelectionStrategyType,
         scroll_kind: ScrollKind,
+        is_page_scroll: bool,
     ) -> bool {
         let (Some(document), Some(id)) = (self.active_document(), scroll_container.facts().stable_id) else {
             return false;
@@ -719,6 +728,7 @@ impl NavigableScrolling {
             //     snap positions short of it remain selectable.
             starting_positions_boundary: (strategy_type == SnapSelectionStrategyType::Direction)
                 .then_some(unsnapped_destination),
+            is_page_scroll,
         };
         let destination = scroll_container.select_snap_destination(unsnapped_destination, &strategy);
         // NB: The step travels only along axes the container selects no snap position in, so it is left to the
