@@ -436,6 +436,29 @@ impl LayoutNodeArena {
         true
     }
 
+    /// Whether `slot`'s box, which may be the implicit anchor of a box, became visible or invisible.
+    /// https://drafts.csswg.org/css-anchor-position-1/#valdef-position-visibility-anchor-visible
+    // NB: A box whose default anchor box is invisible is hidden as it is laid out. Style invalidation lays out again
+    //     the anchors with an anchor-name that become visible or invisible, but cannot tell the implicit ones.
+    pub(crate) fn implicit_anchor_changed_visibility(
+        &self,
+        slot: NodeSlotId,
+        previous: Option<LayoutStyleRef>,
+        new: Option<LayoutStyleRef>,
+    ) -> bool {
+        let (Some(previous), Some(new)) = (previous, new) else {
+            return false;
+        };
+        if previous == new || !self.node_is_anchor_candidate(slot, self.data(slot)) {
+            return false;
+        }
+        let visible = crate::css::css_enums::visibility::VISIBLE;
+        // SAFETY: A row's style is that of the record pinned for it, and the new record is live until the style update
+        //         finishes installing it.
+        let (previous, new) = unsafe { (previous.view(), new.view()) };
+        (previous.visibility() == visible) != (new.visibility() == visible)
+    }
+
     /// Installs the record `row` moves to in `slot`, the box of `node` or of its pseudo-element it styles, and repaints
     /// the box as `repaint` says.
     fn install_style_row(
@@ -446,13 +469,14 @@ impl LayoutNodeArena {
         slot: NodeSlotId,
         repaint: Repaint,
     ) {
-        let needs_relayout = (row.record_damage & FfiStyleInvalidationField::LevelMask as u32) >= RELAYOUT_LEVEL;
         let previous_payloads = self.data(slot).style.get();
         let payloads = self.with_style_engine(|engine| {
             engine
                 .style_record_payloads(row.new_style_record)
                 .map(LayoutStyleRef::of_groups)
         });
+        let needs_relayout = (row.record_damage & FfiStyleInvalidationField::LevelMask as u32) >= RELAYOUT_LEVEL
+            || self.implicit_anchor_changed_visibility(slot, previous_payloads, payloads);
         // OPTIMIZATION: A box may pass on new custom properties without using them itself. Keep its overflow,
         //               hit testing and rendered text, but refresh flags that depend on its ancestors.
         if row.record_damage == FfiStyleInvalidationField::EngineComputed as u32

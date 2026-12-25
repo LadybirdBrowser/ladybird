@@ -3396,10 +3396,12 @@ impl LayoutNodeArena {
                 .style_record_payloads(row.new_style_record)
                 .map(LayoutStyleRef::of_groups)
         });
+        let implicit_anchor_changed_visibility =
+            self.implicit_anchor_changed_visibility(slot, previous_payloads, payloads);
         self.install_style_record(slot, row.new_style_record, payloads, Some(previous_payloads));
         self.reinherit_anonymous_descendants(HostCalls(host_calls.0), slot);
         let level = row.record_damage & FfiStyleInvalidationField::LevelMask as u32;
-        if level >= RELAYOUT_LEVEL
+        if (level >= RELAYOUT_LEVEL || implicit_anchor_changed_visibility)
             && let Some(style_node) = self.node_style_node(slot)
         {
             self.mark_row_for_relayout_after_style_change(style_node, slot);
@@ -3691,7 +3693,7 @@ impl LayoutNodeArena {
 
     /// Marks `slot`, the box of the element `style_node` names or of one of its pseudo-elements, for the relayout a style
     /// change that builds no box again asks for.
-    fn mark_row_for_relayout_after_style_change(&mut self, style_node: StyleNodeID, slot: NodeSlotId) {
+    pub(crate) fn mark_row_for_relayout_after_style_change(&mut self, style_node: StyleNodeID, slot: NodeSlotId) {
         if slot == self.bound_row(style_node) {
             self.mark_element_for_relayout_after_style_change(style_node, false);
         } else {

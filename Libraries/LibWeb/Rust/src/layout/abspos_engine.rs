@@ -3527,9 +3527,18 @@ impl<'pass> AbsposEngine<'pass> {
         // If the box overflows its inset-modified containing block even after applying position-try, the box's
         // visibility property computes to force-hidden.
         let anchor_style = StyleValues::for_node(&self.pass, node).anchor();
-        let hidden_by_position_visibility = anchor_style.position_visibility_no_overflow
-            && !anchor_style.position_visibility_always
-            && !self.margin_box_is_within_inset_modified_containing_block(node, &inputs, &metrics, used_insets);
+        // https://drafts.csswg.org/css-anchor-position-1/#valdef-position-visibility-anchor-visible
+        // If the box has a default anchor box but that anchor box is invisible or clipped by intervening boxes, the
+        // box's visibility property computes to force-hidden.
+        // FIXME: Hide the box where its default anchor box is clipped by intervening boxes too.
+        let default_anchor_is_invisible = || {
+            self.default_anchor(node)
+                .is_some_and(|anchor| self.style(anchor).visibility() != crate::css::css_enums::visibility::VISIBLE)
+        };
+        let hidden_by_position_visibility = !anchor_style.position_visibility_always
+            && ((anchor_style.position_visibility_no_overflow
+                && !self.margin_box_is_within_inset_modified_containing_block(node, &inputs, &metrics, used_insets))
+                || (anchor_style.position_visibility_anchors_visible && default_anchor_is_invisible()));
         // https://drafts.csswg.org/css-anchor-position-1/#position-area
         // The used value of any auto inset properties and auto margin properties resolves to 0.
         // https://drafts.csswg.org/css-anchor-position-1/#anchor-center
