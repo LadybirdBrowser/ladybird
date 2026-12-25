@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    let errors = 0;
+</script>
+<object data="data:application/x-unsupported,test">
+    <object id="middle" data="about:blank">
+        <object data="http://[" onerror="++errors"></object>
+    </object>
+</object>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        println(`Middle object has a window: ${document.getElementById("middle").contentWindow !== null}`);
+        println(`Errors from the innermost object: ${errors}`);
+    });
+</script>

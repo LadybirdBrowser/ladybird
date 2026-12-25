@@ -66,6 +66,7 @@ enum Representation {
     Image,
     ContentNavigable,
     Children,
+    ChildrenHiddenByAncestor,
 }
 
 /// The state of an object element.
@@ -233,7 +234,7 @@ pub(crate) fn box_kind(element: Element<'_>) -> ElementBoxKind {
     let object = NodeRef::from(element.node());
     let core = object_core(&object);
     match core.representation.get() {
-        Representation::Children => box_kinds::html_element(element),
+        Representation::Children | Representation::ChildrenHiddenByAncestor => box_kinds::html_element(element),
         Representation::ContentNavigable => ElementBoxKind::NavigableContainerViewport,
         Representation::Image => {
             if core.image.image_data().is_some() {
@@ -672,7 +673,13 @@ fn run_object_representation_fallback_steps(main_thread: &mut MainThread<'_>, ob
     //    Destroy a child navigable given the element.
     destroy_the_child_navigable(main_thread, object);
 
-    update_layout_and_child_objects(main_thread, object, Representation::Children);
+    // NB: An object can represent its children without showing them while an ancestor hides its fallback content.
+    let representation = if has_ancestor_media_element_or_object_element_not_showing_fallback_content(object) {
+        Representation::ChildrenHiddenByAncestor
+    } else {
+        Representation::Children
+    };
+    update_layout_and_child_objects(main_thread, object, representation);
 }
 
 fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
@@ -711,23 +718,25 @@ pub extern "C" fn rust_html_object_element_image_fetch_ended(object: EntryNode<'
 }
 
 fn update_layout_and_child_objects(main_thread: &mut MainThread<'_>, object: NodeRef, representation: Representation) {
-    let core = object_core(&object);
-    if representation == Representation::Children {
-        for child in object.children() {
-            if child.class_id() == NodeClassId::HTMLObjectElement {
-                queue_element_task_to_run_object_representation_steps(main_thread, child);
-            }
-        }
-        if core.representation.get() != Representation::Children {
-            for descendant in object.descendants() {
-                if descendant.class_id() == NodeClassId::HTMLEmbedElement {
-                    embed::ancestor_object_started_showing_fallback_content(main_thread, descendant);
-                }
+    let previous_representation = object_core(&object).representation.replace(representation);
+    let was_showing_fallback_content = previous_representation == Representation::Children;
+    let is_showing_fallback_content = representation == Representation::Children;
+
+    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
+    // Whenever one of the following conditions occur:
+    // - one of the element's ancestor object elements changes to or from showing its fallback content,
+    if was_showing_fallback_content != is_showing_fallback_content {
+        for descendant in object.descendants() {
+            if descendant.class_id() == NodeClassId::HTMLObjectElement {
+                // ...the user agent must queue an element task on the DOM manipulation task source given the object
+                // element to run the following steps to (re)determine what the object element represents.
+                queue_element_task_to_run_object_representation_steps(main_thread, descendant);
+            } else if is_showing_fallback_content && descendant.class_id() == NodeClassId::HTMLEmbedElement {
+                embed::ancestor_object_started_showing_fallback_content(main_thread, descendant);
             }
         }
     }
 
-    core.representation.set(representation);
     // The representation decides which box the element asks for, and what that box is sized from.
     record_element_facts(main_thread, object, ELEMENT_FACTS_BOX_KIND);
     // SAFETY: The element is live.

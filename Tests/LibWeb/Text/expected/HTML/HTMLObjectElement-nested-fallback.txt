@@ -1,0 +1,2 @@
+Middle object has a window: true
+Errors from the innermost object: 0
