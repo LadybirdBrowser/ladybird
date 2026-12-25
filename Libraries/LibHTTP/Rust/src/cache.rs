@@ -1047,6 +1047,15 @@ pub fn update_header_fields(
 
             // * The Content-Length header field.
             || name.eq_ignore_ascii_case(b"Content-Length")
+            // In some cases, caches (especially in user agents) store the results of processing the received response,
+            // rather than the response itself, and updating header fields that affect that processing can cause
+            // inconsistent behavior and security issues. Caches in this situation MAY omit these header fields from
+            // updating stored responses on an exceptional basis but SHOULD limit such omission to those fields
+            // necessary to ensure integrity of the stored response.
+            //
+            // NB: These describe the stored body, which a 304 does not replace. Some servers send a default
+            //     Content-Type with every 304.
+            || is_one_of_ignoring_ascii_case(name, &[b"Content-Encoding", b"Content-Range", b"Content-Type"])
     };
 
     let updated_headers: Vec<Header> = updated_headers
@@ -1695,6 +1704,7 @@ mod tests {
     fn updating_header_fields() {
         let mut stored_headers = list(&[
             ("Content-Length", "10"),
+            ("Content-Type", "text/html"),
             ("Vary", "Accept"),
             ("X-A", "1"),
             ("x-a", "2"),
@@ -1706,6 +1716,8 @@ mod tests {
                 ("Connection", "X-Hop"),
                 ("X-Hop", "h"),
                 ("Content-Length", "0"),
+                ("Content-Type", "text/plain"),
+                ("Content-Encoding", "gzip"),
                 ("Vary", "Origin"),
                 ("Set-Cookie", "a=b"),
                 ("x-a", "4"),
@@ -1717,6 +1729,7 @@ mod tests {
             stored_headers,
             list(&[
                 ("Content-Length", "10"),
+                ("Content-Type", "text/html"),
                 ("Vary", "Accept"),
                 ("X-B", "3"),
                 ("x-a", "4"),

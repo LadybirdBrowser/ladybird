@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A 304 does not replace the stored body, so neither does it replace the headers that describe that body. Some
+    // servers send a default Content-Type with every 304.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of the test may run at the same time.
+        const url = await server.createEcho("GET", `/not-modified-content-type-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: {
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "no-cache",
+                "Content-Language": "en",
+                "Content-Type": "text/html",
+                ETag: '"a"',
+                "Last-Modified": "Thu, 01 Jan 1970 00:00:00 GMT",
+            },
+            body: "<p>stored</p>",
+            not_modified_headers: { "Content-Language": "de", "Content-Type": "text/plain" },
+        });
+        const load = async headers => {
+            const response = await fetch(url, { headers: { "X-Ladybird-Enable-Disk-Cache": "1", ...headers } });
+            const [type, language] = ["Content-Type", "Content-Language"].map(name => response.headers.get(name));
+            println(`${response.status} ${type} ${language} ${await response.text()}`);
+        };
+        await load({});
+        await load({ "X-Ladybird-Respond-With-Not-Modified": "1" });
+    });
+</script>
