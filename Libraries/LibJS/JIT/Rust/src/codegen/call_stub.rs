@@ -905,14 +905,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.jump(leave);
         } else {
             // NB: JIT code never returns the empty value.
-            self.emit_stub_store_result(value_register, temp);
             self.masm.load64(temp, &executable_local);
             self.masm.store64(&vm_field(offsets.vm_interpreter_stack_top), temp);
             self.masm
                 .store64(&vm_field(offsets.vm_running_execution_context), frame);
             self.masm
                 .add32_to_memory_imm(&vm_field(offsets.vm_execution_generation), 1);
-            self.emit_stub_continuation();
+            self.emit_stub_store_result_and_continue(value_register, temp);
             self.masm.jump(leave);
         }
 
@@ -1023,8 +1022,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.branch_on_tag(Condition::NotEqual, temp, value::OBJECT_TAG, scratch, error);
         self.masm.move64(result, temp);
         self.masm.bind(have_result);
-        self.emit_stub_store_result(result, temp);
-        self.emit_stub_continuation();
+        self.emit_stub_store_result_and_continue(result, temp);
         self.masm.jump(leave);
 
         // A derived constructor returned something other than an object.
@@ -1143,9 +1141,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(copied);
     }
 
-    /// Stores the call's result into the calling frame's destination slot.
+    /// Stores the call's result into the calling frame's destination slot, and
+    /// puts a continuation at the call's next pc in the first return register.
     /// Clobbers `temp`.
-    fn emit_stub_store_result(&mut self, result: crate::asm::Gpr, temp: crate::asm::Gpr) {
+    fn emit_stub_store_result_and_continue(&mut self, result: crate::asm::Gpr, temp: crate::asm::Gpr) {
         let dst_local = self.stub_local(local::DST);
         self.masm.load32(temp, &dst_local);
         self.masm.store64(
@@ -1166,15 +1165,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             )),
             temp,
         );
-    }
-
-    /// Puts a continuation at the call's next pc in the first return
-    /// register.
-    fn emit_stub_continuation(&mut self) {
-        let control = M::RETURN_GPRS[0];
-        let next_pc = Address::new(M::STACK_POINTER, self.stub_local(local::PCS).displacement + 4);
-        self.masm.load32(control, &next_pc);
-        self.masm.or64_imm(control, control, super::CONTINUATION_BIT);
+        self.masm.or64_imm(M::RETURN_GPRS[0], temp, super::CONTINUATION_BIT);
     }
 
     /// Calls the raw native function in the function register (registers[4])
@@ -1302,8 +1293,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.store64(&vm_field(offsets.vm_interpreter_stack_top), temp);
         self.masm
             .store64(&vm_field(offsets.vm_running_execution_context), frame);
-        self.emit_stub_store_result(value_register, temp);
-        self.emit_stub_continuation();
+        self.emit_stub_store_result_and_continue(value_register, temp);
         self.masm.jump(leave);
 
         // The runtime unwinds the frame of a native function that threw.
