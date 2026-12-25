@@ -308,7 +308,7 @@ fn unload(
 ) {
     let core = old_document.document_core();
 
-    // FIXME: 1. Assert: this is running as part of a task queued on oldDocument's event loop.
+    // FIXME: 1. Assert: this is running as part of a task queued on oldDocument's relevant agent's event loop.
 
     // 2. Let unloadTimingInfo be a new document unload timing info.
     let mut unload_event_start_time = 0.0;
@@ -477,7 +477,9 @@ fn run_unloading_document_cleanup_steps(main_thread: &mut MainThread<'_>, docume
 
     // FIXME: 3. For each WebTransport object transport whose relevant global object is window, run the context cleanup steps given transport.
 
-    // 4. If document's salvageable state is false, then:
+    // FIXME: 4. Run the digital credentials unloading steps given document.
+
+    // 5. If document's salvageable state is false:
     if !is_salvageable(document) {
         // 1. For each EventSource object eventSource whose relevant global object is equal to window, forcibly close eventSource.
         run(main_thread, document, Operation::ForciblyCloseAllEventSources);
@@ -520,7 +522,9 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let document_becomes_garbage = garbage_navigable.is_some();
     let page_becomes_garbage = garbage_navigable.is_some_and(|navigable| navigable.is_top_level_traversable());
 
-    // 2. Abort document.
+    // FIXME: 2. Mark a document as destroyed given document.
+
+    // 3. Abort document.
     abort(main_thread, document);
 
     run(main_thread, document, Operation::StopActivity);
@@ -530,7 +534,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     //         did_stop_being_active_document_in_navigable().
     run(main_thread, document, Operation::TellObserversDocumentBecameInactive);
 
-    // 3. Set document's salvageable state to false.
+    // 4. Set document's salvageable state to false.
     clear_salvageable(document);
 
     // AD-HOC: Disentangle the ports of the window's realm, which closes the transports of the channels that document
@@ -539,19 +543,19 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     //         its ports. The specification once did this here, as steps of destroying a document, and no longer does.
     run(main_thread, document, Operation::DisentanglePorts);
 
-    // 4. Run any unloading document cleanup steps for document that are defined by this specification and other applicable specifications.
+    // 5. Run any unloading document cleanup steps for document that are defined by this specification and other applicable specifications.
     run_unloading_document_cleanup_steps(main_thread, document);
 
     // AD-HOC: Destruction does not go through did_stop_being_active_document_in_navigable().
     //         Tear the layout tree down now instead of holding it until finalization.
     run(main_thread, document, Operation::TearDownRendering);
 
-    // 5. Remove any tasks whose document is document from any task queue (without running those tasks).
+    // 6. Remove any tasks whose document is document from any task queue (without running those tasks).
     // AD-HOC: Except for a task that's kept while unrunnable, since its element can still be adopted into a document
     //         that can run it.
     run(main_thread, document, Operation::RemoveTasks);
 
-    // AD-HOC: Destroying the document abandons "the end", whose remaining steps run in tasks that step 5 just
+    // AD-HOC: Destroying the document abandons "the end", whose remaining steps run in tasks that step 6 just
     //         removed. Cancel its state, so that its timeout doesn't report it as stuck.
     the_end::cancel(document.cell());
 
@@ -564,20 +568,20 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
         Operation::TellResizeObserversDocumentWasDestroyed,
     );
 
-    // 6. Set document's browsing context to null.
+    // 7. Set document's browsing context to null.
     run(main_thread, document, Operation::ClearBrowsingContext);
     core.set_editing_flag(DOCUMENT_EDITING_HAS_BROWSING_CONTEXT, false);
 
     // Not in the spec:
     run(main_thread, document, Operation::DestroyNavigablesOfContainers);
 
-    // 7. Set document's node navigable's active session history entry's document state's document to null.
+    // 8. Set document's node navigable's active session history entry's document state's document to null.
     run(main_thread, document, Operation::LeaveNavigable);
 
-    // 8. Remove document from the owner set of each WorkerGlobalScope object whose set contains document.
+    // 9. Remove document from the owner set of each WorkerGlobalScope object whose set contains document.
     run(main_thread, document, Operation::RemoveFromOwnerSetsOfWorkers);
 
-    // FIXME: 9. For each workletGlobalScope in document's worklet global scopes, terminate workletGlobalScope.
+    // FIXME: 10. For each workletGlobalScope in document's worklet global scopes, terminate workletGlobalScope.
 
     if page_becomes_garbage {
         run(main_thread, document, Operation::DidAbandonPage);
@@ -648,7 +652,7 @@ fn destroy_a_document_and_its_descendants(
     document: NodeRef,
     after_all_destruction: Option<AfterAllDestruction>,
 ) {
-    // 1. If document is not fully active, then:
+    // 1. If document is not fully active:
     if !hooks::is_fully_active(main_thread, document) {
         // 1. Let reason be a string from user-agent specific blocking reasons. If none apply, then let reason be
         //    "masked".
@@ -757,7 +761,7 @@ pub unsafe extern "C" fn rust_html_destroy_a_document_and_its_descendants(
 fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let core = document.document_core();
 
-    // 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
+    // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
 
     // 2. Cancel any instances of the fetch algorithm in the context of document,
     //    discarding any tasks queued for them, and discarding any further data received from the network for them.
@@ -777,7 +781,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
         make_document_unsalvageable(document, "fetch");
     }
 
-    // 3. If document's during-loading navigation ID for WebDriver BiDi is non-null, then:
+    // 3. If document's during-loading navigation ID for WebDriver BiDi is non-null:
     //     1. Invoke WebDriver BiDi navigation aborted with document's node navigable and a new WebDriver BiDi navigation
     //        status whose id is document's during-loading navigation ID for WebDriver BiDi, status is "canceled", and
     //        url is document's URL.
@@ -799,7 +803,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if !preserve_deferred_scripts && core.parser().is_some() && core.parser_end_state().get().is_some() {
         the_end::stop_loading_after_parsing(document.cell());
     }
-    // 4. If document has an active parser, then:
+    // 4. If document has an active parser:
     else if (parser.is_some() && !preserve_deferred_scripts)
         || core.has_loading_flag(DocumentLoadingFlag::XmlParserActive)
     {
@@ -956,17 +960,23 @@ fn steps_to_fire_beforeunload(
         // 1. Set unloadPromptShown to true.
         unload_prompt_shown = true;
 
-        // FIXME: 2. Invoke WebDriver BiDi user prompt opened with document's relevant global object, "beforeunload", and "".
-        // 3. Ask the user to confirm that they wish to unload the document, and pause while waiting for the user's response.
+        // FIXME: 2. Let userPromptHandler be the result of WebDriver BiDi user prompt opened with document's relevant
+        //           global object, "beforeunload", and "".
+        // FIXME: 3. If userPromptHandler is "dismiss", then set unloadPromptCanceled to true.
+
+        // FIXME: 4. If userPromptHandler is "none":
+        // 1. Ask the user to confirm that they wish to unload the document, and pause while waiting for the user's
+        //    response.
         // SAFETY: The document is live, and the caller keeps the ID for the call.
         let confirmed = unsafe { web_html_confirm_unload(document, check_id) };
 
-        // 4. If the user did not confirm the page navigation, set unloadPromptCanceled to true.
+        // 2. If the user did not confirm the page navigation, then set unloadPromptCanceled to true.
         if !confirmed {
             unload_prompt_canceled = true;
         }
 
-        // FIXME: 5. Invoke WebDriver BiDi user prompt closed with document's relevant global object and true if unloadPromptCanceled is false or false otherwise.
+        // FIXME: 5. Invoke WebDriver BiDi user prompt closed with document's relevant global object, "beforeunload",
+        //           and true if unloadPromptCanceled is false or false otherwise.
     }
 
     // 7. Decrease document's unload counter by 1.
