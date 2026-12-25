@@ -1607,16 +1607,10 @@ impl Lowerer<'_> {
                 return Err("'call_binary_slow_path' cannot return a value".to_string());
             }
             let block = self.current()?;
-            let destination = self.function.append_instruction(
-                block,
-                Intrinsic::Operand(OperandOperation::Decode),
-                vec![*destination],
-                vec![Type::U32],
-            )[0];
             self.function.append_instruction(
                 block,
                 Intrinsic::Call(CallOperation::BinarySlowPath),
-                vec![*slow_path, destination, *lhs, *rhs],
+                vec![*slow_path, *destination, *lhs, *rhs],
                 Vec::new(),
             );
             return Ok(Vec::new());

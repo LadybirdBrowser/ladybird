@@ -1670,54 +1670,38 @@ impl Backend for Aarch64Backend {
 
     fn binary_slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {
         let function = operands.relocation(0);
-        let [destination, lhs, rhs] = [
-            operands.physical_register(1),
-            operands.physical_register(2),
-            operands.physical_register(3),
-        ];
+        let destination_field = operands.immediate(1);
+        let [lhs, rhs] = [operands.physical_register(2), operands.physical_register(3)];
         let [dispatch_register, dispatch_scratch] = [operands.physical_register(4), operands.physical_register(5)];
-        use crate::target::registers::aarch64::{SP, X0, X2, X3, X4, X5, X9, X10, X27};
+        use crate::target::registers::aarch64::{SP, X2, X3, X4, X5, X15};
         let length = emit.binary_slow_path_instruction_length()?;
 
         emit!(emit.output, Aarch64;
             Opcode::AddSubtractImmediate { operation: AddSubtractOperation::Subtract, shift: super::ImmediateShift::None, flags: FlagUpdate::Preserve } => [register SP, register SP, immediate 16];
         );
-        call_values_store(
-            emit,
-            MemoryWidth::Word,
-            MachineMemoryAddress::offset(SP, 8),
-            destination,
-        )?;
         push_parallel_register_moves(emit, &[(X3, lhs), (X4, rhs)], dispatch_scratch);
         move_immediate(emit, X5, length, IntegerWidth::U32);
         call_values_add(emit, X2, SP, 0);
         vm_pc_arguments(emit);
         store_slow_path_program_counter(emit, dispatch_register, dispatch_scratch)?;
         direct_call(emit, function);
-        let restore = emit.unique_label("binary_result_restore");
-        let continuation_bit = emit.constant(KnownLayoutConstant::SlowPathContinuationBit)?;
-        emit!(emit.output, Aarch64;
-            Opcode::TestBitAndBranch { width: IntegerWidth::U64, condition: TestCondition::Set } => [register X0, immediate 63, label restore.clone()];
-            Opcode::TestBitAndBranch { width: IntegerWidth::U64, condition: TestCondition::Clear } => [register X0, immediate continuation_bit, label restore.clone()];
-        );
-        call_values_load(emit, MemoryWidth::Word, X9, MachineMemoryAddress::offset(SP, 8))?;
-        call_values_load(emit, MemoryWidth::DoubleWord, X10, MachineMemoryAddress::offset(SP, 0))?;
-        call_values_store(
+        // NB: Only a slow path that continues in this frame has written its result.
+        let result = dispatch_scratch;
+        call_values_load(
             emit,
             MemoryWidth::DoubleWord,
-            MachineMemoryAddress {
-                scale: Some(8),
-                ..MachineMemoryAddress::indexed(X27, X9)
-            },
-            X10,
+            result,
+            MachineMemoryAddress::offset(SP, 0),
         )?;
         call_values_add(emit, SP, SP, 16);
-        emit!(emit.output, Aarch64; Opcode::SetInstructionPointer => [register X0];);
-        dispatch_from_instruction_pointer(emit, dispatch_register, dispatch_scratch)
-            .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-        emit!(emit.output, Aarch64; Opcode::Label => [label restore];);
-        call_values_add(emit, SP, SP, 16);
-        finish_slow_path_call(emit, dispatch_register, dispatch_scratch)
+        branch_to_slow_path_transfer(emit)?;
+        operand_store(
+            emit,
+            destination_field,
+            &AllocatedOperand::PhysicalRegister(result),
+            &[dispatch_register, X15].map(AllocatedOperand::PhysicalRegister),
+        )?;
+        continue_after_slow_path(emit, dispatch_register, dispatch_scratch)
     }
 
     fn jump_slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {

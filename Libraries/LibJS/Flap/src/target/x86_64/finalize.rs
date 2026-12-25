@@ -1369,13 +1369,10 @@ impl Backend for X86_64Backend {
 
     fn binary_slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {
         let function = operands.relocation(0);
-        let [destination, lhs, rhs] = [
-            operands.physical_register(1),
-            operands.physical_register(2),
-            operands.physical_register(3),
-        ];
+        let destination_field = operands.immediate(1);
+        let [lhs, rhs] = [operands.physical_register(2), operands.physical_register(3)];
         let state_scratch = operands.physical_register(5);
-        use crate::target::registers::x86_64::{R8, R9, R10, R11, R13, RAX, RBX, RCX, RDI, RDX, RSI, RSP};
+        use crate::target::registers::x86_64::{R8, R9, R10, R11, R13, RCX, RDI, RDX, RSI, RSP};
         let length = emit.binary_slow_path_instruction_length()?;
 
         store_slow_path_program_counter(emit)?;
@@ -1386,13 +1383,6 @@ impl Backend for X86_64Backend {
         };
         let stack_size = result_offset + 16;
         push_stack_adjustment(emit, super::AluOperation::Subtract, stack_size);
-        store(
-            emit,
-            MemoryWidth::Word,
-            MachineMemoryAddress::offset(RSP, result_offset + 8),
-            StoreSource::Register(destination),
-            None,
-        );
         if emit.object_format == ObjectFormat::Coff {
             store(
                 emit,
@@ -1420,25 +1410,18 @@ impl Backend for X86_64Backend {
             emit!(emit.output, X86_64; Opcode::Move32Register => [register RSI, register R13];);
         }
         direct_call(emit, function);
-        let restore = emit.unique_label("binary_result_restore");
-        let continuation_bit = emit.constant(KnownLayoutConstant::SlowPathContinuationBit)?;
-        emit!(emit.output, X86_64;
-            Opcode::TestRegister(IntegerWidth::U64) => [register RAX];
-            Opcode::JumpSign(SignCondition::Negative) => [label restore.clone()];
-            Opcode::BitTest64Immediate => [register RAX, immediate continuation_bit];
-            Opcode::JumpCondition(super::Condition::NotCarry) => [label restore.clone()];
-            Opcode::Load { width: MemoryWidth::Word, signed: false } => [register R10, address MachineMemoryAddress::offset(RSP, result_offset + 8)];
-        );
+        // NB: Only a slow path that continues in this frame has written its result.
         push_load(emit, R11, MachineMemoryAddress::offset(RSP, result_offset));
-        emit!(emit.output, X86_64;
-            Opcode::Store(MemoryWidth::DoubleWord) => [address MachineMemoryAddress { scale: Some(8), ..MachineMemoryAddress::indexed(RBX, R10) }, register R11];
+        push_stack_adjustment(emit, super::AluOperation::Add, stack_size);
+        branch_to_slow_path_transfer(emit)?;
+        operand_store(
+            emit,
+            destination_field,
+            &AllocatedOperand::PhysicalRegister(R11),
+            &[AllocatedOperand::PhysicalRegister(R10)],
         );
-        push_stack_adjustment(emit, super::AluOperation::Add, stack_size);
-        emit!(emit.output, X86_64; Opcode::Move32Register => [register R13, register RAX];);
-        dispatch_from_instruction_pointer(emit, RAX);
-        emit!(emit.output, X86_64; Opcode::Label => [label restore];);
-        push_stack_adjustment(emit, super::AluOperation::Add, stack_size);
-        finish_slow_path_call(emit)
+        continue_after_slow_path(emit);
+        Ok(())
     }
 
     fn jump_slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {
