@@ -23,7 +23,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{dom_exception, hook_exception};
-use crate::bindings::global_object::CppWindow;
+use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -681,9 +681,14 @@ impl Location {
 }
 
 fn throw_if_not_same_origin_domain_with_entry_settings_object(vm: &Vm, document: &CppDocument) -> WebIdlResult<()> {
-    if document
-        .origin()
-        .is_same_origin_domain(&entry_settings_object(vm).origin())
+    let entry_settings_object = entry_settings_object(vm);
+
+    // OPTIMIZATION: The origin of a Window's settings object is the origin of its associated Document, and every origin is
+    //               same origin-domain with itself, so skip copying the origins when both belong to one Document.
+    let is_document_of_entry_settings_object = window_from_global_object(entry_settings_object.global_object())
+        .is_some_and(|window| window.associated_document().as_ptr() == document.as_ptr());
+
+    if is_document_of_entry_settings_object || document.origin().is_same_origin_domain(&entry_settings_object.origin())
     {
         return Ok(());
     }
