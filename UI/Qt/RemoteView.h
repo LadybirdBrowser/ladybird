@@ -108,7 +108,6 @@ public:
     // What the view shows, from the Compositor, scaled down to fit within the size given.
     void take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)>);
     void set_has_system_focus(bool has_system_focus) { HubConnection::the().async_view_set_has_system_focus(view_id(), has_system_focus); }
-    void load_new_tab_page();
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void load_from_user_input(URL::URL const&);
     void open_external_url_from_address_bar(URL::URL const&, Function<void()> on_handler_unavailable);
@@ -346,9 +345,8 @@ private:
     u64 m_view_id { 0 };
     Optional<u64> m_tab_successor;
     Optional<Hub::View::InitialState> m_initial_state_to_open_view_with;
-    void load_url(Optional<URL::URL> const&, Web::Bindings::NavigationHistoryBehavior);
     struct DeferredLoad {
-        Optional<URL::URL> url;
+        URL::URL url;
         Web::Bindings::NavigationHistoryBehavior navigation_history_behavior;
     };
     void release_navigation_once_opened();

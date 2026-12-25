@@ -236,7 +236,8 @@ public:
     ManagementAnswer management_request(Extension const&, StringView function_name, StringView arguments_json) const;
 
     Vector<NonnullRefPtr<Extension>> const& extensions() const { return m_extensions; }
-    URL::URL new_tab_page_url(IsPrivate, URL::URL const& configured_url) const;
+    // What the browser loads for the URL, which is a page of an extension if one replaces about:newtab.
+    URL::URL resolve_new_tab_page_url(IsPrivate, URL::URL const&) const;
     RefPtr<Extension> find_by_id(StringView id) const;
 
     // The settings, as "namespace.name", whose controlling extension or value changed since the last call.

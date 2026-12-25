@@ -675,6 +675,7 @@ fn describe(action: SettingsPageAction) -> Value {
         }
         DetectDnsServer { server, port, asked } => json!(["detect", text(server), port, parse(asked)]),
         LoadPasskeys => json!("load-passkeys"),
+        OpenNewTabPage => json!("open-new-tab-page"),
         RemovePasskey(id) => json!(["remove-passkey", text(id)]),
     }
 }
@@ -838,10 +839,9 @@ fn the_welcome_page_completes_the_first_run_and_opens_the_sidebar() {
     let error = json!(["firstRunError", "Could not save your settings. Please try again."]);
     assert_eq!(page.send("completeFirstRun", json!(null)), [json!("refused"), error]);
     std::fs::remove_dir(&path).unwrap();
-    let completed = json!(["firstRunCompleted", "about:newtab"]);
     assert_eq!(
         page.send("completeFirstRun", json!(null)),
-        [json!("changed"), completed]
+        [json!("changed"), json!("open-new-tab-page")]
     );
     assert!(TestPage::new(false).send("completeFirstRun", json!(null)).is_empty());
 }

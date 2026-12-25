@@ -1351,7 +1351,8 @@ void ViewImplementation::load_if_deferred()
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    load(traversable().prepare_navigation(url, {}, history_handling), WebContentPage::BrowserUI {});
+    auto page_url = Application::extension_registry().resolve_new_tab_page_url(is_private(), url);
+    load(traversable().prepare_navigation(page_url, {}, history_handling), WebContentPage::BrowserUI {});
 }
 
 void ViewImplementation::load_for_extension(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)

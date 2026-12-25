@@ -881,11 +881,7 @@ void BrowserWindow::open_new_tab(TabLocation location, bool allow_scripts_to_clo
     auto& tab = create_new_tab(Web::HTML::ActivateTab::Yes, location);
     if (allow_scripts_to_close)
         tab.view().allow_scripts_to_close();
-    auto const& configured = Application::settings().new_tab_page_url();
-    if (configured == WebView::Settings::default_new_tab_page_url())
-        tab.view().load_new_tab_page();
-    else
-        tab.navigate(configured);
+    tab.navigate(Application::settings().new_tab_page_url());
     tab.set_url_is_hidden(true);
     tab.focus_location_editor(focus_ring_transition);
 }
