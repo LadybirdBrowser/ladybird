@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use liburl_rust::url::{ExtensionFlavor, is_double_dot_path_segment, is_single_dot_path_segment};
+use liburl_rust::{BasicParseOptions, basic_parse};
 use serde_json::{Map, Value};
 
 use super::browser_settings;
@@ -282,7 +283,7 @@ pub struct Extension {
     files: ExtensionFiles,
     pub(super) signed: bool,
     pub manifest: Manifest,
-    /// The manifest as a JSON object, with its messages filled in, for runtime.getManifest().
+    /// The manifest for runtime.getManifest(), with its messages filled in and its URLs resolved.
     pub manifest_json: Map<String, Value>,
     pub messages: Arc<LocalizedMessages>,
     pub content_scripts: Vec<ContentScript>,
@@ -804,7 +805,7 @@ impl Extension {
         if display_name.is_empty() {
             display_name = id.clone();
         }
-        Ok(Self {
+        let mut extension = Self {
             id,
             uuid,
             // NB: The browser loads only extensions in the format of Firefox.
@@ -823,7 +824,32 @@ impl Extension {
             previous_version,
             granted_optional_permissions: Permissions::default(),
             private_browsing_allowed: false,
-        })
+        };
+        extension.resolve_manifest_urls();
+        Ok(extension)
+    }
+
+    // Firefox gives runtime.getManifest() the URLs of the files the browser loads. Keep the original paths in
+    // the parsed Manifest, which the browser uses to find those files in the package.
+    fn resolve_manifest_urls(&mut self) {
+        let Some(base) = super::parse_url(&self.base_url()) else {
+            return;
+        };
+        let resolve_file = |file: &mut Value| {
+            if let Some(path) = file.as_str().and_then(url_path_of)
+                && let Some(url) = basic_parse(&path, BasicParseOptions::new().base_url(base.as_url_ref()))
+            {
+                *file = Value::String(url.as_str().to_owned());
+            }
+        };
+        if let Some(background) = self.manifest_json.get_mut("background") {
+            if let Some(page) = background.get_mut("page") {
+                resolve_file(page);
+            }
+            if let Some(scripts) = background.get_mut("scripts").and_then(Value::as_array_mut) {
+                scripts.iter_mut().for_each(resolve_file);
+            }
+        }
     }
 
     pub fn name(&self) -> &str {

@@ -1,4 +1,5 @@
 url: moz-extension://c0ffee00-0000-4000-8000-000000000001/_generated_background_page.html
+script: true
 closed: false
 timer: fired
 delayedTimer: fired
