@@ -272,6 +272,7 @@ set_property(SOURCE ReportSubmission.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwe
 set_property(SOURCE SecurityKey.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE SystemDescription.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE UpdateCheck.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
+set_property(SOURCE Utilities.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE WebCompatReport.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE WebUI/CrashReportsUI.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 if (LINUX)
