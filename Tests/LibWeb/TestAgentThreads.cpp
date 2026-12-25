@@ -22,8 +22,8 @@
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Testing.h>
+#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>

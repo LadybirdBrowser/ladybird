@@ -5743,6 +5743,18 @@ pub fn document_is_supported_property_name(
     named_properties::is_supported_property_name(&main_thread, document, name.as_units())
 }
 
+/// https://html.spec.whatwg.org/multipage/forms.html#the-form-element:supported-property-names
+pub fn form_supported_property_names(cx: impl OnMainThread, form: &NodeCell) -> Vec<ak::Utf16FlyString> {
+    let (main_thread, form) = main_thread_and_node(cx, form);
+    form::supported_property_names(&main_thread, form)
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#the-form-element:supported-property-names
+pub fn form_is_supported_property_name(cx: impl OnMainThread, form: &NodeCell, name: &ak::Utf16FlyString) -> bool {
+    let (main_thread, form) = main_thread_and_node(cx, form);
+    form::is_supported_property_name(&main_thread, form, name.as_units())
+}
+
 /// Whether the element has either an id attribute or a name attribute equal to `name`.
 pub fn has_id_or_name(cx: impl OnMainThread, element: &NodeCell, name: &ak::Utf16String) -> bool {
     let (main_thread, element) = main_thread_and_node(cx, element);

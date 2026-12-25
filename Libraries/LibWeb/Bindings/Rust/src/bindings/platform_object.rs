@@ -15,7 +15,6 @@
 //! of its implementation object.
 
 use core::ffi::c_void;
-use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 use std::borrow::Cow;
 
@@ -133,21 +132,6 @@ impl LegacyPlatformObjectInfo {
 pub(crate) const PLATFORM_OBJECT_HOST_CLASS_FLAGS: u32 = JS_HOST_CLASS_IS_PLATFORM_OBJECT
     | JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY
     | JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH;
-
-unsafe extern "C" {
-    /// Calls `callback` with each supported property name of an implementation object of LibWeb's C++, given as its
-    /// Bindings::Wrappable, which it lends as an AK::Utf16FlyString, until `callback` returns false. Returns whether it
-    /// got through every name.
-    fn web_bindings_wrappable_for_each_supported_property_name(
-        wrappable: *mut c_void,
-        context: *mut c_void,
-        callback: unsafe extern "C" fn(*mut c_void, usize) -> bool,
-    ) -> bool;
-
-    /// Whether the name, an AK::Utf16FlyString, is a supported property name of an implementation object of LibWeb's
-    /// C++, given as its Bindings::Wrappable.
-    fn web_bindings_wrappable_is_supported_property_name(wrappable: *mut c_void, name: usize) -> bool;
-}
 
 /// The hooks of wrappers with the ordinary internal methods.
 #[allow(non_upper_case_globals, reason = "the hooks keep the names that C++ gave them")]
@@ -333,73 +317,30 @@ fn wrapper_vm(wrapper: &Object) -> &Vm {
     unsafe { vm_of_cell(core::ptr::from_ref(wrapper).cast()) }
 }
 
-/// The supported property names of a wrapper whose implementation is not an object of LibWeb's C++.
-fn supported_property_names_of_non_wrappable(
-    info: &LegacyPlatformObjectInfo,
-    wrapper: Gc<Object>,
-) -> Vec<Utf16FlyString> {
+/// https://webidl.spec.whatwg.org/#dfn-supported-property-names
+fn supported_property_names(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>) -> Vec<Utf16FlyString> {
+    if let Some(document) = DomNode::of_wrapper(&wrapper, NodeClassId::Document) {
+        return with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
+            dom_bindings::document_supported_property_names(cx, document.cell())
+        });
+    }
+    if let Some(form) = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLFormElement) {
+        return with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
+            dom_bindings::form_supported_property_names(cx, form.cell())
+        });
+    }
+    if let Some(window) = window_from_global_object(wrapper) {
+        return window
+            .state()
+            .supported_property_names(Vm::of_this_thread())
+            .into_iter()
+            .collect();
+    }
     let mut names = Vec::new();
     if let Some(supported_property_names) = info.supported_property_names {
         supported_property_names(wrapper_vm(&wrapper), wrapper, &mut names);
     }
     names
-}
-
-unsafe extern "C" fn call_with_lent_supported_property_name(context: *mut c_void, name: usize) -> bool {
-    // SAFETY: The context is the callback that for_each_supported_property_name() passes, and the caller lends a live
-    //         fly string for the duration of the call, which the ManuallyDrop never releases.
-    unsafe {
-        let callback = &mut *context.cast::<&mut dyn FnMut(&Utf16FlyString) -> bool>();
-        let name = ManuallyDrop::new(Utf16FlyString::from_raw_owned(name));
-        callback(&name)
-    }
-}
-
-/// Calls `callback` with each of the wrapper's supported property names, in order, until it returns false. The names
-/// of an implementation object of LibWeb's C++ are lent from the list that it makes, without copying them.
-fn for_each_supported_property_name(
-    info: &LegacyPlatformObjectInfo,
-    wrapper: Gc<Object>,
-    mut callback: impl FnMut(&Utf16FlyString) -> bool,
-) {
-    // NB: libweb_rust works out the supported property names of a document.
-    if let Some(document) = DomNode::of_wrapper(&wrapper, NodeClassId::Document) {
-        let names = with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
-            dom_bindings::document_supported_property_names(cx, document.cell())
-        });
-        for name in &names {
-            if !callback(name) {
-                return;
-            }
-        }
-        return;
-    }
-    if let Some(window) = window_from_global_object(wrapper) {
-        for name in &window.state().supported_property_names(Vm::of_this_thread()) {
-            if !callback(name) {
-                return;
-            }
-        }
-        return;
-    }
-    if let Some(wrappable) = wrappable_of(&wrapper) {
-        let mut callback: &mut dyn FnMut(&Utf16FlyString) -> bool = &mut callback;
-        // SAFETY: The wrapper keeps its wrappable alive, and the context is the callback that
-        //         call_with_lent_supported_property_name() expects.
-        unsafe {
-            web_bindings_wrappable_for_each_supported_property_name(
-                wrappable.as_ptr(),
-                (&raw mut callback).cast::<c_void>(),
-                call_with_lent_supported_property_name,
-            );
-        }
-        return;
-    }
-    for name in &supported_property_names_of_non_wrappable(info, wrapper) {
-        if !callback(name) {
-            return;
-        }
-    }
 }
 
 fn is_supported_property_name(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, name: &Utf16FlyString) -> bool {
@@ -408,12 +349,13 @@ fn is_supported_property_name(info: &LegacyPlatformObjectInfo, wrapper: Gc<Objec
             dom_bindings::document_is_supported_property_name(cx, document.cell(), name)
         });
     }
+    if let Some(form) = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLFormElement) {
+        return with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
+            dom_bindings::form_is_supported_property_name(cx, form.cell(), name)
+        });
+    }
     if let Some(window) = window_from_global_object(wrapper) {
         return window.state().is_supported_property_name(Vm::of_this_thread(), name);
-    }
-    if let Some(wrappable) = wrappable_of(&wrapper) {
-        // SAFETY: The wrapper keeps its wrappable alive, and the name is live.
-        return unsafe { web_bindings_wrappable_is_supported_property_name(wrappable.as_ptr(), name.raw_identity()) };
     }
     info.is_supported_property_name
         .is_some_and(|is_supported| is_supported(wrapper_vm(&wrapper), wrapper, name))
@@ -1334,8 +1276,7 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
     // 3. If O supports named properties, then for each P of O’s supported property names that is visible according to
     //    the named property visibility algorithm, append P to keys.
     if info.supports_named_properties {
-        let mut thrown = None;
-        for_each_supported_property_name(info, wrapper, |named_property| {
+        for named_property in &supported_property_names(info, wrapper) {
             let property_key = NonSymbolPropertyKey::from(named_property.clone());
             match is_named_property_exposed_on_object(vm, info, wrapper, &property_key, NameIsSupported::Yes) {
                 Ok(true) => {
@@ -1347,15 +1288,8 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
                     }
                 }
                 Ok(false) => {}
-                Err(throw) => {
-                    thrown = Some(throw);
-                    return false;
-                }
+                Err(throw) => return completion_into_abi::<()>(Err(throw)),
             }
-            true
-        });
-        if let Some(throw) = thrown {
-            return completion_into_abi::<()>(Err(throw));
         }
     }
 

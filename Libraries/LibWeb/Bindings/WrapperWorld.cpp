@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
-#include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/HTML/Window.h>

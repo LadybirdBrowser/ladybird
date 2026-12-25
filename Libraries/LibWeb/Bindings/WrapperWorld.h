@@ -14,7 +14,6 @@
 #include <LibGC/WeakHashSet.h>
 #include <LibGC/WeakInlines.h>
 #include <LibURL/Origin.h>
-#include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Export.h>

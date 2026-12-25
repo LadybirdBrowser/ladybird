@@ -113,10 +113,6 @@ public:
     // A wrapper's extract an origin operation is its implementation object's.
     virtual Optional<URL::Origin> extract_an_origin() const;
 
-    // Wrappers forward legacy platform object enumeration hooks here.
-    virtual Vector<Utf16FlyString> supported_property_names() const;
-    virtual bool is_supported_property_name(Utf16FlyString const& name) const;
-
     static constexpr size_t main_world_wrapper_offset() { return offsetof(Wrappable, m_main_world_wrapper); }
 
     // The class of the node this is, or DOM::NodeClassId::NotANode if it is no node. See DOM/NodeClassId.h. It is the

@@ -6,7 +6,6 @@ set(SOURCES
     Animations/RecordHandles.cpp
     Bindings/HostDefined.cpp
     Bindings/MainThreadVM.cpp
-    Bindings/PlatformObject.cpp
     Bindings/RustBindingsServices.cpp
     Bindings/RustEventTarget.cpp
     Bindings/Testing.cpp

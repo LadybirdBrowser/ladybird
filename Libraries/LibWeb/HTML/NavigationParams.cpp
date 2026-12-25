@@ -117,9 +117,8 @@ FlatPtr web_html_navigable_target_name(Navigable const& navigable)
 
 bool web_html_navigable_container_name_is(Navigable const& navigable, FlatPtr raw_name)
 {
-    Bindings::LentUtf16FlyString name { raw_name };
     auto container_name = navigable.container_name();
-    return container_name.has_value() && *container_name == *name;
+    return container_name.has_value() && container_name->raw_identity() == raw_name;
 }
 
 Navigable* web_html_navigable_choose_a_navigable(LocalNavigable& navigable, FlatPtr raw_name, bool no_opener, bool popup, i32 const* width, i32 const* height, i32 const* screen_x, i32 const* screen_y, WindowType* window_type)
