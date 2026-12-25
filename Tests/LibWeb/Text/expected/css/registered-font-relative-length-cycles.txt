@@ -1,0 +1,39 @@
+fallback: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+through an unregistered property: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px, --plain: 
+through two registered properties: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px, --other: 8px
+in a calculation: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+read beside the cycle: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px, --other: 17px
+falling back to what the parent has: font-size: 10px, line-height: 15px, font-family: serif, --inheriting: 5px
+taking its unit from the parent: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+in a shorthand: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+beside a shorthand that lost: font-size: 10px, line-height: normal, font-family: monospace, --length: 7px
+line height against itself: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+line height against the font: font-size: 10px, line-height: 20px, font-family: serif, --length: 20px
+fallback that is not taken: font-size: 20px, line-height: 15px, font-family: serif, --length: 20px, --other: 40px
+fallback that is taken: font-size: 10px, line-height: 15px, font-family: serif, --other: 8px
+line height with a condition on the font: font-size: 20px, line-height: 30px, font-family: serif, --length: 60px
+through a condition: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+through a condition that is not met: font-size: 1px, line-height: 15px, font-family: serif, --length: 1px
+line height through a condition on the font: font-size: 20px, line-height: 30px, font-family: serif, --length: 30px
+through an attribute: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+not substituted: font-size: 20px, line-height: 15px, font-family: serif, --length: 40px
+not registered: font-size: 20px, line-height: 15px, font-family: serif, --plain: 2em
+pseudo-element: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+no cycle yet: font-size: 10px, line-height: 15px, font-family: serif, --length: 20px
+with a cycle: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+without its unit: font-size: 20px, line-height: 15px, font-family: serif, --length: 20px
+with its unit again: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+no cycle any more: font-size: 10px, line-height: 15px, font-family: serif, --length: 20px
+with the unit of the parent: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+without the unit of the parent: font-size: 20px, line-height: 15px, font-family: serif, --length: 20px
+below a reverting declaration: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+elements with a cycle only where they draw it: 20 of 20
+animated without its unit: font-size: 5px, line-height: 15px, font-family: serif, --length: 5px
+animated further: font-size: 10px, line-height: 15px, font-family: serif, --length: 10px
+not animated any more: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+with an animated font: font-size: 20px, line-height: 15px, font-family: serif, --length: 40px
+with an animated font and another line height: font-size: 20px, line-height: 25px, font-family: serif, --length: 40px
+without the animated font: font-size: 10px, line-height: 25px, font-family: serif, --length: 7px
+cycle in a container of 100px: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px
+no cycle in one of 200px: font-size: 30px, line-height: 15px, font-family: serif, --length: 60px
+cycle in one of 100px again: font-size: 10px, line-height: 15px, font-family: serif, --length: 7px

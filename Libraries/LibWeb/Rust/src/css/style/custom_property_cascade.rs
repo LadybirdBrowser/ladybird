@@ -422,7 +422,7 @@ fn substitutes(value: &StyleValueData) -> bool {
 /// Which nodes of the graph `edges` describes lie on a cycle of it, one with an edge to itself among them. Those are the
 /// nodes of a strongly connected component of more than one node, which Tarjan's algorithm finds in time linear in the
 /// nodes and edges. It walks with a stack of its own, as a chain may be as long as a page likes.
-fn nodes_on_a_cycle(edges: &[Vec<usize>]) -> Vec<bool> {
+pub(super) fn nodes_on_a_cycle(edges: &[Vec<usize>]) -> Vec<bool> {
     // The order each node was first seen in, from 1, and the earliest such order on the walk's stack that it reaches.
     let mut order = vec![0usize; edges.len()];
     let mut lowest = vec![0usize; edges.len()];
@@ -952,7 +952,7 @@ impl RetainedState {
             let fly_name = ak::Utf16FlyString::from_utf16(name.to_utf16().as_ref());
             let names = crate::css::custom_properties::custom_properties_a_substitution_reads(
                 &resolution_context.inputs,
-                &fly_name,
+                crate::css::custom_properties::SubstitutedProperty::Custom(fly_name),
                 unresolved,
                 &mut environment,
             );

@@ -9,8 +9,9 @@
 
 use super::super::custom_property_cascade::{
     PreparedCustomFunctions, StyleQueryReferences, SubstitutionAttributes, SubstitutionInputs,
-    engine_resolution_context, substitute_against_stores, value_calls_custom_functions, value_computes_element_numbers,
-    value_reads_attributes, value_reads_conditions, value_reads_inherited_values, value_reads_substitution_subject,
+    engine_resolution_context, nodes_on_a_cycle, substitute_against_stores, substituted_tokens,
+    value_calls_custom_functions, value_computes_element_numbers, value_reads_attributes, value_reads_conditions,
+    value_reads_inherited_values, value_reads_substitution_subject,
 };
 use super::super::*;
 use crate::css::cascaded_properties::resolve_declared_custom_properties;
@@ -91,8 +92,36 @@ pub(in crate::css::style) struct CustomPropertyStores<'a> {
     /// Its own as the properties its font computes from substitute it, resolved against the style it inherits.
     pub(in crate::css::style) own_of_font_longhands: Option<&'a Arc<CustomPropertyStore>>,
     pub(in crate::css::style) inherited: Option<&'a Arc<CustomPropertyStore>>,
+    /// The cycles these were resolved without, whose longhands are invalid at computed-value time.
+    pub(in crate::css::style) broken_cycles: Option<&'a BrokenFontCycles>,
     pub(in crate::css::style) substitutions: &'a std::cell::RefCell<SubstitutionCache>,
     pub(in crate::css::style) subject: &'a dyn SubstitutingSubject,
+}
+
+/// What an element declares where its `font-size` or `line-height` depends on itself through its custom properties.
+pub(in crate::css::style) struct BrokenFontCycles {
+    /// The element's custom declarations, with those on a cycle made invalid at computed-value time.
+    custom_declarations: Vec<(CustomDeclaration, RetainedStyleValueData)>,
+    /// The written values that won `font-size` and `line-height`, where they are on a cycle.
+    cyclic_longhands: [Option<RetainedStyleValueData>; 2],
+}
+
+impl BrokenFontCycles {
+    /// What the element's store is cascaded from: `declared`, its custom declarations, where they are on no cycle.
+    pub(in crate::css::style) fn custom_declarations<'a>(
+        broken: Option<&'a Self>,
+        declared: &'a [(CustomDeclaration, RetainedStyleValueData)],
+    ) -> &'a [(CustomDeclaration, RetainedStyleValueData)] {
+        broken.map_or(declared, |broken| &broken.custom_declarations)
+    }
+
+    /// Whether `written` is a declaration of a longhand on a cycle, or of the shorthand it takes its part of.
+    fn invalidate(&self, written: &RetainedStyleValueData) -> bool {
+        self.cyclic_longhands
+            .iter()
+            .flatten()
+            .any(|cyclic| std::ptr::eq(substituted_tokens(cyclic.data()), written.data()))
+    }
 }
 
 /// Whether the element's own font computes from `property`: a font longhand, the writing mode its logical viewport
@@ -243,6 +272,184 @@ pub(in crate::css::style) fn drive_with_registered_properties<E>(
 }
 
 impl RetainedState {
+    /// https://drafts.css-houdini.org/css-properties-values-api-1/#dependency-cycles
+    /// The engine: what an element declares with its cycles through `font-size` and `line-height` broken, or none where
+    /// it has none. `winners` are the declarations that won its longhands and `cascaded` its custom ones. A custom
+    /// property registered with a syntax computes its font-relative lengths itself, so it depends on the element's font,
+    /// where any other one hands them on as written. `store` is what `cascaded` resolved to, with the registered values
+    /// as parsed, `sampled` the values the element's animations give them in its place, `animated_font` the ones they give
+    /// the longhands of the font, where the style computes against those, and `parent_held` the store an `inherit()`
+    /// reads.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::css::style) fn break_font_cycles(
+        &self,
+        winners: &[super::cascade::Winner],
+        cascade: &dyn super::compute::CascadeBelow,
+        cascaded: &[(CustomDeclaration, RetainedStyleValueData)],
+        store: Option<&Arc<CustomPropertyStore>>,
+        sampled: Option<&Arc<CustomPropertyStore>>,
+        animated_font: Option<&super::drive::AnimatedFontValues>,
+        parent_held: Option<&Arc<CustomPropertyStore>>,
+        subject: &dyn SubstitutingSubject,
+    ) -> Option<BrokenFontCycles> {
+        use crate::css::custom_properties::SubstitutedProperty;
+        use crate::css::property_metadata::property_id as prop;
+        use crate::css::style_value::StyleValueData;
+        const FONT_SIZE: usize = 0;
+        const LINE_HEIGHT: usize = 1;
+        const FIRST_CUSTOM_PROPERTY: usize = 2;
+
+        let inputs = &self.document_style_computation_inputs;
+        let registry = inputs.custom_property_registry();
+        let store = store.filter(|_| !cascaded.is_empty() && registry.has_registrations())?;
+        // NB: What follows an animated font is no animated value, and the element's style computes beneath it.
+        let sampled = sampled.and_then(|sampled| match sampled.follows_animated_font() {
+            true => sampled.sampled_beneath_animated_font(),
+            false => Some(sampled),
+        });
+        let (node, pseudo) = subject.target();
+        let is_root_element = pseudo.is_none() && self.projection.inheritance_parent(node).is_none();
+        let names: Vec<_> = cascaded
+            .iter()
+            .map(|(declared, _)| {
+                // NB: An animated value is computed, and takes the place of the declared one.
+                self.declared_custom_property_name(declared.name)
+                    .filter(|name| !sampled.is_some_and(|sampled| sampled.declares(name.raw())))
+            })
+            .collect();
+        let mut edges = vec![Vec::new(); FIRST_CUSTOM_PROPERTY + cascaded.len()];
+        let mut reads_font = false;
+        for (index, name) in names.iter().enumerate() {
+            let Some(name) = name.filter(|name| name.with_fly_string(|name| registry.has_syntax(name))) else {
+                continue;
+            };
+            // NB: A value the element takes from its parent arrives computed, so it holds no such length.
+            let Some(value) = store.get(name.raw()).and_then(|entry| entry.value.optional_data()) else {
+                continue;
+            };
+            let (font, line_height) = crate::css::style_compute::own_font_length_reads(value, is_root_element);
+            let edges = &mut edges[FIRST_CUSTOM_PROPERTY + index];
+            edges.extend(font.then_some(FONT_SIZE));
+            edges.extend(line_height.then_some(LINE_HEIGHT));
+            reads_font |= font;
+        }
+        if !reads_font {
+            return None;
+        }
+        let winning = [prop::FONT_SIZE, prop::LINE_HEIGHT].map(|property| {
+            // NB: An animated value takes the place of the declared one, which then depends on nothing.
+            let is_animated =
+                animated_font.is_some_and(|font| font.values.iter().any(|(animated, _)| *animated == property));
+            match is_animated {
+                true => None,
+                false => self.written_value_of_winner(node, winners, cascade, property),
+            }
+        });
+        let written = winning.map(|value| Some(substituted_tokens(value?.optional_data()?)));
+        // FIXME: The conditions a line height reads, itself or through a custom property, take the element's own font, which
+        //        is not known yet. Find the cycles of one that reads any once it is.
+        let reads_conditions =
+            |value: &StyleValueData| value_reads_conditions(value) || value_calls_custom_functions(value);
+        let custom_properties_read_conditions = || {
+            cascaded
+                .iter()
+                .filter_map(|(_, value)| value.optional_data())
+                .any(|value| reads_conditions(substituted_tokens(value)))
+        };
+        let written = [
+            written[FONT_SIZE],
+            written[LINE_HEIGHT].filter(|value| !reads_conditions(value) && !custom_properties_read_conditions()),
+        ];
+        let substitutes = |value: &StyleValueData| matches!(value, StyleValueData::Unresolved(unresolved) if unresolved.presence().has_any());
+        if !written.iter().flatten().any(|value| substitutes(value)) {
+            return None;
+        }
+
+        let store = sampled.map_or_else(|| store.clone(), |sampled| sampled.animation_overlay_over(Some(store)));
+        let random_function_index = crate::css::parser::value_parser::RandomFunctionIndex::default();
+        let mut parse_context = registry.parse_context(&random_function_index);
+        parse_context.in_quirks_mode = inputs.in_quirks_mode;
+        let media_environment = self.document_media.environment();
+        let attributes = SubstitutionAttributes::of(
+            &self.projection,
+            self.substitution_attribute_element(node, pseudo),
+            self.html_element_namespace,
+        );
+        let style_query = subject.inherited_style_query_inputs();
+        let functions = subject.custom_functions();
+        let random_base_value = |name: &[u16], element_shared: bool| subject.random_base_value(name, element_shared);
+        let mut resolution_context = engine_resolution_context(
+            &parse_context,
+            Some(&store),
+            parent_held.map(|store| &**store),
+            registry,
+            Some(&attributes),
+            &media_environment,
+            style_query.as_ref(),
+            functions.as_ref(),
+        );
+        resolution_context.inputs.random_base_value = Some(&random_base_value);
+        let mut environment = crate::css::custom_properties::prepare_var_resolution_environment(
+            resolution_context.attributes,
+            resolution_context.custom_functions,
+        );
+        let vertices: HashMap<usize, usize> = names
+            .iter()
+            .enumerate()
+            .filter_map(|(index, name)| Some((name.as_ref()?.raw(), FIRST_CUSTOM_PROPERTY + index)))
+            .collect();
+        let custom = names.iter().zip(cascaded).map(|(name, (_, value))| {
+            let name = name.as_ref()?.with_fly_string(Clone::clone);
+            Some((
+                SubstitutedProperty::Custom(name),
+                substituted_tokens(value.optional_data()?),
+            ))
+        });
+        let longhands = [FONT_SIZE, LINE_HEIGHT].map(|vertex| {
+            let property = match winning[vertex]?.optional_data()? {
+                StyleValueData::PendingSubstitution {
+                    original_shorthand,
+                    original_shorthand_value,
+                } => super::compute::written_shorthand_of_pending(*original_shorthand, original_shorthand_value).0,
+                _ => [prop::FONT_SIZE, prop::LINE_HEIGHT][vertex],
+            };
+            Some((SubstitutedProperty::Longhand(property), written[vertex]?))
+        });
+        for (vertex, declaration) in longhands.into_iter().chain(custom).enumerate() {
+            let Some((property, StyleValueData::Unresolved(unresolved))) = declaration else {
+                continue;
+            };
+            if !unresolved.presence().has_any() {
+                continue;
+            }
+            let reads = crate::css::custom_properties::custom_properties_a_substitution_reads(
+                &resolution_context.inputs,
+                property,
+                unresolved,
+                &mut environment,
+            );
+            edges[vertex].extend(reads.iter().filter_map(|name| vertices.get(&name.raw_identity())));
+        }
+        let on_a_cycle = nodes_on_a_cycle(&edges);
+        let cyclic_longhands =
+            [FONT_SIZE, LINE_HEIGHT].map(|vertex| winning[vertex].filter(|_| on_a_cycle[vertex]).cloned());
+        if cyclic_longhands.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut cascaded = cascaded.to_vec();
+        for ((_, value), _) in cascaded
+            .iter_mut()
+            .zip(&on_a_cycle[FIRST_CUSTOM_PROPERTY..])
+            .filter(|(_, on_a_cycle)| **on_a_cycle)
+        {
+            *value = RetainedStyleValueData::from_owned(StyleValueData::GuaranteedInvalid);
+        }
+        Some(BrokenFontCycles {
+            custom_declarations: cascaded,
+            cyclic_longhands,
+        })
+    }
+
     /// The engine: the custom-property store of an element whose custom declarations cascaded to
     /// `cascaded`, resolved over the store its parent hands down, with `inherit` reading the
     /// store the parent holds. The parent's store where the element declares nothing new. A
@@ -549,6 +756,14 @@ impl RetainedState {
                 },
                 false => stores,
             };
+        // NB: A fallback does not save a declaration on a cycle.
+        if stores.broken_cycles.is_some_and(|broken| broken.invalidate(written)) {
+            // NB: What the substitution reads decided that it is on one, so the element depends on that all the same.
+            if value_reads_substitution_subject(written.data()) {
+                self.substitute_for_subject(stores, property, written);
+            }
+            return RetainedStyleValueData::from_owned(crate::css::style_value::StyleValueData::GuaranteedInvalid);
+        }
         // A value reading the element itself substitutes for the element alone.
         if value_reads_substitution_subject(written.data()) {
             return self.substitute_for_subject(stores, property, written);

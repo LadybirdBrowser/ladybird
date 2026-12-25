@@ -1530,7 +1530,8 @@ struct ASFResolutionContext<'a> {
 
 /// A property a value is substituted for.
 #[derive(Clone)]
-enum SubstitutedProperty {
+pub(crate) enum SubstitutedProperty {
+    /// A longhand, or a shorthand substituted for its longhands.
     Longhand(u16),
     Custom(Utf16FlyString),
 }
@@ -4274,12 +4275,12 @@ pub(crate) struct VarResolutionInputs<'a> {
     pub(crate) random_base_value: Option<&'a DrawRandomBaseValue<'a>>,
 }
 
-/// The custom properties of the element that substituting `value`, as the custom property `name`, looks up with the
+/// The custom properties of the element that substituting `value`, as the property `property`, looks up with the
 /// values `inputs` holds: what its `var()` functions and `if()` conditions name, wherever a function, a branch, a
 /// fallback or an attribute's value takes that, and only where they do.
 pub(crate) fn custom_properties_a_substitution_reads(
     inputs: &VarResolutionInputs,
-    name: &Utf16FlyString,
+    property: SubstitutedProperty,
     value: &UnresolvedPayload,
     environment: &mut VarResolutionEnvironment<'_>,
 ) -> HashSet<Utf16FlyString> {
@@ -4288,6 +4289,10 @@ pub(crate) fn custom_properties_a_substitution_reads(
         custom_functions,
         token_cache,
     } = environment;
+    let own_context = match &property {
+        SubstitutedProperty::Longhand(_) => None,
+        SubstitutedProperty::Custom(name) => Some(SubstitutionContextDependency::Property(name.clone(), None)),
+    };
     let mut reads = HashSet::new();
     let mut context = ASFResolutionContext {
         attributes: Some(attributes),
@@ -4302,7 +4307,7 @@ pub(crate) fn custom_properties_a_substitution_reads(
         token_cache: Some(token_cache),
         element_property_reads: Some(&mut reads),
         random_base_value: inputs.random_base_value,
-        random_item_property: Some(SubstitutedProperty::Custom(name.clone())),
+        random_item_property: Some(property),
         ..Default::default()
     };
     let tokens = value.components();
@@ -4313,7 +4318,7 @@ pub(crate) fn custom_properties_a_substitution_reads(
         tokens.as_ref(),
         &mut context,
         0,
-        Some(SubstitutionContextDependency::Property(name.clone(), None)),
+        own_context,
     );
     drop(context);
     reads

@@ -26,7 +26,8 @@ use super::bloom::AncestorFilter;
 use super::cascade::{Cascade, CascadeCounters};
 use super::compute::{GroupSeeds, RootFontInputs};
 use super::custom_properties::{
-    AgainstInheritedStyle, DrivenWithRegisteredProperties, SubstitutingSubject, drive_with_registered_properties,
+    AgainstInheritedStyle, BrokenFontCycles, DrivenWithRegisteredProperties, SubstitutingSubject,
+    drive_with_registered_properties,
 };
 use super::drive::DriveRecords;
 use super::matched_declarations::{
@@ -1475,15 +1476,43 @@ impl<'a> Scratch<'a> {
         ) else {
             return PseudoElementOutcome::Declined;
         };
+        // https://drafts.css-houdini.org/css-properties-values-api-1/#animation-behavior-of-custom-properties
+        // The pseudo-element's other properties substitute the animated values of its custom
+        // properties, which the host sampled over the environment it holds, as an element's do.
+        let sampled_custom_properties = context.records.sampled_pseudo_element_custom_properties(node, kind);
+        let broken_cycles = state.break_font_cycles(
+            &self.cascade.winners,
+            &super::cascade::CascadeBelow {
+                cascade: &self.cascade,
+                state,
+                node,
+            },
+            &self.cascade.custom_winners,
+            custom_properties.as_ref(),
+            sampled_custom_properties.as_ref(),
+            context
+                .records
+                .animated_font_of(computed::ComputedStyleTarget::new(node, kind)),
+            inherited.held.as_ref(),
+            &subject,
+        );
+        if broken_cycles.is_some() {
+            let Some(store) = state.custom_property_store(
+                inherited.handed_down.as_ref(),
+                inherited.held.as_ref(),
+                BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
+                &mut HashMap::default(),
+                &subject,
+            ) else {
+                return PseudoElementOutcome::Declined;
+            };
+            custom_properties = store;
+        }
         if generating && !state.pseudo_content_generates(&self.cascade.winners, kind) {
             return PseudoElementOutcome::GeneratesNoBox {
                 element_dependent: false,
             };
         }
-        // https://drafts.css-houdini.org/css-properties-values-api-1/#animation-behavior-of-custom-properties
-        // The pseudo-element's other properties substitute the animated values of its custom
-        // properties, which the host sampled over the environment it holds, as an element's do.
-        let sampled_custom_properties = context.records.sampled_pseudo_element_custom_properties(node, kind);
         let group_seeds = context
             .initial
             .group_seeds(context.records.get_shared(inherited.parent));
@@ -1501,8 +1530,8 @@ impl<'a> Scratch<'a> {
                 && let Some(store) = state.custom_property_store(
                     inherited.handed_down.as_ref(),
                     inherited.held.as_ref(),
-                    &self.cascade.custom_winners,
-                    &mut self.custom_property_stores,
+                    BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
+                    &mut HashMap::default(),
                     &subject,
                 )
             {
@@ -1540,6 +1569,7 @@ impl<'a> Scratch<'a> {
                     own: sampled.as_ref().or(substituted.as_ref()),
                     own_of_font_longhands: font_sampled.as_ref().or(font_substituted.as_ref()),
                     inherited: inherited.held.as_ref(),
+                    broken_cycles: broken_cycles.as_ref(),
                     substitutions: &self.substitutions,
                     subject: &subject,
                 },
@@ -1559,7 +1589,8 @@ impl<'a> Scratch<'a> {
                     false => PseudoElementOutcome::Declined,
                 });
             };
-            computed.element_dependent |= custom_properties_read_subject;
+            // NB: What a cycle invalidates is no declaration another element would be found by.
+            computed.element_dependent |= custom_properties_read_subject || broken_cycles.is_some();
             // NB: As for an element, what its sampled custom properties make of `display` is not what ends its animations.
             if sampled.is_some() && computed_display_is_none(&computed) {
                 let ignoring_animations = state.drive_element(
@@ -1579,6 +1610,7 @@ impl<'a> Scratch<'a> {
                         own: substituted.as_ref(),
                         own_of_font_longhands: font_substituted.as_ref(),
                         inherited: inherited.held.as_ref(),
+                        broken_cycles: broken_cycles.as_ref(),
                         substitutions: &self.substitutions,
                         subject: &subject,
                     },
@@ -1596,7 +1628,7 @@ impl<'a> Scratch<'a> {
                 node,
                 inherited.handed_down.as_ref(),
                 inherited.held.as_ref(),
-                &self.cascade.custom_winners,
+                BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
                 &mut computed,
                 &subject,
                 &mut self.statistics.random_requests,
@@ -1608,7 +1640,7 @@ impl<'a> Scratch<'a> {
                         node,
                         inherited.handed_down.as_ref(),
                         inherited.held.as_ref(),
-                        &self.cascade.custom_winners,
+                        BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
                         &mut computed,
                         &AgainstInheritedStyle(&subject),
                         &mut self.statistics.random_requests,
@@ -1997,13 +2029,40 @@ impl<'a> Scratch<'a> {
         ) else {
             return Err(Outcome::ComputeDeclined);
         };
-
         // https://drafts.css-houdini.org/css-properties-values-api-1/#animation-behavior-of-custom-properties
         // The element's other properties substitute the animated values of its custom properties,
         // which the host sampled over the environment the element holds. Where this pass moves
         // the element's own custom properties, they lie over what it resolved, and the host
         // samples its animations over the record the pass installs.
         let sampled_custom_properties = context.records.sampled_custom_properties(node).flatten();
+        let broken_cycles = state.break_font_cycles(
+            &self.cascade.winners,
+            &super::cascade::CascadeBelow {
+                cascade: &self.cascade,
+                state,
+                node,
+            },
+            &self.cascade.custom_winners,
+            custom_properties.as_ref(),
+            sampled_custom_properties.as_ref(),
+            context
+                .records
+                .animated_font_of(computed::ComputedStyleTarget::new(node, u8::MAX)),
+            parent_held.as_deref(),
+            &subject,
+        );
+        if broken_cycles.is_some() {
+            let Some(store) = state.custom_property_store(
+                parent_store.as_deref(),
+                parent_held.as_deref(),
+                BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
+                &mut HashMap::default(),
+                &subject,
+            ) else {
+                return Err(Outcome::ComputeDeclined);
+            };
+            custom_properties = store;
+        }
 
         let quirks_color = if state.is_quirks_table(node) {
             let requested = self.requested();
@@ -2041,8 +2100,8 @@ impl<'a> Scratch<'a> {
                 && let Some(store) = state.custom_property_store(
                     parent_store.as_deref(),
                     parent_held.as_deref(),
-                    &self.cascade.custom_winners,
-                    &mut self.custom_property_stores,
+                    BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
+                    &mut HashMap::default(),
                     &subject,
                 )
             {
@@ -2080,6 +2139,7 @@ impl<'a> Scratch<'a> {
                     own: sampled.as_ref().or(substituted.as_ref()),
                     own_of_font_longhands: font_sampled.as_ref().or(font_substituted.as_ref()),
                     inherited: parent_held.as_deref(),
+                    broken_cycles: broken_cycles.as_ref(),
                     substitutions: &self.substitutions,
                     subject: &subject,
                 },
@@ -2097,7 +2157,8 @@ impl<'a> Scratch<'a> {
             let Some(mut computed) = driven else {
                 return Err(Outcome::ComputeDeclined);
             };
-            computed.element_dependent |= custom_properties_read_subject;
+            // NB: What a cycle invalidates is no declaration another element would be found by.
+            computed.element_dependent |= custom_properties_read_subject || broken_cycles.is_some();
             // https://drafts.csswg.org/css-animations-2/#owning-element-section
             // If the display property of an element is set to none and its display value would compute to none when
             // ignoring the Transitions and Animations cascade origins, then terminate running animations with this
@@ -2122,6 +2183,7 @@ impl<'a> Scratch<'a> {
                         own: substituted.as_ref(),
                         own_of_font_longhands: font_substituted.as_ref(),
                         inherited: parent_held.as_deref(),
+                        broken_cycles: broken_cycles.as_ref(),
                         substitutions: &self.substitutions,
                         subject: &subject,
                     },
@@ -2139,7 +2201,7 @@ impl<'a> Scratch<'a> {
                 node,
                 parent_store.as_deref(),
                 parent_held.as_deref(),
-                &self.cascade.custom_winners,
+                BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
                 &mut computed,
                 &subject,
                 &mut self.statistics.random_requests,
@@ -2151,7 +2213,7 @@ impl<'a> Scratch<'a> {
                         node,
                         parent_store.as_deref(),
                         parent_held.as_deref(),
-                        &self.cascade.custom_winners,
+                        BrokenFontCycles::custom_declarations(broken_cycles.as_ref(), &self.cascade.custom_winners),
                         &mut computed,
                         &AgainstInheritedStyle(&subject),
                         &mut self.statistics.random_requests,

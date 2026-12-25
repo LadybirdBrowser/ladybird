@@ -658,7 +658,8 @@ pub(crate) fn viewport_length_unit_axes(unit: u8) -> u8 {
 /// Which metrics of a first available font the lengths in `value` read: whether one is an `lh`,
 /// relative to a line height, and whether one is an `ex`, `cap`, `ch` or `ic`, relative to a glyph metric.
 pub fn font_metric_length_reads(value: &StyleValueData) -> (bool, bool) {
-    fn read_unit(unit: u8, reads: &mut (bool, bool)) {
+    let mut reads = (false, false);
+    for_each_length_unit(value, &mut |unit| {
         if let Some(LengthUnitKind::FontRelative { metric, root: false }) = length_unit_kinds().get(usize::from(unit)) {
             match metric {
                 FontMetricSelector::LineHeight => reads.0 = true,
@@ -666,24 +667,44 @@ pub fn font_metric_length_reads(value: &StyleValueData) -> (bool, bool) {
                 _ => reads.1 = true,
             }
         }
-    }
-    fn read_calculation(node: &crate::css::calc::CalcNode, reads: &mut (bool, bool)) {
-        if let crate::css::calc::CalcNode::Numeric(crate::css::calc::CalcNumericValue::Length { unit, .. }) = node {
-            read_unit(*unit, reads);
-        }
-        node.for_each_child(&mut |child| read_calculation(child, reads));
-    }
-    fn read(value: &StyleValueData, reads: &mut (bool, bool)) {
-        match value {
-            StyleValueData::Length { unit, .. } => read_unit(*unit, reads),
-            StyleValueData::Calculated(payload) => read_calculation(payload.rust_calculation.node(), reads),
-            _ => {}
-        }
-        value.for_each_child(&mut |child| read(child, reads));
-    }
-    let mut reads = (false, false);
-    read(value, &mut reads);
+    });
     reads
+}
+
+/// Whether the lengths in `value` resolve against the font of the element holding it, and whether against its line
+/// height as well. Those relative to the root element's font do so where `is_root_element`.
+pub fn own_font_length_reads(value: &StyleValueData, is_root_element: bool) -> (bool, bool) {
+    let mut reads = (false, false);
+    for_each_length_unit(value, &mut |unit| {
+        if let Some(LengthUnitKind::FontRelative { metric, root }) = length_unit_kinds().get(usize::from(unit))
+            && (!root || is_root_element)
+        {
+            reads.0 = true;
+            reads.1 |= matches!(metric, FontMetricSelector::LineHeight);
+        }
+    });
+    reads
+}
+
+fn for_each_length_unit(value: &StyleValueData, callback: &mut dyn FnMut(u8)) {
+    fn visit_calculation(node: &crate::css::calc::CalcNode, callback: &mut dyn FnMut(u8)) {
+        if let crate::css::calc::CalcNode::Numeric(crate::css::calc::CalcNumericValue::Length { unit, .. }) = node {
+            callback(*unit);
+        }
+        node.for_each_child(&mut |child| visit_calculation(child, callback));
+    }
+    match value {
+        StyleValueData::Length { unit, .. } => callback(*unit),
+        StyleValueData::Calculated(payload) => visit_calculation(payload.rust_calculation.node(), callback),
+        // NB: A value that attr() substituted into stays wrapped as unresolved, carrying what it was parsed as.
+        StyleValueData::Unresolved(payload) if payload.contains_attr_tainted_values => {
+            if let Some(parsed) = payload.parsed_value.optional_data() {
+                for_each_length_unit(parsed, callback);
+            }
+        }
+        _ => {}
+    }
+    value.for_each_child(&mut |child| for_each_length_unit(child, callback));
 }
 
 /// Whether `unit` is relative to a metric of the element's or its parent's first available font,

@@ -1444,6 +1444,40 @@ impl RetainedState {
 
     /// The declaration at `index` of the block `source` names, with its written value and checks.
     #[inline]
+    /// The value the declaration that won `property` for `node` was written with, if one did: where that reverts, the one
+    /// it rolls back to.
+    pub(super) fn written_value_of_winner<'a>(
+        &'a self,
+        node: StyleNodeID,
+        winners: &[Winner],
+        cascade: &dyn CascadeBelow,
+        property: u16,
+    ) -> Option<&'a RetainedStyleValueData> {
+        let mut winner = *winners.iter().find(|winner| winner.property == property)?;
+        let mut priority = None;
+        let mut reverted = smallvec::SmallVec::new();
+        loop {
+            let declarations = match winner.source {
+                WinnerSource::Rule(rule) => self.rules.declarations_of(rule),
+                WinnerSource::Element(kind) => self.element_declarations.declarations(node, kind)?,
+            };
+            let written = declarations.written(winner.index);
+            let operator = crate::css::declaration_block::declaration_operator(written.optional_data()?);
+            if !matches!(
+                operator,
+                CascadeOperator::Revert | CascadeOperator::RevertLayer | CascadeOperator::RevertRule
+            ) {
+                return Some(written);
+            }
+            reverted.push((
+                priority.unwrap_or_else(|| cascade.priority_of(winner.source, winner.important)),
+                operator,
+            ));
+            let (lower_priority, lower) = cascade.winner_below(property, None, &mut reverted)?;
+            (priority, winner) = (Some(lower_priority), lower);
+        }
+    }
+
     fn declarations_of<'a>(
         &'a self,
         element_declarations: &ElementDeclarationBlocks<'a>,
@@ -2917,7 +2951,7 @@ const PSEUDO_ELEMENT_ADJUSTMENT_FACTS: u32 = {
 /// The outermost shorthand a longhand pending substitution takes its part of, and the value that
 /// shorthand was written with. A shorthand nested in another, such as `border-width` in `border`,
 /// is itself pending the outer one.
-fn written_shorthand_of_pending(
+pub(super) fn written_shorthand_of_pending(
     shorthand: u16,
     value: &crate::css::style_value::RetainedStyleValueData,
 ) -> (u16, &crate::css::style_value::RetainedStyleValueData) {

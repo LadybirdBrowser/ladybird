@@ -148,6 +148,7 @@ impl RetainedState {
                     own: substituted.as_ref(),
                     own_of_font_longhands: substituted.as_ref(),
                     inherited: None,
+                    broken_cycles: None,
                     substitutions: &substitutions,
                     subject: &subject,
                 },
