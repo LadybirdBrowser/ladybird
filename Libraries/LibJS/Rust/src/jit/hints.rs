@@ -441,13 +441,14 @@ pub(crate) fn note_installed(vm: &Vm, executable: &Executable) {
 }
 
 /// The exit kind as the hints keep it, if it says something about the code: an invalidation says that something the
-/// code depended on stopped holding, which a recompile sees anyway, and an interrupt speculated nothing.
+/// code depended on stopped holding, which a recompile sees anyway, and an interrupt speculated nothing. A block that
+/// had not run when the code was compiled may not have run either when the next run compiles the function, whose code
+/// would then run it without feedback for good, instead of exiting there and compiling again with feedback.
 fn portable_exit_kind(kind: ExitKind) -> Option<u8> {
     // NB: Every kind is listed, so that a new one gets decided on here.
     match kind {
-        ExitKind::Invalidated | ExitKind::Interrupted => None,
-        ExitKind::NoFeedback
-        | ExitKind::NotObject
+        ExitKind::Invalidated | ExitKind::Interrupted | ExitKind::NoFeedback => None,
+        ExitKind::NotObject
         | ExitKind::BadShape
         | ExitKind::BadCallTarget
         | ExitKind::UnexpectedValue
