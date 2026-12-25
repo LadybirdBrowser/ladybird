@@ -198,17 +198,15 @@ fn hidden_content_is_scrollable_overflow(
 }
 
 fn line_clamp_container_keeps_clamped_content_scrollable(arena: &LayoutNodeArena, node: NodeSlotId) -> Option<bool> {
-    use crate::css::css_enums::{continue_value, webkit_box_orient};
+    use crate::css::css_enums::continue_value;
     let style = arena.node_style_if_live(node)?;
     let computed_continue = style.continue_();
-    // AD-HOC: Content after a -webkit-legacy clamp point stays scrollable overflow, matching other engines.
-    let is_webkit_legacy_line_clamp_container = computed_continue == continue_value::_WEBKIT_LEGACY
-        && style.display_before_box_type_transformation().is_webkit_box_inside()
-        && style.webkit_box_orient() == webkit_box_orient::VERTICAL;
+    // AD-HOC: Content after the clamp point of a vertical -webkit-box stays scrollable overflow, matching other engines.
+    let is_vertical_webkit_box = super::block_formatting_context::is_vertical_webkit_box(style);
     let is_line_clamp_container = (computed_continue == continue_value::COLLAPSE
-        || is_webkit_legacy_line_clamp_container)
+        || (computed_continue == continue_value::_WEBKIT_LEGACY && is_vertical_webkit_box))
         && !node_facts::node_lays_out_in_columns(arena.data(node), style);
-    is_line_clamp_container.then_some(is_webkit_legacy_line_clamp_container)
+    is_line_clamp_container.then_some(is_vertical_webkit_box)
 }
 
 struct InlineBoxUnions {
