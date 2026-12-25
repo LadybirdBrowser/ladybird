@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The angles of an ellipse are those of the circle it is a stretched copy of: an eighth of a turn ends at
+    // (radiusX * cos(45deg), radiusY * sin(45deg)), and not where a ray at 45 degrees leaves the ellipse.
+    test(() => {
+        const context = document.createElement("canvas").getContext("2d");
+
+        function sector(description, rotation, startAngle, endAngle, points) {
+            context.beginPath();
+            context.moveTo(100, 100);
+            context.ellipse(100, 100, 80, 20, rotation, startAngle, endAngle);
+            context.closePath();
+            const hits = points.map(([x, y]) => (context.isPointInPath(100 + x, 100 + y) ? "in" : "out"));
+            println(`${description}: ${hits.join(" ")}`);
+        }
+
+        const eighth = Math.PI / 4;
+        sector("first eighth", 0, 0, eighth, [[40, 5], [40, 15], [10, 15]]);
+        sector("second eighth", 0, eighth, 2 * eighth, [[40, 5], [40, 15], [10, 15]]);
+        sector("fifth eighth", 0, 4 * eighth, 5 * eighth, [[-40, -5], [-40, -15], [-10, -15]]);
+        sector("first eighth, rotated by a quarter turn", 2 * eighth, 0, eighth, [[-5, 40], [-15, 40], [-15, 10]]);
+    });
+</script>
