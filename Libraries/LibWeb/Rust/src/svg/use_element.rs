@@ -686,6 +686,9 @@ fn svg_element_removed(main_thread: &mut MainThread<'_>, use_element: NodeRef, s
 
 /// The decoded fragment identifier `fragment`, as the URL serializes it.
 pub(crate) fn decode_fragment_identifier(fragment: &str) -> Vec<u16> {
+    if !fragment.contains('%') {
+        return fragment.encode_utf16().collect();
+    }
     String::from_utf8_lossy(&percent_decode_bytes(fragment.as_bytes()))
         .encode_utf16()
         .collect()
