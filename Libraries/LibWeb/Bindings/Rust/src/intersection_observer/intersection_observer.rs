@@ -43,8 +43,6 @@ unsafe extern "C" {
     fn web_intersection_observer_first_rendering_update(document: *mut c_void) -> u64;
     /// Has the rendering update in flight of the document, which may be null, observe intersections in its layout.
     fn web_intersection_observer_observe_layout_in_flight(document: *mut c_void);
-    /// Notes that an observer has the node as its root.
-    fn web_dom_node_note_intersection_observer_root(root: *mut c_void);
 }
 
 /// The active document of the local root of the navigable of `document`, or `document` where it has no navigable.
@@ -217,8 +215,7 @@ impl IntersectionObserver {
             None => implicit_root_document,
         };
         if let Some(root) = &root {
-            // SAFETY: The root is a live node.
-            unsafe { web_dom_node_note_intersection_observer_root(root.as_ptr()) };
+            dom_bindings::note_intersection_observer_root(on_main_thread(vm), element_node_cell(root));
         }
         let observer = allocate(vm, |_| Self {
             callback,
@@ -392,17 +389,17 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-unobserve
-    pub(crate) fn unobserve(this: &Ref<Self>, _: &BrandedCallContext<'_>, target: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn unobserve(this: &Ref<Self>, cx: &BrandedCallContext<'_>, target: CppInterface) -> WebIdlResult<()> {
         this.observe_layout_in_flight();
-        Self::unobserve_element(this, &element_of(target));
+        Self::unobserve_element(this, cx.vm(), &element_of(target));
         Ok(())
     }
 
-    pub(crate) fn unobserve_element(this: &Ref<Self>, target: &CppCell) {
+    pub(crate) fn unobserve_element(this: &Ref<Self>, vm: &Vm, target: &CppCell) {
         // Run the unobserve a target Element algorithm, providing this and target.
         // https://www.w3.org/TR/intersection-observer/#unobserve-a-target-element
         // 1. Remove the IntersectionObserverRegistration record whose observer property is equal to this from target’s internal [[RegisteredIntersectionObservers]] slot, if present.
-        element_registrations::unregister_intersection_observer(target, *this);
+        element_registrations::unregister_intersection_observer(vm, target, *this);
 
         // 2. Remove target from this’s internal [[ObservationTargets]] slot, if present
         let mut observation_targets = this.observation_targets.borrow_mut();
@@ -415,7 +412,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-disconnect
-    pub(crate) fn disconnect(this: &Ref<Self>, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    pub(crate) fn disconnect(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         this.observe_layout_in_flight();
 
         // For each target in this’s internal [[ObservationTargets]] slot:
@@ -425,7 +422,7 @@ impl IntersectionObserver {
         let observation_targets = core::mem::take(&mut *this.observation_targets.borrow_mut());
         for observed_target in &observation_targets {
             if let Some(target) = observed_target.target.get() {
-                element_registrations::unregister_intersection_observer(&target, *this);
+                element_registrations::unregister_intersection_observer(cx.vm(), &target, *this);
             }
         }
         Ok(())

@@ -9,8 +9,6 @@
 #include <LibGC/WeakHashSet.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/ParkedRandomBaseValues.h>
-#include <LibWeb/CSS/StylePropertyMap.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Element.h>
 
 namespace Web::DOM {
@@ -21,31 +19,20 @@ struct Element::RareData : Node::RareData {
     virtual ~RareData() override;
     virtual void visit_edges(Cell::Visitor&) override;
 
-    GC::Ptr<CSS::StylePropertyMap> attribute_style_map;
-    GC::Ptr<DOMTokenList> class_list;
+    // NB: libweb_rust defines this, and reads and writes it in place, see Rust/src/dom/element_core.rs.
+    RustFFI::ElementRareCore core {};
+
     mutable OwnPtr<PseudoElementData> pseudo_element_data;
 
     // NB: Elements with only a class list or pseudo-elements need no additional allocation.
     struct AdditionalData {
         AK_ALLOC_WITH_KMALLOC;
 
-        void visit_edges(Cell::Visitor&);
-
         CustomHighlightStyles custom_highlight_styles;
 
         // https://drafts.csswg.org/css-anchor-position-1/#implicit-anchor-element
         GC::Weak<Element> implicit_anchor_element;
         GC::WeakHashSet<Element> implicit_anchor_dependents;
-
-        // https://www.w3.org/TR/intersection-observer/#dom-element-registeredintersectionobservers-slot
-        // Element objects have an internal [[RegisteredIntersectionObservers]] slot, which is initialized to an empty
-        // list.
-        // NB: A cell of the Rust implementation of IntersectionObserver, which keeps the observers alive, or null.
-        GC::Ptr<GC::ForeignCell> registered_intersection_observers;
-
-        // https://drafts.csswg.org/resize-observer-1/#lifetime
-        // NB: An observer observing this element must stay alive, so the element holds it.
-        GC::Ptr<GC::ForeignCell> registered_resize_observers;
 
         CSS::ParkedRandomBaseValues random_base_values_without_style_node;
 

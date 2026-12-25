@@ -130,11 +130,7 @@ struct VtableProbe { };
 // layout class lays out, and C++ constructs the members that come after that, its payload, in place. The constructors
 // of the classes of the prefix leave what libweb_rust owns as it is, and give C++'s own members in the prefix the
 // values libweb_rust gave them.
-struct RustMadePrefix {
-    // The custom element state that libweb_rust gave the element, a DOM::CustomElementState, which the constructor of
-    // DOM::Element gives it again.
-    u8 custom_element_state { 0 };
-};
+struct RustMadePrefix { };
 
 // The C++ half of the elements whose objects libweb_rust defines (see DOM/ElementObjects.cpp), which the shells of
 // their classes befriend.

@@ -34,7 +34,7 @@ use crate::bindings::dom_node::{
     validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi};
+use crate::bindings::interface::{Ref, allocate, cell_from_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
@@ -749,26 +749,10 @@ pub(crate) enum BooleanOrScrollIntoViewOptions {
     ScrollIntoViewOptions(ScrollIntoViewOptions),
 }
 
-/// The objects of an element that web_dom_element_object() reads or makes.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum ElementObject {
-    ClassList = 0,
-}
-
-unsafe extern "C" {
-    fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
-}
-
-/// The object of the element, which is the cell of an interface implemented in Rust.
-fn element_object<T: Interface>(this: &DomNode, which: ElementObject) -> Ref<T> {
-    // SAFETY: The node is a live element, and LibWeb returns the live cell of the interface that the IDL names.
-    unsafe { cell_from_abi(web_dom_element_object(this.as_ptr(), which)) }
-}
-
 /// https://dom.spec.whatwg.org/#dom-element-classlist
-pub(crate) fn class_list(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    Ok(element_object(this, ElementObject::ClassList))
+pub(crate) fn class_list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
+    // SAFETY: The list is a live DOMTokenList.
+    Ok(unsafe { cell_from_abi(dom_bindings::class_list(cx, this.cell()).as_ptr()) })
 }
 
 /// https://drafts.csswg.org/css-shadow-1/#dom-element-part

@@ -55,7 +55,6 @@ struct RustElementObjectHooks {
         auto& visitor = *reinterpret_cast<GC::Cell::Visitor*>(gc_visitor);
         element.visit_cxx_slot_edges(visitor);
         element.Animations::Animatable::visit_edges(visitor);
-        visitor.visit(element.m_inline_style);
     }
 
     static void finalize(Node const* node)

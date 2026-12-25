@@ -9,10 +9,12 @@
 
 //! Elements as Rust reaches them: nodes whose cells embed an element core, which Rust reads in place.
 
+use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::anchor_name_map;
 use super::attributes::fly_string_of;
+use super::bindings::main_thread_and_node;
 use super::document;
 use super::element_core::Attribute;
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
@@ -20,11 +22,15 @@ use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK;
 use super::element_core::ElementCore;
+use super::element_core::ElementRareCore;
 use super::fullscreen;
+use super::hooks;
 use super::hooks::IsSubtreeRoot;
+use super::hooks::TokenListAttribute;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::set_needs_layout_tree_update;
 use super::node::Node;
+use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_ref::NodeRef;
@@ -41,6 +47,8 @@ use super::steps::web_dom_element_run_pointer_lock_removing_steps;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
+use crate::css::declaration_block::DeclarationBlock;
+use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::state_invalidation::invalidate_after_custom_element_state_change;
 use crate::css::style::arrivals::ElementInputChange;
 use crate::css::style::arrivals::record_element_input_changed;
@@ -61,15 +69,11 @@ use crate::html::style_element::is_render_blocking;
 use crate::html::style_element::unblock_rendering;
 use crate::html::table;
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 unsafe extern "C" {
     /// Has the children of `element` whose style reads their place among their siblings restyled.
     fn web_dom_element_invalidate_style_after_children_changed(element: RawNodeRef);
-
-    fn web_dom_element_class_list_attribute_changed(element: RawNodeRef);
-
-    /// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
-    fn web_dom_element_inline_style_is_updating(element: RawNodeRef) -> bool;
 
     /// `value` is a raw word, or 0 where the element takes no declarations from the attribute.
     fn web_dom_element_set_inline_style_from_attribute(element: RawNodeRef, value: usize);
@@ -224,7 +228,7 @@ fn element_prefix(element: &NodeRef) -> &ElementPrefix {
 /// The custom element state of `element`.
 #[inline(always)]
 pub(crate) fn custom_element_state(element: NodeRef) -> CustomElementState {
-    match element_prefix(&element).custom_element_state.get() {
+    match element_prefix(&element).core.custom_element_state() {
         CUSTOM_ELEMENT_STATE_UNDEFINED => CustomElementState::Undefined,
         CUSTOM_ELEMENT_STATE_FAILED => CustomElementState::Failed,
         CUSTOM_ELEMENT_STATE_UNCUSTOMIZED => CustomElementState::Uncustomized,
@@ -254,11 +258,9 @@ pub(crate) fn set_custom_element_state(main_thread: &mut MainThread<'_>, element
     // Several custom element states are `:defined` and several are not, so the state moving is not the same as
     // `:defined` moving. Saying it moved when it did not has the engine note a change from a value the element never
     // held.
-    let prefix = element_prefix(&element);
-    prefix.custom_element_state.set(state as u8);
-    prefix
-        .core
-        .set_flag(ELEMENT_IS_CUSTOM, state == CustomElementState::Custom);
+    let core = &element_prefix(&element).core;
+    core.set_custom_element_state(state as u8);
+    core.set_flag(ELEMENT_IS_CUSTOM, state == CustomElementState::Custom);
     if old_state.is_defined() == state.is_defined() {
         return;
     }
@@ -314,16 +316,17 @@ fn attribute_change_steps(
     } else if local_name == ak::fly_string_raw!("class") {
         // NB: The element already has its new classes, see handle_attribute_changes_of().
         let core = element.element_core().expect("only an element has classes");
-        if core.extra_flags() & ELEMENT_EXTRA_HAS_CLASS_LIST != 0 {
-            // SAFETY: The element is live.
-            unsafe { web_dom_element_class_list_attribute_changed(element) };
+        if core.extra_flags() & ELEMENT_EXTRA_HAS_CLASS_LIST != 0
+            && let Some(list) = rare_core(&element).and_then(|core| core.class_list.get())
+        {
+            hooks::dom_token_list_attribute_changed(main_thread, list);
         }
 
         if element.core().style_node_id().is_none() && element.is_connected() {
             record_waiting_element_classes_changed(main_thread, element);
         }
     } else if local_name == ak::fly_string_raw!("style") {
-        style_attribute_changed(element, value);
+        style_attribute_changed(main_thread, element, value);
     } else if local_name == ak::fly_string_raw!("dir") {
         record_element_input_changed(main_thread, element, ElementInputChange::DirAttribute);
     } else if local_name == ak::fly_string_raw!("lang") {
@@ -336,20 +339,18 @@ fn attribute_change_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
-fn style_attribute_changed(element: NodeRef, value: Option<BorrowedString<'_>>) {
-    // SAFETY: The element is live, and its prefix does not change during the call.
-    let has_inline_style_object = unsafe { element_prefix(&element).has_inline_style_object() };
+fn style_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option<BorrowedString<'_>>) {
+    let core = element.element_core().expect("only an element has a style attribute");
+    let inline_style = core.inline_style().get();
 
     // https://drafts.csswg.org/cssom/#ref-for-cssstyledeclaration-updating-flag
-    // SAFETY: The element is live.
-    if has_inline_style_object && unsafe { web_dom_element_inline_style_is_updating(element) } {
+    if inline_style.is_some_and(|style| hooks::css_style_properties_is_updating(main_thread, style)) {
         return;
     }
 
     // NB: This is the last point at which the style from before the change can be committed.
     flush_deferred_style_change_event(element.document());
 
-    let core = element.element_core().expect("only an element has a style attribute");
     let set_inline_style = |value: Option<BorrowedString<'_>>| {
         // SAFETY: The element is live, and the caller holds a reference to the value.
         unsafe { web_dom_element_set_inline_style_from_attribute(element, value.map_or(0, BorrowedString::raw)) };
@@ -360,7 +361,7 @@ fn style_attribute_changed(element: NodeRef, value: Option<BorrowedString<'_>>) 
     // the style rules defined in the attribute's value must not be applied to the element.
     // NB: The elements of user agent shadow trees are exempt, but get their style attribute before they are inserted.
     // NB: Script that has the CSSOM object of the declarations can read them before that.
-    let awaits_check = value.is_some() && !element.is_connected() && !has_inline_style_object;
+    let awaits_check = value.is_some() && !element.is_connected() && inline_style.is_none();
     core.set_state_flag(
         ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK,
         awaits_check,
@@ -518,7 +519,7 @@ pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
-fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(super) fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = element.element_core().expect("only an element has a style attribute");
     if !core.has_state_flag(ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK) {
         return;
@@ -528,12 +529,7 @@ fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, element: Nod
         false,
     );
 
-    // SAFETY: The element is live, and its prefix does not change during the calls.
-    let (has_inline_style, has_inline_style_object) = unsafe {
-        let prefix = element_prefix(&element);
-        (prefix.has_inline_style(), prefix.has_inline_style_object())
-    };
-    let is_blocked = has_inline_style
+    let is_blocked = core.has_inline_style()
         && attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("style"))
             .map(StringField::to_utf16_string)
             .is_some_and(|value| {
@@ -542,7 +538,7 @@ fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, element: Nod
     if !is_blocked {
         return;
     }
-    if has_inline_style_object {
+    if core.inline_style().get().is_some() {
         // SAFETY: The element is live.
         unsafe { web_dom_element_set_inline_style_from_attribute(element, 0) };
         return;
@@ -660,10 +656,138 @@ pub(super) fn moving_steps(
     }
 }
 
+fn rare_core(element: &NodeRef) -> Option<&ElementRareCore> {
+    element_prefix(element).rare_core()
+}
+
+fn ensure_rare_core<'a>(main_thread: &mut MainThread<'_>, element: &'a NodeRef) -> &'a ElementRareCore {
+    hooks::ensure_rare_data(main_thread, *element);
+    rare_core(element).expect("the element has rare data")
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-classlist
+pub(super) fn class_list(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+    // The classList getter steps are to return a DOMTokenList object whose associated element is this and whose
+    // associated attribute’s local name is class.
+    if let Some(list) = rare_core(&element).and_then(|core| core.class_list.get()) {
+        return list;
+    }
+    // NB: The list is made before the element keeps it, as making it can collect garbage, which traces the element.
+    let list = hooks::create_dom_token_list(main_thread, element, TokenListAttribute::Class);
+    ensure_rare_core(main_thread, &element).class_list.set(list);
+    let core = &element_prefix(&element).core;
+    core.set_extra_flags(core.extra_flags() | ELEMENT_EXTRA_HAS_CLASS_LIST);
+    list
+}
+
+/// The CSSOM object of the declarations of `element`'s style attribute, or none where it has no declarations.
+fn inline_style(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NonNull<c_void>> {
+    let core = &element_prefix(&element).core;
+    if let Some(style) = core.inline_style().get() {
+        return Some(style);
+    }
+    // NB: The object takes the declarations over from the element's data. Elements that share the data keep theirs.
+    let declarations = NonNull::new(core.data().take_inline_declarations())?;
+    // SAFETY: The element gave the declarations up.
+    let style = unsafe { hooks::create_css_style_properties(main_thread, element, declarations) };
+    core.inline_style().set(style);
+    Some(style)
+}
+
+/// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
+pub(super) fn style(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+    // The style attribute must return a CSSStyleProperties object whose readonly flag is unset, whose parent CSS rule is
+    // null, and whose owner node is this.
+    if let Some(style) = inline_style(main_thread, element) {
+        return style;
+    }
+    let declarations = Box::new(DeclarationBlock::new(SharedDeclarationBlock::default()));
+    // SAFETY: Nothing else holds the declarations.
+    let style =
+        unsafe { hooks::create_css_style_properties(main_thread, element, NonNull::from(Box::leak(declarations))) };
+    element_prefix(&element).core.inline_style().set(style);
+    style
+}
+
+/// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
+pub(super) fn attribute_style_map(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+    if let Some(map) = rare_core(&element).and_then(|core| core.attribute_style_map.get()) {
+        return map;
+    }
+    let style = style(main_thread, element);
+    let map = hooks::create_style_property_map(main_thread, style);
+    ensure_rare_core(main_thread, &element).attribute_style_map.set(map);
+    map
+}
+
+/// The declarations of the style attribute of `element`, or none where it has none.
+pub(crate) fn inline_style_declarations(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> Option<SharedDeclarationBlock> {
+    let core = &element_prefix(&element).core;
+    if let Some(style) = core.inline_style().get() {
+        return Some(hooks::css_style_properties_declarations(main_thread, style));
+    }
+    // SAFETY: The block is the live block of the element, which nothing changes during this call.
+    core.data()
+        .inline_declarations()
+        .map(|declarations| unsafe { declarations.as_ref() }.data())
+}
+
+/// The cell of the intersection observers that observe `element`, or none.
+/// https://www.w3.org/TR/intersection-observer/#dom-element-registeredintersectionobservers-slot
+pub fn registered_intersection_observers(cx: impl OnMainThread, element: &NodeCell) -> Option<NonNull<c_void>> {
+    let (_, element) = main_thread_and_node(cx, element);
+    rare_core(&element).and_then(|core| core.registered_intersection_observers.get())
+}
+
+pub fn set_registered_intersection_observers(cx: impl OnMainThread, element: &NodeCell, observers: NonNull<c_void>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    ensure_rare_core(&mut main_thread, &element)
+        .registered_intersection_observers
+        .set(observers);
+}
+
+/// The cell of the resize observers that observe `element`, or none.
+/// https://drafts.csswg.org/resize-observer-1/#lifetime
+pub fn registered_resize_observers(cx: impl OnMainThread, element: &NodeCell) -> Option<NonNull<c_void>> {
+    let (_, element) = main_thread_and_node(cx, element);
+    rare_core(&element).and_then(|core| core.registered_resize_observers.get())
+}
+
+pub fn set_registered_resize_observers(cx: impl OnMainThread, element: &NodeCell, observers: NonNull<c_void>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    ensure_rare_core(&mut main_thread, &element)
+        .registered_resize_observers
+        .set(observers);
+}
+
+/// Notes that an intersection observer was made with `root` as its root.
+pub fn note_intersection_observer_root(cx: impl OnMainThread, root: &NodeCell) {
+    let (_, root) = main_thread_and_node(cx, root);
+    // NB: A document as the root leaves no tree.
+    if let Some(core) = root.element_core() {
+        core.cpp_flags().set_is_intersection_observer_root();
+    }
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_check_awaiting_style_attribute(element: EntryNode<'_>) {
+pub extern "C" fn rust_dom_element_class_list(element: EntryNode<'_>) -> NonNull<c_void> {
     let (mut main_thread, element) = element.enter();
-    check_awaiting_style_attribute(&mut main_thread, element);
+    class_list(&mut main_thread, element)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_inline_style(element: EntryNode<'_>) -> *mut c_void {
+    let (mut main_thread, element) = element.enter();
+    inline_style(&mut main_thread, element).map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_style(element: EntryNode<'_>) -> NonNull<c_void> {
+    let (mut main_thread, element) = element.enter();
+    style(&mut main_thread, element)
 }
 
 #[cfg(test)]

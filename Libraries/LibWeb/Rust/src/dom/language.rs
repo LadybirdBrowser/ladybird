@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The language of elements, which each element caches in DOM::Element::m_lang_value.
+//! The language of elements, which each element caches in its core.
 //! https://html.spec.whatwg.org/multipage/dom.html#the-lang-and-xml:lang-attributes
 
 use super::attributes::SVG_NAMESPACE;
@@ -21,7 +21,7 @@ use crate::stage::MainThread;
 
 /// The field `element` caches its language in, read for `'a`.
 fn lang_value<'a>(_: &'a MainThread<'_>, element: NodeRef) -> &'a OptionalStringField {
-    let field: *const OptionalStringField = element.element_prefix().expect("the node is an element").lang_value();
+    let field: *const OptionalStringField = element.element_core().expect("the node is an element").lang_value();
     // SAFETY: The element lives while the main thread is borrowed, and only invalidate() empties the field, which
     //         borrows the main thread mutably.
     unsafe { &*field }
@@ -128,7 +128,7 @@ pub(crate) fn language<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) ->
 
 /// Drops the language `element` cached.
 pub(crate) fn invalidate(_: &mut MainThread<'_>, element: NodeRef) {
-    let field: *const OptionalStringField = element.element_prefix().expect("the node is an element").lang_value();
+    let field: *const OptionalStringField = element.element_core().expect("the node is an element").lang_value();
     // SAFETY: The mutable borrow of the main thread keeps any borrow of the field's code units from outliving this.
     drop(unsafe { (*field).replace(None) });
 }

@@ -22,7 +22,7 @@ use crate::css::style_compute::{absolute_size_font_mapping, font_family_is_monos
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::editability;
-use crate::dom::element::as_element;
+use crate::dom::element::{as_element, inline_style_declarations};
 use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_factory::{self, CreatedElementName};
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
@@ -251,7 +251,7 @@ pub(crate) fn property_in_style_attribute(
     element: NodeRef,
     property: u16,
 ) -> Option<StyleValueArc> {
-    let block = hooks::inline_style_declarations(main_thread, element)?;
+    let block = inline_style_declarations(main_thread, element)?;
     declared_value(&block, property).map(|(value, _)| value)
 }
 

@@ -11,17 +11,13 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
 
 use super::intersection_observer::IntersectionObserver;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::Ref;
-
-unsafe extern "C" {
-    /// The registrations of the element, see below, or null.
-    fn web_dom_element_intersection_observer_registrations(element: *mut c_void) -> *mut c_void;
-    /// Makes the element hold the registrations, a cell of the class below.
-    fn web_dom_element_set_intersection_observer_registrations(element: *mut c_void, registrations: *mut c_void);
-}
+use crate::bindings::world::on_main_thread;
+use crate::resize_observer::resize_observation::element_node_cell;
 
 // https://www.w3.org/TR/intersection-observer/#dom-element-registeredintersectionobservers-slot
 /// The observers of the registrations in an element's [[RegisteredIntersectionObservers]] slot. The element holds this
@@ -38,33 +34,30 @@ impl EmbedderValue for ElementIntersectionObserverRegistrations {
     const CLASS: &'static EmbedderClass<Self> = &ELEMENT_INTERSECTION_OBSERVER_REGISTRATIONS_CLASS;
 }
 
-fn registrations_of(element: &CppCell) -> Option<Gc<EmbedderCell<ElementIntersectionObserverRegistrations>>> {
-    // SAFETY: The cell is a live Element.
-    let registrations = unsafe { web_dom_element_intersection_observer_registrations(element.as_ptr()) };
+fn registrations_of(vm: &Vm, element: &CppCell) -> Option<Gc<EmbedderCell<ElementIntersectionObserverRegistrations>>> {
+    let registrations = dom_bindings::registered_intersection_observers(on_main_thread(vm), element_node_cell(element));
     // SAFETY: The element holds a live cell of the class, or none.
-    NonNull::new(registrations.cast()).map(|registrations| unsafe { Gc::from_non_null(registrations) })
+    registrations.map(|registrations| unsafe { Gc::from_non_null(registrations.cast()) })
 }
 
 /// Makes the element keep the observer alive.
 pub(super) fn register_intersection_observer(vm: &Vm, element: &CppCell, observer: Ref<IntersectionObserver>) {
-    let registrations = registrations_of(element).unwrap_or_else(|| {
+    let registrations = registrations_of(vm, element).unwrap_or_else(|| {
         let registrations = ELEMENT_INTERSECTION_OBSERVER_REGISTRATIONS_CLASS.allocate(vm, |_| {
             ElementIntersectionObserverRegistrations {
                 observers: GcRefCell::default(),
             }
         });
-        // SAFETY: The cell is a live Element, and the registrations a live cell of the class.
-        unsafe {
-            web_dom_element_set_intersection_observer_registrations(element.as_ptr(), registrations.as_ptr().cast());
-        }
+        let cell = NonNull::new(registrations.as_ptr().cast()).expect("the registrations have a cell");
+        dom_bindings::set_registered_intersection_observers(on_main_thread(vm), element_node_cell(element), cell);
         registrations
     });
     registrations.observers.borrow_mut(vm).push(observer);
 }
 
 /// Stops the element from keeping the observer alive.
-pub(super) fn unregister_intersection_observer(element: &CppCell, observer: Ref<IntersectionObserver>) {
-    let Some(registrations) = registrations_of(element) else {
+pub(super) fn unregister_intersection_observer(vm: &Vm, element: &CppCell, observer: Ref<IntersectionObserver>) {
+    let Some(registrations) = registrations_of(vm, element) else {
         return;
     };
     // NB: This only unlinks the observer, and runs from finalizers too (a video element stops being observed as it is

@@ -1959,18 +1959,6 @@ pub unsafe extern "C" fn rust_dom_element_set_inline_declarations(
     unsafe { data.set_inline_declarations(declarations, are_shareable) };
 }
 
-/// Takes the declarations of `element`'s style attribute out of its data, and gives them back, whose ownership passes
-/// to the caller, or null where it has none. Elements that share the data keep theirs.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_take_inline_declarations(element: EntryNode<'_>) -> *mut DeclarationBlock {
-    let (_, element) = element.enter();
-    element
-        .element_core()
-        .expect("only an element has a style attribute")
-        .data()
-        .take_inline_declarations()
-}
-
 /// Replaces what the declarations of `element`'s style attribute hold with what `source` holds, where the element has
 /// declarations. Elements that share the element's data keep theirs.
 ///

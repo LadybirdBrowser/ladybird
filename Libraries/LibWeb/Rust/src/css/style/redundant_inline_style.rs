@@ -16,7 +16,7 @@ use crate::css::property_metadata::{expanded_longhands_for_shorthand, property_i
 use crate::css::serialize::{SerializationMode, TextSink, serialize_a_css_declaration_block, serialize_style_value};
 use crate::css::style_value::StyleValueData;
 use crate::dom::cssom_view::{forced_read, host_of};
-use crate::dom::element::as_element;
+use crate::dom::element::{as_element, inline_style_declarations};
 use crate::dom::hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
@@ -99,7 +99,7 @@ pub(crate) fn inline_style_without_redundant_declarations(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
 ) -> InlineStyleRedundancy {
-    let Some(inline_style) = hooks::inline_style_declarations(main_thread, element) else {
+    let Some(inline_style) = inline_style_declarations(main_thread, element) else {
         return InlineStyleRedundancy::None;
     };
     hooks::update_layout_if_needed_for_node(main_thread, element, hooks::LayoutRead::ComputedStyle);

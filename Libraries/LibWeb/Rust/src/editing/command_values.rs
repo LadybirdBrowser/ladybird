@@ -13,7 +13,7 @@ use crate::css::css_enums::keyword;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::property_metadata::property_id;
 use crate::css::serialize::{serialize_resolved_style_value_to_utf16, serialize_style_value_to_utf16};
-use crate::dom::element::as_element;
+use crate::dom::element::{as_element, inline_style_declarations};
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -104,7 +104,7 @@ pub(crate) fn is_indentation_element(main_thread: &mut MainThread<'_>, node: Nod
     {
         return false;
     }
-    hooks::inline_style_declarations(main_thread, node).is_some_and(|block| {
+    inline_style_declarations(main_thread, node).is_some_and(|block| {
         [
             property_id::MARGIN,
             property_id::MARGIN_TOP,
@@ -123,7 +123,7 @@ pub(crate) fn is_simple_indentation_element(main_thread: &mut MainThread<'_>, no
     if !is_indentation_element(main_thread, node) {
         return false;
     }
-    let block = hooks::inline_style_declarations(main_thread, node);
+    let block = inline_style_declarations(main_thread, node);
 
     // that has no attributes except possibly
     as_element(main_thread, node).attributes().iter().all(|attribute| {
@@ -167,7 +167,7 @@ pub(crate) fn is_simple_modifiable_element(main_thread: &mut MainThread<'_>, nod
     if !node.class_id().is_a(NodeClassId::HTMLElement) {
         return false;
     }
-    let block = hooks::inline_style_declarations(main_thread, node);
+    let block = inline_style_declarations(main_thread, node);
     let sets_no_properties = block.as_ref().is_none_or(|block| declaration_count(block) == 0);
 
     // * It is an a, b, em, font, i, s, span, strike, strong, sub, sup, or u element with no attributes.
@@ -329,7 +329,7 @@ pub(crate) fn specified_command_value(
 
     // 10. If element has a style attribute set, and that attribute has the effect of setting property, return the value
     //     that it sets property to.
-    if let Some(block) = hooks::inline_style_declarations(main_thread, element)
+    if let Some(block) = inline_style_declarations(main_thread, element)
         && let Some((value, _)) = declared_value(&block, property)
     {
         let value = serialize_style_value_to_utf16(&value);

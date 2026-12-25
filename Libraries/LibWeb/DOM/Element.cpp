@@ -42,7 +42,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
-#include <LibWeb/CSS/StylePropertyMap.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
@@ -141,20 +140,14 @@ Element::RareData::~RareData() = default;
 void Element::RareData::visit_edges(Cell::Visitor& visitor)
 {
     Node::RareData::visit_edges(visitor);
-    visitor.visit(class_list);
-    visitor.visit(attribute_style_map);
+    visitor.visit(core.class_list);
+    visitor.visit(core.attribute_style_map);
+    visitor.visit(core.registered_intersection_observers);
+    visitor.visit(core.registered_resize_observers);
     if (pseudo_element_data) {
         for (auto& pseudo_element : *pseudo_element_data)
             visitor.visit(pseudo_element.value);
     }
-    if (additional_data)
-        additional_data->visit_edges(visitor);
-}
-
-void Element::RareData::AdditionalData::visit_edges(Cell::Visitor& visitor)
-{
-    visitor.visit(registered_intersection_observers);
-    visitor.visit(registered_resize_observers);
 }
 
 OwnPtr<Node::RareData> Element::create_rare_data() const
@@ -163,6 +156,8 @@ OwnPtr<Node::RareData> Element::create_rare_data() const
 #if ARCH(X86_64)
     static_assert(sizeof(RareData) <= 128);
 #endif
+    // NB: libweb_rust reads and writes the core directly in the element's rare data.
+    static_assert(offsetof(RareData, core) == RustFFI::RARE_DATA_ELEMENT_CORE_OFFSET);
     return make<RareData>();
 }
 
@@ -222,15 +217,19 @@ Element::Element(VtableProbe probe)
         .child_index = 0,
         .child_index_of_type = 0,
         .assigned_slot = {},
+        .cpp_flags = {},
+        .custom_element_state = to_underlying(CustomElementState::Undefined),
+        .html_element_state = RustFFI::HTML_ELEMENT_STATE_OF_NEW_ELEMENT,
+        .inline_style = {},
+        .lang_value = {},
     }
 {
 }
 
 // NB: Leaves the core of the element as libweb_rust made it. The default member initializers give the other members the
-//     values libweb_rust gave them, and the custom element state is the one the prefix says libweb_rust gave it.
+//     values libweb_rust gave them.
 Element::Element(RustMadePrefix prefix)
     : ParentNode(prefix)
-    , m_custom_element_state(static_cast<CustomElementState>(prefix.custom_element_state))
 {
     // NB: libweb_rust reads an element as the ElementPrefix it starts with.
     static_assert(sizeof(Element) == sizeof(RustFFI::ElementPrefix));
@@ -238,10 +237,6 @@ Element::Element(RustMadePrefix prefix)
     static_assert(sizeof(Animations::Animatable) == sizeof(void*) && offsetof(RustFFI::ElementPrefix, animations) == sizeof(ParentNode));
     static_assert(offsetof(Element, m_installed_style) == offsetof(RustFFI::ElementPrefix, installed_style));
     static_assert(offsetof(Element, m_animation_subtree_style_generation) == offsetof(RustFFI::ElementPrefix, animation_subtree_style_generation));
-    static_assert(offsetof(Element, m_custom_element_state) == offsetof(RustFFI::ElementPrefix, custom_element_state));
-    static_assert(offsetof(Element, m_html_element_state) == offsetof(RustFFI::ElementPrefix, html_element_state));
-    static_assert(offsetof(Element, m_inline_style) == offsetof(RustFFI::ElementPrefix, inline_style));
-    static_assert(offsetof(Element, m_lang_value) == offsetof(RustFFI::ElementPrefix, lang_value));
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
@@ -318,8 +313,6 @@ void Element::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     Animatable::visit_edges(visitor);
-
-    visitor.visit(m_inline_style);
 }
 
 size_t Element::external_memory_size() const
@@ -669,9 +662,9 @@ void Element::apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(Lay
 
 void Element::set_style_uses_if_css_function()
 {
-    if (m_style_uses_if_css_function)
+    if (m_element_core.cpp_flags.style_uses_if_css_function)
         return;
-    m_style_uses_if_css_function = true;
+    m_element_core.cpp_flags.style_uses_if_css_function = true;
     document().add_element_with_viewport_dependent_style(*this);
 }
 
@@ -679,9 +672,9 @@ void Element::set_style_uses_if_css_function()
 // moves, as it moves an if() condition.
 void Element::set_style_uses_custom_function()
 {
-    if (m_style_uses_custom_function)
+    if (m_element_core.cpp_flags.style_uses_custom_function)
         return;
-    m_style_uses_custom_function = true;
+    m_element_core.cpp_flags.style_uses_custom_function = true;
     document().add_element_with_viewport_dependent_style(*this);
 }
 
@@ -690,14 +683,14 @@ void Element::publish_size_container_query_facts()
     auto style_node = style_node_id();
     if (style_node == 0)
         return;
-    CSS::StyleEngineFFI::style_engine_set_element_size_container_query_facts(document().style_computer().style_engine().host(), style_node, m_is_size_query_container, m_style_depends_on_size_container_query);
+    CSS::StyleEngineFFI::style_engine_set_element_size_container_query_facts(document().style_computer().style_engine().host(), style_node, m_element_core.cpp_flags.is_size_query_container, m_element_core.cpp_flags.style_depends_on_size_container_query);
 }
 
 void Element::set_style_depends_on_viewport_metrics()
 {
-    if (m_style_depends_on_viewport_metrics)
+    if (m_element_core.cpp_flags.style_depends_on_viewport_metrics)
         return;
-    m_style_depends_on_viewport_metrics = true;
+    m_element_core.cpp_flags.style_depends_on_viewport_metrics = true;
     document().add_element_with_viewport_dependent_style(*this);
 }
 
@@ -1171,7 +1164,7 @@ void Element::invalidate_descendant_styles_depending_on_style_container_query()
 {
     // Only an element some style container query resolved against can be what a dependent under it
     // was asking about, and most documents have no style container queries at all.
-    if (!m_is_style_query_container)
+    if (!m_element_core.cpp_flags.is_style_query_container)
         return;
 
     for_each_shadow_including_descendant([](auto& node) {
@@ -1185,12 +1178,7 @@ void Element::invalidate_descendant_styles_depending_on_style_container_query()
 
 GC::Ref<DOMTokenList> Element::class_list()
 {
-    auto& rare_data = ensure_element_rare_data();
-    if (!rare_data.class_list) {
-        rare_data.class_list = DOMTokenList::create(*this, HTML::AttributeNames::class_);
-        m_element_core.extra_flags |= RustFFI::ELEMENT_EXTRA_HAS_CLASS_LIST;
-    }
-    return *rare_data.class_list;
+    return *static_cast<DOMTokenList*>(RustFFI::rust_dom_element_class_list(this));
 }
 
 extern "C" {
@@ -1230,16 +1218,13 @@ bool Element::is_shadow_host() const
 
 GC::Ptr<CSS::CSSStyleProperties> Element::inline_style()
 {
-    // NB: The object takes the declarations over from the element's data. Elements that share the data keep theirs.
-    if (!m_inline_style && m_element_core.data.inline_declarations())
-        m_inline_style = CSS::CSSStyleProperties::create(*this, CSS::RustDeclarationBlock { RustFFI::rust_dom_element_take_inline_declarations(this) });
-    return m_inline_style;
+    return static_cast<CSS::CSSStyleProperties*>(RustFFI::rust_dom_element_inline_style(this));
 }
 
 CSS::Parser::ValueParserFFI::DeclarationBlock const* Element::inline_style_declarations() const
 {
-    if (m_inline_style)
-        return m_inline_style->declarations();
+    if (m_element_core.inline_style)
+        return m_element_core.inline_style->declarations();
     return m_element_core.data.inline_declarations();
 }
 
@@ -1251,29 +1236,18 @@ bool Element::has_inline_style_declarations() const
 
 GC::Ref<CSS::CSSStyleProperties> Element::style()
 {
-    if (auto style = inline_style())
-        return *style;
-    m_inline_style = CSS::CSSStyleProperties::create(*this);
-    return *m_inline_style;
-}
-
-GC::Ref<CSS::StylePropertyMap> Element::attribute_style_map()
-{
-    auto& rare_data = ensure_element_rare_data();
-    if (!rare_data.attribute_style_map)
-        rare_data.attribute_style_map = CSS::StylePropertyMap::create(style());
-    return *rare_data.attribute_style_map;
+    return *static_cast<CSS::CSSStyleProperties*>(RustFFI::rust_dom_element_style(this));
 }
 
 void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
 {
-    if (m_inline_style == style)
+    if (m_element_core.inline_style == style)
         return;
     auto had_declarations = has_inline_style_declarations();
     RustFFI::rust_dom_element_set_inline_declarations(this, nullptr, false);
-    m_inline_style = style;
+    m_element_core.inline_style = style;
     if (auto* rare_data = element_rare_data())
-        rare_data->attribute_style_map = nullptr;
+        rare_data->core.attribute_style_map = nullptr;
 
     // The element's own declarations moved without an attribute moving: a user-agent shadow tree
     // hands its inner elements a style object directly, and an `<input>`'s placeholder swaps
@@ -1317,7 +1291,7 @@ bool Element::can_defer_inline_style_attribute_update() const
 void Element::did_update_inline_style()
 {
     VERIFY(can_defer_inline_style_attribute_update());
-    VERIFY(m_inline_style);
+    VERIFY(m_element_core.inline_style);
 
     bool had_style_attribute = has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY);
     Optional<Utf16String> old_value;
@@ -1367,7 +1341,7 @@ void Element::synchronize_style_attribute() const
         }
     }
 
-    auto new_value = Utf16String::adopt_raw(CSS::Parser::ValueParserFFI::rust_declaration_block_serialize(element.m_inline_style->declarations()));
+    auto new_value = Utf16String::adopt_raw(CSS::Parser::ValueParserFFI::rust_declaration_block_serialize(element.m_element_core.inline_style->declarations()));
     RustFFI::rust_dom_write_attribute_value_without_change_steps(&element, HTML::AttributeNames::style.raw_identity(), Utf16String { new_value }.into_raw());
 
     CSS::record_element_attribute_changed(element, HTML::AttributeNames::style, {}, old_value, new_value);
@@ -1487,10 +1461,10 @@ void Element::clone_inline_style_from(Element const& source)
     // NB: A source whose style attribute still awaits its check leaves the copy to make that check once connected. So
     //     does a source in another document, whose declarations were checked against another policy.
     auto const* source_declarations = source.inline_style_declarations();
-    if ((!m_inline_style && !m_element_core.data.inline_declarations()) || !source_declarations || source.has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK) || &source.document() != &document())
+    if ((!m_element_core.inline_style && !m_element_core.data.inline_declarations()) || !source_declarations || source.has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK) || &source.document() != &document())
         return;
-    if (m_inline_style)
-        m_inline_style->set_declarations(*source_declarations);
+    if (m_element_core.inline_style)
+        m_element_core.inline_style->set_declarations(*source_declarations);
     else
         RustFFI::rust_dom_element_replace_inline_declarations(this, source_declarations);
     set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
@@ -2090,14 +2064,14 @@ GC::Ptr<HTML::CustomElementDefinition> Element::custom_element_definition() cons
 bool Element::is_defined() const
 {
     // An element whose custom element state is "uncustomized" or "custom" is said to be defined.
-    return m_custom_element_state == CustomElementState::Uncustomized || m_custom_element_state == CustomElementState::Custom;
+    return custom_element_state() == CustomElementState::Uncustomized || custom_element_state() == CustomElementState::Custom;
 }
 
 // https://dom.spec.whatwg.org/#concept-element-custom
 bool Element::is_custom() const
 {
     // An element whose custom element state is "custom" is said to be custom.
-    return m_custom_element_state == CustomElementState::Custom;
+    return custom_element_state() == CustomElementState::Custom;
 }
 
 void Element::for_each_attribute(Function<void(Utf16FlyString, Utf16String)> callback) const
@@ -2646,29 +2620,7 @@ bool web_rust_element_intersection_observer_registrations_is_empty(GC::ForeignCe
 bool Element::is_intersection_observation_target() const
 {
     auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->additional_data && rare_data->additional_data->registered_intersection_observers && !web_rust_element_intersection_observer_registrations_is_empty(rare_data->additional_data->registered_intersection_observers.ptr());
-}
-
-GC::Ptr<GC::ForeignCell> Element::intersection_observer_registrations() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->additional_data ? rare_data->additional_data->registered_intersection_observers : nullptr;
-}
-
-void Element::set_intersection_observer_registrations(GC::Ref<GC::ForeignCell> registrations)
-{
-    ensure_element_rare_data().ensure_additional_data().registered_intersection_observers = registrations;
-}
-
-GC::Ptr<GC::ForeignCell> Element::resize_observer_registrations() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->additional_data ? rare_data->additional_data->registered_resize_observers : nullptr;
-}
-
-void Element::set_resize_observer_registrations(GC::Ref<GC::ForeignCell> registrations)
-{
-    ensure_element_rare_data().ensure_additional_data().registered_resize_observers = registrations;
+    return rare_data && rare_data->core.registered_intersection_observers && !web_rust_element_intersection_observer_registrations_is_empty(rare_data->core.registered_intersection_observers.ptr());
 }
 
 CSSPixelPoint Element::scroll_offset(Optional<CSS::PseudoElement> pseudo_element_type) const
@@ -2711,23 +2663,6 @@ Optional<Element::Directionality> Element::directionality_unless_from_parent() c
     return static_cast<Directionality>(directionality);
 }
 
-void RustFFI::web_dom_element_class_list_attribute_changed(Node* element)
-{
-    as<Element>(*element).class_list_attribute_changed();
-}
-
-void Element::class_list_attribute_changed()
-{
-    if (auto* rare_data = element_rare_data(); rare_data && rare_data->class_list)
-        rare_data->class_list->associated_attribute_changed();
-}
-
-bool RustFFI::web_dom_element_inline_style_is_updating(Node* element)
-{
-    auto inline_style = as<Element>(*element).inline_style();
-    return inline_style && inline_style->is_updating();
-}
-
 void RustFFI::web_dom_element_set_inline_style_from_attribute(Node* element, size_t raw_value)
 {
     // NB: The empty text stands in for a value the element takes no declarations from.
@@ -2738,8 +2673,8 @@ void RustFFI::web_dom_element_set_inline_style_from_attribute(Node* element, siz
 
 void Element::set_inline_style_declarations_from_text(Utf16View text, bool text_is_value)
 {
-    if (m_inline_style) {
-        m_inline_style->set_declarations_from_text(text);
+    if (m_element_core.inline_style) {
+        m_element_core.inline_style->set_declarations_from_text(text);
         return;
     }
     // NB: Elements that write the same text share its block, which an edit through CSSOM replaces rather than changes.

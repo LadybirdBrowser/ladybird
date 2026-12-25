@@ -27,13 +27,11 @@ static constexpr bool keeps_initialize_element_of_element = requires {
 };
 
 template<typename T>
-static void construct_element_payload(Node& node, u8 custom_element_state)
+static void construct_element_payload(Node& node)
 {
     if constexpr (IsBaseOf<Element, T> && !__is_abstract(T)) {
         if constexpr (element_class_has_payload<T>) {
-            // OPTIMIZATION: The constructor of DOM::Element gives the element the state that libweb_rust gave it again,
-            //               so the state is not set once more after the payload is constructed.
-            auto& element = GC::CellConstructionHook<T>::construct_payload_over(node, RustMadePrefix { .custom_element_state = custom_element_state });
+            auto& element = GC::CellConstructionHook<T>::construct_payload(node);
             // OPTIMIZATION: Some classes with a payload keep it too, so the call through the table of virtual functions,
             //               which would do nothing, is left out for them.
             if constexpr (!keeps_initialize_element_of_element<T>)
@@ -45,12 +43,12 @@ static void construct_element_payload(Node& node, u8 custom_element_state)
 }
 
 // Constructs the payload of a new element, whose prefix libweb_rust made, see Rust/src/dom/element_objects.rs.
-void RustFFI::web_dom_construct_element_payload(Node* node, NodeClassId class_id, u8 custom_element_state)
+void RustFFI::web_dom_construct_element_payload(Node* node, NodeClassId class_id)
 {
     switch (class_id) {
 #define __CONSTRUCT_ELEMENT_PAYLOAD(T) \
     case NodeClassTraits<T>::id:       \
-        return construct_element_payload<T>(*node, custom_element_state);
+        return construct_element_payload<T>(*node);
         ENUMERATE_NODE_CLASSES(__CONSTRUCT_ELEMENT_PAYLOAD)
 #undef __CONSTRUCT_ELEMENT_PAYLOAD
     default:

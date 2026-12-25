@@ -15,7 +15,6 @@ using Parser::ValueParserFFI::DeclarationBlock;
 extern "C" {
 void* web_css_style_properties_create(void* element, DeclarationBlock*);
 DeclarationBlock const* web_css_style_properties_declarations(void const* properties);
-bool web_css_style_properties_is_updating(void const* properties);
 void web_css_style_properties_set_property(void* properties, u16 property_id, size_t value);
 void web_css_style_properties_set_properties(void* properties, DeclarationBlock const*);
 void web_css_style_properties_set_declarations(void* properties, DeclarationBlock const*);
@@ -30,11 +29,6 @@ GC::Ref<CSSStyleProperties> CSSStyleProperties::create(DOM::Element& element, Ru
 DeclarationBlock const* CSSStyleProperties::declarations() const
 {
     return web_css_style_properties_declarations(this);
-}
-
-bool CSSStyleProperties::is_updating() const
-{
-    return web_css_style_properties_is_updating(this);
 }
 
 void CSSStyleProperties::set_property(PropertyID property_id, Utf16View value)
