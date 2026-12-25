@@ -21,7 +21,6 @@
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
 #include <LibURL/URL.h>
-#include <LibWeb/CSS/ParkedRandomBaseValues.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
 #include <LibWeb/CSS/StyleRecordID.h>
@@ -124,11 +123,6 @@ public:
     ~StyleEngine();
 
     void visit_edges(GC::Cell::Visitor&);
-
-    // The random base values of the keys that name an element whose style node this was, which the element keeps while
-    // it has none, and gives to the style node it gets next.
-    [[nodiscard]] ParkedRandomBaseValues park_element_random_base_values(StyleNodeID);
-    void unpark_element_random_base_values(StyleNodeID, ParkedRandomBaseValues);
 
     // The document's style node identities are minted here, without asking the engine, and the engine is told of each
     // mint ahead of anything recorded about its node. Identity 0 is never minted; it means "no node".

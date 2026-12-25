@@ -722,7 +722,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/CSS/StyleEngineIdentifiers.h".to_string(),
         "LibWeb/DOM/ElementData.h".to_string(),
         "LibWeb/DOM/ClassNames.h".to_string(),
-        "LibWeb/DOM/CppElementFlags.h".to_string(),
+        "LibWeb/CSS/InstalledStyle.h".to_string(),
         "LibWeb/DOM/CppNodeFlags.h".to_string(),
         "LibWeb/DOM/NodeClassId.h".to_string(),
         "LibWeb/DOM/OpaqueCxx.h".to_string(),
@@ -882,7 +882,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("FfiSnapAreaIdentity", "Web::Layout::RustFFI::FfiSnapAreaIdentity"),
         // NB: The natural size of the document an embed or object element shows, as the layout header declares it.
         ("FfiNaturalSize", "Web::Layout::RustFFI::FfiNaturalSize"),
-        ("CppElementFlags", "Web::DOM::CppElementFlags"),
+        ("InstalledStyleField", "Web::CSS::InstalledStyle"),
         ("CppNodeFlags", "Web::DOM::CppNodeFlags"),
         ("QualifiedNameField", "Web::DOM::QualifiedName"),
         ("QualifiedNameImpl", "Web::DOM::QualifiedName::Impl"),

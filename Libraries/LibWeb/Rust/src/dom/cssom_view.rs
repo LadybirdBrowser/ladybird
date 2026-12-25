@@ -1636,7 +1636,7 @@ fn store_element_scroll_offset(main_thread: &mut MainThread<'_>, element: NodeRe
 
 /// Publishes what `element` has scrolled to to the layout of its document, which holds it against the element's
 /// identity for the rows a build stamps for it.
-fn publish_element_scroll_offset(main_thread: &MainThread<'_>, element: NodeRef) {
+pub(super) fn publish_element_scroll_offset(main_thread: &MainThread<'_>, element: NodeRef) {
     let Some(style_node_id) = element.read(main_thread).core().style_node_id() else {
         return;
     };
@@ -1678,23 +1678,6 @@ pub unsafe extern "C" fn rust_dom_element_scroll_offset(element: &NodeCell, offs
     // SAFETY: Guaranteed by the caller.
     let element = crate::dom::bindings::node(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, element);
     *offset = element_scroll_offset(element).into();
-}
-
-/// Publishes what `element` has scrolled to, if anything, as it is given a new identity, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_publish_scroll_offset(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = crate::dom::bindings::main_thread_and_node(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        element,
-    );
-    if !element_scroll_offset(element).is_zero() {
-        publish_element_scroll_offset(&main_thread, element);
-    }
 }
 
 /// The type of a pending scroll event.

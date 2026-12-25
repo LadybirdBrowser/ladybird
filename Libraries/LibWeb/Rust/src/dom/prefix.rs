@@ -27,8 +27,6 @@
 //! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
 //! | ElementPrefix | animations | Animations::Animatable::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
-//! | ElementPrefix | installed_style | DOM::Element::m_installed_style, a CSS::InstalledStyle | the style engine reaching the element's record |
-//! | ElementPrefix | animation_subtree_style_generation | DOM::Element::m_animation_subtree_style_generation, a u64 | the animation bookkeeping in Rust |
 //!
 //! Each level starts after all of the level above it, padding included, which is where #[repr(C)] places a nested
 //! struct's successor, and where every C++ ABI places the members of a derived class. The Itanium ABI could also place
@@ -375,8 +373,6 @@ pub struct ElementPrefix {
     /// Animations::Animatable::m_animations, the element's lists of its animations, or null.
     pub(super) animations: OpaqueCxx<u64, 1>,
     pub(super) core: ElementCore,
-    installed_style: OpaqueCxx<u64, 1>,
-    animation_subtree_style_generation: OpaqueCxx<u64, 1>,
 }
 
 /// The start of every HTML::HTMLElement.
@@ -494,12 +490,10 @@ impl ElementPrefix {
     pub(super) fn new(parent_node: ParentNodePrefix, core: ElementCore) -> Self {
         Self {
             parent_node,
-            // NB: Null pointers, an empty CSS::InstalledStyle and a generation of 0, as DOM::Element's default member
-            //     initializers make them, which holds_new_slots() checks against an element C++ constructs.
+            // NB: A null pointer, as Animations::Animatable's default member initializer makes it, which
+            //     holds_new_slots() checks against an element C++ constructs.
             animations: OpaqueCxx::new([0]),
             core,
-            installed_style: OpaqueCxx::new([0]),
-            animation_subtree_style_generation: OpaqueCxx::new([0]),
         }
     }
 
@@ -511,11 +505,7 @@ impl ElementPrefix {
     /// The prefix must be that of an element C++ constructed, which it does not change during the call.
     pub(super) unsafe fn holds_new_slots(&self) -> bool {
         // SAFETY: Guaranteed by the caller.
-        unsafe {
-            self.animations.holds([0])
-                && self.installed_style.holds([0])
-                && self.animation_subtree_style_generation.holds([0])
-        }
+        unsafe { self.animations.holds([0]) }
     }
 
     /// The state that few elements have, or none where the element has no rare data.
@@ -525,19 +515,15 @@ impl ElementPrefix {
         unsafe { self.parent_node.node.rare_data.element_rare_core() }
     }
 
-    /// The record DOM::Element::m_installed_style, a CSS::InstalledStyle, holds a reference to, or none while it holds
-    /// no style.
+    /// The record of the style the element installed, or none while it holds no style.
     ///
     /// # Safety
     ///
     /// The prefix must be that of a live element C++ constructed, or whose prefix Rust made, on which C++ installs no
     /// style during the borrow.
     pub(super) unsafe fn installed_style(&self) -> Option<&Record> {
-        // SAFETY: Guaranteed by the caller: the member is a pointer to a record the element keeps alive, or null.
-        unsafe {
-            let [record] = self.installed_style.read();
-            core::ptr::with_exposed_provenance::<Record>(record as usize).as_ref()
-        }
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.core.installed_style().get() }
     }
 
     /// Whether C++ keeps cells in the slots of the element, which only it can visit: a preserved wrapper, its rare data
@@ -589,9 +575,9 @@ impl ElementPrefix {
     }
 
     /// Whether a C++ member in the slots of the finalized element holds anything its destructor has to release: its
-    /// event target data, its rare data, its animations or its installed style. The caller releases the weak reference
-    /// to its wrapper first, see WrappablePrefix::release_main_world_wrapper(), after which that member holds the null
-    /// impl, whose destructor does nothing.
+    /// event target data, its rare data or its animations. The caller releases the weak reference to its wrapper first,
+    /// see WrappablePrefix::release_main_world_wrapper(), after which that member holds the null impl, whose destructor
+    /// does nothing.
     ///
     /// # Safety
     ///
@@ -599,9 +585,7 @@ impl ElementPrefix {
     #[inline(always)]
     pub(super) unsafe fn needs_cxx_destroy(&self) -> bool {
         // SAFETY: Guaranteed by the caller.
-        unsafe {
-            self.parent_node.node.needs_cxx_destroy() || !self.animations.holds([0]) || !self.installed_style.holds([0])
-        }
+        unsafe { self.parent_node.node.needs_cxx_destroy() || !self.animations.holds([0]) }
     }
 
     /// Whether the element has animations, which C++ keeps as DOM::Element::element_animations_if_created().
@@ -775,8 +759,6 @@ impl ElementPrefix {
             parent_node,
             animations: OpaqueCxx::zeroed_for_test(),
             core,
-            installed_style: OpaqueCxx::zeroed_for_test(),
-            animation_subtree_style_generation: OpaqueCxx::zeroed_for_test(),
         }
     }
 }
@@ -819,8 +801,6 @@ const _: () = assert!(
     size_of::<ElementPrefix>() == 184
         && offset_of!(ElementPrefix, animations) == 96
         && offset_of!(ElementPrefix, core) == 104
-        && offset_of!(ElementPrefix, installed_style) == 168
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 176
 );
 const _: () = assert!(size_of::<HTMLElementPrefix>() == 184);
 const _: () = assert!(size_of::<MathMLElementPrefix>() == 184);

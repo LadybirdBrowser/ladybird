@@ -23,6 +23,8 @@ use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::mem::offset_of;
 use core::ptr::NonNull;
+use std::sync::Arc;
+
 use hashbrown::HashTable;
 
 use libgc_api::visitor::EdgeStores;
@@ -41,9 +43,10 @@ use super::strings::string_hash;
 use super::trace::ForeignCellMember;
 use super::trace::WrappableMember;
 use crate::css::declaration_block::DeclarationBlock;
+use crate::css::style::pipeline::Record;
 use crate::stage::MainThread;
 
-super::trace::fields_without_cells!(ClassNamesField, CppElementFlags);
+super::trace::fields_without_cells!(ClassNamesField, InstalledStyleField);
 
 // SAFETY: The list holds the element's NamedNodeMap, where it keeps one, which this visits in place. The attributes
 //         hold no cells.
@@ -1528,7 +1531,8 @@ pub struct ElementCore {
     child_index_of_type: Cell<u32>,
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
     assigned_slot: ElementMember,
-    cpp_flags: CppElementFlags,
+    /// The ELEMENT_STYLE_* flags.
+    style_flags: Cell<u16>,
     /// A CustomElementState, see element.rs.
     /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
     custom_element_state: Cell<u8>,
@@ -1540,21 +1544,67 @@ pub struct ElementCore {
     inline_style: CssStylePropertiesMember,
     /// The cached language of the element, see language.rs.
     lang_value: OptionalStringField,
+    /// The style C++ installed for the element last.
+    installed_style: InstalledStyleField,
+    /// The generation of the last move of a style in the element's shadow-including subtree, see
+    /// note_subtree_style_moved().
+    animation_subtree_style_generation: Cell<u64>,
 }
 
 // NB: C++ sees these as GC::Members of the object they hold, see build.rs.
 type CssStylePropertiesMember = WrappableMember;
 type InterfaceCellMember = WrappableMember;
 
-/// Two bytes of flags shared with C++, laid out as C++'s DOM::CppElementFlags.
-#[repr(transparent)]
-pub struct CppElementFlags(Cell<[u8; 2]>);
+/// What the element's latest style computation read, and what style computations read of the element.
+pub const ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION: u16 = 1 << 0;
+pub const ELEMENT_STYLE_USES_IF_CSS_FUNCTION: u16 = 1 << 1;
+pub const ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS: u16 = 1 << 2;
+pub const ELEMENT_STYLE_USES_CUSTOM_FUNCTION: u16 = 1 << 3;
+pub const ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY: u16 = 1 << 4;
+pub const ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY: u16 = 1 << 5;
+pub const ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER: u16 = 1 << 6;
+pub const ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER: u16 = 1 << 7;
+pub const ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION: u16 = 1 << 8;
+/// Whether an intersection observer was made with the element as its root.
+// NB: This is no style state, but the other flags of an element are full.
+pub const ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT: u16 = 1 << 9;
 
-impl CppElementFlags {
-    /// Notes that an intersection observer was made with the element as its root, the tenth bit of the flags.
-    pub(crate) fn set_is_intersection_observer_root(&self) {
-        let [first, second] = self.0.get();
-        self.0.set([first, second | 1 << 1]);
+/// A reference to the record of a style, or null, laid out as C++'s CSS::InstalledStyle.
+#[repr(transparent)]
+pub struct InstalledStyleField(Cell<*const Record>);
+
+impl InstalledStyleField {
+    #[inline(always)]
+    const fn none() -> Self {
+        Self(Cell::new(core::ptr::null()))
+    }
+
+    #[inline(always)]
+    fn is_none(&self) -> bool {
+        self.0.get().is_null()
+    }
+
+    /// # Safety
+    ///
+    /// Nothing may install another style during the borrow.
+    #[inline(always)]
+    pub(super) unsafe fn get(&self) -> Option<&Record> {
+        // SAFETY: The field holds a reference to the record, and the caller guarantees that it keeps it.
+        unsafe { self.0.get().as_ref() }
+    }
+
+    /// Lets go of the record.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may borrow the record from the field.
+    #[inline(always)]
+    unsafe fn clear(&self) {
+        let record = self.0.replace(core::ptr::null());
+        if !record.is_null() {
+            // SAFETY: The field held a reference, as an Arc gave it up.
+            drop(unsafe { Arc::from_raw(record) });
+        }
     }
 }
 
@@ -1603,11 +1653,13 @@ impl ElementCore {
             child_index: Cell::new(0),
             child_index_of_type: Cell::new(0),
             assigned_slot: ElementMember::new(None),
-            cpp_flags: CppElementFlags(Cell::new([0; 2])),
+            style_flags: Cell::new(0),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
             html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
             inline_style: WrappableMember::null(),
             lang_value: OptionalStringField::none(),
+            installed_style: InstalledStyleField::none(),
+            animation_subtree_style_generation: Cell::new(0),
         }
     }
 
@@ -1637,16 +1689,19 @@ impl ElementCore {
             && self.child_index.get() == 0
             && self.child_index_of_type.get() == 0
             && self.assigned_slot.get().is_none()
-            && self.cpp_flags.0.get() == [0; 2]
+            && self.style_flags.get() == 0
             && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
             && self.html_element_state.get() == HTML_ELEMENT_STATE_OF_NEW_ELEMENT
             && self.inline_style.get().is_none()
             && self.lang_value.get().is_none()
+            && self.installed_style.is_none()
+            && self.animation_subtree_style_generation.get() == 0
     }
 
     /// Releases what the core of an element that is being destroyed holds: its name, its ID, its classes, the
-    /// declarations of its style attribute, its attributes and its cached language. It leaves each field as its C++
-    /// destructor takes an empty one to be, so that the destructor of DOM::Element can still run over the core.
+    /// declarations of its style attribute, its attributes, its cached language and its installed style. It leaves each
+    /// field as its C++ destructor takes an empty one to be, so that the destructor of DOM::Element can still run over
+    /// the core.
     ///
     /// # Safety
     ///
@@ -1659,12 +1714,29 @@ impl ElementCore {
             self.qualified_name.release_leaving_null(main_thread);
             self.data.destroy(main_thread);
             drop(self.lang_value.replace(None));
+            self.installed_style.clear();
         }
     }
 
+    /// The ELEMENT_STYLE_* flags.
     #[inline(always)]
-    pub(crate) fn cpp_flags(&self) -> &CppElementFlags {
-        &self.cpp_flags
+    pub(crate) fn style_flags(&self) -> u16 {
+        self.style_flags.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn set_style_flags(&self, flags: u16) {
+        self.style_flags.set(flags);
+    }
+
+    #[inline(always)]
+    pub(super) fn installed_style(&self) -> &InstalledStyleField {
+        &self.installed_style
+    }
+
+    #[inline(always)]
+    pub(super) fn animation_subtree_style_generation(&self) -> &Cell<u64> {
+        &self.animation_subtree_style_generation
     }
 
     /// A CUSTOM_ELEMENT_STATE_* number.
@@ -1878,11 +1950,13 @@ impl ElementCore {
             child_index: Cell::new(0),
             child_index_of_type: Cell::new(0),
             assigned_slot: ElementMember::null_for_test(),
-            cpp_flags: CppElementFlags(Cell::new([0; 2])),
+            style_flags: Cell::new(0),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
             html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
             inline_style: WrappableMember::null(),
             lang_value: OptionalStringField::none(),
+            installed_style: InstalledStyleField::none(),
+            animation_subtree_style_generation: Cell::new(0),
         }
     }
 

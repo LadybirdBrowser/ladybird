@@ -678,17 +678,8 @@ pub(crate) fn set_anchor_name_elements(
     queue(host, change);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_implicit_anchor_element(host: &DocumentHost, element: u32, anchor: u32) {
-    if let Some(element) = StyleNodeID::from_raw(element) {
-        queue(
-            host,
-            LayoutChange::SetImplicitAnchorElement {
-                element,
-                anchor: StyleNodeID::from_raw(anchor),
-            },
-        );
-    }
+pub(crate) fn set_implicit_anchor_element(host: &DocumentHost, element: StyleNodeID, anchor: Option<StyleNodeID>) {
+    queue(host, LayoutChange::SetImplicitAnchorElement { element, anchor });
 }
 
 pub(crate) fn set_element_scroll_offset(host: &DocumentHost, element: StyleNodeID, offset: CssPixelPoint) {

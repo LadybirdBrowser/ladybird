@@ -118,7 +118,6 @@ public:
     Optional<Utf16FlyString> const& namespace_uri() const { return m_element_core.qualified_name.namespace_(); }
 
     bool has_attribute(Utf16FlyString const& name) const;
-    bool has_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name) const;
     bool has_attributes() const;
 
     Optional<Utf16String> attribute(Utf16FlyString const& name) const { return get_attribute(name); }
@@ -127,7 +126,6 @@ public:
     Optional<Utf16String> get_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name) const;
     Utf16String get_attribute_value(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_ = {}) const;
 
-    bool creates_a_hyperlink() const;
     Utf16String hyperlink_href() const;
     ReferrerPolicy::ReferrerPolicy hyperlink_referrer_policy() const;
 
@@ -178,8 +176,6 @@ public:
     // elements keep 0, which is what makes them free.
     void set_style_node_id(CSS::StyleNodeID);
 
-    GC::Ptr<Element> implicit_anchor_element() const;
-    void set_implicit_anchor_element(GC::Ptr<Element>);
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
     void record_style_environment_change();
 
@@ -226,8 +222,7 @@ public:
     // Swaps in the style record the render side installed for the element, or for one of its synthetic
     // pseudo-elements, in its box too. The side effects of the move are left to apply_style_main_effects().
     void swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::PseudoElement>, CSS::StyleEngineFFI::Record const* record);
-    using CustomHighlightStyles = HashMap<CSS::StyleAtomID, CSS::InstalledStyle>;
-    [[nodiscard]] CustomHighlightStyles const* custom_highlight_styles() const;
+    [[nodiscard]] bool has_custom_highlight_styles() const;
     void swap_in_custom_highlight_style_record(CSS::StyleAtomID, CSS::StyleEngineFFI::Record const* record);
     // Moves the animation subtree style generation of the element and its ancestors.
     void note_subtree_style_moved();
@@ -271,9 +266,9 @@ public:
     [[nodiscard]] CSS::InstalledStyle const& installed_style(Optional<CSS::PseudoElement> = {}) const;
     [[nodiscard]] CSS::StyleRecordID style_record_identity(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).record(); }
     // A stamp of the style of the element and its pseudo-elements, which a later read gives again exactly where neither
-    // moved in between, see Element.cpp.
+    // moved in between.
     u64 animation_style_generation() const;
-    u64 animation_subtree_style_generation() const { return m_animation_subtree_style_generation; }
+    u64 animation_subtree_style_generation() const { return m_element_core.animation_subtree_style_generation; }
     [[nodiscard]] bool has_style(Optional<CSS::PseudoElement> pseudo_element = {}) const { return !!style_record_identity(pseudo_element); }
     [[nodiscard]] CSS::ComputedValuesFFI::StyleRecordGroups const* style_record_groups(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).groups(); }
     template<typename StyleGroup>
@@ -418,56 +413,56 @@ public:
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.
 
-    bool style_uses_attr_css_function() const { return m_element_core.cpp_flags.style_uses_attr_css_function; }
-    void set_style_uses_attr_css_function() { m_element_core.cpp_flags.style_uses_attr_css_function = true; }
+    bool style_uses_attr_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
+    void set_style_uses_attr_css_function() { set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
     // A tree-counting function is answered from the element's position among its siblings, so what
     // has to be remembered is on the parent: a child list mutation there moves the answer.
     void set_style_uses_tree_counting_function()
     {
-        m_element_core.cpp_flags.style_uses_tree_counting_function = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION);
         if (auto parent = parent_element())
             parent->set_child_style_uses_tree_counting_function();
     }
     // Whether this element's own style read its place among its siblings, which is what makes its
     // computed values its own rather than a function of what decides for it.
-    bool style_uses_tree_counting_function() const { return m_element_core.cpp_flags.style_uses_tree_counting_function; }
+    bool style_uses_tree_counting_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION); }
     // Whether this element's style resolution called a custom function. Which one is not reported by
     // the substitution machinery, so an `@function` change reaches the elements that called any.
     void set_style_uses_custom_function();
-    bool style_uses_custom_function() const { return m_element_core.cpp_flags.style_uses_custom_function; }
+    bool style_uses_custom_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION); }
 
-    bool style_uses_if_css_function() const { return m_element_core.cpp_flags.style_uses_if_css_function; }
+    bool style_uses_if_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_IF_CSS_FUNCTION); }
     void set_style_uses_if_css_function();
-    bool style_depends_on_viewport_metrics() const { return m_element_core.cpp_flags.style_depends_on_viewport_metrics; }
+    bool style_depends_on_viewport_metrics() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS); }
     void set_style_depends_on_viewport_metrics();
     void record_engine_container_query_effects(Layout::BegunRead const&);
-    bool style_depends_on_size_container_query() const { return m_element_core.cpp_flags.style_depends_on_size_container_query; }
+    bool style_depends_on_size_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY); }
     void set_style_depends_on_size_container_query()
     {
-        if (m_element_core.cpp_flags.style_depends_on_size_container_query)
+        if (has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY))
             return;
-        m_element_core.cpp_flags.style_depends_on_size_container_query = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY);
         publish_size_container_query_facts();
     }
-    bool style_depends_on_style_container_query() const { return m_element_core.cpp_flags.style_depends_on_style_container_query; }
+    bool style_depends_on_style_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY); }
     void set_style_depends_on_style_container_query()
     {
-        if (m_element_core.cpp_flags.style_depends_on_style_container_query)
+        if (has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY))
             return;
-        m_element_core.cpp_flags.style_depends_on_style_container_query = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY);
     }
     // Set on the element a container query selected as its query container, so a change on it knows
     // whether anything under it was ever asking. Neither is ever cleared: a dependent that stops
     // asking republishes nothing, and answering "maybe" costs the scan the element used to pay
     // unconditionally.
-    void set_is_style_query_container() { m_element_core.cpp_flags.is_style_query_container = true; }
-    bool is_style_query_container() const { return m_element_core.cpp_flags.is_style_query_container; }
-    bool is_size_query_container() const { return m_element_core.cpp_flags.is_size_query_container; }
+    void set_is_style_query_container() { set_element_style_flag(RustFFI::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER); }
+    bool is_style_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER); }
+    bool is_size_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER); }
     void set_is_size_query_container()
     {
-        if (m_element_core.cpp_flags.is_size_query_container)
+        if (has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER))
             return;
-        m_element_core.cpp_flags.is_size_query_container = true;
+        set_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER);
         publish_size_container_query_facts();
     }
     // Tell the style engine what this element's styles asked of size query containers, which is what
@@ -524,7 +519,7 @@ public:
     // Whether an intersection observer of any document observes the element.
     bool is_intersection_observation_target() const;
     // Whether an intersection observer was made with this element as its root.
-    bool is_intersection_observer_root() const { return m_element_core.cpp_flags.is_intersection_observer_root; }
+    bool is_intersection_observer_root() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT); }
 
     CSSPixelPoint scroll_offset(Optional<CSS::PseudoElement> type) const;
     // Returns whether the offset changed.
@@ -585,6 +580,8 @@ public:
     u8 html_element_state() const { return m_element_core.html_element_state; }
 
     bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
+    bool has_element_style_flag(u16 flag) const { return m_element_core.style_flags & flag; }
+    void set_element_style_flag(u16 flag) { m_element_core.style_flags |= flag; }
 
 protected:
     // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a
@@ -610,7 +607,6 @@ protected:
     struct RareData;
 
 private:
-    void publish_implicit_anchor_element();
     void clear_custom_highlight_styles();
 
     void install_custom_property_data(Layout::BegunRead const& read, Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
@@ -685,12 +681,6 @@ private:
     union {
         RustFFI::ElementCore m_element_core;
     };
-
-    // A consumer handle mirroring StyleEngine's authoritative style-record column. C++ consumers
-    // borrow the record-owned computed-values view rather than retaining one complete style per
-    // element.
-    CSS::InstalledStyle m_installed_style;
-    u64 m_animation_subtree_style_generation { 0 };
 
     void note_style_moved_for_animations();
 

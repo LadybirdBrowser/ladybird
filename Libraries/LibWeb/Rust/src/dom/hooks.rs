@@ -469,9 +469,6 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     /// See [`fire_command_event`].
     pub fire_command_event: unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize) -> bool,
-    /// See [`popover_step`].
-    pub popover_step:
-        extern "C" fn(element: RawNodeRef, step: PopoverStep, node: RawNullableNodeRef) -> RawNullableNodeRef,
     /// See [`fire_beforetoggle_event`].
     pub fire_beforetoggle_event: extern "C" fn(
         element: RawNodeRef,
@@ -1309,28 +1306,6 @@ pub(crate) fn fire_command_event(
     // SAFETY: The callback is called on the main thread with a live target and source, and takes the reference to the
     //         command it is given.
     unsafe { (hooks(main_thread).element_steps.fire_command_event)(target, source, command.clone().into_raw()) }
-}
-
-/// A step that C++ takes for the popover algorithms in Rust, see [`popover_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PopoverStep {
-    /// Sets the implicit anchor element of the element to the node, or to null.
-    SetImplicitAnchorElement,
-}
-
-/// Runs `step` for `element`, with `node`, and answers what the step answers, or none.
-///
-/// Can run script, allocate and change the tree where the step runs the focusing steps. The other steps run no script
-/// and leave the tree as it is.
-#[inline]
-pub(crate) fn popover_step(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    step: PopoverStep,
-    node: Option<NodeRef>,
-) -> Option<NodeRef> {
-    (hooks(main_thread).element_steps.popover_step)(element, step, node.into()).into()
 }
 
 /// Fires an event named beforetoggle at `element`, using ToggleEvent, with the cancelable attribute initialized to

@@ -394,16 +394,9 @@ void StyleEngineFFI::web_css_text_style_node_cleared(DOM::Node const* text, u32 
     Layout::Node::dom_node_style_node_changed(const_cast<DOM::Node&>(*text), StyleNodeID { old_style_node });
 }
 
-u8 StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
+void StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
 {
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
-    element.set_style_node_id(StyleNodeID { style_node });
-    u8 facts = 0;
-    if (element.is_size_query_container())
-        facts |= SIZE_CONTAINER_IS_QUERIED;
-    if (element.style_depends_on_size_container_query())
-        facts |= SIZE_CONTAINER_DEPENDENT;
-    return facts;
+    const_cast<DOM::Element&>(as<DOM::Element>(*node)).set_style_node_id(StyleNodeID { style_node });
 }
 
 DOM::Node const* StyleEngineFFI::web_css_hovered_element(DOM::Node const* document)

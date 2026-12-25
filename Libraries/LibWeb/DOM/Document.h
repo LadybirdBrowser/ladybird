@@ -388,7 +388,6 @@ public:
     void request_frame_for_pending_repaint();
 
     // NB: libweb_rust finds what the highlights affect the style of, see Rust/src/dom/highlight_styles.rs.
-    void set_needs_highlight_style_update(u16 flag) { m_document_core.highlight_flags |= flag; }
     [[nodiscard]] bool needs_highlight_style_update() const { return highlight_styles_may_need_update() && RustFFI::rust_dom_needs_highlight_style_update(this); }
     void update_highlight_style_observability()
     {
@@ -398,7 +397,6 @@ public:
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
-    bool has_custom_highlights() const { return m_document_core.highlight_flags & RustFFI::DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS; }
 
     // The cookie-string for the document's URL for a "non-HTTP" API.
     Utf16String cookie_string();

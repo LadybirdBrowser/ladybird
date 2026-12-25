@@ -103,7 +103,7 @@ fn record_element_disconnecting(
 
     // Dropping the identity is what makes a second removal a no-op rather than a double retirement.
     host.engine_memo().style_nodes.unregister(host, style_node);
-    arrival_walk::clear_style_node_id(element);
+    arrival_walk::clear_style_node_id(main_thread, element);
 }
 
 /// Gives up the identity of `shadow_root` once every element of its tree recorded its own removal, so nothing still
@@ -219,7 +219,7 @@ fn record_subtree_disconnecting(
                 {
                     departing_texts.push(style_node);
                     host.engine_memo().style_nodes.unregister(host, style_node);
-                    arrival_walk::clear_style_node_id(node);
+                    arrival_walk::clear_style_node_id(main_thread, node);
                 }
             } else if node.is_shadow_root() {
                 shadow_roots.push(node);

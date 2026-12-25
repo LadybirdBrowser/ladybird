@@ -217,11 +217,13 @@ Element::Element(VtableProbe probe)
         .child_index = 0,
         .child_index_of_type = 0,
         .assigned_slot = {},
-        .cpp_flags = {},
+        .style_flags = 0,
         .custom_element_state = to_underlying(CustomElementState::Undefined),
         .html_element_state = RustFFI::HTML_ELEMENT_STATE_OF_NEW_ELEMENT,
         .inline_style = {},
         .lang_value = {},
+        .installed_style = {},
+        .animation_subtree_style_generation = 0,
     }
 {
 }
@@ -235,8 +237,6 @@ Element::Element(RustMadePrefix prefix)
     static_assert(sizeof(Element) == sizeof(RustFFI::ElementPrefix));
     static_assert(offsetof(Element, m_element_core) == offsetof(RustFFI::ElementPrefix, core));
     static_assert(sizeof(Animations::Animatable) == sizeof(void*) && offsetof(RustFFI::ElementPrefix, animations) == sizeof(ParentNode));
-    static_assert(offsetof(Element, m_installed_style) == offsetof(RustFFI::ElementPrefix, installed_style));
-    static_assert(offsetof(Element, m_animation_subtree_style_generation) == offsetof(RustFFI::ElementPrefix, animation_subtree_style_generation));
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
@@ -365,17 +365,6 @@ Utf16String Element::get_attribute_value(Utf16FlyString const& local_name, Optio
     return m_element_core.data.at(*index).value;
 }
 
-// https://html.spec.whatwg.org/multipage/links.html#links-created-by-a-and-area-elements
-bool Element::creates_a_hyperlink() const
-{
-    if (!is_html_anchor_element() && !is_html_area_element() && !is_mathml_anchor_element())
-        return false;
-
-    // NB: The href attribute on a and area elements is not required; when those elements do not have href attributes they
-    // do not create hyperlinks.
-    return has_attribute_ns({}, HTML::AttributeNames::href);
-}
-
 // https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
 Utf16String Element::hyperlink_href() const
 {
@@ -443,17 +432,6 @@ void Element::remove_attribute_ns(Optional<Utf16FlyString> const& namespace_, Ut
 bool Element::has_attribute(Utf16FlyString const& name) const
 {
     return find_attribute_index(name).has_value();
-}
-
-// https://dom.spec.whatwg.org/#dom-element-hasattributens
-bool Element::has_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name) const
-{
-    // 1. If namespace is the empty string, then set it to null.
-    // 2. Return true if this has an attribute whose namespace is namespace and local name is localName; otherwise false.
-    if (namespace_ == Utf16FlyString {})
-        return find_attribute_index_ns(Optional<Utf16FlyString> {}, name).has_value();
-
-    return find_attribute_index_ns(namespace_, name).has_value();
 }
 
 CSS::ElementBoxKind Element::box_kind() const
@@ -662,9 +640,9 @@ void Element::apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(Lay
 
 void Element::set_style_uses_if_css_function()
 {
-    if (m_element_core.cpp_flags.style_uses_if_css_function)
+    if (has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_IF_CSS_FUNCTION))
         return;
-    m_element_core.cpp_flags.style_uses_if_css_function = true;
+    set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_IF_CSS_FUNCTION);
     document().add_element_with_viewport_dependent_style(*this);
 }
 
@@ -672,9 +650,9 @@ void Element::set_style_uses_if_css_function()
 // moves, as it moves an if() condition.
 void Element::set_style_uses_custom_function()
 {
-    if (m_element_core.cpp_flags.style_uses_custom_function)
+    if (has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION))
         return;
-    m_element_core.cpp_flags.style_uses_custom_function = true;
+    set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION);
     document().add_element_with_viewport_dependent_style(*this);
 }
 
@@ -683,14 +661,14 @@ void Element::publish_size_container_query_facts()
     auto style_node = style_node_id();
     if (style_node == 0)
         return;
-    CSS::StyleEngineFFI::style_engine_set_element_size_container_query_facts(document().style_computer().style_engine().host(), style_node, m_element_core.cpp_flags.is_size_query_container, m_element_core.cpp_flags.style_depends_on_size_container_query);
+    CSS::StyleEngineFFI::style_engine_set_element_size_container_query_facts(document().style_computer().style_engine().host(), style_node, has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER), has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY));
 }
 
 void Element::set_style_depends_on_viewport_metrics()
 {
-    if (m_element_core.cpp_flags.style_depends_on_viewport_metrics)
+    if (has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS))
         return;
-    m_element_core.cpp_flags.style_depends_on_viewport_metrics = true;
+    set_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS);
     document().add_element_with_viewport_dependent_style(*this);
 }
 
@@ -783,25 +761,15 @@ void Element::record_engine_container_query_effects(Layout::BegunRead const& rea
         set_style_depends_on_style_container_query();
 }
 
-// OPTIMIZATION: Only an element whose style generation something read keeps one, in its rare data, so that every element
-//               is a smaller cell. An element that nothing read the generation of needs none, as no reader holds an
-//               earlier one to compare with. A generation is a stamp that no other element and no other moment takes,
-//               so a stamp read before equals one read later exactly where the element's style did not move in between.
-// NB: Only the main thread installs styles and reads the generations.
-static u64 s_last_animation_style_generation = 0;
-
 u64 Element::animation_style_generation() const
 {
-    auto& additional_data = ensure_element_rare_data().ensure_additional_data();
-    if (additional_data.animation_style_generation == 0)
-        additional_data.animation_style_generation = ++s_last_animation_style_generation;
-    return additional_data.animation_style_generation;
+    return RustFFI::rust_dom_element_animation_style_generation(this);
 }
 
 void Element::note_style_moved_for_animations()
 {
-    if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data && rare_data->additional_data->animation_style_generation != 0)
-        rare_data->additional_data->animation_style_generation = ++s_last_animation_style_generation;
+    if (rare_data())
+        RustFFI::rust_dom_element_note_style_moved_for_animations(this);
 }
 
 // NB: The render side noted that the element holds the record as it published it, so the swap tells it nothing, but
@@ -810,10 +778,7 @@ void Element::note_style_moved_for_animations()
 //     reads of the subtree beside its own element.
 void Element::note_subtree_style_moved()
 {
-    // NB: Within an installation, an ancestor that holds its generation already had its own ancestors take it too.
-    auto const generation = document().style_computer().subtree_style_generation_for_move();
-    for (auto* element = this; element && element->m_animation_subtree_style_generation != generation; element = element->parent_or_shadow_host_element())
-        element->m_animation_subtree_style_generation = generation;
+    RustFFI::rust_dom_element_note_subtree_style_moved(this, document().style_computer().subtree_style_generation_for_move());
 }
 
 void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::PseudoElement> pseudo_element, CSS::StyleEngineFFI::Record const* record)
@@ -840,7 +805,7 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
     }
     note_style_moved_for_animations();
     VERIFY(record);
-    m_installed_style = CSS::InstalledStyle { record };
+    m_element_core.installed_style = CSS::InstalledStyle { record };
     // A new style can change the states and the text formatting the accessibility tree reports for the element.
     if (document().page().accessibility_interested())
         RustFFI::rust_accessibility_invalidate_after_style_change(this);
@@ -849,39 +814,24 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
     // have built one since the host last heard of the element's box.
     if (may_have_layout_box()) {
         if (auto* layout_node = unsafe_layout_node(read))
-            layout_node->set_style_record_identity(m_installed_style, *this);
+            layout_node->set_style_record_identity(m_element_core.installed_style, *this);
     }
 }
 
-Element::CustomHighlightStyles const* Element::custom_highlight_styles() const
+bool Element::has_custom_highlight_styles() const
 {
-    auto const* rare_data = element_rare_data();
-    if (!rare_data || !rare_data->additional_data || rare_data->additional_data->custom_highlight_styles.is_empty())
-        return nullptr;
-    return &rare_data->additional_data->custom_highlight_styles;
+    return rare_data() && RustFFI::rust_dom_element_has_custom_highlight_styles(this);
 }
 
 void Element::swap_in_custom_highlight_style_record(CSS::StyleAtomID name, CSS::StyleEngineFFI::Record const* record)
 {
-    if (record) {
-        ensure_element_rare_data().ensure_additional_data().custom_highlight_styles.set(name, CSS::InstalledStyle { record });
-        return;
-    }
-    if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data)
-        rare_data->additional_data->custom_highlight_styles.remove(name);
+    RustFFI::rust_dom_element_swap_in_custom_highlight_style(this, name.value(), record);
 }
 
 void Element::clear_custom_highlight_styles()
 {
-    auto* rare_data = element_rare_data();
-    if (!rare_data || !rare_data->additional_data || rare_data->additional_data->custom_highlight_styles.is_empty())
-        return;
-    auto styles = move(rare_data->additional_data->custom_highlight_styles);
-    if (style_node_id() == 0)
-        return;
-    auto& style_engine = document().style_computer().style_engine();
-    for (auto const& [name, style] : styles)
-        CSS::StyleEngineFFI::style_engine_set_held_pseudo_style_record(style_engine.host(), style_node_id(), to_underlying(CSS::PseudoElement::Highlight), name, 0, style.record_pointer());
+    if (rare_data())
+        RustFFI::rust_dom_element_clear_custom_highlight_styles(this);
 }
 
 // The custom-property environment of a style record: what the element inherits, or its own custom declarations over
@@ -988,7 +938,7 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
 
     // Children that wait to arrive in a display:none subtree may be revealed as the element stops being display:none.
     if (has_flag(effects, CSS::MainEffects::RevealWaiting) && (child_style_arrivals_wait() || descendant_style_arrival_pending())
-        && !m_installed_style.display_is_none())
+        && !m_element_core.installed_style.display_is_none())
         CSS::StyleEngineFFI::style_engine_record_waiting_children_may_be_revealed(this);
 
     if (has_flag(effects, CSS::MainEffects::SvgReferences)) {
@@ -1002,7 +952,7 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
         if (is_svg_element()) {
             RustFFI::rust_svg_element_style_changed(this);
             if (has_flag(effects, CSS::MainEffects::SvgReferences))
-                RustFFI::rust_svg_update_boxes_clipped_by_enclosing_clip_path(this, &read, old_style.groups(), m_installed_style.groups());
+                RustFFI::rust_svg_update_boxes_clipped_by_enclosing_clip_path(this, &read, old_style.groups(), m_element_core.installed_style.groups());
         }
     }
 
@@ -1143,7 +1093,7 @@ void Element::clear_computed_style_below_display_none(Layout::BegunRead const& r
     // retaining the record as the descendant's current computed style.
     if (auto* layout_node = unsafe_layout_node(read))
         layout_node->pin_style_record_for_cxx_consumers();
-    auto const held_before = exchange(m_installed_style, {});
+    auto const held_before = exchange(m_element_core.installed_style, {});
     if (!is_svg_element() && held_before.may_name_svg_resource())
         Layout::RustFFI::rust_svg_publish_style_references(document().layout_node_arena().host(), this, held_before.groups());
 
@@ -1164,7 +1114,7 @@ void Element::invalidate_descendant_styles_depending_on_style_container_query()
 {
     // Only an element some style container query resolved against can be what a dependent under it
     // was asking about, and most documents have no style container queries at all.
-    if (!m_element_core.cpp_flags.is_style_query_container)
+    if (!has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER))
         return;
 
     for_each_shadow_including_descendant([](auto& node) {
@@ -1514,7 +1464,7 @@ void RustFFI::web_dom_element_clear_styles(Node* element)
 
 void Element::clear_styles()
 {
-    if (m_installed_style) {
+    if (m_element_core.installed_style) {
         Layout::ForcedReadScope read { document() };
         replace_installed_style(read, {});
     }
@@ -1560,68 +1510,16 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
     // already had an identity may have bindings to update or box presence to commit.
     if (old_style_node_id != 0)
         Layout::Node::dom_node_style_node_changed(*this, old_style_node_id);
-    if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data) {
-        if (rare_data->additional_data->implicit_anchor_element)
-            publish_implicit_anchor_element();
-        for (auto& dependent : rare_data->additional_data->implicit_anchor_dependents)
-            dependent.publish_implicit_anchor_element();
-    }
-    if (creates_a_hyperlink())
-        RustFFI::rust_html_hover_link_style_node_changed(this, old_style_node_id.value());
-    // An element keeps the random base values of its own keys for its whole life: it holds them while it has no style
-    // node, and its next one takes them back.
-    auto& style_engine = document().style_computer().style_engine();
-    if (style_node_id == 0) {
-        if (auto values = style_engine.park_element_random_base_values(old_style_node_id))
-            ensure_element_rare_data().ensure_additional_data().random_base_values_without_style_node = move(values);
-    } else if (auto* rare_data = element_rare_data(); rare_data && rare_data->additional_data && rare_data->additional_data->random_base_values_without_style_node) {
-        style_engine.unpark_element_random_base_values(style_node_id, move(rare_data->additional_data->random_base_values_without_style_node));
-    }
-    // What the element and its pseudo-elements have scrolled to is held against its identity for the rows a build
-    // stamps for them, so it arrives with the identity, as the element connects or its identity changes.
+    // What the pseudo-elements have scrolled to is held against the element's identity for the rows a build stamps for
+    // them, so it arrives with the identity, as the element connects or its identity changes.
     if (style_node_id != 0) {
-        if (rare_data())
-            RustFFI::rust_dom_element_publish_scroll_offset(this);
         for_each_synthetic_pseudo_element([](CSS::PseudoElement, SyntheticPseudoElement const& pseudo_element) {
             if (!pseudo_element.scroll_offset().is_zero())
                 pseudo_element.publish_scroll_offset();
         });
-        if (document().has_custom_highlights())
-            document().set_needs_highlight_style_update(RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE);
     }
     // NB: A newly minted identity holds no style on the render side, whatever the element and its pseudo-elements
     //     still hold: the render side styles the element as it arrives, and swaps in what it computed.
-}
-
-GC::Ptr<Element> Element::implicit_anchor_element() const
-{
-    auto* rare_data = element_rare_data();
-    return rare_data && rare_data->additional_data ? rare_data->additional_data->implicit_anchor_element.ptr() : nullptr;
-}
-
-void Element::set_implicit_anchor_element(GC::Ptr<Element> anchor)
-{
-    auto previous = implicit_anchor_element();
-    if (previous == anchor)
-        return;
-    if (previous)
-        previous->ensure_element_rare_data().ensure_additional_data().implicit_anchor_dependents.remove(*this);
-    ensure_element_rare_data().ensure_additional_data().implicit_anchor_element = anchor;
-    if (anchor) {
-        anchor->ensure_element_rare_data().ensure_additional_data().implicit_anchor_dependents.set(*this);
-        anchor->set_needs_layout_update(SetNeedsLayoutReason::ImplicitAnchorChange);
-    }
-    publish_implicit_anchor_element();
-    document().set_needs_layout_update(SetNeedsLayoutReason::ImplicitAnchorChange);
-}
-
-void Element::publish_implicit_anchor_element()
-{
-    if (style_node_id() == 0)
-        return;
-    auto anchor = implicit_anchor_element();
-    auto anchor_id = anchor && &anchor->document() == &document() ? anchor->style_node_id().value() : 0;
-    Layout::RustFFI::render_state_set_implicit_anchor_element(document().layout_node_arena().host(), style_node_id().value(), anchor_id);
 }
 
 Layout::NodeWithStyle* Element::pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement pseudo_element) const
@@ -2150,7 +2048,7 @@ CSS::InstalledStyle const& Element::installed_style(Optional<CSS::PseudoElement>
             return pseudo_element->installed_style();
         return *none;
     }
-    return m_installed_style;
+    return m_element_core.installed_style;
 }
 
 void Element::update_animated_properties(Badge<Web::Animations::EffectRef> const& badge, Optional<CSS::PseudoElement> pseudo_element_type, Web::Animations::EffectRef const& effect, Web::Animations::AnimationUpdateContext& context)
@@ -2201,9 +2099,9 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
 {
     auto const style_record_identity = style.record();
     VERIFY(!style_record_identity || style_node_id() != 0);
-    if (m_installed_style.record() == style_record_identity)
+    if (m_element_core.installed_style.record() == style_record_identity)
         return;
-    auto held_before = exchange(m_installed_style, move(style));
+    auto held_before = exchange(m_element_core.installed_style, move(style));
     // Every new style, an animation's included, can change the states and the text formatting the accessibility tree
     // reports for the element.
     if (document().page().accessibility_interested())
@@ -2212,26 +2110,26 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
     // what it moves from, and everything below that compares against the old record is read from it, before the
     // element lets go of it. The engine keeps the old record until it takes the new one in.
     if (auto* layout_node = unsafe_layout_node(read))
-        layout_node->set_style_record_identity(m_installed_style, *this);
+        layout_node->set_style_record_identity(m_element_core.installed_style, *this);
     bool const was_display_none = !held_before || held_before.display_is_none();
     // https://drafts.csswg.org/scroll-animations-1/#timeline-scoping
-    bool const timeline_declarations_changed = timeline_declarations_differ(held_before, m_installed_style);
+    bool const timeline_declarations_changed = timeline_declarations_differ(held_before, m_element_core.installed_style);
     if (style_node_id() != 0)
-        CSS::StyleEngineFFI::style_engine_set_held_style_record(document().style_computer().style_engine().host(), style_node_id(), m_installed_style.record_pointer());
+        CSS::StyleEngineFFI::style_engine_set_held_style_record(document().style_computer().style_engine().host(), style_node_id(), m_element_core.installed_style.record_pointer());
     // Children that wait to arrive in a display:none subtree may be revealed as the subtree's root, or an element
     // between it and them, stops being display:none.
-    if ((child_style_arrivals_wait() || descendant_style_arrival_pending()) && m_installed_style && !m_installed_style.display_is_none()
+    if ((child_style_arrivals_wait() || descendant_style_arrival_pending()) && m_element_core.installed_style && !m_element_core.installed_style.display_is_none()
         && was_display_none)
         CSS::StyleEngineFFI::style_engine_record_waiting_children_may_be_revealed(this);
     // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
     // attributes for the layout tree build to resolve, so they follow every record the element takes.
     // OPTIMIZATION: An SVG element that takes no record, as one that leaves the tree, publishes none, so the records it
     //               held are not read for that. A CSS box that named a mask or a clip path stops referring to it.
-    if ((is<SVG::SVGGraphicsElement>(*this) ? !!style_record_identity : (!is_svg_element() && (held_before.may_name_svg_resource() || m_installed_style.may_name_svg_resource())))
+    if ((is<SVG::SVGGraphicsElement>(*this) ? !!style_record_identity : (!is_svg_element() && (held_before.may_name_svg_resource() || m_element_core.installed_style.may_name_svg_resource())))
         && Layout::RustFFI::rust_svg_publish_style_references(document().layout_node_arena().host(), this, held_before.groups()))
         set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
     if (is_svg_element())
-        RustFFI::rust_svg_update_boxes_clipped_by_enclosing_clip_path(this, &read, held_before.groups(), m_installed_style.groups());
+        RustFFI::rust_svg_update_boxes_clipped_by_enclosing_clip_path(this, &read, held_before.groups(), m_element_core.installed_style.groups());
     if (timeline_declarations_changed)
         document().did_change_timeline_declarations();
 }
