@@ -3834,138 +3834,42 @@ void Document::set_policy_container(NonnullRefPtr<HTML::PolicyContainer> policy_
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
-Vector<GC::Root<HTML::Navigable>> Document::descendant_navigables()
+Vector<GC::Root<HTML::Navigable>> Document::descendant_navigables() const
 {
-    // 1. Let navigables be new list.
     Vector<GC::Root<HTML::Navigable>> navigables;
-
-    // 2. Let navigableContainers be a list of all shadow-including descendants of document that are navigable containers, in shadow-including tree order.
-    // 3. For each navigableContainer of navigableContainers:
-    for_each_shadow_including_descendant([&](DOM::Node& node) {
-        if (is<HTML::NavigableContainer>(node)) {
-            auto& navigable_container = static_cast<HTML::NavigableContainer&>(node);
-            // 1. If navigableContainer's content navigable is null, then continue.
-            auto content_navigable = HTML::content_navigable(navigable_container);
-            if (!content_navigable)
-                return TraversalDecision::Continue;
-
-            // 2. Extend navigables with navigableContainer's content navigable's active document's inclusive descendant navigables.
-            navigables.extend(content_navigable->active_document_inclusive_descendant_navigables());
-        }
-        return TraversalDecision::Continue;
-    });
-
-    // 4. Return navigables.
+    RustFFI::rust_dom_document_descendant_navigables(this, &navigables, HTML::append_navigable);
     return navigables;
 }
 
-Vector<GC::Root<HTML::Navigable>> const Document::descendant_navigables() const
-{
-    return const_cast<Document&>(*this).descendant_navigables();
-}
-
 // https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-descendant-navigables
-Vector<GC::Root<HTML::Navigable>> Document::inclusive_descendant_navigables()
+Vector<GC::Root<HTML::Navigable>> Document::inclusive_descendant_navigables() const
 {
-    // FIXME: The document's node navigable should not be null here. But we currently do not implement the "unload a
-    //        document and its descendants" steps correctly, and the navigable becomes null during unloading. We are
-    //        essentially destroying the document too early. See: https://github.com/LadybirdBrowser/ladybird/issues/7825
-    auto document_node_navigable = navigable();
-    if (!document_node_navigable)
-        return {};
-
-    // 1. Let navigables be « document's node navigable ».
     Vector<GC::Root<HTML::Navigable>> navigables;
-    navigables.append(*document_node_navigable);
-
-    // 2. Extend navigables with document's descendant navigables.
-    navigables.extend(descendant_navigables());
-
-    // 3. Return navigables.
+    RustFFI::rust_dom_document_inclusive_descendant_navigables(this, &navigables, HTML::append_navigable);
     return navigables;
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
-GC::RootVector<GC::Ref<HTML::Navigable>> Document::ancestor_navigables()
+Vector<GC::Root<HTML::Navigable>> Document::ancestor_navigables() const
 {
-    // FIXME: The document's node navigable should not be null here. But we currently do not implement the "unload a
-    //        document and its descendants" steps correctly, and the navigable becomes null during unloading. We are
-    //        essentially destroying the document too early. See: https://github.com/LadybirdBrowser/ladybird/issues/7825
-    auto document_node_navigable = navigable();
-    if (!document_node_navigable)
-        return {};
-
-    // 1. Let navigable be document's node navigable's parent.
-    auto navigable = document_node_navigable->parent();
-
-    // 2. Let ancestors be an empty list.
-    GC::RootVector<GC::Ref<HTML::Navigable>> ancestors;
-
-    // 3. While navigable is not null:
-    while (navigable) {
-        // 1. Prepend navigable to ancestors.
-        ancestors.prepend(*navigable);
-
-        // 2. Set navigable to navigable's parent.
-        navigable = navigable->parent();
-    }
-
-    // 4. Return ancestors.
-    return ancestors;
-}
-
-GC::RootVector<GC::Ref<HTML::Navigable>> const Document::ancestor_navigables() const
-{
-    return const_cast<Document&>(*this).ancestor_navigables();
+    Vector<GC::Root<HTML::Navigable>> navigables;
+    RustFFI::rust_dom_document_ancestor_navigables(this, &navigables, HTML::append_navigable);
+    return navigables;
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-ancestor-navigables
-GC::RootVector<GC::Ref<HTML::Navigable>> Document::inclusive_ancestor_navigables()
+Vector<GC::Root<HTML::Navigable>> Document::inclusive_ancestor_navigables() const
 {
-    // FIXME: The document's node navigable should not be null here. But we currently do not implement the "unload a
-    //        document and its descendants" steps correctly, and the navigable becomes null during unloading. We are
-    //        essentially destroying the document too early. See: https://github.com/LadybirdBrowser/ladybird/issues/7825
-    auto document_node_navigable = navigable();
-    if (!document_node_navigable)
-        return {};
-
-    // 1. Let navigables be document's ancestor navigables.
-    auto navigables = ancestor_navigables();
-
-    // 2. Append document's node navigable to navigables.
-    navigables.append(*document_node_navigable);
-
-    // 3. Return navigables.
+    Vector<GC::Root<HTML::Navigable>> navigables;
+    RustFFI::rust_dom_document_inclusive_ancestor_navigables(this, &navigables, HTML::append_navigable);
     return navigables;
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
-Vector<GC::Root<HTML::Navigable>> Document::document_tree_child_navigables()
+Vector<GC::Root<HTML::Navigable>> Document::document_tree_child_navigables() const
 {
-    // 1. If document's node navigable is null, then return the empty list.
-    // AD-HOC: A document in a destroyed navigable's subtree is no longer in the navigable tree, although it keeps its
-    //         navigable until the destruction completes.
-    if (!navigable() || navigable()->is_in_a_destroyed_subtree())
-        return {};
-
-    // 2. Let navigables be new list.
     Vector<GC::Root<HTML::Navigable>> navigables;
-
-    // 3. Let navigableContainers be a list of all descendants of document that are navigable containers, in tree order.
-    // 4. For each navigableContainer of navigableContainers:
-    //     1. If navigableContainer's content navigable is null, then continue.
-    //     2. Append navigableContainer's content navigable to navigables.
-    // OPTIMIZATION: Iterate all navigable containers to avoid a full tree traversal.
-    for (auto container : HTML::all_navigable_containers()) {
-        auto content_navigable = HTML::content_navigable(*container);
-        if (!content_navigable || !is_ancestor_of(*container))
-            continue;
-        navigables.insert_before_matching(*content_navigable, [&](auto const& existing_navigable) {
-            return container->is_before(*existing_navigable->container());
-        });
-    }
-
-    // 5. Return navigables.
+    RustFFI::rust_dom_document_document_tree_child_navigables(this, &navigables, HTML::append_navigable);
     return navigables;
 }
 
@@ -6715,12 +6619,6 @@ bool web_html_confirm_unload(Node* document, void const* check_id)
         : top_level_origin->serialize();
     HTML::TemporaryExecutionContext context { HTML::relevant_settings_object(*document) };
     return page.did_request_before_unload(*static_cast<HTML::CrossProcessId const*>(check_id), source, *HTML::relevant_agent(*document).event_loop);
-}
-
-void web_dom_document_for_each_descendant_navigable(Node* document, void* context, ReceiveNavigable receive)
-{
-    for (auto& navigable : as<Document>(*document).descendant_navigables())
-        receive(context, navigable.ptr());
 }
 
 void web_html_local_navigable_for_each_child_navigable(HTML::LocalNavigable* navigable, void* context, ReceiveNavigable receive)

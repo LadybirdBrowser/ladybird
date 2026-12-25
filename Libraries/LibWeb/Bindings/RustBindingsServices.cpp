@@ -119,9 +119,6 @@ void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileS
 Page* web_bindings_document_page(DOM::Document*);
 HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
-void web_bindings_document_ancestor_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
-void web_bindings_document_descendant_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
-void web_bindings_document_document_tree_child_navigables(DOM::Document*, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 HTML::History* web_bindings_document_history(DOM::Document*);
 HTML::Storage* web_bindings_document_storage_holder(DOM::Document*, HTML::Storage::Type);
 void web_bindings_document_set_storage_holder(DOM::Document*, HTML::Storage::Type, HTML::Storage*);
@@ -268,24 +265,6 @@ HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document* doc
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document* document)
 {
     return document->navigable().ptr();
-}
-
-void web_bindings_document_ancestor_navigables(DOM::Document* document, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
-{
-    for (auto navigable : document->ancestor_navigables())
-        on_navigable(navigables, navigable.ptr());
-}
-
-void web_bindings_document_descendant_navigables(DOM::Document* document, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
-{
-    for (auto const& navigable : document->descendant_navigables())
-        on_navigable(navigables, navigable.ptr());
-}
-
-void web_bindings_document_document_tree_child_navigables(DOM::Document* document, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
-{
-    for (auto const& navigable : document->document_tree_child_navigables())
-        on_navigable(navigables, navigable.ptr());
 }
 
 HTML::History* web_bindings_document_history(DOM::Document* document)

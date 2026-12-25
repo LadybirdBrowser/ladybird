@@ -24,9 +24,11 @@ use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
 use super::event_loop::task::queue_a_task_without_a_document;
 use super::navigable::LocalNavigableRef;
-use super::navigable::NavigableRef;
 use super::navigable::RawLocalNavigableRef;
 use super::navigable::RawNavigableRef;
+use super::navigable::ReceiveNavigable;
+use super::navigable::root_navigables;
+use super::navigable::rooted_navigable;
 use super::navigable_container::node_navigable;
 use super::parser::active_parser;
 use super::script;
@@ -39,6 +41,7 @@ use crate::dom::dispatch::fire_an_event;
 use crate::dom::dispatch::fire_an_event_at_the_window;
 use crate::dom::dispatch::relevant_window;
 use crate::dom::document::active_sandboxing_flag_set;
+use crate::dom::document::descendant_navigables;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
@@ -136,8 +139,6 @@ pub enum DocumentLifecycleQuery {
     WasFetchedByPost,
 }
 
-type ReceiveNavigable = unsafe extern "C" fn(context: *mut c_void, navigable: RawNavigableRef);
-
 unsafe extern "C" {
     /// NB: Can run script.
     fn web_dom_document_run_lifecycle_operation(document: RawNodeRef, operation: DocumentLifecycleOperation);
@@ -167,11 +168,6 @@ unsafe extern "C" {
     fn web_html_fire_beforeunload(document: RawNodeRef, return_value_is_empty: &mut bool) -> bool;
     /// `check_id` is an HTML::CrossProcessId.
     fn web_html_confirm_unload(document: RawNodeRef, check_id: *const c_void) -> bool;
-    fn web_dom_document_for_each_descendant_navigable(
-        document: RawNodeRef,
-        context: *mut c_void,
-        receive: ReceiveNavigable,
-    );
     /// Leaves out the child navigables that another process hosts.
     fn web_html_local_navigable_for_each_child_navigable(
         navigable: RawLocalNavigableRef,
@@ -216,24 +212,6 @@ fn root_document(document: NodeRef) -> ForeignCellRoot {
 fn rooted_document(root: &ForeignCellRoot) -> NodeRef {
     // SAFETY: The root was made from a document, and keeps it alive.
     unsafe { NodeRef::from_cell_unchecked(root.cell().cast::<NodeCell>()) }
-}
-
-fn root_navigables(for_each: impl FnOnce(*mut c_void, ReceiveNavigable)) -> Vec<ForeignCellRoot> {
-    unsafe extern "C" fn receive(context: *mut c_void, navigable: RawNavigableRef) {
-        // SAFETY: The context is the list below, which nothing else refers to while the callback runs.
-        let navigables = unsafe { &mut *context.cast::<Vec<ForeignCellRoot>>() };
-        let cell = NonNull::new(navigable.as_ptr()).expect("a navigable is never null");
-        // SAFETY: The navigable is live.
-        navigables.push(unsafe { ForeignCellRoot::new(cell) });
-    }
-    let mut navigables: Vec<ForeignCellRoot> = Vec::new();
-    for_each((&raw mut navigables).cast(), receive);
-    navigables
-}
-
-fn rooted_navigable(root: &ForeignCellRoot) -> NavigableRef {
-    // SAFETY: The root was made from a navigable, and keeps it alive.
-    unsafe { NavigableRef::from_cell(root.cell()) }
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-document-unsalvageable
@@ -889,10 +867,7 @@ fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, docume
     // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
 
     // 2. Let descendantNavigables be document's descendant navigables.
-    // SAFETY: The document is live.
-    let descendant_navigables = root_navigables(|context, receive| unsafe {
-        web_dom_document_for_each_descendant_navigable(document, context, receive);
-    });
+    let descendant_navigables = descendant_navigables(document);
 
     // 3. For each descendantNavigable of descendantNavigables, queue a global task on the navigation and traversal task source given descendantNavigable's active window to perform the following steps:
     for descendant_navigable in descendant_navigables {

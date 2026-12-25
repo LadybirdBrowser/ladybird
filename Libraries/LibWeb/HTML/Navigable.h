@@ -82,7 +82,7 @@ public:
     virtual bool active_document_is(DOM::Document const&) const = 0;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-descendant-navigables
-    virtual Vector<GC::Root<Navigable>> active_document_inclusive_descendant_navigables() = 0;
+    Vector<GC::Root<Navigable>> active_document_inclusive_descendant_navigables();
 
     virtual Optional<URL::URL> active_document_top_level_creation_url() const = 0;
     virtual Optional<URL::Origin> active_document_top_level_origin() const = 0;
@@ -136,6 +136,9 @@ private:
 // A navigable a process holds in any of its pages, preferring the one it holds in preferredPage. The same navigable
 // can be represented in more than one page, so naming the page a caller has in hand keeps the answer stable.
 WEB_API GC::Ptr<Navigable> navigable_with_id_in_any_page(Page const& preferred_page, CrossProcessId);
+
+void append_navigable(void* navigables, Navigable*);
+
 WEB_API Vector<GC::Root<Navigable>> top_level_navigables_in_browsing_context_group(Optional<u64> browsing_context_group_id);
 
 template<>

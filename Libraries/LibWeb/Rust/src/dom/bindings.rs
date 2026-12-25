@@ -13,6 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
+use libgc_api::ForeignCellRoot;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::adopt::adopt;
@@ -4641,6 +4642,21 @@ pub fn document_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_r
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
 pub fn document_fallback_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_rust::Url {
     node(cx, document).document_object().fallback_base_url()
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
+pub fn document_ancestor_navigables(cx: impl OnMainThread, document: &NodeCell) -> Vec<ForeignCellRoot> {
+    super::document::ancestor_navigables(node(cx, document))
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
+pub fn document_descendant_navigables(cx: impl OnMainThread, document: &NodeCell) -> Vec<ForeignCellRoot> {
+    super::document::descendant_navigables(node(cx, document))
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
+pub fn document_document_tree_child_navigables(cx: impl OnMainThread, document: &NodeCell) -> Vec<ForeignCellRoot> {
+    super::document::document_tree_child_navigables(node(cx, document))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#cookie-averse-document-object

@@ -80,7 +80,7 @@ use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::location::Location;
 use crate::html::message_event::MessageEvent;
-use crate::html::navigable::{CppBrowsingContext, CppNavigable, append_navigable};
+use crate::html::navigable::{CppBrowsingContext, CppNavigable, marked_navigables};
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
@@ -134,21 +134,6 @@ unsafe extern "C" {
     fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_browsing_context(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_navigable(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_ancestor_navigables(
-        document: *mut c_void,
-        navigables: *mut c_void,
-        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
-    fn web_bindings_document_descendant_navigables(
-        document: *mut c_void,
-        navigables: *mut c_void,
-        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
-    fn web_bindings_document_document_tree_child_navigables(
-        document: *mut c_void,
-        navigables: *mut c_void,
-        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
     fn web_bindings_document_history(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_storage_holder(document: *mut c_void, storage_type: StorageType) -> *mut c_void;
     fn web_bindings_document_set_storage_holder(document: *mut c_void, storage_type: StorageType, storage: *mut c_void);
@@ -400,29 +385,26 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
     pub(crate) fn ancestor_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
-        let navigables = MarkedVec::new(vm);
-        let list = (&raw const navigables).cast_mut().cast();
-        // SAFETY: The Document is live, and the list outlives the call.
-        unsafe { web_bindings_document_ancestor_navigables(self.0.as_ptr(), list, append_navigable) };
-        navigables
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        marked_navigables(vm, &dom_bindings::document_ancestor_navigables(cx, self.cell()))
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
     pub(crate) fn descendant_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
-        let navigables = MarkedVec::new(vm);
-        let list = (&raw const navigables).cast_mut().cast();
-        // SAFETY: The Document is live, and the list outlives the call.
-        unsafe { web_bindings_document_descendant_navigables(self.0.as_ptr(), list, append_navigable) };
-        navigables
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        marked_navigables(vm, &dom_bindings::document_descendant_navigables(cx, self.cell()))
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
     pub(crate) fn document_tree_child_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
-        let navigables = MarkedVec::new(vm);
-        let list = (&raw const navigables).cast_mut().cast();
-        // SAFETY: The Document is live, and the list outlives the call.
-        unsafe { web_bindings_document_document_tree_child_navigables(self.0.as_ptr(), list, append_navigable) };
-        navigables
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        marked_navigables(
+            vm,
+            &dom_bindings::document_document_tree_child_navigables(cx, self.cell()),
+        )
     }
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#doc-history
