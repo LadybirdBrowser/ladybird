@@ -3,8 +3,8 @@
 <script>
     promiseTest(async () => {
         const text = async url => await (await fetch(url)).text();
-        const pathToAnotherFile = "/../templates/error.html";
-        const anotherFile = await text("resource://ladybird/templates/error.html");
+        const pathToAnotherFile = "/../WebCompat.json";
+        const anotherFile = await text("resource://ladybird/WebCompat.json");
 
         const withQuery = await text(`resource://ladybird/ladybird.css?${pathToAnotherFile}`);
         println(`A query does not select another file: ${withQuery !== anotherFile}`);
