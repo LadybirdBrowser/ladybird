@@ -1,0 +1,25 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/wrapped-inline-paint-order-ref.html">
+<link rel="stylesheet" href="../data/fonts/ahem.css">
+<style>
+    body { margin: 40px; font: 20px/20px Ahem; }
+    div { width: 200px; margin-bottom: 60px; }
+    .box { border: 2px solid black; background: lightgray; padding: 10px; }
+    .atomic { display: inline-block; width: 60px; height: 20px; background: blue; }
+    .positioned { position: relative; }
+    .group { opacity: .5; }
+</style>
+<div><span><span class="box"><span>XXX XXX</span></span></span></div>
+<div><span class="positioned"><span><span class="box">XXX XXX</span></span></span></div>
+<div><span id="outer"><span class="positioned"><span class="box"><span>XXX XXX</span></span></span></span></div>
+<div><span><i class="atomic"></i></span><br><span class="box"><span>XXX</span></span></div>
+<div><span class="box"><span>XXX</span></span><br><span><i class="atomic"></i></span></div>
+<script>
+    document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        // Rewrap the inlines and group the third box with its positioned parent.
+        document.querySelectorAll("div").forEach(div => div.style.width = "100px");
+        document.getElementById("outer").classList.add("group");
+        document.documentElement.classList.remove("reftest-wait");
+    })));
+</script>
