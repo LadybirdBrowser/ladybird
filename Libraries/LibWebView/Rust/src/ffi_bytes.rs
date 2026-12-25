@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::path::PathBuf;
+
 /// Bytes of the other side of the C ABI, which live for as long as that side says.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -33,4 +35,20 @@ impl FfiBytes {
         // SAFETY: The caller says so.
         String::from_utf8_lossy(unsafe { self.as_slice() }).into_owned()
     }
+
+    /// # Safety
+    /// As for `as_slice()`.
+    pub(crate) unsafe fn to_path(self) -> PathBuf {
+        // SAFETY: The caller says so.
+        path_from_bytes(unsafe { self.as_slice() })
+    }
+}
+
+/// The path that the platform encodes as the bytes. It need not be UTF-8, as on Linux, where any bytes but NUL may name
+/// a file.
+pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    return PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes));
+    #[cfg(not(unix))]
+    return PathBuf::from(String::from_utf8_lossy(bytes).into_owned());
 }
