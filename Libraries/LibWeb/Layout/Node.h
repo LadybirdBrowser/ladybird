@@ -309,7 +309,6 @@ public:
 
     bool is_scroll_container() const;
 
-    void set_computed_values(Layout::BegunRead const& read, NonnullRefPtr<CSS::ComputedValues const>);
     // Takes the record its DOM target installed, where it followed the target's record. The target still holds the
     // record it held before until the engine takes the new one in, so the render state compares the two.
     void set_style_record_identity(CSS::InstalledStyle const&, DOM::Element const& originating_element);

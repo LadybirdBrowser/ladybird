@@ -91,7 +91,6 @@ pub const BESIDE_ROW_PARTS_AND_INLINE_STYLE: u8 = 1 << 2;
 #[derive(Default)]
 pub struct FfiElementArrivalFacts {
     pub states: u64,
-    pub associated_pseudo_kind_plus_one: u8,
     pub answers: u16,
 }
 
@@ -578,8 +577,9 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         } else {
             crate::dom::element_steps::element_box_kind(main_thread, element)
         };
+        let associated_pseudo_kind_plus_one = element_facts::associated_pseudo_kind_plus_one(element);
         let adjustment_facts =
-            element_facts::open_style_adjustment_facts(main_thread, element, facts.associated_pseudo_kind_plus_one);
+            element_facts::open_style_adjustment_facts(main_thread, element, associated_pseudo_kind_plus_one);
         let construction_facts = element_facts::open_construction_facts(main_thread, element);
 
         let mut beside_row = 0;
@@ -615,7 +615,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                 custom_state_count: self.custom_states.len() as u32,
                 heading_level,
                 is_slot: element.class_id().is_a(NodeClassId::HTMLSlotElement),
-                associated_pseudo_kind_plus_one: facts.associated_pseudo_kind_plus_one,
+                associated_pseudo_kind_plus_one,
                 box_kind,
                 adjustment_facts,
                 construction_facts,

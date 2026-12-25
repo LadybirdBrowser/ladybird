@@ -100,7 +100,6 @@ set(SOURCES
     DOM/NodeList.cpp
     DOM/NodeObjects.cpp
     DOM/Position.cpp
-    DOM/PseudoElement.cpp
     DOM/QualifiedName.cpp
     DOM/Range.cpp
     DOM/RootedNodeList.cpp

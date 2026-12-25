@@ -3208,10 +3208,7 @@ static Layout::Node* layout_node_for_async_scroll_node(Layout::BegunRead const& 
     if (!element)
         return nullptr;
     if (auto pseudo_element = pseudo_element_from_async_scroll_node_stable_id(stable_node_id); pseudo_element.has_value()) {
-        auto synthetic_pseudo_element = element->get_synthetic_pseudo_element(*pseudo_element);
-        if (!synthetic_pseudo_element.has_value())
-            return nullptr;
-        return synthetic_pseudo_element->layout_node(read);
+        return element->pseudo_element_layout_node(read, *pseudo_element);
     }
     return element->layout_node(read);
 }
@@ -3428,7 +3425,7 @@ bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document& documen
         *offset = element->scroll_offset(pseudo_element);
         return true;
     }
-    if (!pseudo_element.has_value() || !element->get_synthetic_pseudo_element(*pseudo_element).has_value())
+    if (!pseudo_element.has_value())
         return false;
     return element->store_scroll_offset(NavigableScrollingHooks::badge(), *pseudo_element, *offset);
 }

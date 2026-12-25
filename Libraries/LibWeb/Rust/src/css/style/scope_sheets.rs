@@ -1769,24 +1769,12 @@ pub extern "C" fn rust_style_scope_settle_counter_style_scopes(document: EntryNo
     document.document_core().set_counter_style_scopes_need_update(false);
 }
 
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`], and `read` a read of the render state of the scope's document.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_counter_style_environment_identity(
-    scope: &NodeCell,
-    read: &BegunRead,
-) -> u64 {
-    // SAFETY: Guaranteed by the caller.
-    counter_style_environment_identity(unsafe { node(scope) }, read)
-}
-
 /// Whether the marker text of a list item in `scope` whose `list-style-type` is `list_style_type` differs between
 /// counter values.
 ///
 /// # Safety
 ///
-/// As for [`rust_style_scope_counter_style_environment_identity`].
+/// As for [`rust_style_scope_for_each_sheet`], and `read` a read of the render state of the scope's document.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_scope_list_style_type_depends_on_counter_value(
     scope: &NodeCell,

@@ -21,7 +21,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/PseudoElement.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -487,7 +486,6 @@ void web_animation_prepare_to_take_frame_in(DOM::Document*);
 
 // Declared in Rust/src/animations/timeline_source.rs.
 void web_animation_update_layout_for_timeline_source(DOM::Element*, bool is_view);
-DOM::Element* web_animation_referenced_element(DOM::Element*, u8 pseudo_element);
 }
 
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document* document)
@@ -515,13 +513,6 @@ RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document* document)
 void web_animation_update_layout_for_timeline_source(DOM::Element* target, bool is_view)
 {
     target->document().update_layout(is_view ? DOM::UpdateLayoutReason::ViewTimelineSource : DOM::UpdateLayoutReason::ScrollTimelineSource);
-}
-
-DOM::Element* web_animation_referenced_element(DOM::Element* element, u8 pseudo_element)
-{
-    auto data = element->get_pseudo_element(static_cast<CSS::PseudoElement>(pseudo_element));
-    auto const* reference = data.has_value() ? as_if<DOM::ElementReferencePseudoElement>(*data) : nullptr;
-    return reference ? reference->referenced_element().ptr() : nullptr;
 }
 
 // NB: What committing the computed styles of an animation answers its bindings.

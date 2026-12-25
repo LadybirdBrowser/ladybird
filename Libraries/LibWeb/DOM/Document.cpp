@@ -5808,8 +5808,8 @@ void Document::schedule_accumulated_visual_context_update(Layout::BegunRead cons
 {
     if (auto* layout_node = element.unsafe_layout_node(read))
         schedule_accumulated_visual_context_update(*layout_node, scope);
-    element.for_each_synthetic_pseudo_element([&](CSS::PseudoElement, SyntheticPseudoElement const& pseudo_element) {
-        if (auto* pseudo_element_layout_node = pseudo_element.unsafe_layout_node(read))
+    element.for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
+        if (auto* pseudo_element_layout_node = element.pseudo_element_unsafe_layout_node(read, pseudo_element))
             schedule_accumulated_visual_context_update(*pseudo_element_layout_node, scope);
     });
 }

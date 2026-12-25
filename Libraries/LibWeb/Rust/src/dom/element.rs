@@ -57,6 +57,7 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
+use super::pseudo_element;
 use super::qualified_name::QualifiedNameImpl;
 use super::rare_extras::ensure_rare_extras;
 use super::rare_extras::rare_extras;
@@ -928,11 +929,12 @@ pub(crate) fn style_node_changed(
         unpark_element_random_base_values(host, style_node, values);
     }
 
-    // What the element has scrolled to is held against its identity for the rows a build stamps for it, so it arrives
-    // with the identity, as the element connects or its identity changes.
+    // What the element and its pseudo-elements have scrolled to is held against its identity for the rows a build stamps
+    // for them, so it arrives with the identity, as the element connects or its identity changes.
     if !element_scroll_offset(element).is_zero() {
         publish_element_scroll_offset(main_thread, element);
     }
+    pseudo_element::publish_scroll_offsets(main_thread, element);
     let highlight_flags = document.document_core().highlight_flags();
     if highlight_flags.get() & DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS != 0 {
         highlight_flags.set(highlight_flags.get() | DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE);

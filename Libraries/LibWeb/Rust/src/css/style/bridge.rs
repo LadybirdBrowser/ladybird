@@ -1544,61 +1544,6 @@ fn queue_presentational_hints(
     has_transitions
 }
 
-/// Installs the record of a style the host made outside the engine, as for a layout node, holding
-/// `payloads`, every computed group, with the inherited bits `inherited_bits` and the effective
-/// zoom's bits `effective_zoom_bits` beside the inherited ones, and answers its identity. Nothing holds the record yet: the
-/// host pins it before the engine sweeps its records again.
-///
-/// # Safety
-/// `host` must be a live document host, on its document's thread. `payloads` must point at
-/// `count` readable group payloads, which must remain live for this call. `source_record` must
-/// be null for an anonymous layout style or be a style record the caller holds, which the
-/// installed record derives from.
-/// `custom_property_store` must be null or the live store `custom_property_environment` resolves
-/// to.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_install_host_style_record(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    payloads: *const *const c_void,
-    count: usize,
-    inherited_bits: u32,
-    effective_zoom_bits: u32,
-    reset_bits: u32,
-    custom_property_environment: u64,
-    counter_style_environment_identity: u64,
-    source_record: *const c_void,
-    custom_property_store: *const c_void,
-) -> u64 {
-    assert!(!payloads.is_null() && count == crate::css::table_group_builder::group_index::COUNT);
-    let bits = crate::css::computed_value_types::StyleBits {
-        inherited: crate::css::computed_value_types::InheritedSetValues {
-            bits: crate::css::computed_value_types::InheritedBits(inherited_bits),
-            effective_zoom_bits,
-        },
-        reset: crate::css::computed_value_types::ResetBits(reset_bits),
-    };
-    // SAFETY: Guaranteed by the caller.
-    let payloads =
-        &unsafe { crate::css::computed_values::StyleGroups::retained(ak::slice_from_raw_parts(payloads, count), bits) };
-    // SAFETY: Guaranteed by the caller.
-    let source_record = unsafe { source_record.cast::<super::pipeline::Record>().as_ref() };
-    with_engine(read, host, |engine| {
-        let record = match source_record {
-            Some(source) => engine.install_record_derived(source, payloads, Some(counter_style_environment_identity)),
-            None => engine.install_initial_derived_record(payloads, counter_style_environment_identity),
-        };
-        // The store is what the environment resolves to; an engine-computed environment builds on it.
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            engine
-                .custom_property_environments
-                .retain_raw(custom_property_environment, custom_property_store);
-        }
-        record.raw()
-    })
-}
-
 /// The record of the document's own style, whose computed values are `values`, with the flags
 /// and dependency flags its computation settled, which no element holds and which holds the
 /// default groups until [`intern_document_style`] builds its own.

@@ -68,6 +68,7 @@ pub mod node_ref;
 pub mod observer_geometry;
 pub mod pre_insert;
 pub mod prefix;
+pub mod pseudo_element;
 pub mod qualified_name;
 pub mod queries;
 pub mod range;

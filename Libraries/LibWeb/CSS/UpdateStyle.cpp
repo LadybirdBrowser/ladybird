@@ -23,7 +23,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/DOM/PseudoElement.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
@@ -995,10 +994,8 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
     // element's transaction before redirecting to the backing element, which can consume feedback from that
     // transaction and is not in the originating element's inheritance chain.
     if (abstract_element.pseudo_element().has_value() && is_element_reference_pseudo_element(*abstract_element.pseudo_element())) {
-        if (auto pseudo_element = abstract_element.element().get_pseudo_element(*abstract_element.pseudo_element()); pseudo_element.has_value()) {
-            if (auto const* element_reference = as_if<DOM::ElementReferencePseudoElement>(*pseudo_element))
-                return update_style_for_element(read, document, DOM::AbstractElement { element_reference->referenced_element() }, mode);
-        }
+        if (auto referenced_element = abstract_element.element().referenced_element(*abstract_element.pseudo_element()))
+            return update_style_for_element(read, document, DOM::AbstractElement { *referenced_element }, mode);
     }
 
     if (ran_regular_style_update && mode != StyleUpdateMode::OnlyIfNeeded) {
@@ -1085,11 +1082,6 @@ void StyleEngineFFI::web_css_install_pseudo_element_styles_for_cssom(DOM::Node c
     };
     for (auto const* element : ReadonlySpan<DOM::Node const*> { elements, count })
         install_engine_pseudo_element_style(read, abstract_element_from_rust(element, pseudo_element));
-}
-
-void const* StyleEngineFFI::web_css_installed_pseudo_element_style(DOM::Node const* element, u8 pseudo_element)
-{
-    return abstract_element_from_rust(element, pseudo_element).installed_style().record_pointer();
 }
 
 void StyleEngineFFI::web_css_prepare_to_disconnect(DOM::Node const* node)

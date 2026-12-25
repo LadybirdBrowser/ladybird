@@ -138,19 +138,6 @@ bool StyleEngineFFI::web_css_is_in_style_stabilization_epoch(DOM::Node const* do
     return as<DOM::Document>(*document).is_in_style_stabilization_epoch();
 }
 
-// The element-backed pseudo-element an element in its host's shadow tree stands for, as one plus
-// its kind, or zero.
-static u8 associated_pseudo_kind_plus_one(DOM::Element const& element)
-{
-    auto pseudo_element = element.associated_shadow_host_pseudo_element();
-    return pseudo_element.has_value() ? static_cast<u8>(to_underlying(*pseudo_element) + 1) : 0;
-}
-
-u8 StyleEngineFFI::web_css_associated_pseudo_kind_plus_one(DOM::Node const* element)
-{
-    return associated_pseudo_kind_plus_one(as<DOM::Element>(*element));
-}
-
 void publish_presentational_hints(DOM::Element& element)
 {
     // OPTIMIZATION: Rust already has all the hints for SVG elements without link or dimension hints.
@@ -433,7 +420,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
             set(fact, web_css_element_matches_state_fact(&element, to_underlying(fact)));
     }
 
-    facts->associated_pseudo_kind_plus_one = associated_pseudo_kind_plus_one(element);
     // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
@@ -528,7 +514,7 @@ void StyleEngineFFI::web_css_mark_boxes_after_language_change(DOM::Node const* n
     }
     auto const& element = as<DOM::Element>(*node);
     auto const* arena = element.document().layout_node_arena_if_created();
-    element.for_each_synthetic_pseudo_element([&](PseudoElement pseudo_element, DOM::SyntheticPseudoElement const&) {
+    element.for_each_synthetic_pseudo_element([&](PseudoElement pseudo_element) {
         Layout::RustFFI::render_state_mark_pseudo_element_box(arena->host(), element.style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element), marks);
     });
 }

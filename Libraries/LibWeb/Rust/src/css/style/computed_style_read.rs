@@ -20,7 +20,7 @@ use super::engine_calls::{
 use super::pipeline::{Record, are_displayed};
 use super::publication::pseudo_kind;
 use super::reaction_application::FfiStyleUpdateMode;
-use crate::animations::timeline_source::{referenced_element, row_of};
+use crate::animations::timeline_source::row_of;
 use crate::css::computed_color;
 use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
@@ -47,6 +47,7 @@ use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::{installed_style_record, referenced_element};
 use crate::dom::strings::BorrowedString;
 use crate::fast_hash::FastSet;
 use crate::layout::node_data::{GENERATED_FOR_LAST_SYNTHETIC, NodeSlotId};
@@ -70,8 +71,6 @@ unsafe extern "C" {
         count: usize,
         pseudo_element: u8,
     );
-    /// The style `element` holds for its pseudo-element `pseudo_element`, or null.
-    fn web_css_installed_pseudo_element_style(element: &NodeCell, pseudo_element: u8) -> *const c_void;
     fn web_css_layout_is_up_to_date(document: &NodeCell) -> bool;
     fn web_css_prepare_to_take_frame_in(element: &NodeCell);
     fn web_css_prepare_to_disconnect(node: &NodeCell);
@@ -274,11 +273,7 @@ impl AbstractElement {
             None => as_element(main_thread, self.element).installed_style(),
             // SAFETY: The element is live, and holds the record while nothing installs another, which takes the main
             //         thread mutably.
-            Some(pseudo_element) => unsafe {
-                web_css_installed_pseudo_element_style(self.element.cell(), pseudo_element)
-                    .cast::<Record>()
-                    .as_ref()
-            },
+            Some(pseudo_element) => unsafe { installed_style_record(self.element, pseudo_element) },
         }
     }
 
@@ -1273,10 +1268,6 @@ mod ffi_test_stubs {
     }
     #[unsafe(no_mangle)]
     extern "C" fn web_css_install_pseudo_element_styles_for_cssom(_: *const *const NodeCell, _: usize, _: u8) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_installed_pseudo_element_style(_: &NodeCell, _: u8) -> *const c_void {
-        std::ptr::null()
-    }
     #[unsafe(no_mangle)]
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]

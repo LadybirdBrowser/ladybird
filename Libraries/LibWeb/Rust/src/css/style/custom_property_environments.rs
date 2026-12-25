@@ -169,20 +169,6 @@ impl CustomPropertyEnvironments {
         });
     }
 
-    /// [`Self::retain`], for a store C++ names by its raw `Arc` pointer.
-    ///
-    /// # Safety
-    /// `store` must be null or a live raw `Arc` pointer to a `CustomPropertyStore`.
-    pub(super) unsafe fn retain_raw(&mut self, identity: u64, store: *const c_void) {
-        if identity == 0 || store.is_null() {
-            return;
-        }
-        self.environments.entry(identity).or_insert_with(|| Environment {
-            store: unsafe { retained_store(store) }.expect("an environment names a store"),
-            parent: None,
-        });
-    }
-
     /// The store behind an environment, whether C++ published it or the engine resolved it.
     pub(super) fn store(&self, identity: u64) -> Option<&Arc<CustomPropertyStore>> {
         if identity == 0 {

@@ -273,19 +273,6 @@ void NodeWithStyle::refresh_style_from_arena(CSS::StyleRecordID record, CSS::Com
         attach_style_resources();
 }
 
-void NodeWithStyle::set_computed_values(Layout::BegunRead const& read, NonnullRefPtr<CSS::ComputedValues const> computed_values)
-{
-    CSS::StyleRecordID record;
-    if (is_generated_for_pseudo_element())
-        record = document().style_computer().intern_computed_style_inputs(read, { *pseudo_element_generator(), generated_for_pseudo_element() }, *computed_values);
-    else if (auto* element = as_if<DOM::Element>(dom_node()))
-        record = document().style_computer().intern_computed_style_inputs(read, { *element }, *computed_values);
-    else
-        record = document().style_computer().intern_anonymous_layout_style(read, *computed_values);
-    RustFFI::render_state_adopt_derived_node_style(document_host(), slot_id(this), record.value());
-    m_has_layout_derived_style = true;
-}
-
 static bool uses_button_layout(Node const& node, DOM::Element const* element)
 {
     auto const* html_element = as_if<HTML::HTMLElement>(element);
@@ -482,7 +469,7 @@ void Node::dom_node_style_node_changed(DOM::Node& dom_node, CSS::StyleNodeID old
     // keyed by the identity alone.
     Vector<u8, 4> generated_for;
     if (auto* element = as_if<DOM::Element>(dom_node); element && old_style_node != 0 && new_style_node != 0) {
-        element->for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element, DOM::SyntheticPseudoElement const&) {
+        element->for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
             generated_for.append(encode_generated_for(pseudo_element));
         });
     }
