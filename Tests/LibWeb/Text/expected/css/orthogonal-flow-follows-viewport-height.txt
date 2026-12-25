@@ -1,0 +1,6 @@
+block: moves true, shrunk as a fresh one true, grown as a fresh one true
+nested block: moves true, shrunk as a fresh one true, grown as a fresh one true
+float: moves true, shrunk as a fresh one true, grown as a fresh one true
+inline block: moves true, shrunk as a fresh one true, grown as a fresh one true
+flex item: moves true, shrunk as a fresh one true, grown as a fresh one true
+table cell: moves true, shrunk as a fresh one true, grown as a fresh one true

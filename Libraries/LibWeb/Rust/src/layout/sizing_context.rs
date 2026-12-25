@@ -4860,7 +4860,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         let containing_block = self.pass.in_flow_containing_block(node);
         let mut scrollport_size = None;
         let mut ancestor = containing_block;
-        while !ancestor.is_invalid() {
+        // NB: The scrollport of the viewport is the initial containing block, whose size may have moved since the
+        //     viewport's box got its style.
+        while !ancestor.is_invalid() && !self.facts(ancestor).is_viewport() {
             if self.facts(ancestor).is_scroll_container() {
                 let style = self.style(ancestor);
                 let inner = |size: CssPixels| {

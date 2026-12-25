@@ -4020,6 +4020,38 @@ impl LayoutNodeArena {
         }
     }
 
+    /// Marks the boxes that establish an orthogonal flow for relayout where the viewport moved since the last layout, as
+    /// the size of the initial containing block limits their inline size, which neither the runs nor the intrinsic sizes
+    /// kept for them and the boxes around them tell.
+    /// https://drafts.csswg.org/css-writing-modes-4/#orthogonal-auto
+    pub(crate) fn mark_orthogonal_flows_for_layout_if_viewport_moved(&mut self, viewport_size: (i32, i32)) {
+        if self
+            .settled_viewport_size
+            .is_none_or(|settled| settled == viewport_size)
+        {
+            return;
+        }
+        let frame_of = |node: NodeSlotId| {
+            self.style_view(node)
+                .map(|style| super::geometry::Frame::of(style.writing_mode()))
+        };
+        let orthogonal_flows: Vec<NodeSlotId> = (0..self.slot_metadata.len() as u32)
+            .filter_map(|index| self.live_slot_at(index))
+            .filter(|&node| {
+                let data = self.data(node);
+                let parent = data.parent.get();
+                super::node_facts::kind_is_box(data.kind.get())
+                    && !parent.is_invalid()
+                    && frame_of(node)
+                        .zip(frame_of(parent))
+                        .is_some_and(|(own, around)| own.is_orthogonal_to(around))
+            })
+            .collect();
+        for node in orthogonal_flows {
+            self.set_needs_layout_update(node, true);
+        }
+    }
+
     pub(crate) fn layout_tree_update_marks_need_build(&self) -> bool {
         self.layout_tree_update_marks().need_build()
     }

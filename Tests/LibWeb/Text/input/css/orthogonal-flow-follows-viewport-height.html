@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    iframe { border: 0; width: 300px; }
+</style>
+<iframe id="frame" srcdoc="<!DOCTYPE html><body></body>"></iframe>
+<script>
+    // The height of the viewport limits the inline size of vertical text in a horizontal page, so the text is laid out
+    // again as that height changes.
+    const text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj";
+    const pages = {
+        "block": `<div id="target" style="writing-mode: vertical-rl">${text}</div>`,
+        "nested block": `<main><section><div id="target" style="writing-mode: vertical-rl">${text}</div></section></main>`,
+        "float": `<div id="target" style="writing-mode: vertical-rl; float: left">${text}</div>`,
+        "inline block": `<div id="target" style="writing-mode: vertical-rl; display: inline-block">${text}</div>`,
+        "flex item": `<main style="display: flex"><div id="target" style="writing-mode: vertical-rl">${text}</div></main>`,
+        "table cell": `<table><td id="target" style="writing-mode: vertical-rl">${text}</table>`,
+    };
+
+    asyncTest(done => {
+        frame.onload = () => {
+            const body = frame.contentDocument.body;
+            const size = () => {
+                const rect = body.querySelector("#target").getBoundingClientRect();
+                return `${rect.width}x${rect.height}`;
+            };
+            const results = [];
+            for (const [name, page] of Object.entries(pages)) {
+                const freshAt = height => {
+                    frame.style.height = `${height}px`;
+                    body.innerHTML = "";
+                    body.innerHTML = page;
+                    return size();
+                };
+                const freshShort = freshAt(150);
+                const freshTall = freshAt(300);
+                frame.style.height = "150px";
+                const shrunk = size();
+                frame.style.height = "300px";
+                const grown = size();
+                results.push(`${name}: moves ${freshShort !== freshTall}, shrunk as a fresh one ${shrunk === freshShort}, grown as a fresh one ${grown === freshTall}`);
+            }
+            for (const result of results)
+                println(result);
+            done();
+        };
+    });
+</script>
