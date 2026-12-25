@@ -2243,6 +2243,89 @@ impl<'context> InlineFormattingContext<'context> {
         boxes.borrow_mut().insert(node, EnteredInlineBox { sides, insets });
     }
 
+    pub(super) fn inline_text_metrics(&self) -> Option<&[prepared_inline_content::InlineTextMetrics]> {
+        let EnteredInlineBoxes::Plain { prepared, .. } = &self.entered_inline_boxes else {
+            return None;
+        };
+        prepared.inline_text_metrics.as_deref()
+    }
+
+    /// Find both extents of the line from its text and any boxes that
+    /// contributed only a collapsed space. Each entry includes its ancestors.
+    pub(super) fn align_prepared_text(
+        &self,
+        line: &mut line_box::LineBoxData,
+        metrics: &[prepared_inline_content::InlineTextMetrics],
+        inline_offset: CssPixels,
+        block_offset: CssPixels,
+    ) -> Option<(CssPixels, CssPixels, bool)> {
+        let (&block, placements) = metrics.split_first()?;
+        let lookup = |node: Node| {
+            if node == block.node {
+                return None;
+            }
+            placements
+                .binary_search_by_key(&node.index, |placement| placement.node.index)
+                .ok()
+                .map(|index| placements[index])
+        };
+        let (mut above, mut below) = (block.above, block.below);
+        let mut include = |node| {
+            let item = lookup(node).unwrap_or(block);
+            above = above.max(item.above);
+            below = below.max(item.below);
+            item
+        };
+        for fragment in &line.fragments {
+            let item = include(fragment.style_source);
+            // With a normal line height a fallback font can extend the line.
+            if item.normal_line_height {
+                let font = self.style(fragment.style_source).font().first_available_font()?;
+                if fragment.glyphs.as_ref()?.font.as_raw() != font.as_raw() {
+                    return None;
+                }
+            }
+        }
+        for strut in &line.inline_box_struts {
+            include(strut.box_);
+        }
+        let baseline = block_offset + above;
+
+        // Record shifted ancestors, including any without direct text.
+        // A missing entry already denotes the block's baseline.
+        let mut note_boxes = |node| {
+            let item = lookup(node);
+            let mut next = item;
+            while let Some(placement) = next {
+                let std::collections::hash_map::Entry::Vacant(entry) = line.inline_box_baselines.entry(placement.node)
+                else {
+                    break;
+                };
+                entry.insert(line_box::InlineBoxBaseline {
+                    baseline: baseline + placement.shift,
+                    accumulated_vertical_shift: placement.shift,
+                });
+                next = lookup(self.parent_node(placement.node));
+            }
+            item
+        };
+
+        let mut has_unshifted_text = false;
+        for fragment in &mut line.fragments {
+            let placement = note_boxes(fragment.style_source).unwrap_or(block);
+            fragment.inline_offset += inline_offset;
+            fragment.block_offset = baseline + placement.shift - placement.font_baseline;
+            fragment.accumulated_vertical_shift = placement.shift;
+            fragment.baseline = placement.font_baseline;
+            fragment.block_length = placement.font_box_size;
+            has_unshifted_text |= placement.shift == CssPixels::default();
+        }
+        for strut in &line.inline_box_struts {
+            note_boxes(strut.box_);
+        }
+        Some((above, below, has_unshifted_text))
+    }
+
     pub(super) fn keep_plain_inline_boxes(
         &mut self,
         prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
