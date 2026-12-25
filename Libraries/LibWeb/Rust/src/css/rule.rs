@@ -539,6 +539,24 @@ impl NativeRule {
     }
 }
 
+/// Whether each @import and @namespace rule among `types`, the types of the rules of a style sheet, is where one is
+/// valid.
+fn are_import_and_namespace_rules_in_order(types: &[NativeRuleType]) -> bool {
+    // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
+    // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
+    // previous @import rules, or else the @import rule is invalid."
+    // https://drafts.csswg.org/css-cascade-5/#at-import
+    let is_layer_statement = |rule_type: &NativeRuleType| *rule_type == NativeRuleType::LayerStatement;
+    let is_import = |rule_type: &NativeRuleType| *rule_type == NativeRuleType::Import;
+    let is_namespace = |rule_type: &NativeRuleType| *rule_type == NativeRuleType::Namespace;
+    !types
+        .iter()
+        .skip_while(|rule_type| is_layer_statement(rule_type))
+        .skip_while(|rule_type| is_import(rule_type))
+        .skip_while(|rule_type| is_namespace(rule_type))
+        .any(|rule_type| is_import(rule_type) || is_namespace(rule_type))
+}
+
 impl NativeRuleList {
     pub(crate) fn shared_contents(&self) -> Option<SharedSheet> {
         if self.rules.borrow().is_some() || !self.exposed_rules.borrow().is_empty() {
@@ -627,24 +645,22 @@ impl NativeRuleList {
             if index > rules.len() {
                 return RuleInsertionResult::IndexSizeError;
             }
-            let before = &rules[..index];
-            let after = &rules[index..];
-            let import_after = after.iter().any(|rule| rule.rule_type == NativeRuleType::Import);
-            let disallowed = match rule_type {
-                NativeRuleType::LayerStatement => false,
-                NativeRuleType::Import => before
-                    .iter()
-                    .any(|rule| !matches!(rule.rule_type, NativeRuleType::Import | NativeRuleType::LayerStatement)),
-                NativeRuleType::Namespace => {
-                    import_after
-                        || before.iter().any(|rule| {
-                            !matches!(
-                                rule.rule_type,
-                                NativeRuleType::Import | NativeRuleType::Namespace | NativeRuleType::LayerStatement
-                            )
-                        })
-                }
-                _ => import_after || after.iter().any(|rule| rule.rule_type == NativeRuleType::Namespace),
+            // NB: No @import or @namespace rule comes after the first rule of any other type but an @layer statement.
+            let leading = rules
+                .iter()
+                .position(|rule| {
+                    !matches!(
+                        rule.rule_type,
+                        NativeRuleType::Import | NativeRuleType::Namespace | NativeRuleType::LayerStatement
+                    )
+                })
+                .unwrap_or(rules.len());
+            let disallowed = if index > leading {
+                matches!(rule_type, NativeRuleType::Import | NativeRuleType::Namespace)
+            } else {
+                let mut order: Vec<_> = rules[..leading].iter().map(|rule| rule.rule_type).collect();
+                order.insert(index, rule_type);
+                !are_import_and_namespace_rules_in_order(&order)
             };
             // If new rule cannot be inserted into list at the zero-indexed position index due to
             // constraints specified by CSS, then throw a HierarchyRequestError exception.

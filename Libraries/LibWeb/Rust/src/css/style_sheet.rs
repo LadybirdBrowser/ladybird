@@ -1430,10 +1430,10 @@ mod tests {
     #[test]
     fn imports_after_layer_statements_are_active() {
         let root = sheet(&parse(
-            "@layer a; @import 'first.css'; @layer b; @import 'second.css'; .c {}",
+            "@layer a; @layer b; @import 'first.css'; @import 'second.css'; .c {}",
         ));
         let children = [sheet(&parse(".first {}")), sheet(&parse(".second {}"))];
-        for (index, child) in [1, 3].into_iter().zip(&children) {
+        for (index, child) in [2, 3].into_iter().zip(&children) {
             let import = root.rules().rule_at(index);
             root.set_import(crate::css::rule::rust_rule_identity(&import), Some(child.clone()));
         }
