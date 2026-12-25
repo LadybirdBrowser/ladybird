@@ -6,10 +6,77 @@
 
 //! Peephole optimizations of finalized AArch64 instructions.
 
-use super::Opcode;
-use crate::target::description::IntegerWidth;
-use crate::target::ir::{MachineInstruction, MachineOperand};
+use super::{LogicalOperation, Opcode};
+use crate::target::description::{IntegerWidth, ShiftOperation};
+use crate::target::ir::{MachineInstruction, MachineOpcode, MachineOperand};
 use crate::target::registers::aarch64::{SP, XZR};
+
+fn is_and64_immediate(instruction: &MachineInstruction) -> bool {
+    matches!(
+        instruction.opcode.aarch64(),
+        Opcode::And64Immediate
+            | Opcode::LogicalImmediate {
+                operation: LogicalOperation::And,
+                width: IntegerWidth::U64,
+            }
+    )
+}
+
+/// Extracts bits with one instruction where a mask and a shift to the right did so.
+pub(crate) fn fuse_bitfield_extracts(instructions: &mut Vec<MachineInstruction>) {
+    let mut write = 0;
+    for read in 0..instructions.len() {
+        if write > 0
+            && let Some(extract) = bitfield_extract(&instructions[write - 1], &instructions[read])
+        {
+            instructions[read] = extract;
+            write -= 1;
+        }
+        instructions.swap(write, read);
+        write += 1;
+    }
+    instructions.truncate(write);
+}
+
+fn bitfield_extract(and: &MachineInstruction, shift: &MachineInstruction) -> Option<MachineInstruction> {
+    let is_shift = shift.opcode.aarch64()
+        == Opcode::ShiftImmediate {
+            operation: ShiftOperation::RightLogical,
+            width: IntegerWidth::U64,
+        };
+    if !is_and64_immediate(and) || !is_shift {
+        return None;
+    }
+    let (
+        [
+            MachineOperand::PhysicalRegister(masked),
+            source,
+            MachineOperand::Immediate(mask),
+        ],
+        [
+            MachineOperand::PhysicalRegister(destination),
+            MachineOperand::PhysicalRegister(shifted),
+            MachineOperand::Immediate(count),
+        ],
+    ) = (and.operands.as_slice(), shift.operands.as_slice())
+    else {
+        return None;
+    };
+    let mask_bits = i64::from((*mask as u64).trailing_ones());
+    let is_low_mask = mask_bits + i64::from((*mask as u64).leading_zeros()) == i64::from(u64::BITS);
+    // NB: The masked value is gone after this only if the shift overwrites it.
+    (is_low_mask && masked == shifted && masked == destination && (0..mask_bits).contains(count)).then(|| {
+        MachineInstruction {
+            opcode: MachineOpcode::Aarch64(Opcode::UnsignedBitfieldExtract64),
+            operands: vec![
+                MachineOperand::PhysicalRegister(*destination),
+                source.clone(),
+                MachineOperand::Immediate(*count),
+                MachineOperand::Immediate(mask_bits - count),
+            ],
+        }
+    })
+}
 
 /// Removes copies into the register that the next instruction updates.
 ///
@@ -79,7 +146,6 @@ fn updated_copy_source(copy: &MachineInstruction, update: &MachineInstruction) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::ir::MachineOpcode;
     use crate::target::registers::PhysicalRegister;
     use crate::target::registers::aarch64::{X0, X1, X2};
 
@@ -145,5 +211,48 @@ mod tests {
             fold_copies_into_updates,
             vec![copy(IntegerWidth::U64, X0, SP), multiply(X0, X0, X2)],
         );
+    }
+
+    fn mask_and_shift(mask: i64, count: i64, destination: PhysicalRegister) -> Vec<MachineInstruction> {
+        vec![
+            instruction(
+                Opcode::And64Immediate,
+                vec![register(X0), register(X1), MachineOperand::Immediate(mask)],
+            ),
+            instruction(
+                Opcode::ShiftImmediate {
+                    operation: ShiftOperation::RightLogical,
+                    width: IntegerWidth::U64,
+                },
+                vec![register(destination), register(X0), MachineOperand::Immediate(count)],
+            ),
+        ]
+    }
+
+    #[test]
+    fn extracts_bitfields_with_one_instruction() {
+        let mut instructions = mask_and_shift((1 << 40) - 1, 9, X0);
+        fuse_bitfield_extracts(&mut instructions);
+        assert_eq!(instructions.len(), 1);
+        assert_eq!(instructions[0].opcode.aarch64(), Opcode::UnsignedBitfieldExtract64);
+        assert_eq!(
+            instructions[0].operands,
+            [
+                register(X0),
+                register(X1),
+                MachineOperand::Immediate(9),
+                MachineOperand::Immediate(31)
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_masks_that_are_no_bitfield() {
+        // The masked value stays live.
+        assert_unchanged(fuse_bitfield_extracts, mask_and_shift((1 << 40) - 1, 9, X2));
+        // The mask has other than low bits.
+        assert_unchanged(fuse_bitfield_extracts, mask_and_shift(0xff00, 9, X0));
+        // Nothing of the masked value is left.
+        assert_unchanged(fuse_bitfield_extracts, mask_and_shift(0xff, 8, X0));
     }
 }

@@ -48,6 +48,7 @@ fn finalize_function_for_target(
     if options.target.architecture == Architecture::Aarch64 {
         for instructions in [&mut hot_instructions, &mut cold_instructions] {
             super::aarch64::peephole::fold_copies_into_updates(instructions);
+            super::aarch64::peephole::fuse_bitfield_extracts(instructions);
         }
     }
     let assertion_traps = emit.assertion_traps;
