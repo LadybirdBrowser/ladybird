@@ -1,0 +1,76 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="root"></div>
+<script>
+    test(() => {
+        const root = document.getElementById("root");
+        root.innerHTML = `
+            <p data-id="1" class="a"></p>
+            <p data-id="1" class="b"></p>
+            <i data-id="1" class="a"></i>
+            <p data-id="12"></p>
+            <p data-id=""></p>
+            <p data-id="x 1 y"></p>
+            <p data-id="1-2"></p>
+            <p data-id="Ab"></p>
+            <p data-id="\u{1f600}é"></p>
+            <p data-id="é"></p>
+            <p DATA-ID="1"></p>
+            <input type="CHECKBOX">
+            <input type="checkbox">
+            <p style="color: red"></p>
+            <svg viewBox="0 0 1 1" data-id="1"></svg>
+        `;
+        const namespaced = document.createElement("p");
+        namespaced.setAttributeNS("urn:x", "x:data-id", "1");
+        root.append(namespaced);
+        const emptyNamespace = document.createElement("p");
+        emptyNamespace.setAttributeNS("", "data-id", "1");
+        root.append(emptyNamespace);
+        const upper = document.createElement("p");
+        upper.setAttributeNS(null, "DATA-ID", "1");
+        root.append(upper);
+        const changedStyle = document.createElement("p");
+        changedStyle.style.color = "red";
+        root.append(changedStyle);
+
+        for (const selector of [
+            "[data-id]",
+            '[data-id="1"]',
+            '[data-id=""]',
+            '[data-id~="1"]',
+            '[data-id~=""]',
+            '[data-id|="1"]',
+            '[data-id^="1"]',
+            '[data-id^=""]',
+            '[data-id$="1"]',
+            '[data-id*="1"]',
+            '[data-id="ab"]',
+            '[data-id="ab" i]',
+            '[data-id="ab" s]',
+            '[data-id="é"]',
+            '[data-id$="é"]',
+            '[DATA-ID="1"]',
+            '[|data-id="1"]',
+            '[*|data-id="1"]',
+            'p[data-id="1"]',
+            '.a[data-id="1"]',
+            'p.a[data-id="1"]',
+            '.a.b[data-id="1"]',
+            '[data-id^="1"][data-id$="2"]',
+            '[class="a"][data-id="1"]',
+            '[type="checkbox"]',
+            '[type="checkbox" s]',
+            '[viewBox="0 0 1 1"]',
+            '[viewbox="0 0 1 1"]',
+            '[style="color: red;"]',
+            ':is([data-id="1"])',
+            '#root [data-id="1"]',
+        ]) {
+            const found = [...root.querySelectorAll(selector)];
+            const matching = [...root.querySelectorAll("*")].filter(element => element.matches(selector));
+            const agree = found.length === matching.length && found.every((element, i) => element === matching[i]);
+            println(`${selector}: ${found.length}${agree ? "" : ` but matches() says ${matching.length}`}`);
+        }
+    });
+</script>
