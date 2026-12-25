@@ -5,9 +5,6 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/StylePropertyMap.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -28,25 +25,12 @@ enum class ElementMetric : u8 {
     CurrentCSSZoom,
 };
 
-// The objects of an element that web_dom_element_object() reads or makes.
-enum class ElementObject : u8 {
-    ClassList,
-};
-
-// The objects of an HTML, SVG or MathML element that web_html_or_svg_element_object() reads.
-enum class HTMLOrSVGObject : u8 {
-    Style,
-    AttributeStyleMap,
-};
-
 extern "C" {
 
 // Called by Bindings/Rust/src/css/css.rs and Bindings/Rust/src/html/html_element.rs.
 double web_dom_element_metric(Element*, ElementMetric);
 Element* web_html_element_scroll_parent(HTML::HTMLElement*);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
-void* web_dom_element_object(Element*, ElementObject);
-void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -69,28 +53,6 @@ Element* web_html_element_scroll_parent(HTML::HTMLElement* element)
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement* element)
 {
     return HTML::get_the_text_steps(*element).to_raw_leaked();
-}
-
-void* web_dom_element_object(Element* element, ElementObject which)
-{
-    switch (which) {
-    case ElementObject::ClassList:
-        return element->class_list().ptr();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
-{
-    // NB: Script cannot reach the elements of a user agent shadow tree, which are exempt from the check.
-    RustFFI::rust_dom_element_check_awaiting_style_attribute(element);
-    switch (which) {
-    case HTMLOrSVGObject::Style:
-        return element->style().ptr();
-    case HTMLOrSVGObject::AttributeStyleMap:
-        return element->attribute_style_map().ptr();
-    }
-    VERIFY_NOT_REACHED();
 }
 }
 

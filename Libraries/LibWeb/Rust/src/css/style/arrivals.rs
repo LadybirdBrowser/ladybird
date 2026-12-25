@@ -403,7 +403,7 @@ fn has_ancestor_likely_to_stay_hidden(main_thread: &mut MainThread<'_>, element:
             // OPTIMIZATION: If an inline display change may reveal this subtree, style the children
             //               while we still know which parents share a style.
             if !style.rare().table_flags.is_important(property_id::DISPLAY)
-                && let Some(block) = crate::dom::hooks::inline_style_declarations(main_thread, current)
+                && let Some(block) = crate::dom::element::inline_style_declarations(main_thread, current)
             {
                 return !block.properties().iter().any(|declaration| {
                     declaration.property_id == property_id::DISPLAY

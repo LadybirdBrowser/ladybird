@@ -1680,11 +1680,6 @@ public:
         node->document().update_layout_if_needed_for_node(*node, reason);
     }
 
-    static void const* inline_style_declarations(Node* element)
-    {
-        return as<Element>(*element).inline_style_declarations();
-    }
-
     // The top-level traversable whose currently focused area the focus algorithms compare against.
     static GC::Ptr<HTML::Navigable> focus_root(Document& document)
     {
@@ -2155,6 +2150,14 @@ void* web_dom_token_list_create_reflected(Node* element, RustFFI::TokenListAttri
 void web_dom_token_list_attribute_changed(void* list);
 }
 
+// Defined in Bindings/Rust/src/css.
+extern "C" {
+void* web_css_style_properties_create(Node* element, CSS::Parser::ValueParserFFI::DeclarationBlock*);
+CSS::Parser::ValueParserFFI::DeclarationBlock* web_css_style_properties_declarations(void* properties);
+bool web_css_style_properties_is_updating(void* properties);
+void* web_style_property_map_create(void* properties);
+}
+
 // NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
 //     Libraries/LibWeb/Bindings/Rust/src.
 extern "C" {
@@ -2254,6 +2257,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
+        .create_css_style_properties = web_css_style_properties_create,
+        .css_style_properties_declarations = web_css_style_properties_declarations,
+        .css_style_properties_is_updating = web_css_style_properties_is_updating,
+        .create_style_property_map = web_style_property_map_create,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
@@ -2282,7 +2289,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .update_layout_if_needed_for_node = RustDOMHooks::update_layout_if_needed_for_node,
-        .inline_style_declarations = RustDOMHooks::inline_style_declarations,
         .fire_a_synthetic_pointer_event = UIEvents::web_ui_events_fire_a_synthetic_pointer_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,

@@ -666,7 +666,7 @@ pub unsafe extern "C" fn rust_dom_register_element_objects(hooks: &'static Eleme
         if flags & NODE_OBJECT_HAS_PAYLOAD == 0 {
             // SAFETY: Guaranteed by the caller.
             assert!(
-                unsafe { probe_holds_new_slots(&vtables, layout) },
+                unsafe { probe_holds_new_slots(&vtables) },
                 "Rust makes an element of class {name} as C++ constructs one"
             );
             // SAFETY: The probe is a live element of the class.
@@ -724,18 +724,16 @@ unsafe fn allocator_of_class(type_info: &'static CellTypeInfo, name: &'static st
 }
 
 /// Whether the probe of `vtables` holds in the slots of its classes, and in its core but for the name, what Rust writes
-/// into a new element of the class, whose layout class is `layout`.
+/// into a new element of the class.
 ///
 /// # Safety
 ///
 /// The probe must be a live element of the class, which C++ constructed and does not change.
-unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClassId) -> bool {
+unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables) -> bool {
     // SAFETY: Guaranteed by the caller. The probe starts with the prefix of its layout class.
     unsafe {
         let element = element_at(vtables.probe.cast());
-        element.core.holds_new_fields_but_name()
-            && element.holds_new_slots()
-            && (layout != NodeClassId::HTMLElement || (*vtables.probe.cast::<HTMLElementPrefix>()).holds_new_slots())
+        element.core.holds_new_fields_but_name() && element.holds_new_slots()
     }
 }
 
@@ -811,7 +809,7 @@ pub(super) fn create_element(
             )),
             ElementCore::new(name, flags),
         );
-        element.custom_element_state.set(custom_element_state);
+        element.core.set_custom_element_state(custom_element_state);
         element
     };
     let html_element = |node| HTMLElementPrefix::new(element(node));
@@ -842,9 +840,9 @@ pub(super) fn create_element(
 }
 
 unsafe extern "C" {
-    /// Constructs the payload of `element`, a new element of the class `class_id` whose prefix Rust made with the custom
-    /// element state `custom_element_state`, over that prefix, and initializes the element. Runs no script.
-    fn web_dom_construct_element_payload(element: NonNull<NodeCell>, class_id: NodeClassId, custom_element_state: u8);
+    /// Constructs the payload of `element`, a new element of the class `class_id` whose prefix Rust made, over that
+    /// prefix, and initializes the element. Runs no script.
+    fn web_dom_construct_element_payload(element: NonNull<NodeCell>, class_id: NodeClassId);
 }
 
 /// A new element of the class of `constructor` with the node document `document`, named `name`, with the ELEMENT_* flags
@@ -862,7 +860,7 @@ pub(super) fn create_element_of_class(
     let element = create_element(main_thread, document, constructor, name, flags, custom_element_state);
     if class_id.facts().flags & NODE_OBJECT_HAS_PAYLOAD != 0 {
         // SAFETY: The element is new, and only its prefix is made.
-        unsafe { web_dom_construct_element_payload(NonNull::from(element.cell()), class_id, custom_element_state) };
+        unsafe { web_dom_construct_element_payload(NonNull::from(element.cell()), class_id) };
     }
     element
 }

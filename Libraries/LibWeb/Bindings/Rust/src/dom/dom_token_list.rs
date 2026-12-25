@@ -21,7 +21,6 @@ use libweb_rust::dom::bindings::{self as dom_bindings, TokenListAttribute};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::element::CppElement;
@@ -487,16 +486,6 @@ pub(crate) fn reflected_token_list(
     let list = dom_bindings::reflected_token_list(cx, this.cell(), attribute);
     // SAFETY: The element keeps the DOMTokenList, a cell of an interface implemented in Rust, alive.
     Ok(unsafe { cell_from_abi(list.as_ptr()) })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_token_list_create(
-    element: &LentCppCell<cpp_class::Element>,
-    attribute: LentUtf16FlyString<'_>,
-) -> *mut c_void {
-    let vm = element.vm();
-    let (element, attribute) = (CppElement::from_lent(element), attribute.to_utf16_fly_string());
-    cell_into_abi(allocate(vm, |_| DOMTokenList::new(element, attribute)))
 }
 
 /// A new DOMTokenList of `element` for `attribute`, for the DOM hook of libweb_rust that makes the DOMTokenLists of the

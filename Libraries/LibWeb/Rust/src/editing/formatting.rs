@@ -21,6 +21,7 @@ use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::document::{ElementCreationOptions, create_element};
 use crate::dom::editability::{self, is_editable};
+use crate::dom::element::inline_style_declarations;
 use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_factory::{self, CreatedElementName};
 use crate::dom::hooks;
@@ -764,7 +765,7 @@ fn wrap_steps(
 fn delete_text_decoration_keyword(main_thread: &mut MainThread<'_>, element: NodeRef, keyword: u16) {
     // AD-HOC: The style attribute stores expanded longhands, so the line keywords live in the
     //         `text-decoration-line` longhand rather than in a shorthand value list.
-    let Some(block) = hooks::inline_style_declarations(main_thread, element) else {
+    let Some(block) = inline_style_declarations(main_thread, element) else {
         return;
     };
     let Some((value, _)) = declared_value(&block, property_id::TEXT_DECORATION_LINE) else {
@@ -1994,7 +1995,7 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
                         number_of_matching_attributes += 1;
                     }
                     if has_attribute(main_thread, sibling, &ak::fly_string!("style"))
-                        && let Some(block) = hooks::inline_style_declarations(main_thread, sibling)
+                        && let Some(block) = inline_style_declarations(main_thread, sibling)
                         && block.properties().entries().len() + block.custom_properties().len() == 1
                         && let Some((text_align, _)) = declared_value(&block, property_id::TEXT_ALIGN)
                     {

@@ -9,13 +9,15 @@
 //!
 //! Its fields are AK and DOM types to C++, which owns what they hold: C++ constructs, assigns and destroys every field
 //! as the C++ type it sees, and Rust reads them in place. What Rust writes is the attribute list, which it allocates,
-//! changes and frees, for C++ too (see attributes.rs), the id and the subtree name filter, and the classes, whose
-//! storage only Rust changes, for C++ too.
+//! changes and frees, for C++ too (see attributes.rs), the id and the subtree name filter, the classes, whose
+//! storage only Rust changes, for C++ too, the states of the element, its inline style and its cached language.
 
 use super::direct_getters::Field;
 use super::node_core::ElementMember;
 use super::node_core::NodePointer;
 use super::node_core::ShadowRootMember;
+use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
+use super::prefix::HTML_ELEMENT_STATE_OF_NEW_ELEMENT;
 use core::alloc::Layout;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -32,13 +34,16 @@ use super::qualified_name::QualifiedNameImpl;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
+use super::strings::OptionalStringField;
 use super::strings::StringField;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
+use super::trace::ForeignCellMember;
+use super::trace::WrappableMember;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::stage::MainThread;
 
-super::trace::fields_without_cells!(ClassNamesField);
+super::trace::fields_without_cells!(ClassNamesField, CppElementFlags);
 
 // SAFETY: The list holds the element's NamedNodeMap, where it keeps one, which this visits in place. The attributes
 //         hold no cells.
@@ -1523,6 +1528,53 @@ pub struct ElementCore {
     child_index_of_type: Cell<u32>,
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
     assigned_slot: ElementMember,
+    cpp_flags: CppElementFlags,
+    /// A CustomElementState, see element.rs.
+    /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
+    custom_element_state: Cell<u8>,
+    /// The state of an HTML element that fits in bits, see the HTML_ELEMENT_STATE_* masks. Only an HTML element reads
+    /// or writes it.
+    html_element_state: Cell<u8>,
+    /// The CSSOM object of the declarations of the element's style attribute, from the first time it is asked for.
+    /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
+    inline_style: CssStylePropertiesMember,
+    /// The cached language of the element, see language.rs.
+    lang_value: OptionalStringField,
+}
+
+// NB: C++ sees these as GC::Members of the object they hold, see build.rs.
+type CssStylePropertiesMember = WrappableMember;
+type InterfaceCellMember = WrappableMember;
+
+/// Two bytes of flags shared with C++, laid out as C++'s DOM::CppElementFlags.
+#[repr(transparent)]
+pub struct CppElementFlags(Cell<[u8; 2]>);
+
+impl CppElementFlags {
+    /// Notes that an intersection observer was made with the element as its root, the tenth bit of the flags.
+    pub(crate) fn set_is_intersection_observer_root(&self) {
+        let [first, second] = self.0.get();
+        self.0.set([first, second | 1 << 1]);
+    }
+}
+
+/// Where Element::RareData keeps its ElementRareCore, in bytes from its start, right after Node::RareData, which
+/// Element.cpp asserts.
+pub const RARE_DATA_ELEMENT_CORE_OFFSET: usize = 40;
+
+/// The state that few elements have, which C++ embeds in Element::RareData and visits.
+#[repr(C)]
+pub struct ElementRareCore {
+    /// https://dom.spec.whatwg.org/#dom-element-classlist
+    pub(super) class_list: InterfaceCellMember,
+    /// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
+    pub(super) attribute_style_map: InterfaceCellMember,
+    /// The cell of the intersection observers that observe the element, which the bindings make, or null.
+    /// https://www.w3.org/TR/intersection-observer/#dom-element-registeredintersectionobservers-slot
+    pub(super) registered_intersection_observers: ForeignCellMember,
+    /// The cell of the resize observers that observe the element, which the bindings make, or null.
+    /// https://drafts.csswg.org/resize-observer-1/#lifetime
+    pub(super) registered_resize_observers: ForeignCellMember,
 }
 
 impl super::direct_getters::Fields {
@@ -1551,6 +1603,11 @@ impl ElementCore {
             child_index: Cell::new(0),
             child_index_of_type: Cell::new(0),
             assigned_slot: ElementMember::new(None),
+            cpp_flags: CppElementFlags(Cell::new([0; 2])),
+            custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
+            html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
+            inline_style: WrappableMember::null(),
+            lang_value: OptionalStringField::none(),
         }
     }
 
@@ -1580,11 +1637,16 @@ impl ElementCore {
             && self.child_index.get() == 0
             && self.child_index_of_type.get() == 0
             && self.assigned_slot.get().is_none()
+            && self.cpp_flags.0.get() == [0; 2]
+            && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
+            && self.html_element_state.get() == HTML_ELEMENT_STATE_OF_NEW_ELEMENT
+            && self.inline_style.get().is_none()
+            && self.lang_value.get().is_none()
     }
 
     /// Releases what the core of an element that is being destroyed holds: its name, its ID, its classes, the
-    /// declarations of its style attribute and its attributes. It leaves each field as its C++ destructor takes an
-    /// empty one to be, so that the destructor of DOM::Element can still run over the core.
+    /// declarations of its style attribute, its attributes and its cached language. It leaves each field as its C++
+    /// destructor takes an empty one to be, so that the destructor of DOM::Element can still run over the core.
     ///
     /// # Safety
     ///
@@ -1596,7 +1658,54 @@ impl ElementCore {
         unsafe {
             self.qualified_name.release_leaving_null(main_thread);
             self.data.destroy(main_thread);
+            drop(self.lang_value.replace(None));
         }
+    }
+
+    #[inline(always)]
+    pub(crate) fn cpp_flags(&self) -> &CppElementFlags {
+        &self.cpp_flags
+    }
+
+    /// A CUSTOM_ELEMENT_STATE_* number.
+    /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
+    #[inline(always)]
+    pub(super) fn custom_element_state(&self) -> u8 {
+        self.custom_element_state.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn set_custom_element_state(&self, state: u8) {
+        self.custom_element_state.set(state);
+    }
+
+    /// The HTML_ELEMENT_STATE_* bits of an HTML element.
+    #[inline(always)]
+    pub(super) fn html_element_state(&self) -> u8 {
+        self.html_element_state.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn set_html_element_state(&self, state: u8) {
+        self.html_element_state.set(state);
+    }
+
+    /// The CSSOM object of the declarations of the element's style attribute, where it was asked for.
+    #[inline(always)]
+    pub(super) fn inline_style(&self) -> &WrappableMember {
+        &self.inline_style
+    }
+
+    /// Whether the element's style attribute has declarations, in the element's data or in their CSSOM object.
+    #[inline(always)]
+    pub(super) fn has_inline_style(&self) -> bool {
+        self.data.inline_declarations().is_some() || self.inline_style.get().is_some()
+    }
+
+    /// The cached language of the element.
+    #[inline(always)]
+    pub(super) fn lang_value(&self) -> &OptionalStringField {
+        &self.lang_value
     }
 
     /// https://dom.spec.whatwg.org/#concept-element-qualified-name
@@ -1769,6 +1878,11 @@ impl ElementCore {
             child_index: Cell::new(0),
             child_index_of_type: Cell::new(0),
             assigned_slot: ElementMember::null_for_test(),
+            cpp_flags: CppElementFlags(Cell::new([0; 2])),
+            custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
+            html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
+            inline_style: WrappableMember::null(),
+            lang_value: OptionalStringField::none(),
         }
     }
 

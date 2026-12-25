@@ -8,10 +8,8 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
-#include <LibGC/Ptr.h>
+#include <AK/Utf16View.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Forward.h>
 
 namespace Web::DOM {
 
@@ -19,9 +17,6 @@ class DOMTokenList : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(DOMTokenList, dom_token_list)
 
 public:
-    [[nodiscard]] static GC::Ref<DOMTokenList> create(Element&, Utf16FlyString const& associated_attribute);
-
-    void associated_attribute_changed();
     void add(Utf16View);
     void remove(Utf16View);
     void toggle(Utf16View, bool force);

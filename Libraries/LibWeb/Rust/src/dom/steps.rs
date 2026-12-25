@@ -153,7 +153,7 @@ fn can_skip_temporary_fragment(node: NodeRef) -> bool {
     };
     let class = node.class_id();
     if matches!(class, NodeClassId::HTMLSlotElement | NodeClassId::HTMLFormElement)
-        || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
+        || prefix.element.core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
         || !element_steps_do_nothing(
             node,
             None,
@@ -432,7 +432,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
         || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0
         // Its children would need to inherit its inertness, even if its own parent is not inert.
         || (mode == ConnectionMode::PlainPrefix && element_flags & ELEMENT_IS_INERT != 0)
-        || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
+        || prefix.element.core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
         || prefix.content_editable_state() != CONTENT_EDITABLE_STATE_INHERIT
     {
         return false;

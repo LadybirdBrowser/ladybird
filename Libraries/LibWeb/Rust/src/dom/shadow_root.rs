@@ -282,7 +282,7 @@ pub(crate) fn attach_a_shadow_root(
     // 9. If element’s custom element state is "precustomized" or "custom", then set shadow’s available to element
     //    internals to true.
     if matches!(
-        element_prefix(&element).custom_element_state.get(),
+        element_prefix(&element).core.custom_element_state(),
         CUSTOM_ELEMENT_STATE_PRECUSTOMIZED | CUSTOM_ELEMENT_STATE_CUSTOM
     ) {
         flags |= SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;

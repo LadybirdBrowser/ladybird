@@ -216,7 +216,6 @@ class Percentage;
 class PercentageStyleValue;
 class PropertyNameAndID;
 class StyleComputer;
-class StylePropertyMap;
 class StyleScope;
 class StyleSheetImport;
 class StyleValue;

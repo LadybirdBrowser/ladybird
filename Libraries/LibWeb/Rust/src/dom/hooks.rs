@@ -405,6 +405,16 @@ pub struct ElementStepHooks {
     pub create_dom_token_list: extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
     /// See [`dom_token_list_attribute_changed`].
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
+    /// See [`create_css_style_properties`].
+    pub create_css_style_properties:
+        unsafe extern "C" fn(element: RawNodeRef, declarations: NonNull<DeclarationBlock>) -> NonNull<c_void>,
+    /// See [`css_style_properties_declarations`].
+    pub css_style_properties_declarations:
+        unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<DeclarationBlock>,
+    /// See [`css_style_properties_is_updating`].
+    pub css_style_properties_is_updating: unsafe extern "C" fn(properties: NonNull<c_void>) -> bool,
+    /// See [`create_style_property_map`].
+    pub create_style_property_map: unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<c_void>,
     /// See [`keyboard_scroll_dom_tree_changed`].
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
     /// See [`note_element_assigned_slot_changed`].
@@ -475,8 +485,6 @@ pub struct ElementStepHooks {
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`update_layout_if_needed_for_node`].
     pub update_layout_if_needed_for_node: extern "C" fn(node: RawNodeRef, read: LayoutRead),
-    /// See [`inline_style_declarations`].
-    pub inline_style_declarations: extern "C" fn(element: RawNodeRef) -> *const c_void,
     /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
     /// Rust to Rust.
     pub fire_a_synthetic_pointer_event:
@@ -1394,19 +1402,6 @@ pub enum LayoutRead {
 #[inline]
 pub(crate) fn update_layout_if_needed_for_node(main_thread: &mut MainThread<'_>, node: NodeRef, read: LayoutRead) {
     (hooks(main_thread).element_steps.update_layout_if_needed_for_node)(node, read);
-}
-
-/// The declarations of the style attribute of `element`, or none where it has none.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn inline_style_declarations(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-) -> Option<SharedDeclarationBlock> {
-    let block = (hooks(main_thread).element_steps.inline_style_declarations)(element);
-    // SAFETY: A block that is not null is the live block of the element, which nothing changes during this call.
-    (!block.is_null()).then(|| unsafe { &*block.cast::<DeclarationBlock>() }.data())
 }
 
 /// What the editing algorithms ask of the resolved value of the 'display' of an element, or none where it has none.
@@ -2440,6 +2435,7 @@ pub enum TokenListAttribute {
     Blocking,
     Sandbox,
     Part,
+    Class,
 }
 
 impl TokenListAttribute {
@@ -2453,6 +2449,7 @@ impl TokenListAttribute {
             Self::Blocking => "blocking",
             Self::Sandbox => "sandbox",
             Self::Part => "part",
+            Self::Class => "class",
         }
     }
 }
@@ -2477,6 +2474,59 @@ pub(crate) fn create_dom_token_list(
 pub(crate) fn dom_token_list_attribute_changed(main_thread: &mut MainThread<'_>, list: NonNull<c_void>) {
     // SAFETY: The callback is called on the main thread with a live DOMTokenList.
     unsafe { (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(list) };
+}
+
+/// A new CSSStyleProperties of the declarations of the style attribute of `element`, as the start of its cell.
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+///
+/// # Safety
+///
+/// `declarations` must come from a Box, whose ownership passes to the object.
+#[inline]
+pub(crate) unsafe fn create_css_style_properties(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    declarations: NonNull<DeclarationBlock>,
+) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { (hooks(main_thread).element_steps.create_css_style_properties)(element, declarations) }
+}
+
+/// The declarations of the CSSStyleProperties whose cell starts at `properties`.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn css_style_properties_declarations(
+    main_thread: &mut MainThread<'_>,
+    properties: NonNull<c_void>,
+) -> SharedDeclarationBlock {
+    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties, whose live block nothing
+    //         changes during this call.
+    unsafe { (hooks(main_thread).element_steps.css_style_properties_declarations)(properties).as_ref() }.data()
+}
+
+/// Whether the updating flag of the CSSStyleProperties whose cell starts at `properties` is set.
+/// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn css_style_properties_is_updating(main_thread: &mut MainThread<'_>, properties: NonNull<c_void>) -> bool {
+    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties.
+    unsafe { (hooks(main_thread).element_steps.css_style_properties_is_updating)(properties) }
+}
+
+/// A new StylePropertyMap of the declarations of the CSSStyleProperties whose cell starts at `properties`, as the start
+/// of its cell.
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn create_style_property_map(
+    main_thread: &mut MainThread<'_>,
+    properties: NonNull<c_void>,
+) -> NonNull<c_void> {
+    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties.
+    unsafe { (hooks(main_thread).element_steps.create_style_property_map)(properties) }
 }
 
 /// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed.

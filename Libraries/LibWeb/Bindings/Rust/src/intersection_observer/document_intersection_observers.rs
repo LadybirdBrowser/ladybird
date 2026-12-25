@@ -595,7 +595,11 @@ pub extern "C" fn web_intersection_observer_unobserve(
     observer: &InterfaceCell,
     target: &LentCppCell<cpp_class::Element>,
 ) {
-    IntersectionObserver::unobserve_element(&observer.object::<IntersectionObserver>(), &CppCell::from_lent(target));
+    IntersectionObserver::unobserve_element(
+        &observer.object::<IntersectionObserver>(),
+        observer.vm(),
+        &CppCell::from_lent(target),
+    );
 }
 
 #[unsafe(no_mangle)]

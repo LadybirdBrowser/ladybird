@@ -74,6 +74,10 @@ pub use super::document::CreateElementError;
 pub use super::document::ImportNodeError;
 use super::element;
 pub use super::element::CustomElementState;
+pub use super::element::{
+    note_intersection_observer_root, registered_intersection_observers, registered_resize_observers,
+    set_registered_intersection_observers, set_registered_resize_observers,
+};
 use super::element_factory::create_element_in_html_namespace;
 use super::element_factory::with_qualified_name;
 pub use super::element_interface::valid_local_names_for_given_html_element_interface;
@@ -495,7 +499,7 @@ pub unsafe fn node_class_id_of_wrappable(wrappable: NonNull<c_void>) -> NodeClas
 pub unsafe fn element_of_wrappable_is_custom(wrappable: NonNull<c_void>) -> bool {
     // SAFETY: Guaranteed by the caller.
     let element = unsafe { prefix_of::<ElementPrefix, _>(wrappable.as_ptr()) };
-    element.custom_element_state.get() == CUSTOM_ELEMENT_STATE_CUSTOM
+    element.core.custom_element_state() == CUSTOM_ELEMENT_STATE_CUSTOM
 }
 
 /// Whether the C++ object that a wrapper wraps is an event target.
@@ -3051,6 +3055,31 @@ pub fn set_hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: Hype
 pub fn hyperlink_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     hyperlink::rel_list(&mut main_thread, element)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-classlist
+#[inline(always)]
+pub fn class_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    element::class_list(&mut main_thread, element)
+}
+
+/// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
+#[inline(always)]
+pub fn style(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // NB: Script cannot reach the elements of a user agent shadow tree, which are exempt from the check.
+    element::check_awaiting_style_attribute(&mut main_thread, element);
+    element::style(&mut main_thread, element)
+}
+
+/// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
+#[inline(always)]
+pub fn attribute_style_map(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // NB: See style().
+    element::check_awaiting_style_attribute(&mut main_thread, element);
+    element::attribute_style_map(&mut main_thread, element)
 }
 
 /// The DOMTokenList of the reflected IDL attribute of `this` that reflects `attribute`, as the start of its cell.

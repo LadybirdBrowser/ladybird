@@ -13,21 +13,9 @@ namespace Web::DOM {
 extern "C" {
 
 // Defined in Bindings/Rust/src/dom/dom_token_list.rs.
-void* web_dom_token_list_create(Element*, FlatPtr attribute_name);
-void web_dom_token_list_attribute_changed(DOMTokenList*);
 void web_dom_token_list_add(DOMTokenList*, FlatPtr token);
 void web_dom_token_list_remove(DOMTokenList*, FlatPtr token);
 void web_dom_token_list_toggle(DOMTokenList*, FlatPtr token, bool force);
-}
-
-GC::Ref<DOMTokenList> DOMTokenList::create(Element& element, Utf16FlyString const& associated_attribute)
-{
-    return GC::Ref { *static_cast<DOMTokenList*>(web_dom_token_list_create(&element, associated_attribute.raw_identity())) };
-}
-
-void DOMTokenList::associated_attribute_changed()
-{
-    web_dom_token_list_attribute_changed(this);
 }
 
 void DOMTokenList::add(Utf16View token)

@@ -193,7 +193,6 @@ public:
     // Appends the hints the element's attributes map to, as its class maps them, in order.
     void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
 
-    void class_list_attribute_changed();
     void set_inline_style_declarations_from_text(Utf16View text, bool text_is_value);
     void tell_style_engine_of_attribute_change(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
@@ -373,7 +372,6 @@ public:
     void clone_inline_style_from(Element const&);
 
     GC::Ref<CSS::CSSStyleProperties> style();
-    GC::Ref<CSS::StylePropertyMap> attribute_style_map();
 
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
@@ -420,56 +418,56 @@ public:
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.
 
-    bool style_uses_attr_css_function() const { return m_style_uses_attr_css_function; }
-    void set_style_uses_attr_css_function() { m_style_uses_attr_css_function = true; }
+    bool style_uses_attr_css_function() const { return m_element_core.cpp_flags.style_uses_attr_css_function; }
+    void set_style_uses_attr_css_function() { m_element_core.cpp_flags.style_uses_attr_css_function = true; }
     // A tree-counting function is answered from the element's position among its siblings, so what
     // has to be remembered is on the parent: a child list mutation there moves the answer.
     void set_style_uses_tree_counting_function()
     {
-        m_style_uses_tree_counting_function = true;
+        m_element_core.cpp_flags.style_uses_tree_counting_function = true;
         if (auto parent = parent_element())
             parent->set_child_style_uses_tree_counting_function();
     }
     // Whether this element's own style read its place among its siblings, which is what makes its
     // computed values its own rather than a function of what decides for it.
-    bool style_uses_tree_counting_function() const { return m_style_uses_tree_counting_function; }
+    bool style_uses_tree_counting_function() const { return m_element_core.cpp_flags.style_uses_tree_counting_function; }
     // Whether this element's style resolution called a custom function. Which one is not reported by
     // the substitution machinery, so an `@function` change reaches the elements that called any.
     void set_style_uses_custom_function();
-    bool style_uses_custom_function() const { return m_style_uses_custom_function; }
+    bool style_uses_custom_function() const { return m_element_core.cpp_flags.style_uses_custom_function; }
 
-    bool style_uses_if_css_function() const { return m_style_uses_if_css_function; }
+    bool style_uses_if_css_function() const { return m_element_core.cpp_flags.style_uses_if_css_function; }
     void set_style_uses_if_css_function();
-    bool style_depends_on_viewport_metrics() const { return m_style_depends_on_viewport_metrics; }
+    bool style_depends_on_viewport_metrics() const { return m_element_core.cpp_flags.style_depends_on_viewport_metrics; }
     void set_style_depends_on_viewport_metrics();
     void record_engine_container_query_effects(Layout::BegunRead const&);
-    bool style_depends_on_size_container_query() const { return m_style_depends_on_size_container_query; }
+    bool style_depends_on_size_container_query() const { return m_element_core.cpp_flags.style_depends_on_size_container_query; }
     void set_style_depends_on_size_container_query()
     {
-        if (m_style_depends_on_size_container_query)
+        if (m_element_core.cpp_flags.style_depends_on_size_container_query)
             return;
-        m_style_depends_on_size_container_query = true;
+        m_element_core.cpp_flags.style_depends_on_size_container_query = true;
         publish_size_container_query_facts();
     }
-    bool style_depends_on_style_container_query() const { return m_style_depends_on_style_container_query; }
+    bool style_depends_on_style_container_query() const { return m_element_core.cpp_flags.style_depends_on_style_container_query; }
     void set_style_depends_on_style_container_query()
     {
-        if (m_style_depends_on_style_container_query)
+        if (m_element_core.cpp_flags.style_depends_on_style_container_query)
             return;
-        m_style_depends_on_style_container_query = true;
+        m_element_core.cpp_flags.style_depends_on_style_container_query = true;
     }
     // Set on the element a container query selected as its query container, so a change on it knows
     // whether anything under it was ever asking. Neither is ever cleared: a dependent that stops
     // asking republishes nothing, and answering "maybe" costs the scan the element used to pay
     // unconditionally.
-    void set_is_style_query_container() { m_is_style_query_container = true; }
-    bool is_style_query_container() const { return m_is_style_query_container; }
-    bool is_size_query_container() const { return m_is_size_query_container; }
+    void set_is_style_query_container() { m_element_core.cpp_flags.is_style_query_container = true; }
+    bool is_style_query_container() const { return m_element_core.cpp_flags.is_style_query_container; }
+    bool is_size_query_container() const { return m_element_core.cpp_flags.is_size_query_container; }
     void set_is_size_query_container()
     {
-        if (m_is_size_query_container)
+        if (m_element_core.cpp_flags.is_size_query_container)
             return;
-        m_is_size_query_container = true;
+        m_element_core.cpp_flags.is_size_query_container = true;
         publish_size_container_query_facts();
     }
     // Tell the style engine what this element's styles asked of size query containers, which is what
@@ -526,17 +524,7 @@ public:
     // Whether an intersection observer of any document observes the element.
     bool is_intersection_observation_target() const;
     // Whether an intersection observer was made with this element as its root.
-    bool is_intersection_observer_root() const { return m_is_intersection_observer_root; }
-    void set_is_intersection_observer_root() { m_is_intersection_observer_root = true; }
-
-    // The intersection observers that observe the element, a cell of the Rust implementation of IntersectionObserver,
-    // or null.
-    GC::Ptr<GC::ForeignCell> intersection_observer_registrations() const;
-    void set_intersection_observer_registrations(GC::Ref<GC::ForeignCell>);
-
-    // The resize observers that observe the element, a cell of the Rust implementation of ResizeObserver, or null.
-    GC::Ptr<GC::ForeignCell> resize_observer_registrations() const;
-    void set_resize_observer_registrations(GC::Ref<GC::ForeignCell>);
+    bool is_intersection_observer_root() const { return m_element_core.cpp_flags.is_intersection_observer_root; }
 
     CSSPixelPoint scroll_offset(Optional<CSS::PseudoElement> type) const;
     // Returns whether the offset changed.
@@ -594,7 +582,7 @@ public:
     u8 class_state() const { return m_element_core.class_state; }
 
     // The RustFFI::HTML_ELEMENT_STATE_* bits of an HTML element.
-    u8 html_element_state() const { return m_html_element_state; }
+    u8 html_element_state() const { return m_element_core.html_element_state; }
 
     bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
 
@@ -617,7 +605,7 @@ protected:
     virtual void finalize() override;
     virtual size_t external_memory_size() const override;
 
-    CustomElementState custom_element_state() const { return m_custom_element_state; }
+    CustomElementState custom_element_state() const { return static_cast<CustomElementState>(m_element_core.custom_element_state); }
 
     struct RareData;
 
@@ -712,32 +700,6 @@ private:
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;
     friend class RustDOMHooks;
-
-    // Authoritative dependency marks left by this element's latest style computation.
-    bool m_style_uses_attr_css_function : 1 { false };
-    bool m_style_uses_if_css_function : 1 { false };
-    bool m_style_depends_on_viewport_metrics : 1 { false };
-    bool m_style_uses_custom_function : 1 { false };
-    bool m_style_depends_on_size_container_query : 1 { false };
-    bool m_style_depends_on_style_container_query : 1 { false };
-    bool m_is_style_query_container : 1 { false };
-    bool m_is_size_query_container : 1 { false };
-    bool m_style_uses_tree_counting_function : 1 { false };
-    bool m_is_intersection_observer_root : 1 { false };
-
-    // https://dom.spec.whatwg.org/#concept-element-custom-element-state
-    CustomElementState m_custom_element_state { CustomElementState::Undefined };
-
-    // The state of an HTML::HTMLElement that fits in bits, kept here, in a byte that is free, so that an HTML element
-    // is no larger than an element. The content editable state is in the low bits.
-    // NB: libweb_rust reads and writes this as ElementPrefix::html_element_state.
-    u8 m_html_element_state { RustFFI::HTML_ELEMENT_STATE_OF_NEW_ELEMENT };
-
-    // NB: This is declared next to the flags above, so that they pack without padding.
-    GC::Member<CSS::CSSStyleProperties> m_inline_style;
-
-    // NB: libweb_rust caches the element's language here, see Rust/src/dom/language.rs.
-    Optional<Utf16String> m_lang_value;
 };
 
 inline GC::Ptr<Element> Node::parent_element()

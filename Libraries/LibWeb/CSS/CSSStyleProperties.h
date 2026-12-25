@@ -25,9 +25,6 @@ public:
 
     Parser::ValueParserFFI::DeclarationBlock const* declarations() const;
 
-    // https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
-    [[nodiscard]] bool is_updating() const;
-
     // NB: An empty value removes the property.
     void set_property(PropertyID, Utf16View value);
     void set_properties(RustDeclarationBlock const&);
