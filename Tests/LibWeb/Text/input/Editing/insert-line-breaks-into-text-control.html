@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input id="input">
+<input id="password" type="password">
+<input id="limited" maxlength="4">
+<textarea id="textarea"></textarea>
+<script>
+    test(() => {
+        const insertText = (control, text) => document.execCommand("insertText", false, text);
+        const paste = (control, text) => internals.paste(control, text);
+        let data;
+        document.addEventListener("input", event => data = event.data);
+
+        function check(insert, control, text, end = 1) {
+            control.value = "cd";
+            control.focus();
+            control.setSelectionRange(1, end);
+            data = "no input event";
+            insert(control, text);
+            println(`${insert.name} ${control.id} ${JSON.stringify(text)}: ${JSON.stringify(control.value)}, `
+                + `caret ${control.selectionStart}-${control.selectionEnd}, data ${JSON.stringify(data)}`);
+        }
+        for (const insert of [insertText, paste]) {
+            for (const text of ["\n", "\r\n", "a\n", "\na", "a\nb", "a\r\nb", "a\rb", "a\n\nb", "a \n b\n\n"])
+                check(insert, input, text);
+            check(insert, input, "\n", 2);
+            check(insert, password, "a\nb");
+            check(insert, limited, "a\nb");
+            check(insert, limited, "\n\n\n");
+            check(insert, textarea, "a\r\nb\rc\n");
+        }
+        check(insertText, input, "a\nb");
+        document.execCommand("undo");
+        println(`Undo: ${JSON.stringify(input.value)}, caret ${input.selectionStart}`);
+    });
+</script>

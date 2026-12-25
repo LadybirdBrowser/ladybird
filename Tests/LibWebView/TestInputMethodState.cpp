@@ -326,6 +326,27 @@ TEST_CASE(input_method_state)
         EXPECT_EQ(observed_state.text_after_cursor, "cd"_utf16);
     }
 
+    auto check_line_break_in_preedit = [&](Utf16String const& preedit) {
+        view->run_javascript(R"(
+            field.value = "abcd";
+            field.setSelectionRange(2, 2);
+            field.inputMode = "text";
+            field.addEventListener("compositionupdate", () => setTimeout(() => field.inputMode = "numeric"), { once: true });
+            field.addEventListener("compositionend", () => field.inputMode = "search", { once: true });
+        )"_string);
+        view->set_marked_text_from_input_method(preedit);
+        wait_for_state([](auto const& state) { return state.input_mode == Web::HTML::InputMode::Numeric; });
+        EXPECT_EQ(observed_state.cursor_position, 2);
+        EXPECT_EQ(observed_state.text_before_cursor, "ab"_utf16);
+        EXPECT_EQ(observed_state.text_after_cursor, "cd"_utf16);
+        view->commit_text_from_input_method("x"_utf16);
+        wait_for_state([](auto const& state) { return state.input_mode == Web::HTML::InputMode::Search; });
+        EXPECT_EQ(observed_state.text_before_cursor, "abx"_utf16);
+        EXPECT_EQ(observed_state.text_after_cursor, "cd"_utf16);
+    };
+    check_line_break_in_preedit("\n"_utf16);
+    check_line_break_in_preedit("n\ni"_utf16);
+
     // A preedit between the halves of a surrogate pair, at each edge of the surrounding text.
     auto check_window_edge = [&](StringView value, int caret, StringView selection, i32 cursor, size_t length_before, size_t length_after) {
         view->run_javascript(MUST(String::formatted(R"(
