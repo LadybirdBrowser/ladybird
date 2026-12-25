@@ -642,7 +642,8 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
     let element = styled_div(
         main_thread,
         input,
-        "display: flex; height: 100%; align-items: center; white-space: pre; border: none; flex: 1; min-width: 0;",
+        "display: flex; height: 100%; align-items: center; white-space: pre; border: none; flex: 1; \
+         min-inline-size: 0;",
     );
     append(main_thread, shadow_root, element);
 
@@ -651,7 +652,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         text_container = styled_div(
             main_thread,
             input,
-            "display: flex; align-items: center; flex: 1; min-width: 0;",
+            "display: flex; align-items: center; flex: 1; min-inline-size: 0;",
         );
         append(main_thread, element, text_container);
     }
@@ -681,7 +682,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         let inner_text = styled_div(
             main_thread,
             input,
-            "width: 100%; min-height: 1lh; overflow: auto; scrollbar-width: none; text-overflow: clip; \
+            "inline-size: 100%; min-height: 1lh; overflow: auto; scrollbar-width: none; text-overflow: clip; \
                  white-space: pre;",
         );
         set_part(&parts.inner_text_element, Some(inner_text));
