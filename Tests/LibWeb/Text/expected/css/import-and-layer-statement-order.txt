@@ -1,0 +1,18 @@
+LayerStatement, LayerStatement, Import, Import; applied: a, b
+Import, LayerStatement; applied: a
+LayerStatement, Import, LayerStatement; applied: a
+Import, Import; applied: a, b
+LayerStatement, Import, Namespace; applied: a
+Import, LayerStatement; applied: a
+Namespace, LayerStatement; applied: (none)
+Import, Import; @layer at 0: LayerStatement, Import, Import
+Import, Import; @layer at 1: HierarchyRequestError
+Import, Import; @layer at 2: Import, Import, LayerStatement
+Import, Namespace; @layer at 1: HierarchyRequestError
+LayerStatement, Import; @layer at 1: LayerStatement, LayerStatement, Import
+LayerStatement, Import; @import at 0: HierarchyRequestError
+LayerStatement, Import; @import at 1: LayerStatement, Import, Import
+Import, LayerStatement; @import at 1: Import, Import, LayerStatement
+Import, LayerStatement; @import at 2: HierarchyRequestError
+LayerStatement, Namespace; @import at 0: HierarchyRequestError
+LayerStatement, Namespace; @import at 1: LayerStatement, Import, Namespace
