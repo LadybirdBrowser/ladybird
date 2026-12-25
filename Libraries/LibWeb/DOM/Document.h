@@ -1282,10 +1282,6 @@ public:
     // Whether a write queued behind the frame in flight may leave the document's layout out of date.
     [[nodiscard]] bool has_queued_writes_that_may_stale_layout() const;
 
-    // Whether a node in this document has ever carried a blocking wheel event listener. It never
-    // goes back to false: a node that stopped carrying one still has descendants whose inherited
-    // state has to be derived when they move.
-    void set_may_have_blocking_wheel_event_listener() { m_document_core.flags |= RustFFI::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER; }
     // The page's wheel event listener state generation at the newest change to this document's blocking listeners.
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
     void set_wheel_event_listener_state_generation(u64 generation) { m_wheel_event_listener_state_generation = generation; }

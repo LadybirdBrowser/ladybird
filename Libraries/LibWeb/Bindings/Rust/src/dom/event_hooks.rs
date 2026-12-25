@@ -12,7 +12,9 @@ use crate::dom::event::create_trusted_event;
 use crate::dom::event_handlers::add_event_handler_listener;
 use crate::dom::event_listener_invocation::{listener_is_of_world_of_event, run_listener};
 use crate::event_timing::event_timing::{finalize_event_timing_of_dispatch, initialize_event_timing_of_dispatch};
+use crate::gamepad::navigator_gamepad::notify_page_that_window_listens_for_gamepad_events;
 use crate::html::page_transition_event::create_page_transition_event;
+use crate::html::storage::connect_storage_for_storage_event_listener;
 use crate::ui_events::composition_event::create_composition_event;
 use crate::ui_events::focus_event::create_focus_event;
 use crate::ui_events::input_event::{create_beforeinput_event, create_input_event};
@@ -40,5 +42,7 @@ pub(crate) fn register() {
         create_focus_event,
         create_page_transition_event,
         add_event_handler_listener,
+        connect_storage_for_storage_event_listener,
+        notify_page_that_window_listens_for_gamepad_events,
     });
 }

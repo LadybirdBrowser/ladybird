@@ -641,8 +641,6 @@ struct CellConstructionHook<T> {
             if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
                 steps |= NODE_CLASS_HAS_BOX_KIND;
         }
-        if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
-            steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
         if (!IsSame<decltype(&T::adopted_from), void (Node::*)(DOM::Document&)>)
             steps |= NODE_CLASS_HAS_ADOPTING_STEPS;
         return steps;

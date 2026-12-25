@@ -5,8 +5,8 @@
  */
 
 //! The EventTarget that an object of an interface implemented in Rust owns when its interface inherits from
-//! EventTarget, which LibWeb implements in C++ (Libraries/LibWeb/Bindings/RustEventTarget.h). The object's wrappers
-//! hold it as their wrappable, so that the C++ bindings of EventTarget run on it, and its wrappers are the object's.
+//! EventTarget, whose cell C++ makes (Libraries/LibWeb/Bindings/RustEventTarget.h). The object's wrappers hold it as
+//! their wrappable, so that the bindings of EventTarget run on it, and its wrappers are the object's.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -15,7 +15,9 @@ use ak::Utf16FlyString;
 use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::event_handlers;
-use libweb_rust::dom::event_target::EventTargetCell;
+use libweb_rust::dom::event_target::{
+    EVENT_TARGET_IS_RUST_EVENT_TARGET, EventTargetCell, EventTargetOwnerSteps, RustEventTargetCore,
+};
 
 use crate::bindings::callback::{CallbackInterface, event_handler_value};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -31,15 +33,6 @@ use libweb_rust::dom::node::NodeCell;
 
 unsafe extern "C" {
     fn web_bindings_create_event_target() -> *mut c_void;
-    fn web_bindings_set_event_target_owner(
-        event_target: *mut c_void,
-        owner: *mut c_void,
-        steps: &'static EventTargetOwnerSteps,
-    );
-    fn web_bindings_set_event_listener_list_changed_steps(
-        event_target: *mut c_void,
-        steps: &'static EventTargetOwnerSteps,
-    );
     fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
 }
 
@@ -77,27 +70,15 @@ pub(crate) trait EventListenerListChanged: Interface {
     fn event_listener_list_changed(this: Ref<Self>);
 }
 
-/// What the EventTargets of all owners of one type have in common, which they point to rather than each holding a copy:
-/// RustEventTarget::OwnerSteps in Libraries/LibWeb/Bindings/RustEventTarget.h.
-#[repr(C)]
-#[allow(dead_code, reason = "only LibWeb reads the steps")]
-pub(crate) struct EventTargetOwnerSteps {
-    interface_name: u16,
-    get_the_parent: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    event_listener_list_changed: Option<unsafe extern "C" fn(*mut c_void)>,
+unsafe fn get_the_parent_of<T: GetTheParent>(owner: NonNull<c_void>) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: The owner is the one that set_owner() gave, which is the live cell of an object of T.
+    let owner = unsafe { cell_from_abi::<T>(owner.as_ptr()) };
+    owner.get_the_parent().map(|parent| NonNull::from(parent.cell()))
 }
 
-unsafe extern "C" fn get_the_parent_of<T: GetTheParent>(owner: *mut c_void) -> *mut c_void {
-    // SAFETY: LibWeb passes the owner that set_owner() gave it, which is the live cell of an object of T.
-    let owner = unsafe { cell_from_abi::<T>(owner) };
-    owner
-        .get_the_parent()
-        .map_or(core::ptr::null_mut(), |parent| parent.as_ptr())
-}
-
-unsafe extern "C" fn event_listener_list_changed_of<T: EventListenerListChanged>(owner: *mut c_void) {
-    // SAFETY: LibWeb passes the owner that set_owner() gave it, which is the live cell of an object of T.
-    T::event_listener_list_changed(unsafe { cell_from_abi::<T>(owner) });
+unsafe fn event_listener_list_changed_of<T: EventListenerListChanged>(owner: NonNull<c_void>) {
+    // SAFETY: The owner is the one that set_owner() gave, which is the live cell of an object of T.
+    T::event_listener_list_changed(unsafe { cell_from_abi::<T>(owner.as_ptr()) });
 }
 
 struct OwnerStepsOf<T>(core::marker::PhantomData<T>);
@@ -139,18 +120,30 @@ impl CppEventTarget {
         Self(unsafe { CppCell::from_raw(event_target) })
     }
 
+    fn rust_event_target_core(&self) -> &RustEventTargetCore {
+        let cx = on_main_thread(Vm::of_this_thread());
+        assert!(dom_bindings::event_target_has_flag(
+            cx,
+            self.cell(),
+            EVENT_TARGET_IS_RUST_EVENT_TARGET
+        ));
+        // SAFETY: The EventTarget is a live RustEventTarget.
+        unsafe { RustEventTargetCore::of(self.0.non_null()) }
+    }
+
     pub(crate) fn set_owner<T: GetTheParent>(&self, owner: Ref<T>) {
         let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS;
-        // SAFETY: The EventTarget and the owner are live, and the owner keeps the EventTarget alive.
-        unsafe { web_bindings_set_event_target_owner(self.as_ptr(), cell_into_abi(owner), steps) };
+        let owner = NonNull::new(cell_into_abi(owner)).expect("the owner has a cell");
+        // SAFETY: The steps take the live cell of an object of T.
+        unsafe { self.rust_event_target_core().set_owner(owner, steps) };
     }
 
     /// Runs the owner's event_listener_list_changed() whenever the event listener list changes. The owner must be the
     /// one that set_owner() gave.
     pub(crate) fn set_event_listener_list_changed_steps<T: GetTheParent + EventListenerListChanged>(&self) {
         let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS_WITH_EVENT_LISTENER_LIST_CHANGED;
-        // SAFETY: The EventTarget is live.
-        unsafe { web_bindings_set_event_listener_list_changed_steps(self.as_ptr(), steps) };
+        // SAFETY: The steps take the live cell of an object of T, whose interface name they have.
+        unsafe { self.rust_event_target_core().set_owner_steps(steps) };
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {

@@ -8,7 +8,6 @@
 //! the way to the root, has a wheel event listener that can cancel the scroll.
 
 use super::cssom_view::document_element;
-use super::entry_node::EntryNode;
 use super::event_listeners::{EventListenerQuery, event_listener_list_has};
 use super::layout_invalidation::{
     RepaintBackdrop, may_have_layout_box, publish_dom_paint_facts, set_needs_repaint_and_hit_test,
@@ -110,10 +109,4 @@ pub(super) fn update_state_for_subtree(main_thread: &mut MainThread<'_>, root: N
     if any_flipped && marks_subtree {
         set_subtree_needs_repaint(main_thread, root, RepaintBackdrop::No);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_update_blocking_wheel_event_handler_state_for_subtree(root: EntryNode<'_>) {
-    let (mut main_thread, root) = root.enter();
-    update_state_for_subtree(&mut main_thread, root);
 }

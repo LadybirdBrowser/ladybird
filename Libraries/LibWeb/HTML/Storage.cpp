@@ -14,13 +14,7 @@ namespace Web::HTML {
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/exports.rs.
-void web_rust_html_storage_connect(Storage*);
 void web_rust_html_storage_for_each_item(Storage*, void* ctx, void (*on_item)(void*, FlatPtr key, FlatPtr value));
-}
-
-void Storage::connect()
-{
-    web_rust_html_storage_connect(this);
 }
 
 void Storage::for_each_item(Function<void(Utf16String const& key, Utf16String const& value)> const& callback)

@@ -51,16 +51,7 @@ public:
 
     bool dispatch_event(Event&);
 
-    virtual EventTarget* get_parent(Event const&) { return nullptr; }
-
     void erase_all_event_listeners_and_handlers();
-
-    // The steps that follow from adding listener to the event listener list, if added, or from removing it, which
-    // libweb_rust runs only where there are any (see Rust/src/dom/event_listeners.rs).
-    void run_event_listener_list_changed_steps(u8 steps);
-
-    virtual bool has_activation_behavior() const;
-    virtual void activation_behavior(Event const&);
 
     bool has_event_listener(Utf16FlyString const& type) const;
     // Whether the target has a listener of the type whose removed is false and whose passive is not true.
@@ -86,17 +77,10 @@ protected:
     // Says what the target's class is, which its constructor does. See the EVENT_TARGET_* flags.
     void set_event_target_core_flag(u8 flag) { m_event_target_core.flags |= flag; }
 
-    // NB: A class that overrides this sets EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS, without which libweb_rust
-    //     does not run it.
-    virtual void event_listener_list_changed() { }
-
     virtual void visit_edges(Cell::Visitor&) override;
     virtual size_t external_memory_size() const override;
 
 private:
-    template<typename>
-    friend struct GC::CellConstructionHook;
-
     // NB: The core comes first, right after all of the base class (see the static_asserts in EventTarget()). It is in a
     //     union, so that EventTarget(RustMadePrefix) can leave it as libweb_rust made it.
     union {
@@ -122,26 +106,6 @@ private:
         RustFFI::EventTargetData* m_pointer { nullptr };
     };
     DataPointer m_data;
-};
-
-}
-
-namespace GC {
-
-// Tells libweb_rust, as an event target that is no node is constructed, whether its class has a "get the parent" of its
-// own (see Rust/src/dom/event_target.rs). DOM::Node says what a node's class has in a hook of its own.
-template<typename T>
-requires(IsBaseOf<Web::DOM::EventTarget, T> && !IsBaseOf<Web::DOM::Node, T>)
-struct CellConstructionHook<T> {
-    static void did_construct(T& target)
-    {
-        using Web::DOM::Event;
-        using Web::DOM::EventTarget;
-        // NB: The dispatch in libweb_rust asks only nodes whether they have activation behavior.
-        static_assert(IsSame<decltype(&T::has_activation_behavior), bool (EventTarget::*)() const>);
-        if constexpr (!IsSame<decltype(&T::get_parent), EventTarget* (EventTarget::*)(Event const&)>)
-            target.set_event_target_core_flag(Web::DOM::RustFFI::EVENT_TARGET_HAS_GET_THE_PARENT);
-    }
 };
 
 }

@@ -202,20 +202,17 @@ struct NodeClass {
 }
 
 /// A step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
-/// function that runs the step, after that of its base class, or for activation behavior, which the dispatch in
-/// libweb_rust runs itself, which the shell says it has. DOM/NodeClasses.json names those of a shell after its kind, as
-/// in ["shell", "adopting steps"].
+/// function that runs the step, after that of its base class. DOM/NodeClasses.json names those of a shell after its
+/// kind, as in ["shell", "adopting steps"].
 #[derive(Clone, Copy, PartialEq)]
 enum ForwardedStep {
     Adopting,
-    ActivationBehavior,
 }
 
 impl ForwardedStep {
     fn from_name(name: &str) -> Option<Self> {
         match name {
             "adopting steps" => Some(Self::Adopting),
-            "activation behavior" => Some(Self::ActivationBehavior),
             _ => None,
         }
     }
@@ -224,7 +221,6 @@ impl ForwardedStep {
     fn bit(self) -> &'static str {
         match self {
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
-            Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
         }
     }
 
@@ -236,14 +232,6 @@ impl ForwardedStep {
                  {\n        \
                  Base::adopted_from(old_document);\n        \
                  DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);\n    \
-                 }\n"
-            }
-            // NB: Only the C++ callers of has_activation_behavior() reach this, as the dispatch in libweb_rust runs the
-            //     activation behavior that Rust has without asking C++.
-            Self::ActivationBehavior => {
-                "    virtual bool has_activation_behavior() const override\n    \
-                 {\n        \
-                 return DOM::RustFFI::rust_dom_has_activation_behavior(this);\n    \
                  }\n"
             }
         }
@@ -767,6 +755,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "ElementPrefix".to_string(),
         "HTMLElementPrefix".to_string(),
         "MathMLElementPrefix".to_string(),
+        "RustEventTargetPrefix".to_string(),
         "WindowPrefix".to_string(),
         "WorkerGlobalScopePrefix".to_string(),
         "DedicatedWorkerGlobalScopePrefix".to_string(),
@@ -866,6 +855,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("OpaqueCxx", "Web::DOM::OpaqueCxx"),
         // NB: C++ keeps the field as an OwnPtr of its EventTarget::Data, which only it names.
         ("EventTargetDataField", "void*"),
+        // NB: Only Rust reads the field.
+        ("EventTargetOwnerStepsField", "void const*"),
         // NB: C++ keeps the field as an OwnPtr of its Node::RareData, which only it names.
         ("RareDataField", "void*"),
         // NB: C++ only checks whether the field is null.

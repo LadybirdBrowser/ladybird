@@ -23,8 +23,6 @@
 
 namespace Web::Bindings {
 
-class RustInterfaceCell;
-
 // What C++ asks of the wrapper of a wrappable in the main world, which the Rust bindings own, see
 // Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" {
@@ -81,14 +79,6 @@ public:
     [[nodiscard]] virtual Bindings::InterfaceName interface_name() const { VERIFY_NOT_REACHED(); }
     [[nodiscard]] virtual bool implements_interface(Bindings::InterfaceName) const { return false; }
     [[nodiscard]] virtual bool implements_interface(String const&) const { return false; }
-
-    // Whether an object of an interface implemented in Rust owns this object, so that its wrappers are the Rust
-    // object's (Libraries/LibWeb/Bindings/Rust/src/bindings/event_target.rs).
-    [[nodiscard]] virtual bool is_owned_by_rust_interface_object() const { return false; }
-
-    // The object of an interface implemented in Rust that owns this object, whose wrappers are this object's, and the
-    // interface it implements, which the Rust bindings wrap in place of this object.
-    [[nodiscard]] virtual RustInterfaceCell* rust_interface_owner(InterfaceName&) { return nullptr; }
 
     template<typename T>
     requires(IsBaseOf<Wrappable, T> && requires { T::s_interface_name; })

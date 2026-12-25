@@ -13,11 +13,13 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libweb_rust::dom::event_target::EventTargetCell;
 
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::Ref;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
 use crate::gamepad::gamepad::{Gamepad, GamepadDescription, GamepadState, current_high_resolution_time};
@@ -80,6 +82,22 @@ pub(crate) fn fire_a_gamepad_event(vm: &Vm, window: &CppWindow, event_name: &str
     };
     let event = GamepadEvent::create(vm, window.realm(), &Utf16String::from_utf8(event_name), event_init);
     window.as_event_target().dispatch_event(event);
+}
+
+pub(crate) fn notify_page_that_window_listens_for_gamepad_events(window: &EventTargetCell) {
+    let cx = on_main_thread(Vm::of_this_thread());
+    let window = CppWindow::of_event_target(cx, window).expect("the event target is a Window");
+    let document = window.associated_document();
+    if document.navigable().is_none() {
+        return;
+    }
+
+    if !document.is_allowed_to_use_feature(PolicyControlledFeature::Gamepad) {
+        return;
+    }
+
+    // SAFETY: The Window is live.
+    unsafe { web_gamepad_did_start_using_gamepads(window.as_ptr()) };
 }
 
 pub(crate) struct NotAllowedToUseGamepads;

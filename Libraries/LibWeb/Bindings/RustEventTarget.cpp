@@ -22,36 +22,22 @@ GC::Ref<RustEventTarget> RustEventTarget::create()
     return GC::Heap::the().allocate<RustEventTarget>();
 }
 
-void RustEventTarget::set_owner(RustInterfaceCell& owner, OwnerSteps const& steps)
+RustEventTarget::RustEventTarget()
 {
-    VERIFY(!m_owner);
-    m_owner = owner;
-    m_owner_steps = &steps;
-}
+    // NB: Rust reads a RustEventTarget as the RustEventTargetPrefix it starts with.
+    static_assert(offsetof(RustEventTarget, m_core) == offsetof(DOM::RustFFI::RustEventTargetPrefix, core));
 
-DOM::EventTarget* RustEventTarget::get_parent(DOM::Event const&)
-{
-    VERIFY(m_owner);
-    return m_owner_steps->get_the_parent(m_owner.ptr());
-}
+    // NB: The core starts after all of the base class, and not in its tail padding, where only the Itanium ABI could
+    //     place it.
+    static_assert(offsetof(RustEventTarget, m_core) >= sizeof(DOM::EventTarget));
 
-void RustEventTarget::event_listener_list_changed()
-{
-    if (m_owner_steps && m_owner_steps->event_listener_list_changed)
-        m_owner_steps->event_listener_list_changed(m_owner.ptr());
-}
-
-RustInterfaceCell* RustEventTarget::rust_interface_owner(InterfaceName& interface_name)
-{
-    VERIFY(m_owner);
-    interface_name = static_cast<InterfaceName>(m_owner_steps->interface_name);
-    return m_owner.ptr();
+    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_RUST_EVENT_TARGET);
 }
 
 void RustEventTarget::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_owner);
+    visitor.visit(m_core.owner);
 }
 
 }
@@ -63,23 +49,11 @@ using namespace Web::Bindings;
 extern "C" {
 
 RustEventTarget* web_bindings_create_event_target();
-void web_bindings_set_event_target_owner(RustEventTarget*, RustInterfaceCell* owner, RustEventTarget::OwnerSteps const*);
-void web_bindings_set_event_listener_list_changed_steps(RustEventTarget*, RustEventTarget::OwnerSteps const*);
 }
 
 RustEventTarget* web_bindings_create_event_target()
 {
     return RustEventTarget::create().ptr();
-}
-
-void web_bindings_set_event_target_owner(RustEventTarget* event_target, RustInterfaceCell* owner, RustEventTarget::OwnerSteps const* steps)
-{
-    event_target->set_owner(*owner, *steps);
-}
-
-void web_bindings_set_event_listener_list_changed_steps(RustEventTarget* event_target, RustEventTarget::OwnerSteps const* steps)
-{
-    event_target->set_event_listener_list_changed_steps(*steps);
 }
 
 // Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/dom_event_target.rs.

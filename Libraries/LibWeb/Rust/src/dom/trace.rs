@@ -161,6 +161,12 @@ impl ForeignCellMember {
     pub(crate) fn get(&self) -> Option<NonNull<c_void>> {
         member_cell_address(self.0.get())
     }
+
+    /// Stores the cell that starts at `cell`, as GC::Member's assignment does, through the write barrier hook.
+    pub(super) fn set(&self, cell: NonNull<c_void>) {
+        let compressed = libgc_api::member::compress(heap_region_base(), cell.as_ptr().expose_provenance());
+        libgc_api::member::store_member(&self.0, compressed);
+    }
 }
 
 /// An object of an interface that the Rust bindings implement, such as a File, which this crate cannot name. It is held

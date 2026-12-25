@@ -12,6 +12,7 @@
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, MarkedVec, Realm, Throw, Trace, Value, Visitor, Vm};
 use liburl_rust::url::ExcludeFragment;
+use libweb_rust::dom::event_target::EventTargetCell;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
@@ -19,7 +20,7 @@ use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::global_object::{CppWindow, relevant_global_object, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::storage_event::{StorageEvent, StorageEventInit};
@@ -77,6 +78,23 @@ fn window_storage(vm: &Vm, window: &CppWindow, storage_type: StorageType) -> Opt
     match storage_type {
         StorageType::Local => window.local_storage(vm).ok(),
         StorageType::Session => window.session_storage(vm).ok(),
+    }
+}
+
+// A storage event made in another process reaches this one only through the mirror of the map it changed, and a
+// window that has never touched its storage has no mirror. So the moment a window starts listening for storage
+// events, its Storage objects are created, which connects the mirrors and brings the events.
+pub(crate) fn connect_storage_for_storage_event_listener(window: &EventTargetCell) {
+    let vm = Vm::of_this_thread();
+    let window = CppWindow::of_event_target(on_main_thread(vm), window).expect("the event target is a Window");
+    if !window.associated_document().is_fully_active() {
+        return;
+    }
+
+    for storage_type in [StorageType::Local, StorageType::Session] {
+        if let Some(storage) = window_storage(vm, &window, storage_type) {
+            storage.map().connect();
+        }
     }
 }
 
