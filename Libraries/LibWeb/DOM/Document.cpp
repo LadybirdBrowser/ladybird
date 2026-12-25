@@ -3444,59 +3444,10 @@ void Document::queue_navigation_timing_entry()
     HTML::queue_performance_entry(relevant_settings_object(), *m_navigation_timing_entry);
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-finish-loading
 void Document::completely_finish_loading()
 {
-    m_ongoing_navigation_fetch = nullptr;
-
-    // 2. Set document's completely loaded time to the current time.
-    // AD-HOC: Set this unconditionally, even if the document has no navigable yet.
-    //         In the async state machine, documents created during populate may complete
-    //         loading before they are activated. The timestamp must still be recorded so
-    //         that activate_history_entry can detect this and re-trigger the container
-    //         notification steps.
-    if (!is_completely_loaded()) {
-        set_lifecycle_flag(RustFFI::DocumentLifecycleFlag::IsCompletelyLoaded);
-
-        // NB: The requests of this document no longer use the cache mode of its navigation, and neither do the
-        //     navigations of its child navigables, which a process that hosts one reads from its container's state.
-        if (m_navigation_cache_mode != HTTP::CacheMode::Default)
-            report_container_state_of_child_navigables();
-    }
-
-    Layout::RustFFI::rust_svg_begin_timelines_once_loaded(this);
-
-    auto navigable = this->navigable();
-    if (!navigable) {
-        m_completely_loaded_deferred = true;
-        return;
-    }
-    m_completely_loaded_deferred = false;
-
-    navigable->page().client().page_did_change_hosted_navigable_state(navigable->id(), navigable->hosted_state());
-
-    ScopeGuard notify_observers = [this] {
-        notify_each_document_observer([&](auto const& document_observer) {
-            return document_observer.document_completely_loaded();
-        });
-    };
-
-    // 1. Assert: document's browsing context is non-null.
-    VERIFY(browsing_context());
-
-    // NOTE: See the end of shared_declarative_refresh_steps.
-    if (m_active_refresh_timer)
-        m_active_refresh_timer->start();
-
-    // 3. Let container be document's node navigable's container.
-    auto container = navigable->container();
-
-    // NB: The container runs steps 4 and 5 where its document is: here, or in the process hosting the parent's
-    //     document, reached through the UI process, which mirrors that the document is completely loaded.
-    if (container)
-        RustFFI::rust_html_navigable_container_content_navigable_completely_finished_loading(container.ptr());
-    web_page_did_completely_load_document(*this);
-    navigable->page().client().page_did_completely_finish_loading(navigable->id(), *this);
+    RustFFI::rust_html_completely_finish_loading(this);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-cookie
@@ -4318,6 +4269,63 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
 {
     using enum RustFFI::DocumentLifecycleOperation;
     switch (operation) {
+    case AssociateWindow:
+        set_window(HTML::relevant_window(*this));
+        return;
+    case SetActiveDocumentOfBrowsingContext:
+        m_browsing_context->set_active_document(*this);
+        return;
+    case SetActiveWindowOfBrowsingContext:
+        m_browsing_context->set_active_window(HTML::relevant_window(*this));
+        return;
+    case TellBrowserDocumentIsActiveInNavigable:
+        if (navigable()->is_top_level_traversable())
+            page().client().page_did_change_active_document_in_top_level_browsing_context(*this);
+        else
+            page().client().page_did_change_active_document_in_child_navigable(*this);
+        return;
+    case SetExecutionReadyFlag: {
+        auto& settings = HTML::relevant_settings_object(*this);
+        if (!exchange(settings.execution_ready, true))
+            page().client().page_did_set_execution_ready_flag(settings.id);
+        return;
+    }
+    case ReportDeferredFinishedLoading:
+        if (exchange(m_needs_to_call_page_did_load, false))
+            navigable()->page().client().page_did_finish_loading(navigable()->id(), id());
+        return;
+    case TellObserversDocumentBecameActive:
+        if (exchange(m_observers_consider_document_fully_active, true))
+            return;
+        notify_each_document_observer([&](auto const& document_observer) {
+            return document_observer.document_became_active();
+        });
+        return;
+
+    case ForgetNavigationFetch:
+        m_ongoing_navigation_fetch = nullptr;
+        return;
+    case ReportContainerStateOfChildNavigables:
+        if (m_navigation_cache_mode != HTTP::CacheMode::Default)
+            report_container_state_of_child_navigables();
+        return;
+    case ReportHostedNavigableState:
+        navigable()->page().client().page_did_change_hosted_navigable_state(navigable()->id(), navigable()->hosted_state());
+        return;
+    case StartActiveRefreshTimer:
+        if (m_active_refresh_timer)
+            m_active_refresh_timer->start();
+        return;
+    case ReportCompletelyFinishedLoading:
+        web_page_did_completely_load_document(*this);
+        navigable()->page().client().page_did_completely_finish_loading(navigable()->id(), *this);
+        return;
+    case TellObserversDocumentCompletelyLoaded:
+        notify_each_document_observer([&](auto const& document_observer) {
+            return document_observer.document_completely_loaded();
+        });
+        return;
+
     case IncrementTerminationNestingLevel:
         HTML::relevant_agent(*this).event_loop->increment_termination_nesting_level();
         return;
@@ -4351,6 +4359,9 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
     case RenderingPendingDocumentChanged:
         rendering_pending_document_changed(*this);
         return;
+    case QueueInitialVisibilityStateEntry:
+        queue_a_new_visibility_state_entry(visibility_state(), 0);
+        return;
     case QueueVisibilityStateEntry:
         queue_a_new_visibility_state_entry(visibility_state(), HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
         return;
@@ -4362,7 +4373,9 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             return document_observer.document_visibility_state_observer();
         },
             visibility_state());
-        // The page visibility change steps for timers (see Bindings/Rust/src/html/timers.rs).
+        return;
+    case RunPageVisibilityChangeStepsForTimers:
+        // See Bindings/Rust/src/html/timers.rs.
         if (auto window = this->window(); window && &window->associated_document() == this)
             web_html_window_timers_document_visibility_state_changed(*window);
         return;
@@ -4769,68 +4782,13 @@ GC::Ref<DOM::Document> Document::appropriate_template_contents_owner_document()
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
 void Document::make_active()
 {
-    // 1. Let window be document's relevant global object.
-    auto& window = HTML::relevant_window(*this);
-
-    set_window(window);
-
-    // 2. Set document's browsing context's active document to document.
-    m_browsing_context->set_active_document(*this);
-
-    // 3. Set document's browsing context's WindowProxy's [[Window]] internal slot value to window.
-    m_browsing_context->set_active_window(window);
-
-    auto current_navigable = this->navigable();
-    if (current_navigable && current_navigable->is_top_level_traversable()) {
-        page().client().page_did_change_active_document_in_top_level_browsing_context(*this);
-        // NB: A document whose title element was parsed before it became active, such as an error page made from
-        //     inline content, hasn't reported its title yet. It's reported in a task, after the page has learned of
-        //     the new active document, which resets the title it shows.
-        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
-            auto navigable = document->navigable();
-            if (!navigable || !navigable->is_top_level_traversable() || !document->is_active())
-                return;
-            if (auto title = document->title(); !title.is_empty())
-                document->page().client().page_did_change_title(title);
-        }));
-    } else if (current_navigable) {
-        page().client().page_did_change_active_document_in_child_navigable(*this);
-    }
-
-    // 4. Set window's relevant settings object's execution ready flag.
-    auto& window_settings = HTML::relevant_settings_object(window);
-    if (!exchange(window_settings.execution_ready, true))
-        page().client().page_did_set_execution_ready_flag(window_settings.id);
-
-    if (m_needs_to_call_page_did_load) {
-        navigable()->page().client().page_did_finish_loading(navigable()->id(), id());
-        m_needs_to_call_page_did_load = false;
-    }
-
-    if (!m_observers_consider_document_fully_active) {
-        m_observers_consider_document_fully_active = true;
-        notify_each_document_observer([&](auto const& document_observer) {
-            return document_observer.document_became_active();
-        });
-    }
+    RustFFI::rust_html_make_active(this);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#set-the-initial-visibility-state
 void Document::set_initial_visibility_state(HTML::VisibilityState visibility_state)
 {
-    // 1. Set document's visibility state to visibility state.
-    m_document_core.visibility_state = to_underlying(visibility_state);
-    rendering_pending_document_changed(*this);
-    // The Window's timers follow the document's visibility from here on (see Bindings/Rust/src/html/timers.rs).
-    if (auto window = this->window(); window && &window->associated_document() == this)
-        web_html_window_timers_document_visibility_state_changed(*window);
-
-    // 2. Queue a new VisibilityStateEntry whose visibility state is document's visibility state and whose timestamp is 0.
-    queue_a_new_visibility_state_entry(this->visibility_state(), 0);
-
-    // AD-HOC: Record the initial viewport and visual viewport state so that if the viewport changes before the
-    //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
-    RustFFI::rust_dom_record_initial_viewport_sizes(this);
+    RustFFI::rust_html_set_the_initial_visibility_state(this, to_underlying(visibility_state));
 }
 
 CSSPixelRect Document::viewport_rect() const

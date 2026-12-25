@@ -2145,9 +2145,7 @@ pub(crate) fn mpath_attribute_change_steps(
 }
 
 /// Begins the timelines of the SVG document fragments of `document` that waited for it to completely load, as it has.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_begin_timelines_once_loaded(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+pub(crate) fn begin_timelines_once_loaded(document: NodeRef) {
     if let Some(Smil::Document(state)) = smil(document) {
         for time_container in state.time_containers_to_begin.take() {
             time_container.begin(document);
