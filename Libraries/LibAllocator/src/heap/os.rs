@@ -11,14 +11,6 @@ pub(super) fn page_size() -> usize {
     unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
 }
 
-// The libc crate does not expose getentropy on musl. See LibWasm's WASI implementation.
-#[cfg(target_env = "musl")]
-unsafe extern "C" {
-    fn getentropy(buffer: *mut libc::c_void, length: libc::size_t) -> libc::c_int;
-}
-#[cfg(not(any(target_env = "musl", target_os = "macos")))]
-use libc::getentropy;
-
 // The system generator runs in user space, is seeded by the kernel, and
 // reseeds after fork. getentropy would take a system call for every refill.
 #[cfg(target_os = "macos")]
@@ -27,13 +19,27 @@ pub(super) fn random(bytes: &mut [u8; 256]) {
     unsafe { libc::arc4random_buf(bytes.as_mut_ptr().cast(), bytes.len()) };
 }
 
-#[cfg(not(target_os = "macos"))]
+// The C library runs the kernel's generator in user space where it can,
+// which it does not do for getentropy.
+#[cfg(target_os = "linux")]
+pub(super) fn random(bytes: &mut [u8; 256]) {
+    // SAFETY: The buffer is writable for its whole length. No signal
+    // interrupts a request for up to 256 bytes. Abort without allocating
+    // or unwinding if the OS cannot supply the randomness.
+    unsafe {
+        if libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) != bytes.len() as isize {
+            libc::abort();
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(super) fn random(bytes: &mut [u8; 256]) {
     // SAFETY: getentropy accepts at most 256 writable bytes. It either
     // fills the entire buffer or fails. Abort without allocating or
     // unwinding if the OS cannot supply the randomness.
     unsafe {
-        if getentropy(bytes.as_mut_ptr().cast(), bytes.len()) != 0 {
+        if libc::getentropy(bytes.as_mut_ptr().cast(), bytes.len()) != 0 {
             libc::abort();
         }
     }
