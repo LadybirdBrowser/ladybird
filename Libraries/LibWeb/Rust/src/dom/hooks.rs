@@ -2389,6 +2389,9 @@ pub enum MediaTask {
     PauseIfEndedPlayback,
     /// The steps that the text track mode change notification queues, which rust_html_media_element_task_ran() runs.
     NotifyAboutTextTrackChange,
+    /// Has the playback of the element follow its volume, and whether it is muted, which
+    /// rust_html_media_element_task_ran() runs.
+    ApplyAudibility,
     /// The steps of the resource selection algorithm in its first synchronous section, which
     /// rust_html_media_element_task_ran() runs.
     SelectResourceInStableState,
