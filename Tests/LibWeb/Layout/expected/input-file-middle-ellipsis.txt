@@ -11,7 +11,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                   frag 0 from TextNode start: 0, length: 14, rect: [16,11 78.65625x14] baseline: 11
                       "Select file..."
                   TextNode <#text> (not painted)
-            InlineNode <label> at [106.65625,11] [0+0+4 45.5 0+0+0] [0+0+0 14 0+0+0]
+            InlineNode <label> at [106.65625,11] [0+0+4 106.890625 0+0+0] [0+0+0 14 0+0+0]
               frag 0 from TextNode start: 0, length: 17, rect: [106.65625,11 17.1875x14] baseline: 11
                   "No file selected."
               frag 1 from TextNode start: 17, length: 3, rect: [123.84375,11 10.875x14] baseline: 11
@@ -29,7 +29,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                   frag 0 from TextNode start: 0, length: 15, rect: [16,31 86.4375x14] baseline: 11
                       "Select files..."
                   TextNode <#text> (not painted)
-            InlineNode <label> at [114.4375,31] [0+0+4 29.609375 0+0+0] [0+0+0 14 0+0+0]
+            InlineNode <label> at [114.4375,31] [0+0+4 114.671875 0+0+0] [0+0+0 14 0+0+0]
               frag 0 from TextNode start: 0, length: 18, rect: [114.4375,31 8.5625x14] baseline: 11
                   "No files selected."
               frag 1 from TextNode start: 18, length: 3, rect: [123,31 10.875x14] baseline: 11
@@ -47,7 +47,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                   frag 0 from TextNode start: 0, length: 14, rect: [16,51 78.65625x14] baseline: 11
                       "Select file..."
                   TextNode <#text> (not painted)
-            InlineNode <label> at [106.65625,51] [0+0+4 48.9375 0+0+0] [0+0+0 14 0+0+0]
+            InlineNode <label> at [106.65625,51] [0+0+4 220.609375 0+0+0] [0+0+0 14 0+0+0]
               frag 0 from TextNode start: 0, length: 34, rect: [106.65625,51 18.546875x14] baseline: 11
                   "a-file-with-a-rather-long-name.txt"
               frag 1 from TextNode start: 34, length: 3, rect: [125.203125,51 10.875x14] baseline: 11
@@ -65,7 +65,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                   frag 0 from TextNode start: 0, length: 15, rect: [16,71 86.4375x14] baseline: 11
                       "Select files..."
                   TextNode <#text> (not painted)
-            InlineNode <label> at [114.4375,71] [0+0+4 26.703125 0+0+0] [0+0+0 14 0+0+0]
+            InlineNode <label> at [114.4375,71] [0+0+4 104.828125 0+0+0] [0+0+0 14 0+0+0]
               frag 0 from TextNode start: 0, length: 17, rect: [114.4375,71 26.703125x14] baseline: 11
                   "2 files selected."
               TextNode <#text> (not painted)
@@ -93,7 +93,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                   frag 0 from TextNode start: 0, length: 15, rect: [16,111 86.4375x14] baseline: 11
                       "Select files..."
                   TextNode <#text> (not painted)
-            InlineNode <label> at [114.4375,111] [0+0+4 37.859375 0+0+0] [0+0+0 14 0+0+0]
+            InlineNode <label> at [114.4375,111] [0+0+4 220.609375 0+0+0] [0+0+0 14 0+0+0]
               frag 0 from TextNode start: 0, length: 34, rect: [114.4375,111 13.1875x14] baseline: 11
                   "a-file-with-a-rather-long-name.txt"
               frag 1 from TextNode start: 34, length: 3, rect: [127.625,111 10.875x14] baseline: 11
