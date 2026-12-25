@@ -492,7 +492,6 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
 extern "C" {
 void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
 void web_html_parser_perform_pre_progress_microtask_checkpoint();
-void web_html_parser_set_document_encoding(DOM::Document&, ReadonlyBytes encoding_name);
 void web_html_parser_set_document_source(DOM::Document&, FlatPtr source);
 void web_html_parser_defer_resume_check(HTMLParser&);
 }
@@ -526,11 +525,6 @@ extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(parser), [](HTMLParser& self) {
         Parser::rust_html_parser_run_resume_check(&self);
     }));
-}
-
-extern "C" void web_html_parser_set_document_encoding(DOM::Document& document, ReadonlyBytes encoding_name)
-{
-    document.set_encoding(Utf16String::from_ascii_without_validation(encoding_name));
 }
 
 extern "C" void web_html_parser_set_document_source(DOM::Document& document, FlatPtr source)

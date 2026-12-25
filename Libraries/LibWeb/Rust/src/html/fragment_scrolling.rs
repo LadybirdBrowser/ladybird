@@ -17,6 +17,7 @@ use core::cell::{Cell, OnceCell, RefCell};
 use core::ptr::NonNull;
 use std::rc::Rc;
 
+use ak::Utf16View;
 use libgc_api::{Trace, Visitor};
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
@@ -64,7 +65,6 @@ unsafe extern "C" {
     fn web_dom_document_scroll_to_the_beginning(document: RawNodeRef);
     /// https://wicg.github.io/scroll-to-text-fragment/#urls-in-ua-features
     fn web_dom_document_update_text_fragment_indication_visibility(document: RawNodeRef, visible: bool);
-    fn web_dom_document_has_text_directive_allowing_mime_type(document: RawNodeRef) -> bool;
     fn web_dom_document_browsing_context_group_has_multiple_contexts(document: RawNodeRef) -> bool;
 }
 
@@ -233,6 +233,12 @@ fn dismiss_text_fragment_indication(main_thread: &mut MainThread<'_>, document: 
     clear_pending_text_directives(main_thread, document);
 }
 
+/// https://wicg.github.io/scroll-to-text-fragment/#text-directive-allowing-mime-type
+fn has_text_directive_allowing_mime_type(document: NodeRef) -> bool {
+    let content_type = Utf16View::from(document.document_core().content_type().units());
+    content_type == "text/html" || content_type == "text/plain"
+}
+
 /// https://wicg.github.io/scroll-to-text-fragment/#check-if-a-text-directive-can-be-scrolled
 pub(crate) fn check_if_a_text_directive_can_be_scrolled(
     main_thread: &mut MainThread<'_>,
@@ -256,8 +262,7 @@ pub(crate) fn check_if_a_text_directive_can_be_scrolled(
         );
 
     // 4. If document's content type is not a text directive allowing MIME type, return false.
-    // SAFETY: The document is live.
-    if !unsafe { web_dom_document_has_text_directive_allowing_mime_type(document) } {
+    if !has_text_directive_allowing_mime_type(document) {
         return false;
     }
 

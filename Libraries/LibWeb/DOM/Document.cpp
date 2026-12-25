@@ -409,7 +409,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     auto document = Document::create<HTML::HTMLDocument>(browsing_context->page(), *window);
     document->set_window(*window);
     document->set_document_type(type);
-    document->m_content_type = move(content_type);
+    document->set_content_type(move(content_type));
     document->set_origin(initialization.origin);
     document->set_browsing_context(browsing_context);
     RustFFI::rust_dom_document_set_navigable_awaiting_activation(document.ptr(), navigation_params.navigable.ptr());
@@ -439,8 +439,10 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     // NOTE: Non-standard: Pull out the Last-Modified header for use in the lastModified property.
     if (auto maybe_last_modified = navigation_params.response->header_list()->get("Last-Modified"sv); maybe_last_modified.has_value()) {
         // rfc9110, 8.8.2: The Last-Modified header field must be in GMT time zone.
-        // document->m_last_modified is in local time zone.
-        document->m_last_modified = AK::UnixDateTime::parse("%a, %d %b %Y %H:%M:%S GMT"sv, maybe_last_modified.value(), true);
+        if (auto last_modified = AK::UnixDateTime::parse("%a, %d %b %Y %H:%M:%S GMT"sv, maybe_last_modified.value(), true); last_modified.has_value()) {
+            document->m_document_core.last_modified = last_modified->milliseconds_since_epoch();
+            document->m_document_core.has_last_modified = true;
+        }
     }
 
     // NOTE: Non-standard: Pull out the Content-Language header to determine the document's language.
@@ -486,7 +488,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //     3. If referrer is a URL record, then set document's referrer to the serialization of referrer.
     // NB: initialization holds the referrer only if the request is non-null and its referrer is a URL.
     if (initialization.referrer.has_value())
-        document->m_referrer = utf16_string_from_url_ascii(initialization.referrer->serialize());
+        document->set_referrer(utf16_string_from_url_ascii(initialization.referrer->serialize()));
 
     if (initialization.text_directive_user_activation)
         RustFFI::rust_html_set_text_directive_user_activation(document.ptr());
@@ -584,13 +586,6 @@ bool Document::check_if_a_text_directive_can_be_scrolled(Optional<URL::Origin> c
         can_be_scrolled = check(&origin);
     });
     return can_be_scrolled;
-}
-
-// https://wicg.github.io/scroll-to-text-fragment/#text-directive-allowing-mime-type
-bool RustFFI::web_dom_document_has_text_directive_allowing_mime_type(Node* document)
-{
-    auto const& content_type = as<Document>(*document).content_type();
-    return content_type == "text/html"_utf16_fly_string || content_type == "text/plain"_utf16_fly_string;
 }
 
 bool RustFFI::web_dom_document_browsing_context_group_has_multiple_contexts(Node* document)
@@ -2914,19 +2909,6 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
     return HTML::relevant_settings_object_of_global_scope(*m_relevant_global_event_target);
 }
 
-RustFfiHtmlUtf16View RustFFI::web_dom_document_encoding(Node const* node)
-{
-    auto const& document = as<Document>(*node);
-    if (!document.has_encoding())
-        return {};
-    return HTML::utf16_view_to_ffi(document.encoding().value().utf16_view());
-}
-
-bool RustFFI::web_dom_document_content_type_is_xhtml(Node* document)
-{
-    return as<Document>(*document).content_type() == u"application/xhtml+xml"sv;
-}
-
 void* RustFFI::web_dom_document_shared_element_data_cache(Node* document)
 {
     return as<Document>(*document).shared_element_data_cache();
@@ -2943,11 +2925,6 @@ bool RustFFI::web_dom_documents_have_same_relevant_settings_object(Node* a, Node
 }
 
 // NB: What the script elements ask of documents, see Rust/src/html/script.rs.
-size_t RustFFI::web_dom_document_encoding_or_default(Node* document)
-{
-    return as<Document>(*document).encoding_or_default().into_raw();
-}
-
 void RustFFI::web_dom_document_schedule_html_parser_end_check(Node* document)
 {
     as<Document>(*document).schedule_html_parser_end_check();
@@ -3358,7 +3335,7 @@ Utf16String Document::dump_dom_tree_as_json() const
 
 void Document::set_referrer(Utf16String referrer)
 {
-    m_referrer = move(referrer);
+    m_document_core.referrer = move(referrer);
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
@@ -5157,12 +5134,6 @@ void Document::remove_replaced_animations()
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
-Utf16FlyString Document::design_mode() const
-{
-    // The designMode getter steps are to return "on" if this's design mode enabled is true; otherwise "off".
-    return design_mode_enabled_state() ? "on"_utf16_fly_string : "off"_utf16_fly_string;
-}
-
 WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)
 {
     // 1. Let value be the given value, converted to ASCII lowercase.

@@ -177,8 +177,6 @@ unsafe extern "C" {
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
     fn web_html_parser_defer_resume_check(parser: &HtmlParser);
-    #[cfg(not(test))]
-    fn web_html_parser_set_document_encoding(document: &NodeCell, encoding_name: ak::Span<'_, u8>);
     /// Records `source`, the raw word of a live string, as the source of `document`.
     fn web_html_parser_set_document_source(document: &NodeCell, source: usize);
 
@@ -2167,10 +2165,10 @@ pub extern "C" fn rust_html_active_parser(document: EntryNode<'_>) -> Option<Non
     active_parser(document)
 }
 
-#[cfg(not(test))]
 pub(crate) fn set_document_encoding(document: NodeRef, encoding: &str) {
-    // SAFETY: The document is live, and C++ copies the name.
-    unsafe { web_html_parser_set_document_encoding(document.cell(), ak::Span::new(encoding.as_bytes())) };
+    document
+        .document_core()
+        .set_encoding(ak::Utf16String::from_ascii(encoding.as_bytes()));
 }
 
 pub(crate) fn set_document_source(document: NodeRef, source: &ak::Utf16String) {

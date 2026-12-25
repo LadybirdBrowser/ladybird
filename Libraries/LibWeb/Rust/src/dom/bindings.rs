@@ -2483,6 +2483,39 @@ pub fn document_ready_state(cx: impl OnMainThread, this: &NodeCell) -> DocumentR
     node(cx, this).document_core().readiness()
 }
 
+pub fn serialized_document_url(_cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    document_steps::serialized_document_url(this)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
+pub fn document_referrer(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    node(cx, this).document_core().referrer().to_utf16_string()
+}
+
+/// https://dom.spec.whatwg.org/#concept-document-content-type
+pub fn document_content_type(cx: impl OnMainThread, this: &NodeCell) -> Utf16FlyString {
+    node(cx, this).document_core().content_type().to_fly_string()
+}
+
+/// https://dom.spec.whatwg.org/#concept-document-content-type
+pub fn set_document_content_type(cx: impl OnMainThread, this: &NodeCell, content_type: Utf16FlyString) {
+    node(cx, this).document_core().set_content_type(content_type);
+}
+
+pub fn document_encoding_or_default(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    node(cx, this).document_core().encoding_or_default()
+}
+
+pub fn document_last_modified(cx: impl OnMainThread, this: &NodeCell) -> Option<i64> {
+    node(cx, this).document_core().last_modified()
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#design-mode-enabled
+pub fn document_design_mode_enabled(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (main_thread, document) = main_thread_and_node(cx, this);
+    document.read(&main_thread).core().is_in_editable_subtree()
+}
+
 /// https://dom.spec.whatwg.org/#concept-child-text-content
 #[inline(always)]
 pub fn child_text_content(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {

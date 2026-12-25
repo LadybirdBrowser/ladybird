@@ -20,15 +20,6 @@
 
 namespace Web::DOM {
 
-// The strings of a document that web_dom_document_string() reads.
-enum class DocumentString : u8 {
-    URL,
-    CharacterSet,
-    ContentType,
-    Referrer,
-    DesignMode,
-};
-
 // The objects of a document that web_dom_document_object() reads.
 enum class DocumentObject : u8 {
     FontComputer,
@@ -38,8 +29,6 @@ enum class DocumentObject : u8 {
 extern "C" {
 
 // Called by Bindings/Rust/src/dom/document.rs.
-FlatPtr web_dom_document_string(Document*, DocumentString);
-bool web_dom_document_last_modified(Document*, i64* milliseconds_since_epoch);
 FlatPtr web_dom_document_cookie_string(Document*);
 void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
 bool web_dom_document_set_design_mode(RustFFI::HookException*, Document*, FlatPtr value);
@@ -48,38 +37,11 @@ Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
-void web_dom_document_set_content_type(Document*, FlatPtr content_type);
 void web_dom_document_set_origin(Document*, URL::FFI::FfiOrigin const*);
 
 // Called by Bindings/Rust/src/css/font_face_set.rs.
 void web_css_record_loading_fonts(Document const&, size_t count);
 void web_css_update_layout_for_fonts(Document&, bool skip_if_running);
-
-FlatPtr web_dom_document_string(Document* document, DocumentString which)
-{
-    switch (which) {
-    case DocumentString::URL:
-        return document->url_string_for_bindings().to_raw_leaked();
-    case DocumentString::CharacterSet:
-        return document->character_set().to_raw_leaked();
-    case DocumentString::ContentType:
-        return document->content_type().to_utf16_string().to_raw_leaked();
-    case DocumentString::Referrer:
-        return Utf16String { document->referrer() }.to_raw_leaked();
-    case DocumentString::DesignMode:
-        return document->design_mode().to_utf16_string().to_raw_leaked();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool web_dom_document_last_modified(Document* document, i64* milliseconds_since_epoch)
-{
-    auto last_modified = document->last_modified();
-    if (!last_modified.has_value())
-        return false;
-    *milliseconds_since_epoch = last_modified->milliseconds_since_epoch();
-    return true;
-}
 
 FlatPtr web_dom_document_cookie_string(Document* document)
 {
@@ -137,11 +99,6 @@ HTML::WindowProxy* web_dom_document_default_view(Document* document)
 void web_dom_document_exit_picture_in_picture(Document* document, WebIDL::Promise* promise)
 {
     document->exit_picture_in_picture(*promise);
-}
-
-void web_dom_document_set_content_type(Document* document, FlatPtr content_type)
-{
-    document->set_content_type(Utf16FlyString { Utf16String::from_raw(content_type) });
 }
 
 void web_dom_document_set_origin(Document* document, URL::FFI::FfiOrigin const* origin)
