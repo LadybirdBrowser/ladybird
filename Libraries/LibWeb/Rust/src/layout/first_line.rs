@@ -540,13 +540,17 @@ impl LayoutNodeArena {
                 if !text.is_empty() && !is_collapsed {
                     return Some(FirstInlineContent::OnLine);
                 }
-            } else if is_first_letter_box(data) {
-                // NB: The letter comes from the first line even where it floats and leaves that line empty.
+            } else if is_first_letter_box(data)
+                || (data.kind.get() == NodeKind::BreakNode
+                    && !style.is_some_and(|style| style.is_absolutely_positioned()))
+            {
                 return Some(FirstInlineContent::OnLine);
-            } else if node_facts::node_is_out_of_flow(data, style)
+            } else if data.kind.get() == NodeKind::WordBreakOpportunityNode
+                || node_facts::node_is_out_of_flow(data, style)
                 || node_facts::kind_is_svg_resource_box(data.kind.get())
             {
-                // Neither forms a line.
+                child = data.next_sibling.get();
+                continue;
             } else if node_facts::node_is_fragmented_inline(data, style) {
                 if let Some(content) = self.first_inline_content(child) {
                     return Some(content);
