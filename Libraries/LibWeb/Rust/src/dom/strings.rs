@@ -512,28 +512,51 @@ pub unsafe fn string_hash(raw: usize) -> u32 {
 
 /// The hash AK gives a string with the code units `units`, as AK::Utf16View::hash() works it out.
 pub fn units_hash(units: &Utf16StringUnits<'_>) -> u32 {
-    #[inline(always)]
-    fn step(hash: u32, unit: u32) -> u32 {
-        let hash = hash.wrapping_add(unit);
-        let hash = hash.wrapping_add(hash << 10);
-        hash ^ (hash >> 6)
-    }
     // OPTIMIZATION: Each storage is hashed in a loop of its own, rather than through an iterator chained over both.
-    let (length, mut hash) = match *units {
+    let (length, hash) = match *units {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => (
             units.len(),
-            units.iter().fold(0, |hash, &unit| step(hash, u32::from(unit))),
+            units
+                .iter()
+                .fold(0, |hash, &unit| units_hash_step(hash, u32::from(unit))),
         ),
         Utf16StringUnits::Utf16(units) => (
             units.len(),
-            units.iter().fold(0, |hash, &unit| step(hash, u32::from(unit))),
+            units
+                .iter()
+                .fold(0, |hash, &unit| units_hash_step(hash, u32::from(unit))),
         ),
     };
     if length == 0 {
         return 0;
     }
-    hash = hash.wrapping_add(hash << 3);
-    hash ^= hash >> 11;
+    finish_units_hash(hash)
+}
+
+/// The hash units_hash() works out for the characters of `literal`, for constants.
+pub const fn ascii_literal_hash(literal: &str) -> u32 {
+    assert!(literal.is_ascii() && !literal.is_empty());
+    let bytes = literal.as_bytes();
+    let mut hash = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        hash = units_hash_step(hash, bytes[index] as u32);
+        index += 1;
+    }
+    finish_units_hash(hash)
+}
+
+#[inline(always)]
+const fn units_hash_step(hash: u32, unit: u32) -> u32 {
+    let hash = hash.wrapping_add(unit);
+    let hash = hash.wrapping_add(hash << 10);
+    hash ^ (hash >> 6)
+}
+
+#[inline(always)]
+const fn finish_units_hash(hash: u32) -> u32 {
+    let hash = hash.wrapping_add(hash << 3);
+    let hash = hash ^ (hash >> 11);
     hash.wrapping_add(hash << 15)
 }
 

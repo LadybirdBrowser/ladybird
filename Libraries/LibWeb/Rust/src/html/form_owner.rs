@@ -19,6 +19,7 @@
 //! NB: Other engines keep the same shape: a weak pointer to the form owner in the element's rare data, and an ordered
 //!     vector of the listed elements on the form.
 
+use crate::dom::attributes::literal_name_filter_bit;
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ptr::NonNull;
@@ -45,7 +46,6 @@ use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
-use crate::dom::strings::units_hash;
 use crate::dom::subtree_insertion_scope::nearest_inclusive_form_ancestor_of_parent_of_inserted_subtree;
 use crate::dom::subtree_insertion_scope::parent_of_inserted_subtree;
 use crate::html::custom_element_reactions::enqueue_a_form_associated_callback_reaction;
@@ -458,8 +458,8 @@ fn form_attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -
     // OPTIMIZATION: The subtree name filter of the element holds the bit of the local name of each of its attributes,
     //               as DOM::Element's name_filter_bit() works it out, which rules out a form attribute on most elements
     //               without a walk of the attribute list.
-    let form_name_filter_bit = 1u64 << (units_hash(&Utf16StringUnits::Ascii(b"form")) % 64);
-    if element.subtree_name_filter() & form_name_filter_bit == 0 {
+    const FORM_FILTER_BIT: u64 = literal_name_filter_bit("form");
+    if element.subtree_name_filter() & FORM_FILTER_BIT == 0 {
         return None;
     }
     Some(attribute(element, ak::fly_string_raw!("form"))?.units())
