@@ -229,6 +229,23 @@ impl Chunk {
         (start..start + self.size).contains(&(address as usize))
     }
 
+    /// Overwrites the `size` bytes of code at `start` with breakpoint instructions, so that a stale pointer to the code
+    /// runs into one of them instead of the old code. This is only done with a protection key, as changing the
+    /// protection of the pages each time code is freed is expensive.
+    fn overwrite_freed_code(&self, start: *mut u8, size: usize) {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+        if self.has_protection_key {
+            const INT3: u8 = 0xcc;
+            let key = protection_key::key().expect("a chunk with a protection key has one");
+            protection_key::set_writable(key, true);
+            // SAFETY: The code lies in the chunk, which this thread can write now, and nothing runs it anymore.
+            unsafe { start.write_bytes(INT3, size) };
+            protection_key::set_writable(key, false);
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")))]
+        let _ = (start, size);
+    }
+
     /// Gives the memory of the pages from `start` to `end` back to the system. They hold no code.
     fn release_pages(&self, start: usize, end: usize) {
         #[cfg(target_os = "macos")]
@@ -249,8 +266,15 @@ impl Chunk {
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {
+            // NB: MADV_FREE keeps the pages mapped until the kernel needs them, so code written to them before then takes
+            //     no page faults. Only pages without old code may stay executable (see `overwrite_freed_code()`).
+            let advice = if self.has_protection_key {
+                libc::MADV_FREE
+            } else {
+                libc::MADV_DONTNEED
+            };
             // SAFETY: The pages lie in the chunk, and no code runs in them.
-            let result = unsafe { libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED) };
+            let result = unsafe { libc::madvise(start as *mut libc::c_void, end - start, advice) };
             assert_eq!(result, 0, "releasing JIT code memory failed");
         }
     }
@@ -470,6 +494,11 @@ impl CodeAllocator {
         start
     }
 
+    fn free_code(&mut self, start: *mut u8, size: usize) {
+        self.chunks[self.chunk_index_of(start)].overwrite_freed_code(start, size);
+        self.free(start, size);
+    }
+
     fn free(&mut self, start: *mut u8, size: usize) {
         let size = align_up(size, ALLOCATION_ALIGNMENT);
         let chunk = self.chunk_index_of(start);
@@ -622,7 +651,7 @@ impl ExecutableMemory {
 
 impl Drop for ExecutableMemory {
     fn drop(&mut self) {
-        self.allocator.borrow_mut().free(self.address, self.size);
+        self.allocator.borrow_mut().free_code(self.address, self.size);
     }
 }
 
