@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<script>internals.setAutoplayPolicy("block-audio");</script>
+<script src="../include.js"></script>
+<div id="host"></div>
+<script>
+    const source = "../../../Assets/test-webm.webm";
+
+    function removeThenMute(media) {
+        media.removeAttribute("muted");
+        media.muted = true;
+    }
+
+    function create(tag, attributes = "") {
+        host.innerHTML = `<${tag} autoplay loop muted ${attributes} src="${source}"></${tag}>`;
+        return host.firstChild;
+    }
+
+    function clone() {
+        const copy = create("video").cloneNode();
+        host.replaceChildren(copy);
+        return copy;
+    }
+
+    async function settled(media) {
+        if (media.readyState < HTMLMediaElement.HAVE_ENOUGH_DATA)
+            await new Promise(resolve => media.addEventListener("canplaythrough", resolve, { once: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+
+    async function playing(media) {
+        if (media.paused)
+            await new Promise(resolve => media.addEventListener("playing", resolve, { once: true }));
+    }
+
+    function report(name, media) {
+        println(`${name}: ${media.muted ? "muted" : "not muted"}, ${media.paused ? "paused" : "playing"}`);
+    }
+
+    asyncTest(async done => {
+        const beforeLoading = [
+            ["video, attribute removed, then muted", () => create("video"), removeThenMute],
+            ["audio, attribute removed, then muted", () => create("audio"), removeThenMute],
+            ["preload=none, attribute removed, then muted", () => create("video", "preload=none"), removeThenMute],
+            ["clone, attribute removed, then muted", clone, removeThenMute],
+            ["video, unmuted, then muted", () => create("video"), media => { media.muted = false; media.muted = true; }],
+            ["video, muted, then attribute removed", () => create("video"), media => { media.muted = true; media.removeAttribute("muted"); }],
+            ["video, attribute removed, then added", () => create("video"), media => { media.removeAttribute("muted"); media.setAttribute("muted", ""); }],
+            ["video, attribute removed", () => create("video", "preload=auto"), media => media.removeAttribute("muted")],
+            ["video, unmuted", () => create("video", "preload=auto"), media => { media.muted = false; }],
+        ];
+        for (const [name, make, change] of beforeLoading) {
+            const media = make();
+            change(media);
+            await settled(media);
+            report(`before loading: ${name}`, media);
+        }
+
+        const whilePlaying = [
+            ["video, attribute removed, then muted", "video", removeThenMute, "timeupdate"],
+            ["audio, attribute removed, then muted", "audio", removeThenMute, "timeupdate"],
+            ["video, attribute removed", "video", media => media.removeAttribute("muted"), "pause"],
+            ["audio, attribute removed", "audio", media => media.removeAttribute("muted"), "pause"],
+            ["video, unmuted", "video", media => { media.muted = false; }, "pause"],
+        ];
+        for (const [name, tag, change, expectedEvent] of whilePlaying) {
+            const media = create(tag);
+            await playing(media);
+            change(media);
+            await new Promise(resolve => media.addEventListener(expectedEvent, resolve, { once: true }));
+            report(`while playing: ${name}`, media);
+        }
+        done();
+    });
+</script>
