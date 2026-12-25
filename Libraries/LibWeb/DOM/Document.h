@@ -731,11 +731,6 @@ public:
     CSS::NamespaceStyleSheets namespace_style_sheets() const { return m_namespace_style_sheets; }
     void require_namespace_style_sheet(CSS::NamespaceStyleSheets);
 
-    // Whether a form or fieldset element has ever connected. It is not cleared, so a document that never
-    // held one can skip the removal-time bookkeeping that only such an element makes necessary.
-    // NB: The flag is in the document's core, where libweb_rust reads it.
-    bool has_form_or_fieldset_element() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT; }
-
     bool parser_cannot_change_the_mode() const { return m_parser_cannot_change_the_mode; }
     void set_parser_cannot_change_the_mode(bool parser_cannot_change_the_mode) { m_parser_cannot_change_the_mode = parser_cannot_change_the_mode; }
 

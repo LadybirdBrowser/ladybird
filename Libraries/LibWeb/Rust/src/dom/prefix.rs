@@ -405,6 +405,8 @@ pub const HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK: u8 = 0b11;
 pub const HTML_ELEMENT_STATE_CLICK_IN_PROGRESS: u8 = 1 << 2;
 pub const HTML_ELEMENT_STATE_POPOVER_SHOWING: u8 = 1 << 3;
 pub const HTML_ELEMENT_STATE_POPOVER_SHOWING_OR_HIDING: u8 = 1 << 4;
+/// Whether the element is a form or fieldset element that its node document counts as connected.
+const HTML_ELEMENT_STATE_COUNTED_AS_CONNECTED_FORM_OR_FIELDSET: u8 = 1 << 5;
 /// The state of a new element: the inherit content editable state, and no flag.
 pub const HTML_ELEMENT_STATE_OF_NEW_ELEMENT: u8 = 3;
 const _: () = assert!(HTML_ELEMENT_STATE_OF_NEW_ELEMENT == CONTENT_EDITABLE_STATE_INHERIT);
@@ -745,6 +747,15 @@ impl HTMLElementPrefix {
     pub(crate) fn set_popover_showing_or_hiding(&self, value: bool) {
         self.set_state(HTML_ELEMENT_STATE_POPOVER_SHOWING_OR_HIDING, value);
     }
+
+    /// Whether the node document of the form or fieldset element counts it, see form::note_connected().
+    pub(crate) fn counted_as_connected_form_or_fieldset(&self) -> bool {
+        self.has_state(HTML_ELEMENT_STATE_COUNTED_AS_CONNECTED_FORM_OR_FIELDSET)
+    }
+
+    pub(crate) fn set_counted_as_connected_form_or_fieldset(&self, value: bool) {
+        self.set_state(HTML_ELEMENT_STATE_COUNTED_AS_CONNECTED_FORM_OR_FIELDSET, value);
+    }
 }
 
 impl MathMLElementPrefix {
@@ -873,7 +884,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 216 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(
-    size_of::<DocumentPrefix>() == 592
+    size_of::<DocumentPrefix>() == 600
         && offset_of!(DocumentPrefix, tree_versions) == 96
         && offset_of!(DocumentPrefix, core) == 112
 );

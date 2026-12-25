@@ -271,11 +271,44 @@ pub(crate) fn is_form_control(form: NodeRef, element: NodeRef) -> bool {
     !is_image_button(element) && is_listed(element) && form_owner(element) == Some(form)
 }
 
+/// Has the node document of `element`, a form or fieldset element whose insertion steps run, count it where it is
+/// connected. While a document counts none, no control in it has to look for a form or a fieldset among its ancestors.
+// NB: The element remembers whether it was counted, as script that runs between the steps of the nodes of a subtree can
+//     remove it before its insertion steps ran.
+pub(super) fn note_connected(element: NodeRef) {
+    let html_element = element.html_element_prefix().expect("the element is an HTML element");
+    if element.is_connected() && !html_element.counted_as_connected_form_or_fieldset() {
+        html_element.set_counted_as_connected_form_or_fieldset(true);
+        element.document_core().form_or_fieldset_element_connected();
+    }
+}
+
+/// Has the node document of `element`, a form or fieldset element whose removing steps run, no longer count it.
+pub(super) fn note_removed(element: NodeRef) {
+    // NB: Script that runs between the steps of the nodes of a subtree can insert it again before its removing steps ran.
+    if !element.is_connected() {
+        note_disconnected(element, element.document());
+    }
+}
+
+/// Has `document`, the node document that `element`, a form or fieldset element, leaves, no longer count it.
+fn note_disconnected(element: NodeRef, document: NodeRef) {
+    let html_element = element.html_element_prefix().expect("the element is an HTML element");
+    if html_element.counted_as_connected_form_or_fieldset() {
+        html_element.set_counted_as_connected_form_or_fieldset(false);
+        document.document_core().form_or_fieldset_element_disconnected();
+    }
+}
+
+/// The adopting steps of form and fieldset elements. The old document only still counts the element if script adopted it
+/// before its removing steps ran.
+pub(crate) fn adopting_steps(_main_thread: &mut MainThread<'_>, element: NodeRef, old_document: NodeRef) {
+    note_disconnected(element, old_document);
+}
+
 /// The insertion steps of form elements.
 pub(crate) fn insertion_steps(_main_thread: &mut MainThread<'_>, form: NodeRef) {
-    if form.is_connected() {
-        form.document_core().set_has_form_or_fieldset_element();
-    }
+    note_connected(form);
     let core = form_core(form);
     set_default_button_for_style(core, default_button(form));
     core.default_button_for_style_initialized.set(true);
@@ -289,6 +322,8 @@ pub(crate) fn removing_steps(
     _: NodeRef,
     old_root: NodeRef,
 ) {
+    note_removed(removed_node);
+
     // The form HTML element removing steps, given removedNode, isSubtreeRoot, and oldAncestor, are:
 
     // 1. For each form-associated element element that is an inclusive descendant of oldAncestor's root and whose form

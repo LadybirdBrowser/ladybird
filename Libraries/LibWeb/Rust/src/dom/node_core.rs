@@ -552,9 +552,6 @@ pub const DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS: u8 = 1 << 3;
 pub const DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE: u8 = 1 << 4;
 /// Whether the counter style registries of the document's style scopes need to be settled again.
 pub const DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE: u8 = 1 << 5;
-/// Whether a form or fieldset element has ever connected to the document. Its insertion steps set this
-/// before those of the controls inside it. Disconnecting the element leaves the bit set.
-pub const DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT: u8 = 1 << 7;
 
 // The flags of a document's core that concern document.open(), document.write(), the loads of iframes and the expect
 // links that may block its rendering, a bit each in its open flags byte.
@@ -782,6 +779,9 @@ pub struct DocumentCore {
     parser_generation: Cell<u64>,
     /// The HTML parser associated with the document, or null.
     parser: HtmlParserMember,
+    /// How many form and fieldset elements are connected with the document as their node document, see
+    /// form::note_connected().
+    connected_form_and_fieldset_count: Cell<u32>,
     /// How deeply calls of document.write() on the document nest, see Bindings/Rust/src/dom/document.rs.
     document_write_depth: Cell<u8>,
     /// The DOCUMENT_OPEN_* flags.
@@ -878,7 +878,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 480);
+const _: () = assert!(size_of::<DocumentCore>() == 488);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -899,6 +899,7 @@ impl DocumentCore {
             window: WindowMember(EventTargetMember::null()),
             current_script: ElementMember::new(None),
             registered_observer_appends: Cell::new(0),
+            connected_form_and_fieldset_count: Cell::new(0),
             live_ranges: WeakCoreListField::empty(),
             node_iterators: WeakCoreListField::empty(),
             node_tree_version: Cell::new(0),
@@ -1482,13 +1483,21 @@ impl DocumentCore {
         &self.shadow_roots
     }
 
+    /// Whether a form or fieldset element is connected to the document. The insertion steps of the element count it
+    /// before those of the controls inside it run.
+    #[inline(always)]
     pub(crate) fn has_form_or_fieldset_element(&self) -> bool {
-        self.extra_flags.get() & DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT != 0
+        self.connected_form_and_fieldset_count.get() != 0
     }
 
-    pub(crate) fn set_has_form_or_fieldset_element(&self) {
-        self.extra_flags
-            .set(self.extra_flags.get() | DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT);
+    pub(crate) fn form_or_fieldset_element_connected(&self) {
+        self.connected_form_and_fieldset_count
+            .set(self.connected_form_and_fieldset_count.get() + 1);
+    }
+
+    pub(crate) fn form_or_fieldset_element_disconnected(&self) {
+        self.connected_form_and_fieldset_count
+            .set(self.connected_form_and_fieldset_count.get() - 1);
     }
 
     /// Whether the document is to publish the areas of the image maps of its images again, which it then no longer is.

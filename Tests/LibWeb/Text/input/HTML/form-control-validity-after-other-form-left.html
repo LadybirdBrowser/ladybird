@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<style>
+    :is(form, fieldset):valid { color: rgb(0, 128, 0); }
+    :is(form, fieldset):invalid { color: rgb(255, 0, 0); }
+</style>
+<div id="container">
+    <form id="first"><fieldset><p><input required></p></fieldset></form>
+    <form id="second"><input required></form>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const first = document.getElementById("first");
+        const second = document.getElementById("second");
+        const fieldset = first.querySelector("fieldset");
+        const describe = element => `${element.matches(":valid")} ${getComputedStyle(element).color}`;
+        const report = message => println(`${message}: form ${describe(first)}, fieldset ${describe(fieldset)}`);
+
+        report("Initially");
+
+        // A form that leaves must not make the document forget the ones that stay.
+        second.remove();
+        first.querySelector("p").remove();
+        report("After the control left");
+
+        container.remove();
+        fieldset.innerHTML = "<p><input required></p>";
+        document.body.append(container);
+        report("After the container came back with a control");
+
+        fieldset.innerHTML = "";
+        report("After the control left again");
+    });
+</script>

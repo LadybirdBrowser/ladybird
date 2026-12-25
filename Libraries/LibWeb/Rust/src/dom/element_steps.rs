@@ -636,6 +636,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(field_set::attribute_change_steps)
             .ignoring_id_and_class()
             .with_insertion_steps(field_set::insertion_steps)
+            .with_removing_steps(field_set::removing_steps)
+            .with_adopting_steps(form::adopting_steps)
             .with_children_changed_steps(field_set::children_changed_steps),
     ),
     (NodeClassId::HTMLFontElement, html::FONT),
@@ -645,7 +647,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_payload(&form::PAYLOAD)
             .with_attribute_change_steps(form::attribute_change_steps)
             .with_insertion_steps(form::insertion_steps)
-            .with_removing_steps(form::removing_steps),
+            .with_removing_steps(form::removing_steps)
+            .with_adopting_steps(form::adopting_steps),
     ),
     (
         NodeClassId::HTMLFrameSetElement,

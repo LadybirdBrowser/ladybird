@@ -1,0 +1,4 @@
+Initially: form false rgb(255, 0, 0), fieldset false rgb(255, 0, 0)
+After the control left: form true rgb(0, 128, 0), fieldset true rgb(0, 128, 0)
+After the container came back with a control: form false rgb(255, 0, 0), fieldset false rgb(255, 0, 0)
+After the control left again: form true rgb(0, 128, 0), fieldset true rgb(0, 128, 0)
