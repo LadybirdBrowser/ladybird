@@ -1,0 +1,20 @@
+:style(opacity: 0.5): applied
+ { opacity: 0.5 }: applied
+:style(opacity: 0.5; background: linear-gradient(red, blue)): applied
+:style(opacity: 0.5; background-image: none): applied
+:style(opacity: 0.5; background: var(--color, red)): applied
+:style(opacity: 0.5; content: "{"): applied
+:style(opacity: 0.5; background: url(image.png)): ignored
+:style(opacity: 0.5; background: URL('image.png')): ignored
+:style(opacity: 0.5; background: url(data:image/png,)): ignored
+:style(opacity: 0.5; background: u\72l(image.png)): ignored
+:style(opacity: 0.5; background: src("image.png")): ignored
+:style(opacity: 0.5; background: image-set("image.png" 1x)): ignored
+:style(opacity: 0.5; background: -webkit-image-set("image.png" 1x)): ignored
+:style(opacity: 0.5; --image: url(image.png); background: var(--image)): ignored
+:style(opacity: 0.5; cursor: url(image.png), auto): ignored
+:style(opacity: 0.5; /* comment */): ignored
+:style(opacity: 0.5 } #target { color: red): ignored
+:style(opacity: 0.5; content: "): ignored
+ { opacity: 0.5; background: url(image.png) }: ignored
+{ opacity: 0.5; background: url(image.png) } a: ignored
