@@ -193,7 +193,7 @@ Optional<Proxy const&> ProxyConfiguration::proxy_for(URL::URL const& url) const
 
     if (!proxy || !proxy->has_value() || !url.host().has_value())
         return {};
-    if (is_excluded(url.serialized_host()))
+    if (url.host()->is_loopback_or_localhost() || is_excluded(url.serialized_host()))
         return {};
     return **proxy;
 }
