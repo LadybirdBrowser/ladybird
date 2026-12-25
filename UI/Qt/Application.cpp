@@ -2013,19 +2013,40 @@ void Application::remember_open_file(QString const& path, WebView::IsPrivate is_
     settings().set_last_open_directory(ak_byte_string_from_qstring(QFileInfo(path).absolutePath()), is_private);
 }
 
-Optional<URL::URL> Application::choose_file_to_open(QWidget* parent, WebView::IsPrivate is_private)
+void Application::show_open_file_picker(QWidget* parent, QString const& title, QString const& name_filter, WebView::IsPrivate is_private, Function<void(QUrl const&)> on_chosen)
 {
+    // NB: A page can close its tab or window, and so destroy the parent, while the user is choosing. The picker must
+    //     not run an event loop of its own then, as a platform's native picker is destroyed inside that loop.
     auto directory = qstring_from_ak_string(settings().last_open_directory(is_private));
-    auto filename = QFileDialog::getOpenFileUrl(parent, "Open file", QUrl::fromLocalFile(directory), "All Files (*.*)");
-    remember_open_file(filename.toLocalFile(), is_private);
-    return ak_url_from_qurl(filename);
+    auto* dialog = new QFileDialog(parent, title, directory, name_filter);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setFileMode(QFileDialog::ExistingFile);
+
+    QObject::connect(dialog, &QDialog::finished, dialog, [dialog, is_private, on_chosen = move(on_chosen)](int result) {
+        auto urls = dialog->selectedUrls();
+        if (result != QDialog::Accepted || urls.isEmpty())
+            return;
+        remember_open_file(urls.first().toLocalFile(), is_private);
+        on_chosen(urls.first());
+    });
+
+    dialog->open();
+}
+
+void Application::choose_file_to_open(QWidget* parent, WebView::IsPrivate is_private, Function<void(URL::URL)> on_chosen)
+{
+    show_open_file_picker(parent, "Open file", "All Files (*.*)", is_private, [on_chosen = move(on_chosen)](QUrl const& file) {
+        if (auto url = ak_url_from_qurl(file); url.has_value())
+            on_chosen(url.release_value());
+    });
 }
 
 void Application::open_file()
 {
     if (!m_active_window) {
-        if (auto url = choose_file_to_open(nullptr, WebView::IsPrivate::No); url.has_value())
-            new_window({ url.release_value() });
+        choose_file_to_open(nullptr, WebView::IsPrivate::No, [this](URL::URL url) {
+            new_window({ move(url) });
+        });
         return;
     }
 
