@@ -435,9 +435,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
     bool is_focusable() const;
 
-    // https://html.spec.whatwg.org/multipage/links.html#api-for-hyperlink-elements:extract-an-origin
-    virtual Optional<URL::Origin> extract_an_origin() const override;
-
     Layout::NodeWithStyle* pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
     Layout::NodeWithStyle* pseudo_element_unsafe_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
 

@@ -134,7 +134,6 @@ bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
-bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
 // The wrapper world of the host defined data of a realm.
 void* web_bindings_wrapper_world(HostDefined* host_defined, bool* is_main_world)
@@ -437,18 +436,6 @@ u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* 
             return 0; }, [&](GC::Ref<WebIDL::DOMException> const& exception) -> u8 {
             *dom_exception = exception.ptr();
             return 1; }, [](WebIDL::PendingJavaScriptException const&) -> u8 { return 2; });
-}
-
-// https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin
-bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
-{
-    auto origin = wrappable->extract_an_origin();
-    if (!origin.has_value())
-        return false;
-    URL::RustIntegration::lend_origin_to_ffi(*origin, [&](URL::FFI::FfiOrigin const& ffi_origin) {
-        on_origin(ctx, &ffi_origin);
-    });
-    return true;
 }
 
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*))

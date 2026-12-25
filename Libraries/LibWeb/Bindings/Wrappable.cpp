@@ -16,11 +16,6 @@ Wrappable::Wrappable(EmbedderTypeIdIsWritten tag)
 {
 }
 
-Optional<URL::Origin> Wrappable::extract_an_origin() const
-{
-    return {};
-}
-
 void Wrappable::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);

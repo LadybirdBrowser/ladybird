@@ -48,13 +48,4 @@ unsafe extern "C" {
         window_proxy: *mut c_void,
         wrapper_world: *mut c_void,
     ) -> *mut c_void;
-
-    /// Runs the extract an origin operation, https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin, of
-    /// an implementation object of LibWeb's C++, given as its Bindings::Wrappable, and calls `on_origin` with the
-    /// origin, which it lends for the call, if that is not null. Returns whether it called `on_origin`.
-    pub(crate) fn web_bindings_extract_an_origin(
-        wrappable: *mut c_void,
-        ctx: *mut c_void,
-        on_origin: unsafe extern "C" fn(*mut c_void, *const liburl_rust::FfiOrigin),
-    ) -> bool;
 }

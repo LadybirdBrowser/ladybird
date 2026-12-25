@@ -205,7 +205,6 @@ public:
     bool is_svg_script_element() const { return fast_is<SVG::SVGScriptElement>(); }
     bool is_svg_style_element() const { return fast_is<SVG::SVGStyleElement>(); }
     bool is_svg_svg_element() const { return fast_is<SVG::SVGSVGElement>(); }
-    bool is_svg_a_element() const { return fast_is<SVG::SVGAElement>(); }
     bool is_svg_gradient_element() const { return fast_is<SVG::SVGGradientElement>(); }
     bool is_svg_pattern_element() const { return fast_is<SVG::SVGPatternElement>(); }
     bool is_svg_clip_path_element() const { return fast_is<SVG::SVGClipPathElement>(); }

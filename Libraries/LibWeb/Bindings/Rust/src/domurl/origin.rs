@@ -9,15 +9,17 @@
 use ak::Utf16String;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Trace, Value, Vm, is_host_instance_of, wrappable_of};
+use libjs_rust::api::{Trace, Value, is_host_instance_of, wrappable_of};
 use liburl_rust::origin::{OpaqueOriginKind, Origin as OriginValue};
-use liburl_rust::{BasicParseOptions, FfiOrigin, basic_parse};
+use liburl_rust::{BasicParseOptions, basic_parse};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node_class::NodeClassId;
 
 use super::url::URL;
 use crate::bindings::conversions::{to_dom_string, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_event_target::{DomEventTarget, web_bindings_window_of_window_proxy};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
-use crate::bindings::services::web_bindings_extract_an_origin;
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::message_event::MessageEvent;
@@ -49,7 +51,7 @@ impl Origin {
         // 1. If value is a platform object:
         //     1. Let origin be the result of executing value's extract an origin operation.
         //     2. If origin is not null, then return a new Origin object whose origin is origin.
-        if let Some(origin) = extract_an_origin(cx.vm(), value) {
+        if let Some(origin) = extract_an_origin(cx, value) {
             return Ok(allocate(cx.vm(), |_| Self { origin }));
         }
 
@@ -95,7 +97,7 @@ impl Origin {
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin
-fn extract_an_origin(vm: &Vm, value: Value) -> Option<OriginValue> {
+fn extract_an_origin(cx: &BrandedCallContext<'_>, value: Value) -> Option<OriginValue> {
     if !value.is_object() {
         return None;
     }
@@ -115,9 +117,8 @@ fn extract_an_origin(vm: &Vm, value: Value) -> Option<OriginValue> {
         return implementation_of::<ExtendableMessageEvent>(object).extract_an_origin();
     }
 
-    unsafe extern "C" fn on_origin(ctx: *mut core::ffi::c_void, ffi_origin: *const FfiOrigin) {
-        // SAFETY: ctx is the result below, and LibWeb lends the origin for the call.
-        unsafe { *ctx.cast::<Option<OriginValue>>() = Some((*ffi_origin).to_origin()) };
+    if let Some(element) = DomNode::of_wrapper(&object, NodeClassId::Element) {
+        return dom_bindings::element_extract_an_origin(cx, element.cell());
     }
 
     // NB: IDL only ever sees a WindowProxy, but its Window extracts the origin.
@@ -131,12 +132,6 @@ fn extract_an_origin(vm: &Vm, value: Value) -> Option<OriginValue> {
     }?;
 
     // SAFETY: The object that the wrappable is the implementation of keeps it alive.
-    if let Some(global_scope) = unsafe { DomEventTarget::global_scope_of_wrappable(vm, wrappable) } {
-        return window_or_worker_global_scope::extract_an_origin(&global_scope, vm);
-    }
-
-    let mut origin = None;
-    // SAFETY: The object that the wrappable is the implementation of keeps it alive, and the result outlives the call.
-    unsafe { web_bindings_extract_an_origin(wrappable.as_ptr(), (&raw mut origin).cast(), on_origin) };
-    origin
+    let global_scope = unsafe { DomEventTarget::global_scope_of_wrappable(cx.vm(), wrappable) }?;
+    window_or_worker_global_scope::extract_an_origin(&global_scope, cx.vm())
 }

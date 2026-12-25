@@ -352,24 +352,6 @@ Utf16String Element::hyperlink_href() const
     return Utf16String::adopt_raw(RustFFI::rust_html_hyperlink_href(this));
 }
 
-Optional<URL::Origin> Element::extract_an_origin() const
-{
-    if (!is_html_anchor_element() && !is_html_area_element() && !is_svg_a_element() && !is_mathml_anchor_element())
-        return Base::extract_an_origin();
-
-    // NB: libweb_rust keeps the url of the element, see Rust/src/html/hyperlink.rs, and lends it here once it has
-    //     reinitialized it.
-    Optional<URL::Origin> origin;
-    RustFFI::rust_html_hyperlink_lend_url(this, &origin, [](void* context, void const* rust_url) {
-        URL::URL url;
-        url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(rust_url));
-        // 1. If this's url is null, then return null.
-        // 2. Return this's url's origin.
-        *static_cast<Optional<URL::Origin>*>(context) = url.origin();
-    });
-    return origin;
-}
-
 // https://html.spec.whatwg.org/multipage/links.html#hyperlink-referrer-policy
 ReferrerPolicy::ReferrerPolicy Element::hyperlink_referrer_policy() const
 {
