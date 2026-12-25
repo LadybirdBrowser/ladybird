@@ -208,15 +208,6 @@ pub(super) fn set_descendant_roots(node: NodeRef, mut visit: impl FnMut(NodeRef)
     }
 }
 
-/// Makes the root of `node`, which has just joined a parent's children, the root of every node of its subtree, for the
-/// C++ steps of inserting it that read the root of a node below it before the walk that would give it its root, see
-/// SubtreeRoots::RootOnly. Where the nodes have their root already, they keep it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_settle_subtree_roots(node: EntryNode<'_>) {
-    let (_, node) = node.enter();
-    set_descendant_roots(node, |_| {});
-}
-
 /// Appends `node`, a node that the fragment parser just made, which has no parent and no children, to the children of
 /// `parent`, an element that the parser made and has not inserted yet.
 ///

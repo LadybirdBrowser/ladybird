@@ -14,6 +14,7 @@
 //! each mousedown event at it to rust_html_input_date_time_fields_mousedown(). The fields are the span elements among the children of the
 //! container, in order, each holding one text node, and the text nodes between them are the separators.
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::entry_node::EntryNode;
 use crate::html::html_input_element::is_mutable;
@@ -714,7 +715,7 @@ fn did_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
     update_elements(main_thread, input);
     // AD-HOC: Whether the fields describe bad input changes which validity pseudo-classes match, even when the
     //         value stays empty.
-    hooks::invalidate_style_after_validity_change(main_thread, input);
+    invalidate_after_validity_change(main_thread, input);
     commit_value(main_thread, input, new_value);
 }
 
@@ -740,7 +741,7 @@ fn commit_value(main_thread: &mut MainThread<'_>, input: NodeRef, new_value: ak:
     // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
     // [...] any time the user commits the change, [...] set its user validity to true
     core.set(TEXT_CONTROL_USER_VALIDITY, true);
-    hooks::invalidate_style_after_validity_change(main_thread, input);
+    invalidate_after_validity_change(main_thread, input);
 
     // and fire an event named change at the input element, with the bubbles attribute initialized to true.
     fire_an_event(main_thread, input, CHANGE, EVENT_INIT_BUBBLES);

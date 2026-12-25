@@ -24,6 +24,7 @@ use core::sync::atomic::Ordering;
 use ak::Utf16StringUnits;
 use libgc_api::Trace;
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::set_an_attribute_value;
@@ -36,7 +37,6 @@ use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps::ChildrenChangeKind;
-use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -722,7 +722,7 @@ fn update_an_options_nearest_ancestor_select(main_thread: &mut MainThread<'_>, o
         // AD-HOC: Skipping the algorithm skips the validity update it ends with. But an option that isn't selected
         //         changes which option is the placeholder label option when it comes first in the list of options,
         //         and so whether a required select is suffering from being missing.
-        hooks::invalidate_style_after_validity_change(main_thread, new_select);
+        invalidate_after_validity_change(main_thread, new_select);
     }
 
     // 4. Set option's cached nearest ancestor select element to newSelect.

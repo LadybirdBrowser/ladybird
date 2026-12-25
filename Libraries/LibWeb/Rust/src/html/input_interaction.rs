@@ -14,6 +14,7 @@ use crate::css::css_enums::direction;
 use crate::css::css_enums::writing_mode;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::css_pixels::CssPixels;
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
 use crate::dom::cssom_view::MouseEventGeometry;
@@ -473,7 +474,7 @@ pub(crate) fn did_pick_color(
     text_control_core(&input).set(TEXT_CONTROL_USER_VALIDITY, true);
 
     // AD-HOC: Setting the user validity changes which of the :user-valid and :user-invalid pseudo-classes match.
-    hooks::invalidate_style_after_validity_change(main_thread, input);
+    invalidate_after_validity_change(main_thread, input);
 
     // and fire an event named change at the input element, with the bubbles attribute initialized to true.
     fire_an_event(main_thread, input, CHANGE, EVENT_INIT_BUBBLES);

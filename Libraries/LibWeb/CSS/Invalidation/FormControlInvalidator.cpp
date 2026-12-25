@@ -9,10 +9,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/SubtreeInsertionScope.h>
-#include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLFieldSetElement.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
 
 namespace Web::CSS::Invalidation {
 
@@ -43,44 +39,18 @@ void record_validity_states(DOM::Element& element)
     StyleEngineFFI::style_engine_record_validity_state_facts(&element);
 }
 
-void invalidate_style_after_form_control_left(DOM::Node& old_ancestor)
-{
-    for (GC::Ptr<DOM::Element> ancestor = as_if<DOM::Element>(old_ancestor); ancestor; ancestor = ancestor->parent_element()) {
-        if (is<HTML::HTMLFormElement>(*ancestor) || is<HTML::HTMLFieldSetElement>(*ancestor))
-            defer_validity_states(*ancestor);
-    }
 }
 
-void invalidate_style_after_validity_change(DOM::Element& element)
+namespace Web::CSS {
+
+void StyleEngineFFI::web_css_record_validity_states(DOM::Node const* element)
 {
-    record_validity_states(element);
+    Invalidation::record_validity_states(const_cast<DOM::Element&>(as<DOM::Element>(*element)));
+}
 
-    if (auto* html_element = as_if<HTML::HTMLElement>(element)) {
-        if (auto* form = HTML::form_owner(*html_element))
-            defer_validity_states(*form);
-    }
-
-    // OPTIMIZATION: The ancestors of an element that is not connected are not connected either, and so none of them
-    //               can record a state.
-    if (!element.is_connected())
-        return;
-
-    // OPTIMIZATION: A connected fieldset element tells its node document that it has one as it connects, which it does
-    //               before the insertion steps reach its descendants, so the ancestors of an element in a document
-    //               without one hold no fieldset element.
-    if (!element.document().has_form_or_fieldset_element())
-        return;
-
-    auto* subtree_insertion_scope = element.document().subtree_insertion_scope();
-    for (auto ancestor = element.parent_element(); ancestor; ancestor = ancestor->parent_element()) {
-        if (subtree_insertion_scope && ancestor.ptr() == &subtree_insertion_scope->parent()) {
-            for (auto const& fieldset : subtree_insertion_scope->inclusive_fieldset_ancestors_of_parent())
-                defer_validity_states(fieldset);
-            return;
-        }
-        if (is<HTML::HTMLFieldSetElement>(*ancestor))
-            defer_validity_states(*ancestor);
-    }
+void StyleEngineFFI::web_css_defer_validity_states(DOM::Node const* element)
+{
+    defer_validity_states(const_cast<DOM::Element&>(as<DOM::Element>(*element)));
 }
 
 }

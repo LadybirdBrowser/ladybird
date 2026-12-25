@@ -15,6 +15,7 @@
 //! that differs from the raw value, in its TextAreaCore, along with the value before the first user edit that no change
 //! event has committed yet, and the parts of the shadow tree that shows the value.
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
@@ -421,7 +422,7 @@ fn replace_value(
         return false;
     }
     // AD-HOC: Changing the value may change which validity pseudo-classes match.
-    hooks::invalidate_style_after_validity_change(main_thread, text_area);
+    invalidate_after_validity_change(main_thread, text_area);
     show_value(main_thread, text_area);
     text_area_step(
         main_thread,
@@ -522,7 +523,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeR
     set_raw_value(main_thread, text_area, value, CarriageReturns::Possible);
 
     // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
-    hooks::invalidate_style_after_validity_change(main_thread, text_area);
+    invalidate_after_validity_change(main_thread, text_area);
     show_value(main_thread, text_area);
 }
 
@@ -880,7 +881,7 @@ pub(crate) fn attribute_change_steps(
     // AD-HOC: A change to any of these attributes can change whether the element satisfies its constraints, and
     //         therefore which validity pseudo-classes match.
     if matches!(local_name, b"required" | b"maxlength" | b"minlength") {
-        hooks::invalidate_style_after_validity_change(main_thread, text_area);
+        invalidate_after_validity_change(main_thread, text_area);
     }
 }
 

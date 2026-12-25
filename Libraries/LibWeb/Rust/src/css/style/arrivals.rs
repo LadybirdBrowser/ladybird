@@ -883,10 +883,15 @@ pub(crate) fn record_connected_node_waits_to_arrive(main_thread: &MainThread<'_>
     }
 }
 
-/// Notes that the subtree under `root`, which connects, waits to arrive.
+/// See [`record_subtree_connecting`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_subtree_connecting(root: EntryNode<'_>) {
     let (_, root) = root.enter();
+    record_subtree_connecting(root);
+}
+
+/// Notes that the subtree under `root`, which connects, waits to arrive.
+pub(crate) fn record_subtree_connecting(root: NodeRef) {
     if let Some(parent) = root.parent()
         && let Some(host) = tracking_host(&parent)
     {

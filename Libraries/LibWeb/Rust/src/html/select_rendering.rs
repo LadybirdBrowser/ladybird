@@ -13,6 +13,7 @@
 //! its options in place, through a slot that is assigned its option, optgroup and hr children manually, and gives
 //! each option a shadow tree of its own that shows its label.
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::LentNode;
@@ -656,7 +657,7 @@ fn send_select_update_notifications(main_thread: &mut MainThread<'_>, select: No
     // 1. Set the select element's user validity to true.
     // AD-HOC: Setting the user validity changes which of the :user-valid and :user-invalid pseudo-classes match.
     select::set_flag(select, SELECT_USER_VALIDITY, true);
-    hooks::invalidate_style_after_validity_change(main_thread, select);
+    invalidate_after_validity_change(main_thread, select);
 
     // 2. Run update a select's selectedcontent given element.
     crate::html::selected_content::update_a_selects_selectedcontent(main_thread, select);

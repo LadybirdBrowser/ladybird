@@ -10,6 +10,7 @@
 //! An element keeps its custom validity error message, and a form-associated custom element its validity flags, its
 //! validation message and its validation anchor, in its rarer extras.
 
+use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::bindings;
 use crate::dom::dispatch::{EVENT_INIT_CANCELABLE, INVALID, fire_an_event};
 use crate::dom::entry_node::EntryNode;
@@ -515,7 +516,7 @@ pub(crate) fn set_custom_validity(main_thread: &mut MainThread<'_>, element: Nod
     set_custom_validity_error_message(main_thread, element, error);
 
     // AD-HOC: Setting a custom validity error changes which validity pseudo-classes match.
-    hooks::invalidate_style_after_validity_change(main_thread, element);
+    invalidate_after_validity_change(main_thread, element);
 }
 
 /// The validation message that C++ shows the user for `element`, which passes to the caller as a raw reference.
