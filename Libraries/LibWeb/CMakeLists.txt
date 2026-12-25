@@ -302,7 +302,6 @@ set(SOURCES
     MediaSession/MediaSession.cpp
     MediaSourceExtensions/MediaSource.cpp
     MixedContent/SettingsObject.cpp
-    NavigationTiming/PerformanceNavigationTiming.cpp
     NotificationsAPI/Notification.cpp
     Page/EventHandler.cpp
     Page/Page.cpp

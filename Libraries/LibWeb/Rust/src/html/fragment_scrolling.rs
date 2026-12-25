@@ -885,10 +885,9 @@ pub(crate) fn set_pending_text_directives(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_set_text_directive_user_activation(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    ensure_document_fragment(&mut main_thread, document)
+/// https://wicg.github.io/scroll-to-text-fragment/#document-text-directive-user-activation
+pub(crate) fn set_text_directive_user_activation(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    ensure_document_fragment(main_thread, document)
         .text_directive_user_activation
         .set(true);
 }

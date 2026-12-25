@@ -6,23 +6,18 @@
 
 //! PerformanceNavigationTiming, https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Wrappable, allocate, inherits};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
-use crate::resource_timing::performance_resource_timing::{
-    CacheState, PerformanceResourceTiming, ResponseBodyInfo, ResponseBodyInfoAbi,
-};
+use crate::resource_timing::performance_resource_timing::{CacheState, PerformanceResourceTiming, ResponseBodyInfo};
 
 /// https://w3c.github.io/navigation-timing/#dom-navigationtimingtype
 #[derive(Clone, Copy)]
@@ -33,7 +28,7 @@ pub(crate) enum NavigationTimingType {
 }
 
 impl NavigationTimingType {
-    fn from_abi(navigation_type: u8) -> Self {
+    pub(crate) fn from_abi(navigation_type: u8) -> Self {
         match navigation_type {
             0 => Self::Navigate,
             1 => Self::Reload,
@@ -173,11 +168,9 @@ impl PerformanceNavigationTiming {
 
 // https://w3c.github.io/navigation-timing/#dfn-create-the-navigation-timing-entry
 #[expect(clippy::too_many_arguments, reason = "these are the inputs of the algorithm")]
-fn create_the_navigation_timing_entry(
+pub(crate) fn create_the_navigation_timing_entry(
     vm: &Vm,
-    realm: Gc<Realm>,
-    document: CppDocument,
-    document_url: Utf16String,
+    document: &CppDocument,
     timing_info: CppFetchTimingInfo,
     redirect_count: u16,
     navigation_type: NavigationTimingType,
@@ -186,7 +179,7 @@ fn create_the_navigation_timing_entry(
     response_status: u16,
 ) {
     // 1. Let global be document's relevant global object.
-    // NB: The realm is that of global.
+    let realm = document.relevant_settings_object().realm();
 
     // 2. Let navigationTimingEntry be a new PerformanceNavigationTiming object in global's realm.
     // 3. Setup the resource timing entry for navigationTimingEntry given "navigation", document's URL, fetchTiming,
@@ -194,7 +187,7 @@ fn create_the_navigation_timing_entry(
     let resource_timing = PerformanceResourceTiming::setup_the_resource_timing_entry(
         realm,
         Utf16String::from_utf8("navigation"),
-        document_url,
+        dom_bindings::serialized_document_url(on_main_thread(vm), document.cell()),
         timing_info,
         cache_mode,
         body_info,
@@ -229,42 +222,4 @@ fn create_the_navigation_timing_entry(
 
     // 12. Add navigationTimingEntry to global's performance entry buffer.
     PerformanceTimeline::of(vm, realm).add_performance_entry(vm, &entry, false);
-}
-
-/// https://w3c.github.io/navigation-timing/#dfn-create-the-navigation-timing-entry
-///
-/// # Safety
-///
-/// `realm` must be the live realm of the document's relevant global object, `document` a live
-/// Document, `timing_info` a fetch timing info that LibWeb hands over a reference to, and `document_url` and the content
-/// type of `body_info` raw AK::Utf16Strings that LibWeb hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_navigation_timing_create_the_navigation_timing_entry(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    document: &LentCppCell<cpp_class::Document>,
-    document_url: Utf16String,
-    timing_info: *mut c_void,
-    redirect_count: u16,
-    navigation_type: u8,
-    cache_mode: u8,
-    body_info: ResponseBodyInfoAbi,
-    response_status: u16,
-) {
-    let vm = settings.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    // SAFETY: The caller passes a live Document, hands over the timing info and the strings.
-    unsafe {
-        create_the_navigation_timing_entry(
-            vm,
-            realm,
-            CppDocument::from_lent(document),
-            document_url,
-            CppFetchTimingInfo::adopt(timing_info),
-            redirect_count,
-            NavigationTimingType::from_abi(navigation_type),
-            CacheState::from_abi(cache_mode),
-            body_info.into_body_info(),
-            response_status,
-        );
-    }
 }

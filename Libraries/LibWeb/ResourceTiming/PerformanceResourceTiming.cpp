@@ -24,7 +24,7 @@ ResponseBodyInfoABI response_body_info_to_abi(Fetch::Infrastructure::Response::B
     };
 }
 
-u8 cache_state_to_abi(Optional<Fetch::Infrastructure::Response::CacheState> const& cache_state)
+static u8 cache_state_to_abi(Optional<Fetch::Infrastructure::Response::CacheState> const& cache_state)
 {
     if (!cache_state.has_value())
         return 0;

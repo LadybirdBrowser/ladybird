@@ -227,7 +227,7 @@ impl CppNavigable {
         unsafe { web_html_navigable_is_top_level_traversable(self.0.as_ptr()) }
     }
 
-    fn as_navigable_ref(&self) -> NavigableRef {
+    pub(crate) fn as_navigable_ref(&self) -> NavigableRef {
         // SAFETY: The cell keeps the navigable alive.
         unsafe { NavigableRef::from_cell(self.0.non_null()) }
     }

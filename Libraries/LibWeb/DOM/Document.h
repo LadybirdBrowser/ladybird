@@ -190,7 +190,9 @@ public:
         HTML
     };
 
-    static WebIDL::ExceptionOr<GC::Ref<Document>> create_and_initialize(Type, Utf16FlyString content_type, HTML::NavigationParams const&, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery = {});
+    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
+    static GC::Ref<Document> create_and_initialize(Type, Utf16FlyString const& content_type, HTML::NavigationParams const&, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery = {});
+    void initialize_from_navigation_params(HTML::NavigationParams const&);
 
     [[nodiscard]] static GC::Ref<Document> create(Page&, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url = URL::about_blank());
     template<typename T>

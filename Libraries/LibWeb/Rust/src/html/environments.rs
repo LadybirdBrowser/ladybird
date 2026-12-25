@@ -205,6 +205,16 @@ impl EnvironmentSettingsObjectCore {
     pub fn agent_cluster_is_origin_keyed(&self) -> bool {
         self.agent_cluster_is_origin_keyed.get()
     }
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-creation-url
+    pub fn set_creation_url(&self, creation_url: Url) {
+        *self.state().creation_url.borrow_mut() = creation_url;
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#is-origin-keyed
+    pub fn set_agent_cluster_is_origin_keyed(&self, is_origin_keyed: bool) {
+        self.agent_cluster_is_origin_keyed.set(is_origin_keyed);
+    }
 }
 
 fn create_state(algorithms: EnvironmentSettingsObjectAlgorithms) -> NonNull<EnvironmentSettingsObjectState> {
@@ -346,7 +356,7 @@ pub unsafe extern "C" fn rust_html_environment_settings_object_set_creation_url(
     creation_url: &RustUrl,
 ) {
     // SAFETY: Guaranteed by the caller.
-    *core.state().creation_url.borrow_mut() = unsafe { creation_url.to_url() };
+    core.set_creation_url(unsafe { creation_url.to_url() });
 }
 
 /// Calls `on_url` unless the URL is null.

@@ -85,7 +85,7 @@ pub(crate) unsafe fn realm_execution_context_of_cell(cell: NonNull<c_void>) -> N
 /// # Safety
 ///
 /// As for realm_execution_context_of_cell().
-unsafe fn realm_of_cell(cell: NonNull<c_void>) -> Gc<Realm> {
+pub(crate) unsafe fn realm_of_cell(cell: NonNull<c_void>) -> Gc<Realm> {
     // SAFETY: Guaranteed by the caller, and the cell keeps the context and its realm alive.
     unsafe { realm_execution_context_of_cell(cell).as_ref() }
         .realm()

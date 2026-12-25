@@ -1,4 +1,11 @@
 /*
+ * Copyright (c) 2018-2025, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2021-2023, Linus Groh <linusg@serenityos.org>
+ * Copyright (c) 2021-2025, Luke Wilde <luke@ladybird.org>
+ * Copyright (c) 2021-2026, Sam Atkins <sam@ladybird.org>
+ * Copyright (c) 2024, Matthew Olsson <mattco@serenityos.org>
+ * Copyright (c) 2025, Jelle Raaijmakers <jelle@ladybird.org>
+ * Copyright (c) 2025, Simon Farre <simon.farre.cx@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -11,29 +18,35 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
+use libfetch_rust::infrastructure::http::response::RedirectTaint;
+use libhttp_rust::cache::parse_http_date;
+use libhttp_rust::header_list::HeaderListView;
 use libjs_rust::api::{
     EmbedderCell, EmbedderValue, Gc, MarkedVec, Trace, Value, Vm, date_from_time, hour_from_time, local_time,
     min_from_time, month_from_time, sec_from_time, year_from_time,
 };
 use liburl_rust::origin::{Host, Origin};
-use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
+use liburl_rust::url::ExcludeFragment;
+use liburl_rust::{FfiOrigin, FfiUrlHost, RustUrl, Url};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
     CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError, KeptObject,
     OnMainThreadByContract, SetBodyError,
 };
 use libweb_rust::dom::cssom_view;
+use libweb_rust::dom::document::OriginList;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::{
     DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD, DocumentCell, DocumentLoadTimingInfo,
-    DocumentUnloadTimingInfo,
+    DocumentLoadingFlag, DocumentUnloadTimingInfo,
 };
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
 use libweb_rust::web_animations::TimelineRecordRef;
+use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_shared_current_time};
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::collection::new_collection;
@@ -62,6 +75,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
@@ -73,19 +87,23 @@ use crate::dom::event::{AnyEvent, Event};
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node_list::NodeList;
 use crate::dom::range::Range;
+use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
 use crate::file_api::file::File;
 use crate::html::before_unload_event::create_before_unload_event_for_create_event;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::drag_event::DragEvent;
+use crate::html::environments::realm_of_cell;
 use crate::html::exports::create_storage_event_for_create_event;
 use crate::html::hash_change_event::create_hash_change_event_for_create_event;
 use crate::html::history::History;
 use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
+use crate::html::html_link_element::{LinkHeaderPhase, process_link_headers};
 use crate::html::location::Location;
 use crate::html::message_event::MessageEvent;
 use crate::html::navigable::{CppBrowsingContext, CppNavigable, marked_navigables};
+use crate::html::navigation_params::CppNavigationParams;
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
@@ -94,9 +112,12 @@ use crate::html::sanitizer_configuration::{
 };
 use crate::html::storage::{Storage, StorageType};
 use crate::html::visibility_state::VisibilityState;
-use crate::html::window::window_open_steps;
-use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
+use crate::html::window::{set_associated_document, window_open_steps};
+use crate::navigation_timing::performance_navigation_timing::{
+    NavigationTimingType, PerformanceNavigationTiming, create_the_navigation_timing_entry,
+};
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
+use crate::resource_timing::performance_resource_timing::{CacheState, ResponseBodyInfoAbi};
 use crate::selection::selection::Selection;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_html_parser_options::{
@@ -150,6 +171,15 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
+    /// A new Document whose relevant global object is `window`.
+    fn web_dom_document_create_for_navigation(
+        navigation_params: *mut c_void,
+        window: *mut c_void,
+        is_html_document: bool,
+    ) -> *mut c_void;
+    /// Sets the members of the Document that create_and_initialize() does not set itself.
+    fn web_dom_document_initialize_from_navigation_params(document: *mut c_void, navigation_params: *mut c_void);
+    fn web_extensions_document_was_created(document: *mut c_void, navigation_params: *mut c_void);
 }
 
 /// https://dom.spec.whatwg.org/#document
@@ -2414,4 +2444,410 @@ unsafe extern "C" fn web_dom_document_ancestor_origins_list_creation_steps(docum
     // SAFETY: Guaranteed by the caller.
     let document = unsafe { CppDocument::from_raw(document) };
     cell_into_abi(document.ancestor_origins_list_creation_steps(Vm::of_this_thread()))
+}
+
+/// What LibWeb lends create_and_initialize() of the navigation params and their document initialization.
+/// NB: Laid out as DocumentInitializationABI in DOM/Document.cpp.
+#[repr(C)]
+pub struct DocumentInitializationAbi<'a> {
+    unsafe_navigation_start_time: Option<&'a f64>,
+    creation_url: &'a RustUrl,
+    about_base_url: Option<&'a RustUrl>,
+    referrer: Option<&'a RustUrl>,
+    origin: &'a FfiOrigin,
+    /// A list that LibWeb hands over.
+    internal_ancestor_origin_objects_list: NonNull<OriginList>,
+    /// A reference that LibWeb hands over, or null.
+    fetch_timing_info: *mut c_void,
+    /// Its content type is a string that LibWeb hands over.
+    body_info: ResponseBodyInfoAbi,
+    sandboxing_flags: SandboxingFlagSet,
+    redirect_count: u16,
+    navigation_timing_type: u8,
+    agent_cluster_is_origin_keyed: bool,
+    text_directive_user_activation: bool,
+}
+
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
+///
+/// # Safety
+///
+/// The members of `initialization` must be as DocumentInitializationAbi says, and valid for the call.
+unsafe fn create_and_initialize(
+    vm: &Vm,
+    is_html_document: bool,
+    content_type: Utf16FlyString,
+    navigation_params: &CppNavigationParams,
+    window_to_reuse: Option<CppWindow>,
+    initialization: DocumentInitializationAbi<'_>,
+) -> CppDocument {
+    // 1. Let unsafeNavigationStartTime be the unsafe shared current time.
+    // AD-HOC: Taken before navigable's active document unloads, as the document is created after that.
+    let unsafe_navigation_start_time = initialization
+        .unsafe_navigation_start_time
+        .copied()
+        .unwrap_or_else(unsafe_shared_current_time);
+
+    // 2. Let navigable be navigationParams's navigable.
+    let navigable = navigation_params
+        .navigable()
+        .expect("a document is created for a navigable");
+
+    // 3. Let browsingContext be the result of obtaining a browsing context to use for a navigation response given
+    //    navigationParams.
+    // NB: The navigation obtained the browsing context during population.
+
+    // 4. Let permissionsPolicy be the result of creating a permissions policy from a response given navigable's
+    //    container, navigationParams's origin, and navigationParams's response.
+    // 5. Let creationURL be navigationParams's response's URL.
+    // 6. If navigationParams's request is non-null, then set creationURL to navigationParams's request's current URL.
+    // NB: These steps ran when navigationParams's initialization was prepared.
+    // SAFETY: Guaranteed by the caller.
+    let creation_url = unsafe { initialization.creation_url.to_url() };
+
+    // 7. Let fetchTimingInfo be null.
+    // 8. If navigationParams's fetch controller is not null, then set fetchTimingInfo to the result of extracting the
+    //    full timing info from navigationParams's fetch controller.
+    // SAFETY: Guaranteed by the caller.
+    let fetch_timing_info = (!initialization.fetch_timing_info.is_null())
+        .then(|| unsafe { CppFetchTimingInfo::adopt(initialization.fetch_timing_info) });
+
+    // 9. Let window be null.
+    // 10. If browsingContext's active document's is initial about:blank is true, and browsingContext's active
+    //     document's origin is same origin-domain with navigationParams's origin, then set window to browsingContext's
+    //     active window.
+    // NB: These steps ran when navigationParams was prepared.
+    let window = if let Some(window) = window_to_reuse {
+        // AD-HOC: The spec leaves the reused window's environment settings object with the creation URL of the initial
+        //         about:blank document, so CookieStore and the Clients API would see about:blank in place of the URL of
+        //         the document that replaced it. See https://github.com/whatwg/html/issues/2456
+        window
+            .relevant_settings_object()
+            .core()
+            .set_creation_url(creation_url.clone());
+        window
+    }
+    // 11. Otherwise:
+    else {
+        // 1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
+        //    from navigationParams's response's header list.
+        // 2. Let requestsOAC be true if oacHeader is not null and oacHeader[0] is the boolean true; otherwise false.
+        // 3. If navigationParams's reserved environment is a non-secure context, then set requestsOAC to false.
+        // 4. Let agent be the result of obtaining a similar-origin window agent given navigationParams's origin,
+        //    browsingContext's group, and requestsOAC.
+        // NB: These steps ran when navigationParams's initialization was prepared.
+
+        // 5. Let realmExecutionContext be the result of creating a new realm given agent and the following
+        //    customizations:
+        //    - For the global object, create a new Window object.
+        //    - For the global this binding, use browsingContext's WindowProxy object.
+        let realm_execution_context = navigation_params.create_window_realm();
+
+        // 6. Set window to the global object of realmExecutionContext's Realm component.
+        // SAFETY: The cell is a live RealmExecutionContext.
+        let window = window_from_global_object(unsafe { realm_of_cell(realm_execution_context) }.global_object())
+            .expect("the global object of the realm is a Window");
+
+        // 7. Let topLevelCreationURL be creationURL.
+        // 8. Let topLevelOrigin be navigationParams's origin.
+        // 9. If navigable's container is not null:
+        //    1. Let parentEnvironment be navigable's container's relevant settings object.
+        //    2. Set topLevelCreationURL to parentEnvironment's top-level creation URL.
+        //    3. Set topLevelOrigin to parentEnvironment's top-level origin.
+        // NB: These steps ran when navigationParams's initialization was prepared.
+
+        // 10. Set up a window environment settings object with creationURL, realmExecutionContext, navigationParams's
+        //     reserved environment, topLevelCreationURL, and topLevelOrigin.
+        // SAFETY: create_window_realm() returned the cell.
+        unsafe { navigation_params.set_up_a_window_environment_settings_object(realm_execution_context) };
+        window
+    };
+    let settings = window.relevant_settings_object();
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
+    // 4.1. Set settings object's id to reservedEnvironment's id, target browsing context to reservedEnvironment's
+    //      target browsing context, and active service worker to reservedEnvironment's active service worker.
+    // 5. Otherwise, set settings object's id to a new unique opaque string, settings object's target browsing context
+    //    to null, and settings object's active service worker to null.
+    // https://w3c.github.io/ServiceWorker/#control-and-use-window-client
+    // NOTE: For an initial replacement navigation, the initial window client that was created when the browsing context
+    //       was created is reused, but the active service worker is determined by the same behavior as above.
+    // NB: The Hub holds the reserved environment's active service worker, and names it for either window.
+    navigation_params.set_active_service_worker(&settings);
+
+    settings
+        .core()
+        .set_agent_cluster_is_origin_keyed(initialization.agent_cluster_is_origin_keyed);
+
+    // 12. Let loadTimingInfo be a new document load timing info.
+    // NB: Steps 15 and 16 run before document is created, as document copies loadTimingInfo.
+    let mut load_timing_info = DocumentLoadTimingInfo {
+        // 15. If fetchTimingInfo is not null, then set loadTimingInfo's navigation start time to fetchTimingInfo's
+        //     start time.
+        navigation_start_time: if let Some(fetch_timing_info) = &fetch_timing_info {
+            fetch_timing_info.read().start_time
+        }
+        // 16. Otherwise, set loadTimingInfo's navigation start time to the result of coarsening
+        //     unsafeNavigationStartTime given window's relevant settings object's cross-origin isolated capability.
+        else {
+            coarsen_time(
+                unsafe_navigation_start_time,
+                settings.cross_origin_isolated_capability(),
+            )
+        },
+        ..DocumentLoadTimingInfo::default()
+    };
+
+    let response = navigation_params.response().describe_without_body();
+    let header_list = response.header_list.borrow();
+
+    // 13. Let document be a new Document, with
+    //     type: type
+    //     content type: contentType
+    //     origin: navigationParams's origin
+    //     browsing context: browsingContext
+    //     policy container: navigationParams's policy container
+    //     permissions policy: permissionsPolicy
+    //     active sandboxing flag set: navigationParams's final sandboxing flag set
+    //     opener policy: navigationParams's cross-origin opener policy
+    //     load timing info: loadTimingInfo
+    //     was created via cross-origin redirects: true if navigationParams's response's redirect taint is not
+    //     "same-origin"; otherwise false
+    //     during-loading navigation ID for WebDriver BiDi: navigationParams's id
+    //     URL: creationURL
+    //     current document readiness: "loading"
+    //     about base URL: navigationParams's about base URL
+    //     allow declarative shadow roots: true
+    //     custom element registry: A new CustomElementRegistry object.
+    // SAFETY: The navigation params and the window are live, and LibWeb returns a live Document.
+    let document = unsafe {
+        CppDocument::from_raw(web_dom_document_create_for_navigation(
+            navigation_params.as_ptr(),
+            window.as_ptr(),
+            is_html_document,
+        ))
+    };
+    let main_thread = on_main_thread(vm);
+    dom_bindings::set_document_content_type(main_thread, document.cell(), content_type);
+    // SAFETY: Guaranteed by the caller.
+    document.set_origin(unsafe { initialization.origin.to_origin() });
+    // SAFETY: The navigable of navigation params is an HTML::LocalNavigable.
+    let local_navigable = unsafe { navigable.as_navigable_ref().as_local_unchecked() };
+    dom_bindings::set_document_navigable_awaiting_activation(main_thread, document.cell(), local_navigable);
+    // SAFETY: The document and the navigation params are live.
+    unsafe { web_dom_document_initialize_from_navigation_params(document.as_ptr(), navigation_params.as_ptr()) };
+    dom_bindings::set_document_active_sandboxing_flag_set(
+        main_thread,
+        document.cell(),
+        initialization.sandboxing_flags,
+    );
+    dom_bindings::set_document_was_created_via_cross_origin_redirects(
+        main_thread,
+        document.cell(),
+        response.redirect_taint != RedirectTaint::SameOrigin,
+    );
+    // SAFETY: Guaranteed by the caller.
+    let about_base_url = initialization.about_base_url.map(|url| unsafe { url.to_url() });
+    dom_bindings::set_document_about_base_url(main_thread, document.cell(), about_base_url);
+    dom_bindings::set_the_url(main_thread, document.cell(), creation_url.clone());
+
+    // AD-HOC: Record when the readiness becomes "loading" for PerformanceTiming's domLoading. The window is not yet
+    //         associated with document, so relate the time to loadTimingInfo directly.
+    load_timing_info.dom_loading_time = coarsen_time(
+        unsafe_shared_current_time() - load_timing_info.navigation_start_time,
+        settings.cross_origin_isolated_capability(),
+    );
+    dom_bindings::set_document_load_timing_info(main_thread, document.cell(), load_timing_info);
+    dom_bindings::set_document_readiness(main_thread, document.cell(), DocumentReadyState::Loading);
+    dom_bindings::document_set_loading_flag(
+        main_thread,
+        document.cell(),
+        DocumentLoadingFlag::AllowDeclarativeShadowRoots,
+        true,
+    );
+    let registry = CustomElementRegistry::create(vm, Some(document.clone()), false);
+    // SAFETY: The registry is live.
+    unsafe {
+        dom_bindings::set_custom_element_registry_of_document(
+            main_thread,
+            document.cell(),
+            RawCustomElementRegistry::from_raw(cell_into_abi(registry)),
+        );
+    }
+
+    // AD-HOC: Pull out the Last-Modified header for use in the lastModified property.
+    // rfc9110, 8.8.2: The Last-Modified header field must be in GMT time zone.
+    if let Some(last_modified) = header_list
+        .get(b"Last-Modified")
+        .and_then(|value| parse_http_date(&value))
+    {
+        dom_bindings::set_document_last_modified(
+            main_thread,
+            document.cell(),
+            last_modified.milliseconds_since_epoch(),
+        );
+    }
+
+    // AD-HOC: Pull out the Content-Language header to determine the document's language.
+    if let Some(content_language) = header_list
+        .get(b"Content-Language")
+        .and_then(|value| String::from_utf8(value).ok())
+    {
+        dom_bindings::set_document_http_content_language(
+            main_thread,
+            document.cell(),
+            Utf16String::from_utf8(&content_language),
+        );
+    }
+
+    // 14. Set window's associated Document to document.
+    set_associated_document(vm, &window, &document);
+
+    // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
+    //     objects list creation steps given document and navigationParams's iframe element referrer policy.
+    // NB: The steps ran where navigationParams's document initialization was prepared.
+    // SAFETY: Guaranteed by the caller.
+    let internal_ancestor_origin_objects_list =
+        unsafe { OriginList::into_origins(initialization.internal_ancestor_origin_objects_list) };
+    dom_bindings::set_document_internal_ancestor_origin_objects_list(
+        main_thread,
+        document.cell(),
+        internal_ancestor_origin_objects_list,
+    );
+
+    // 18. Set document's ancestor origins list to the result of running the ancestor origins list creation steps given
+    //     document.
+    // SAFETY: The cell is that of a DOMStringList.
+    unsafe {
+        document.set_embedder_cell(
+            DocumentCell::AncestorOriginsList,
+            document.ancestor_origins_list_creation_steps(vm),
+        );
+    }
+
+    // 19. Run CSP initialization for a Document given document.
+    // NB: No directive has an initialization algorithm that does anything for a Document. The sandbox directive sets
+    //     its flags as the navigation params are created.
+
+    // AD-HOC: A document of a WebExtension's origin gets the extension's API before any script of it runs, and any
+    //         document the content scripts of extensions that the Hub chose for it, which run once it is active.
+    // SAFETY: The document and the navigation params are live.
+    unsafe { web_extensions_document_was_created(document.as_ptr(), navigation_params.as_ptr()) };
+
+    // 20. If navigationParams's request is non-null:
+    //     1. Set document's referrer to the empty string.
+    //     2. Let referrer be navigationParams's request's referrer.
+    //     3. If referrer is a URL record, then set document's referrer to the serialization of referrer.
+    // NB: The initialization holds the referrer only if the request is non-null and its referrer is a URL.
+    if let Some(referrer) = initialization.referrer {
+        // SAFETY: Guaranteed by the caller.
+        let referrer = unsafe { referrer.to_url() };
+        dom_bindings::set_document_referrer(
+            main_thread,
+            document.cell(),
+            Utf16String::from_utf8(referrer.serialize(ExcludeFragment::No)),
+        );
+    }
+
+    if initialization.text_directive_user_activation {
+        dom_bindings::set_text_directive_user_activation(main_thread, document.cell());
+    }
+
+    let navigation_timing_type = NavigationTimingType::from_abi(initialization.navigation_timing_type);
+    let cache_state = response.cache_state.map(CacheState::from);
+    // SAFETY: Guaranteed by the caller.
+    let body_info = unsafe { initialization.body_info.into_body_info() };
+
+    // 21. If fetchTimingInfo is not null:
+    if let Some(fetch_timing_info) = fetch_timing_info {
+        // 1. Let redirectCount be 0.
+        // 2. If navigationParams's response's redirect taint is "same-origin", or all of the following are true:
+        //    - navigationParams's request's client is null, or navigationParams's request's referrer is not
+        //      "no-referrer", and
+        //    - navigation TAO check given navigationParams's response and navigationParams's origin returns success,
+        //    then set redirectCount to navigationParams's request's redirect count.
+        // NB: These steps ran when navigationParams's initialization was prepared.
+
+        // 3. Create the navigation timing entry for document, given fetchTimingInfo, redirectCount, navigationParams's
+        //    navigation timing type, navigationParams's response's service worker timing info, navigationParams's
+        //    response's cache state, 0, and navigationParams's response's body info.
+        create_the_navigation_timing_entry(
+            vm,
+            &document,
+            fetch_timing_info,
+            initialization.redirect_count,
+            navigation_timing_type,
+            cache_state,
+            body_info,
+            response.status,
+        );
+    }
+    // 22. Otherwise:
+    else {
+        // 1. Let fallbackTimingInfo be a new fetch timing info whose start time is loadTimingInfo's navigation start
+        //    time.
+        let fallback_timing_info = CppFetchTimingInfo::with_start_time(load_timing_info.navigation_start_time);
+
+        // 2. Create the navigation timing entry for document, given fallbackTimingInfo, 0, navigationParams's
+        //    navigation timing type, navigationParams's response's service worker timing info, navigationParams's
+        //    response's cache state, 0, and navigationParams's response's body info.
+        create_the_navigation_timing_entry(
+            vm,
+            &document,
+            fallback_timing_info,
+            0,
+            navigation_timing_type,
+            cache_state,
+            body_info,
+            response.status,
+        );
+    }
+
+    // 23. If navigationParams's response has a `Refresh` header:
+    if let Some(refresh) = header_list.get(b"Refresh") {
+        // 1. Let value be the isomorphic decoding of the value of the header.
+        let value = Utf16String::from_latin1(&refresh);
+
+        // 2. Run the shared declarative refresh steps with document and value.
+        dom_bindings::shared_declarative_refresh_steps(main_thread, document.cell(), &value);
+    }
+
+    // FIXME: 24. If navigationParams's commit early hints is not null, then call navigationParams's commit early hints
+    //        with document.
+
+    // 25. Process link headers given document, navigationParams's response, and "pre-media".
+    process_link_headers(vm, &document, &*header_list, &creation_url, LinkHeaderPhase::PreMedia);
+
+    // FIXME: 26. If navigable is a top-level traversable, then process the `Speculation-Rules` header given document
+    //        and navigationParams's response.
+
+    // FIXME: 27. Potentially free deferred fetch quota for document.
+
+    // 28. Return document.
+    document
+}
+
+/// # Safety
+///
+/// The members of `initialization` must be as DocumentInitializationAbi says, and valid for the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn web_dom_document_create_and_initialize(
+    navigation_params: &LentCppCell<cpp_class::NavigationParams>,
+    window_to_reuse: Option<&LentCppCell<cpp_class::Window>>,
+    is_html_document: bool,
+    content_type: LentUtf16FlyString<'_>,
+    initialization: DocumentInitializationAbi<'_>,
+) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe {
+        create_and_initialize(
+            navigation_params.vm(),
+            is_html_document,
+            content_type.to_utf16_fly_string(),
+            &CppNavigationParams::from_lent(navigation_params),
+            window_to_reuse.map(CppWindow::from_lent),
+            initialization,
+        )
+    };
+    document.as_ptr()
 }
