@@ -144,6 +144,8 @@ pub struct DocumentHost {
     frame_held_for_testing: Cell<bool>,
     /// Whether a read that waits for the frame in flight has it run the layout round it has not begun.
     keeps_unbegun_round: Cell<bool>,
+    /// Whether a box of the document other than its viewport was ever scrolled.
+    may_have_scrolled_boxes: Cell<bool>,
     /// The root and the sealed document computation inputs of the last style update the host took or let fly,
     /// which the hover of a lane takes its own transactions with.
     style_inputs: RefCell<Option<(StyleNodeID, Arc<SealedStyleInputs>)>>,
@@ -259,6 +261,7 @@ impl DocumentHost {
             adopts_lane_transitions: Cell::default(),
             frame_held_for_testing: Cell::default(),
             keeps_unbegun_round: Cell::default(),
+            may_have_scrolled_boxes: Cell::default(),
             style_inputs: RefCell::default(),
             hover_target: Cell::default(),
             hover_events_owed: Cell::default(),
@@ -1705,6 +1708,10 @@ impl DocumentHost {
         self.compositor_animations.take()
     }
 
+    pub(crate) fn note_scrolled_box(&self) {
+        self.may_have_scrolled_boxes.set(true);
+    }
+
     pub(crate) fn keep_unbegun_round(&self) {
         self.keeps_unbegun_round.set(true);
     }
@@ -1859,6 +1866,12 @@ pub extern "C" fn document_host_read_scope_view(host: &DocumentHost) -> FfiReadS
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_frame_flies(host: &DocumentHost) -> bool {
     host.frame_flies()
+}
+
+/// Whether a box of `host`'s document other than its viewport was ever scrolled.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_may_have_scrolled_boxes(host: &DocumentHost) -> bool {
+    host.may_have_scrolled_boxes.get()
 }
 
 /// Whether `host` wrote anything since its last job or frame that may have style to update.

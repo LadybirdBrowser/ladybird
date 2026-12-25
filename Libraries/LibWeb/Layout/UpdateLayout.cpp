@@ -228,6 +228,15 @@ Document::FlownLayout Document::take_flown_layout_in()
     return m_requested_wanted_font_faces ? FlownLayout::RequestedFontFaces : FlownLayout::LaidOut;
 }
 
+bool Document::layout_may_move_scroll_offsets() const
+{
+    auto navigable = this->navigable();
+    if (!navigable || !m_layout_node_arena)
+        return false;
+    return m_may_have_scroll_snap_areas || !navigable->viewport_scroll_offset().is_zero()
+        || Layout::RustFFI::document_host_may_have_scrolled_boxes(m_layout_node_arena->host());
+}
+
 bool Document::wrote_style_beside_flown_style_update() const
 {
     return Layout::RustFFI::document_host_wrote_style(style_computer().style_engine().render_document().host());

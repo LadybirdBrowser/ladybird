@@ -716,6 +716,9 @@ pub extern "C" fn render_state_set_implicit_anchor_element(host: &DocumentHost, 
 }
 
 pub(crate) fn set_element_scroll_offset(host: &DocumentHost, element: StyleNodeID, offset: CssPixelPoint) {
+    if offset != CssPixelPoint::default() {
+        host.note_scrolled_box();
+    }
     host.note_scrolled_since_layout_update();
     queue(host, LayoutChange::SetElementScrollOffset { element, offset });
 }
@@ -741,10 +744,14 @@ pub extern "C" fn render_state_set_pseudo_element_scroll_offset(
     let Some(generator) = StyleNodeID::from_raw(generator) else {
         return;
     };
+    let offset: CssPixelPoint = offset.into();
+    if offset != CssPixelPoint::default() {
+        host.note_scrolled_box();
+    }
     let change = LayoutChange::SetPseudoElementScrollOffset {
         generator,
         generated_for,
-        offset: offset.into(),
+        offset,
     };
     host.note_scrolled_since_layout_update();
     queue(host, change);

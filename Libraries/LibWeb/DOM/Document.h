@@ -1325,6 +1325,8 @@ public:
     void set_may_have_scroll_snap_areas() { m_may_have_scroll_snap_areas = true; }
     [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_may_have_scroll_snap_areas; }
 
+    // Whether a layout may move a scroll offset: it clamps those of what is scrolled, and snaps scroll containers.
+    [[nodiscard]] bool layout_may_move_scroll_offsets() const;
     // Whether anything written beside the style update in flight may have style to update.
     [[nodiscard]] bool wrote_style_beside_flown_style_update() const;
     // Whether a write queued behind the frame in flight may leave the document's layout out of date.
