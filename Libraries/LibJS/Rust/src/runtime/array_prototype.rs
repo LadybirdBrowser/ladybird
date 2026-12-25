@@ -332,7 +332,8 @@ impl ArrayPrototype {
                 total_length += u64::from(argument_array.indexed_array_like_size());
             }
 
-            if all_fast_path_arguments && total_length <= u64::from(u32::MAX) {
+            if all_fast_path_arguments && let Ok(total_length) = u32::try_from(total_length) {
+                result_array.reserve_packed_elements(total_length);
                 let append_array = |source: &Array| {
                     if source.indexed_storage_kind() == IndexedStorageKind::Packed {
                         result_array.indexed_append_packed_elements_of(source);
@@ -2021,7 +2022,8 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
     let packed = |array: &Gc<Array>| array.shape() == shape && is_simple_packed_or_empty_array(array);
     let left = receiver.as_object().downcast::<Array>().filter(packed)?;
     let right = argument.as_object().downcast::<Array>().filter(packed)?;
-    left.indexed_array_like_size()
+    let total_length = left
+        .indexed_array_like_size()
         .checked_add(right.indexed_array_like_size())?;
     if !realm_watchpoints::array_species_is_unchanged(vm, realm)
         || !realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
@@ -2030,6 +2032,7 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
     }
 
     let result = Array::create(vm, realm, 0, None).must();
+    result.reserve_packed_elements(total_length);
     for source in [left, right] {
         if source.indexed_storage_kind() == IndexedStorageKind::Packed {
             result.indexed_append_packed_elements_of(&source);
