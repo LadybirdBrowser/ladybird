@@ -118,9 +118,9 @@ pub(crate) fn range_rect(
         Some(offsets) => {
             // CSSOM geometry measures rendered text. Selection painting can extend into trimmed whitespace.
             let length = fragment.length_in_code_units();
-            rect_for_selection_offsets(
-                layout_arena,
+            text_rect_for_offsets(
                 fragment,
+                absolute_rect(layout_arena, fragment),
                 SelectionOffsets {
                     start: offsets.start.min(length),
                     end: offsets.end.min(length),
@@ -294,19 +294,39 @@ pub(crate) fn rect_for_selection_offsets(
     rect_for_selection_offsets_of_fragment_at(fragment, absolute_rect(layout_arena, fragment), offsets)
 }
 
+/// The rect to highlight for a selection of the fragment at `rect`. That's the text's rect, grown to cover the glyphs of
+/// a fallback font that is taller than the text's own font.
 fn rect_for_selection_offsets_of_fragment_at(
     fragment: &FragmentRecord,
     rect: CssPixelRect,
     offsets: SelectionOffsets,
 ) -> CssPixelRect {
-    rect_for_selection_offsets_in_geometry(fragment, rect, offsets, || {
+    let mut rect = text_rect_for_offsets(fragment, rect, offsets);
+    if let Some(run) = &fragment.glyph_run {
+        let horizontal = is_horizontal(fragment);
+        let zero = CssPixels::from_raw(0);
+        let overflow_top = (run.ascent - fragment.baseline).max(zero);
+        let overflow_bottom = (run.descent - secondary_size(rect, horizontal) + fragment.baseline).max(zero);
+        if horizontal {
+            rect.inflate(overflow_top, zero, overflow_bottom, zero);
+        } else {
+            rect.inflate(zero, overflow_bottom, zero, overflow_top);
+        }
+    }
+    rect
+}
+
+/// The rect of the text of the fragment at `rect` between `offsets`. All the text of a line that has the same style has
+/// the same block position and size here, whichever font its glyphs come from.
+fn text_rect_for_offsets(fragment: &FragmentRecord, rect: CssPixelRect, offsets: SelectionOffsets) -> CssPixelRect {
+    text_rect_for_offsets_in_geometry(fragment, rect, offsets, || {
         fragment.glyph_run.as_ref().map(|run| run.cluster_geometry())
     })
 }
 
-/// Like `rect_for_selection_offsets()`, for the fragment at `rect`, with `geometry` giving the geometry of its glyph run
-/// when the offsets need it.
-pub(crate) fn rect_for_selection_offsets_in_geometry<'geometry>(
+/// Like `text_rect_for_offsets()`, with `geometry` giving the geometry of the fragment's glyph run when the offsets need
+/// it.
+pub(crate) fn text_rect_for_offsets_in_geometry<'geometry>(
     fragment: &FragmentRecord,
     mut rect: CssPixelRect,
     offsets: SelectionOffsets,
@@ -367,17 +387,6 @@ pub(crate) fn rect_for_selection_offsets_in_geometry<'geometry>(
     } else {
         rect.y += pixel_offset;
         rect.height = pixel_width;
-    }
-
-    if let Some(run) = &fragment.glyph_run {
-        let zero = CssPixels::from_raw(0);
-        let overflow_top = (run.ascent - fragment.baseline).max(zero);
-        let overflow_bottom = (run.descent - secondary_size(rect, horizontal) + fragment.baseline).max(zero);
-        if horizontal {
-            rect.inflate(overflow_top, zero, overflow_bottom, zero);
-        } else {
-            rect.inflate(zero, overflow_bottom, zero, overflow_top);
-        }
     }
     rect
 }

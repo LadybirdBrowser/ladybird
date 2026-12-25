@@ -1,0 +1,12 @@
+horizontal span: top 55, height 20
+horizontal text: top 55, height 20
+horizontal 0: top 55, height 20, caret top 55, height 20
+horizontal 1: top 55, height 20, caret top 55, height 20
+horizontal 2: top 55, height 20, caret top 55, height 20
+horizontal 3: top 55, height 20, caret top 55, height 20
+vertical span: left 15, width 20
+vertical text: left 15, width 20
+vertical 0: left 15, width 20, caret left 15, width 20
+vertical 1: left 15, width 20, caret left 15, width 20
+vertical 2: left 15, width 20, caret left 15, width 20
+vertical 3: left 15, width 20, caret left 15, width 20
