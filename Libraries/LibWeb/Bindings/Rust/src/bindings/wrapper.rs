@@ -82,9 +82,6 @@ pub(crate) unsafe fn wrap_rust_interface_object(_: *mut c_void, _: u16, _: *mut 
 }
 
 unsafe extern "C" {
-    /// The Bindings::Wrappable that the wrappable's relevant global object wraps, if the wrappable knows it.
-    fn web_bindings_wrappable_relevant_global_impl(wrappable: *mut c_void) -> *mut c_void;
-
     /// The Web::Bindings::InterfaceName of the interface of the Bindings::Wrappable.
     pub(crate) fn web_bindings_wrappable_interface_name(wrappable: *mut c_void) -> u16;
 }
@@ -659,8 +656,7 @@ impl WorldWrappers {
 }
 
 /// The relevant global object of the wrappable, given as its Bindings::Wrappable, if it is a Window that LibWeb knows:
-/// the wrappable itself if it is a Window, the global object of the relevant realm of a node, or else the relevant global
-/// that the wrappable says it has.
+/// the wrappable itself if it is a Window, or the global object of the relevant realm of a node.
 ///
 /// # Safety
 ///
@@ -678,13 +674,7 @@ unsafe fn relevant_window(wrappable: NonNull<c_void>) -> Option<NonNull<c_void>>
         return window_of_realm(relevant_realm);
     }
     // SAFETY: Guaranteed by the caller.
-    if unsafe { is_window(wrappable) } {
-        return Some(wrappable);
-    }
-    // SAFETY: Guaranteed by the caller.
-    NonNull::new(unsafe { web_bindings_wrappable_relevant_global_impl(wrappable.as_ptr()) })
-        // SAFETY: LibWeb returns a live Bindings::Wrappable.
-        .filter(|global| unsafe { is_window(*global) })
+    unsafe { is_window(wrappable) }.then_some(wrappable)
 }
 
 /// A new wrapper of the wrappable in the realm, or the wrapper in the realm's world of the object of an interface
@@ -783,19 +773,6 @@ unsafe fn wrapper_realm_for_wrappable(
             if relevant_world == wrapper_world {
                 return relevant_realm;
             }
-        }
-        return preferred_realm;
-    }
-
-    // SAFETY: Guaranteed by the caller.
-    let relevant_global_impl = unsafe { web_bindings_wrappable_relevant_global_impl(wrappable.as_ptr()) };
-    if let Some(relevant_global_impl) = NonNull::new(relevant_global_impl)
-        // SAFETY: LibWeb returns a live Bindings::Wrappable.
-        && let Some(wrapper) = unsafe { main_world_wrapper(relevant_global_impl) }
-    {
-        let relevant_global_realm = wrapper.shape().realm();
-        if wrapper_world_if_set_up(vm, relevant_global_realm) == Some(wrapper_world) {
-            return relevant_global_realm;
         }
     }
 
