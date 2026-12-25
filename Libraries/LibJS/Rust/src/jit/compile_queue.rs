@@ -49,7 +49,7 @@ const SPARE_OPEN_LISTS: usize = 2;
 struct Spare {
     snapshots: [Option<Box<Snapshot>>; SPARE_SNAPSHOTS],
     open_lists: [Option<OpenLists>; SPARE_OPEN_LISTS],
-    results: [Option<CompiledCode>; SPARE_RESULTS],
+    results: [Option<Box<CompiledCode>>; SPARE_RESULTS],
     /// How many compile threads had a task since they last were idle. The last of them to go idle gives the memory
     /// of the snapshots and of the results back to the system.
     active_thread_count: usize,
@@ -164,8 +164,9 @@ pub fn give_back_snapshot(mut snapshot: Box<Snapshot>) {
 /// The code of a finished compile, on its way to where it is installed. The code and its tables are in memory that is
 /// no block of the heap (see `CompiledCode`), which serves a later compile once this is dropped.
 pub struct Compiled {
-    // NB: Only drop() takes the code.
-    code: Option<CompiledCode>,
+    // NB: Only drop() takes the code. The box keeps the lists of finished compiles small, as each result has many
+    //     fields.
+    code: Option<Box<CompiledCode>>,
 }
 
 impl Compiled {
@@ -176,7 +177,7 @@ impl Compiled {
                 code.trim(SPARE_CODE_BYTES, SPARE_TABLE_WORDS);
                 code
             }
-            None => CompiledCode::default(),
+            None => Box::default(),
         };
         Self { code: Some(code) }
     }
