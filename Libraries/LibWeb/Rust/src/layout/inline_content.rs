@@ -811,29 +811,34 @@ impl InlineContent {
         if content.inline_box_pieces.is_empty() && !content.fragments.iter().any(|fragment| fragment.is_atomic_inline) {
             return content;
         }
-        let box_pieces = content
-            .inline_box_pieces
-            .iter()
-            .enumerate()
-            .filter(|(_, piece)| !piece.is_geometry_only_placeholder)
-            .map(|(index, _)| InlineItem::BoxPiece(index as u32));
-        let fragment_items = content.fragments.iter().enumerate().filter_map(|(index, fragment)| {
-            if fragment.glyph_run.is_some() {
-                Some(InlineItem::TextFragment(index as u32))
-            } else {
-                fragment
-                    .is_atomic_inline
-                    .then_some(InlineItem::AtomicInline(index as u32))
-            }
-        });
-        let mut items = Vec::with_capacity(box_pieces.clone().count() + fragment_items.clone().count());
-        items.extend(box_pieces.chain(fragment_items));
-        items.sort_by_key(|&item| {
-            let (node, line) = content.item_position(item);
-            (line, arena.node_pre_order_label(node))
-        });
-        content.items = items.into_boxed_slice();
+        content.items = content.collect_items(arena);
         content
+    }
+
+    fn collect_items(&self, arena: &LayoutNodeArena) -> Box<[InlineItem]> {
+        // Compute the sort keys once and keep short lists on the stack.
+        let mut items = SmallVec::<[_; 32]>::with_capacity(self.inline_box_pieces.len() + self.fragments.len());
+        for (index, piece) in self.inline_box_pieces.iter().enumerate() {
+            if !piece.is_geometry_only_placeholder {
+                let key = (piece.line_index, arena.node_pre_order_label(piece.node));
+                items.push((key, InlineItem::BoxPiece(index as u32)));
+            }
+        }
+        for (index, fragment) in self.fragments.iter().enumerate() {
+            let item = if fragment.glyph_run.is_some() {
+                InlineItem::TextFragment(index as u32)
+            } else if fragment.is_atomic_inline {
+                InlineItem::AtomicInline(index as u32)
+            } else {
+                continue;
+            };
+            let key = (fragment.line_index, arena.node_pre_order_label(fragment.layout_node));
+            items.push((key, item));
+        }
+        // Keep pieces before fragments and fragments in their original
+        // order when more than one has the same node and line.
+        items.sort_by_key(|&(key, _)| key);
+        items.iter().map(|&(_, item)| item).collect()
     }
 
     pub(crate) fn merge_box_fragments<'content>(
