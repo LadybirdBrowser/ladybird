@@ -18,7 +18,7 @@ use crate::html::structured_serialize::exports::structured_serialize_to_ipc_writ
 unsafe extern "C" {
     fn web_fetch_controller_create() -> *mut c_void;
     fn web_fetch_controller_terminate(controller: *mut c_void);
-    fn web_fetch_controller_set_state_to_aborted(controller: *mut c_void);
+    fn web_fetch_controller_set_state_to_aborted(controller: *mut c_void) -> bool;
     fn web_fetch_controller_reset_serialized_abort_reason(controller: *mut c_void) -> *mut c_void;
     fn web_fetch_controller_stop_request(controller: *mut c_void);
     fn web_fetch_controller_has_report_timing_steps(controller: *mut c_void) -> bool;
@@ -112,7 +112,9 @@ impl CppFetchController {
     pub(crate) fn abort_with_error(&self, vm: &Vm, realm: Gc<Realm>, error: Option<Value>) {
         // 1. Set controller’s state to "aborted".
         // SAFETY: The fetch controller is live.
-        unsafe { web_fetch_controller_set_state_to_aborted(self.as_ptr()) };
+        if !unsafe { web_fetch_controller_set_state_to_aborted(self.as_ptr()) } {
+            return;
+        }
 
         // 2. Let fallbackError be an "AbortError" DOMException.
         // NB: The fallback error stays rooted while the error is serialized, which can allocate.

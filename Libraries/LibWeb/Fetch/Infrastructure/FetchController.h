@@ -79,7 +79,7 @@ public:
     //     fallback error in.
     void abort(HTML::EnvironmentSettingsObject&);
     // Step 1 of aborting the controller, for the Rust bindings.
-    void set_state_to_aborted();
+    bool set_state_to_aborted();
     Optional<HTML::IPCSerializationRecord> const& serialized_abort_reason() const { return m_serialized_abort_reason; }
     // A new, empty serialized abort reason, for the Rust bindings to set.
     HTML::IPCSerializationRecord& reset_serialized_abort_reason();
