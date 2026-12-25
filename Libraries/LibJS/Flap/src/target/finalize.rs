@@ -41,10 +41,15 @@ fn finalize_function_for_target(
     // rather than being copied out of. Whole cold handlers use the same layout;
     // the emitter places both parts together in the cold region.
     let (hot, cold) = std::mem::take(&mut function.cfg).linearize_hot_and_cold(&layout);
-    let hot_instructions = finalize_instructions(hot, backend, &mut emit)?;
+    let mut hot_instructions = finalize_instructions(hot, backend, &mut emit)?;
     let mut cold_instructions = finalize_instructions(cold, backend, &mut emit)?;
 
     cold_instructions.extend(emit.cold);
+    if options.target.architecture == Architecture::Aarch64 {
+        for instructions in [&mut hot_instructions, &mut cold_instructions] {
+            super::aarch64::peephole::fold_copies_into_updates(instructions);
+        }
+    }
     let assertion_traps = emit.assertion_traps;
     let machine = MachineFunction {
         id: function.id,
