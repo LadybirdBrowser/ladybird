@@ -24,6 +24,7 @@ pub enum LayoutUpdateReason {
     ImplicitAnchorChange,
     MathMLAttributeChange,
     SVGResourceElementAttributeChange,
+    SVGNaturalSizeChange,
     SVGViewBoxChange,
 }
 

@@ -1,0 +1,4 @@
+height under "max-width: 100%; height: auto": 40x30 -> 40x77, as a fresh one: true
+width under "width: auto": 40x30 -> 77x30, as a fresh one: true
+width under "width: 100px; height: auto": 100x75 -> 100x38.953125, as a fresh one: true
+height under "width: 100px; height: auto": 100x75 -> 100x192.5, as a fresh one: true

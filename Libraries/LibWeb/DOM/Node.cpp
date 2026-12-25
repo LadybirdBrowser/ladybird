@@ -1152,6 +1152,8 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
             return SetNeedsLayoutReason::MathMLAttributeChange;
         case LayoutUpdateReason::SVGResourceElementAttributeChange:
             return SetNeedsLayoutReason::SVGResourceElementAttributeChange;
+        case LayoutUpdateReason::SVGNaturalSizeChange:
+            return SetNeedsLayoutReason::SVGNaturalSizeChange;
         case LayoutUpdateReason::SVGViewBoxChange:
             return SetNeedsLayoutReason::SVGViewBoxChange;
         }
