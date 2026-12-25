@@ -359,9 +359,11 @@ pub fn handle(function: &str, arguments: &[Value], items_json: &str) -> Result<V
         // NB: The root is never found.
         "search" => {
             let search = search_of(arguments)?;
-            let found: Vec<usize> = (1..tree.nodes.len())
+            let mut found: Vec<usize> = (1..tree.nodes.len())
                 .filter(|&position| search.matches(&tree.nodes[position]))
                 .collect();
+            // Search results are in creation order, even after a bookmark has moved.
+            found.sort_by_key(|&position| tree.nodes[position].date_added);
             tree.answer(&found, false)
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks/getRecent
