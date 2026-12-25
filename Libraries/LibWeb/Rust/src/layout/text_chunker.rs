@@ -909,6 +909,14 @@ impl<'text> LineSegmenter<'text> {
             debug_assert_eq!(is_boundary, self.handle().next_boundary(index, true) == Some(index));
             return is_boundary;
         }
+        // OPTIMIZATION: Asking ICU for one break makes it read all the text up to there.
+        // NB: The loose rules for Japanese and Chinese break around curly quotes.
+        if !matches!(self.mode, LineBreakMode::LooseJapanese | LineBreakMode::LooseChinese)
+            && let Some(is_boundary) = latin_line_break_at(self.text, index)
+        {
+            debug_assert_eq!(is_boundary, self.handle().next_boundary(index, true) == Some(index));
+            return is_boundary;
+        }
         // The chunker visits the text in order. Walk the breaks in order too, even
         // when an ASCII fast path answers some of the queries in between. Asking ICU
         // to seek to each new offset can make it rescan the start of the paragraph.
@@ -1001,16 +1009,19 @@ fn is_interword_space(code_point: u32) -> bool {
     code_point == 0x0020 || code_point == 0x00a0
 }
 
+fn is_latin_letter(unit: u16) -> bool {
+    matches!(unit, 0x41..=0x5a | 0x61..=0x7a | 0xc0..=0xd6 | 0xd8..=0xf6 | 0xf8..=0x17f)
+}
+
 // https://unicode.org/reports/tr14/#LB28
 // Latin letters (AL) stay together. LB19 and LB19a also keep an apostrophe
 // (U+2019, QU) between two such letters with the word on both sides.
 fn inside_latin_word(text: &[u16], index: usize) -> bool {
-    let is_letter = |unit| matches!(unit, 0x41..=0x5a | 0x61..=0x7a | 0xc0..=0xd6 | 0xd8..=0xf6 | 0xf8..=0x17f);
     let Some((before, after)) = text.split_at_checked(index) else {
         return false;
     };
     match (before, after) {
-        ([.., a, 0x2019], [b, ..]) | ([.., a], [0x2019, b, ..] | [b, ..]) => is_letter(*a) && is_letter(*b),
+        ([.., a, 0x2019], [b, ..]) | ([.., a], [0x2019, b, ..] | [b, ..]) => is_latin_letter(*a) && is_latin_letter(*b),
         _ => false,
     }
 }
@@ -1048,6 +1059,47 @@ fn ascii_line_break_at(text: &[u16], index: usize) -> Option<bool> {
         return Some(false);
     }
     Some(matches!(after, b'(' | b'<' | b'[' | b'{') || matches!(before, b'-' | b'?'))
+}
+
+/// Whether the line breaks between two characters of ordinary Latin text, such as accented words, curly quotes and em
+/// dashes, where these characters alone tell. None where they don't, such as next to a space.
+// https://unicode.org/reports/tr14/#Algorithm
+fn latin_line_break_at(text: &[u16], index: usize) -> Option<bool> {
+    #[derive(PartialEq)]
+    enum Class {
+        Word,
+        Quote,
+        Closing,
+        Hyphen,
+        EmDash,
+    }
+    let class_of = |unit: u16| match unit {
+        0x30..=0x39 => Some(Class::Word),
+        _ if is_latin_letter(unit) => Some(Class::Word),
+        0xab | 0xbb | 0x2018 | 0x2019 | 0x201c | 0x201d => Some(Class::Quote),
+        0x21 | 0x29 | 0x2c | 0x2e | 0x2f | 0x3a | 0x3b | 0x3f | 0x5d | 0x7d => Some(Class::Closing),
+        0x2d => Some(Class::Hyphen),
+        0x2014 => Some(Class::EmDash),
+        _ => None,
+    };
+    let before = class_of(*text.get(index.checked_sub(1)?)?)?;
+    let after = class_of(*text.get(index)?)?;
+    match (before, after) {
+        // LB20a: A hyphen that starts a word stays with it, so only one after a letter is known to end one.
+        (Class::Hyphen, Class::Word) => {
+            (index >= 2 && is_latin_letter(text[index - 2]) && is_latin_letter(text[index])).then_some(true)
+        }
+        (Class::Hyphen, _) => None,
+        // LB13, LB15d and LB21: × CL, × CP, × EX, × SY, × IS, × HY
+        (_, Class::Closing | Class::Hyphen) => Some(false),
+        // LB19 and LB19a: × QU, QU ×
+        (Class::Quote, _) | (_, Class::Quote) => Some(false),
+        // LB23, LB25 and LB28: (AL | NU) × (AL | NU)
+        (Class::Word, Class::Word) => Some(false),
+        // LB17 and LB31: B2 × B2, ÷ B2, B2 ÷
+        (before, after) if before == Class::EmDash || after == Class::EmDash => Some(before != after),
+        _ => None,
+    }
 }
 
 /// Mirrors LibUnicode's compute_ascii_line_boundaries() at the edges of a text of printable ASCII and ASCII whitespace,
@@ -1385,14 +1437,10 @@ impl<'text> LineBreaker<'text> {
         };
 
         let is_at_line_segmenter_boundary = || {
-            if self.word_break != word_break::BREAK_ALL {
-                if let Some(is_boundary) = ascii_line_break_at(self.text, index) {
-                    return is_boundary;
-                }
-                if inside_latin_word(self.text, index) {
-                    debug_assert!(!self.line_segmenter.is_boundary(index));
-                    return false;
-                }
+            if self.word_break != word_break::BREAK_ALL
+                && let Some(is_boundary) = ascii_line_break_at(self.text, index)
+            {
+                return is_boundary;
             }
             self.line_segmenter.is_boundary(index)
         };
@@ -2228,6 +2276,27 @@ mod tests {
         assert!(!inside("a×b", 1));
         assert!(!inside("a÷b", 2));
         assert!(!inside("é\u{ad}e", 2));
+    }
+
+    #[test]
+    fn latin_line_breaks_need_no_more_than_the_characters_around_them() {
+        let breaks = |text: &str| {
+            let text = text.encode_utf16().collect::<Vec<_>>();
+            (0..=text.len())
+                .map(|index| super::latin_line_break_at(&text, index))
+                .collect::<Vec<_>>()
+        };
+        let (yes, no) = (Some(true), Some(false));
+        assert_eq!(breaks("“é!”"), [None, no, no, no, None]);
+        assert_eq!(breaks("«à»,"), [None, no, no, no, None]);
+        assert_eq!(breaks("é—é"), [None, yes, yes, None]);
+        assert_eq!(breaks(",—”"), [None, yes, no, None]);
+        assert_eq!(breaks("——1"), [None, no, yes, None]);
+        assert_eq!(breaks("t-ê"), [None, no, yes, None]);
+        assert_eq!(breaks("-ê"), [None, None, None]);
+        assert_eq!(breaks(".-ê"), [None, no, None, None]);
+        assert_eq!(breaks("!é"), [None, None, None]);
+        assert_eq!(breaks("é é"), [None, None, None, None]);
     }
 
     #[test]

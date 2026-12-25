@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #text {
+        width: 0;
+    }
+</style>
+<div id="text"></div>
+<script>
+    // The text wraps the same way whether or not it needs the rules for other scripts.
+    test(() => {
+        const text = document.getElementById("text");
+        for (const [lang, lineBreak] of [["", "auto"], ["", "loose"], ["ja", "loose"]]) {
+            text.lang = lang;
+            text.style.lineBreak = lineBreak;
+            println(`lang="${lang}" line-break: ${lineBreak}`);
+            for (const content of [
+                "été", "déjà, là", "«à»,", "“é!” “à”", "l’été", "ago—never", "“é”—é", "é——é", "é,—«é»",
+                "peut-être", "é -é", "1821—é", "é…é", "é(é)", "é!é", "é/é",
+            ]) {
+                text.textContent = content;
+                const lines = [];
+                let lastTop = null;
+                for (let i = 0; i < content.length; ++i) {
+                    const range = document.createRange();
+                    range.setStart(text.firstChild, i);
+                    range.setEnd(text.firstChild, i + 1);
+                    const { top, width } = range.getBoundingClientRect();
+                    if (width && top !== lastTop) {
+                        lines.push("");
+                        lastTop = top;
+                    }
+                    if (width)
+                        lines[lines.length - 1] += content[i];
+                }
+                println(`  ${lines.join(" | ")}`);
+            }
+        }
+    });
+</script>
