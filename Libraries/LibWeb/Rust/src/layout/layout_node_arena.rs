@@ -955,11 +955,21 @@ impl FreedSubtree {
                     crate::layout::tree_mutation::destroy_shell(main_thread, shell.as_ptr());
                 }
             }
+            // OPTIMIZATION: Most documents have few rows with images or none, so a table without any is not looked at
+            //               for each row.
+            if !host_tables.rows_with_layer_image_paint_facts.borrow().is_empty() {
+                for FreedRow { slot, .. } in &self.rows {
+                    host_tables.rows_with_layer_image_paint_facts.borrow_mut().remove(slot);
+                }
+            }
+            if !host_tables.owned_image_providers.borrow().is_empty() {
+                for FreedRow { slot, .. } in &self.rows {
+                    // NB: The image drops its client set as it goes, which never re-enters the arena.
+                    let image = host_tables.owned_image_providers.borrow_mut().remove(slot);
+                    drop(image);
+                }
+            }
             for &FreedRow { slot, .. } in &self.rows {
-                host_tables.rows_with_layer_image_paint_facts.borrow_mut().remove(&slot);
-                // NB: The image drops its client set as it goes, which never re-enters the arena.
-                let image = host_tables.owned_image_providers.borrow_mut().remove(&slot);
-                drop(image);
                 host_tables.drop_style_images(slot);
             }
         }
