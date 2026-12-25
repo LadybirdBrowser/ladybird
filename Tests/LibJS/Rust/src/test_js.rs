@@ -100,6 +100,7 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
         "collectGarbageOnEveryAllocation",
         raw_native!(collect_garbage_on_every_allocation),
     ),
+    ("createRealm", raw_native!(create_realm)),
     ("addEnginePrivateProperty", raw_native!(add_engine_private_property)),
     ("evaluateSource", raw_native!(evaluate_source)),
     ("evaluateModule", raw_native!(evaluate_module)),
@@ -225,6 +226,15 @@ fn as_if<T: GcCell + Extends<Object>>(value: Value) -> Option<Gc<T>> {
         return None;
     }
     value.as_object().downcast::<T>()
+}
+
+/// The global object of a new realm.
+fn create_realm(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let root_execution_context = Realm::initialize_host_defined_realm(vm, None, None)?;
+    let realm = vm.current_realm().expect("the context of the new realm is running");
+    vm.pop_execution_context();
+    drop(root_execution_context);
+    Ok(Value::from_object(realm.global_object()))
 }
 
 fn have_same_shape(vm: &Vm) -> ThrowCompletionOr<Value> {
