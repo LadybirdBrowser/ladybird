@@ -3198,10 +3198,8 @@ asm_handler_GetBinding:
     cbz w1, .Lasm_GetBinding.ssa_block_3
 .Lasm_GetBinding.ssa_block_4:
     ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
     cbz x0, .Lasm_GetBinding.assert_predicate_failure_26
+    add x0, x24, w0, uxtw #3
     subs x1, x1, #1
     cbnz w1, .Lasm_GetBinding.ssa_block_4
 .Lasm_GetBinding.ssa_block_3:
@@ -3273,10 +3271,8 @@ asm_handler_GetInitializedBinding:
     cbz w1, .Lasm_GetInitializedBinding.ssa_block_2
 .Lasm_GetInitializedBinding.ssa_block_3:
     ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
     cbz x0, .Lasm_GetInitializedBinding.assert_predicate_failure_26
+    add x0, x24, w0, uxtw #3
     subs x1, x1, #1
     cbnz w1, .Lasm_GetInitializedBinding.ssa_block_3
 .Lasm_GetInitializedBinding.ssa_block_2:
@@ -3301,10 +3297,8 @@ asm_handler_InitializeLexicalBinding:
     cbz w1, .Lasm_InitializeLexicalBinding.ssa_block_2
 .Lasm_InitializeLexicalBinding.ssa_block_3:
     ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
     cbz x0, .Lasm_InitializeLexicalBinding.assert_predicate_failure_30
+    add x0, x24, w0, uxtw #3
     subs x1, x1, #1
     cbnz w1, .Lasm_InitializeLexicalBinding.ssa_block_3
 .Lasm_InitializeLexicalBinding.ssa_block_2:
@@ -3398,10 +3392,8 @@ asm_handler_SetLexicalBinding:
     cbz w1, .Lasm_SetLexicalBinding.ssa_block_3
 .Lasm_SetLexicalBinding.ssa_block_4:
     ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
     cbz x0, .Lasm_SetLexicalBinding.assert_predicate_failure_35
+    add x0, x24, w0, uxtw #3
     subs x1, x1, #1
     cbnz w1, .Lasm_SetLexicalBinding.ssa_block_4
 .Lasm_SetLexicalBinding.ssa_block_3:
@@ -3444,10 +3436,8 @@ asm_handler_SetInitializedBinding:
     cbz w1, .Lasm_SetInitializedBinding.ssa_block_2
 .Lasm_SetInitializedBinding.ssa_block_3:
     ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
     cbz x0, .Lasm_SetInitializedBinding.assert_predicate_failure_30
+    add x0, x24, w0, uxtw #3
     subs x1, x1, #1
     cbnz w1, .Lasm_SetInitializedBinding.ssa_block_3
 .Lasm_SetInitializedBinding.ssa_block_2:
@@ -5736,10 +5726,8 @@ asm_handler_Call:
     str w1, [x0, #104]
     str x2, [x0]
     ldr w2, [x2, #72]
-    add x9, x24, w2, uxtw #3
-    cmp w2, #0
-    csel x2, x9, xzr, ne
     cbz x2, .Lasm_Call.assert_predicate_failure_251
+    add x2, x24, w2, uxtw #3
     str x2, [x0, #32]
     movz x7, #0x7ffb, lsl #48
     tbz x5, #34, .Lasm_Call.ssa_block_24
@@ -6043,10 +6031,8 @@ asm_handler_ObjectPropertyIteratorNext:
     cmp x4, #0
     b.eq .Lasm_ObjectPropertyIteratorNext.ssa_block_1
     ldr w2, [x0, #24]
-    add x9, x24, w2, uxtw #3
-    cmp w2, #0
-    csel x2, x9, xzr, ne
     cbz x2, .Lasm_ObjectPropertyIteratorNext.assert_predicate_failure_18
+    add x2, x24, w2, uxtw #3
     ldr w1, [x3, #20]
     cbz x1, .Lasm_ObjectPropertyIteratorNext.assert_failure_0
     add x1, x24, w1, uxtw #3
@@ -6637,10 +6623,8 @@ asm_handler_GetImmutableBinding:
     cbz w1, .Lasm_GetImmutableBinding.ssa_block_2
 .Lasm_GetImmutableBinding.ssa_block_3:
     ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
     cbz x0, .Lasm_GetImmutableBinding.assert_predicate_failure_26
+    add x0, x24, w0, uxtw #3
     subs x1, x1, #1
     cbnz w1, .Lasm_GetImmutableBinding.ssa_block_3
 .Lasm_GetImmutableBinding.ssa_block_2:

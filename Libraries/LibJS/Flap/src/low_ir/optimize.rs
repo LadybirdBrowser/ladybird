@@ -191,6 +191,33 @@ pub(crate) fn eliminate_duplicate_nonzero_assertions(instructions: &mut Vec<Inst
     });
 }
 
+/// Asserts that a compressed cell pointer is not null before it is decompressed, so that decompressing it does not have
+/// to keep null.
+pub(crate) fn assert_nonnull_before_decompression(instructions: &mut [Instruction]) {
+    for index in 1..instructions.len() {
+        let [decompression, assertion] = &mut instructions[index - 1..=index] else {
+            unreachable!()
+        };
+        // NB: The compressed pointer is zero exactly if the cell pointer is, and both are in the register that the
+        //     assertion tests.
+        if decompression.opcode.operation() == (Operation::DecompressCellPointer { nullable: true })
+            && decompression.operands[0] == decompression.operands[1]
+            && assertion.operands.first() == decompression.operands.first()
+            && matches!(
+                assertion.opcode.operation(),
+                Operation::AssertNonzero
+                    | Operation::AssertBranch(BranchOperation::Zero {
+                        width: IntegerWidth::U64,
+                        condition: ZeroCondition::Zero,
+                    })
+            )
+        {
+            decompression.opcode = Operation::DecompressCellPointer { nullable: false };
+            instructions.swap(index - 1, index);
+        }
+    }
+}
+
 pub(crate) fn propagate_single_assignment_copies(instructions: &mut Vec<Instruction>) {
     let mut definition_counts = HashMap::default();
     let mut pinned = HashSet::default();
