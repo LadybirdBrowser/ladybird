@@ -1,0 +1,2 @@
+Inner object has a window during fallback: true
+Inner object has a window after fallback: false

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<object id="outer">
+    <div><object id="inner"></object></div>
+</object>
+<script>
+    promiseTest(async () => {
+        const outer = document.getElementById("outer");
+        const inner = document.getElementById("inner");
+        inner.data = "about:blank";
+        await new Promise(resolve => inner.addEventListener("load", resolve, { once: true }));
+        println(`Inner object has a window during fallback: ${inner.contentWindow !== null}`);
+
+        outer.data = "../wpt-import/images/blue.png";
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        println(`Inner object has a window after fallback: ${inner.contentWindow !== null}`);
+    });
+</script>
