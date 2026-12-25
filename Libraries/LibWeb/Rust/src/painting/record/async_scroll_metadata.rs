@@ -105,7 +105,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         if !self.records_per_box_wheel_hit_test_targets {
             return;
         }
-        if !self.is_visible(paintable) || !self.visible_for_hit_testing(paintable) {
+        if !self.visibility_is_visible(paintable) || !self.visible_for_hit_testing(paintable) {
             return;
         }
         let scale = self.inputs.device_pixels_per_css_pixel;
@@ -138,7 +138,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         if self.inputs.uncaptured.has_blocking_wheel_event_region_covering_viewport {
             return;
         }
-        if !self.is_visible(paintable) || !self.visible_for_hit_testing(paintable) {
+        if !self.visibility_is_visible(paintable) || !self.visible_for_hit_testing(paintable) {
             return;
         }
         if !self
