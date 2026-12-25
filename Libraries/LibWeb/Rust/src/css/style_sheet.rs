@@ -5,7 +5,7 @@
  */
 
 use crate::css::container_conditions::ContainerConditionsData;
-use crate::css::ffi_support::{FfiUtf16View, OwnedRc};
+use crate::css::ffi_support::OwnedRc;
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
 use crate::css::rule::read::{NativeRuleView, RuleRef};
@@ -663,24 +663,28 @@ impl NativeStyleSheet {
     }
 }
 
-/// Visit immutable rule inputs without creating document-local rule or payload owners.
+/// Visits the effective `@property` rules of `sheets` in document order, each with the precedence of its cascade layer,
+/// which is the highest for a rule outside any layer.
 ///
 /// # Safety
-/// The callback must not mutate the sheet graph or retain the borrowed view or layer text.
+/// The callback must not mutate the sheet graph or retain the borrowed view.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_visit_effective_rule_data(
-    sheet: &NativeStyleSheet,
-    order: FfiRuleTraversalOrder,
+pub unsafe extern "C" fn rust_style_sheets_visit_property_rules(
+    sheets: ak::Span<'_, &NativeStyleSheet>,
     context: *const c_void,
-    visit: unsafe extern "C" fn(*const c_void, &NativeRuleView<'_>, FfiUtf16View),
+    visit: unsafe extern "C" fn(*const c_void, &NativeRuleView<'_>, usize),
 ) {
-    sheet.visit_effective_rule_data(order, &[], &mut |rule, prefix, containers| unsafe {
-        visit(
-            context,
-            &NativeRuleView { rule, containers },
-            FfiUtf16View::from_utf16(prefix),
-        );
-    });
+    visit_rules_with_layer_ranks(
+        sheets.as_slice(),
+        NativeRuleType::Property,
+        &mut |rule, containers, rank| unsafe {
+            visit(
+                context,
+                &NativeRuleView { rule, containers },
+                rank.unwrap_or(usize::MAX),
+            );
+        },
+    );
 }
 
 #[unsafe(no_mangle)]
@@ -917,8 +921,12 @@ pub(super) fn cascade_layer_order<S: std::ops::Deref<Target = NativeStyleSheet>>
         sheet.visit_layer_names(&mut traversal_prefix, &mut |name| {
             prefix.clear();
             let mut parent = 0;
+            // NB: An escaped dot in a layer name may leave a part of it empty. Such a name stays whole, so that the rules
+            //     in the layer find it.
+            let is_separator = |unit: &u16| *unit == u16::from(b'.');
+            let is_whole = name.split(is_separator).any(<[u16]>::is_empty);
             for part in name
-                .split(|&unit| unit == u16::from(b'.'))
+                .split(|unit| !is_whole && is_separator(unit))
                 .filter(|part| !part.is_empty())
             {
                 if !prefix.is_empty() {
@@ -952,14 +960,17 @@ pub(super) fn cascade_layer_order<S: std::ops::Deref<Target = NativeStyleSheet>>
     result
 }
 
-/// The identities of the font-face rules of `sheets` in document order, each with the rank of its normal cascade layer
-/// precedence, or none for a rule outside any layer.
-pub(crate) fn font_face_rules_with_layer_ranks(sheets: &[Rc<NativeStyleSheet>]) -> Vec<(u64, Option<usize>)> {
-    let mut rules = Vec::new();
+/// Visits the effective rules of type `rule_type` of `sheets` in document order, each with the rank of its normal cascade
+/// layer precedence, or none for a rule outside any layer.
+fn visit_rules_with_layer_ranks<S: std::ops::Deref<Target = NativeStyleSheet>>(
+    sheets: &[S],
+    rule_type: NativeRuleType,
+    visit: &mut impl FnMut(RuleRef<'_>, &[Arc<ContainerConditionsData>], Option<usize>),
+) {
     let mut ranks = None;
     for sheet in sheets {
-        sheet.visit_effective_rule_data(FfiRuleTraversalOrder::Preorder, &[], &mut |rule, prefix, _| {
-            if rule.rule_type() != NativeRuleType::FontFace {
+        sheet.visit_effective_rule_data(FfiRuleTraversalOrder::Preorder, &[], &mut |rule, prefix, containers| {
+            if rule.rule_type() != rule_type {
                 return;
             }
             let rank = if prefix.is_empty() {
@@ -977,9 +988,18 @@ pub(crate) fn font_face_rules_with_layer_ranks(sheets: &[Rc<NativeStyleSheet>]) 
                 };
                 Some(rank)
             };
-            rules.push((rule.identity(), rank));
+            visit(rule, containers, rank);
         });
     }
+}
+
+/// The identities of the font-face rules of `sheets` in document order, each with the rank of its normal cascade layer
+/// precedence, or none for a rule outside any layer.
+pub(crate) fn font_face_rules_with_layer_ranks(sheets: &[Rc<NativeStyleSheet>]) -> Vec<(u64, Option<usize>)> {
+    let mut rules = Vec::new();
+    visit_rules_with_layer_ranks(sheets, NativeRuleType::FontFace, &mut |rule, _, rank| {
+        rules.push((rule.identity(), rank));
+    });
     rules
 }
 

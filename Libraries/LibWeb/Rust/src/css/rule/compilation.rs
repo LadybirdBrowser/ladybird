@@ -1297,42 +1297,34 @@ mod tests {
             descriptors: std::cell::Cell<usize>,
             font_features: std::cell::Cell<usize>,
         }
-        unsafe extern "C" fn definition(context: *const c_void, rule: &NativeRuleView<'_>, _: FfiUtf16View) {
-            let definitions = unsafe { &*context.cast::<Definitions>() };
-            match rust_rule_view_type(rule) {
-                NativeRuleType::Function => definitions
-                    .functions
-                    .borrow_mut()
-                    .push(Arc::new(CompiledFunction::compile(rule))),
-                NativeRuleType::Keyframes => rule.for_each_keyframe(|keys, _| {
-                    assert_eq!(keys.len(), 1);
-                    definitions.keyframes.set(definitions.keyframes.get() + 1);
-                }),
-                NativeRuleType::Property => {
-                    assert!(!rust_rule_view_property(rule).is_null());
-                    definitions.properties.set(definitions.properties.get() + 1);
-                }
-                NativeRuleType::CounterStyle | NativeRuleType::FontFace => {
-                    assert_eq!(rule.rule.descriptors().unwrap().descriptors.len(), 2);
-                    definitions.descriptors.set(definitions.descriptors.get() + 1);
-                }
-                NativeRuleType::FontFeatureValues => {
-                    let data = rule.rule.font_feature_values().unwrap();
-                    assert_eq!(data.families.len(), 1);
-                    definitions.font_features.set(definitions.font_features.get() + 1);
-                }
-                _ => {}
+        let definition = |definitions: &Definitions, rule: &NativeRuleView<'_>| match rust_rule_view_type(rule) {
+            NativeRuleType::Function => definitions
+                .functions
+                .borrow_mut()
+                .push(Arc::new(CompiledFunction::compile(rule))),
+            NativeRuleType::Keyframes => rule.for_each_keyframe(|keys, _| {
+                assert_eq!(keys.len(), 1);
+                definitions.keyframes.set(definitions.keyframes.get() + 1);
+            }),
+            NativeRuleType::Property => {
+                assert!(!rust_rule_view_property(rule).is_null());
+                definitions.properties.set(definitions.properties.get() + 1);
             }
-        }
+            NativeRuleType::CounterStyle | NativeRuleType::FontFace => {
+                assert_eq!(rule.rule.descriptors().unwrap().descriptors.len(), 2);
+                definitions.descriptors.set(definitions.descriptors.get() + 1);
+            }
+            NativeRuleType::FontFeatureValues => {
+                let data = rule.rule.font_feature_values().unwrap();
+                assert_eq!(data.families.len(), 1);
+                definitions.font_features.set(definitions.font_features.get() + 1);
+            }
+            _ => {}
+        };
         let definitions = Definitions::default();
-        unsafe {
-            crate::css::style_sheet::rust_style_sheet_visit_effective_rule_data(
-                &source,
-                FfiRuleTraversalOrder::Preorder,
-                (&raw const definitions).cast(),
-                definition,
-            );
-        }
+        source.visit_effective_rule_data(FfiRuleTraversalOrder::Preorder, &[], &mut |rule, _, containers| {
+            definition(&definitions, &NativeRuleView { rule, containers });
+        });
         assert_eq!(definitions.keyframes.get(), 2);
         assert_eq!(definitions.properties.get(), 1);
         assert_eq!(definitions.functions.borrow().len(), 1);

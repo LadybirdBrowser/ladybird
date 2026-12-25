@@ -222,18 +222,6 @@ RustRuleList StyleSheetState::parse_rules(Utf16View text) const
     return Parser::Parser { make_parsing_params() }.parse_as_stylesheet_contents(text);
 }
 
-void StyleSheetState::for_each_effective_rule_data(TraversalOrder order, Function<void(RustRuleView const&, Utf16View)> const& callback) const
-{
-    Parser::ValueParserFFI::rust_style_sheet_visit_effective_rule_data(
-        m_native_sheet.handle(),
-        order == TraversalOrder::Preorder ? Parser::ValueParserFFI::FfiRuleTraversalOrder::Preorder : Parser::ValueParserFFI::FfiRuleTraversalOrder::Postorder,
-        &callback,
-        [](void const* context, Parser::ValueParserFFI::NativeRuleView const* rule, Parser::ValueParserFFI::FfiUtf16View prefix) {
-            (*static_cast<Function<void(RustRuleView const&, Utf16View)> const*>(context))(
-                RustRuleView { *rule }, { reinterpret_cast<char16_t const*>(prefix.utf16), prefix.length });
-        });
-}
-
 void StyleSheetState::set_disabled(bool disabled)
 {
     StyleEngineFFI::rust_sheet_set_disabled(m_native_sheet.handle(), disabled);

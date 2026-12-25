@@ -6126,24 +6126,39 @@ void Document::build_registered_properties_cache()
 
     HTML::note_rendering_trace_event("registered properties cache rebuilt"sv);
 
-    HashMap<Utf16FlyString, CSS::CustomPropertyRegistration> cached_registered_properties_from_css_property_rules;
+    Vector<CSS::Parser::ValueParserFFI::NativeStyleSheet const*> style_sheets;
     style_scope().for_each_active_css_style_sheet([&](CSS::StyleSheetState const& style_sheet) {
-        style_sheet.for_each_effective_rule_data(TraversalOrder::Preorder, [&](CSS::RustRuleView const& rule, Utf16View) {
-            if (rule.type() != CSS::RustRule::Type::Property)
-                return;
-            auto property = CSS::Parser::ValueParserFFI::rust_property_rule_view(rule.property());
+        style_sheets.append(style_sheet.native_sheet().handle());
+    });
+
+    // https://drafts.css-houdini.org/css-properties-values-api/#determining-registration
+    // If the document has multiple valid @property rules for the same name, the last one in stylesheet order "wins".
+    // https://drafts.csswg.org/css-cascade-5/#layering
+    // At-rules (such as @keyframes, @font-face, @page, etc.) that are defined inside cascade layers also use the layer
+    // order when resolving collisions or cascading.
+    struct Registrations {
+        HashMap<Utf16FlyString, CSS::CustomPropertyRegistration> registrations;
+        HashMap<Utf16FlyString, size_t> layer_precedences;
+    } from_rules;
+    CSS::Parser::ValueParserFFI::rust_style_sheets_visit_property_rules(style_sheets.span(), &from_rules,
+        [](void const* context, CSS::Parser::ValueParserFFI::NativeRuleView const* rule, size_t layer_precedence) {
+            auto& [registrations, layer_precedences] = *static_cast<Registrations*>(const_cast<void*>(context));
+            auto property = CSS::Parser::ValueParserFFI::rust_property_rule_view(CSS::RustRuleView { *rule }.property());
             auto name = Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(property.name.utf16), property.name.length });
+            if (auto precedence = layer_precedences.get(name); precedence.has_value() && *precedence > layer_precedence)
+                return;
+            layer_precedences.set(name, layer_precedence);
             RefPtr<CSS::StyleValue const> initial_value;
             if (property.initial_value)
                 initial_value = CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_retain(static_cast<CSS::StyleValueFFI::StyleValueData const*>(property.initial_value)));
-            cached_registered_properties_from_css_property_rules.set(name, CSS::CustomPropertyRegistration {
-                                                                               .property_name = name,
-                                                                               .syntax = CSS::Parser::RustSyntaxHandle { CSS::Parser::ValueParserFFI::rust_syntax_retain(property.syntax) },
-                                                                               .inherit = property.inherits,
-                                                                               .initial_value = move(initial_value),
-                                                                           });
+            registrations.set(name, CSS::CustomPropertyRegistration {
+                                        .property_name = name,
+                                        .syntax = CSS::Parser::RustSyntaxHandle { CSS::Parser::ValueParserFFI::rust_syntax_retain(property.syntax) },
+                                        .inherit = property.inherits,
+                                        .initial_value = move(initial_value),
+                                    });
         });
-    });
+    auto cached_registered_properties_from_css_property_rules = move(from_rules.registrations);
 
     auto registrations_changed = cached_registered_properties_from_css_property_rules != m_cached_registered_properties_from_css_property_rules;
     m_cached_registered_properties_from_css_property_rules = move(cached_registered_properties_from_css_property_rules);
