@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/green-100x100-ref.html">
+<style>
+    @font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+    div { position: absolute; top: -2000px; left: 0; font: 100px/1 Ahem; }
+</style>
+<div><span>X</span></div>
+<script>
+    document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        // Only the shadow reaches the viewport. Adding it must update the ink bounds without reflow.
+        document.querySelector("span").style.textShadow = "0 2000px green";
+        document.documentElement.classList.remove("reftest-wait");
+    })));
+</script>
