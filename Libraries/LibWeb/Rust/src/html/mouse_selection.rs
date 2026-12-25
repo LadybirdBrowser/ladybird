@@ -1222,12 +1222,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                 NodeClassId::HTMLImageElement
                 | NodeClassId::HTMLAudioElement
                 | NodeClassId::HTMLVideoElement
-                | NodeClassId::HTMLCanvasElement
                 | NodeClassId::HTMLSelectElement
                 | NodeClassId::HTMLEmbedElement
                 | NodeClassId::HTMLButtonElement => return false,
-                // NB: An object element takes the box its display gives only where it shows its fallback content.
-                NodeClassId::HTMLObjectElement
+                // NB: These elements take the box their display gives only where they show their fallback content.
+                NodeClassId::HTMLCanvasElement | NodeClassId::HTMLObjectElement
                     if element_box_kind(self.main_thread, current) != ElementBoxKind::FromDisplay =>
                 {
                     return false;
