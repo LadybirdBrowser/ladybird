@@ -3405,6 +3405,7 @@
                 if (options.allowIPAddress === true) bits |= 1;
                 if (options.allowPlainSuffix === true) bits |= 2;
                 if (options.allowUnknownSuffix === true) bits |= 4;
+                if (encoding === "display") bits |= 8;
             }
             return publicSuffixQuery(2, hostname, bits);
         },

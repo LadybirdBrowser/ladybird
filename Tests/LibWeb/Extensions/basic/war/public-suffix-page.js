@@ -27,6 +27,10 @@ for (const [hostname, options] of [
     ["192.168.2.1", { allowIPAddress: true }],
     ["[::1]", { allowIPAddress: true }],
     ["www.example.com", { encoding: "display" }],
+    ["www.bücher.de", { encoding: "punycode" }],
+    ["www.xn--bcher-kva.de", { encoding: "display" }],
+    ["www.xn--80ak6aa92e.com", { encoding: "display" }],
+    ["bücher.localhost", { allowUnknownSuffix: true, encoding: "display" }],
     ["www.example.com", { encoding: "ascii" }],
 ])
     report(`getDomain(${hostname}, ${JSON.stringify(options)}): ${describe(() => getDomain(hostname, options))}`);

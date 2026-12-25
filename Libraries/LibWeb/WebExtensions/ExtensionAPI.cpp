@@ -33,6 +33,7 @@
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/XHR/XMLHttpRequest.h>
 #include <LibWebCommon/WebExtensions/MatchPatternSet.h>
+#include <LibWebCommon/WebView/HostDisplay.h>
 
 namespace Web::WebExtensions {
 
@@ -346,6 +347,7 @@ enum class PublicSuffixAnswer : u8 {
 static constexpr u8 public_suffix_allow_ip_address = 1 << 0;
 static constexpr u8 public_suffix_allow_plain_suffix = 1 << 1;
 static constexpr u8 public_suffix_allow_unknown_suffix = 1 << 2;
+static constexpr u8 public_suffix_display_encoding = 1 << 3;
 
 u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, FlatPtr* result)
 {
@@ -386,18 +388,23 @@ u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, 
         if (auto suffix = PublicSuffixData::find_matching_public_suffix(*host, No); suffix.has_value())
             return answer_string(*suffix);
         return answer(Null);
-    case PublicSuffixQuery::GetDomain:
-        // FIXME: Give the domain in Unicode for the "display" encoding, once there is a way to turn punycode back.
+    case PublicSuffixQuery::GetDomain: {
+        auto answer_domain = [&](String domain) {
+            if (options & public_suffix_display_encoding)
+                return answer_string(WebView::host_for_display(URL::Host { move(domain) }));
+            return answer_string(domain);
+        };
         if (auto domain = PublicSuffixData::find_matching_registrable_domain(*host, No); domain.has_value())
-            return answer_string(*domain);
+            return answer_domain(domain.release_value());
         if (PublicSuffixData::is_matching_public_suffix(*host, No))
-            return (options & public_suffix_allow_plain_suffix) ? answer_string(host->serialize()) : answer(Null);
+            return (options & public_suffix_allow_plain_suffix) ? answer_domain(host->serialize()) : answer(Null);
         if (!(options & public_suffix_allow_unknown_suffix))
             return answer(Null);
         // NB: The suffix of a host without a known one is its last label, as by the default rule of the list.
         if (auto domain = PublicSuffixData::find_matching_registrable_domain(*host, Yes); domain.has_value())
-            return answer_string(*domain);
-        return (options & public_suffix_allow_plain_suffix) ? answer_string(host->serialize()) : answer(Null);
+            return answer_domain(domain.release_value());
+        return (options & public_suffix_allow_plain_suffix) ? answer_domain(host->serialize()) : answer(Null);
+    }
     }
     return answer(InvalidHostname);
 }
