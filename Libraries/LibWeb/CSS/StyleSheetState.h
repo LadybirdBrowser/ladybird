@@ -78,7 +78,6 @@ public:
     Optional<RustRule> parse_rule(Utf16View rule) const;
     RustRuleList parse_rules(Utf16View text) const;
 
-    void for_each_effective_rule_data(TraversalOrder, Function<void(RustRuleView const&, Utf16View)> const&) const;
     // Returns whether the match state of any media queries changed after evaluation.
     bool evaluate_media_queries(DOM::Document const&);
     bool evaluate_media_queries(DOM::Document const&, Parser::ValueParserFFI::NativeStyleSheetMediaEvaluation&);

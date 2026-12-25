@@ -44,8 +44,12 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
         style_sheet.for_each_owning_style_scope([&](StyleScope const& style_scope) {
             if (result.style_cache_inputs_changed)
                 StyleEngineFFI::rust_style_scope_sheet_changed(&style_scope.node(), style_sheet.has_counter_style_rules());
-            if (result.layer_order_inputs_changed)
+            if (result.layer_order_inputs_changed) {
                 scopes_with_changed_layer_order.set(style_scope.node());
+                // NB: The layer order decides which of the @property rules for a name registers it.
+                if (style_scope.node().is_document())
+                    document.set_needs_registered_properties_cache_update();
+            }
         });
     };
     document.style_scope().for_each_active_css_style_sheet(evaluate_author_sheet);

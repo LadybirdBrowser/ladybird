@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    // Of the @property rules for one name, the one in the last cascade layer registers it.
+    const property = color => `@property --registered { syntax: "<color>"; inherits: false; initial-value: ${color}; }`;
+
+    test(() => {
+        const style = document.createElement("style");
+        document.head.append(style);
+        const show = name => println(`${name}: ${getComputedStyle(target).getPropertyValue("--registered")}`);
+
+        const sheets = {
+            "unlayered, then layered": `${property("green")} @layer one { ${property("red")} }`,
+            "layered, then unlayered": `@layer one { ${property("red")} } ${property("green")}`,
+            "layers in another order than their rules": `@layer low, high; @layer high { ${property("green")} } @layer low { ${property("red")} }`,
+            "nested in a layer, then in the layer": `@layer one { @layer two { ${property("red")} } ${property("green")} }`,
+            "in the layer, then nested in it": `@layer one { ${property("green")} @layer two { ${property("red")} } }`,
+            "in a layer named by an escaped dot": `@layer \\. { ${property("green")} }`,
+            "twice in one layer": `@layer one { ${property("red")} ${property("green")} }`,
+        };
+        for (const [name, text] of Object.entries(sheets)) {
+            style.textContent = text;
+            show(name);
+        }
+
+        style.textContent = `@layer high { ${property("red")} } @layer low { ${property("green")} }`;
+        show("before the layer order changes");
+        style.sheet.insertRule("@layer low, high;", 0);
+        show("after the layer order changed");
+        style.sheet.deleteRule(0);
+        show("after it changed back");
+
+        const frame = document.createElement("iframe");
+        frame.style.width = "600px";
+        document.body.append(frame);
+        frame.contentDocument.body.innerHTML = `<style>
+            @media (min-width: 500px) { @layer low, high; }
+            @layer high { ${property("green")} }
+            @layer low { ${property("red")} }
+        </style>`;
+        const showInFrame = name => println(`${name}: ${frame.contentWindow.getComputedStyle(frame.contentDocument.body).getPropertyValue("--registered")}`);
+        showInFrame("layer order in @media that applies");
+        frame.style.width = "400px";
+        showInFrame("layer order in @media that applies no more");
+        frame.remove();
+    });
+</script>
