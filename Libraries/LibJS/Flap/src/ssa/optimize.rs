@@ -1014,6 +1014,27 @@ fn block_uses_value(function: &Function, block_index: usize, value: ValueId) -> 
             .is_some_and(|terminator| terminator.inputs().contains(&value))
 }
 
+/// How often blocks that are not cold use a value.
+fn hot_use_count(function: &Function, value: ValueId) -> usize {
+    function
+        .blocks
+        .iter()
+        .filter(|block| block.layout != BlockLayout::Cold)
+        .map(|block| {
+            let instruction_uses = block
+                .instructions
+                .iter()
+                .flat_map(|instruction| function.instructions[instruction.0].inputs.iter())
+                .filter(|input| **input == value)
+                .count();
+            let terminator_uses = block.terminator.as_ref().map_or(0, |terminator| {
+                terminator.inputs().iter().filter(|input| **input == value).count()
+            });
+            instruction_uses + terminator_uses
+        })
+        .sum()
+}
+
 fn rematerialize_cold_values(function: &mut Function, _: &mut AnalysisManager) -> bool {
     let candidates = function
         .instructions
@@ -1054,6 +1075,12 @@ fn rematerialize_cold_values(function: &mut Function, _: &mut AnalysisManager) -
                         }) =>
                 {
                     Intrinsic::Value(ValueOperation::UnboxInt32 { rematerialized: true }).into()
+                }
+                // A comparison that needs no tag in a register for others shifts it out of the value itself.
+                Operation::Intrinsic(Intrinsic::Value(ValueOperation::ExtractTag { rematerialized: false }))
+                    if function.compares_shifted_tags && hot_use_count(function, *result) == 1 =>
+                {
+                    instruction.operation.clone()
                 }
                 _ => return None,
             };
