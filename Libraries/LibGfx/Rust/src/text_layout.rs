@@ -704,6 +704,22 @@ impl GlyphBuffer {
         self.glyphs_mut().push(placed.glyph);
     }
 
+    /// Appends the glyphs of `run`, moved by `x_offset` and by `cluster_offset` code units into the text, storing where
+    /// each of them goes.
+    pub fn append_placed(&mut self, run: &GlyphBuffer, x_offset: f32, cluster_offset: u32) {
+        self.placements_mut_reserving(run.len())
+            .extend(run.placed().map(|placed| {
+                GlyphPlacement::new(
+                    placed.x + x_offset,
+                    placed.y,
+                    placed.cluster_start + cluster_offset,
+                    placed.is_rtl,
+                )
+            }));
+        self.simple_advance = 0.0;
+        self.glyphs.make_mut_reserving(run.len()).extend_from_slice(run);
+    }
+
     pub fn truncate(&mut self, glyph_count: usize) {
         if glyph_count >= self.len() {
             return;
