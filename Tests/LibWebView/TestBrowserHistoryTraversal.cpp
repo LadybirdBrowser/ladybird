@@ -663,7 +663,7 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
         auto& client = static_cast<WebContentClientPageStub&>(view->page());
         client.did_finish_handling_input_event(reply->event_id(), reply->event_result(), reply->scrolling_navigable_id());
     }
-    if (first_back == FirstBack::FinishBeforeSecondReply) {
+    if (first_back == FirstBack::FinishBeforeSecondReply && !destination_loaded) {
         NonnullRefPtr page_of_c { view->page() };
         auto reply = page_of_c->client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
         VERIFY(reply || !page_of_c->is_open());
