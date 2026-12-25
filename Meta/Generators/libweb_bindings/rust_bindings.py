@@ -1481,11 +1481,8 @@ def write_host_entry(
     function: str,
     steps: str,
 ) -> None:
-    """The row of host_member!() that defines the entry of a member, its record and its native function, see
-    bindings/host_member.rs. The native function checks the this value as the record says (see node_adapter() and
-    host_class_adapter()) and calls the entry. The entry finds what the member runs on in the wrapper and runs `steps`,
-    all that the native function of the member would run after the check of the this value, with the exceptions of the
-    implementation and the check of the completion in the realm of the native function."""
+    """Define the member's entry, record and native function. The native function checks the receiver before
+    calling the entry. The entry runs `steps` and checks the completion in the realm of the native function."""
     receiver = host_receiver(interface, context)
     assert receiver is not None
     entry = f"{function.removesuffix('_function')}_entry"
