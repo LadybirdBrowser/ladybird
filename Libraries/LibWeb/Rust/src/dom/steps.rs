@@ -52,7 +52,6 @@ use super::element_core::ELEMENT_IS_INERT;
 use super::element_core::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::hooks::IsSubtreeRoot;
-use super::hooks::RemovalFacts;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
@@ -611,38 +610,6 @@ pub(super) fn moving_steps_do_nothing(node: NodeRef, is_subtree_root: IsSubtreeR
     true
 }
 
-/// Whether `node` or a shadow-including descendant of it has an identity in the style engine.
-#[inline]
-fn shadow_including_subtree_has_style_node(node: NodeRef) -> bool {
-    if node.core().style_node_id().is_some() {
-        return true;
-    }
-    if node.shadow_root().is_some_and(shadow_including_subtree_has_style_node) {
-        return true;
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if shadow_including_subtree_has_style_node(current) {
-            return true;
-        }
-        child = current.next_sibling();
-    }
-    false
-}
-
-/// Whether the steps of removing `node`, which has just left its parent, that hooks::after_removal_unlink() runs with
-/// `facts` have nothing to do:
-///
-/// - Only the boxes of nodes that have an identity in the style engine have style records to pin, which is done for a
-///   subtree that was not connected.
-/// - Only a subtree that holds the focused or hovered node takes their state out of its old ancestors.
-pub(super) fn after_removal_unlink_does_nothing(node: NodeRef, facts: RemovalFacts) -> bool {
-    if facts.holds_a_propagating_state_source {
-        return false;
-    }
-    facts.was_connected || !shadow_including_subtree_has_style_node(node)
-}
-
 /// Whether the children changed steps for `parent` have nothing to do:
 ///
 /// - The steps of a class that has some beyond those of every element, which its NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS
@@ -915,35 +882,5 @@ mod tests {
 
         NodeRef::from(parent).core().set_is_connected_for_test();
         assert!(!moving_steps_do_nothing(text, IsSubtreeRoot::No));
-    }
-
-    #[test]
-    fn nothing_follows_the_unlinking_of_a_plain_subtree() {
-        let main_thread = MainThread::for_test();
-        let facts = RemovalFacts {
-            was_connected: false,
-            was_tracked_by_style_engine: false,
-            holds_a_propagating_state_source: false,
-        };
-        let subtree = html_element(&main_thread);
-        let text = node(&main_thread, NodeType::TEXT_NODE);
-        append_child(subtree, text);
-        let subtree = NodeRef::from(subtree);
-        assert!(after_removal_unlink_does_nothing(subtree, facts));
-
-        let holding = RemovalFacts {
-            holds_a_propagating_state_source: true,
-            ..facts
-        };
-        assert!(!after_removal_unlink_does_nothing(subtree, holding));
-
-        // NB: The callback pins style records only for a subtree that was not connected.
-        set_style_node_id(text, StyleNodeID::from_raw(1));
-        assert!(!after_removal_unlink_does_nothing(subtree, facts));
-        let connected = RemovalFacts {
-            was_connected: true,
-            ..facts
-        };
-        assert!(after_removal_unlink_does_nothing(subtree, connected));
     }
 }

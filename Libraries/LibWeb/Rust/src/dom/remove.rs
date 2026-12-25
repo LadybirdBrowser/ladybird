@@ -26,7 +26,6 @@ use super::node_ref::RawNodeRef;
 use super::range::live_range_pre_remove_steps;
 use super::range::live_range_pre_remove_steps_for_all_children;
 use super::slots::assign_slots_after_unlinking;
-use super::steps::after_removal_unlink_does_nothing;
 use super::steps::character_data_removing_steps_do_nothing;
 use super::steps::removing_steps_do_nothing;
 use super::steps::try_finish_element_removing_steps;
@@ -263,7 +262,7 @@ fn unlink_and_assign_slots(
     // OPTIMIZATION: The walk disconnecting a subtree gives each descendant its new root, see
     //               run_removing_steps_for_subtree(). Leave that work to the walk when nothing
     //               in between can read the descendants' roots.
-    if parent_root.is_connected() && !slots_may_change && after_removal_unlink_does_nothing(node, facts) {
+    if parent_root.is_connected() && !slots_may_change && !facts.holds_a_propagating_state_source {
         links::remove_child_with_subtree_roots(main_thread, parent, node, SubtreeRoots::RootOnly);
         return;
     }
@@ -278,8 +277,8 @@ fn unlink_and_assign_slots(
     if slots_may_change {
         assign_slots_after_unlinking(main_thread, node, parent, parent_root);
     }
-    if !after_removal_unlink_does_nothing(node, facts) {
-        hooks::after_removal_unlink(main_thread, node, parent, old_assigned_slot, facts);
+    if facts.holds_a_propagating_state_source {
+        hooks::after_removal_unlink(main_thread, node, parent, old_assigned_slot);
     }
 }
 

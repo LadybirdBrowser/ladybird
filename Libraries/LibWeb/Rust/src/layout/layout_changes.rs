@@ -170,12 +170,6 @@ pub(crate) enum LayoutChange {
         record: u64,
         payloads: Option<super::node_data::LayoutStyleRef>,
     },
-    /// The style record of the box the node `style_node` is bound to, or of the box of its pseudo-element
-    /// `generated_for`, stays readable once the node has left the document.
-    PinBoundBoxStyleRecordForDetachment {
-        style_node: StyleNodeID,
-        generated_for: u8,
-    },
     /// The host's readers of the row hold the style record `record` until the host releases it or the row is freed.
     PinNodeStyleRecordForHost {
         node: NodeSlotId,
@@ -242,7 +236,6 @@ impl LayoutChange {
             | Self::RestampTableSpans { .. }
             | Self::RestampFrameSetLayout { .. }
             | Self::SetNodeNeedsCompositorAnimationFrame { .. }
-            | Self::PinBoundBoxStyleRecordForDetachment { .. }
             | Self::PinNodeStyleRecordForHost { .. }
             | Self::ReleaseNodeStyleRecordPinForHost { .. }
             | Self::SetBoxPresenceHost(_)
@@ -263,7 +256,6 @@ impl LayoutChange {
             | Self::RecordLastSuccessfulPositionOptions
             | Self::RecordLastRememberedSizes { .. }
             | Self::ForgetRowsEnrolledToRememberTheirSize
-            | Self::PinBoundBoxStyleRecordForDetachment { .. }
             | Self::PinNodeStyleRecordForHost { .. }
             | Self::ReleaseNodeStyleRecordPinForHost { .. }
             | Self::BeginLayoutTrace { .. }
@@ -398,19 +390,6 @@ impl LayoutChange {
                         record,
                         payloads,
                     );
-                }
-            }
-            Self::PinBoundBoxStyleRecordForDetachment {
-                style_node,
-                generated_for,
-            } => {
-                let row = if generated_for == 0 {
-                    arena.bound_row(style_node)
-                } else {
-                    arena.bound_pseudo_element_row(style_node, generated_for)
-                };
-                if !row.is_invalid() {
-                    arena.pin_style_record_for_detachment(row);
                 }
             }
             Self::PinNodeStyleRecordForHost { node, record } => arena.pin_node_style_record_for_host(node, record),
