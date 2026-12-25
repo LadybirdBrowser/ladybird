@@ -53,6 +53,7 @@ use crate::dom::node_core::DOCUMENT_VISIBILITY_STATE_VISIBLE;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
+use crate::dom::node_core::DocumentUnloadTimingInfo;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
@@ -150,11 +151,6 @@ unsafe extern "C" {
     /// Answers whether any fetch was ongoing.
     fn web_dom_document_cancel_other_fetches(document: RawNodeRef) -> bool;
     fn web_dom_document_was_created_via_cross_origin_redirects(document: RawNodeRef) -> bool;
-    fn web_dom_document_set_previous_document_unload_timing(
-        document: RawNodeRef,
-        unload_event_start_time: f64,
-        unload_event_end_time: f64,
-    );
     /// Answers the unsafe shared current time if `new_document` is null.
     fn web_dom_document_unload_event_time(old_document: RawNodeRef, new_document: RawNullableNodeRef) -> f64;
     /// `unload` is an optional DOM::UnloadOfReplacedDocument.
@@ -447,14 +443,12 @@ fn unload(
         if !was_created_via_cross_origin_redirects
             && document_origin(new_document.cell()).is_same_origin(&document_origin(old_document.cell()))
         {
-            // SAFETY: The document is live.
-            unsafe {
-                web_dom_document_set_previous_document_unload_timing(
-                    new_document,
+            new_document
+                .document_core()
+                .set_previous_document_unload_timing(DocumentUnloadTimingInfo {
                     unload_event_start_time,
                     unload_event_end_time,
-                );
-            }
+                });
         }
     }
 

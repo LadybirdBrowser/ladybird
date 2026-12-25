@@ -106,7 +106,6 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 Page* web_bindings_document_page(DOM::Document*);
 HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document*);
-bool web_bindings_document_ready_for_post_load_tasks(DOM::Document*);
 void web_bindings_document_run_the_printing_steps(DOM::Document*);
 void web_bindings_document_set_print_when_loaded(DOM::Document*);
 bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -120,9 +119,6 @@ URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
-bool web_bindings_document_is_decoded_svg(DOM::Document*);
-void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
-void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
@@ -243,11 +239,6 @@ HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document* doc
     return document->browsing_context().ptr();
 }
 
-bool web_bindings_document_ready_for_post_load_tasks(DOM::Document* document)
-{
-    return document->ready_for_post_load_tasks();
-}
-
 void web_bindings_document_run_the_printing_steps(DOM::Document* document)
 {
     document->run_the_printing_steps();
@@ -328,21 +319,6 @@ HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer
 void web_bindings_policy_container_unref(HTML::PolicyContainer const* policy_container)
 {
     policy_container->unref();
-}
-
-bool web_bindings_document_is_decoded_svg(DOM::Document* document)
-{
-    return document->is_decoded_svg();
-}
-
-void web_bindings_document_load_timing_info(DOM::Document const* document, DOM::DocumentLoadTimingInfo* load_timing_info)
-{
-    *load_timing_info = document->load_timing_info();
-}
-
-void web_bindings_document_previous_document_unload_timing(DOM::Document const* document, DOM::DocumentUnloadTimingInfo* unload_timing)
-{
-    *unload_timing = document->previous_document_unload_timing();
 }
 
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)

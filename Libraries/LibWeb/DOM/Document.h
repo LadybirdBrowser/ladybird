@@ -302,34 +302,6 @@ enum class PartialRelayoutEscapeReason {
 
 [[nodiscard]] Utf16View to_string(PartialRelayoutEscapeReason);
 
-// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
-struct DocumentLoadTimingInfo {
-    // https://html.spec.whatwg.org/multipage/dom.html#navigation-start-time
-    double navigation_start_time { 0 };
-    // https://html.spec.whatwg.org/multipage/dom.html#dom-interactive-time
-    HighResolutionTime::DOMHighResTimeStamp dom_interactive_time { 0 };
-    // https://html.spec.whatwg.org/multipage/dom.html#dom-content-loaded-event-start-time
-    HighResolutionTime::DOMHighResTimeStamp dom_content_loaded_event_start_time { 0 };
-    // https://html.spec.whatwg.org/multipage/dom.html#dom-content-loaded-event-end-time
-    HighResolutionTime::DOMHighResTimeStamp dom_content_loaded_event_end_time { 0 };
-    // https://html.spec.whatwg.org/multipage/dom.html#dom-complete-time
-    HighResolutionTime::DOMHighResTimeStamp dom_complete_time { 0 };
-    // https://html.spec.whatwg.org/multipage/dom.html#load-event-start-time
-    HighResolutionTime::DOMHighResTimeStamp load_event_start_time { 0 };
-    // https://html.spec.whatwg.org/multipage/dom.html#load-event-end-time
-    HighResolutionTime::DOMHighResTimeStamp load_event_end_time { 0 };
-    // AD-HOC: When the current document readiness first became "loading", for PerformanceTiming's domLoading.
-    HighResolutionTime::DOMHighResTimeStamp dom_loading_time { 0 };
-};
-
-// https://html.spec.whatwg.org/multipage/dom.html#document-unload-timing-info
-struct DocumentUnloadTimingInfo {
-    // https://html.spec.whatwg.org/multipage/dom.html#unload-event-start-time
-    HighResolutionTime::DOMHighResTimeStamp unload_event_start_time { 0 };
-    // https://html.spec.whatwg.org/multipage/dom.html#unload-event-end-time
-    HighResolutionTime::DOMHighResTimeStamp unload_event_end_time { 0 };
-};
-
 // The times are unsafe shared current times, as the document they are relative to is created after the unload.
 struct UnloadOfReplacedDocument {
     URL::Origin origin;
@@ -798,12 +770,12 @@ public:
     Utf16String encoding_or_default() const { return m_document_core.encoding.value_or("UTF-8"_utf16); }
     void set_encoding(Optional<Utf16String> encoding) { m_document_core.encoding = move(encoding); }
 
-    bool ready_for_post_load_tasks() const { return m_ready_for_post_load_tasks; }
+    bool ready_for_post_load_tasks() const { return m_document_core.ready_for_post_load_tasks; }
     bool active_parser_was_aborted() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted); }
     void set_ready_for_post_load_tasks(bool ready);
 
     // NB: Whether this document has yet to fire its load event, including for contents written after document.open().
-    bool load_event_still_needed() const { return !m_ready_for_post_load_tasks || m_opened_contents_still_loading; }
+    bool load_event_still_needed() const { return !ready_for_post_load_tasks() || m_opened_contents_still_loading; }
 
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
     void set_print_when_loaded() { set_loading_flag(RustFFI::DocumentLoadingFlag::PrintWhenLoaded, true); }
@@ -1064,14 +1036,9 @@ public:
     GC::Ptr<HTML::HTMLParser> active_parser() const;
 
     // https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
-    DocumentLoadTimingInfo& load_timing_info() { return m_load_timing_info; }
-    DocumentLoadTimingInfo const& load_timing_info() const { return m_load_timing_info; }
-    void set_load_timing_info(DocumentLoadTimingInfo const& load_timing_info) { m_load_timing_info = load_timing_info; }
-
-    // https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
-    DocumentUnloadTimingInfo& previous_document_unload_timing() { return m_previous_document_unload_timing; }
-    DocumentUnloadTimingInfo const& previous_document_unload_timing() const { return m_previous_document_unload_timing; }
-    void set_previous_document_unload_timing(DocumentUnloadTimingInfo const& previous_document_unload_timing) { m_previous_document_unload_timing = previous_document_unload_timing; }
+    RustFFI::DocumentLoadTimingInfo& load_timing_info() { return m_document_core.load_timing_info; }
+    RustFFI::DocumentLoadTimingInfo const& load_timing_info() const { return m_document_core.load_timing_info; }
+    void set_load_timing_info(RustFFI::DocumentLoadTimingInfo const& load_timing_info) { m_document_core.load_timing_info = load_timing_info; }
 
     bool was_created_via_cross_origin_redirects() const { return m_was_created_via_cross_origin_redirects; }
 
@@ -1306,7 +1273,7 @@ public:
     bool style_stabilization_has_style_reactions() const { return is_in_style_stabilization_epoch() && m_style_stabilization_has_style_reactions; }
 
     // Does document represent an embedded svg img
-    [[nodiscard]] bool is_decoded_svg() const { return m_is_decoded_svg; }
+    [[nodiscard]] bool is_decoded_svg() const { return m_document_core.is_decoded_svg; }
 
     [[nodiscard]] bool is_pdf_viewer() const { return m_is_pdf_viewer; }
     void set_is_pdf_viewer() { m_is_pdf_viewer = true; }
@@ -1674,7 +1641,6 @@ private:
     GC::Ptr<Document> m_associated_inert_template_document;
 
     bool m_has_service_worker_jobs_waiting_for_dom_content_loaded { false };
-    bool m_ready_for_post_load_tasks { false };
     bool m_opened_contents_still_loading { false };
 
     bool m_browsing_context_group_has_remote_contexts { false };
@@ -1710,7 +1676,6 @@ private:
     GC::WeakHashSet<Element> m_elements_with_unreported_style_attributes;
     GC::WeakHashSet<Element> m_elements_with_viewport_dependent_style;
 
-    bool m_is_decoded_svg { false };
     bool m_is_pdf_viewer { false };
 
     bool m_needs_animated_style_update { false };
@@ -1760,12 +1725,6 @@ private:
     mutable RefPtr<HTML::PolicyContainer> m_policy_container;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
-
-    // https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
-    DocumentLoadTimingInfo m_load_timing_info;
-
-    // https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
-    DocumentUnloadTimingInfo m_previous_document_unload_timing;
 
     // https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
     bool m_was_created_via_cross_origin_redirects { false };
