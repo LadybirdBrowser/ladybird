@@ -1,0 +1,6 @@
+200 B at 10, E at 50
+100 B at 10, E at 50
+100 B at 27, E at 69
+200 B at 37, E at 84
+200 B at 10, E at 50
+100 B at 10, E at 50
