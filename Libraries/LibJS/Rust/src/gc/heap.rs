@@ -6,6 +6,7 @@
 
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
+use core::marker::PhantomData;
 use core::mem::offset_of;
 use core::ptr::NonNull;
 use std::collections::HashMap;
@@ -52,7 +53,7 @@ struct SharedClassAllocator {
 /// The size classes of a class, with the type infos their blocks dispatch through, which have to outlive the
 /// allocators.
 struct SizeClassTable {
-    allocators: Box<[SizeClassAllocator]>,
+    size_classes: Box<[SizeClass]>,
     _type_infos: Box<[CellTypeInfo]>,
 }
 
@@ -111,35 +112,38 @@ struct LargeAllocator {
 /// as it. LibGC dispatches through the class's type info with the size class's cell size, so gc_cell_type_info() of
 /// such a cell is not the type info of its class.
 #[derive(Clone, Copy)]
-pub struct SizeClassAllocator {
-    class: &'static Class,
+struct SizeClass {
     cell_size: u32,
     allocator: HeapAllocator,
 }
 
-impl SizeClassAllocator {
-    pub fn class(&self) -> &'static Class {
-        self.class
-    }
+/// A size class of the class of T, which only Heap::size_classes() hands out. The type stands for what allocating a T
+/// in it relies on, so that no allocation has to check it: its cells are Ts with a whole number of words after them.
+#[repr(transparent)]
+pub struct SizeClassAllocator<T> {
+    size_class: SizeClass,
+    cell: PhantomData<fn() -> T>,
+}
 
-    /// The size of each cell, including the part beyond the type of the class.
+impl<T> Clone for SizeClassAllocator<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for SizeClassAllocator<T> {}
+
+impl<T> SizeClassAllocator<T> {
+    /// The size of each cell, including the part beyond the T.
     pub fn cell_size(&self) -> u32 {
-        self.cell_size
+        self.size_class.cell_size
     }
 
     /// The allocator's local free cells, for code that allocates its cells itself.
     pub fn local_free_list(&self) -> Option<NonNull<c_void>> {
-        self.allocator.local_free_list()
+        self.size_class.allocator.local_free_list()
     }
 }
-
-impl PartialEq for SizeClassAllocator {
-    fn eq(&self, other: &Self) -> bool {
-        self.allocator.raw == other.allocator.raw
-    }
-}
-
-impl Eq for SizeClassAllocator {}
 
 /// All allocations count towards the next collection. Only ordinary cells can trigger one.
 #[derive(Clone, Copy)]
@@ -324,7 +328,7 @@ impl Heap {
     /// with copies of `tail`. The cell is responsible for tracing its tail.
     pub fn allocate_with_size_class<T: GcCell, E: Copy>(
         &self,
-        size_class: SizeClassAllocator,
+        size_class: SizeClassAllocator<T>,
         cell: T,
         tail: E,
     ) -> Gc<T> {
@@ -337,7 +341,7 @@ impl Heap {
     /// may collect starts.
     pub fn allocate_storage_with_size_class<T: GcCell, E: Copy>(
         &self,
-        size_class: SizeClassAllocator,
+        size_class: SizeClassAllocator<T>,
         cell: T,
         tail: E,
     ) -> Gc<T> {
@@ -347,31 +351,21 @@ impl Heap {
     #[inline(always)]
     fn allocate_in_size_class<T: GcCell, E: Copy>(
         &self,
-        size_class: SizeClassAllocator,
+        size_class: SizeClassAllocator<T>,
         kind: AllocationKind<'_>,
         cell: T,
         tail: E,
     ) -> Gc<T> {
         const {
             assert!(
-                size_of::<E>() > 0 && align_of::<E>() <= 8,
-                "the tail starts 8-byte aligned"
+                size_of::<E>() == 8 && align_of::<E>() <= 8,
+                "the tail is a whole number of 8-byte values, and starts 8-byte aligned"
             );
         }
-        assert!(
-            size_class.class.type_info.cell_size as usize == size_of::<T>()
-                && size_class.class.is_subclass_of(T::CLASS),
-            "{} cells are not {}s",
-            size_class.class.name,
-            T::CLASS.name
-        );
         // SAFETY: Every cell starts with its header.
-        debug_assert!(unsafe { (*core::ptr::from_ref(&cell).cast::<CellHeader>()).kind } == size_class.class.kind());
-        let tail_size = size_class.cell_size as usize - size_of::<T>();
-        assert!(
-            tail_size.is_multiple_of(size_of::<E>()),
-            "the tail of a size class is a whole number of values"
-        );
+        debug_assert!(unsafe { (*core::ptr::from_ref(&cell).cast::<CellHeader>()).kind } == T::CLASS.kind());
+        let cell_size = size_class.cell_size() as usize;
+        let tail_size = cell_size - size_of::<T>();
         let initialize_tail = |tail_start: *mut u8| {
             let tail_start = tail_start.cast::<E>();
             for index in 0..tail_size / size_of::<E>() {
@@ -380,17 +374,9 @@ impl Heap {
                 unsafe { tail_start.add(index).write(tail) };
             }
         };
-        // SAFETY: The size class's cells are larger than a T, checked above, and have T's alignment, as its class
-        // extends T's.
-        unsafe {
-            self.allocate_with(
-                size_class.allocator,
-                size_class.cell_size as usize,
-                kind,
-                cell,
-                initialize_tail,
-            )
-        }
+        // SAFETY: The size class belongs to T, so its cells have room for a T and have its alignment, and the tail is a
+        //         whole number of values.
+        unsafe { self.allocate_with(size_class.size_class.allocator, cell_size, kind, cell, initialize_tail) }
     }
 
     /// # Safety
@@ -627,28 +613,43 @@ impl Heap {
             .or_insert_with(|| unsafe { self.create_allocator(&raw const class.type_info, class, false) })
     }
 
-    /// The size classes of `class`, whose cells have `cell_sizes` bytes, in that order, which the first call for the
-    /// class creates. A class has one set of size classes, so every call for it passes the same sizes.
+    /// The size classes of the class of T, whose cells have `cell_sizes` bytes, in that order, which the first call for
+    /// the class creates. A class has one set of size classes, so every call for it passes the same sizes.
     #[inline(always)]
-    pub fn size_classes(&self, class: &'static Class, cell_sizes: &[u32]) -> &[SizeClassAllocator] {
+    pub fn size_classes<T: GcCell>(&self, cell_sizes: &[u32]) -> &[SizeClassAllocator<T>] {
+        const { assert!(size_of::<T>().is_multiple_of(8), "the tail starts 8-byte aligned") };
+        let class = T::CLASS;
         let slot = &self.size_class_tables[class.id as usize];
         // OPTIMIZATION: Only set up the initializer on the first allocation for this class.
         let table = match slot.get() {
             Some(table) => table,
-            None => slot.get_or_init(|| self.create_size_classes(class, cell_sizes)),
+            None => slot.get_or_init(|| self.create_size_classes(class, size_of::<T>(), cell_sizes)),
         };
         debug_assert!(
             table
-                .allocators
+                .size_classes
                 .iter()
-                .map(SizeClassAllocator::cell_size)
+                .map(|size_class| size_class.cell_size)
                 .eq(cell_sizes.iter().copied())
         );
-        &table.allocators
+        let size_classes: *const [SizeClass] = &raw const *table.size_classes;
+        // SAFETY: SizeClassAllocator<T> is a transparent SizeClass. Only the class of T has its ID among the classes that
+        //         create_size_classes() accepts, which checked that the cells of the table are Ts with room after them.
+        unsafe { &*(size_classes as *const [SizeClassAllocator<T>]) }
     }
 
     #[cold]
-    fn create_size_classes(&self, class: &'static Class, cell_sizes: &[u32]) -> SizeClassTable {
+    fn create_size_classes(
+        &self,
+        class: &'static Class,
+        size_of_cell_type: usize,
+        cell_sizes: &[u32],
+    ) -> SizeClassTable {
+        assert!(
+            class.type_info.cell_size as usize == size_of_cell_type,
+            "the cells of {} have another size than their type",
+            class.name
+        );
         assert!(
             !class.is_derived_at_run_time(),
             "a class derived at run time shares the id of {}",
@@ -678,17 +679,16 @@ impl Heap {
                 }
             })
             .collect();
-        let allocators = type_infos
+        let size_classes = type_infos
             .iter()
-            .map(|type_info| SizeClassAllocator {
-                class,
+            .map(|type_info| SizeClass {
                 cell_size: type_info.cell_size,
                 // SAFETY: The heap destroys the allocator before the type info, and the class name is static.
                 allocator: unsafe { self.create_allocator(type_info, class, false) },
             })
             .collect();
         SizeClassTable {
-            allocators,
+            size_classes,
             _type_infos: type_infos,
         }
     }
@@ -944,7 +944,7 @@ impl Drop for Heap {
                 capi::gc_allocator_destroy(shared.allocator.raw.as_ptr());
             }
             for table in self.size_class_tables.iter().filter_map(OnceCell::get) {
-                for size_class in &table.allocators {
+                for size_class in &table.size_classes {
                     capi::gc_allocator_destroy(size_class.allocator.raw.as_ptr());
                 }
             }

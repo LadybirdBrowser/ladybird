@@ -588,8 +588,8 @@ pub fn plain_object_size_class(property_count: u32) -> usize {
 }
 
 /// The allocators of the plain object size classes, for JIT code that allocates plain objects itself.
-pub fn plain_object_size_classes(heap: &Heap) -> &[SizeClassAllocator] {
-    heap.size_classes(Object::CLASS, &PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES)
+pub fn plain_object_size_classes(heap: &Heap) -> &[SizeClassAllocator<Object>] {
+    heap.size_classes(&PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES)
 }
 
 const SPARSE_ARRAY_HOLE_THRESHOLD: u32 = 200;
