@@ -692,6 +692,20 @@ pub(crate) fn detach_remaining_rows_for_removal(
             arena.set_needs_full_layout_tree_update(true);
         }
         arena.note_boxes_removed_ahead_of_layout();
+        // NB: The boxes of the pseudo-elements of a `display: contents` element stand in the child list of another box.
+        //     They are gone before that list is planned again, so the plan drops nothing that would lay the box out.
+        if arena.bound_row(node).is_invalid() {
+            for generated_for in [GENERATED_FOR_BEFORE, GENERATED_FOR_AFTER] {
+                let row = arena.bound_pseudo_element_row(node, generated_for);
+                if row.is_invalid() {
+                    continue;
+                }
+                let list_box = list_box_of_entry(arena, arena.list_entry_top_row(row));
+                if !list_box.is_invalid() {
+                    arena.set_needs_layout_update(list_box, true);
+                }
+            }
+        }
         clear_synthetic_pseudo_element_boxes(host_calls, arena, node);
     }
     let row = arena.bound_row(node);
