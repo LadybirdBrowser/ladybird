@@ -222,6 +222,9 @@ void shut_down_agent()
     }
     Platform::EventLoopPlugin::set_discard_deferred_invocations_on_this_thread(false);
 
+    // A fetch that waits for an answer never ends, and what refers to it can be in the heap.
+    agent.fetch_executor->release_network_loaders();
+
     // What waits for an answer from the Hub could only go once the replies that came meanwhile were handled.
     ServiceWorker::forget_handle_fetch_state_of_this_agent();
     ServiceWorker::forget_pending_cache_storage_operations_of_this_agent();

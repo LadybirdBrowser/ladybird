@@ -603,6 +603,24 @@ TEST_CASE(a_fetch_lets_its_network_loader_go_when_it_ends)
     EXPECT(loader_destroyed);
 }
 
+TEST_CASE(the_records_release_the_network_loaders_of_fetches_that_have_not_ended)
+{
+    FetchEngineRecords records { make<FetchEngineRecords::Agent>() };
+    auto running = start_fetch(records, 1);
+    auto waiting = start_fetch(records, 2);
+    bool loader_of_running_destroyed = false;
+    bool loader_of_waiting_destroyed = false;
+    running->set_network_loader(adopt_ref(*new DestructionRecordingNetworkLoader(loader_of_running_destroyed)));
+    waiting->set_network_loader(adopt_ref(*new DestructionRecordingNetworkLoader(loader_of_waiting_destroyed)));
+    waiting->wait_for_preload([](RefPtr<Web::Fetch::Infrastructure::Response>) { FAIL("resumed main fetch"); });
+
+    records.release_network_loaders();
+    EXPECT(loader_of_running_destroyed);
+    EXPECT(loader_of_waiting_destroyed);
+    EXPECT(!running->has_ended());
+    EXPECT(!waiting->has_ended());
+}
+
 TEST_CASE(main_fetch_has_ended_once_its_delivery_reaches_the_agent)
 {
     FetchEngineRecords records { make<FetchEngineRecords::Agent>() };

@@ -24,6 +24,8 @@ public:
     virtual void attach_to_executor(FetchExecutor&) = 0;
 
     virtual void handle_command(EngineCommand) = 0;
+
+    virtual void release_network_loaders() { }
 };
 
 }
