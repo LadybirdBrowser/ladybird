@@ -30,7 +30,7 @@ use crate::dom::slots;
 use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::editing::algorithms::is_text;
 use crate::html::aria_attributes::{append_elements_referred_to, value_or_default_semantics};
-use crate::html::aria_role::{AriaRole, NameCheck, RoleLookup, element_default_role, look_up_role};
+use crate::html::aria_role::{AriaRole, NameCheck, RoleLookup, look_up_role};
 use crate::html::attr_associated::ReflectedElementsAttribute;
 use crate::html::document_accessibility::is_referenced_from_aria;
 use crate::html::input_state::{self, type_state};
@@ -110,8 +110,8 @@ struct Computation<'a, 'b> {
     main_thread: &'a mut MainThread<'b>,
     visited_nodes: HashSet<NodePointer>,
     role_lookup: RoleLookup,
-    /// Whether to go by the default role of the element being named, rather than by its role attribute.
-    ignore_role_attribute: bool,
+    /// Whether the content of the element being named gives it no name.
+    only_names_from_author: bool,
     /// Whether the current node is part of an aria-labelledby or aria-describedby traversal.
     is_in_reference_traversal: bool,
     /// Whether the current node is part of the traversal of a label element that is hidden.
@@ -289,13 +289,6 @@ impl Computation<'_, '_> {
 
     fn role(&mut self, element: NodeRef) -> Option<AriaRole> {
         look_up_role(self.main_thread, element, &mut self.role_lookup)
-    }
-
-    fn role_of_named_element(&mut self, element: NodeRef) -> Option<AriaRole> {
-        if self.ignore_role_attribute {
-            return element_default_role(self.main_thread, element, &mut self.role_lookup);
-        }
-        self.role(element)
     }
 
     /// Sets `used_title` where the tooltip attribute of `root_node` supplies the text alternative.
@@ -527,9 +520,7 @@ impl Computation<'_, '_> {
             //         only step 2C uses them.
             if !element.class_id().is_a(NodeClassId::HTMLSelectElement)
                 && (is_descendant == IsDescendant::Yes
-                    || self
-                        .role_of_named_element(element)
-                        .is_some_and(allows_name_from_content))
+                    || (!self.only_names_from_author && self.role(element).is_some_and(allows_name_from_content)))
             {
                 total_accumulated_text = self.text_from_content(element);
 
@@ -807,21 +798,21 @@ pub(crate) fn accessible_name(main_thread: &mut MainThread<'_>, node: NodeRef) -
     compute_accessible_name(main_thread, node, false)
 }
 
-/// Whether `element` would have an accessible name without its role attribute.
-pub(crate) fn has_name_without_role_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+/// Whether `element` has a name from its author: One that its content does not give it.
+pub(crate) fn has_name_from_author(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     !compute_accessible_name(main_thread, element, true).0.is_empty()
 }
 
 fn compute_accessible_name(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
-    ignore_role_attribute: bool,
+    only_names_from_author: bool,
 ) -> (ak::Utf16String, bool) {
     let mut computation = Computation {
         main_thread,
         visited_nodes: HashSet::new(),
         role_lookup: RoleLookup::new(NameCheck::NamingAttributes),
-        ignore_role_attribute,
+        only_names_from_author,
         is_in_reference_traversal: false,
         is_in_hidden_label: false,
     };
@@ -848,7 +839,7 @@ pub(crate) fn accessible_description(
         main_thread,
         visited_nodes: HashSet::new(),
         role_lookup: RoleLookup::new(NameCheck::NamingAttributes),
-        ignore_role_attribute: false,
+        only_names_from_author: false,
         is_in_reference_traversal: true,
         is_in_hidden_label: false,
     };
