@@ -68,7 +68,7 @@ pub(crate) struct InlineBoxStrut {
 }
 
 /// What text-overflow elided from the end of a line.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct TextOverflowElision {
     /// The inline length of the line before the ellipsis.
     pub(crate) inline_length: CssPixels,
@@ -78,6 +78,7 @@ pub(crate) struct TextOverflowElision {
     /// How much of its inline length that fragment lost at its left end, where the ellipsis is on the left. And there,
     /// the fragments are still where the content put them, rather than where the line box starts.
     pub(crate) ellipsis_fragment_inline_length_lost_on_left: Option<CssPixels>,
+    pub(crate) ellipsis_fragment_glyphs_before_cut: Option<Box<libgfx_rust::text_layout::GlyphBuffer>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -151,19 +152,20 @@ impl LineBoxData {
         cut_fragment_start: CssPixels,
         original_fragment_inline_length: CssPixels,
         fragment_inline_length_lost_on_left: Option<CssPixels>,
-    ) {
+    ) -> &mut TextOverflowElision {
+        self.hanging_space_inline_size = CssPixels::default();
         let origin = if self.uses_last_line_alignment.is_some() {
             TextOverflowOrigin::LineBoxStart(self.placed_inline_start)
         } else {
             TextOverflowOrigin::CutFragmentStart(cut_fragment_start)
         };
-        self.text_overflow_elision = Some(TextOverflowElision {
+        self.text_overflow_elision.insert(TextOverflowElision {
             inline_length: self.inline_length,
             origin,
             ellipsis_fragment_inline_length: original_fragment_inline_length,
             ellipsis_fragment_inline_length_lost_on_left: fragment_inline_length_lost_on_left,
-        });
-        self.hanging_space_inline_size = CssPixels::default();
+            ellipsis_fragment_glyphs_before_cut: None,
+        })
     }
 
     /// The inline offset and length of a fragment on this line without the ellipsis.

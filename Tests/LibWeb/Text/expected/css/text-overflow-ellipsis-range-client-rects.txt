@@ -1,0 +1,36 @@
+text, all text: same as without the ellipsis
+text, across the cut: same as without the ellipsis
+text, last character: same as without the ellipsis
+text, caret at the start: same as without the ellipsis
+text, caret in the last text: same as without the ellipsis
+text, caret at the end: same as without the ellipsis
+hidden span, all text: same as without the ellipsis
+hidden span, across the cut: same as without the ellipsis
+hidden span, last character: same as without the ellipsis
+hidden span, caret at the start: same as without the ellipsis
+hidden span, caret in the last text: same as without the ellipsis
+hidden span, caret at the end: same as without the ellipsis
+right to left, all text: same as without the ellipsis
+right to left, across the cut: same as without the ellipsis
+right to left, last character: same as without the ellipsis
+right to left, caret at the start: same as without the ellipsis
+right to left, caret in the last text: same as without the ellipsis
+right to left, caret at the end: same as without the ellipsis
+reordered, all text: same as without the ellipsis
+reordered, across the cut: same as without the ellipsis
+reordered, last character: same as without the ellipsis
+reordered, caret at the start: same as without the ellipsis
+reordered, caret in the last text: same as without the ellipsis
+reordered, caret at the end: same as without the ellipsis
+second line, all text: same as without the ellipsis
+second line, across the cut: same as without the ellipsis
+second line, last character: same as without the ellipsis
+second line, caret at the start: same as without the ellipsis
+second line, caret in the last text: same as without the ellipsis
+second line, caret at the end: same as without the ellipsis
+vertical, all text: same as without the ellipsis
+vertical, across the cut: same as without the ellipsis
+vertical, last character: same as without the ellipsis
+vertical, caret at the start: same as without the ellipsis
+vertical, caret in the last text: same as without the ellipsis
+vertical, caret at the end: same as without the ellipsis

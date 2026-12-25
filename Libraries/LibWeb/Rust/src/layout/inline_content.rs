@@ -47,6 +47,8 @@ struct RareInlineContent {
     inline_box_rects_after_clamp: Option<Box<[ClampedInlineBoxRect]>>,
     /// Where the content that text-overflow elided from the end of a line would be, by line index.
     elided_content_rects: Vec<(u32, used_values::FfiCssPixelRect)>,
+    /// The fragments of text that text-overflow cut or hid, as they would be without the ellipsis, in fragment order.
+    unelided_fragments: Vec<FragmentRecord>,
 }
 
 impl RareInlineContent {
@@ -54,6 +56,7 @@ impl RareInlineContent {
         self.lines_after_clamp_point_rect.is_none()
             && self.inline_box_rects_after_clamp.is_none()
             && self.elided_content_rects.is_empty()
+            && self.unelided_fragments.is_empty()
     }
 
     fn boxed_unless_empty(self) -> Option<Box<Self>> {
@@ -306,6 +309,34 @@ pub struct GlyphRunRecord {
     pub descent: CssPixels,
     /// Built the first time a caret, selection or hit-testing query asks.
     pub cluster_geometry: std::sync::OnceLock<Box<ClusterGeometry>>,
+}
+
+impl GlyphRunRecord {
+    fn of(
+        mut glyphs: libgfx_rust::text_layout::GlyphBuffer,
+        source: &super::line_box_fragment::GlyphData,
+    ) -> std::sync::Arc<Self> {
+        // OPTIMIZATION: A run merged from several keeps room for more, which the content holds for as long as it is
+        //               committed.
+        glyphs.shrink_to_fit();
+        let mut bounding_box = libgfx_rust::FloatRect::from_array(libgfx_rust::text_layout::glyph_run_bounding_box(
+            &source.font,
+            &glyphs,
+            1.0,
+        ));
+        bounding_box.x *= source.horizontal_scale;
+        bounding_box.width *= source.horizontal_scale;
+        std::sync::Arc::new(Self {
+            ascent: super::line_builder::font_metric_in_whole_pixels(source.font.facts().metrics.ascent),
+            descent: super::line_builder::font_metric_in_whole_pixels(source.font.facts().metrics.descent),
+            glyphs,
+            font: source.font.clone(),
+            is_upright: source.is_upright,
+            horizontal_scale: source.horizontal_scale,
+            bounding_box,
+            cluster_geometry: Default::default(),
+        })
+    }
 }
 
 impl GlyphRunRecord {
@@ -747,38 +778,39 @@ impl InlineContent {
             });
         }
         let mut fragments = Vec::with_capacity(fragment_count);
-        for (line_index, line) in data.line_boxes.into_iter().enumerate() {
-            for mut fragment in line.fragments {
-                if fragment.is_fully_truncated {
+        let mut unelided_fragments = Vec::new();
+        for (line_index, mut line) in data.line_boxes.into_iter().enumerate() {
+            for mut fragment in std::mem::take(&mut line.fragments) {
+                let is_hidden_text = fragment.is_hidden_by_text_overflow && fragment.glyphs.is_some();
+                if fragment.is_fully_truncated && !is_hidden_text {
                     continue;
                 }
-                fragment.record.glyph_run = fragment.glyphs.take().map(|mut glyph_data| {
-                    // OPTIMIZATION: A run merged from several keeps room for more, which the content holds for as
-                    //               long as it is committed.
-                    glyph_data.glyphs.shrink_to_fit();
-                    let mut bounding_box = libgfx_rust::FloatRect::from_array(
-                        libgfx_rust::text_layout::glyph_run_bounding_box(&glyph_data.font, &glyph_data.glyphs, 1.0),
-                    );
-                    bounding_box.x *= glyph_data.horizontal_scale;
-                    bounding_box.width *= glyph_data.horizontal_scale;
-                    std::sync::Arc::new(GlyphRunRecord {
-                        ascent: super::line_builder::font_metric_in_whole_pixels(
-                            glyph_data.font.facts().metrics.ascent,
-                        ),
-                        descent: super::line_builder::font_metric_in_whole_pixels(
-                            glyph_data.font.facts().metrics.descent,
-                        ),
-                        glyphs: glyph_data.glyphs,
-                        font: glyph_data.font,
-                        is_upright: glyph_data.is_upright,
-                        horizontal_scale: glyph_data.horizontal_scale,
-                        bounding_box,
-                        cluster_geometry: Default::default(),
-                    })
-                });
                 fragment.record.line_index = line_index as u32;
                 fragment.record.finish_text_offsets(arena);
-                fragments.push(fragment.record);
+                let glyphs_before_cut = line
+                    .text_overflow_elision
+                    .as_mut()
+                    .filter(|_| fragment.has_text_overflow_ellipsis)
+                    .and_then(|elision| elision.ellipsis_fragment_glyphs_before_cut.take());
+                let glyph_data = fragment.glyphs.take();
+                if let Some((glyphs, cut)) = glyphs_before_cut.zip(glyph_data.as_ref()) {
+                    let (inline_offset, inline_length) = line.unelided_inline_extent(&fragment);
+                    unelided_fragments.push(FragmentRecord {
+                        inline_offset,
+                        inline_length,
+                        glyph_run: Some(GlyphRunRecord::of(*glyphs, cut)),
+                        ..fragment.record.clone()
+                    });
+                }
+                fragment.record.glyph_run = glyph_data.map(|mut glyph_data| {
+                    let glyphs = std::mem::take(&mut glyph_data.glyphs);
+                    GlyphRunRecord::of(glyphs, &glyph_data)
+                });
+                if is_hidden_text {
+                    unelided_fragments.push(fragment.record);
+                } else {
+                    fragments.push(fragment.record);
+                }
             }
         }
         // OPTIMIZATION: The line builder pushed the pieces one at a time; the committed content keeps them exactly.
@@ -801,6 +833,7 @@ impl InlineContent {
                 lines_after_clamp_point_rect: data.lines_after_clamp_point_rect.map(|rect| *rect),
                 inline_box_rects_after_clamp: data.inline_box_rects_after_clamp,
                 elided_content_rects,
+                unelided_fragments,
             }
             .boxed_unless_empty(),
             writing_mode,
@@ -875,6 +908,7 @@ impl InlineContent {
         parts.drop_repeated_placeholder_pieces();
         if let Some(rare) = parts.rare.as_deref_mut() {
             rare.elided_content_rects.shrink_to_fit();
+            rare.unelided_fragments.shrink_to_fit();
         }
         // OPTIMIZATION: Appending several contents grows each vector by doubling, and filtered items have no exact
         //               length up front; boxing the slices drops that room, which the content would otherwise keep.
@@ -928,11 +962,19 @@ impl InlineContent {
         }
     }
 
+    pub(crate) fn unelided_fragments(&self) -> &[FragmentRecord] {
+        match self.rare.as_deref() {
+            Some(rare) => rare.unelided_fragments.as_slice(),
+            None => &[],
+        }
+    }
+
     /// The bytes the clamped and elided lines hold on the heap.
     pub(crate) fn rare_heap_bytes(&self) -> usize {
         self.rare.as_deref().map_or(0, |rare| {
             size_of::<RareInlineContent>()
                 + rare.elided_content_rects.capacity() * size_of::<(u32, used_values::FfiCssPixelRect)>()
+                + rare.unelided_fragments.capacity() * size_of::<FragmentRecord>()
                 + rare.inline_box_rects_after_clamp.as_deref().map_or(0, size_of_val)
         })
     }
@@ -1003,6 +1045,35 @@ impl InlineContent {
             .all(|&index| callback(index, &self.fragments[index as usize]))
     }
 
+    /// As [`Self::for_each_fragment_of`], with the fragments as they would be without an ellipsis of text-overflow.
+    pub(crate) fn for_each_unelided_fragment_of(
+        &self,
+        node: NodeSlotId,
+        mut callback: impl FnMut(&FragmentRecord) -> bool,
+    ) -> bool {
+        let mut unelided = self
+            .unelided_fragments()
+            .iter()
+            .filter(|fragment| fragment.layout_node == node)
+            .peekable();
+        self.for_each_fragment_of(node, |_, fragment| {
+            // NB: An ellipsis on the left precedes the fragment that it cut, though its offset is the end of that one.
+            if fragment.is_text_overflow_ellipsis {
+                return true;
+            }
+            while let Some(hidden) = unelided.next_if(|unelided| unelided.start() < fragment.start()) {
+                if !callback(hidden) {
+                    return false;
+                }
+            }
+            callback(
+                unelided
+                    .next_if(|unelided| unelided.start() == fragment.start())
+                    .unwrap_or(fragment),
+            )
+        }) && unelided.all(callback)
+    }
+
     /// The indices of the fragments of `node`, in fragment order.
     fn fragment_indices_of(&self, node: NodeSlotId) -> &[u32] {
         self.text_fragments
@@ -1056,7 +1127,12 @@ impl InlineContent {
                 }
             }
         }
-        for fragment in &mut content.fragments {
+        let unelided_fragments = content
+            .rare
+            .as_deref_mut()
+            .map(|rare| rare.unelided_fragments.as_mut_slice())
+            .unwrap_or_default();
+        for fragment in content.fragments.iter_mut().chain(unelided_fragments) {
             let block_offset = mirror_in_line(fragment.line_index, fragment.block_offset, fragment.block_length);
             let rect = plane.unmoved_fragment_rect(fragment, block_offset);
             fragment.relpos_delta = delta_to_physical(fragment.relpos_delta);
@@ -1208,6 +1284,13 @@ impl CombinedParts {
             line.next_line_block_offset += offset.y;
             line
         }));
+        let translated = |mut fragment: FragmentRecord| {
+            fragment.line_index += line_offset;
+            let (inline_delta, block_delta) = super::geometry::to_physical(fragment.writing_mode, offset.x, offset.y);
+            fragment.inline_offset += inline_delta;
+            fragment.block_offset += block_delta;
+            fragment
+        };
         // NB: A content holds a rare block only when something in it is set, so appending one leaves ours non-empty.
         if let Some(content_rare) = content.rare.as_deref() {
             let rare = self.rare.get_or_insert_with(Default::default);
@@ -1217,6 +1300,8 @@ impl CombinedParts {
                     rect.y += offset.y;
                     (line_index + line_offset, rect)
                 }));
+            rare.unelided_fragments
+                .extend(content_rare.unelided_fragments.iter().cloned().map(translated));
             if let Some(rect) = content_rare.lines_after_clamp_point_rect {
                 let mut united = crate::css::css_pixels::CssPixelRect::from(rect).translated(offset.x, offset.y);
                 if let Some(existing) = rare.lines_after_clamp_point_rect {
@@ -1236,15 +1321,7 @@ impl CombinedParts {
                 rare.inline_box_rects_after_clamp = Some(combined.into_boxed_slice());
             }
         }
-        self.fragments
-            .extend(content.fragments.iter().cloned().map(|mut fragment| {
-                fragment.line_index += line_offset;
-                let (inline_delta, block_delta) =
-                    super::geometry::to_physical(fragment.writing_mode, offset.x, offset.y);
-                fragment.inline_offset += inline_delta;
-                fragment.block_offset += block_delta;
-                fragment
-            }));
+        self.fragments.extend(content.fragments.iter().cloned().map(translated));
         self.inline_box_pieces
             .extend(content.inline_box_pieces.iter().map(|piece| {
                 let mut piece = piece.clone();

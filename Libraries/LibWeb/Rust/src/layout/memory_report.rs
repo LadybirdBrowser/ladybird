@@ -131,7 +131,7 @@ impl LayoutMemoryReport {
             + content.text_fragments.heap_bytes()
             + content.glyph_ink_of_lines.heap_bytes()
             + content.rare_heap_bytes();
-        for fragment in &content.fragments {
+        for fragment in content.fragments.iter().chain(content.unelided_fragments()) {
             bytes += fragment.content_baselines.as_deref().map_or(0, size_of_val);
             let Some(run) = &fragment.glyph_run else {
                 continue;
