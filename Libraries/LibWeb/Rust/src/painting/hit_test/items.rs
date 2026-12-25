@@ -297,9 +297,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         }
         let fragment_count = self.rows.committed_side_data(paintable).fragments().len();
         if fragment_count == 0 && crate::painting::paint_order::first_paint_child(self.rows, paintable).is_none() {
-            if style_queries::is_visible(self.rows, paintable)
-                && self.sink.hit_test_facts(paintable).visible_for_hit_testing
-            {
+            if self.visibility_is_visible(paintable) && self.sink.hit_test_facts(paintable).visible_for_hit_testing {
                 self.empty_editable_item(paintable);
             }
             return;
@@ -357,8 +355,8 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         // Only this box's own items are gated on its visibility; the fragments it owns may belong
         // to descendants that override visibility or pointer-events, so they are filtered per
         // fragment instead.
-        let box_itself_is_hit_testable = style_queries::is_visible(self.rows, paintable)
-            && self.sink.hit_test_facts(paintable).visible_for_hit_testing;
+        let box_itself_is_hit_testable =
+            self.visibility_is_visible(paintable) && self.sink.hit_test_facts(paintable).visible_for_hit_testing;
 
         if phase == PaintPhase::Background {
             if box_itself_is_hit_testable {
@@ -677,7 +675,6 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         let parent = row.parent();
         let parent_style = self.rows.node_style_if_live(parent)?;
         if parent_style.visibility() != css_enums::visibility::VISIBLE
-            || parent_style.effects().opacity == 0.0
             || parent_style.pointer_events() == css_enums::pointer_events::NONE
             || row.dom_paint_facts() & DomPaintFact::Inert as u8 != 0
             || is_inert(self.rows, parent)

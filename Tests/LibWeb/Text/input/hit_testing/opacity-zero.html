@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; font: 20px/30px monospace; }
+    #cases > div { height: 40px; }
+    .transparent { opacity: 0; }
+    .hidden { visibility: hidden; }
+    .before::before { content: "generated"; }
+</style>
+<div id="cases">
+    <div data-name="inline"><span class="transparent target">text</span></div>
+    <div data-name="link"><a href="#" class="transparent target">text</a></div>
+    <div data-name="inline in transparent inline"><span class="transparent"><span class="target">text</span></span></div>
+    <div data-name="image in transparent inline"><span class="transparent"><img class="target" width="50" height="20"></span></div>
+    <div data-name="padding"><span class="transparent target" style="padding-left: 80px">text</span></div>
+    <div data-name="empty with padding"><span class="transparent target" style="padding: 0 40px"></span></div>
+    <div data-name="positioned"><span class="transparent target" style="position: relative">text</span></div>
+    <div data-name="generated content"><span class="transparent target before"></span></div>
+    <div data-name="empty editable inline"><span class="transparent target" style="padding: 0 40px" contenteditable></span></div>
+    <div data-name="empty editable block"><div class="transparent target" style="height: 30px" contenteditable></div></div>
+    <div data-name="inline-block"><span class="transparent target" style="display: inline-block">text</span></div>
+    <div data-name="block"><div class="transparent target">text</div></div>
+    <div data-name="hidden inline"><span class="transparent hidden target">text</span></div>
+    <div data-name="inline without pointer events"><span class="transparent target" style="pointer-events: none">text</span></div>
+</div>
+<script>
+    test(() => {
+        for (const testCase of document.querySelectorAll("#cases > div")) {
+            testCase.scrollIntoView();
+            const target = testCase.querySelector(".target");
+            const rect = target.getClientRects()[0];
+            const [x, y] = [rect.left + 10, rect.top + rect.height / 2];
+            const isHit = document.elementFromPoint(x, y) === target;
+            const isListed = document.elementsFromPoint(x, y).includes(target);
+            println(`${testCase.dataset.name}: ${isHit ? "hit" : "not hit"}, ${isListed ? "listed" : "not listed"}`);
+        }
+    });
+</script>
