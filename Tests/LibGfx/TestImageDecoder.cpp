@@ -1558,6 +1558,29 @@ TEST_CASE(test_avif_animated)
     EXPECT(decoder->frame(2).is_error());
 }
 
+TEST_CASE(test_avif_loop_count)
+{
+    struct Case {
+        StringView path;
+        size_t loop_count;
+    };
+    auto cases = Array {
+        Case { TEST_INPUT("avif/loop-count-1.avif"sv), 1 },
+        Case { TEST_INPUT("avif/loop-count-2.avif"sv), 2 },
+        Case { TEST_INPUT("avif/loop-count-2-and-a-half.avif"sv), 3 },
+        Case { TEST_INPUT("avif/loop-count-3.avif"sv), 3 },
+        Case { TEST_INPUT("avif/loop-count-max.avif"sv), 2147483648 },
+        Case { TEST_INPUT("avif/loop-count-infinite.avif"sv), 0 },
+        Case { TEST_INPUT("avif/loop-count-unspecified.avif"sv), 0 },
+    };
+    for (auto const& test_case : cases) {
+        auto file = TRY_OR_FAIL(Core::MappedFile::map(test_case.path));
+        auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+        EXPECT_EQ(decoder->frame_count(), 2u);
+        EXPECT_EQ(decoder->loop_count(), test_case.loop_count);
+    }
+}
+
 TEST_CASE(test_avif_missing_pixi_property)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/missing-pixi-property.avif"sv)));
