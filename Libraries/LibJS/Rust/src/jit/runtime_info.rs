@@ -72,8 +72,6 @@ use crate::runtime::function_environment::{
 };
 use crate::runtime::object::{ObjectMethods, PropertyKind};
 use crate::runtime::proxy_object::ProxyObject;
-use crate::runtime::string_object::StringObject;
-use crate::runtime::string_prototype::StringPrototype;
 use crate::runtime::value_storage;
 
 // JIT code compresses and decodes the compressed cell pointers of cells like the runtime does.
@@ -207,8 +205,6 @@ fn runtime_layout() -> RuntimeLayout {
         object_flag_is_extensible: object_flag::IS_EXTENSIBLE,
         object_flag_has_magical_length: object_flag::HAS_MAGICAL_LENGTH_PROPERTY,
         object_class: core::ptr::from_ref(Object::CLASS) as u64,
-        string_object_class: core::ptr::from_ref(StringObject::CLASS) as u64,
-        string_prototype_class: core::ptr::from_ref(StringPrototype::CLASS) as u64,
         object_flag_may_interfere: object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS,
         array_flags: offset(offset_of!(Object, class_bits)),
         array_flag_length_not_writable: array_flags::LENGTH_NOT_WRITABLE,
@@ -221,6 +217,7 @@ fn runtime_layout() -> RuntimeLayout {
         host_object_wrappable: offset(offset_of!(crate::layout::host_object::HostObject, wrappable)),
         host_class_parent: offset(offset_of!(crate::layout::host_class::JSHostClass, parent)),
         object_flag_is_global_object: object_flag::IS_GLOBAL_OBJECT,
+        object_flag_has_properties_beyond_shape: object_flag::HAS_PROPERTIES_BEYOND_SHAPE,
         object_flag_requires_slow_add_own_property: object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY,
         // NB: Named properties beyond the inline storage live in storage with its capacity in front, like indexed
         //     elements.
@@ -370,10 +367,6 @@ fn runtime_layout() -> RuntimeLayout {
         class_object_methods: offset(offset_of!(Class, object_methods)),
         object_methods_get_prototype_of: offset(offset_of!(ObjectMethods, internal_get_prototype_of)),
         object_methods_is_extensible: offset(offset_of!(ObjectMethods, internal_is_extensible)),
-        object_methods_is_cacheable_for_property_absence: offset(offset_of!(
-            ObjectMethods,
-            is_cacheable_for_property_absence
-        )),
         property_lookup_cache_polymorphic_tag: PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG as u64,
         property_lookup_cache_polymorphic_entry_count: MAX_NUMBER_OF_SHAPES_TO_REMEMBER as u32,
         property_lookup_cache_entry_size: offset(size_of::<PropertyLookupCacheEntry>()),
@@ -403,9 +396,6 @@ fn runtime_layout() -> RuntimeLayout {
         keyed_lookup_cache_new_shape: 0,
     }
 }
-
-// NB: JIT code takes an offset of 0 to mean that there is no such field for it to read.
-const _: () = assert!(offset_of!(ObjectMethods, is_cacheable_for_property_absence) != 0);
 
 // NB: The compiler has its own copy of the bits of the interpreter's feedback.
 const _: () = {

@@ -426,7 +426,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::Int32Compare { .. } | Op::TaggedEquals { .. } => plain.with_immediate(1),
         // The object's address.
         Op::CheckElements { .. } | Op::CheckTypedArray | Op::CheckArray | Op::CheckDate => plain.with_temps(1),
-        Op::CheckPropertyAbsenceCacheable => plain.with_temps(2),
+        Op::CheckPropertyAbsenceCacheable => plain.with_temps(1),
         Op::CheckNonNegativeInt32
         | Op::CheckUint32IsInt32
         | Op::LoadTypedArrayLength

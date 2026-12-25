@@ -218,6 +218,9 @@ pub fn copy_host_class_flags_into_object(vm: &Vm, table: &JSHostClass, object: &
     if table.has_flag(JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS) {
         object.set_may_interfere_with_indexed_property_access();
     }
+    if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE) {
+        object.set_has_properties_beyond_shape();
+    }
     if table.has_flag(JS_HOST_CLASS_IS_HTMLDDA) {
         object.set_is_htmldda(vm);
     }

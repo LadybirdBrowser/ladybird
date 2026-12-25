@@ -28,6 +28,8 @@ pub mod object_flag {
     pub const HAS_UNIMPLEMENTED_PROPERTIES: u16 = 1 << 12;
     pub const IS_HTMLDDA: u16 = 1 << 13;
     pub const IS_GLOBAL_OBJECT_ACCESSOR: u16 = 1 << 14;
+    /// The object has other properties than those of its shape, so nothing may cache that the shape lacks one.
+    pub const HAS_PROPERTIES_BEYOND_SHAPE: u16 = 1 << 15;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

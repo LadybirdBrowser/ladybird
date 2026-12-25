@@ -178,11 +178,6 @@ static NO_PROPERTY_CACHES: [u64; 16] = [0; 16];
 /// `cell_block_mask`).
 const PLAIN_OBJECT_CLASS: u64 = 0x7000;
 
-/// Word 0 of fake String objects and of the fake `%String.prototype%`, like
-/// the classes of real ones.
-const STRING_OBJECT_CLASS: u64 = 0x7200;
-const STRING_PROTOTYPE_CLASS: u64 = 0x7300;
-
 /// Word 0 of fake Date objects, whose time value is word 2 (see `date_class`
 /// and `date_value` in the test layout).
 const DATE_CLASS: u64 = 0x7400;
@@ -1305,6 +1300,7 @@ const FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY: u16 = 1 << 8;
 const FLAG_IS_ECMASCRIPT_FUNCTION: u16 = 1 << 6;
 const FLAG_IS_PLATFORM_OBJECT: u16 = 1 << 9;
 const FLAG_IS_GLOBAL_OBJECT: u16 = 1 << 10;
+const FLAG_HAS_PROPERTIES_BEYOND_SHAPE: u16 = 1 << 15;
 const PACKED: u8 = 1;
 const HOLEY: u8 = 2;
 
@@ -1321,8 +1317,6 @@ fn fake_object_layout() -> RuntimeLayout {
         object_flag_is_extensible: FLAG_IS_EXTENSIBLE,
         object_flag_has_magical_length: FLAG_HAS_MAGICAL_LENGTH,
         object_class: PLAIN_OBJECT_CLASS,
-        string_object_class: STRING_OBJECT_CLASS,
-        string_prototype_class: STRING_PROTOTYPE_CLASS,
         object_flag_may_interfere: FLAG_MAY_INTERFERE,
         array_flags: 0,
         array_flag_length_not_writable: 1,
@@ -1335,6 +1329,7 @@ fn fake_object_layout() -> RuntimeLayout {
         host_object_wrappable: 80,
         host_class_parent: 0,
         object_flag_is_global_object: FLAG_IS_GLOBAL_OBJECT,
+        object_flag_has_properties_beyond_shape: FLAG_HAS_PROPERTIES_BEYOND_SHAPE,
         object_flag_requires_slow_add_own_property: FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY,
         named_properties_capacity: -8,
         shape_property_count: 80,
@@ -1447,7 +1442,6 @@ fn fake_object_layout() -> RuntimeLayout {
         class_object_methods: 8,
         object_methods_get_prototype_of: 0,
         object_methods_is_extensible: 0,
-        object_methods_is_cacheable_for_property_absence: 0,
         // NB: Tests that look in the VM's keyed lookup cache set its entries.
         keyed_lookup_cache_entries: 0,
         keyed_store_cache_entries: 0,
@@ -3114,10 +3108,10 @@ fn get_by_id_through_property_caches() {
     fake.set_entry(2, 2, false);
     assert_eq!(fake.get(fake.value()), MARKER);
     assert_eq!(fake.get_length(), MARKER);
-    // Missing properties, other shapes and generations go to the probe, and
-    // to the slow path if it misses.
+    // Missing properties are undefined. Other shapes and generations go to
+    // the probe, and to the slow path if it misses.
     fake.set_entry(6, 0, false);
-    assert_eq!(fake.get(fake.value()), MARKER);
+    assert_eq!(fake.get(fake.value()), value::UNDEFINED);
     fake.set_entry(2, 0, false);
     fake.entry[3] = 8;
     assert_eq!(fake.get(fake.value()), MARKER);
@@ -5372,24 +5366,13 @@ fn get_by_value_through_megamorphic_property_caches() {
 fn get_by_id_of_missing_properties_through_property_caches() {
     let mut fake = FakeCachedObject::new(&[value::int32(10)]);
     fake.set_entry(6, 0, false);
-    fake.object[0] = PLAIN_OBJECT_CLASS;
     assert_eq!(fake.get(fake.value()), value::UNDEFINED);
-    // Objects of other classes may have properties their shapes do not
-    // describe: the probe, then the slow path. ECMAScript functions, arrays
-    // and String objects only do for names whose absence is never cached.
-    fake.object[0] = 0;
+    // Objects with properties their shapes do not describe take the probe,
+    // then the slow path.
+    fake.object[1] = u64::from(FLAG_HAS_PROPERTIES_BEYOND_SHAPE);
     assert_eq!(fake.get(fake.value()), MARKER);
-    for flag in [FLAG_IS_ECMASCRIPT_FUNCTION, FLAG_HAS_MAGICAL_LENGTH] {
-        fake.object[1] = u64::from(flag);
-        assert_eq!(fake.get(fake.value()), value::UNDEFINED);
-    }
     fake.object[1] = 0;
-    for class in [STRING_OBJECT_CLASS, STRING_PROTOTYPE_CLASS] {
-        fake.object[0] = class;
-        assert_eq!(fake.get(fake.value()), value::UNDEFINED);
-    }
     // Shapes with a prototype need a valid prototype chain.
-    fake.object[0] = PLAIN_OBJECT_CLASS;
     fake.shape[0] = 0x8000;
     assert_eq!(fake.get(fake.value()), MARKER);
     let mut validity = vec![1u64];
@@ -5555,9 +5538,9 @@ fn keyed_accesses_of_missing_and_added_properties_through_property_caches() {
     set_entry(&mut data, 6, 0, 0, shape);
     assert_eq!(get(&fake, key), value::UNDEFINED);
     assert_eq!(get(&fake, other_key), MARKER);
-    fake.object[0] = 0;
+    fake.object[1] = u64::from(FLAG_HAS_PROPERTIES_BEYOND_SHAPE);
     assert_eq!(get(&fake, key), MARKER);
-    fake.object[0] = PLAIN_OBJECT_CLASS;
+    fake.object[1] = 0;
 
     // Changes of existing properties.
     set_entry(&mut data, 2, 1, 0, shape);

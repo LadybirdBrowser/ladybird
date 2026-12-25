@@ -3022,11 +3022,8 @@ pub struct RuntimeLayout {
     pub object_flag_is_extensible: u16,
     /// `Object::Flag::HasMagicalLengthProperty`, which only arrays have.
     pub object_flag_has_magical_length: u16,
-    /// The classes (pointers) of plain objects, of `StringObject`s and of
-    /// `%String.prototype%`.
+    /// The class (pointer) of plain objects.
     pub object_class: u64,
-    pub string_object_class: u64,
-    pub string_prototype_class: u64,
     /// `Object::Flag::MayInterfereWithIndexedPropertyAccess`.
     pub object_flag_may_interfere: u16,
     /// Where an array keeps its flags (u8), and the bits of them that say that its length is not writable and that it
@@ -3047,6 +3044,8 @@ pub struct RuntimeLayout {
     pub host_object_wrappable: u32,
     pub host_class_parent: u32,
     pub object_flag_is_global_object: u16,
+    /// The flag of objects with other properties than those of their shape.
+    pub object_flag_has_properties_beyond_shape: u16,
     /// `Object::Flag::RequiresSlowAddOwnProperty`.
     pub object_flag_requires_slow_add_own_property: u16,
     /// The capacity (u32) of heap named property storage, relative to the
@@ -3290,10 +3289,6 @@ pub struct RuntimeLayout {
     /// `ObjectMethods::internal_is_extensible`, which is null for objects
     /// whose [[IsExtensible]] is the ordinary one.
     pub object_methods_is_extensible: u32,
-    /// `ObjectMethods::is_cacheable_for_property_absence`, a bool that is
-    /// true for classes whose objects have no other properties than those of
-    /// their shape, or 0 if JIT code does not check it.
-    pub object_methods_is_cacheable_for_property_absence: u32,
     /// The entries of the VM's keyed property lookup cache, which remembers
     /// lookups of names on shapes for keyed accesses whose own caches do not
     /// have them, or 0 if JIT code does not look in it. The primary slot

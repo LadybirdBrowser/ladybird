@@ -1805,11 +1805,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::LoadDateValue => self.emit_load_date_value(node_id),
             Op::CheckPropertyAbsenceCacheable => {
                 let exit = self.exit_site(node_id);
-                let (value, object, class) = (self.input(node_id, 0), self.temp(node_id, 0), self.temp(node_id, 1));
+                let (value, object) = (self.input(node_id, 0), self.temp(node_id, 0));
                 let scratch = self.pinned.scratch;
                 self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, exit);
                 self.emit_unbox_cell(object, value);
-                self.branch_unless_cacheable_for_property_absence(object, class, exit);
+                self.branch_unless_cacheable_for_property_absence(object, exit);
             }
             Op::CheckNonNegativeInt32 | Op::CheckUint32IsInt32 => {
                 let exit = self.exit_site(node_id);
