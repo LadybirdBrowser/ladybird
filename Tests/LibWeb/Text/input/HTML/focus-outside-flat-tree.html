@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"><div id="wrapper"><button id="button">Light tree</button></div></div>
+<canvas><div id="canvas-host"><button id="canvas-button">Canvas fallback</button></div></canvas>
+<script>
+    test(() => {
+        const shadow = document.getElementById("host").attachShadow({ mode: "open" });
+        shadow.innerHTML = '<slot name="content"><button id="fallback">Slot fallback</button></slot>';
+        const button = document.getElementById("button");
+        const fallback = shadow.getElementById("fallback");
+
+        button.focus();
+        println(`Unassigned subtree: ${document.activeElement.tagName}`);
+        fallback.focus();
+        println(`Empty slot: ${shadow.activeElement?.id}`);
+
+        document.getElementById("wrapper").slot = "content";
+        button.focus();
+        println(`Assigned subtree: ${document.activeElement.id}`);
+        fallback.focus();
+        println(`Occupied slot: ${document.activeElement.id}`);
+
+        document.getElementById("canvas-host").attachShadow({ mode: "open" });
+        document.getElementById("canvas-button").focus();
+        println(`Canvas fallback: ${document.activeElement.id}`);
+
+        button.focus();
+        const innerCanvas = document.createElement("canvas");
+        document.querySelector("canvas").append(innerCanvas);
+        innerCanvas.append(document.getElementById("canvas-host"));
+        document.getElementById("canvas-button").focus();
+        println(`Unrendered inner canvas: ${document.activeElement.id}`);
+    });
+</script>

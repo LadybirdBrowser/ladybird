@@ -130,6 +130,6 @@ use std::cell::RefCell;
 use std::cell::RefMut;
 use std::ffi::c_void;
 pub(crate) use style_values::StyleValues;
-pub(crate) use tree_builder::{code_point_category_facts, skips_contents};
+pub(crate) use tree_builder::{code_point_category_facts, node_kind_for_element_box_kind, skips_contents};
 pub(crate) use update_layout::{ClockRound, ClockRoundDeclined, FlownRound, SealedRound};
 pub(crate) use used_values::{BoxMetricCells, BoxMetricCellsMut, FfiCssPixelPoint, FfiCssPixelRect, FfiCssPixelSize};

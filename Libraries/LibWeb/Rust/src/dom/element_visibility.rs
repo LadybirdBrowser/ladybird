@@ -10,6 +10,11 @@ use libcompositing_rust::css_pixels::CssPixelRect;
 use libcompositing_rust::node_slot_id::NodeSlotId;
 
 use crate::css::css_enums::{content_visibility, visibility};
+use crate::css::style::bridge::ElementBoxKind;
+use crate::css::style::computed_style_read::{
+    container_query_style_awaits_layout, update_style_stopping_at_display_none,
+};
+use crate::css::style::element_facts::box_kind_for_layout;
 use crate::css::style::pipeline::Record;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::dom_node_of_row;
@@ -20,12 +25,16 @@ use crate::dom::element_core::{
     ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED,
 };
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, GeometryRead};
+use crate::dom::hooks::{self, FocusStep, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::flat_tree_parent;
 use crate::dom::top_layer::is_in_top_layer;
 use crate::html::focus::focused_area;
 use crate::html::offset_parent::flat_tree_parent_element;
+use crate::layout::node_data::NodeFlag;
+use crate::layout::node_kind_for_element_box_kind;
+use crate::layout::tree_plan::planner::kind_can_have_children;
 use crate::painting::ffi::render_state_has_paintable_row;
 use crate::painting::paintable_geometry::absolute_rect_or_default;
 use crate::render_state::BegunRead;
@@ -57,6 +66,82 @@ fn flat_tree_inclusive_ancestor_elements(element: NodeRef) -> impl Iterator<Item
 
 fn installed_style<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a Record> {
     as_element(main_thread, element).installed_style()
+}
+
+pub(crate) fn update_style_for_rendering(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    if !element.is_connected() {
+        return false;
+    }
+    let has_style = update_style_stopping_at_display_none(main_thread, element);
+    // NB: The display that a size container query decides is only known once layout is up to date.
+    if container_query_style_awaits_layout(main_thread, element) {
+        hooks::prepare_geometry_read(main_thread, element, GeometryRead::FocusableAreaRendering);
+        return update_style_stopping_at_display_none(main_thread, element);
+    }
+    has_style
+}
+
+fn can_generate_boxes_in_flat_tree(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // NB: Use the layout tree builder's rules without forcing layout during focus navigation.
+    let mut node = element;
+    while let Some(parent) = flat_tree_parent(node) {
+        if parent.is_document() {
+            // NB: A child navigable can have its own layout even when its container is not being rendered.
+            let (_, container) = hooks::focus_step(main_thread, parent, FocusStep::ParentNavigableContainer);
+            return container.is_none_or(|container| is_being_rendered(main_thread, container));
+        }
+        node = parent;
+        let box_kind = box_kind_for_layout(main_thread, parent);
+        let Some(style) = installed_style(main_thread, parent) else {
+            return false;
+        };
+        if content_visibility_hidden_skips_contents(style) {
+            return false;
+        }
+        let values = style.computed_values();
+        let display = values.display();
+        if display.is_contents() {
+            continue;
+        }
+        if display.is_none() || display.is_table_column() || values.content_is_single_image() {
+            return false;
+        }
+        if box_kind == ElementBoxKind::FromDisplay {
+            continue;
+        }
+        let Some(kind) = node_kind_for_element_box_kind(box_kind, display, values.appearance()) else {
+            return false;
+        };
+        let flags = if parent.shadow_root().is_some() {
+            NodeFlag::ReplacedBoxCanHaveChildren as u32
+        } else {
+            0
+        };
+        if !kind_can_have_children(kind, flags) {
+            return false;
+        }
+    }
+    false
+}
+
+/// https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
+pub(crate) fn is_being_rendered(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // An element is being rendered if it has any associated CSS layout boxes, SVG layout boxes, or some equivalent
+    // in other styling languages.
+    update_style_for_rendering(main_thread, element)
+        && installed_style(main_thread, element).is_some_and(|style| {
+            let display = style.computed_values().display();
+            !display.is_none() && !display.is_contents()
+        })
+        && can_generate_boxes_in_flat_tree(main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/rendering.html#delegating-its-rendering-to-its-children
+pub(crate) fn is_delegating_its_rendering_to_its_children(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // An element is delegating its rendering to its children if it is not being rendered but its children (if any)
+    // could be rendered, as a result of CSS 'display: contents', or some equivalent in other styling languages.
+    installed_style(main_thread, element).is_some_and(|style| style.computed_values().display().is_contents())
+        && can_generate_boxes_in_flat_tree(main_thread, element)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-checkvisibility
@@ -310,10 +395,7 @@ pub extern "C" fn rust_dom_determine_content_visibility(document: EntryNode<'_>,
 // skips its contents only if it has a principal box that is not an internal table or ruby box (except a table cell),
 // and not a non-atomic inline-level box.
 // https://drafts.csswg.org/css-contain-2/#containment-size
-fn content_visibility_hidden_skips_contents(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    let Some(style) = installed_style(main_thread, element) else {
-        return false;
-    };
+fn content_visibility_hidden_skips_contents(style: &Record) -> bool {
     let style = style.computed_values();
     if style.content_visibility() != content_visibility::HIDDEN {
         return false;
@@ -337,7 +419,7 @@ fn content_visibility_hidden_skips_contents(main_thread: &MainThread<'_>, elemen
 pub(crate) fn is_in_content_visibility_hidden_skipped_contents(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     flat_tree_inclusive_ancestor_elements(element)
         .skip(1)
-        .any(|ancestor| content_visibility_hidden_skips_contents(main_thread, ancestor))
+        .any(|ancestor| installed_style(main_thread, ancestor).is_some_and(content_visibility_hidden_skips_contents))
 }
 
 /// See [`is_in_content_visibility_hidden_skipped_contents`], for C++.

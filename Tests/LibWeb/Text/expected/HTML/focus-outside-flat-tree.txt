@@ -1,0 +1,6 @@
+Unassigned subtree: BODY
+Empty slot: fallback
+Assigned subtree: button
+Occupied slot: button
+Canvas fallback: canvas-button
+Unrendered inner canvas: button

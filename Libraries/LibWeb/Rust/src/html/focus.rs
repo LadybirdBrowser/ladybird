@@ -23,9 +23,6 @@ use crate::css::state_invalidation::{
     invalidate_after_pseudo_class_state_change, push_focus_within_chain, record_focus_of_elements_that_have_the_focus,
 };
 use crate::css::style::bridge::FfiStateFact;
-use crate::css::style::computed_style_read::{
-    container_query_style_awaits_layout, update_style_stopping_at_display_none,
-};
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::{document_element, host_of, layout_node};
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
@@ -38,7 +35,10 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_RESET_BUTTON, INPUT_TYPE_STATE_SUBMIT_BUTTON,
 };
 use crate::dom::element_steps::element_steps;
-use crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents;
+use crate::dom::element_visibility::{
+    is_being_rendered, is_delegating_its_rendering_to_its_children, is_in_content_visibility_hidden_skipped_contents,
+    update_style_for_rendering,
+};
 use crate::dom::highlight_states::next_in_pre_order;
 use crate::dom::hooks;
 use crate::dom::hooks::FocusAction;
@@ -67,6 +67,7 @@ use crate::html::date_time_fields;
 use crate::html::dialog;
 use crate::html::form_controls::is_actually_disabled;
 use crate::html::form_controls::is_disabled_form_control;
+use crate::html::html_canvas_element::is_being_used_as_relevant_canvas_fallback_content;
 use crate::html::hyperlink;
 use crate::html::image::area_has_rendered_associated_image;
 use crate::html::input_state::{INPUT_FACT_HAS_DATE_PICKER, INPUT_FACT_HAS_SELECTABLE_TEXT, facts, type_state};
@@ -313,7 +314,14 @@ pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -
 
     // * the element is either being rendered, delegating its rendering to its children, or being used as relevant
     //   canvas fallback content.
-    meets_focusable_area_rendering_requirements(main_thread, element)
+    if is_being_rendered(main_thread, element) || is_delegating_its_rendering_to_its_children(main_thread, element) {
+        return is_visible_for_focus(main_thread, element);
+    }
+
+    is_being_used_as_relevant_canvas_fallback_content(main_thread, element)
+        && update_style_for_rendering(main_thread, element)
+        && !is_in_content_visibility_hidden_skipped_contents(main_thread, element)
+        && is_visible_for_focus(main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
@@ -494,7 +502,8 @@ pub(crate) fn get_the_focusable_area(
     // navigable container's content navigable's active document.
     if focus_target.class_id().is_a(NodeClassId::NavigableContainer)
         && !is_inert_for_focus(focus_target)
-        && meets_focusable_area_rendering_requirements(main_thread, focus_target)
+        && is_being_rendered(main_thread, focus_target)
+        && is_visible_for_focus(main_thread, focus_target)
     {
         // NB: The active document of a navigable another process hosts is there; the focusing steps focus it through its
         //     container.
@@ -833,7 +842,7 @@ fn is_focusable_scroll_container(main_thread: &mut MainThread<'_>, element: Node
     // The scrollable regions of elements that are being rendered and are not inert.
     if is_inert(element)
         || shadow_root_delegating_focus(element).is_some()
-        || !meets_focusable_area_rendering_requirements(main_thread, element)
+        || !update_style_for_rendering(main_thread, element)
     {
         return false;
     }
@@ -855,6 +864,12 @@ fn is_focusable_scroll_container(main_thread: &mut MainThread<'_>, element: Node
         return false;
     }
 
+    if is_in_content_visibility_hidden_skipped_contents(main_thread, element)
+        || !is_visible_for_focus(main_thread, element)
+    {
+        return false;
+    }
+
     hooks::prepare_geometry_read(main_thread, element, GeometryRead::FocusableScrollContainer);
     let Some(host) = host_of(main_thread, element) else {
         return false;
@@ -867,22 +882,7 @@ fn is_focusable_scroll_container(main_thread: &mut MainThread<'_>, element: Node
     axes.horizontal || axes.vertical
 }
 
-/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-pub(crate) fn meets_focusable_area_rendering_requirements(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    if !element.is_connected() {
-        return false;
-    }
-
-    let mut has_style = update_style_stopping_at_display_none(main_thread, element);
-    // NB: The display that a size container query decides is only known once layout is up to date.
-    if container_query_style_awaits_layout(main_thread, element) {
-        hooks::prepare_geometry_read(main_thread, element, GeometryRead::FocusableAreaRendering);
-        has_style = update_style_stopping_at_display_none(main_thread, element);
-    }
-    if !has_style {
-        return false;
-    }
-
+pub(crate) fn is_visible_for_focus(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // NB: Elements whose boxes are not visible cannot be focused.
     if !as_element(main_thread, element)
         .installed_style()
@@ -891,15 +891,11 @@ pub(crate) fn meets_focusable_area_rendering_requirements(main_thread: &mut Main
         return false;
     }
 
-    // NB: Skipped contents of a content-visibility: hidden element are not focusable, as in a closed details element.
-    if is_in_content_visibility_hidden_skipped_contents(main_thread, element) {
-        return false;
-    }
-
-    // Nothing in a child navigable's document is rendered while its container isn't (an iframe in a display: none
-    // subtree, e.g.).
+    // NB: A child navigable can have its own layout even when its container is hidden.
     let (_, container) = hooks::focus_step(main_thread, element.document(), FocusStep::ParentNavigableContainer);
-    container.is_none_or(|container| meets_focusable_area_rendering_requirements(main_thread, container))
+    container.is_none_or(|container| {
+        is_being_rendered(main_thread, container) && is_visible_for_focus(main_thread, container)
+    })
 }
 
 /// https://drafts.csswg.org/selectors/#indicate-focus

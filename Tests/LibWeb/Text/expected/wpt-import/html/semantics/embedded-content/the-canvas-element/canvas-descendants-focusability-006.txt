@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	<div id="div" tabindex="-1" data-focusable="true">
+Pass	<option id="option" tabindex="-1" data-focusable="false">

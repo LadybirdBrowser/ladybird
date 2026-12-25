@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="outer" style="display: none" srcdoc="<!DOCTYPE html><select><option>One</select><iframe srcdoc='<!DOCTYPE html><select><option>One</select>'></iframe>"></iframe>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+
+        const outer = document.getElementById("outer").contentWindow;
+        for (const [name, frame] of [["Frame", outer], ["Nested frame", outer[0]]]) {
+            frame.internals.grantTransientActivation();
+            try {
+                frame.document.querySelector("select").showPicker();
+                println(`${name}: shown`);
+            } catch (error) {
+                println(`${name}: ${error.name}`);
+            }
+        }
+    });
+</script>
