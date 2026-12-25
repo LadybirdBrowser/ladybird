@@ -656,12 +656,11 @@ pub(super) fn after_removal_unlink_does_nothing(node: NodeRef, facts: RemovalFac
 ///
 /// - The steps of a class that has some beyond those of every element, which its NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS
 ///   bit says, may do anything.
-/// - Node::children_changed() does nothing.
-/// - Element::children_changed() notes the change for a style update that flew, by the element's identity in the style
-///   engine, and does nothing for an element without one.
-/// - It has the style engine recompute the children whose style read their place among their siblings, where
+/// - Those of every element, see element::children_changed_steps(), note the change for a style update that flew, by the
+///   element's identity in the style engine, and do nothing for an element without one.
+/// - They have the style engine recompute the children whose style read their place among their siblings, where
 ///   ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION says some child's style did.
-/// - It tells each option element among the ancestors of the element that its descendant text changed.
+/// - They tell each option element among the ancestors of the element that its descendant text changed.
 ///
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 pub(super) fn children_changed_steps_do_nothing(parent: NodeRef) -> bool {

@@ -22,12 +22,10 @@ static constexpr bool is_listed_under_its_base()
 
 // NB: Every class DOM/NodeClasses.json lists is checked here, including those no node is ever constructed as, and
 //     GC::CellConstructionHook in DOM/Node.h checks that it lists every class a node is constructed as. libweb_rust
-//     takes character data and doctypes to have no post-connection steps, and creates the wrapper of a node without
-//     asking it for an object of an interface implemented in Rust that owns it (see create_wrapper() in
-//     Bindings/Rust/src/bindings/wrapper.rs).
-#define __ENUMERATE_NODE_CLASS(T)                                                                                                                                                    \
-    static_assert(is_listed_under_its_base<T>(), "DOM/NodeClasses.json must list each class of nodes under the class it derives from");                                              \
-    static_assert(!(IsBaseOf<CharacterData, T> || IsBaseOf<DocumentType, T>) || !(GC::CellConstructionHook<T>::node_class_steps() & RustFFI::NODE_CLASS_HAS_POST_CONNECTION_STEPS)); \
+//     creates the wrapper of a node without asking it for an object of an interface implemented in Rust that owns it
+//     (see create_wrapper() in Bindings/Rust/src/bindings/wrapper.rs).
+#define __ENUMERATE_NODE_CLASS(T)                                                                                                       \
+    static_assert(is_listed_under_its_base<T>(), "DOM/NodeClasses.json must list each class of nodes under the class it derives from"); \
     static_assert(IsSame<decltype(&T::rust_interface_owner), decltype(&Bindings::Wrappable::rust_interface_owner)>, "A class of nodes cannot have a Rust interface owner");
 ENUMERATE_NODE_CLASSES(__ENUMERATE_NODE_CLASS)
 #undef __ENUMERATE_NODE_CLASS

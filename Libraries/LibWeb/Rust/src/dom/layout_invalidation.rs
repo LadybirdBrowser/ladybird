@@ -32,6 +32,7 @@ pub enum LayoutUpdateReason {
 pub enum LayoutTreeUpdateReason {
     CharacterDataReplaceData,
     NodeInsertBefore,
+    NodeInsertBeforeWithDisplayContents,
     NodeRemove,
     StyleChange,
     TableCellSpanAttribute,
@@ -78,12 +79,15 @@ pub(super) fn may_have_layout_box(node: NodeRef) -> bool {
 }
 
 pub(super) fn contributes_to_layout_tree(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
-    may_have_layout_box(node)
-        || node
-            .read(main_thread)
-            .as_element()
-            .and_then(Element::installed_style)
-            .is_some_and(|style| style.computed_values().display().is_contents())
+    may_have_layout_box(node) || has_display_contents(main_thread, node)
+}
+
+/// Whether `node` is an element whose installed style has `display: contents`.
+pub(super) fn has_display_contents(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    node.read(main_thread)
+        .as_element()
+        .and_then(Element::installed_style)
+        .is_some_and(|style| style.computed_values().display().is_contents())
 }
 
 pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
@@ -92,6 +96,10 @@ pub(crate) fn set_needs_layout_update(_: &mut MainThread<'_>, node: NodeRef, rea
 }
 
 pub(crate) fn set_needs_layout_tree_update(_: &mut MainThread<'_>, node: NodeRef, reason: LayoutTreeUpdateReason) {
+    // OPTIMIZATION: Only a node with an identity in the style engine can be marked.
+    if node.style_node_id().is_none() {
+        return;
+    }
     // SAFETY: The node is live.
     unsafe { web_dom_set_needs_layout_tree_update(node, reason) };
 }
