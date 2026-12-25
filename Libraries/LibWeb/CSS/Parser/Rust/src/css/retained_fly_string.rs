@@ -22,7 +22,11 @@ const _: () = assert!(align_of::<RetainedUtf16FlyString>() == align_of::<usize>(
 
 impl RetainedUtf16FlyString {
     pub fn from_utf16(units: &[u16]) -> Self {
-        let string = ak::Utf16FlyString::from_utf16(units);
+        Self::from_fly_string(ak::Utf16FlyString::from_utf16(units))
+    }
+
+    pub fn from_fly_string(string: ak::Utf16FlyString) -> Self {
+        // SAFETY: The string hands over its reference.
         unsafe { Self::from_leaked_raw(string.into_raw()) }
     }
 

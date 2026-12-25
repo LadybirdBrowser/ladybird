@@ -1422,7 +1422,7 @@ fn timing_function_and_serialization(value: &StyleValueData) -> (CompactEasing, 
     serialize_style_value(&mut sink, value, mode);
     (
         CompactEasing::of(easing),
-        RetainedUtf16FlyString::from_utf16(&sink.into_utf16()),
+        RetainedUtf16FlyString::from_fly_string(ak::Utf16FlyString::from_utf8(&sink.into_string())),
     )
 }
 
