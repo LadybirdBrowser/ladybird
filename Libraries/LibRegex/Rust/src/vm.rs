@@ -1333,11 +1333,56 @@ impl PatternHints {
 /// start with any other character too.
 struct StartCharacters {
     ascii: u128,
+    /// The ASCII characters that can come second in a match, likewise. None if a match might not have a second one.
+    second_ascii: Option<u128>,
 }
 
 impl StartCharacters {
     /// Returns None if a match might not start with a character, like an empty match or a lookaround.
     fn of(program: &Program) -> Option<Self> {
+        let first = CharactersAt::instructions(program, vec![0])?;
+        let second = CharactersAt::instructions(program, first.next_instructions);
+        let second_ascii = second
+            .map(|second| second.ascii | first.next_ascii)
+            .filter(|ascii| *ascii != u128::MAX);
+        (first.ascii != u128::MAX || second_ascii.is_some()).then_some(Self {
+            ascii: first.ascii,
+            second_ascii,
+        })
+    }
+
+    #[inline(always)]
+    fn find<I: Input>(&self, input: I, start: usize) -> Option<usize> {
+        if start == 0 {
+            return Some(0);
+        }
+        let is_in = |ascii: u128, pos| {
+            let code_unit = input.code_unit(pos);
+            code_unit >= 0x80 || ascii & (1 << code_unit) != 0
+        };
+        // NB: If the first character is a surrogate pair, its second half passes for any second character.
+        (start..input.len()).find(|&pos| {
+            is_in(self.ascii, pos)
+                && self
+                    .second_ascii
+                    .is_none_or(|ascii| pos + 1 < input.len() && is_in(ascii, pos + 1))
+        })
+    }
+}
+
+/// What a match can continue with at some instructions, other than at the start of the input.
+struct CharactersAt {
+    /// The ASCII characters that it can match next, as a bitmap.
+    ascii: u128,
+    /// The instructions that it can be at after that character.
+    next_instructions: Vec<usize>,
+    /// The ASCII characters that it can match after that character within the same instruction.
+    next_ascii: u128,
+}
+
+impl CharactersAt {
+    /// Returns None if the match might not continue with a character.
+    fn instructions(program: &Program, mut pending: Vec<usize>) -> Option<Self> {
         let modifiers = ActiveModifiers::of_flags(program);
         let ascii_characters_where =
             |matches: &dyn Fn(u32) -> bool| (0..0x80).fold(0, |ascii, cp| ascii | u128::from(matches(cp)) << cp);
@@ -1346,7 +1391,8 @@ impl StartCharacters {
         };
 
         let mut ascii = 0;
-        let mut pending = vec![0];
+        let mut next_instructions = Vec::new();
+        let mut next_ascii = 0;
         let mut is_visited = vec![false; program.instructions.len()];
         while let Some(pc) = pending.pop() {
             if core::mem::replace(is_visited.get_mut(pc)?, true) {
@@ -1358,57 +1404,70 @@ impl StartCharacters {
                 | Instruction::RepeatStart { .. }
                 | Instruction::Nop => {
                     pending.push(pc + 1);
-                    0
+                    continue;
                 }
                 Instruction::Jump(target) => {
                     pending.push(*target as usize);
-                    0
+                    continue;
                 }
                 Instruction::Split { prefer, other } => {
                     pending.extend([*prefer as usize, *other as usize]);
-                    0
+                    continue;
                 }
-                Instruction::AssertStart { multiline: false } if !modifiers.multiline => 0,
-                Instruction::Char(_) | Instruction::CharNoCase(..) | Instruction::Literal { .. } => {
-                    let (character, ignore_case) = first_char_at(program, pc)?;
-                    ascii_characters_equal_to(character, ignore_case)
-                }
-                Instruction::CharClass { class, negated } => {
-                    let Program {
-                        unicode, unicode_sets, ..
-                    } = *program;
-                    let ranges = program.class(*class);
-                    ascii_characters_where(&|cp| {
-                        match_char_class(cp, ranges, modifiers.ignore_case, unicode, unicode_sets) != *negated
-                    })
-                }
-                Instruction::BuiltinClass(class) => ascii_characters_of(&SimpleMatch::BuiltinClass(*class)),
-                Instruction::UnicodeProperty(index) => {
-                    let property = program.unicode_property(*index);
-                    ascii_characters_where(&|cp| property.matches(cp, modifiers.ignore_case))
-                }
-                Instruction::SimpleMatch(index) => ascii_characters_of(program.matcher(*index)),
+                Instruction::AssertStart { multiline: false } if !modifiers.multiline => continue,
                 Instruction::GreedyLoop { index, .. } | Instruction::LazyLoop(index) => {
                     let simple_loop = program.simple_loop(*index);
+                    let ascii = ascii_characters_of(&simple_loop.matcher);
                     if simple_loop.min == 0 {
                         pending.push(pc + 1);
                     }
-                    ascii_characters_of(&simple_loop.matcher)
+                    if simple_loop.min <= 1 {
+                        next_instructions.push(pc + 1);
+                    }
+                    next_ascii |= ascii;
+                    ascii
                 }
-                _ => return None,
+                Instruction::Literal {
+                    first,
+                    ignore_case,
+                    rest_start,
+                    rest_len,
+                } => {
+                    match program.literal_rest(*rest_start, *rest_len).first() {
+                        Some(second) => next_ascii |= ascii_characters_equal_to(u32::from(*second), *ignore_case),
+                        None => next_instructions.push(pc + 1),
+                    }
+                    ascii_characters_equal_to(u32::from(*first), *ignore_case)
+                }
+                instruction => {
+                    next_instructions.push(pc + 1);
+                    match instruction {
+                        Instruction::Char(character) => ascii_characters_equal_to(*character, false),
+                        Instruction::CharNoCase(character, _) => ascii_characters_equal_to(*character, true),
+                        Instruction::CharClass { class, negated } => {
+                            let Program {
+                                unicode, unicode_sets, ..
+                            } = *program;
+                            let ranges = program.class(*class);
+                            ascii_characters_where(&|cp| {
+                                match_char_class(cp, ranges, modifiers.ignore_case, unicode, unicode_sets) != *negated
+                            })
+                        }
+                        Instruction::BuiltinClass(class) => ascii_characters_of(&SimpleMatch::BuiltinClass(*class)),
+                        Instruction::UnicodeProperty(index) => {
+                            let property = program.unicode_property(*index);
+                            ascii_characters_where(&|cp| property.matches(cp, modifiers.ignore_case))
+                        }
+                        Instruction::SimpleMatch(index) => ascii_characters_of(program.matcher(*index)),
+                        _ => return None,
+                    }
+                }
             };
         }
-        (ascii != u128::MAX).then_some(Self { ascii })
-    }
-
-    #[inline(always)]
-    fn find<I: Input>(&self, input: I, start: usize) -> Option<usize> {
-        if start == 0 {
-            return Some(0);
-        }
-        (start..input.len()).find(|&pos| {
-            let code_unit = input.code_unit(pos);
-            code_unit >= 0x80 || self.ascii & (1 << code_unit) != 0
+        Some(Self {
+            ascii,
+            next_instructions,
+            next_ascii,
         })
     }
 }
