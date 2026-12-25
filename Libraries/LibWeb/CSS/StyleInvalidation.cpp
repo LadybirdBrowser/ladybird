@@ -24,11 +24,7 @@ RequiredInvalidationAfterStyleChange decode_style_invalidation(u32 packed)
         result.set_needs_stacking_context_tree_rebuild();
     result.needs_scroll_container_resnap = packed & to_underlying(ResnapScrollContainer);
     result.recompute_descendant_styles = packed & to_underlying(RecomputeDescendants);
-    auto inherited_groups = static_cast<u8>((packed >> to_underlying(InheritedGroupsShift)) & to_underlying(InheritedGroupsMask));
-    for (u8 group = 0; group < ComputedValues::inherited_style_group_count; ++group) {
-        if (inherited_groups & (1 << group))
-            result.mark_inherited_style_group_changed(group);
-    }
+    result.mark_inherited_style_groups_changed(static_cast<u8>((packed >> to_underlying(InheritedGroupsShift)) & to_underlying(InheritedGroupsMask)));
     result.repaint_propagated_text_decorations = packed & to_underlying(RepaintTextDecorations);
     result.non_inherited_property_inheritance_sources_changed = packed & to_underlying(NonInheritedInheritanceSource);
     result.affects_hit_testing = packed & to_underlying(AffectsHitTesting);

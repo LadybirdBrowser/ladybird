@@ -83,7 +83,7 @@ struct RequiredInvalidationAfterStyleChange {
     // exact set to avoid reading unrelated inherited groups.
     static constexpr u8 all_inherited_style_groups = (1 << 7) - 1;
     [[nodiscard]] bool inherited_style_changed() const { return m_inherited_style_groups_changed != 0; }
-    void mark_inherited_style_group_changed(size_t group) { m_inherited_style_groups_changed |= 1 << group; }
+    void mark_inherited_style_groups_changed(u8 groups) { m_inherited_style_groups_changed |= groups & all_inherited_style_groups; }
     // A property controlling decorations originated by this box changed. Descendant boxes paint
     // the propagated decorations from these values, so their cached paint commands are stale.
     bool repaint_propagated_text_decorations : 1 { false };
