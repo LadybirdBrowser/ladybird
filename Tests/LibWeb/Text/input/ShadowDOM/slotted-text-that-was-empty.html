@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Text that a slot shows gets its box as its data stops being empty or white space, and loses it as it is again.
+    test(() => {
+        const shadowTrees = {
+            "button": "<button id=box><slot></slot></button>",
+            "paragraph": "<p id=box style='display: inline-block'><slot></slot></p>",
+            "flex container": "<div id=box style='display: inline-flex'><slot></slot></div>",
+            "slot with a box": "<div id=box style='display: inline-block'><slot style='display: block'></slot></div>",
+        };
+        function makeHost(shadowTree, data) {
+            const host = document.createElement("div");
+            host.attachShadow({ mode: "open" }).innerHTML = shadowTree;
+            host.append(new Text(data));
+            document.body.append(host);
+            return host;
+        }
+        const widthOf = host => host.shadowRoot.getElementById("box").offsetWidth;
+        for (const [name, shadowTree] of Object.entries(shadowTrees)) {
+            for (const before of ["", " "]) {
+                const host = makeHost(shadowTree, before);
+                const emptyWidth = widthOf(host);
+                host.firstChild.data = "Save changes";
+                const fresh = makeHost(shadowTree, "Save changes");
+                const shown = widthOf(host) === widthOf(fresh) && widthOf(host) > emptyWidth;
+                host.firstChild.data = before;
+                println(`${name}, from ${JSON.stringify(before)}: shown ${shown}, gone again ${widthOf(host) === emptyWidth}`);
+                host.remove();
+                fresh.remove();
+            }
+        }
+    });
+</script>

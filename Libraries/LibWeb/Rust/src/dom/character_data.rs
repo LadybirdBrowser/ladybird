@@ -248,6 +248,11 @@ fn did_replace_data(main_thread: &mut MainThread<'_>, node: NodeRef, old_data: &
             if let Some(parent) = node.parent() {
                 set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
             }
+            // NB: The box of a slotted text goes in the child list of the box its slot, or the slot's nearest ancestor
+            //     with a box, has.
+            if let Some(slot) = node.assigned_slot() {
+                set_needs_layout_tree_update(main_thread, slot, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
+            }
         }
     }
 
