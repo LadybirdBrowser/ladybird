@@ -449,6 +449,13 @@ FetchEngineRecords::~FetchEngineRecords()
     }
 }
 
+void FetchEngineRecords::release_network_loaders()
+{
+    ASSERT(is_on_owner_thread());
+    for (auto& [fetch_id, record] : m_records)
+        record->m_network_loader = nullptr;
+}
+
 FetchId FetchEngineRecords::next_fetch_id()
 {
     return FetchId { s_next_fetch_id.fetch_add(1) };
