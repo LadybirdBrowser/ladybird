@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const withRole = role => {
+            const element = document.createElement("div");
+            element.setAttribute("role", role);
+            return element;
+        };
+        const nest = (description, createElement) => {
+            const root = document.createElement("div");
+            let innermost = root;
+            for (let i = 0; i < 40; ++i)
+                innermost = innermost.appendChild(createElement(i));
+            innermost.textContent = "Text";
+            document.body.append(root);
+            println(`${description}: ${internals.getComputedRole(innermost)} "${internals.getComputedLabel(innermost)}"`);
+            root.remove();
+        };
+        nest("listitem", () => withRole("listitem"));
+        nest("row and gridcell", i => withRole(i % 2 ? "row" : "gridcell"));
+        nest("header", () => document.createElement("header"));
+        nest("li", () => document.createElement("li"));
+    });
+</script>
