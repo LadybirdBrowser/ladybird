@@ -818,7 +818,10 @@ static Unicode::Segmenter& unicode_layout_segmenter_prototype(Unicode::Segmenter
         // NB: ICU's Japanese and Chinese loose tailorings implement these language-specific breaks.
         switch (line_break_mode) {
         case UnicodeLayoutLineBreakMode::Strict:
-            prototype = Unicode::Segmenter::create(granularity).leak_ptr();
+            // NB: How a page wraps its lines must not depend on the language of the browser.
+            prototype = granularity == Unicode::SegmenterGranularity::Line
+                ? Unicode::Segmenter::create("en"_utf16, granularity).leak_ptr()
+                : Unicode::Segmenter::create(granularity).leak_ptr();
             break;
         case UnicodeLayoutLineBreakMode::Normal:
             prototype = Unicode::Segmenter::create("en-u-lb-normal"_utf16, granularity).leak_ptr();
