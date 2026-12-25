@@ -389,6 +389,7 @@ define_machine_opcodes! {
     [Multiply64] => Self::Multiply64 => [[R, R, R]] printing simple!("mul"; native(0), native(1), native(2));
     [SignedMultiplyLong32] => Self::SignedMultiplyLong32 => [[R, R, R]] printing simple!("smull"; native(0), word(1), word(2));
     [CompareRegister(IntegerWidth)] => Self::CompareRegister(width) => [[R, R]] printing simple!("cmp"; integer(0, width), integer(1, width));
+    [CompareSignExtended32] => Self::CompareSignExtended32 => [[R, R]] printing simple!("cmp"; native(0), word(1), SimpleOperand::Literal("sxtw"));
     [CompareTag] => Self::CompareTag => [[R, R]] printing simple!("cmp"; native(0), native(1), SimpleOperand::Literal("lsr #48"));
     [CompareImmediate(IntegerWidth)] => Self::CompareImmediate(width) => [[R, I]] encoding {
         immediate(1).is_some_and(|value| (0..=4095).contains(&value))
@@ -817,6 +818,7 @@ impl Opcode {
             Self::AddSubtract32ImmediateWithFlags(_)
             | Self::AddSubtract32RegisterWithFlags(_)
             | Self::CompareRegister(_)
+            | Self::CompareSignExtended32
             | Self::CompareTag
             | Self::CompareImmediate(_)
             | Self::CompareNegativeImmediate(_)

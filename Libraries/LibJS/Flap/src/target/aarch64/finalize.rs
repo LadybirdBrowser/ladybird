@@ -97,13 +97,11 @@ pub(crate) fn move_immediate(emit: &mut Emit<'_>, destination: PhysicalRegister,
 fn multiply(emit: &mut Emit<'_>, width: IntegerWidth, operands: &[AllocatedOperand]) {
     assert_eq!(width, IntegerWidth::U64);
     match operands {
-        [destination, source, scratch] => {
+        [destination, source, _scratch] => {
             let destination = verified_register(destination);
             let source = verified_register(source);
-            let scratch = verified_register(scratch);
             emit!(emit.output, Aarch64; Opcode::SignedMultiplyLong32 => [register destination, register destination, register source];);
-            emit!(emit.output, Aarch64; Opcode::SignExtend32To64 => [register scratch, register destination];);
-            emit!(emit.output, Aarch64; Opcode::CompareRegister(IntegerWidth::U64) => [register destination, register scratch];);
+            emit!(emit.output, Aarch64; Opcode::CompareSignExtended32 => [register destination, register destination];);
             emit!(emit.output, Aarch64; Opcode::ConditionalCompareZeroEqual => [];);
         }
         [destination, source, AllocatedOperand::Immediate(value), _scratch]
@@ -570,17 +568,10 @@ fn push_overflow_add_subtract_register(
     emit!(emit.output, Aarch64; Opcode::AddSubtract32RegisterWithFlags(operation) => [register destination, register source];);
 }
 
-fn overflow_multiply(
-    emit: &mut Emit<'_>,
-    destination: PhysicalRegister,
-    lhs: PhysicalRegister,
-    rhs: PhysicalRegister,
-    scratch: PhysicalRegister,
-) {
+fn overflow_multiply(emit: &mut Emit<'_>, destination: PhysicalRegister, lhs: PhysicalRegister, rhs: PhysicalRegister) {
     emit!(emit.output, Aarch64;
         Opcode::SignedMultiplyLong32 => [register destination, register lhs, register rhs];
-        Opcode::SignExtend32To64 => [register scratch, register destination];
-        Opcode::CompareRegister(IntegerWidth::U64) => [register destination, register scratch];
+        Opcode::CompareSignExtended32 => [register destination, register destination];
     );
 }
 
@@ -2678,30 +2669,18 @@ impl Backend for Aarch64Backend {
                 emit!(emit.output, Aarch64; Opcode::AddSubtract32ImmediateWithFlags(operation) => [register verified_register(destination), immediate 1];);
                 (Opcode::BranchOverflow, verified_label(target_operand), None)
             }
-            (OverflowOperation::MultiplyWithOverflow, [destination, source, scratch, target_operand]) => {
+            (OverflowOperation::MultiplyWithOverflow, [destination, source, _, target_operand]) => {
                 let destination = verified_register(destination);
-                overflow_multiply(
-                    emit,
-                    destination,
-                    destination,
-                    verified_register(source),
-                    verified_register(scratch),
-                );
+                overflow_multiply(emit, destination, destination, verified_register(source));
                 (
                     Opcode::BranchNotEqual,
                     verified_label(target_operand),
                     Some(destination),
                 )
             }
-            (OverflowOperation::MultiplyCopy, [destination, lhs, rhs, scratch, target_operand]) => {
+            (OverflowOperation::MultiplyCopy, [destination, lhs, rhs, _, target_operand]) => {
                 let destination = verified_register(destination);
-                overflow_multiply(
-                    emit,
-                    destination,
-                    verified_register(lhs),
-                    verified_register(rhs),
-                    verified_register(scratch),
-                );
+                overflow_multiply(emit, destination, verified_register(lhs), verified_register(rhs));
                 (
                     Opcode::BranchNotEqual,
                     verified_label(target_operand),

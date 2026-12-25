@@ -1921,8 +1921,7 @@ asm_handler_Mul:
     cmp x22, x0, lsr #48
     b.ne .Lasm_Mul.ssa_block_9
     smull x2, w1, w0
-    sxtw x9, w2
-    cmp x2, x9
+    cmp x2, w2, sxtw
     b.ne .Lasm_Mul.ssa_block_11
     mov w2, w2
     cbnz w2, .Lasm_Mul.ssa_block_13
@@ -6430,8 +6429,7 @@ asm_handler_MulRhsInt32:
     cmp x22, x0, lsr #48
     b.ne .Lasm_MulRhsInt32.ssa_block_6
     smull x1, w0, w2
-    sxtw x9, w1
-    cmp x1, x9
+    cmp x1, w1, sxtw
     b.ne .Lasm_MulRhsInt32.ssa_block_9
     mov w1, w1
     cbnz w1, .Lasm_MulRhsInt32.ssa_block_11
