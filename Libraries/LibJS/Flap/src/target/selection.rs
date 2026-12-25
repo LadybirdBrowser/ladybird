@@ -28,6 +28,7 @@ pub(crate) fn select_program(
             low_ir::optimize::select_register_additions(&mut handler.instructions);
             low_ir::optimize::fold_effective_addresses(&mut handler.instructions);
             low_ir::optimize::select_high_mask_comparisons(&mut handler.instructions);
+            low_ir::optimize::convert_boxed_integers_directly(&mut handler.instructions);
             match architecture {
                 Architecture::X86_64 => low_ir::optimize::select_shifts_for_wide_masks(&mut handler.instructions),
                 Architecture::Aarch64 => low_ir::optimize::select_all_bits_branches(&mut handler.instructions),
