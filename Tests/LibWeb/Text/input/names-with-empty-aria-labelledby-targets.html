@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<span id="empty"></span><span id="hidden" hidden></span><span id="blank"> </span>
+<button aria-labelledby="empty" data-case="button">Text</button>
+<button aria-labelledby="hidden" data-case="button named by a hidden element">Text</button>
+<button aria-labelledby="blank" data-case="button named by a blank element">Text</button>
+<button aria-labelledby="empty" aria-label="Aria" data-case="button with an aria-label">Text</button>
+<button aria-labelledby="empty" title="Title" data-case="button with a title"></button>
+<button id="self" aria-labelledby="self" data-case="button that names itself">Text</button>
+<button data-case="button around an element with an empty reference">A <span aria-labelledby="empty">Text</span> B</button>
+<h2 aria-labelledby="empty" data-case="heading">Text</h2>
+<a href="#" aria-labelledby="empty" data-case="link">Text</a>
+<label for="input">Label</label><input id="input" aria-labelledby="empty" data-case="text input with a label">
+<div role="region" aria-labelledby="empty" title="Title" data-case="region with a title">Text</div>
+<label>Label <span aria-labelledby="control">Text</span><input id="control" data-case="text input that an element in its label refers to"></label>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll("[data-case]"))
+            println(`${element.dataset.case}: ${internals.getComputedRole(element)} "${internals.getComputedLabel(element)}"`);
+    });
+</script>
