@@ -27,7 +27,7 @@ use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
-use crate::dom::range::text_between;
+use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point, text_between};
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal, units_slice};
 use crate::editing::algorithms::is_text;
 use crate::editing::document_editing::{did_end_composition, editing_of, ensure_editing};
@@ -142,6 +142,16 @@ pub(crate) fn is_composing(document: NodeRef) -> bool {
 pub fn is_composing_in_document_of(cx: impl OnMainThread, node: &NodeCell) -> bool {
     let (_, node) = main_thread_and_node(cx, node);
     is_composing(node.document())
+}
+
+fn is_within(main_thread: &MainThread<'_>, point: BoundaryPoint, start: BoundaryPoint, end: BoundaryPoint) -> bool {
+    let read = |(node, offset): BoundaryPoint| (node.read(main_thread), offset);
+    let root = |(node, _): BoundaryPoint| node.read(main_thread).shadow_including_root();
+    if root(point) != root(start) || root(point) != root(end) {
+        return false;
+    }
+    position_of_boundary_point(read(point), read(start)) != RelativeBoundaryPointPosition::Before
+        && position_of_boundary_point(read(point), read(end)) != RelativeBoundaryPointPosition::After
 }
 
 /// The position of the user's cursor in the focused area of `document`, which only a collapsed selection has.
@@ -314,6 +324,13 @@ pub(crate) fn clear_detached_marked_text(document: NodeRef) {
 }
 
 /// Records the actual insertion before the input event can move the caret or change the text.
+/// Drops the record of the marked text, once an update has replaced it with nothing.
+pub(crate) fn forget_marked_text(document: NodeRef) {
+    if let Some(editing) = editing_of(&document) {
+        editing.composition.marked.take();
+    }
+}
+
 pub(crate) fn did_insert_composition_text(main_thread: &MainThread<'_>, start: BoundaryPoint, end: BoundaryPoint) {
     let document = start.0.document();
     let Some(editing) = editing_of(&document) else { return };
@@ -521,7 +538,8 @@ fn replace_marked_text(main_thread: &mut MainThread<'_>, document: NodeRef, text
     }
 
     if let Some((start, end)) = composition.range(main_thread)
-        && (text.as_units().is_empty() || cursor_position(main_thread, document) == Some(end))
+        && (text.as_units().is_empty()
+            || cursor_position(main_thread, document).is_some_and(|caret| is_within(main_thread, caret, start, end)))
         && active_input_events_target(main_thread, document, Some(start.0)) == Some(target)
         && active_input_events_target(main_thread, document, Some(end.0)) == Some(target)
     {
@@ -702,7 +720,7 @@ pub unsafe extern "C" fn rust_editing_set_marked_text(document: EntryNode<'_>, t
     // extent or pass a replacement length. An empty marked string means there's no preedit: so, clear any text marked
     // thus far, and end the composition, rather than starting or keeping a composition that has no marked text.
     let is_empty = text.as_units().is_empty();
-    let has_range = editing_of(&document).is_some_and(|editing| editing.composition.marked.borrow().is_some());
+    let has_range = editing_of(&document).is_some_and(|editing| editing.composition.range(main_thread).is_some());
     if !is_empty || has_range {
         replace_marked_text(main_thread, document, &text);
     }

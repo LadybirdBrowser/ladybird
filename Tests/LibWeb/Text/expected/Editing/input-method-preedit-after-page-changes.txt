@@ -1,0 +1,8 @@
+input, canceled after the page replaced the value: "hello"
+input, updated after the page moved the caret into the preedit: "abcxyz"
+input, then canceled: "abc"
+contenteditable, updated after the page moved the caret into the preedit: "abcxyz"
+contenteditable, then committed: "abcXYZ"
+updated after the page moved focus: "abcxy", "defq"
+updated after the page detached the preedit: "abcxyz"
+input, committed after an update that normalized to nothing: "abxcd"

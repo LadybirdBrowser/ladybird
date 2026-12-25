@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input id="input" value="abc">
+<div id="editable" contenteditable>abc</div>
+<input id="other" value="def">
+<script>
+    test(() => {
+        input.focus();
+        input.setSelectionRange(3, 3);
+        internals.setMarkedTextFromInputMethod("x");
+        input.value = "hello";
+        input.setSelectionRange(0, 2);
+        internals.setMarkedTextFromInputMethod("");
+        println(`input, canceled after the page replaced the value: ${JSON.stringify(input.value)}`);
+
+        input.value = "abc";
+        input.setSelectionRange(3, 3);
+        internals.setMarkedTextFromInputMethod("xy");
+        input.setSelectionRange(4, 4);
+        internals.setMarkedTextFromInputMethod("xyz");
+        println(`input, updated after the page moved the caret into the preedit: ${JSON.stringify(input.value)}`);
+        internals.setMarkedTextFromInputMethod("");
+        println(`input, then canceled: ${JSON.stringify(input.value)}`);
+
+        editable.focus();
+        getSelection().collapse(editable.firstChild, 3);
+        internals.setMarkedTextFromInputMethod("xy");
+        getSelection().collapse(editable.firstChild, 4);
+        internals.setMarkedTextFromInputMethod("xyz");
+        println(`contenteditable, updated after the page moved the caret into the preedit: ${JSON.stringify(editable.textContent)}`);
+        internals.commitTextFromInputMethod("XYZ");
+        println(`contenteditable, then committed: ${JSON.stringify(editable.textContent)}`);
+
+        editable.textContent = "abc";
+        editable.focus();
+        getSelection().collapse(editable.firstChild, 3);
+        internals.setMarkedTextFromInputMethod("xy");
+        other.focus();
+        other.setSelectionRange(3, 3);
+        internals.setMarkedTextFromInputMethod("q");
+        println(`updated after the page moved focus: ${JSON.stringify(editable.textContent)}, ${JSON.stringify(other.value)}`);
+        internals.setMarkedTextFromInputMethod("");
+
+        editable.textContent = "abc";
+        editable.focus();
+        getSelection().collapse(editable.firstChild, 3);
+        internals.setMarkedTextFromInputMethod("xy");
+        document.createElement("div").append(editable.firstChild);
+        editable.textContent = "abc";
+        getSelection().collapse(editable.firstChild, 3);
+        internals.setMarkedTextFromInputMethod("xyz");
+        println(`updated after the page detached the preedit: ${JSON.stringify(editable.textContent)}`);
+        internals.setMarkedTextFromInputMethod("");
+
+        input.focus();
+        input.value = "abcd";
+        input.setSelectionRange(2, 2);
+        internals.setMarkedTextFromInputMethod("c");
+        internals.setMarkedTextFromInputMethod("\n");
+        internals.commitTextFromInputMethod("x");
+        println(`input, committed after an update that normalized to nothing: ${JSON.stringify(input.value)}`);
+    });
+</script>

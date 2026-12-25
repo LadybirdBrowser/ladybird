@@ -239,12 +239,16 @@ pub(crate) fn handle_insert_of_units(
         category,
         closes_after_next_merge,
     );
-    if is_input_type(ak::fly_string_raw!("insertCompositionText")) && insertion_length > 0 {
-        crate::editing::composition::did_insert_composition_text(
-            main_thread,
-            (text_node, selection_start),
-            (text_node, selection_start + insertion_length as u32),
-        );
+    if is_input_type(ak::fly_string_raw!("insertCompositionText")) {
+        if insertion_length > 0 {
+            crate::editing::composition::did_insert_composition_text(
+                main_thread,
+                (text_node, selection_start),
+                (text_node, selection_start + insertion_length as u32),
+            );
+        } else {
+            crate::editing::composition::forget_marked_text(control.document());
+        }
     }
 
     // The input event's data attribute is only set for certain input types according to:
