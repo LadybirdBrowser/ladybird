@@ -1700,6 +1700,9 @@ impl PreparedInlineContent {
         // With only text and no inline edges or tabs, every item takes its prepared width.
         // The inline boxes still get placed and contribute their struts and line pieces.
         if self.can_resolve_text_directly && (self.box_events.is_empty() || !context.pass.is_discarded_run()) {
+            if !self.box_events.is_empty() {
+                context.keep_plain_inline_boxes(self.clone());
+            }
             let mut entered_box_model_nodes = Vec::with_capacity(self.box_events.len() / 2);
             for node in self.box_events.iter().filter_map(InlineBoxEvent::entered_box) {
                 place_entered_inline_box(context, node, Default::default(), Default::default());
@@ -3581,6 +3584,7 @@ fn lay_out_entered_inline_box(
     let basis = constraints.inline_basis();
     sides.resolve_box_model(&style, basis);
     let insets = context.compute_inset(node);
+    context.keep_entered_inline_box(node, sides, insets);
     place_entered_inline_box(context, node, sides, insets);
     (sides, style.display())
 }
@@ -3591,7 +3595,6 @@ fn place_entered_inline_box(
     sides: used_values::RootInputCells,
     insets: abspos_engine::InFlowBoxInsets,
 ) {
-    context.keep_entered_inline_box(node, sides, insets);
     if context.run.fragments.is_some() && context.run.fragmentainer.is_none() {
         formatting_context::place_child(
             context.run,
