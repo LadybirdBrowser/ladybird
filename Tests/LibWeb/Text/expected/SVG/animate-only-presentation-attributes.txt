@@ -1,0 +1,16 @@
+fill of rect: animate: true, set: true
+letter-spacing of rect: animate: true, set: true
+font-stretch of rect: animate: true, set: true
+x of rect: animate: true, set: true
+x of circle: animate: false, set: false
+r of circle: animate: true, set: true
+r of rect: animate: false, set: false
+translate of rect: animate: false, set: false
+rotate of rect: animate: false, set: false
+scale of rect: animate: false, set: false
+transform of rect: animate: false, set: false
+transform-origin of rect: animate: false, set: false
+text-overflow of rect: animate: false, set: false
+white-space of rect: animate: false, set: false
+margin-left of rect: animate: false, set: false
+background-color of rect: animate: false, set: false
