@@ -68,7 +68,8 @@ pub(super) fn unregister_intersection_observer(element: &CppCell, observer: Ref<
         return;
     };
     // NB: This only unlinks the observer, and runs from finalizers too (a video element stops being observed as it is
-    //     collected), so it neither allocates nor defers collections, as a mutable borrow would.
+    //     collected), so it neither allocates nor defers collections, as a mutable borrow would. A minor
+    //     collection need not hear of it either, as the list only gets shorter.
     // SAFETY: Nothing borrows the list while it is changed here, and as nothing allocates, no collection reads it.
     let observers = unsafe { &mut *registrations.observers.as_ptr() };
     if let Some(index) = observers.iter().position(|registered| *registered == observer) {

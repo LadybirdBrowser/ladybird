@@ -161,6 +161,12 @@ impl Class {
         self.owner_thread_only
     }
 
+    /// Has minor collections visit all the old cells of the class, whatever the types of its fields say.
+    pub const fn with_unrecorded_stores(mut self) -> Self {
+        self.edge_stores = || EdgeStores::UNRECORDED;
+        self
+    }
+
     /// Whether minor collections can skip old cells of the class when their cards are clean. The types of the fields say
     /// if every store of a new edge dirties one (see Trace::edge_stores()), so a class that gets a field which does not
     /// goes back to being traced every collection. Changes to external memory must dirty the cell as well. Classes
