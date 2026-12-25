@@ -72,11 +72,6 @@ struct RustNodeObjectHooks {
         return vtable_pointer;
     }
 
-    // NB: libweb_rust makes the copies of these nodes when it clones them, and runs no cloning steps for them.
-    template<typename T>
-    static constexpr bool has_no_cloning_steps = IsSame<decltype(&T::cloned), WebIDL::ExceptionOr<void> (Node::*)(Node&, bool) const>;
-    static_assert(has_no_cloning_steps<Text> && has_no_cloning_steps<CDATASection> && has_no_cloning_steps<Comment> && has_no_cloning_steps<ProcessingInstruction> && has_no_cloning_steps<DocumentType> && has_no_cloning_steps<Attr> && has_no_cloning_steps<DocumentFragment>);
-
     // NB: The generated classes leave out what Rust lays out after their base class.
     static_assert(sizeof(CDATASection) == sizeof(Text) && sizeof(Comment) == sizeof(CharacterData) && sizeof(ProcessingInstruction) == sizeof(CharacterData) && sizeof(DocumentType) == sizeof(Node) && sizeof(Attr) == sizeof(Node) && sizeof(CharacterData) == sizeof(Node) && sizeof(ParentNode) == sizeof(Node) && sizeof(DocumentFragment) == sizeof(ParentNode) && sizeof(ShadowRoot) == sizeof(ParentNode));
 

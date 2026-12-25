@@ -50,7 +50,6 @@
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -62,7 +61,6 @@
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
-#include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
@@ -518,78 +516,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
     TRY(throw_if_not_valid(RustFFI::rust_dom_clone_a_node(this, document.ptr(), subtree, parent.ptr(), &exception, fallback_registry.ptr(), &copies.core(), &copy)));
     if (!copy)
         return take_hook_exception(exception);
-    return GC::Ref { *copy };
-}
-
-// https://dom.spec.whatwg.org/#clone-a-single-node
-// NB: This clones a document. libweb_rust clones every other node, see Rust/src/dom/clone.rs.
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document) const
-{
-    // To clone a single node given a node node, document document, and null or a CustomElementRegistry object fallbackRegistry:
-
-    // 1. Let copy be null.
-    GC::Ptr<Node> copy = nullptr;
-
-    // 2. If node is an element:
-    // NB: See above.
-
-    // 3. Otherwise, set copy to a node that implements the same interfaces as node, and fulfills these additional
-    //    requirements, switching on the interface node implements:
-    if (is_document()) {
-        // -> Document
-        auto& document_ = as<Document>(*this);
-        auto document_copy = [&] -> GC::Ref<Document> {
-            switch (document_.document_type()) {
-            case Document::Type::XML:
-                return Document::create<XMLDocument>(document.page(), document.relevant_global_event_target(), document_.url());
-            case Document::Type::HTML:
-                return Document::create<HTML::HTMLDocument>(document.page(), document.relevant_global_event_target(), document_.url());
-            default:
-                return Document::create(document.page(), document.relevant_global_event_target(), document_.url());
-            }
-        }();
-
-        // 1. Set copy’s encoding, content type, URL, origin, type, mode, and allow declarative shadow roots to
-        //    those of node.
-        document_copy->set_encoding(document_.encoding());
-        document_copy->set_content_type(document_.content_type());
-        document_copy->set_url(document_.url());
-        document_copy->set_origin(document_.origin());
-        document_copy->set_document_type(document_.document_type());
-        document_copy->set_quirks_mode(document_.mode());
-        document_copy->set_allow_declarative_shadow_roots(document_.allow_declarative_shadow_roots());
-
-        // 2. Set copy’s base URL override to the result of running node’s get the base URL.
-        document_copy->set_base_url_override(document_.get_the_base_url());
-
-        // 3. If node’s custom element registry’s is scoped is true, then set copy’s custom element registry to
-        //    node’s custom element registry.
-        if (auto registry = document_.custom_element_registry(); registry && registry->is_scoped())
-            document_copy->set_custom_element_registry(registry);
-
-        copy = move(document_copy);
-    }
-    // -> Otherwise
-    //    Do nothing.
-    // NB: See above.
-    else {
-        dbgln("Missing code for cloning a '{}' node. Please add it to Node::clone_single_node()", class_name());
-        VERIFY_NOT_REACHED();
-    }
-
-    // 4. Assert: copy is a node.
-    VERIFY(copy);
-
-    // 5. If node is a document, then set document to copy.
-    Document& document_to_use = is_document()
-        ? static_cast<Document&>(*copy)
-        : document;
-
-    // 6. Set copy’s node document to document.
-    // NB: The copy was created with it.
-    VERIFY(&copy->document() == &document_to_use);
-
-    // 7. Return copy.
     return GC::Ref { *copy };
 }
 
@@ -1368,43 +1294,6 @@ public:
             if (auto pointers = navigable->event_handler().pointers_if_created())
                 web_page_pointers_did_remove_nodes_from(*pointers, *old_parent);
         }
-    }
-
-    // https://dom.spec.whatwg.org/#clone-a-single-node
-    static bool clone_single_node(RustFFI::HookException* exception, Node* document, Node* node, bool subtree, GC::Ptr<Node>* copy)
-    {
-        auto result = node->clone_single_node(as<Document>(*document));
-        if (result.is_error()) {
-            store_hook_exception(*exception, result.release_error());
-            return false;
-        }
-        *copy = result.value();
-
-        // https://dom.spec.whatwg.org/#concept-node-clone
-        // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and subtree
-        //    as parameters.
-        if (auto cloned = node->cloned(**copy, subtree); cloned.is_error()) {
-            store_hook_exception(*exception, cloned.release_error());
-            return false;
-        }
-        return true;
-    }
-
-    static bool run_element_cloning_steps(RustFFI::HookException* exception, Node* node, Node* copy, bool subtree)
-    {
-        // https://dom.spec.whatwg.org/#clone-a-single-node
-        // INTEROP: The copy takes the inline style declarations of node instead of having Content Security Policy
-        //          check the style attribute it was given again, so that styles set through CSSOM survive cloning.
-        static_cast<Element&>(*copy).clone_inline_style_from(static_cast<Element const&>(*node));
-
-        // https://dom.spec.whatwg.org/#concept-node-clone
-        // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and subtree
-        //    as parameters.
-        if (auto cloned = node->cloned(*copy, subtree); cloned.is_error()) {
-            store_hook_exception(*exception, cloned.release_error());
-            return false;
-        }
-        return true;
     }
 
     static void throw_not_supported_error(RustFFI::HookException* exception, ReadonlySpan<u8> message)
@@ -2358,11 +2247,7 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
-    .cloning = {
-        .clone_single_node = RustDOMHooks::clone_single_node,
-        .run_element_cloning_steps = RustDOMHooks::run_element_cloning_steps,
-        .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
-    },
+    .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     .slots = {
         .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
         .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,

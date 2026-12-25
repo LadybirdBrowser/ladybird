@@ -729,13 +729,14 @@ impl Drop for ShadowRootObject {
 }
 
 /// The copy of `node` that "clone a single node" makes given `document`, where `node` is of a class whose objects Rust
-/// defines, or none for a node of any other class. The node is no element, and its class runs no cloning steps, which
-/// NodeObjects.cpp asserts, so the copy is also what steps 2 and 3 of "clone a node" make of it.
+/// defines, or none for a node of any other class. The node is no element, and its class runs no cloning steps, so the
+/// copy is also what steps 2 and 3 of "clone a node" make of it.
 /// https://dom.spec.whatwg.org/#clone-a-single-node
 pub(super) fn clone_single_node(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) -> Option<NodeRef> {
-    // 3. Otherwise, set copy to a node that implements the same interfaces as node, and fulfills these additional
-    //    requirements, switching on the interface node implements:
-    // 6. Set copy's node document to document.
+    // 4. Otherwise, set copy to the result of creating a node that implements the same interfaces as node, given
+    //    document.
+    // 5. Fulfill these additional requirements, switching on the interface node implements:
+    // 8. Set copy's node document to document.
     // NB: Each copy is made with document as its node document.
     let copy = match node.class_id() {
         // -> DocumentType
@@ -790,7 +791,8 @@ pub(super) fn clone_single_node(main_thread: &mut MainThread<'_>, document: Node
         NodeClassId::DocumentFragment => create_document_fragment(main_thread, document),
         _ => return None,
     };
-    // 7. Return copy.
+
+    // 9. Return copy.
     Some(copy)
 }
 

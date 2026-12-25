@@ -1497,6 +1497,11 @@ void Element::clone_inline_style_from(Element const& source)
     set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
 }
 
+void RustFFI::web_dom_element_clone_inline_style(Node* node, Node* copy)
+{
+    as<Element>(*copy).clone_inline_style_from(as<Element>(*node));
+}
+
 void RustFFI::web_dom_element_mark_style_attribute_dirty(Node* element)
 {
     element->document().mark_style_attribute_dirty(as<Element>(*element));

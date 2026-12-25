@@ -126,24 +126,6 @@ fn drop_hook_exception(exception: &mut HookException) {
     (hooks.drop_hook_exception)(exception);
 }
 
-/// The callbacks of cloning a node.
-#[repr(C)]
-pub struct CloneHooks {
-    /// See [`clone_single_node`].
-    pub clone_single_node: extern "C" fn(
-        exception: &mut HookException,
-        document: RawNodeRef,
-        node: RawNodeRef,
-        subtree: bool,
-        copy: &mut NullableNodeRef,
-    ) -> bool,
-    /// See [`run_element_cloning_steps`].
-    pub run_element_cloning_steps:
-        extern "C" fn(exception: &mut HookException, node: RawNodeRef, copy: RawNodeRef, subtree: bool) -> bool,
-    /// See [`throw_not_supported_error`].
-    pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
-}
-
 /// The callbacks of slots, which fire only where a slot assignment changes.
 #[repr(C)]
 pub struct SlotHooks {
@@ -163,8 +145,8 @@ pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
     /// See [`preserve_main_world_wrapper`].
     pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
-    /// The callbacks of cloning a node.
-    pub cloning: CloneHooks,
+    /// See [`throw_not_supported_error`].
+    pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
     /// The callbacks of slots.
     pub slots: SlotHooks,
     /// See [`selected_range_changed`].
@@ -2914,44 +2896,6 @@ pub(crate) fn transient_registered_observer_added(
     unsafe { (hooks(main_thread).transient_registered_observer_added)(observer, node) }
 }
 
-/// Cloning a single node `node`, a document, with `document`, followed by the cloning steps of cloning a node with
-/// `subtree`, step 3 of it. Answers the copy, or none where a step threw, whose exception `exception` then holds.
-/// https://dom.spec.whatwg.org/#clone-a-single-node
-/// https://dom.spec.whatwg.org/#concept-node-clone
-///
-/// Allocates, and changes no tree. Runs no script.
-#[inline]
-pub(crate) fn clone_single_node(
-    main_thread: &mut MainThread<'_>,
-    exception: &mut HookException,
-    document: NodeRef,
-    node: NodeRef,
-    subtree: bool,
-) -> Option<NodeRef> {
-    let mut copy = NullableNodeRef::from(None);
-    let ok = (hooks(main_thread).cloning.clone_single_node)(exception, document, node, subtree, &mut copy);
-    ok.then(|| Option::from(copy).expect("a callback that does not throw makes a copy"))
-}
-
-/// The rest of cloning a single node, the element `node`, into `copy` after its attributes: has `copy` take the inline
-/// style declarations of `node`, and runs the cloning steps of cloning a node with `subtree`, step 3 of it. Answers
-/// false where a step threw, whose exception `exception` then holds.
-/// https://dom.spec.whatwg.org/#clone-a-single-node
-/// https://dom.spec.whatwg.org/#concept-node-clone
-///
-/// Allocates, and changes no tree but for the template contents the cloning steps of a template clone into. Runs no
-/// script.
-#[inline]
-pub(crate) fn run_element_cloning_steps(
-    main_thread: &mut MainThread<'_>,
-    exception: &mut HookException,
-    node: NodeRef,
-    copy: NodeRef,
-    subtree: bool,
-) -> bool {
-    (hooks(main_thread).cloning.run_element_cloning_steps)(exception, node, copy, subtree)
-}
-
 /// Has `exception`, which holds none, hold a "NotSupportedError" DOMException with `message`, an ASCII string.
 ///
 /// Allocates. Runs no script.
@@ -2961,7 +2905,7 @@ pub(crate) fn throw_not_supported_error(
     exception: &mut HookException,
     message: &str,
 ) {
-    (hooks(main_thread).cloning.throw_not_supported_error)(exception, ak::Span::new(message.as_bytes()));
+    (hooks(main_thread).throw_not_supported_error)(exception, ak::Span::new(message.as_bytes()));
 }
 
 /// Appends `slot` to its relevant agent's signal slots, and queues a mutation observer microtask.
