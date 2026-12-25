@@ -952,7 +952,7 @@ impl Utf16Display for Gc<PrimitiveString> {
 }
 
 impl RopeString {
-    fn new(lhs: Gc<PrimitiveString>, rhs: Gc<PrimitiveString>) -> Self {
+    pub(crate) fn new(lhs: Gc<PrimitiveString>, rhs: Gc<PrimitiveString>) -> Self {
         let parts = RopeParts {
             lhs: Member::new(lhs),
             rhs: Member::new(rhs),
