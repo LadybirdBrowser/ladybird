@@ -11,6 +11,7 @@ siblings of text nodes: PASS
 attribute nodes: PASS
 documents of adopted attribute nodes: PASS
 shadow roots: PASS
+manually assigned nodes: PASS
 event listeners: PASS
 event listeners of elements that had some: PASS
 event handlers: PASS

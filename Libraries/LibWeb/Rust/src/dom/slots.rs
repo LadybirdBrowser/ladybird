@@ -38,6 +38,7 @@ use core::ops::ControlFlow;
 use ak::Utf16StringUnits;
 use hashbrown::HashSet;
 use libgc_api::Trace;
+use libgc_api::visitor::EdgeStores;
 
 use super::anchor_name_map::AnchorNameMapField;
 use super::attributes::fly_string_of;
@@ -88,6 +89,12 @@ unsafe impl Trace for NodeListField {
         //         while the cell lives, never a finalizer or sweep callback.
         unsafe { visitor.visit_owned_slots(self.pointers()) };
     }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: Every function that changes the list calls reserve_for_new_nodes(), but those that only take nodes
+        //         out of it, which make no edge.
+        unsafe { EdgeStores::assume_recorded() }
+    }
 }
 
 impl NodeListField {
@@ -100,6 +107,16 @@ impl NodeListField {
     #[cfg(test)]
     pub(crate) const fn new_for_test() -> Self {
         Self::new()
+    }
+
+    /// Makes room for `capacity` nodes, for the functions that put nodes into the list, and has the next minor collection
+    /// visit the cell that embeds it. A list in memory that a cell owns outside the heap has no card, which its edge
+    /// stores account for.
+    #[inline(always)]
+    fn reserve_for_new_nodes(&self, capacity: usize) {
+        // SAFETY: A list in the heap is in a live cell of the heap of this thread, as it is borrowed.
+        unsafe { libgc_api::member::remember(self) };
+        self.0.reserve(capacity, 4);
     }
 
     #[inline(always)]
@@ -165,7 +182,7 @@ impl NodeListField {
     pub(crate) fn insert(&self, index: usize, node: NodeRef) {
         let size = self.len();
         assert!(index <= size);
-        self.0.reserve(size + 1, 4);
+        self.reserve_for_new_nodes(size + 1);
         // SAFETY: The buffer has room for one more node past the `size` it holds, which move up by one from `index`.
         unsafe {
             let items = self.0.as_ptr();
@@ -207,7 +224,7 @@ impl NodeListField {
     /// Makes the list hold the nodes `pointers` names, in that order.
     pub(super) fn set_to(&self, pointers: &[NodePointer]) {
         self.0.clear();
-        self.0.reserve(pointers.len(), 4);
+        self.reserve_for_new_nodes(pointers.len());
         // SAFETY: The buffer has room for every node.
         unsafe {
             let items = self.0.as_ptr();
@@ -1349,9 +1366,18 @@ pub(crate) fn for_each_assigned_node(
 
 #[cfg(test)]
 mod tests {
+    use super::super::attr::NamedNodeMapCore;
     use super::super::node_core::NodeType;
     use super::super::test_tree::node;
     use super::*;
+    use crate::html::select::SelectCore;
+
+    #[test]
+    fn minor_collections_can_skip_the_cells_with_lists() {
+        assert!(SlotCore::edge_stores().are_recorded());
+        assert!(SelectCore::edge_stores().are_recorded());
+        assert!(NamedNodeMapCore::edge_stores().are_recorded());
+    }
 
     #[test]
     fn a_list_of_nodes_inserts_removes_and_compares_in_order() {

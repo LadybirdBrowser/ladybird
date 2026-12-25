@@ -133,6 +133,22 @@
             i => host.childNodes[i].shadowRoot?.firstChild.id === `s${i}`
         );
 
+        // Only the slots hold these nodes, and nothing can ask for them, so only LIBGC_VERIFY_MINOR_GC=1 tells that one died.
+        const { slots } = storeIntoOldNodes(
+            () => {
+                makeElements();
+                const slots = [];
+                forEachChild(child => {
+                    const root = child.attachShadow({ mode: "open", slotAssignment: "manual" });
+                    slots.push(root.appendChild(document.createElement("slot")));
+                });
+                return { slots };
+            },
+            ({ slots }) => slots.forEach(slot => slot.assign(document.createElement("b"), document.createElement("i")))
+        );
+        slots.forEach((slot, i) => slot.assign(host.childNodes[i].appendChild(document.createElement("u"))));
+        report("manually assigned nodes", i => slots[i].assignedNodes()[0]?.localName === "u");
+
         const calls = new Set();
         const receivesEvent = i => {
             calls.clear();
