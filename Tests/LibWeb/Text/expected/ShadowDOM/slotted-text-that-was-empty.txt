@@ -1,0 +1,8 @@
+button, from "": shown true, gone again true
+button, from " ": shown true, gone again true
+paragraph, from "": shown true, gone again true
+paragraph, from " ": shown true, gone again true
+flex container, from "": shown true, gone again true
+flex container, from " ": shown true, gone again true
+slot with a box, from "": shown true, gone again true
+slot with a box, from " ": shown true, gone again true
