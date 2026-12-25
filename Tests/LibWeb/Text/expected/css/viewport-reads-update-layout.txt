@@ -1,0 +1,19 @@
+iframe resized to 200,100, documentElement.clientWidth: 200
+iframe resized to 200,100, documentElement.clientHeight: 100
+iframe resized to 200,100, visualViewport.width: 200
+iframe resized to 200,100, visualViewport.height: 100
+iframe resized to 200,100, innerWidth: 200
+iframe resized to 200,100, elementFromPoint(300, 250): null
+iframe resized to 200,100, elementsFromPoint(300, 250).length: 0
+iframe resized to 500,300, documentElement.clientWidth: 500
+iframe resized to 500,300, documentElement.clientHeight: 300
+iframe resized to 500,300, visualViewport.width: 500
+iframe resized to 500,300, visualViewport.height: 300
+iframe resized to 500,300, innerWidth: 500
+iframe resized to 500,300, elementFromPoint(300, 250): div
+iframe resized to 500,300, elementsFromPoint(300, 250).length: 3
+page shrunk, end moved up: true
+page shrunk, scrollY at the end: true
+page shrunk, pageYOffset at the end: true
+page shrunk, visualViewport.pageTop at the end: true
+page shrunk, scrollBy(0, -100): -100

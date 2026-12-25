@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    iframe { display: block; border: 0; width: 500px; height: 300px; }
+    #tall { height: 5000px; }
+</style>
+<iframe id="frame"></iframe>
+<div id="tall"></div>
+<script>
+    // Reads of the viewport's size and scroll offset answer as of the current layout.
+    asyncTest(async done => {
+        const frame = document.getElementById("frame");
+        const frameWindow = frame.contentWindow;
+        const frameDocument = frameWindow.document;
+        frameDocument.open();
+        frameDocument.write("<!DOCTYPE html><style>body { margin: 0 }</style><div id='inner' style='height: 290px'></div>");
+        frameDocument.close();
+        const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
+        const reads = {
+            "documentElement.clientWidth": () => frameDocument.documentElement.clientWidth,
+            "documentElement.clientHeight": () => frameDocument.documentElement.clientHeight,
+            "visualViewport.width": () => frameWindow.visualViewport.width,
+            "visualViewport.height": () => frameWindow.visualViewport.height,
+            "innerWidth": () => frameWindow.innerWidth,
+            "elementFromPoint(300, 250)": () => frameDocument.elementFromPoint(300, 250)?.localName ?? null,
+            "elementsFromPoint(300, 250).length": () => frameDocument.elementsFromPoint(300, 250).length,
+        };
+        for (const [from, to] of [[[500, 300], [200, 100]], [[200, 100], [500, 300]]]) {
+            for (const name in reads) {
+                const resize = ([width, height]) => {
+                    frame.style.width = `${width}px`;
+                    frame.style.height = `${height}px`;
+                };
+                resize(from);
+                await nextFrame();
+                resize(to);
+                println(`iframe resized to ${to}, ${name}: ${reads[name]()}`);
+            }
+        }
+
+        async function afterShrinking(callback) {
+            tall.style.height = "5000px";
+            scrollTo(0, 4000);
+            await nextFrame();
+            tall.style.height = "1000px";
+            return callback();
+        }
+        // NB: Every line printed makes the page taller, so these are printed once all of them are read.
+        const end = await afterShrinking(() => document.documentElement.scrollTop);
+        const offsets = {
+            "scrollY": await afterShrinking(() => scrollY),
+            "pageYOffset": await afterShrinking(() => pageYOffset),
+            "visualViewport.pageTop": await afterShrinking(() => visualViewport.pageTop),
+        };
+        const scrolled = await afterShrinking(() => {
+            scrollBy(0, -100);
+            return document.documentElement.scrollTop;
+        });
+        println(`page shrunk, end moved up: ${end > 0 && end < 4000}`);
+        for (const name in offsets)
+            println(`page shrunk, ${name} at the end: ${offsets[name] === end}`);
+        println(`page shrunk, scrollBy(0, -100): ${scrolled - end}`);
+        done();
+    });
+</script>

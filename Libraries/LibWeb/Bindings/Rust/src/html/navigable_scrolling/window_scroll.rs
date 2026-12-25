@@ -52,7 +52,21 @@ pub(crate) fn scroll(
 
     // 1. If invoked with one argument, follow these substeps:
     //    1. Let options be the argument.
-    let viewport_rect = scrolling.facts().viewport_rect;
+    let document = scrolling
+        .active_document()
+        .expect("a navigable with a viewport has an active document");
+    let mut viewport_rect = scrolling.facts().viewport_rect;
+
+    // OPTIMIZATION: If we're scrolling to (0, 0), we don't need to do any of the overflow calculations.
+    //               This also means we don't need to update layout in that case.
+    // NB: Layout only ever clamps the scroll position, so a position of 0 is 0 after it too.
+    let scrolls_to_origin =
+        left.unwrap_or(viewport_rect.x.to_double()) == 0.0 && top.unwrap_or(viewport_rect.y.to_double()) == 0.0;
+    if !scrolls_to_origin {
+        // NB: Make sure layout is up-to-date before looking at the viewport and scrollable overflow metrics.
+        scrolling.update_layout_for_scroll(&document, ScrollLayoutUpdate::WindowScroll);
+        viewport_rect = scrolling.facts().viewport_rect;
+    }
     let (viewport_x, viewport_y) = (viewport_rect.x.to_float(), viewport_rect.y.to_float());
 
     //    2. Let x be the value of the left dictionary member of options, if present, or the viewport’s current scroll
@@ -78,15 +92,7 @@ pub(crate) fn scroll(
     // 6. Let viewport height be the height of the viewport excluding the height of the scroll bar, if any.
     let viewport_height = viewport_rect.height.to_float();
 
-    let document = scrolling
-        .active_document()
-        .expect("a navigable with a viewport has an active document");
-
-    // OPTIMIZATION: If we're scrolling to (0, 0), we don't need to do any of the overflow calculations.
-    //               This also means we don't need to update layout in that case.
     if x != 0.0 || y != 0.0 {
-        // NB: Make sure layout is up-to-date before looking at scrollable overflow metrics.
-        scrolling.update_layout_for_scroll(&document, ScrollLayoutUpdate::WindowScroll);
         let (scrolling_area, rightward, downward) =
             ScrollBox::of_node(on_main_thread(), document.node(), document.node())
                 .expect("a document with a viewport has a box")
@@ -159,7 +165,17 @@ pub(crate) fn scroll_by(
 
     // SAFETY: The window is live.
     let document = unsafe { CppWindow::from_raw(window) }.associated_document();
-    let viewport_rect = scrolling_of_document(document.cell()).map(|scrolling| scrolling.facts().viewport_rect);
+    // NB: scrollX and scrollY are read as of the current layout.
+    let viewport_rect = scrolling_of_document(document.cell()).map(|scrolling| {
+        let viewport_rect = scrolling.facts().viewport_rect;
+        match scrolling.active_document() {
+            Some(document) if viewport_rect.x != CssPixels::default() || viewport_rect.y != CssPixels::default() => {
+                scrolling.update_layout_for_scroll(&document, ScrollLayoutUpdate::WindowScroll);
+                scrolling.facts().viewport_rect
+            }
+            _ => viewport_rect,
+        }
+    });
 
     // 3. Add the value of scrollX to the left dictionary member.
     let left_option = left + viewport_rect.map_or(0.0, |rect| rect.x.to_double());

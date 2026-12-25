@@ -3006,6 +3006,10 @@ pub(crate) fn offset_parent_step(
 pub enum GeometryRead {
     /// Brings nothing up to date, for the facts of the document alone.
     DocumentState,
+    /// Brings the layout of the containers of the document's navigable up to date, which size its viewport.
+    ViewportSize,
+    /// Brings what the scroll offset of the document's viewport depends on up to date.
+    ViewportScrollOffset,
     /// Brings layout up to date for the element, as scrollTop reads it.
     ScrollTop,
     /// Brings layout up to date for the element, as scrollLeft reads it.

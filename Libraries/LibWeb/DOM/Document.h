@@ -267,7 +267,8 @@ enum class InvalidateLayoutTreeReason {
     X(ViewTimelineSource, false)                    \
     X(ViewTransitionCapture, false)                 \
     X(ViewTransitionPseudoElementStyles, false)     \
-    X(WindowInnerSize, true)                        \
+    X(ViewportScrollOffset, false)                  \
+    X(ViewportSize, true)                           \
     X(WindowScroll, false)
 
 enum class UpdateLayoutReason {
@@ -617,6 +618,10 @@ public:
     void update_layout(UpdateLayoutReason, ThrottledAnimationSamplingScope);
     void update_style_and_layout_once(Layout::BegunRead const&, UpdateLayoutReason, ThrottledAnimationSamplingScope);
     void update_layout_if_needed_for_node(Node const&, UpdateLayoutReason);
+    // Lays out the containers of the document's navigable, which give its viewport its size.
+    void update_layout_that_sizes_viewport();
+    // Lays out what a read of the scroll offset of the viewport depends on.
+    void update_layout_for_viewport_scroll_offset();
     // The slot of the box of the element, where the committed layout answers a read of its size for the reason.
     // Otherwise empty, with layout brought up to date for the read.
     Optional<Compositing::RustFFI::NodeSlotId> box_whose_committed_size_answers_read(Element const&, UpdateLayoutReason, Layout::BegunRead const&);
