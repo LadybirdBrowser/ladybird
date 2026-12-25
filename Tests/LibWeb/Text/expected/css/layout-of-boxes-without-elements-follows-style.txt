@@ -1,0 +1,6 @@
+quotes: moved true, as a fresh one true
+inherited quotes: moved true, as a fresh one true
+display: contents element with a ::before removed: moved true, as a fresh one true
+direction of an anonymous table: moved true, as a fresh one true
+border-spacing of an anonymous table: moved true, as a fresh one true
+border-spacing of an anonymous inline table: moved true, as a fresh one true

@@ -4744,6 +4744,25 @@ impl LayoutNodeArena {
         .then_some(parent)
     }
 
+    /// The table box in `wrapper`, where that is the wrapper of a table that no element generated.
+    fn anonymous_table_box_of_wrapper(&self, wrapper: NodeSlotId) -> Option<NodeSlotId> {
+        if self.data(wrapper).kind.get() != NodeKind::TableWrapper {
+            return None;
+        }
+        let mut child = self.data(wrapper).first_child.get();
+        while !child.is_invalid() {
+            let data = self.data(child);
+            if self.table_wrapper_of(child).is_some() {
+                let flags = data.flags.get();
+                let is_anonymous = flags & NodeFlag::Anonymous as u32 != 0
+                    && flags & NodeFlag::IsPseudoElementPrincipalBox as u32 == 0;
+                return is_anonymous.then_some(child);
+            }
+            child = data.next_sibling.get();
+        }
+        None
+    }
+
     fn reinherit_own_derived_style_and_anonymous_descendants(&mut self, host_calls: HostCalls<'_>, node: NodeSlotId) {
         if self.node_style_record(node) == 0 {
             return;
@@ -4822,6 +4841,12 @@ impl LayoutNodeArena {
                     self.apply_reinherited_style_record(host_calls, child, derived);
                     self.reinherit_anonymous_children(host_calls, child, derived.record);
                 }
+            } else if let Some(table) = self.anonymous_table_box_of_wrapper(child) {
+                // NB: The wrapper of an anonymous table takes its style from the table, which inherits from the parent.
+                let derived =
+                    self.reinherit_anonymous_style_record(self.node_style_record(table), parent_style_record, None);
+                self.apply_reinherited_style_record(host_calls, table, derived);
+                self.reinherit_own_derived_style_and_anonymous_descendants(host_calls, table);
             } else {
                 self.reinherit_first_letter_box(host_calls, child);
             }
