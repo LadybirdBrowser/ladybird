@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #block { font: 10px/20px Ahem; }
+    #target { position: relative; left: 4px; background: green; opacity: 0.8; }
+</style>
+<div id="block">AA <span id="target">BB CC</span> DD</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const block = document.getElementById("block");
+        const target = document.getElementById("target");
+        for (const width of [120, 60, 120]) {
+            block.style.width = width + "px";
+            const origin = block.getBoundingClientRect();
+            const pieces = Array.from(target.getClientRects(), rect => rect.left - origin.left);
+            const hits = [[39, 10], [69, 10], [9, 30]].map(([x, y]) =>
+                document.elementFromPoint(origin.left + x, origin.top + y) === target);
+            println(`${width} pieces ${pieces.join(" ")} hits ${hits.join(" ")}`);
+        }
+    });
+</script>

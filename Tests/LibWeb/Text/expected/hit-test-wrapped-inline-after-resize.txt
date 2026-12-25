@@ -1,0 +1,3 @@
+120 pieces 34 hits true true false
+60 pieces 34 4 hits true false true
+120 pieces 34 hits true true false
