@@ -143,6 +143,17 @@ impl LineRootChanges {
         self.fragment_changed || self.inline_content_changed || self.inline_item_order_changed
     }
 
+    fn paint_change_of_inline_box(self, arena: &LayoutNodeArena, node: Node) -> RowPaintChange {
+        let mut change = RowPaintChange::NONE;
+        if line_root_changes_repaint_inline_box(arena, node, self) {
+            change |= RowPaintChange::EVERYTHING_IT_PAINTS;
+        }
+        if self.inline_item_order_changed {
+            change |= RowPaintChange::ORDER;
+        }
+        change
+    }
+
     fn of_link(change: fragment_tree::LinkChange) -> Self {
         Self {
             fragment_changed: change.fragment_identity_changed,
@@ -442,14 +453,15 @@ impl<'tree> Commit<'_, 'tree> {
             }
             self.arena_mut().forget_committed_out_of_flow_facts(node);
             self.arena_mut().paintable_rows_mut().begin_paintable_row_recommit(node);
-            self.note_fragment_link_change(
-                node,
-                link,
-                link.change_from(Some(link)),
-                true,
-                None,
-                holder.line_root_changes,
-            );
+            // We've already checked the link and its placement. Only the
+            // enclosing line root can have changed the inline's pieces.
+            let changes = holder.line_root_changes;
+            let paint_change = changes.paint_change_of_inline_box(self.arena(), node);
+            if changes.fragment_changed {
+                self.arena_mut()
+                    .note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::RecommittedInPlace);
+            }
+            self.note_paint_change_of_inline_box(node, paint_change);
             let arena = self.arena_mut();
             arena.note_scroll_offset_may_leave_range(node);
             arena.gather_layout_style_snapshot_geometry(node);
@@ -957,12 +969,7 @@ impl<'tree> Commit<'_, 'tree> {
             // A fragmented inline's geometry is read from its line root's pieces. Comparing it with
             // the fragment's temporary offset would dirty identical inlines on every relayout; their
             // line content and box properties suffice.
-            if line_root_changes_repaint_inline_box(self.arena(), node, enclosing_line_root_changes) {
-                paint_change |= RowPaintChange::EVERYTHING_IT_PAINTS;
-            }
-            if enclosing_line_root_changes.inline_item_order_changed {
-                paint_change |= RowPaintChange::ORDER;
-            }
+            paint_change |= enclosing_line_root_changes.paint_change_of_inline_box(self.arena(), node);
             fragment_content_changed |= enclosing_line_root_changes.fragment_changed;
         } else if offset_changed {
             paint_change |= RowPaintChange::PLACE;
