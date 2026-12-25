@@ -167,6 +167,10 @@ impl HostTables {
 
     /// Drops the images the style of `slot` asks for, if any.
     pub(crate) fn drop_style_images(&self, slot: NodeSlotId) {
+        // OPTIMIZATION: Every row that is freed comes here, and most documents have no such images.
+        if self.style_images.borrow().is_empty() {
+            return;
+        }
         // NB: The images drop their client set as they go, which never re-enters the arena.
         let images = self.style_images.borrow_mut().remove(&slot);
         drop(images);
