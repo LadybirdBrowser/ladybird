@@ -705,8 +705,16 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
         if (old.visibility() == collapse) != (new.visibility() == collapse) {
             result.ensure_level(INVALIDATION_RELAYOUT);
         }
-        // Only a visible box has its backdrop filtered.
         let visible = crate::css::css_enums::visibility::VISIBLE;
+        // https://drafts.csswg.org/css-anchor-position-1/#valdef-position-visibility-anchor-visible
+        // NB: A box whose default anchor box is invisible is hidden as it is laid out, so it is laid out again as an
+        //     anchor becomes visible or invisible.
+        if (old.visibility() == visible) != (new.visibility() == visible)
+            && (!old.anchor().anchor_names.as_slice().is_empty() || !new.anchor().anchor_names.as_slice().is_empty())
+        {
+            result.ensure_level(INVALIDATION_RELAYOUT);
+        }
+        // Only a visible box has its backdrop filtered.
         if (old.visibility() == visible) != (new.visibility() == visible)
             && (old.effects().backdrop_filter.operations.length != 0
                 || new.effects().backdrop_filter.operations.length != 0)

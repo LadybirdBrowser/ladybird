@@ -379,7 +379,12 @@ impl LayoutChange {
                     arena.install_style_record_in_place_of_derived_style(node, record, payloads);
                 } else {
                     let previous_payloads = arena.slot_is_live(node).then(|| arena.data(node).style.get());
+                    let implicit_anchor_changed_visibility = previous_payloads
+                        .is_some_and(|previous| arena.implicit_anchor_changed_visibility(node, previous, payloads));
                     arena.install_style_record(node, record, payloads, previous_payloads);
+                    if implicit_anchor_changed_visibility && let Some(style_node) = arena.node_style_node(node) {
+                        arena.mark_row_for_relayout_after_style_change(style_node, node);
+                    }
                 }
                 if let Some(previous_record) = previous_record {
                     arena.install_host_style_in_rows_sharing_dom_node_with(
