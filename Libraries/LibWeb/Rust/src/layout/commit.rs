@@ -1318,21 +1318,26 @@ impl<'tree> Commit<'_, 'tree> {
 
     /// Commits the rows of the inline boxes of the line roots this commit committed anew that have pieces but no link
     /// of their own, as an inline box laid out where no fragments are built has.
-    fn commit_inline_boxes_without_links(&mut self) {
+    /// Returns whether any of them still had a link the commit might clear.
+    fn commit_inline_boxes_without_links(&mut self) -> bool {
+        let mut may_lose_links = false;
         for index in 0..self.line_roots.len() {
             let (root, line_root_changes) = self.line_roots[index];
             if !self.arena().slot_is_live(root) || !self.arena().paintable_row_is_populated(root) {
                 continue;
             }
-            let inline_boxes: Vec<Node> = self
-                .arena()
-                .committed_side_data(root)
-                .inline_content
-                .as_ref()
-                .map(|content| content.inline_boxes.boxes().map(|(inline_box, _)| inline_box).collect())
-                .unwrap_or_default();
-            for inline_box in inline_boxes {
-                if !self.arena().slot_is_live(inline_box) || self.was_met(inline_box) {
+            let Some(content) = &self.arena().committed_side_data(root).inline_content else {
+                continue;
+            };
+            // Usually the walk already met every inline box. Only gather
+            // the ones it missed before mutating their rows.
+            let unmet: Vec<_> = content
+                .inline_boxes
+                .boxes()
+                .filter_map(|(inline_box, _)| (!self.was_met(inline_box)).then_some(inline_box))
+                .collect();
+            for inline_box in unmet {
+                if !self.arena().slot_is_live(inline_box) {
                     continue;
                 }
                 // NB: A link a fragment the walk left as it was holds stays, and one the walk did not meet again goes
@@ -1341,6 +1346,7 @@ impl<'tree> Commit<'_, 'tree> {
                     .arena()
                     .with_committed_fragment_link(inline_box, |link| link.is_some())
                 {
+                    may_lose_links = true;
                     continue;
                 }
                 let number = self.number;
@@ -1355,6 +1361,7 @@ impl<'tree> Commit<'_, 'tree> {
                 self.arena_mut().refresh_paint_order_inputs(inline_box);
             }
         }
+        may_lose_links
     }
 
     /// Clears what a box committed when this commit met it nowhere though the fragment that held it last committed
@@ -1441,10 +1448,12 @@ impl<'tree> Commit<'_, 'tree> {
             self.meet(link, &Holder::top_of_pass());
         }
         self.commit_broken_boxes();
-        self.commit_inline_boxes_without_links();
+        let may_lose_links = self.commit_inline_boxes_without_links();
         self.clear_lost_links();
-        // NB: An inline box whose link the commit cleared as lost commits again where its line root's pieces show it.
-        self.commit_inline_boxes_without_links();
+        // NB: An inline box whose link was cleared still needs a row for its line root's pieces.
+        if may_lose_links {
+            self.commit_inline_boxes_without_links();
+        }
         for (root, _) in std::mem::take(&mut self.line_roots) {
             if self.arena().slot_is_live(root) && self.arena().paintable_row_is_populated(root) {
                 self.note_inline_boxes_of_line_root_recommitted(root);

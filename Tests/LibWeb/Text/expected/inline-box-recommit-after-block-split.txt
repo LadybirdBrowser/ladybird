@@ -1,0 +1,5 @@
+height 20, hits true true false false
+height 60, hits true false false true
+height 40, hits true false true false
+height 60, hits true false false true
+height 20, hits true true false false

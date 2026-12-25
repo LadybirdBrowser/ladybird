@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #block { width: 120px; font: 10px/20px Ahem; }
+    #interrupt { display: none; height: 20px; }
+</style>
+<div id="block"><span id="target">AA BB<span id="interrupt"></span> CC DD</span></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const block = document.getElementById("block");
+        const target = document.getElementById("target");
+        const interrupt = document.getElementById("interrupt");
+        // The block splits one inline between line roots. Joining it back
+        // together must remove the old pieces, even when it wraps.
+        for (const [split, width] of [[false, 120], [true, 120], [false, 60], [true, 60], [false, 120]]) {
+            interrupt.style.display = split ? "block" : "none";
+            block.style.width = width + "px";
+            const origin = block.getBoundingClientRect();
+            const hits = [[5, 10], [65, 10], [5, 30], [5, 50]].map(([x, y]) =>
+                document.elementFromPoint(origin.left + x, origin.top + y) === target);
+            println(`height ${origin.height}, hits ${hits.join(" ")}`);
+        }
+    });
+</script>
