@@ -69,7 +69,7 @@ void web_cookie_store_request_all_cookies(HTML::EnvironmentSettingsObject* setti
     URL::URL url;
     url.set_from_rust(*rust_url);
 
-    for (auto const& cookie : page_client(*settings_object).page_did_request_all_cookies_cookiestore(settings_object->id, url))
+    for (auto const& cookie : page_client(*settings_object).page_did_request_all_cookies_cookiestore(settings_object->id(), url))
         on_cookie(ctx, cookie.name.bytes(), cookie.value.bytes(), cookie.http_only);
 }
 
@@ -91,7 +91,7 @@ void web_cookie_store_set_cookie(HTML::EnvironmentSettingsObject* settings_objec
     parsed_cookie.secure_attribute_present = cookie->secure_attribute_present;
     parsed_cookie.same_site_attribute = cookie->same_site_attribute;
 
-    page_client(*settings_object).page_did_set_cookie(settings_object->id, url, parsed_cookie, HTTP::Cookie::Source::NonHttp);
+    page_client(*settings_object).page_did_set_cookie(settings_object->id(), url, parsed_cookie, HTTP::Cookie::Source::NonHttp);
 }
 
 }

@@ -524,7 +524,7 @@ public:
         m_global_scope->append_to_owner_set(outside.global.get<Web::HTML::SerializedWorkerGlobalScope>());
 
         m_settings = Web::HTML::WorkerEnvironmentSettingsObject::setup(page, move(execution_context), outside, Web::HighResolutionTime::unsafe_shared_current_time(), url.origin(), Web::HTML::EnvironmentId::generate());
-        m_settings->execution_ready = true;
+        m_settings->set_execution_ready(true);
     }
 
     // Runs the script and the tasks it starts, until it has left its result. Returns the result.

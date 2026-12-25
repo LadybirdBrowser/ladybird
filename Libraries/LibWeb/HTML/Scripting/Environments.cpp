@@ -11,11 +11,11 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibURL/InternalURLs.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
@@ -27,11 +27,9 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
-#include <LibWeb/HTML/WorkletGlobalScope.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/MixedContent/SettingsObject.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
@@ -48,13 +46,16 @@ void* web_html_incumbent_settings_object();
 void* web_html_entry_settings_object();
 void* web_html_current_settings_object();
 Bindings::HostDefined* web_html_host_defined_of_realm_execution_context(GC::Cell*);
+void web_html_environment_settings_object_api_base_url(EnvironmentSettingsObject const&, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+void web_html_environment_settings_object_origin(EnvironmentSettingsObject const&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
+bool web_html_environment_settings_object_has_cross_site_ancestor(EnvironmentSettingsObject const&);
+bool web_html_environment_settings_object_cross_origin_isolated_capability(EnvironmentSettingsObject const&);
+double web_html_environment_settings_object_time_origin(EnvironmentSettingsObject const&);
+bool web_html_is_secure_context(EnvironmentSettingsObject const&);
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
 bool web_html_is_scripting_disabled(EnvironmentSettingsObject&);
-
-// NB: What the Rust bindings read of an environment settings object.
-extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
-size_t const web_html_environment_settings_object_realm_execution_context_offset = EnvironmentSettingsObject::realm_execution_context_offset();
+bool web_html_is_secure_context_given_top_level(URL::FFI::RustUrl const& top_level_creation_url, URL::FFI::FfiOrigin const* top_level_origin);
 }
 
 static EnvironmentSettingsObjectAddress allocate_an_address()
@@ -63,26 +64,43 @@ static EnvironmentSettingsObjectAddress allocate_an_address()
     return EnvironmentSettingsObjectAddress { s_next_address.fetch_add(1) };
 }
 
-EnvironmentSettingsObject::EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context)
-    : m_realm_execution_context(realm_execution_context)
+EnvironmentSettingsObject::EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context, GC::Ref<DOM::EventTarget> global_scope, DOM::RustFFI::EnvironmentSettingsObjectState* state, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
+    : m_core {
+        .realm_execution_context = reinterpret_cast<GC::ForeignCell&>(*realm_execution_context),
+        .global_scope = global_scope,
+        .state = state,
+        .agent_cluster_id = agent_cluster_id.value_or(0),
+        .has_agent_cluster_id = agent_cluster_id.has_value(),
+        .agent_cluster_cross_origin_isolation_mode = agent_cluster_cross_origin_isolation_mode,
+        .agent_cluster_is_origin_keyed = true,
+        .execution_ready = false,
+        .discarded = false,
+    }
     , m_address(allocate_an_address())
     , m_keepalive_quota_accountant(Fetch::Infrastructure::KeepaliveQuotaAccountant::create())
 {
+    // NB: Rust reads a settings object as the EnvironmentSettingsObjectPrefix it starts with.
+    static_assert(offsetof(EnvironmentSettingsObject, m_core) == offsetof(DOM::RustFFI::EnvironmentSettingsObjectPrefix, core));
+    static_assert(offsetof(EnvironmentSettingsObject, m_core) >= sizeof(GC::Cell));
+
     // Register with the responsible event loop so we can perform step 4 of "perform a microtask checkpoint".
     responsible_event_loop().register_environment_settings_object({}, *this);
 }
+
+EnvironmentSettingsObject::~EnvironmentSettingsObject() = default;
 
 void EnvironmentSettingsObject::finalize()
 {
     responsible_event_loop().unregister_environment_settings_object({}, *this);
     Base::finalize();
+    DOM::RustFFI::rust_html_destroy_environment_settings_object_core(&m_core);
 }
 
 void EnvironmentSettingsObject::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_responsible_event_loop);
-    visitor.visit(m_realm_execution_context);
+    DOM::RustFFI::rust_html_trace_environment_settings_object(&m_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_owned_worker_agents);
 
     // Keep the fetch records of the fetches that are still under way, since aborting the document or terminating its
@@ -104,7 +122,107 @@ void EnvironmentSettingsObject::discard_environment()
     // Each service worker client has the following environment discarding steps:
 
     // 1. Set client’s discarded flag.
-    set_discarded(true);
+    m_core.discarded = true;
+}
+
+EnvironmentId EnvironmentSettingsObject::id() const
+{
+    EnvironmentId id;
+    DOM::RustFFI::rust_html_environment_settings_object_id(&m_core, &id, [](void* id, ReadonlyBytes bytes) {
+        *static_cast<EnvironmentId*>(id) = EnvironmentId::from_string(String::from_utf8_without_validation(bytes));
+    });
+    return id;
+}
+
+void EnvironmentSettingsObject::set_id(EnvironmentId const& id)
+{
+    DOM::RustFFI::rust_html_environment_settings_object_set_id(&m_core, id.to_string().bytes());
+}
+
+URL::URL EnvironmentSettingsObject::creation_url() const
+{
+    URL::URL url;
+    DOM::RustFFI::rust_html_environment_settings_object_creation_url(&m_core, &url, URL::URL::set_from_rust_callback);
+    return url;
+}
+
+void EnvironmentSettingsObject::set_creation_url(URL::URL const& url)
+{
+    auto rust_url = url.to_rust();
+    DOM::RustFFI::rust_html_environment_settings_object_set_creation_url(&m_core, &rust_url);
+}
+
+Optional<URL::URL> EnvironmentSettingsObject::top_level_creation_url() const
+{
+    Optional<URL::URL> url;
+    DOM::RustFFI::rust_html_environment_settings_object_top_level_creation_url(&m_core, &url, [](void* url, URL::FFI::RustUrl const* rust_url) {
+        auto& optional_url = *static_cast<Optional<URL::URL>*>(url);
+        optional_url = URL::URL {};
+        optional_url->set_from_rust(*rust_url);
+    });
+    return url;
+}
+
+void EnvironmentSettingsObject::set_top_level_creation_url(Optional<URL::URL> const& url)
+{
+    if (!url.has_value()) {
+        DOM::RustFFI::rust_html_environment_settings_object_set_top_level_creation_url(&m_core, nullptr);
+        return;
+    }
+    auto rust_url = url->to_rust();
+    DOM::RustFFI::rust_html_environment_settings_object_set_top_level_creation_url(&m_core, &rust_url);
+}
+
+static void set_optional_origin(void* optional_origin, URL::FFI::FfiOrigin const* origin)
+{
+    *static_cast<Optional<URL::Origin>*>(optional_origin) = URL::RustIntegration::origin_from_ffi(*origin);
+}
+
+Optional<URL::Origin> EnvironmentSettingsObject::top_level_origin() const
+{
+    Optional<URL::Origin> origin;
+    DOM::RustFFI::rust_html_environment_settings_object_top_level_origin(&m_core, &origin, set_optional_origin);
+    return origin;
+}
+
+void EnvironmentSettingsObject::set_top_level_origin(Optional<URL::Origin> const& origin)
+{
+    if (!origin.has_value()) {
+        DOM::RustFFI::rust_html_environment_settings_object_set_top_level_origin(&m_core, nullptr);
+        return;
+    }
+    URL::RustIntegration::lend_origin_to_ffi(*origin, [&](URL::FFI::FfiOrigin const& ffi_origin) {
+        DOM::RustFFI::rust_html_environment_settings_object_set_top_level_origin(&m_core, &ffi_origin);
+    });
+}
+
+URL::URL EnvironmentSettingsObject::api_base_url() const
+{
+    URL::URL url;
+    web_html_environment_settings_object_api_base_url(*this, &url, URL::URL::set_from_rust_callback);
+    return url;
+}
+
+URL::Origin EnvironmentSettingsObject::origin() const
+{
+    Optional<URL::Origin> origin;
+    web_html_environment_settings_object_origin(*this, &origin, set_optional_origin);
+    return origin.release_value();
+}
+
+bool EnvironmentSettingsObject::has_cross_site_ancestor() const
+{
+    return web_html_environment_settings_object_has_cross_site_ancestor(*this);
+}
+
+CanUseCrossOriginIsolatedAPIs EnvironmentSettingsObject::cross_origin_isolated_capability() const
+{
+    return web_html_environment_settings_object_cross_origin_isolated_capability(*this) ? CanUseCrossOriginIsolatedAPIs::Yes : CanUseCrossOriginIsolatedAPIs::No;
+}
+
+double EnvironmentSettingsObject::time_origin() const
+{
+    return web_html_environment_settings_object_time_origin(*this);
 }
 
 void EnvironmentSettingsObject::add_owned_worker_agent(WorkerAgentParent& worker_agent)
@@ -128,7 +246,7 @@ void EnvironmentSettingsObject::release_owned_worker_agents()
 
 Bindings::PrincipalHostDefined& EnvironmentSettingsObject::principal_host_defined()
 {
-    auto* host_defined = web_html_host_defined_of_realm_execution_context(m_realm_execution_context.ptr());
+    auto* host_defined = web_html_host_defined_of_realm_execution_context(GC::as_cell(m_core.realm_execution_context.ptr()));
     VERIFY(host_defined);
     return host_defined->principal_host_defined();
 }
@@ -143,7 +261,8 @@ Page& EnvironmentSettingsObject::page()
 Bindings::Wrappable& EnvironmentSettingsObject::global_object_impl()
 {
     // An environment settings object's Realm then has a [[GlobalObject]] field, which contains the environment settings object's global object.
-    return Bindings::global_of_realm_execution_context(m_realm_execution_context);
+    // NB: The core keeps what that object wraps.
+    return *m_core.global_scope;
 }
 
 Bindings::Wrappable const& EnvironmentSettingsObject::global_object_impl() const
@@ -198,36 +317,6 @@ void clean_up_after_running_script(EnvironmentSettingsObject const& settings)
 void prepare_to_run_callback(EnvironmentSettingsObject& settings)
 {
     web_html_prepare_to_run_a_callback(settings);
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#parse-a-url
-Optional<URL::URL> EnvironmentSettingsObject::parse_url(Utf16View url)
-{
-    // 1. Let baseURL be environment's base URL, if environment is a Document object; otherwise environment's API base URL.
-    auto base_url = api_base_url();
-
-    // 2. Return the result of applying the URL parser to url, with baseURL.
-    return DOMURL::parse(url, base_url);
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
-Optional<URL::URL> EnvironmentSettingsObject::encoding_parse_url(Utf16View url)
-{
-    // 1. Let encoding be UTF-8.
-    auto encoding = "UTF-8"_utf16;
-
-    // 2. If environment is a Document object, then set encoding to environment's character encoding.
-
-    // 3. Otherwise, if environment's relevant global object is a Window object, set encoding to environment's relevant
-    //    global object's associated Document's character encoding.
-    if (auto const* window = as_if<Window>(global_object_impl()))
-        encoding = window->associated_document().encoding_or_default();
-
-    // 4. Let baseURL be environment's base URL, if environment is a Document object; otherwise environment's API base URL.
-    auto base_url = api_base_url();
-
-    // 5. Return the result of applying the URL parser to url, with baseURL and encoding.
-    return DOMURL::parse(url, base_url, encoding.utf16_view());
 }
 
 void clean_up_after_running_callback(EnvironmentSettingsObject const& settings)
@@ -338,37 +427,17 @@ EnvironmentSettingsObject& entry_settings_object()
     return *static_cast<EnvironmentSettingsObject*>(web_html_entry_settings_object());
 }
 
-// https://whatpr.org/html/13110/webappapis.html#secure-context
 bool is_secure_context(EnvironmentSettingsObject const& environment)
 {
-    // 1. If environment is an environment settings object, then:
-    // NB: Every environment of an agent is.
-    // 1. Let global be environment's global object.
-    auto const& global = environment.global_object_impl();
+    return web_html_is_secure_context(environment);
+}
 
-    // 2. If global is a WorkerGlobalScope, then:
-    if (auto const* worker = as_if<WorkerGlobalScope>(global)) {
-        // AD-HOC: A service worker has no owners. Its registration requires a secure context and a potentially
-        //         trustworthy script origin, so it is one.
-        if (is<ServiceWorker::ServiceWorkerGlobalScope>(*worker))
-            return true;
-
-        // 1. If global's owner set[0]'s relevant settings object is a secure context, then return true.
-        // NOTE: We only need to check the 0th item since they will necessarily all be consistent.
-        if (worker->owner_is_secure_context(0))
-            return true;
-
-        // 2. Return false.
-        return false;
-    }
-
-    // 3. If global is a WorkletGlobalScope, then return true.
-    // NOTE: Worklets can only be created in secure contexts.
-    if (is<WorkletGlobalScope>(global))
-        return true;
-
-    // NB: LibWebCommon runs the remaining steps, which the UI process also needs.
-    return is_secure_context(environment.top_level_creation_url.value(), environment.top_level_origin);
+// NB: LibWebCommon runs these steps, which the Hub process also needs.
+bool web_html_is_secure_context_given_top_level(URL::FFI::RustUrl const& top_level_creation_url, URL::FFI::FfiOrigin const* top_level_origin)
+{
+    URL::URL url;
+    url.set_from_rust(top_level_creation_url);
+    return is_secure_context(url, top_level_origin ? URL::RustIntegration::origin_from_ffi(*top_level_origin) : Optional<URL::Origin> {});
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#non-secure-context
@@ -381,9 +450,9 @@ bool is_non_secure_context(EnvironmentSettingsObject const& environment)
 SerializedEnvironment EnvironmentSettingsObject::serialized_environment() const
 {
     return SerializedEnvironment {
-        .creation_url = creation_url,
-        .top_level_creation_url = top_level_creation_url,
-        .top_level_origin = top_level_origin,
+        .creation_url = creation_url(),
+        .top_level_creation_url = top_level_creation_url(),
+        .top_level_origin = top_level_origin(),
     };
 }
 
@@ -419,7 +488,7 @@ SerializedEnvironmentSettingsObject EnvironmentSettingsObject::serialize()
     }();
 
     return SerializedEnvironmentSettingsObject {
-        .id = this->id,
+        .id = id(),
         .environment = serialized_environment(),
         .api_base_url = api_base_url(),
         .origin = origin(),
@@ -448,7 +517,7 @@ HostedEnvironmentSettings EnvironmentSettingsObject::settings_for_the_hub()
     }();
 
     return HostedEnvironmentSettings {
-        .id = this->id,
+        .id = id(),
         .api_base_url = api_base_url(),
         .policy_container = policy_container()->serialize(),
         .cross_origin_isolated_capability = cross_origin_isolated_capability(),

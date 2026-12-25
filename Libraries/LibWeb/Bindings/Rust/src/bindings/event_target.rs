@@ -155,6 +155,11 @@ impl CppEventTarget {
         unsafe { &*self.as_ptr().cast::<EventTargetCell>() }
     }
 
+    /// Whether any of `flags`, the flags of the target's core, are set.
+    pub(crate) fn has_flag(&self, flags: u8) -> bool {
+        dom_bindings::event_target_has_flag(on_main_thread(Vm::of_this_thread()), self.cell(), flags)
+    }
+
     /// Whether the event listener list has a listener for the event type.
     pub(crate) fn has_event_listener(&self, event_type: &str) -> bool {
         let cx = on_main_thread(Vm::of_this_thread());

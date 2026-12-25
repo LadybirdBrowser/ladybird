@@ -48,6 +48,7 @@ unsafe extern "C" {
     fn web_html_navigable_active_window(navigable: *mut c_void) -> *mut c_void;
     fn web_html_navigable_target_name(navigable: *mut c_void) -> usize;
     fn web_html_navigable_container_name_is(navigable: *mut c_void, name: usize) -> bool;
+    fn web_html_navigable_active_document_has_cross_site_ancestor(navigable: *mut c_void) -> bool;
     /// Returns the chosen navigable, or null.
     fn web_html_navigable_choose_a_navigable(
         navigable: *mut c_void,
@@ -289,6 +290,12 @@ impl CppNavigable {
 
     pub(crate) fn active_document_origin(&self) -> Option<Origin> {
         self.as_navigable_ref().active_document_origin()
+    }
+
+    /// Whether the has cross-site ancestor of the relevant settings object of the active document is true.
+    pub(crate) fn active_document_has_cross_site_ancestor(&self) -> bool {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_active_document_has_cross_site_ancestor(self.0.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable

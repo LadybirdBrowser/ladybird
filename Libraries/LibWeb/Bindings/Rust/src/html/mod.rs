@@ -441,6 +441,8 @@ pub(crate) mod visibility_state_entry;
 #[cfg(not(test))]
 pub(crate) mod window;
 #[cfg(not(test))]
+pub(crate) mod window_environment_settings_object;
+#[cfg(not(test))]
 pub(crate) mod window_or_worker_global_scope;
 #[cfg(not(test))]
 pub(crate) mod window_proxy;
@@ -448,6 +450,8 @@ pub(crate) mod window_proxy;
 pub(crate) mod worker;
 #[cfg(not(test))]
 pub(crate) mod worker_debug_console_client;
+#[cfg(not(test))]
+pub(crate) mod worker_environment_settings_object;
 #[cfg(not(test))]
 pub(crate) mod worker_global_scope;
 #[cfg(not(test))]

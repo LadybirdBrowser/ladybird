@@ -2509,6 +2509,11 @@ pub fn document_encoding_or_default(cx: impl OnMainThread, this: &NodeCell) -> a
     node(cx, this).document_core().encoding_or_default()
 }
 
+/// https://dom.spec.whatwg.org/#concept-document-encoding
+pub fn document_character_encoding(cx: impl OnMainThread, this: &NodeCell) -> &'static str {
+    node(cx, this).document_object().encoding_or_default()
+}
+
 pub fn document_last_modified(cx: impl OnMainThread, this: &NodeCell) -> Option<i64> {
     node(cx, this).document_core().last_modified()
 }
@@ -4762,6 +4767,15 @@ pub fn document_is_fully_active(cx: impl OnMainThread, document: &NodeCell) -> b
 #[inline]
 pub fn document_node_navigable(cx: impl OnMainThread, document: &NodeCell) -> Option<NavigableRef> {
     node_navigable(node(cx, document)).map(|navigable| *navigable)
+}
+
+/// The navigable that the document will be the active document of, while a navigation is creating it.
+pub fn document_navigable_awaiting_activation(cx: impl OnMainThread, document: &NodeCell) -> Option<NavigableRef> {
+    node(cx, document)
+        .document_core()
+        .navigable_awaiting_activation()
+        .get()
+        .map(|navigable| *navigable)
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables

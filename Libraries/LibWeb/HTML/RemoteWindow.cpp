@@ -205,8 +205,8 @@ static Optional<EnvironmentId> environment_of_another_shown_document_same_origin
         if (!document || navigable.is_in_a_destroyed_subtree() || !document->origin().is_same_origin(settings.origin()))
             continue;
         auto const& document_settings = document->relevant_settings_object();
-        if (document_settings.id != settings.id)
-            return document_settings.id;
+        if (document_settings.id() != settings.id())
+            return document_settings.id();
     }
     return {};
 }
@@ -229,7 +229,7 @@ void web_window_post_message_send_remote(RemoteNavigable* target, EnvironmentSet
     PostedMessageDescriptor posted_message {
         .serialize_with_transfer_result = move(*record),
         .target_origin = move(target_origin_value),
-        .incumbent_settings_id = settings->id,
+        .incumbent_settings_id = settings->id(),
         .same_origin_settings_id = environment_of_another_shown_document_same_origin_with(*settings),
         .source_navigable_id = source_navigable_id,
     };

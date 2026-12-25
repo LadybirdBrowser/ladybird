@@ -179,7 +179,7 @@ void PageHost::request_extension_resource(URL::URL const& url, StringView method
 
 Web::FileSystem::Response PageHost::page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileSystem::Request const& request)
 {
-    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestFileSystemOperation>(environment.id, request);
+    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestFileSystemOperation>(environment.id(), request);
     if (!response)
         return Web::FileSystem::Response::failure(Web::FileSystem::Error::Failed);
     return response->take_response();
@@ -187,7 +187,7 @@ Web::FileSystem::Response PageHost::page_did_request_file_system_operation(Web::
 
 Optional<Web::FileAPI::AddedBlobURLEntry> PageHost::page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileAPI::SerializedBlobURLEntry const& entry)
 {
-    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidAddBlobUrlEntry>(environment.id, entry);
+    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidAddBlobUrlEntry>(environment.id(), entry);
     if (!response || !response->url().has_value())
         return {};
     return Web::FileAPI::AddedBlobURLEntry { .url = response->take_url().release_value(), .token = response->token() };
@@ -195,7 +195,7 @@ Optional<Web::FileAPI::AddedBlobURLEntry> PageHost::page_did_add_blob_url_entry(
 
 void PageHost::page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const& environment, Vector<Utf16String> const& urls)
 {
-    (void)m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRemoveBlobUrlEntries>(environment.id, urls);
+    (void)m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRemoveBlobUrlEntries>(environment.id(), urls);
 }
 
 Optional<Web::FileAPI::SerializedBlobURLEntry> PageHost::page_did_request_blob_url_entry(Utf16String const& url, Optional<URL::BlobURLEntry::Token> token)

@@ -141,7 +141,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
 
     // 7. Set up a worker environment settings object with realm execution context, outside settings, and
     //    unsafeWorkerCreationTime, and let inside settings be the result.
-    auto inside_settings = Web::HTML::WorkerEnvironmentSettingsObject::setup(page, move(realm_execution_context), outside_settings_snapshot, unsafe_worker_creation_time, move(origin), move(environment_id));
+    auto inside_settings = Web::HTML::WorkerEnvironmentSettingsObject::setup(page, move(realm_execution_context), outside_settings_snapshot, unsafe_worker_creation_time, origin, environment_id);
     m_inside_settings = inside_settings;
 
     // NB: The Hub determines the worker's active service worker.
@@ -202,7 +202,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
             worker_global_scope->set_url(response->url().value_or({}));
 
             // 2. Set inside settings's creation URL to response's URL.
-            inside_settings->creation_url = worker_global_scope->url();
+            inside_settings->set_creation_url(worker_global_scope->url());
 
             // 3. Initialize worker global scope's policy container given worker global scope, response, and inside
             //    settings.
@@ -310,8 +310,8 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
 
         // 9. Set inside settings's execution ready flag.
         // NB: The Hub needs the creation URL before the script runs, as it gives it to the workers that the script starts.
-        inside_settings->execution_ready = true;
-        as<WebWorker::PageHost>(page->client()).did_set_execution_ready_flag(inside_settings->creation_url);
+        inside_settings->set_execution_ready(true);
+        as<WebWorker::PageHost>(page->client()).did_set_execution_ready_flag(inside_settings->creation_url());
 
         // 10. If script is a classic script, then run the classic script script.
         //     Otherwise, it is a module script; run the module script script.

@@ -48,6 +48,7 @@ pub mod document_activation;
 pub mod document_lifecycle;
 pub mod drag_and_drop;
 pub(crate) mod embed;
+pub mod environments;
 pub(crate) mod event_loop;
 pub(crate) mod field_set;
 pub(crate) mod file_input;

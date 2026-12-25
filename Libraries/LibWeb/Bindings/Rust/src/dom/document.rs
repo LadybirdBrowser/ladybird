@@ -364,6 +364,14 @@ impl CppDocument {
             .map(|navigable| unsafe { CppNavigable::from_raw(navigable.as_ptr()) })
     }
 
+    /// The navigable that the Document will be the active document of, while a navigation is creating it.
+    pub(crate) fn navigable_awaiting_activation(&self) -> Option<CppNavigable> {
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_navigable_awaiting_activation(unsafe { OnMainThreadByContract::new() }, self.cell())
+            // SAFETY: The navigable is live.
+            .map(|navigable| unsafe { CppNavigable::from_raw(navigable.as_ptr()) })
+    }
+
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
     pub(crate) fn ancestor_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
         // SAFETY: The bindings run on the main thread.
@@ -537,6 +545,12 @@ impl CppDocument {
     pub(crate) fn fallback_base_url(&self) -> Url {
         // SAFETY: A Document is only used on the main thread.
         dom_bindings::document_fallback_base_url(unsafe { OnMainThreadByContract::new() }, self.cell())
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-encoding
+    pub(crate) fn character_encoding(&self) -> &'static str {
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_character_encoding(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url

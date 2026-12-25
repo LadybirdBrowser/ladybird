@@ -2008,7 +2008,7 @@ void PageClient::page_did_receive_document_cookie_version_buffer(Core::Anonymous
 void PageClient::page_did_request_document_cookie_version_index(Web::HTML::EnvironmentSettingsObject const& environment, Web::UniqueNodeID document_id, String const& domain)
 {
     // FIXME: Support transferring DistinctNumeric over IPC.
-    client().async_did_request_document_cookie_version_index(m_id, environment.id, document_id.value(), domain);
+    client().async_did_request_document_cookie_version_index(m_id, environment.id(), document_id.value(), domain);
 }
 
 void PageClient::page_did_receive_document_cookie_version_index(Web::UniqueNodeID document_id, Core::SharedVersionIndex document_index)
@@ -2096,7 +2096,7 @@ void PageClient::page_did_request_clear_storage_for_testing(Web::StorageAPI::Sto
     // Synchronous, so the browser has relayed the change before the page reads again; the mirror applies it once this
     // task yields, like any other change made elsewhere.
     if (auto* test_connection = client().test_connection())
-        test_connection->did_request_clear_storage_for_testing(m_id, storage_endpoint, environment.id);
+        test_connection->did_request_clear_storage_for_testing(m_id, storage_endpoint, environment.id());
 }
 
 ByteString PageClient::page_did_request_media_device_salt(Web::HTML::EnvironmentId const& environment_id)
@@ -2399,7 +2399,7 @@ Vector<bool> PageClient::page_did_request_tab_audibility_transitions_for_testing
 void PageClient::page_did_spoof_document_origin_for_testing(Web::HTML::EnvironmentSettingsObject const& environment, URL::Origin const& origin)
 {
     if (auto* test_connection = client().test_connection())
-        test_connection->did_spoof_document_origin_for_testing(m_id, environment.id, origin);
+        test_connection->did_spoof_document_origin_for_testing(m_id, environment.id(), origin);
 }
 
 void PageClient::send_bad_ipc_message_for_testing(StringView kind, URL::URL const& active_document_url)
@@ -2483,7 +2483,7 @@ void PageClient::request_file_for_webdriver(u64 command_id, Web::FileRequest fil
 
 Web::FileSystem::Response PageClient::page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileSystem::Request const& request)
 {
-    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestFileSystemOperation>(m_id, environment.id, request);
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestFileSystemOperation>(m_id, environment.id(), request);
     if (!response)
         return Web::FileSystem::Response::failure(Web::FileSystem::Error::Failed);
     return response->take_response();
@@ -2491,7 +2491,7 @@ Web::FileSystem::Response PageClient::page_did_request_file_system_operation(Web
 
 Optional<Web::FileAPI::AddedBlobURLEntry> PageClient::page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileAPI::SerializedBlobURLEntry const& entry)
 {
-    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidAddBlobUrlEntry>(m_id, environment.id, entry);
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidAddBlobUrlEntry>(m_id, environment.id(), entry);
     if (!response) {
         dbgln("WebContent client disconnected during DidAddBlobUrlEntry");
         return {};
@@ -2503,7 +2503,7 @@ Optional<Web::FileAPI::AddedBlobURLEntry> PageClient::page_did_add_blob_url_entr
 
 void PageClient::page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const& environment, Vector<Utf16String> const& urls)
 {
-    if (!client().send_sync_but_allow_failure<Messages::WebContentClient::DidRemoveBlobUrlEntries>(m_id, environment.id, urls))
+    if (!client().send_sync_but_allow_failure<Messages::WebContentClient::DidRemoveBlobUrlEntries>(m_id, environment.id(), urls))
         dbgln("WebContent client disconnected during DidRemoveBlobUrlEntries");
 }
 

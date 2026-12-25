@@ -306,7 +306,7 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::ReleaseServiceWorkerJobs:
         if (document.has_service_worker_jobs_waiting_for_dom_content_loaded())
-            document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(relevant_settings_object(document).id);
+            document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(relevant_settings_object(document).id());
         return;
     case TheEndOperation::EnableClientMessageQueue:
         ServiceWorker::enable_client_message_queue(relevant_settings_object(document));

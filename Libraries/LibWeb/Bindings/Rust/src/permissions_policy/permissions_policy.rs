@@ -9,6 +9,7 @@
 #[repr(u8)]
 pub(crate) enum PolicyControlledFeature {
     Camera = 1,
+    CrossOriginIsolated = 2,
     DisplayCapture = 3,
     EncryptedMedia = 4,
     Fullscreen = 6,

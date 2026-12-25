@@ -34,27 +34,18 @@ StorageKey obtain_a_storage_key_for_non_storage_purposes(HTML::EnvironmentSettin
 // Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/storage_api/storage_key.rs.
 extern "C" {
 
-bool web_storage_api_obtain_a_storage_key(HTML::EnvironmentSettingsObject* environment, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
-void web_storage_api_obtain_a_storage_key_for_non_storage_purposes(HTML::EnvironmentSettingsObject* environment, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
+bool web_storage_api_obtain_a_storage_key(URL::FFI::FfiOrigin const& key_origin, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 }
 
-bool web_storage_api_obtain_a_storage_key(HTML::EnvironmentSettingsObject* environment, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
+bool web_storage_api_obtain_a_storage_key(URL::FFI::FfiOrigin const& key_origin, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
 {
-    auto storage_key = StorageAPI::obtain_a_storage_key(*environment);
+    auto storage_key = StorageAPI::obtain_a_storage_key(URL::RustIntegration::origin_from_ffi(key_origin));
     if (!storage_key.has_value())
         return false;
     URL::RustIntegration::lend_origin_to_ffi(storage_key->origin, [&](URL::FFI::FfiOrigin const& origin) {
         on_origin(ctx, &origin);
     });
     return true;
-}
-
-void web_storage_api_obtain_a_storage_key_for_non_storage_purposes(HTML::EnvironmentSettingsObject* environment, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
-{
-    auto storage_key = StorageAPI::obtain_a_storage_key_for_non_storage_purposes(*environment);
-    URL::RustIntegration::lend_origin_to_ffi(storage_key.origin, [&](URL::FFI::FfiOrigin const& origin) {
-        on_origin(ctx, &origin);
-    });
 }
 
 }

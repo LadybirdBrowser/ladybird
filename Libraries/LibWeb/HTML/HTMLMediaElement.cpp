@@ -1267,7 +1267,7 @@ bool web_html_media_element_obtain_media_provider_object(Node* element, void con
         // global's navigable's parent is null; and
         global_window->navigable()->parent() == nullptr &&
         // settingsObject's creation URL equals the URL record,
-        settings_object.creation_url == url_record) {
+        settings_object.creation_url() == url_record) {
         // then set isTopLevelSelfFetch to true.
         is_top_level_self_fetch = true;
     }

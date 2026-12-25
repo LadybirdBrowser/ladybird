@@ -47,8 +47,6 @@ void web_bindings_queue_a_timer_task(HTML::EnvironmentSettingsObject& global_set
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
 u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject*);
 void web_bindings_spin_until(GC::Cell* cell, bool (*condition)(GC::Cell*));
-bool web_bindings_settings_objects_are_same_origin_domain(HTML::EnvironmentSettingsObject*, HTML::EnvironmentSettingsObject*);
-bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
 void web_bindings_mime_type_for_upload(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
@@ -103,19 +101,6 @@ HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
-double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
-bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject*);
-bool web_bindings_environment_settings_object_cross_origin_isolated_capability(HTML::EnvironmentSettingsObject*);
-bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject*, u64* agent_cluster);
-void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject*, void* ctx, void (*on_id)(void*, ReadonlyBytes));
-void web_bindings_environment_settings_object_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
-void web_bindings_environment_settings_object_creation_url(HTML::EnvironmentSettingsObject*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-bool web_bindings_environment_settings_object_agent_cluster_is_origin_keyed(HTML::EnvironmentSettingsObject*);
-bool web_bindings_environment_settings_object_top_level_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
-void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSettingsObject*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject*);
-void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
@@ -311,94 +296,6 @@ HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(Ho
     return host_defined->principal_host_defined().environment_settings_object.ptr();
 }
 
-double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject* settings_object)
-{
-    return settings_object->time_origin();
-}
-
-bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject* settings_object)
-{
-    return HTML::is_secure_context(*settings_object);
-}
-
-bool web_bindings_environment_settings_object_cross_origin_isolated_capability(HTML::EnvironmentSettingsObject* settings_object)
-{
-    return settings_object->cross_origin_isolated_capability() == HTML::CanUseCrossOriginIsolatedAPIs::Yes;
-}
-
-void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_id)(void*, ReadonlyBytes))
-{
-    on_id(ctx, settings_object->id.to_string().bytes());
-}
-
-bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject* settings_object, u64* agent_cluster)
-{
-    auto id = settings_object->agent_cluster_id();
-    if (!id.has_value())
-        return false;
-    *agent_cluster = *id;
-    return true;
-}
-
-void web_bindings_environment_settings_object_origin(HTML::EnvironmentSettingsObject* settings_object, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
-{
-    URL::RustIntegration::lend_origin_to_ffi(settings_object->origin(), [&](URL::FFI::FfiOrigin const& ffi_origin) {
-        on_origin(origin, &ffi_origin);
-    });
-}
-
-void web_bindings_environment_settings_object_creation_url(HTML::EnvironmentSettingsObject* settings_object, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    auto rust_url = settings_object->creation_url.to_rust();
-    on_url(url, &rust_url);
-}
-
-bool web_bindings_environment_settings_object_top_level_origin(HTML::EnvironmentSettingsObject* settings_object, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
-{
-    if (!settings_object->top_level_origin.has_value())
-        return false;
-    URL::RustIntegration::lend_origin_to_ffi(*settings_object->top_level_origin, [&](URL::FFI::FfiOrigin const& ffi_origin) {
-        on_origin(origin, &ffi_origin);
-    });
-    return true;
-}
-
-void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSettingsObject* settings_object, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    auto api_base_url = settings_object->api_base_url();
-    auto rust_url = api_base_url.to_rust();
-    on_url(url, &rust_url);
-}
-
-bool web_bindings_environment_settings_object_agent_cluster_is_origin_keyed(HTML::EnvironmentSettingsObject* settings_object)
-{
-    return as<HTML::WindowEnvironmentSettingsObject>(*settings_object).agent_cluster_is_origin_keyed();
-}
-
-double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject* settings_object)
-{
-    return settings_object->current_wall_time();
-}
-
-void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSettingsObject* settings_object, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    auto string = Utf16String::from_raw(url);
-    auto result = settings_object->parse_url(string);
-    if (!result.has_value())
-        return;
-    auto rust_url = result->to_rust();
-    on_url(parsed_url, &rust_url);
-}
-
-void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject* settings_object, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*))
-{
-    auto result = settings_object->encoding_parse_url(Utf16String::from_raw(url));
-    if (!result.has_value())
-        return;
-    auto rust_url = result->to_rust();
-    on_url(parsed_url, &rust_url);
-}
-
 // Takes the exception that the slot holds: 0 for a simple exception, whose type and message it writes, 1 for a
 // DOMException, which it writes, and 2 for the pending JavaScript exception, which the Rust bindings then take.
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception)
@@ -489,24 +386,6 @@ u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject* setting
     auto task_id = event_loop.currently_running_task_id();
     VERIFY(task_id.has_value());
     return task_id->value();
-}
-
-bool web_bindings_settings_objects_are_same_origin_domain(HTML::EnvironmentSettingsObject* settings_object, HTML::EnvironmentSettingsObject* other_settings_object)
-{
-    return settings_object->origin().is_same_origin_domain(other_settings_object->origin());
-}
-
-// AD-HOC: None of invoking a callback function, constructing one, or calling a user object's operation checks that the
-//         callback's realm can still run script, so a callback from a page that's been navigated away from (or an
-//         iframe that's been removed) would keep running wherever a live object holds it — a timer on the new page's
-//         Window, e.g., which lets the old page's code re-arm itself there and keep the whole old page alive. So the
-//         Rust bindings refuse to call into a realm whose global object is a Window whose associated Document isn't
-//         fully active. See https://github.com/whatwg/webidl/issues/993.
-bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject* settings_object)
-{
-    // Only a Window's settings object has a responsible document: the Window's associated Document.
-    auto document = settings_object->responsible_document();
-    return document && !document->is_fully_active();
 }
 }
 

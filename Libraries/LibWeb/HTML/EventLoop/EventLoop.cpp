@@ -2472,7 +2472,7 @@ GC::Ptr<EnvironmentSettingsObject> EventLoop::environment_settings_object_at(Env
 GC::Ptr<EnvironmentSettingsObject> EventLoop::environment_settings_object_with_id(EnvironmentId const& id) const
 {
     for (auto const& entry : m_related_environment_settings_objects) {
-        if (entry.value->id == id)
+        if (entry.value->id() == id)
             return entry.value;
     }
     return nullptr;

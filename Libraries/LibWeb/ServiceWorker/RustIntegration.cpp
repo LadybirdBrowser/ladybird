@@ -148,7 +148,7 @@ void web_service_worker_schedule_job(HTML::EnvironmentSettingsObject* settings_o
 void web_service_worker_request_ready(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback)
 {
     auto& settings = *settings_object;
-    page_of(*settings_object).client().page_did_request_service_worker_ready(settings.id, settings.creation_url, [callback = GC::Weak { callback }](auto registration) {
+    page_of(*settings_object).client().page_did_request_service_worker_ready(settings.id(), settings.creation_url(), [callback = GC::Weak { callback }](auto registration) {
         if (!callback)
             return;
         if (registration.is_error())
@@ -166,10 +166,10 @@ void web_service_worker_request_registrations(HTML::EnvironmentSettingsObject* s
             service_worker_registration_lookup_finished(*callback, registrations.is_error() ? Vector<ServiceWorkerRegistrationSnapshot> {} : registrations.release_value());
     };
     if (client_url.is_empty()) {
-        client.page_did_request_service_worker_registrations(settings.id, move(on_lookup));
+        client.page_did_request_service_worker_registrations(settings.id(), move(on_lookup));
         return;
     }
-    client.page_did_request_service_worker_registration(settings.id, URL::Parser::basic_parse(StringView { client_url }).release_value(), move(on_lookup));
+    client.page_did_request_service_worker_registration(settings.id(), URL::Parser::basic_parse(StringView { client_url }).release_value(), move(on_lookup));
 }
 
 // https://w3c.github.io/ServiceWorker/#get-frametype-algorithm
@@ -192,8 +192,8 @@ static Bindings::FrameType get_frame_type(HTML::Navigable const& navigable)
 static ServiceWorkerClientSnapshot client_snapshot_of(HTML::EnvironmentSettingsObject& settings)
 {
     ServiceWorkerClientSnapshot snapshot {
-        .id = settings.id,
-        .url = settings.creation_url,
+        .id = settings.id(),
+        .url = settings.creation_url(),
         .type = Bindings::ClientType::Worker,
         .frame_type = Bindings::FrameType::None,
         .visibility_state = Bindings::DocumentVisibilityState::Hidden,
@@ -240,7 +240,7 @@ void web_service_worker_post_message_to_client(HTML::EnvironmentSettingsObject* 
 void web_service_worker_request_navigation_preload(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback, u64 registration_id, u8 operation, ReadonlyBytes header_value)
 {
     auto& settings = *settings_object;
-    page_of(*settings_object).client().page_did_request_navigation_preload(settings.id, registration_id, static_cast<ServiceWorkerNavigationPreloadOperation>(operation), ByteString { header_value }, [callback = GC::Weak { callback }](auto state) {
+    page_of(*settings_object).client().page_did_request_navigation_preload(settings.id(), registration_id, static_cast<ServiceWorkerNavigationPreloadOperation>(operation), ByteString { header_value }, [callback = GC::Weak { callback }](auto state) {
         if (callback)
             navigation_preload_settled(*callback, state.is_error() ? Optional<ServiceWorkerNavigationPreloadState> {} : state.release_value());
     });
@@ -488,7 +488,7 @@ Vector<ServiceWorkerClientSnapshot> service_worker_client_snapshots(Vector<HTML:
         auto settings = HTML::environment_settings_object_with_id(client_id);
 
         // 2.2.1. If client's execution ready flag is unset or client's discarded flag is set, continue.
-        if (!settings || !settings->execution_ready)
+        if (!settings || !settings->execution_ready())
             continue;
 
         // 2.2.2. If client is not a secure context, continue.

@@ -8,20 +8,8 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/HTML/CrossOrigin/CrossOriginPropertyDescriptorMap.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 
 namespace Web::HTML {
-
-// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs.
-extern "C" {
-bool web_html_is_platform_object_same_origin(Window const&);
-}
-
-bool web_html_is_platform_object_same_origin(Window const& window)
-{
-    return HTML::current_settings_object().origin().is_same_origin_domain(HTML::relevant_settings_object(window).origin());
-}
 
 GC_DEFINE_ALLOCATOR(CrossOriginPropertyDescriptorMap);
 

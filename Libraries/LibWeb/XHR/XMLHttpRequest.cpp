@@ -89,7 +89,7 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsO
 {
     GC::Ref<GC::Cell> xhr_cell = *static_cast<GC::Cell*>(xhr);
 
-    dbgln_if(SPAM_DEBUG, "{}XHR send from {} to {}", sync_send ? "\033[33;1mSynchronous\033[0m " : "", settings_object.creation_url, request->url());
+    dbgln_if(SPAM_DEBUG, "{}XHR send from {} to {}", sync_send ? "\033[33;1mSynchronous\033[0m " : "", settings_object.creation_url(), request->url());
 
     // NB: The host defined data is that of this's relevant realm.
     Fetch::Fetching::give_request_origin_of_wrapper_world(*request, host_defined);

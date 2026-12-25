@@ -1304,9 +1304,6 @@ public:
     void set_navigable(GC::Ptr<HTML::LocalNavigable>);
     void node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable>);
 
-    // The navigable whose active document this document, created for a navigation, is to become, until it does.
-    GC::Ptr<HTML::LocalNavigable> navigable_awaiting_activation() const;
-
     void set_needs_repaint(Badge<Node, Painting::BoxViewRepaintAccess, HTML::LocalNavigable, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
     {
         set_needs_repaint(should_invalidate_display_list);

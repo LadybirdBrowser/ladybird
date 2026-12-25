@@ -213,8 +213,8 @@ bool expose_experimental_interface(EnvironmentSettingsObject const& settings, St
         return true;
 
     // NB: A Window's interfaces are set up before it has a document to take the origin of.
-    auto origin = settings.creation_url.origin();
-    auto top_level_origin = settings.top_level_origin.value_or(origin);
+    auto origin = settings.creation_url().origin();
+    auto top_level_origin = settings.top_level_origin().value_or(origin);
     return current_loader_config()->config.exposes_experimental_interface(top_level_origin, origin, name);
 }
 

@@ -6,8 +6,8 @@
 
 //! Calling scripts, https://html.spec.whatwg.org/multipage/webappapis.html#calling-scripts, and the entry and incumbent
 //! concepts, https://html.spec.whatwg.org/multipage/webappapis.html#realms-settings-objects-global-objects, with the
-//! state of the surrounding agent that they keep. The environment settings objects themselves stay in C++, whose
-//! callers reach these algorithms through the exports at the end of the module.
+//! state of the surrounding agent that they keep. C++ callers reach these algorithms, and those of the environment
+//! settings objects, through the exports at the end of the module.
 
 use core::cell::{OnceCell, RefCell};
 use core::ffi::c_void;
@@ -21,7 +21,8 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, OwnedExecutionContext,
     Realm, ScriptOrModule, SharedArrayBufferBinding, Trace, Vm, wrappable_of,
 };
-use liburl_rust::Url;
+use liburl_rust::{FfiOrigin, RustUrl, Url};
+use libweb_rust::html::environments::EnvironmentSettingsObjectCore;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
@@ -37,10 +38,6 @@ use crate::html::microtask_queue::{EventLoopOfAgent, Microtask, perform_a_microt
 use crate::html::window_proxy::ensure_window_proxy_object;
 
 unsafe extern "C" {
-    /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, a RealmExecutionContext cell
-    /// that the settings object keeps alive and holds in a pointer at that offset.
-    static web_html_environment_settings_object_realm_execution_context_offset: usize;
-
     fn web_html_is_scripting_disabled(settings_object: *mut c_void) -> bool;
     /// Whether the process hosts the pages of an extension.
     fn web_extensions_process_hosts_extension_pages() -> bool;
@@ -175,12 +172,10 @@ pub(crate) fn realm_execution_context(settings: &CppEnvironmentSettingsObject) -
 pub(crate) unsafe fn realm_execution_context_of_raw_settings_object(
     settings: *mut c_void,
 ) -> NonNull<ExecutionContext> {
-    // SAFETY: The caller passes a live settings object, which keeps its realm execution context alive and holds it in
-    //         a pointer at that offset from its construction on.
+    // SAFETY: The caller passes a live settings object, which keeps its realm execution context alive.
     unsafe {
-        let offset = web_html_environment_settings_object_realm_execution_context_offset;
-        let cell = settings.byte_add(offset).cast::<*mut c_void>().read();
-        realm_execution_context_of_cell(NonNull::new(cell).expect("a settings object has a realm execution context"))
+        let settings = NonNull::new(settings).expect("a live settings object is not null");
+        realm_execution_context_of_cell(EnvironmentSettingsObjectCore::of(settings).realm_execution_context())
     }
 }
 
@@ -477,6 +472,68 @@ pub extern "C" fn web_html_entry_settings_object() -> *mut c_void {
 pub extern "C" fn web_html_current_settings_object() -> *mut c_void {
     let vm = Vm::of_this_thread();
     current_settings_object(vm).as_ptr()
+}
+
+/// CppEnvironmentSettingsObject::api_base_url(), for C++.
+///
+/// # Safety
+///
+/// `on_url` must take `url` and a URL::FFI::RustUrl, which is lent for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_environment_settings_object_api_base_url(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    url: *mut c_void,
+    on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
+) {
+    let api_base_url = CppEnvironmentSettingsObject::from_lent(settings).api_base_url();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { on_url(url, &RustUrl::from_url(&api_base_url)) };
+}
+
+/// CppEnvironmentSettingsObject::origin(), for C++.
+///
+/// # Safety
+///
+/// `on_origin` must take `context` and a URL::FFI::FfiOrigin, which is lent for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_environment_settings_object_origin(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    context: *mut c_void,
+    on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+) {
+    let origin = CppEnvironmentSettingsObject::from_lent(settings).origin();
+    // SAFETY: Guaranteed by the caller.
+    FfiOrigin::with_origin(&origin, |origin| unsafe { on_origin(context, origin) });
+}
+
+/// CppEnvironmentSettingsObject::has_cross_site_ancestor(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_environment_settings_object_has_cross_site_ancestor(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> bool {
+    CppEnvironmentSettingsObject::from_lent(settings).has_cross_site_ancestor()
+}
+
+/// CppEnvironmentSettingsObject::cross_origin_isolated_capability(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_environment_settings_object_cross_origin_isolated_capability(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> bool {
+    CppEnvironmentSettingsObject::from_lent(settings).cross_origin_isolated_capability()
+}
+
+/// CppEnvironmentSettingsObject::time_origin(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_environment_settings_object_time_origin(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> f64 {
+    CppEnvironmentSettingsObject::from_lent(settings).time_origin()
+}
+
+/// CppEnvironmentSettingsObject::is_secure_context(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_is_secure_context(settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>) -> bool {
+    CppEnvironmentSettingsObject::from_lent(settings).is_secure_context()
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm

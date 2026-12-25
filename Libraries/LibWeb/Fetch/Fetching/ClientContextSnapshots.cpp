@@ -83,7 +83,7 @@ static Optional<URL::URL> referrer_source_of_client(HTML::EnvironmentSettingsObj
     }
 
     // 3. Otherwise, let referrerSource be environment’s creation URL.
-    return environment.creation_url;
+    return environment.creation_url();
 }
 
 static bool is_one_of_the_pages_of_the_browser(DOM::Document const& document)
@@ -138,7 +138,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .navigable_id = navigable ? navigable->id() : Optional<HTML::CrossProcessId> {},
         .top_level_traversable_id = navigable ? navigable->top_level_traversable()->id() : Optional<HTML::CrossProcessId> {},
         .document_id = window ? window->associated_document().optional_id() : Optional<HTML::CrossProcessId> {},
-        .id = client.id,
+        .id = client.id(),
         .active_service_worker = client.active_service_worker.map([](auto const& service_worker) { return service_worker.id; }),
         .referrer_source = referrer_source_of_client(client),
         .content_blocker_source_url = document ? document->fallback_base_url() : client.api_base_url(),
@@ -160,7 +160,7 @@ NonnullRefPtr<Infrastructure::ReservedClientContextSnapshot const> snapshot_rese
     using Context = Infrastructure::ReservedClientContext;
 
     return make_ref_counted<Infrastructure::ReservedClientContextSnapshot>(Context {
-        .id = reserved_client.id,
+        .id = reserved_client.id(),
         .environment = reserved_client.serialized_environment(),
         .is_secure_context = HTML::is_secure_context(reserved_client) ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
         .kind = settings_object_context(reserved_client),

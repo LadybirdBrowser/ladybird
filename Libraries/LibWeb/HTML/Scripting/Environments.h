@@ -9,12 +9,12 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <AK/Utf16View.h>
 #include <LibFetch/Fetch/Infrastructure/KeepaliveQuotaAccountant.h>
 #include <LibFetch/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
 #include <LibGC/Cell.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
 #include <LibWeb/Forward.h>
@@ -43,30 +43,37 @@ enum class RunScriptDecision {
 struct WEB_API EnvironmentSettingsObject : public GC::Cell {
     GC_CELL(EnvironmentSettingsObject, GC::Cell);
 
+protected:
+    // NB: The state that Rust reads, see Rust/src/html/environments.rs, which must come first.
+    DOM::RustFFI::EnvironmentSettingsObjectCore m_core;
+
 public:
+    virtual ~EnvironmentSettingsObject() override;
+
     virtual void finalize() override;
 
-    // An id https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
-    EnvironmentId id;
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
+    EnvironmentId id() const;
+    void set_id(EnvironmentId const&);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-creation-url
-    URL::URL creation_url;
+    URL::URL creation_url() const;
+    void set_creation_url(URL::URL const&);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-top-level-creation-url
-    // Null or a URL that represents the creation URL of the "top-level" environment. It is null for workers and worklets.
-    Optional<URL::URL> top_level_creation_url;
+    Optional<URL::URL> top_level_creation_url() const;
+    void set_top_level_creation_url(Optional<URL::URL> const&);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-top-level-origin
-    // A for now implementation-defined value, null, or an origin. For a "top-level" potential execution environment it is null
-    // (i.e., when there is no response yet); otherwise it is the "top-level" environment's origin. For a dedicated worker or worklet
-    // it is the top-level origin of its creator. For a shared or service worker it is an implementation-defined value.
-    Optional<URL::Origin> top_level_origin;
+    Optional<URL::Origin> top_level_origin() const;
+    void set_top_level_origin(Optional<URL::Origin> const&);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-active-service-worker
     Optional<ServiceWorker::ServiceWorkerDescriptor> active_service_worker;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-execution-ready-flag
-    bool execution_ready { false };
+    bool execution_ready() const { return m_core.execution_ready; }
+    void set_execution_ready(bool execution_ready) { m_core.execution_ready = execution_ready; }
 
     [[nodiscard]] SerializedEnvironment serialized_environment() const;
 
@@ -76,36 +83,28 @@ public:
     virtual GC::Ptr<DOM::Document> responsible_document() = 0;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#api-base-url
-    virtual URL::URL api_base_url() const = 0;
+    URL::URL api_base_url() const;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-origin
-    virtual URL::Origin origin() const = 0;
+    virtual URL::Origin origin() const;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-has-cross-site-ancestor
-    virtual bool has_cross_site_ancestor() const = 0;
+    bool has_cross_site_ancestor() const;
 
     // A policy container https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-policy-container
     virtual NonnullRefPtr<PolicyContainer> policy_container() const = 0;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-cross-origin-isolated-capability
-    virtual CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability() const = 0;
+    CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability() const;
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#agent-cluster
-    // AD-HOC: We don't model agent clusters — this names the one the realm's agent belongs to, so that a
-    //         SharedArrayBuffer can be kept from leaving it. A window's is the UI process's, which obtains its agent;
-    //         a dedicated worker's or a worklet's is its owner's; and a shared or service worker agent names a cluster
-    //         of its own. An empty value names no cluster at all, and so matches none.
-    virtual Optional<u64> agent_cluster_id() const = 0;
+    // https://tc39.es/ecma262/#sec-agent-clusters
+    Optional<u64> agent_cluster_id() const { return m_core.has_agent_cluster_id ? m_core.agent_cluster_id : Optional<u64> {}; }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#agent-cluster-cross-origin-isolation
-    // Of the agent cluster agent_cluster_id names.
-    virtual CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode() const = 0;
+    CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode() const { return m_core.agent_cluster_cross_origin_isolation_mode; }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-time-origin
-    virtual double time_origin() const = 0;
-
-    Optional<URL::URL> parse_url(Utf16View);
-    Optional<URL::URL> encoding_parse_url(Utf16View);
+    double time_origin() const;
 
     Page& page();
     // NB: The [[HostDefined]] field of the principal realm, which every realm of a wrapper world for the global names.
@@ -122,9 +121,6 @@ public:
     SerializedEnvironmentSettingsObject serialize();
     HostedEnvironmentSettings settings_for_the_hub();
 
-    [[nodiscard]] bool discarded() const { return m_discarded; }
-    void set_discarded(bool b) { m_discarded = b; }
-
     // https://html.spec.whatwg.org/multipage/webappapis.html#environment-discarding-steps
     void discard_environment();
 
@@ -132,36 +128,13 @@ public:
     void remove_owned_worker_agent(WorkerAgentParent&);
     void release_owned_worker_agents();
 
-    // FIXME: This method below is from HighResolutionTime spec in section 3. Section for Specification Authors.
-    // The following other methods are currently not supported:
-    // `current relative timestamp`     https://www.w3.org/TR/hr-time-3/#dfn-current-relative-timestamp
-    // `current monotonic time`         https://www.w3.org/TR/hr-time-3/#dfn-current-monotonic-time
-    // `current coarsened wall time`    https://www.w3.org/TR/hr-time-3/#dfn-current-wall-time
-
-    // https://w3c.github.io/hr-time/#dfn-eso-current-wall-time
-    HighResolutionTime::DOMHighResTimeStamp current_wall_time() const
-    {
-        // An environment settings object settingsObject's current wall time is the result of the following steps:
-
-        // 1. Let unsafeWallTime be the wall clock's unsafe current time.
-        auto unsafe_walltime = HighResolutionTime::wall_clock_unsafe_current_time();
-
-        // 2. Return the result of calling coarsen time with unsafeWallTime and settingsObject's cross-origin isolated capability.
-        return HighResolutionTime::coarsen_time(unsafe_walltime, cross_origin_isolated_capability());
-    }
-
-    // NB: The Rust bindings read the realm execution context at this offset.
-    static size_t realm_execution_context_offset() { return offsetof(EnvironmentSettingsObject, m_realm_execution_context); }
-
 protected:
-    explicit EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context);
+    // NB: The settings object takes ownership of the state.
+    EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context, GC::Ref<DOM::EventTarget> global_scope, DOM::RustFFI::EnvironmentSettingsObjectState*, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
 private:
-    // https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
-    // NB: A cell from Bindings::create_a_new_javascript_realm(), which only the Rust bindings read.
-    GC::Ref<GC::Cell> m_realm_execution_context;
     EnvironmentSettingsObjectAddress m_address;
 
     GC::Ptr<EventLoop> m_responsible_event_loop;
@@ -170,10 +143,6 @@ private:
     // A fetch group holds an ordered list of fetch records
     Fetch::Infrastructure::FetchRecord::List m_fetch_group;
     NonnullRefPtr<Fetch::Infrastructure::KeepaliveQuotaAccountant> m_keepalive_quota_accountant;
-
-    // https://w3c.github.io/ServiceWorker/#service-worker-client-discarded-flag
-    // A service worker client has an associated discarded flag. It is initially unset.
-    bool m_discarded { false };
 
     Vector<GC::Ref<WorkerAgentParent>> m_owned_worker_agents;
 };

@@ -34,7 +34,7 @@ public:
     {
         // NB: The named properties of the window, which script looks up as it sets a global, come from a document.
         auto& settings = principal_settings();
-        auto document = Web::DOM::Document::create(settings.page(), *m_window, settings.creation_url);
+        auto document = Web::DOM::Document::create(settings.page(), *m_window, settings.creation_url());
         m_window->set_associated_document(document);
         document->set_window(*m_window);
     }
