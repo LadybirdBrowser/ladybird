@@ -167,22 +167,22 @@
 
     // An event of the API, whose listeners run in the order they were added.
     // NB: The listeners are the keys of a Map, as arrays use built-ins that the page can change, such as their iterator.
-    function makeEvent() {
+    function makeEvent(wrapListener = null) {
         const listeners = new MapConstructor();
         return {
             // The listeners as they are now, in their order, which listeners that are added or removed later keep.
             snapshot() {
                 const snapshot = new MapConstructor();
-                call(MapPrototypeForEach, listeners, (value, listener) =>
-                    call(MapPrototypeSet, snapshot, listener, true)
-                );
+                call(MapPrototypeForEach, listeners, listener => call(MapPrototypeSet, snapshot, listener, true));
                 return snapshot;
             },
             event: {
-                addListener(listener) {
+                addListener(listener, filter = undefined) {
                     if (typeof listener !== "function")
                         throw new TypeErrorConstructor("The listener must be a function");
-                    call(MapPrototypeSet, listeners, listener, true);
+                    if (call(MapPrototypeHas, listeners, listener)) return;
+                    const callback = wrapListener === null ? listener : wrapListener(listener, filter);
+                    call(MapPrototypeSet, listeners, listener, callback);
                 },
                 removeListener(listener) {
                     call(MapPrototypeDelete, listeners, listener);
@@ -253,11 +253,42 @@
         call(ArrayPrototypePush, hubEventNames, ["tabs", tabsEventNames[i]]);
     for (let i = 0; i < windowsEventNames.length; ++i)
         call(ArrayPrototypePush, hubEventNames, ["windows", windowsEventNames[i]]);
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated
+    // Keep the filter as it was at registration. A listener receives only the changes it asked for.
+    function wrapTabUpdateListener(listener, filter) {
+        if (filter == null) return listener;
+        if (typeof filter !== "object" || ArrayIsArray(filter))
+            throw new TypeErrorConstructor("The filter must be an object");
+        const properties = filter.properties;
+        if (properties == null) return listener;
+        if (!ArrayIsArray(properties)) throw new TypeErrorConstructor("properties is not an array");
+        const wanted = new MapConstructor();
+        for (let i = 0; i < properties.length; ++i) {
+            const property = properties[i];
+            if (!call(ArrayPrototypeIncludes, schemaEnums.tabs.UpdatePropertyName, property))
+                throw new TypeErrorConstructor(`${property} is not a tab update property`);
+            call(MapPrototypeSet, wanted, property, true);
+        }
+        return (tabId, changes, tab) => {
+            const keys = ObjectKeys(changes);
+            const filtered = {};
+            let matched = false;
+            for (let i = 0; i < keys.length; ++i) {
+                const key = keys[i];
+                if (!call(MapPrototypeHas, wanted, key)) continue;
+                filtered[key] = changes[key];
+                matched = true;
+            }
+            if (matched) call(listener, undefined, tabId, filtered, tab);
+        };
+    }
+
     const tabsEvents = new MapConstructor();
     for (let i = 0; i < hubEventNames.length; ++i) {
         const namespace = hubEventNames[i][0];
         const eventName = hubEventNames[i][1];
-        const tabsEvent = makeEvent();
+        const tabsEvent = makeEvent(eventName === "onUpdated" ? wrapTabUpdateListener : null);
         const event = tabsEvent.event;
         const tellHub = functionName =>
             call(PromisePrototypeThen, request(namespace, functionName, [eventName]), undefined, error =>
@@ -266,9 +297,9 @@
         const addListener = event.addListener;
         const removeListener = event.removeListener;
         const hasListeners = event.hasListeners;
-        event.addListener = listener => {
+        event.addListener = (listener, filter = undefined) => {
             const hadListeners = call(hasListeners, event);
-            call(addListener, event, listener);
+            call(addListener, event, listener, filter);
             if (!hadListeners && call(hasListeners, event)) tellHub("addListener");
         };
         event.removeListener = listener => {

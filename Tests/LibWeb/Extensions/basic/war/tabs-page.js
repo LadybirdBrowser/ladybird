@@ -78,6 +78,15 @@ addEventListener("message", async event => {
         `query: by URL ${byUrl.filter(each => each.id === tab.id).length}, by title ${byTitle.map(each => each.id === tab.id)}`
     );
 
+    const properties = ["status"];
+    const statusUpdates = [];
+    const onStatus = (tabId, changes) => {
+        if (tabId === tab.id) statusUpdates.push(changes);
+    };
+    browser.tabs.onUpdated.addListener(onStatus, { properties });
+    properties.push("mutedInfo");
+    chrome.tabs.onUpdated.addListener(onStatus);
+
     const updated = await browser.tabs.update(tab.id, { url: second });
     report(`update: ${updated.id === tab.id}`);
     report(`updated: ${(await complete(tab.id, second)).tab.title.replace(id, "ID")}`);
@@ -139,6 +148,16 @@ addEventListener("message", async event => {
         (name, tabId, details) => name === "onUpdated" && tabId === tab.id && "mutedInfo" in details.changeInfo
     );
     report(`onUpdated mutedInfo: ${JSON.stringify(mutedUpdate.changeInfo.mutedInfo)}`);
+
+    report(
+        `onUpdated properties: complete ${statusUpdates.some(change => change.status === "complete")}, only status ${statusUpdates.every(change => Object.keys(change).join() === "status")}`
+    );
+    browser.tabs.onUpdated.removeListener(onStatus);
+    try {
+        browser.tabs.onUpdated.addListener(onStatus, { properties: ["bogus"] });
+    } catch (error) {
+        report(`onUpdated invalid property: ${error.name}, registered ${browser.tabs.onUpdated.hasListener(onStatus)}`);
+    }
 
     const copy = await browser.tabs.duplicate(tab.id, { active: false });
     ownTabs.add(copy.id);
