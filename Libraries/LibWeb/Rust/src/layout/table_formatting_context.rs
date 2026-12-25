@@ -961,8 +961,8 @@ pub(crate) fn calculate_table_grid<T: TableTree>(tree: &T, table: Node, missing_
             let column_span = tree.table_column_span(cell_box);
             let mut row_span = tree.table_row_span(cell_box);
             if row_span == 0 {
-                // Downward-growing cells remain deliberately unimplemented.
-                row_span = 1;
+                // The cell grows downward, until finish_row_group() ends it.
+                row_span = usize::MAX - current_row;
             }
             *column_count = (*column_count).max(current_column + column_span);
             occupancy.cover_cell(current_column..current_column + column_span, current_row, row_span);
