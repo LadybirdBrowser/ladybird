@@ -53,22 +53,21 @@ impl Batch {
 }
 
 impl Canvas2DStream {
-    /// Appends a command for the canvas, which reads the pixels of `canvas_read`, if any.
+    /// Has `write` append the record of a command for the canvas, which reads the pixels of `canvas_read`, if any.
     pub(crate) fn append_command(
         &mut self,
         connection_serial: u64,
         canvas_id: CanvasId,
-        record: &[u8],
         canvas_read: Option<CanvasId>,
+        write: impl FnOnce(&mut Vec<u8>),
     ) {
         let batch = &mut self.pending;
         let canvas = (connection_serial, canvas_id);
         let canvas_read = canvas_read.map(|canvas_read| (connection_serial, canvas_read));
-        batch
-            .segments
-            .append_command(canvas, record, canvas_read, self.tape_capacity_hint);
         batch.command_count += 1;
-        batch.tape_size += record.len();
+        batch.tape_size += batch
+            .segments
+            .append_command(canvas, canvas_read, self.tape_capacity_hint, write);
     }
 
     /// Marks the canvas as presentable once the commands that the stream holds for it are played.

@@ -251,11 +251,11 @@ impl Transport for CompositorTransport {
         }
     }
 
-    fn append_command(&self, record: &[u8], canvas_read: Option<CanvasId>) {
+    fn append_command(&self, canvas_read: Option<CanvasId>, write: impl FnOnce(&mut Vec<u8>)) {
         let canvas_id = self.recording_canvas_id();
         self.stream
             .borrow_mut()
-            .append_command(self.connection_serial, canvas_id, record, canvas_read);
+            .append_command(self.connection_serial, canvas_id, canvas_read, write);
     }
 
     fn add_font(&self, font: &FontHandle) -> FontResourceId {
