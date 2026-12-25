@@ -410,7 +410,7 @@ impl Op<'_> {
                     ElementsKind::TypedArray(_) => I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Pointer]),
                     _ => I::POINTER_INT32,
                 };
-                OpInfo::pure(inputs).with_properties(P::reading(Locations::ELEMENTS))
+                OpInfo::pure(inputs).with_properties(P::reading(kind.locations()))
             }
             // NB: Stores within the bounds change no element count.
             Op::StoreElementAt { kind } => {
@@ -423,13 +423,12 @@ impl Op<'_> {
                     }
                     _ => I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Tagged]),
                 };
-                OpInfo::pure(inputs).with_properties(P::writing(Locations::ELEMENTS))
+                OpInfo::pure(inputs).with_properties(P::writing(kind.locations()))
             }
-            // NB: DataViews and typed arrays may share their buffers, whose
-            //     bytes are all ELEMENTS.
+            // NB: DataViews and typed arrays may share their buffers.
             Op::LoadDataViewValue { .. } => {
                 OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Int32, Repr::Pointer]))
-                    .with_properties(P::reading(Locations::ELEMENTS))
+                    .with_properties(P::reading(Locations::BUFFER_BYTES))
             }
             Op::StoreDataViewValue { element } => {
                 let inputs = if element.is_float() {
@@ -437,7 +436,7 @@ impl Op<'_> {
                 } else {
                     I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Int32, Repr::Int32, Repr::Pointer])
                 };
-                OpInfo::pure(inputs).with_properties(P::writing(Locations::ELEMENTS))
+                OpInfo::pure(inputs).with_properties(P::writing(Locations::BUFFER_BYTES))
             }
             Op::AtomicsAccess { op, .. } => {
                 let inputs = match op.operand_count() {
@@ -446,7 +445,7 @@ impl Op<'_> {
                     _ => I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Int32, Repr::Int32, Repr::Pointer]),
                 };
                 OpInfo::pure(inputs).with_properties(P {
-                    reads: Locations::ELEMENTS,
+                    reads: Locations::BUFFER_BYTES,
                     writes: Locations::SYNCHRONIZED,
                     ..P::PURE
                 })

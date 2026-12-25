@@ -25,7 +25,8 @@ impl Locations {
     /// The shapes of objects, and with them their prototypes and which named
     /// properties they have.
     pub const SHAPES: Self = Self(1 << 2);
-    /// The values of indexed elements of objects.
+    /// The values of indexed elements of objects, but not those of typed
+    /// arrays, which are `BUFFER_BYTES`.
     pub const ELEMENTS: Self = Self(1 << 3);
     /// How objects store their elements: the kind of storage, how many
     /// elements there are and how many there is room for.
@@ -74,6 +75,9 @@ impl Locations {
     /// code that does neither may read the time zone once for all of it, as
     /// if the change came after it.
     pub const DATES: Self = Self(1 << 14);
+    /// The bytes of ArrayBuffers and SharedArrayBuffers, which typed arrays
+    /// and DataViews of a buffer share. No object stores its elements there.
+    pub const BUFFER_BYTES: Self = Self(1 << 15);
     /// Every location.
     pub const ALL: Self = Self(u16::MAX);
 
@@ -83,15 +87,15 @@ impl Locations {
     pub const ELEMENTS_AND_COUNTS: Self = Self::ELEMENTS.union(Self::ELEMENT_COUNTS);
     /// What an atomic access of compiled code writes (see `Op::AtomicsAccess`):
     /// it synchronizes the script with other threads, so it writes every
-    /// location that another thread may change. Those are the elements of
-    /// shared buffers, and the time zone in `DATES`. The other locations are
+    /// location that another thread may change. Those are the bytes of shared
+    /// buffers, and the time zone in `DATES`. The other locations are
     /// not: frames, objects, bindings, iterators, collections and the state of
     /// `Math.random` belong to this thread. The lengths in
     /// `TYPED_ARRAY_STORAGE` that another thread may change are those of
     /// growable SharedArrayBuffers, whose views compiled code never caches. Host
     /// fields change only outside compiled code. `HOST_TIME` and `INTERRUPT`
     /// are read only by the nodes that also write them.
-    pub const SYNCHRONIZED: Self = Self::ELEMENTS.union(Self::DATES);
+    pub const SYNCHRONIZED: Self = Self::BUFFER_BYTES.union(Self::DATES);
 
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -129,6 +133,7 @@ mod tests {
         assert!(Locations::NAMED.intersects(Locations::SHAPES));
         assert!(!Locations::NAMED.intersects(Locations::ELEMENTS_AND_COUNTS));
         assert!(!Locations::ELEMENTS.intersects(Locations::ELEMENT_COUNTS));
+        assert!(!Locations::ELEMENTS_AND_COUNTS.intersects(Locations::BUFFER_BYTES));
         assert!(Locations::ALL.intersects(Locations::GLOBAL_BINDINGS));
         assert!(Locations::NONE.is_empty() && !Locations::NONE.intersects(Locations::ALL));
         let mut locations = Locations::FRAME;
