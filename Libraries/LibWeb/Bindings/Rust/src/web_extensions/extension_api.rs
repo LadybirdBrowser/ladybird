@@ -14,18 +14,21 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use ak::Utf16String;
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferShared, ErrorKind, MarkedVec, NativeFunction, Object, PrimitiveString, PropertyKey,
-    ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm, call,
+    RawNativeFunction, ThrowCompletionOr, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm, call,
+    create_list_from_array_like,
 };
 use libweb_rust::dom::node_class::NodeClassId;
+use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 
 use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::{BufferSource, window_proxy_of_realm};
+use crate::bindings::conversions::{BufferSource, to_usv_string, window_proxy_of_realm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::realm_data::{realm_data, weak_map_in};
 use crate::bindings::world::with_call_context;
+use crate::bindings::world_boundary::web_native;
 use crate::html::exception_reporting::report_the_exception;
 use crate::html::scripts::javascript_state_of;
 use crate::html::structured_serialize::{serialize_storage_record, structured_deserialize_for_storage};
@@ -266,6 +269,46 @@ fn control_filter(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
         );
     }
     Ok(Value::UNDEFINED)
+}
+
+// Compile a tabs.onUpdated URL filter once, using the same match patterns as tabs.query().
+fn compile_tab_url_filter(vm: &Vm) -> ThrowCompletionOr<Value> {
+    struct Filter(MatchPatternSet);
+
+    // SAFETY: Match patterns contain no GC cells.
+    unsafe impl Trace for Filter {
+        fn trace(&self, _: &mut Visitor) {}
+    }
+
+    let urls = create_list_from_array_like(vm, vm.argument(0), None)?;
+    let mut patterns = Vec::with_capacity(urls.len());
+    for &url in urls.values().iter() {
+        if !url.is_string() {
+            return vm.throw_completion_with_utf16_message(
+                ErrorKind::TypeError,
+                Utf16String::from_utf8("A URL pattern is not a string"),
+            );
+        }
+        patterns.push(to_usv_string(vm, url)?.to_utf8());
+    }
+    let host = to_usv_string(vm, vm.argument(1))?.to_utf8();
+    let patterns = match MatchPatternSet::parse_documents(patterns.iter().map(String::as_str), &host) {
+        Ok(patterns) => patterns,
+        Err(error) => {
+            return vm.throw_completion_with_utf16_message(ErrorKind::TypeError, Utf16String::from_utf8(&error));
+        }
+    };
+    let matches = NativeFunction::create_anonymous(
+        vm,
+        Filter(patterns),
+        |vm, filter| {
+            let url = to_usv_string(vm, vm.argument(0))?.to_utf8();
+            let url = liburl_rust::basic_parse(&url, liburl_rust::BasicParseOptions::new());
+            Ok(Value::from_bool(url.is_some_and(|url| filter.0.matches(&url))))
+        },
+        1,
+    );
+    Ok(Value::from_object(matches.upcast::<Object>()))
 }
 
 // nextMenuItemId(): the ID of a menu item that a page made without one. The pages of an extension run in one process,
@@ -644,6 +687,15 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
                 0,
             );
             arguments.push(Value::from_object(current_window_id.upcast::<Object>()));
+            arguments.push(Value::from_object(RawNativeFunction::create(
+                vm,
+                web_native!(compile_tab_url_filter),
+                2,
+                &PropertyKey::from_utf8("compileTabUrlFilter"),
+                Some(realm),
+                None,
+                None,
+            )));
         }
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
