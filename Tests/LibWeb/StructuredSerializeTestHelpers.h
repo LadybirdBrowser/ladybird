@@ -416,7 +416,7 @@ inline TestWindow& principal_test_window()
 
         auto& window = *principal_test_window->window;
         auto& settings = window.relevant_settings_object();
-        auto document = Web::DOM::Document::create(settings.page(), window, settings.creation_url);
+        auto document = Web::DOM::Document::create(settings.page(), window, settings.creation_url());
         window.set_associated_document(document);
         document->set_window(window);
 

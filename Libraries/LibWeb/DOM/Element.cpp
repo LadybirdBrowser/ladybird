@@ -2709,12 +2709,6 @@ void web_dom_document_blob_url_entry_origin(Node* document, void const* rust_url
         URL::RustIntegration::lend_origin_to_ffi(entry->origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
-void web_dom_element_top_level_origin(Node* element, void* context, ReceiveLentValue receive)
-{
-    if (auto const& origin = HTML::relevant_settings_object(*element).top_level_origin; origin.has_value())
-        URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
-}
-
 u32 web_dom_document_active_sandboxing_flag_set(Node* document)
 {
     return to_underlying(as<Document>(*document).active_sandboxing_flag_set());

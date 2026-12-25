@@ -20,6 +20,7 @@ class WEBCOMMON_API EnvironmentId {
 public:
     static EnvironmentId generate();
     static EnvironmentId from_uuid_bytes(Array<u8, 16>);
+    static EnvironmentId from_string(String value) { return EnvironmentId { move(value) }; }
 
     EnvironmentId() = default;
 

@@ -20,6 +20,7 @@ use libweb_rust::dom::event_target::{
 use libweb_rust::html::window::WindowCore;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable};
@@ -194,6 +195,12 @@ impl CppWindow {
         // NB: That of its relevant settings object, which is the realm of its wrapper in the main world.
         // SAFETY: The Window is live.
         unsafe { principal_realm_of_window(self.0.non_null()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
+    pub(crate) fn relevant_settings_object(&self) -> CppEnvironmentSettingsObject {
+        // SAFETY: The Window keeps its settings object alive.
+        unsafe { CppEnvironmentSettingsObject::from_raw(self.core().relevant_settings_object().as_ptr()) }
     }
 
     /// The Window as an EventTarget.

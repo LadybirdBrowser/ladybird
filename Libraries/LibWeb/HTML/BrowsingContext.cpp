@@ -148,7 +148,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
     auto top_level_creation_url = [&] {
         // 1. If embedder is non-null, then return embedder's relevant settings object's top-level creation URL.
         if (embedder)
-            return relevant_settings_object(*embedder).top_level_creation_url.value();
+            return relevant_settings_object(*embedder).top_level_creation_url().value();
 
         // 2. If creator is non-null, then return creator's relevant settings object's top-level creation URL.
         // AD-HOC: A popup does not take its creator's top-level creation URL: https://github.com/whatwg/html/pull/13110
@@ -158,7 +158,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
     }();
 
     // 12. Let topLevelOrigin be origin if embedder is null; otherwise embedder's relevant settings object's top-level origin.
-    auto top_level_origin = !embedder ? origin : relevant_settings_object(*embedder).top_level_origin.value();
+    auto top_level_origin = !embedder ? origin : relevant_settings_object(*embedder).top_level_origin().value();
 
     // 13. Set up a window environment settings object with about:blank, realm execution context, null, topLevelCreationURL, and topLevelOrigin.
     WindowEnvironmentSettingsObject::setup(
@@ -267,7 +267,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
         document->set_policy_container(creator->policy_container()->clone());
 
         // 3. If creator's origin is same origin with creator's relevant settings object's top-level origin,
-        if (creator->origin().is_same_origin(creator->relevant_settings_object().top_level_origin.value())) {
+        if (creator->origin().is_same_origin(creator->relevant_settings_object().top_level_origin().value())) {
             // then set document's opener policy to creator's browsing context's top-level browsing context's active document's opener policy.
             // NB: That document is the top-level traversable's active document, which the traversable answers for
             //     a document hosted in another process.
@@ -278,7 +278,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
 
     // 20. Assert: document's URL and document's relevant settings object's creation URL are about:blank.
     VERIFY(document->url() == URL::about_blank());
-    VERIFY(document->relevant_settings_object().creation_url == URL::about_blank());
+    VERIFY(document->relevant_settings_object().creation_url() == URL::about_blank());
 
     // AD-HOC: A document of a WebExtension's origin gets the extension's API before any script of it runs.
     WebExtensions::document_was_created(*document);

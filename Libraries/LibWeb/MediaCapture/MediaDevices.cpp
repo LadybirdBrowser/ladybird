@@ -223,7 +223,7 @@ void web_media_devices_for_each_device(Bindings::MediaDeviceKind kind, void* dev
 
 void web_media_devices_request_device_id_salt(HTML::Window* window, void* salt, void (*on_salt)(void*, ReadonlySpan<u8>))
 {
-    auto bytes = window->page().client().page_did_request_media_device_salt(HTML::relevant_settings_object(*window).id);
+    auto bytes = window->page().client().page_did_request_media_device_salt(HTML::relevant_settings_object(*window).id());
     on_salt(salt, bytes.bytes());
 }
 

@@ -34,17 +34,6 @@ use crate::html::environments::{
 use crate::html::microtask_queue::verify_script_is_allowed;
 use libweb_rust::dom::bindings::ListenerCallback;
 
-unsafe extern "C" {
-    /// Whether the origins of the settings objects are same origin-domain.
-    fn web_bindings_settings_objects_are_same_origin_domain(
-        settings_object: *mut c_void,
-        other_settings_object: *mut c_void,
-    ) -> bool;
-
-    /// Whether the settings object is that of a Window whose associated Document is not fully active.
-    fn web_bindings_is_settings_object_of_inactive_window(settings_object: *mut c_void) -> bool;
-}
-
 /// The offset of the callback context in a WebIDL::CallbackType, at which CallbackType.cpp reads it.
 const CALLBACK_CONTEXT_OFFSET: usize = 12;
 
@@ -207,13 +196,8 @@ impl CallbackTypeData {
         // AD-HOC: This also applies to a cross-origin WindowProxy or Location itself, whose relevant realm the
         //         specification would enter. See https://github.com/whatwg/webidl/issues/1640.
         let callback_context = self.callback_context();
-        // SAFETY: Both settings objects are live.
-        if unsafe {
-            web_bindings_settings_objects_are_same_origin_domain(
-                settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
-                callback_context.as_ptr(),
-            )
-        } {
+        let origin = settings_object_of_realm(Vm::of_this_thread(), realm).origin();
+        if origin.is_same_origin_domain(&callback_context.origin()) {
             return realm;
         }
         callback_context.realm()
@@ -243,10 +227,7 @@ impl CallbackTypeData {
         let stored_settings = self.callback_context();
 
         // AD-HOC: See CallbackTypeData::invoke().
-        // SAFETY: The settings object is live.
-        if refuse_from_inactive_window
-            && unsafe { web_bindings_is_settings_object_of_inactive_window(relevant_settings.as_ptr()) }
-        {
+        if refuse_from_inactive_window && relevant_settings.is_of_inactive_window() {
             return Err(Exception::Dom(
                 "NotSupportedError",
                 ak::Utf16String::from_utf8("Cannot run a callback from a window whose document is not fully active"),

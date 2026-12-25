@@ -19,16 +19,12 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 
 #[cfg(not(test))]
 unsafe extern "C" {
+    /// Steps 2 to 4 of obtaining a storage key, for a key whose origin is `key_origin`.
     fn web_storage_api_obtain_a_storage_key(
-        environment: *mut c_void,
+        key_origin: &FfiOrigin,
         ctx: *mut c_void,
         on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
     ) -> bool;
-    fn web_storage_api_obtain_a_storage_key_for_non_storage_purposes(
-        environment: *mut c_void,
-        ctx: *mut c_void,
-        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
-    );
 }
 
 // https://storage.spec.whatwg.org/#storage-keys
@@ -57,25 +53,25 @@ unsafe extern "C" fn on_origin(ctx: *mut c_void, ffi_origin: *const FfiOrigin) {
 /// https://storage.spec.whatwg.org/#obtain-a-storage-key
 #[cfg(not(test))]
 pub(crate) fn obtain_a_storage_key(environment: &CppEnvironmentSettingsObject) -> Option<StorageKey> {
+    // 1. Let key be the result of running obtain a storage key for non-storage purposes with environment.
+    let key = obtain_a_storage_key_for_non_storage_purposes(environment);
+
+    // NB: C++ runs the remaining steps, which it also needs for an origin alone.
     let mut origin: Option<Origin> = None;
-    // SAFETY: The environment settings object is live, and the origin outlives the call.
-    unsafe { web_storage_api_obtain_a_storage_key(environment.as_ptr(), (&raw mut origin).cast(), on_origin) };
+    // SAFETY: The origin of the key is lent for the call, which the origin outlives.
+    FfiOrigin::with_origin(&key.origin, |key_origin| unsafe {
+        web_storage_api_obtain_a_storage_key(key_origin, (&raw mut origin).cast(), on_origin)
+    });
     origin.map(|origin| StorageKey { origin })
 }
 
 /// https://storage.spec.whatwg.org/#obtain-a-storage-key-for-non-storage-purposes
 #[cfg(not(test))]
 pub(crate) fn obtain_a_storage_key_for_non_storage_purposes(environment: &CppEnvironmentSettingsObject) -> StorageKey {
-    let mut origin: Option<Origin> = None;
-    // SAFETY: The environment settings object is live, and the origin outlives the call.
-    unsafe {
-        web_storage_api_obtain_a_storage_key_for_non_storage_purposes(
-            environment.as_ptr(),
-            (&raw mut origin).cast(),
-            on_origin,
-        );
-    }
-    StorageKey {
-        origin: origin.expect("LibWeb lends the origin of the storage key"),
-    }
+    // 1. Let origin be environment’s origin if environment is an environment settings object; otherwise environment’s
+    //    creation URL’s origin.
+    let origin = environment.origin();
+
+    // 2. Return a tuple consisting of origin.
+    StorageKey { origin }
 }

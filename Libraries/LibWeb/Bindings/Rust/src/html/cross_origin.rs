@@ -22,17 +22,15 @@ use libjs_rust::api::{
 use crate::bindings::Exception;
 use crate::bindings::conversions::window_proxy_from_object;
 use crate::bindings::dom_event_target::WindowOrRemoteWindow;
-use crate::bindings::environment_settings_object::relevant_settings_object;
+use crate::bindings::environment_settings_object::{current_settings_object, relevant_settings_object};
 #[cfg(web_idl_bindings)]
 use crate::bindings::generated;
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{SecurityCheckType, implementation_if_wrapper};
 use crate::html::location::Location;
 use crate::html::window_proxy::window_proxy_core;
 
 unsafe extern "C" {
-    /// IsPlatformObjectSameOrigin(O), for a Window.
-    fn web_html_is_platform_object_same_origin(window: *mut c_void) -> bool;
-
     /// A new, empty HTML::CrossOriginPropertyDescriptorMap.
     fn web_html_create_cross_origin_property_descriptor_map() -> NonNull<c_void>;
 
@@ -216,10 +214,17 @@ pub(crate) fn is_platform_object_same_origin(window: WindowOrRemoteWindow) -> bo
     // 1. Return true if the current settings object's origin is same origin-domain with O's relevant settings object's
     //    origin, and false otherwise.
     match window {
-        // SAFETY: The Window is live.
-        WindowOrRemoteWindow::Window(window) => unsafe {
-            web_html_is_platform_object_same_origin(NonNull::from(window.cell()).as_ptr().cast())
-        },
+        WindowOrRemoteWindow::Window(window) => {
+            // SAFETY: The Window is live.
+            let window = unsafe { CppWindow::from_raw(NonNull::from(window.cell()).as_ptr().cast()) };
+            let current_settings_object = current_settings_object(Vm::of_this_thread());
+            let relevant_settings_object = window.relevant_settings_object();
+            // OPTIMIZATION: An origin is same origin-domain with itself.
+            current_settings_object.as_ptr() == relevant_settings_object.as_ptr()
+                || current_settings_object
+                    .origin()
+                    .is_same_origin_domain(&relevant_settings_object.origin())
+        }
         // NB: O's relevant settings object lives in the process hosting the Window. A document same origin-domain with
         //     it is hosted there too, so no document of this process is.
         WindowOrRemoteWindow::RemoteWindow(_) => false,

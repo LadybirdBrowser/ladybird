@@ -33,7 +33,7 @@ void indexed_db_did_receive_events(u64 client_id, ReadonlyBytes events)
 
 bool web_indexed_db_client_connect(IndexedDBClient* client, u64 page_id, HTML::EnvironmentSettingsObject* environment, u64* client_id)
 {
-    auto id = client->connect_to_indexed_db(PageId { page_id }, environment->id);
+    auto id = client->connect_to_indexed_db(PageId { page_id }, environment->id());
     if (!id.has_value())
         return false;
     *client_id = *id;

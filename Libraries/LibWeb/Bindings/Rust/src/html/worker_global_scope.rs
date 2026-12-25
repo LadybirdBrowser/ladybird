@@ -153,7 +153,7 @@ impl Owner {
         }
     }
 
-    fn relevant_settings_object_is_secure_context(&self) -> bool {
+    pub(crate) fn relevant_settings_object_is_secure_context(&self) -> bool {
         match self {
             Self::Document(document) => document.relevant_settings_object_is_secure_context,
             Self::WorkerGlobalScope(worker) => worker.relevant_settings_object_is_secure_context,
@@ -208,6 +208,11 @@ impl WorkerGlobalScope {
 
     pub(crate) fn url(&self) -> Url {
         self.url.borrow().clone().expect("a worker has a URL")
+    }
+
+    /// https://html.spec.whatwg.org/multipage/workers.html#concept-workerglobalscope-cross-origin-isolated-capability
+    pub(crate) fn cross_origin_isolated_capability(&self) -> bool {
+        self.cross_origin_isolated_capability.get()
     }
 
     pub(crate) fn name(&self) -> Utf16String {
@@ -529,13 +534,6 @@ pub extern "C" fn web_html_worker_global_scope_set_name(global_scope: WorkerGlob
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_worker_global_scope_cross_origin_isolated_capability(
-    global_scope: WorkerGlobalScopeRef,
-) -> bool {
-    global_scope.cross_origin_isolated_capability.get()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_html_worker_global_scope_set_cross_origin_isolated_capability(
     global_scope: WorkerGlobalScopeRef,
     cross_origin_isolated_capability: bool,
@@ -637,15 +635,6 @@ pub unsafe extern "C" fn web_html_worker_global_scope_append_worker_global_scope
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_worker_global_scope_clear_owner_set(global_scope: WorkerGlobalScopeRef) {
     global_scope.owner_set.borrow_mut().clear();
-}
-
-/// Whether the relevant settings object of the owner at the index of the owner set is a secure context.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_worker_global_scope_owner_is_secure_context(
-    global_scope: WorkerGlobalScopeRef,
-    index: usize,
-) -> bool {
-    global_scope.owner_set.borrow()[index].relevant_settings_object_is_secure_context()
 }
 
 /// Calls `on_origin` with the site for cookies of the worker, which it lends for the call.

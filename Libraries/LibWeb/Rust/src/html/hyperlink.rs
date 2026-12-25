@@ -57,6 +57,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
+use crate::html::environments::EnvironmentSettingsObjectCore;
 use crate::html::hover_link::update_hover_link;
 use crate::html::image::referrer_policy_attribute_state;
 use crate::html::microsyntaxes::code_units;
@@ -67,6 +68,7 @@ use crate::html::navigable::{
 use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::window::WindowCore;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::row_reads::RowIdentities;
 use crate::painting::image_map_areas::{AreaCoverage, AreaShape, PublishedImageMapArea};
@@ -84,8 +86,6 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
-    /// Calls `receive` with the top-level origin of the relevant settings object of `element`, if it has one.
-    fn web_dom_element_top_level_origin(element: RawNodeRef, context: *mut c_void, receive: ReceiveLentValue);
     /// Fires a download request navigate event at the navigation API of the relevant global object of `source_element`,
     /// and returns whether to continue. `url` is a URL::FFI::RustUrl, and `filename` the raw word of a string.
     fn web_html_fire_a_download_request_navigate_event(
@@ -1002,13 +1002,22 @@ pub(super) fn get_an_elements_noopener(
     });
     if let Some(blob_origin) = blob_origin {
         // 2. Let topLevelOrigin be element's relevant settings object's top-level origin.
-        // SAFETY: The element is live.
-        let top_level_origin: Origin =
-            receive_from(|context| unsafe { web_dom_element_top_level_origin(element, context, receive_origin) })
-                .expect("the settings object of a Window has a top-level origin");
+        let window = element
+            .document()
+            .window()
+            .expect("the document of a hyperlink has a Window");
+        // SAFETY: The document keeps its Window alive, which keeps its settings object alive.
+        let settings_object = unsafe {
+            let window = WindowCore::of(NonNull::from(window.cell()).cast());
+            EnvironmentSettingsObjectCore::of(window.relevant_settings_object())
+        };
+        let top_level_origin = settings_object.top_level_origin();
+        let top_level_origin = top_level_origin
+            .as_ref()
+            .expect("the settings object of a Window has a top-level origin");
 
         // 3. If blobOrigin is not same site with topLevelOrigin, then return true.
-        if !blob_origin.is_same_site(&top_level_origin) {
+        if !blob_origin.is_same_site(top_level_origin) {
             return true;
         }
     }

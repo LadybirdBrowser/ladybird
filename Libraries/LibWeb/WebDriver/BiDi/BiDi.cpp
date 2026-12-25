@@ -257,7 +257,7 @@ HTML::EnvironmentSettingsObject* web_bidi_active_document_settings(HTML::Navigab
     if (!document)
         return nullptr;
     auto& settings = document->relevant_settings_object();
-    execution_ready = settings.execution_ready;
+    execution_ready = settings.execution_ready();
     return &settings;
 }
 

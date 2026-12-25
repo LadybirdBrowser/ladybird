@@ -50,7 +50,6 @@ public:
     void set_url(URL::URL const&);
 
     // https://html.spec.whatwg.org/multipage/workers.html#concept-workerglobalscope-cross-origin-isolated-capability
-    bool cross_origin_isolated_capability() const;
     void set_cross_origin_isolated_capability(bool);
 
     void set_name(Utf16String const&);
@@ -73,7 +72,6 @@ public:
 
     void append_to_owner_set(Owner const&);
     void clear_owner_set();
-    bool owner_is_secure_context(size_t index) const;
 
 protected:
     explicit WorkerGlobalScope(GC::Ref<Web::Page>);

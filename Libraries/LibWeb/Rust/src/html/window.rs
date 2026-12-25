@@ -82,6 +82,15 @@ impl WindowCore {
             .map(|document| unsafe { NodeRef::from_pointer(document) })
     }
 
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
+    #[inline(always)]
+    pub fn relevant_settings_object(&self) -> NonNull<c_void> {
+        self.environment_settings_object
+            .0
+            .get()
+            .expect("a Window has a settings object once it is set up")
+    }
+
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window
     pub fn set_associated_document(&self, document: &NodeCell) {
         // SAFETY: The reference to the cell shows that it is live.

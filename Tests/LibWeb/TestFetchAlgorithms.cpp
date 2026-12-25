@@ -1509,7 +1509,7 @@ TEST_CASE(cors_preflight_cache_entries_are_used_and_cleared_only_in_their_sessio
 
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8001/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     auto& agent = Web::HTML::surrounding_agent();
     auto executor_for_session = [&](NonnullRefPtr<Web::Fetch::Infrastructure::PreflightCache> cache) {
@@ -2464,7 +2464,7 @@ TEST_CASE(a_request_with_an_http_cache_keeps_no_memory_cache_while_the_memory_ca
     // The harness's document has an origin of the network, so its requests have an HTTP cache.
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8000/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/disabled-cache"sv);
@@ -2494,7 +2494,7 @@ TEST_CASE(a_request_s_http_cache_keeps_a_memory_cache_only_once_it_stores_a_resp
     // The harness's document has an origin of the network, so its requests have an HTTP cache.
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8000/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     auto fetch = [&](StringView url, StringView cache_control) {
         auto record = make_ref_counted<AlgorithmCalls>();
@@ -2531,7 +2531,7 @@ TEST_CASE(a_response_that_varies_on_authorization_is_only_stored_for_a_request_w
 
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8000/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     auto fetch = [&](StringView url, Optional<StringView> authorization) {
         auto record = make_ref_counted<AlgorithmCalls>();
@@ -2570,7 +2570,7 @@ TEST_CASE(a_response_that_varies_on_authorization_replaces_the_stored_response_o
 
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8000/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     // Fetches the URL, whose response has the headers if it is from the network. Returns whether it is a stored one.
     auto fetch = [&](HTTP::CacheMode cache_mode, Optional<Vector<HTTP::Header>> network_response_headers) {
@@ -2623,7 +2623,7 @@ TEST_CASE(a_stored_response_keeps_the_body_bytes_that_arrived_before_its_headers
     // The harness's document has an origin of the network, so its requests have an HTTP cache.
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8000/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     auto url = "http://127.0.0.1:8000/body-before-headers"sv;
     {
@@ -2669,7 +2669,7 @@ TEST_CASE(a_header_webdriver_bidi_changes_before_a_request_is_sent_selects_the_s
     // The harness's document has an origin of the network, so its requests have an HTTP cache.
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8000/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     auto url = "http://127.0.0.1:8000/varies-by-language"sv;
     auto fetch_in = [&](StringView language, NonnullRefPtr<AlgorithmCalls> const& record) {
@@ -2729,7 +2729,7 @@ TEST_CASE(a_blocked_request_aborted_after_it_is_continued_looks_up_no_stored_res
     // The harness's document has an origin of the network, so its requests have an HTTP cache.
     auto origin = URL::Parser::basic_parse("http://127.0.0.1:8000/"sv)->origin();
     harness.document->set_origin(origin);
-    harness.document->relevant_settings_object().top_level_origin = origin;
+    harness.document->relevant_settings_object().set_top_level_origin(origin);
 
     // The cache holds a response that is stale at once. A lookup drops it, unless the request takes a stale response.
     auto url = "http://127.0.0.1:8000/stale-at-once"sv;

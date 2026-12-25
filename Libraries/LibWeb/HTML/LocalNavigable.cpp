@@ -933,14 +933,14 @@ Optional<URL::URL> LocalNavigable::active_document_top_level_creation_url() cons
 {
     if (!m_active_document)
         return {};
-    return relevant_settings_object(*m_active_document).top_level_creation_url;
+    return relevant_settings_object(*m_active_document).top_level_creation_url();
 }
 
 Optional<URL::Origin> LocalNavigable::active_document_top_level_origin() const
 {
     if (!m_active_document)
         return {};
-    return relevant_settings_object(*m_active_document).top_level_origin;
+    return relevant_settings_object(*m_active_document).top_level_origin();
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-has-cross-site-ancestor
@@ -990,8 +990,8 @@ ReplicatedNavigableState LocalNavigable::replicated_state() const
         .active_document_sandboxing_flag_set = m_active_document->active_sandboxing_flag_set(),
         .active_document_is_fully_active = m_active_document->is_fully_active(),
         .active_window_has_sticky_activation = active_window_has_sticky_activation(),
-        .top_level_creation_url = settings.top_level_creation_url.value(),
-        .top_level_origin = settings.top_level_origin.value(),
+        .top_level_creation_url = settings.top_level_creation_url().value(),
+        .top_level_origin = settings.top_level_origin().value(),
         .has_cross_site_ancestor = active_document_has_cross_site_ancestor(),
         .browsing_context_group_id = browsing_context_group_id(),
         .opener_policy = m_active_document->opener_policy(),
@@ -1787,7 +1787,7 @@ bool LocalNavigable::can_reuse_window_for_population(NavigationPopulation const&
     if (!reused_window)
         return true;
     auto document = active_document();
-    return document && document->id() == reused_window->document_id && document->relevant_settings_object().id == initialization.environment_id;
+    return document && document->id() == reused_window->document_id && document->relevant_settings_object().id() == initialization.environment_id;
 }
 
 // NB: The callers check that the navigable has an active window that the population can reuse.
@@ -2539,7 +2539,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         };
     }
     auto new_document_id = page().client().allocate_cross_process_id();
-    auto environment_id = reuse_window ? window_settings.id : page().client().derive_environment_id(new_document_id).value_or_lazy_evaluated([] { return EnvironmentId::generate(); });
+    auto environment_id = reuse_window ? window_settings.id() : page().client().derive_environment_id(new_document_id).value_or_lazy_evaluated([] { return EnvironmentId::generate(); });
     // NB: The new document has the same container document as the one it replaces.
     auto const& container_document_origins = displayed_document->container_document_origins();
     DocumentInitialization initialization {

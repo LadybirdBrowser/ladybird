@@ -23,7 +23,7 @@ u64 web_storage_api_storage_usage(HTML::EnvironmentSettingsObject* environment)
     // FIXME: This should be implemented in a way that works for Workers.
     auto* window = as_if<HTML::Window>(environment->global_object_impl());
     VERIFY(window);
-    return window->page().client().page_did_request_storage_usage(environment->id);
+    return window->page().client().page_did_request_storage_usage(environment->id());
 }
 
 }

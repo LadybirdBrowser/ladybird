@@ -38,7 +38,7 @@ void web_html_broadcast_channel_post_message_to_other_processes(EnvironmentSetti
     IPCSerializationRecord serialized;
     serialized.data.append(serialized_message.data(), serialized_message.size());
     PostedBroadcastChannelMessage posted_message {
-        .environment_id = settings_object->id,
+        .environment_id = settings_object->id(),
         .channel_name = Utf16FlyString::from_utf16(name.utf16_view()),
         .serialized_message = move(serialized),
         .shared_store_lifeline = SharedStoreLifeline { Core::Handle::adopt(shared_store_lifeline) },

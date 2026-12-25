@@ -210,7 +210,7 @@ static void cache_storage_operation_finished(HTML::EnvironmentSettingsObject&, G
 // The Hub holds the caches, and runs the steps of the methods that work on them.
 static void perform(HTML::EnvironmentSettingsObject& settings, GC::Cell& callback, CacheStorageRequest request)
 {
-    if (settings.page().client().page_did_request_cache_storage_operation(settings.id, request, [settings = GC::make_root(settings), callback = GC::make_root(callback)](auto result) {
+    if (settings.page().client().page_did_request_cache_storage_operation(settings.id(), request, [settings = GC::make_root(settings), callback = GC::make_root(callback)](auto result) {
             cache_storage_operation_finished(*settings, *callback, result.is_error() ? CacheStorageResult { CacheStorageError::InvalidStateError } : result.release_value());
         })
         == HubWillReply::Yes)
@@ -330,7 +330,7 @@ static void cache_storage_operation_finished(HTML::EnvironmentSettingsObject& se
         [&](CacheStorageOpenedCache const& opened_cache) {
             auto& objects = cache_objects();
             auto object_id = ++objects.next_object_id;
-            objects.live.set(object_id, { settings.id, opened_cache.cache });
+            objects.live.set(object_id, { settings.id(), opened_cache.cache });
             web_rust_service_worker_cache_operation_finished_with_cache(callback, opened_cache.cache, object_id);
         },
         [&](CacheStorageNames const& names) {

@@ -83,7 +83,7 @@ void storage_area_did_reset(StorageAreaId id, Vector<Utf16String> keys, Vector<U
 
 void web_storage_api_storage_area_mirror_client_connect(StorageAreaMirrorClient* client, u64 page_id, u8 endpoint_type, HTML::EnvironmentSettingsObject* environment, void* ctx, void (*on_connection)(void*, bool has_id, u64 id, FlatPtr const* keys, FlatPtr const* values, size_t count, u64 usage))
 {
-    auto connection = client->connect_to_storage_area(PageId { page_id }, static_cast<StorageEndpointType>(endpoint_type), environment->id);
+    auto connection = client->connect_to_storage_area(PageId { page_id }, static_cast<StorageEndpointType>(endpoint_type), environment->id());
     // The keys and the values cross with one count.
     VERIFY(connection.keys.size() == connection.values.size());
     auto keys = into_raw(move(connection.keys));

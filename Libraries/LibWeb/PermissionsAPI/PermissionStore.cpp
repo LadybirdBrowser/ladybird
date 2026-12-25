@@ -173,7 +173,7 @@ Web::Permissions::EffectiveState PermissionStore::state_for(Web::Permissions::Pe
     }();
     if (!is_cached) {
         // No status has seen this site's state yet, so there's nothing to tell them about.
-        if (auto snapshot = settings.page().client().page_did_request_permission_snapshot(settings.id); snapshot.has_value())
+        if (auto snapshot = settings.page().client().page_did_request_permission_snapshot(settings.id()); snapshot.has_value())
             apply_snapshot(snapshot.release_value(), Notify::No);
     }
 

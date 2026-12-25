@@ -27,7 +27,6 @@ void web_html_worker_global_scope_set_type(GC::ForeignCell&, WorkerType);
 void web_html_worker_global_scope_url(GC::ForeignCell&, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_html_worker_global_scope_set_url(GC::ForeignCell&, URL::FFI::RustUrl const&);
 void web_html_worker_global_scope_set_name(GC::ForeignCell&, FlatPtr name);
-bool web_html_worker_global_scope_cross_origin_isolated_capability(GC::ForeignCell&);
 void web_html_worker_global_scope_set_cross_origin_isolated_capability(GC::ForeignCell&, bool);
 bool web_html_worker_global_scope_is_closing(GC::ForeignCell&);
 PolicyContainer* web_html_worker_global_scope_policy_container(GC::ForeignCell&);
@@ -37,7 +36,6 @@ bool web_html_worker_global_scope_check_embedder_policy(GC::ForeignCell&, Embedd
 void web_html_worker_global_scope_append_document_to_owner_set(GC::ForeignCell&, URL::FFI::FfiOrigin const& site_for_cookies, bool relevant_settings_object_is_secure_context, PolicyContainer&);
 void web_html_worker_global_scope_append_worker_global_scope_to_owner_set(GC::ForeignCell&, URL::FFI::FfiOrigin const& site_for_cookies, bool relevant_settings_object_is_secure_context, PolicyContainer&, bool is_supported_animation_frame_provider);
 void web_html_worker_global_scope_clear_owner_set(GC::ForeignCell&);
-bool web_html_worker_global_scope_owner_is_secure_context(GC::ForeignCell&, size_t index);
 void web_html_worker_global_scope_site_for_cookies(GC::ForeignCell&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_html_terminate_a_worker(GC::ForeignCell&);
 }
@@ -95,11 +93,6 @@ void WorkerGlobalScope::set_name(Utf16String const& name)
     web_html_worker_global_scope_set_name(state(), name.raw_identity());
 }
 
-bool WorkerGlobalScope::cross_origin_isolated_capability() const
-{
-    return web_html_worker_global_scope_cross_origin_isolated_capability(state());
-}
-
 void WorkerGlobalScope::set_cross_origin_isolated_capability(bool cross_origin_isolated_capability)
 {
     web_html_worker_global_scope_set_cross_origin_isolated_capability(state(), cross_origin_isolated_capability);
@@ -146,11 +139,6 @@ void WorkerGlobalScope::append_to_owner_set(Owner const& owner)
 void WorkerGlobalScope::clear_owner_set()
 {
     web_html_worker_global_scope_clear_owner_set(state());
-}
-
-bool WorkerGlobalScope::owner_is_secure_context(size_t index) const
-{
-    return web_html_worker_global_scope_owner_is_secure_context(state(), index);
 }
 
 URL::Origin WorkerGlobalScope::site_for_cookies() const

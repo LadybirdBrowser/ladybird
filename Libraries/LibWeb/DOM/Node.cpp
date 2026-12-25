@@ -1909,7 +1909,7 @@ public:
             return false;
         case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin: {
             auto& settings = HTML::relevant_settings_object(*select);
-            return settings.origin().is_same_origin(settings.top_level_origin.value());
+            return settings.origin().is_same_origin(settings.top_level_origin().value());
         }
         default:
             break;

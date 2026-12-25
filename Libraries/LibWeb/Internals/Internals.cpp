@@ -406,7 +406,7 @@ static void spoof_current_url(HTML::Window& window, Utf16String const& url_strin
 
     window.associated_document().set_url(url.value());
     window.associated_document().set_origin(origin);
-    HTML::relevant_settings_object(window.associated_document()).creation_url = url.release_value();
+    HTML::relevant_settings_object(window.associated_document()).set_creation_url(url.release_value());
     window.page().client().page_did_spoof_document_origin_for_testing(window.associated_document().relevant_settings_object(), origin);
 }
 
@@ -807,7 +807,7 @@ static void set_highlighted_node(HTML::Window& window, GC::Ptr<DOM::Node> node)
 
 static void set_environments_top_level_url(HTML::Window& window, Utf16String const& url)
 {
-    window.associated_document().relevant_settings_object().top_level_creation_url = URL::Parser::basic_parse(url.utf16_view());
+    window.associated_document().relevant_settings_object().set_top_level_creation_url(URL::Parser::basic_parse(url.utf16_view()));
 }
 
 static Utf16String permission_state_to_string(PermissionsAPI::PermissionState state)

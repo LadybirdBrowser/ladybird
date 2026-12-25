@@ -208,7 +208,7 @@ void StyleScope::build_user_style_sheet_if_needed() const
     Parser::ParsingParams params(document());
     if (!document().is_decoded_svg()) {
         auto const& origin = document().origin();
-        auto top_level_origin = document().relevant_settings_object().top_level_origin.value_or(origin);
+        auto top_level_origin = document().relevant_settings_object().top_level_origin().value_or(origin);
         auto selectors = current_loader_config()->config.site_compatibility->data.selectors_to_hide(top_level_origin, origin);
         for (auto const& selector : selectors) {
             auto text = Utf16String::from_utf8(selector);

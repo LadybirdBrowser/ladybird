@@ -357,7 +357,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //         about:blank document, so CookieStore and the Clients API would see about:blank in place of the URL of
     //         the document that replaced it. See https://github.com/whatwg/html/issues/2456
     else {
-        HTML::relevant_settings_object(*window).creation_url = creation_url;
+        HTML::relevant_settings_object(*window).set_creation_url(creation_url);
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
@@ -928,7 +928,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
 
 bool Document::content_blocking_enabled() const
 {
-    return page().content_blocking_enabled_for_url(relevant_settings_object().top_level_creation_url);
+    return page().content_blocking_enabled_for_url(relevant_settings_object().top_level_creation_url());
 }
 
 Utf16String const& Document::content_blocker_style_sheet()
@@ -3202,7 +3202,7 @@ void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
 void Document::release_service_worker_jobs_waiting_for_dom_content_loaded()
 {
     if (m_has_service_worker_jobs_waiting_for_dom_content_loaded)
-        page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*this).id);
+        page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*this).id());
 }
 
 void Document::update_rendering_for_readiness()
@@ -3278,7 +3278,7 @@ Utf16String Document::cookie_string()
             return m_cookie;
     }
 
-    auto [cookie_version, cookie] = page().client().page_did_request_cookie(relevant_settings_object().id, m_url, HTTP::Cookie::Source::NonHttp);
+    auto [cookie_version, cookie] = page().client().page_did_request_cookie(relevant_settings_object().id(), m_url, HTTP::Cookie::Source::NonHttp);
 
     if (cookie_version.has_value()) {
         m_cookie_version = *cookie_version;
@@ -3293,7 +3293,7 @@ void Document::receive_set_cookie_string(Utf16View set_cookie_string)
 {
     auto set_cookie_string_utf8 = MUST(set_cookie_string.to_utf8());
     if (auto cookie = HTTP::Cookie::parse_cookie(url(), set_cookie_string_utf8); cookie.has_value()) {
-        page().client().page_did_set_cookie(relevant_settings_object().id, m_url, cookie.value(), HTTP::Cookie::Source::NonHttp);
+        page().client().page_did_set_cookie(relevant_settings_object().id(), m_url, cookie.value(), HTTP::Cookie::Source::NonHttp);
         reset_cookie_version();
     }
 }
@@ -3846,8 +3846,10 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         return;
     case SetExecutionReadyFlag: {
         auto& settings = HTML::relevant_settings_object(*this);
-        if (!exchange(settings.execution_ready, true))
-            page().client().page_did_set_execution_ready_flag(settings.id);
+        if (!settings.execution_ready()) {
+            settings.set_execution_ready(true);
+            page().client().page_did_set_execution_ready_flag(settings.id());
+        }
         return;
     }
     case ReportDeferredFinishedLoading:
@@ -5614,12 +5616,6 @@ URL::Origin Document::site_for_cookies() const
 GC::Ptr<HTML::LocalNavigable> Document::navigable() const
 {
     auto const* navigable = m_document_core.node_navigable;
-    return navigable ? static_cast<HTML::LocalNavigable*>(navigable->ptr()) : nullptr;
-}
-
-GC::Ptr<HTML::LocalNavigable> Document::navigable_awaiting_activation() const
-{
-    auto const* navigable = m_document_core.navigable_awaiting_activation;
     return navigable ? static_cast<HTML::LocalNavigable*>(navigable->ptr()) : nullptr;
 }
 

@@ -332,7 +332,7 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::HTML::Script> script, GC
     //    1. Set evaluationStatus to the result of running the classic script script.
     //    2. If evaluationStatus.[[Value]] is empty, this means the script was not evaluated. Set startFailed to true
     //       and abort these steps.
-    m_settings_object->execution_ready = true;
+    m_settings_object->set_execution_ready(true);
     // NB: Only whether evaluationStatus is a normal completion is read.
     bool evaluation_status_is_normal = false;
     if (auto* classic_script = as_if<Web::HTML::ClassicScript>(*script)) {
