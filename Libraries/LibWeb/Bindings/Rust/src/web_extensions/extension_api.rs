@@ -287,7 +287,7 @@ fn public_suffix(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
     let hostname = vm.argument(1).to_utf16_string(vm)?;
     if !(0.0..=2.0).contains(&query)
         || query.fract() != 0.0
-        || !(0.0..=7.0).contains(&options)
+        || !(0.0..=15.0).contains(&options)
         || options.fract() != 0.0
     {
         return vm.throw_completion_with_utf16_message(
