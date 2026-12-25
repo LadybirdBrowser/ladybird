@@ -22,7 +22,7 @@ public:
     static void did_present(u64 view_id);
     static void forget_view(u64 view_id);
     // Every RequestServer reports its clients' network use to the monitor.
-    static void configure(Requests::RequestControlClient&);
+    static void configure(Requests::RequestControlClient&, RequestServerInstance&);
 
 private:
     TabPerformanceMonitor();
