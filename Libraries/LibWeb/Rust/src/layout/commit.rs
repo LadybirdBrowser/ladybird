@@ -461,7 +461,15 @@ impl<'tree> Commit<'_, 'tree> {
                 self.arena_mut()
                     .note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::RecommittedInPlace);
             }
-            self.note_paint_change_of_inline_box(node, paint_change);
+            if !paint_change.is_empty() {
+                let keeps_own_ink = self.inline_box_keeps_own_ink(node);
+                self.arena_mut().note_reused_inline_pieces_changed(
+                    node,
+                    link.placement.containing_block,
+                    paint_change,
+                    keeps_own_ink,
+                );
+            }
             let arena = self.arena_mut();
             arena.note_scroll_offset_may_leave_range(node);
             arena.gather_layout_style_snapshot_geometry(node);
@@ -1183,14 +1191,16 @@ impl<'tree> Commit<'_, 'tree> {
         }
     }
 
-    fn note_paint_change_of_inline_box(&mut self, inline_box: Node, change: RowPaintChange) {
-        if self
-            .pieces_only_moved_by_inline_box_slot_index
+    fn inline_box_keeps_own_ink(&self, inline_box: Node) -> bool {
+        self.pieces_only_moved_by_inline_box_slot_index
             .get(inline_box.slot_index() as usize)
             .copied()
             .unwrap_or(false)
             && !crate::painting::fragment_ownership::is_self_painting_inline(&self.arena().paintable_rows(), inline_box)
-        {
+    }
+
+    fn note_paint_change_of_inline_box(&mut self, inline_box: Node, change: RowPaintChange) {
+        if self.inline_box_keeps_own_ink(inline_box) {
             self.arena_mut()
                 .note_paint_change_keeping_own_ink_overflow(inline_box, change);
         } else {
