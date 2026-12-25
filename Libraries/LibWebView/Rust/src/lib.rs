@@ -36,6 +36,7 @@ pub mod permissions_ffi;
 pub mod qr_code;
 pub mod reports;
 pub mod security_key;
+pub mod settings;
 pub mod system_description;
 pub mod system_description_ffi;
 #[cfg(unix)]

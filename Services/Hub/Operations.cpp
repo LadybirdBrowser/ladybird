@@ -170,7 +170,7 @@ void hub_initialize(void* reply)
     auto const& options = Application::browser_options();
 
     InitialState state;
-    state.settings_json = Application::settings().serialize_json().serialized().to_byte_string();
+    state.settings_json = Application::settings().serialized();
     state.user_agent = Application::the().user_agent_string();
     state.navigator_compatibility_mode = Application::the().navigator_compatibility_mode();
     state.scripting_enabled = Application::the().scripting_enabled();
@@ -701,16 +701,9 @@ void hub_window_did_report(Arguments::WindowDidReport& arguments)
 
 void hub_update_settings(u64 change_id, Arguments::UpdateSettings& arguments)
 {
-    auto& changes_json = arguments.changes_json;
-    auto changes = JsonValue::from_string(changes_json);
-    if (changes.is_error() || !changes.value().is_object())
-        return;
-
     // NB: This process owns the settings, so what the UI did not change stays as it is here, however old its copy is.
-    auto settings = Application::settings().serialize_json();
-    WebView::Settings::apply_changes(settings.as_object(), changes.value().as_object());
     hub_applying_settings(&ConnectionFromUI::the()->service(), change_id);
-    Application::settings().replace_with_json(settings, WebView::Settings::PersistChange::Yes);
+    Application::settings().apply_changes(arguments.changes_json);
 }
 
 void hub_set_private_force_dark_for_host(Arguments::SetPrivateForceDarkForHost& arguments)
@@ -719,7 +712,7 @@ void hub_set_private_force_dark_for_host(Arguments::SetPrivateForceDarkForHost& 
     if (enabled.has_value())
         Application::settings().set_force_dark_for_host(host, *enabled, WebView::IsPrivate::Yes);
     else
-        Application::settings().reset_private_force_dark_for_host(host);
+        Application::settings().reset_force_dark_for_host(host, WebView::IsPrivate::Yes);
 }
 
 void hub_release_backing_store(u64 page_id, i32 bitmap_id)

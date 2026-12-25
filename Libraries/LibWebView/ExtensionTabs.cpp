@@ -1745,16 +1745,12 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         auto const& settings = Application::settings();
         auto default_engine = settings.search_engine_settings().engine;
         JsonArray engines;
-        auto append = [&](SearchEngine const& engine) {
+        for (auto const& engine : settings.search_engines()) {
             JsonObject object;
             object.set("name"sv, engine.name);
             object.set("isDefault"sv, default_engine.has_value() && default_engine->name == engine.name);
             engines.must_append(move(object));
-        };
-        for (auto const& engine : builtin_search_engines())
-            append(engine);
-        for (auto const& engine : settings.custom_search_engines())
-            append(engine);
+        }
         resolve(engines.serialized());
         return;
     }

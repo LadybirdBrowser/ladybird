@@ -45,8 +45,8 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
 
     // NB: The UI reads the gamepads.
     WebView::GamepadManager::the().set_source(make<GamepadSourceInUI>());
-    Application::settings().on_persist = [this](JsonValue const& settings) {
-        auto json = settings.serialized();
+    Application::settings().on_persist = [this] {
+        auto json = Application::settings().serialized();
         FFI::hub_settings_changed(&m_service, json.bytes());
     };
     Application::settings().on_private_host_settings_forgotten = [this] {

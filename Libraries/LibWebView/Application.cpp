@@ -847,7 +847,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     // Test results must not depend on the languages of the machine running the tests.
     auto platform_languages = m_web_content_options.is_test_mode == IsTestMode::Yes ? Vector<String> {} : platform_preferred_languages();
 
-    m_settings = make<Settings>(Settings::create(LexicalPath::join(profile().paths().config, "Settings.json"sv).string(), move(platform_languages)));
+    m_settings = adopt_own(*new Settings(Settings::create(LexicalPath::join(profile().paths().config, "Settings.json"sv).string(), platform_languages)));
     // A browser that crashed left a report that was recovered before the settings were read.
     if (m_settings->crash_report_sending() == CrashReportSending::NeverSend)
         CrashReportOutbox::the().discard_all();
@@ -1810,12 +1810,7 @@ void Application::send_content_blockers(WebContentClient& client)
 
 HashTable<String> Application::sites_without_content_blocking() const
 {
-    HashTable<String> sites;
-    for (auto const& site : m_settings->content_blocker_disabled_sites()) {
-        if (auto host = Web::canonical_content_blocking_host(site); host.has_value())
-            sites.set(host.release_value());
-    }
-    return sites;
+    return m_settings->content_blocker_disabled_sites();
 }
 
 void Application::start_content_blocker_list_update(ContentBlockerListUpdateTrigger trigger, Optional<StringView> requested_identifier)
@@ -1992,7 +1987,7 @@ ErrorOr<void> Application::import_local_content_blocker_list(String name, String
     if (contents.bytes().size() > maximum_content_blocker_list_size)
         return Error::from_string_literal("Content blocker list exceeds 64 MiB");
 
-    auto identifier = m_settings->add_content_blocker_list(move(name));
+    auto identifier = m_settings->add_local_content_blocker_list(name);
     auto result = save_content_blocker_list(content_blocker_list_path(identifier), contents.bytes());
     if (result.is_error()) {
         m_settings->remove_content_blocker_list(identifier);
@@ -3768,7 +3763,7 @@ ErrorOr<void> Application::launch_request_server()
     ReportSubmission::set_post_function(post_report_through_request_server);
 
     if (m_browser_options.dns_settings.has_value())
-        m_settings->set_dns_settings(m_browser_options.dns_settings.value(), true);
+        m_settings->set_dns_settings_of_command_line(m_browser_options.dns_settings.value());
 
     return {};
 }

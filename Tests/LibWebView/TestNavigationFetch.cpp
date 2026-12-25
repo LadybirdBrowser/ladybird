@@ -593,9 +593,9 @@ TEST_CASE(a_rewritten_url_needs_its_own_read_permission)
 
     auto origin = URL::Parser::basic_parse("https://b.test/"sv)->origin();
     Web::Fetch::Fetching::set_urls_readable_by_origin(origin, adopt_ref(*new ReadableURLs));
-    WebView::Application::settings().set_custom_content_blocker_filters("/page$removeparam=ref"_string);
+    WebView::Application::settings().apply_changes(R"({"contentBlockers":{"customFilters":"/page$removeparam=ref"}})"sv);
     ScopeGuard clear_settings = [&] {
-        WebView::Application::settings().set_custom_content_blocker_filters({});
+        WebView::Application::settings().apply_changes(R"({"contentBlockers":{"customFilters":""}})"sv);
         Web::Fetch::Fetching::set_urls_readable_by_origin(origin, nullptr);
     };
 
@@ -625,8 +625,8 @@ TEST_CASE(a_blocked_request_gets_no_client)
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchBlocked"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
-    WebView::Application::settings().set_custom_content_blocker_filters("||blocked.test^"_string);
-    ScopeGuard clear_filters = [] { WebView::Application::settings().set_custom_content_blocker_filters({}); };
+    WebView::Application::settings().apply_changes(R"({"contentBlockers":{"customFilters":"||blocked.test^"}})"sv);
+    ScopeGuard clear_filters = [] { WebView::Application::settings().apply_changes(R"({"contentBlockers":{"customFilters":""}})"sv); };
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
@@ -658,8 +658,8 @@ TEST_CASE(a_request_under_a_site_without_content_blocking_is_not_filtered)
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchUnblockedSite"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
-    WebView::Application::settings().set_custom_content_blocker_filters("||blocked.test^"_string);
-    ScopeGuard clear_filters = [] { WebView::Application::settings().set_custom_content_blocker_filters({}); };
+    WebView::Application::settings().apply_changes(R"({"contentBlockers":{"customFilters":"||blocked.test^"}})"sv);
+    ScopeGuard clear_filters = [] { WebView::Application::settings().apply_changes(R"({"contentBlockers":{"customFilters":""}})"sv); };
 
     WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
     (void)give_active_document(traversable, origin_of("http://a.test/"sv));

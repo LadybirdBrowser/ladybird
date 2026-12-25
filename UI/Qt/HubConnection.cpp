@@ -979,40 +979,9 @@ void HubConnection::web_ui_closed(u64 web_ui_id)
     Application::web_ui_pages().page_closed(web_ui_id);
 }
 
-void HubConnection::set_settings_from_hub(JsonValue const& settings)
-{
-    m_last_known_settings = settings.as_object();
-}
-
-void HubConnection::send_settings_changes(JsonValue const& settings)
-{
-    auto changes = WebView::Settings::changes_between(m_last_known_settings, settings.as_object());
-    if (changes.is_empty())
-        return;
-
-    m_last_known_settings = settings.as_object();
-    auto change_id = m_next_settings_change_id++;
-    async_update_settings(change_id, JsonValue { changes }.serialized().to_byte_string());
-    m_unconfirmed_settings_changes.append({ change_id, move(changes) });
-}
-
 void HubConnection::settings_changed(ByteString settings_json, u64 last_applied_change_id)
 {
-    auto settings = JsonValue::from_string(settings_json);
-    if (settings.is_error() || !settings.value().is_object())
-        return;
-
-    // NB: What the Hub sent can be older than a change made here, which must not go away until the Hub has it.
-    m_unconfirmed_settings_changes.remove_all_matching([&](auto const& change) { return change.id <= last_applied_change_id; });
-    auto& new_settings = settings.value().as_object();
-    for (auto const& change : m_unconfirmed_settings_changes)
-        WebView::Settings::apply_changes(new_settings, change.changes);
-    m_last_known_settings = new_settings;
-
-    auto current_settings = Application::settings().serialize_json();
-    if (WebView::Settings::changes_between(current_settings.as_object(), new_settings).is_empty())
-        return;
-    Application::settings().replace_with_json(settings.value(), WebView::Settings::PersistChange::No);
+    Application::settings().follow_hub(settings_json, last_applied_change_id);
 }
 
 void HubConnection::private_host_settings_forgotten()

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Badge.h>
 #include <AK/ByteString.h>
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
@@ -19,6 +20,7 @@
 #include <LibURL/Origin.h>
 #include <LibWebCommon/Permissions/Permissions.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
 
 namespace WebView::FFI {
 
@@ -28,8 +30,6 @@ enum class PermissionChange : u8;
 }
 
 namespace WebView {
-
-class PermissionManager;
 
 // A decision the user made for a site. AllowOnce lasts only while the site is in use; the others last until the user
 // changes them.
@@ -102,6 +102,9 @@ public:
     Optional<UnixDateTime> next_deadline() const;
     Function<void()> on_deadlines_changed;
     void run_expiry();
+
+    // A settings page shows the decisions itself.
+    FFI::PermissionStore const& store_for_page(Badge<SettingsUI>) const { return *m_store; }
 
     void register_observer(PermissionManagerObserver&);
     void unregister_observer(PermissionManagerObserver&);

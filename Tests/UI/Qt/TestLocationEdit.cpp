@@ -88,7 +88,7 @@ void commit_text(Ladybird::LocationEdit& field, QString const& text)
 
 TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     window.show();
@@ -125,7 +125,7 @@ TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
 #ifdef AK_OS_MACOS
 TEST_CASE(control_n_and_p_navigate_location_suggestions)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget host;
     QVBoxLayout layout(&host);
     auto provider = make<TestSuggestionProvider>();
@@ -173,7 +173,7 @@ TEST_CASE(control_n_and_p_navigate_location_suggestions)
 
 TEST_CASE(command_backspace_deletes_to_the_start_of_the_address)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     field.setText("hello world!");
@@ -201,7 +201,7 @@ TEST_CASE(command_backspace_deletes_to_the_start_of_the_address)
 
 TEST_CASE(address_is_edited_decoded_and_copied_from_its_start_encoded)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     window.show();
@@ -252,7 +252,7 @@ TEST_CASE(address_is_edited_decoded_and_copied_from_its_start_encoded)
 
 TEST_CASE(selection_made_while_clicking_into_the_field_is_kept_in_the_edited_address)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     window.show();
@@ -285,7 +285,7 @@ TEST_CASE(selection_made_while_clicking_into_the_field_is_kept_in_the_edited_add
 
 TEST_CASE(whole_address_is_copied_encoded_before_a_click_shows_it_in_full)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     window.show();
@@ -320,7 +320,7 @@ TEST_CASE(whole_address_is_copied_encoded_before_a_click_shows_it_in_full)
 
 TEST_CASE(host_that_starts_with_right_to_left_text_is_shown_with_its_scheme)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     window.show();
@@ -345,7 +345,7 @@ TEST_CASE(host_that_starts_with_right_to_left_text_is_shown_with_its_scheme)
 
 TEST_CASE(completion_with_characters_of_several_code_units_selects_only_the_completion)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector { suggestion(WebView::AutocompleteSuggestionSource::History, "https://example.com/%F0%9F%98%80"sv) }));
     window.show();
@@ -360,7 +360,7 @@ TEST_CASE(completion_with_characters_of_several_code_units_selects_only_the_comp
 
 TEST_CASE(composition_is_kept_while_a_completion_is_on_display)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector { suggestion(WebView::AutocompleteSuggestionSource::History, "https://xn--wgv71a119e.jp/"sv) }));
     window.show();
@@ -389,7 +389,7 @@ TEST_CASE(composition_is_kept_while_a_completion_is_on_display)
 
 TEST_CASE(completion_is_shown_again_after_the_address_changes_during_a_composition)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector { suggestion(WebView::AutocompleteSuggestionSource::History, "https://example.com/"sv) }));
     window.show();
@@ -413,7 +413,7 @@ TEST_CASE(completion_is_shown_again_after_the_address_changes_during_a_compositi
 
 TEST_CASE(address_set_during_a_composition_is_highlighted)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
     window.show();
@@ -434,7 +434,7 @@ TEST_CASE(address_set_during_a_composition_is_highlighted)
 
 TEST_CASE(previewed_suggestion_is_copied_as_its_serialized_url)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector {
                                                         suggestion(WebView::AutocompleteSuggestionSource::Search, "q"sv),
@@ -456,7 +456,7 @@ TEST_CASE(previewed_suggestion_is_copied_as_its_serialized_url)
 
 TEST_CASE(previewed_suggestion_that_reads_like_the_page_address_is_copied_as_its_serialized_url)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector {
                                                         suggestion(WebView::AutocompleteSuggestionSource::Search, "q"sv),
@@ -481,7 +481,7 @@ TEST_CASE(previewed_suggestion_that_reads_like_the_page_address_is_copied_as_its
 
 TEST_CASE(previewed_search_suggestion_is_copied_as_it_is_shown)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector {
                                                         suggestion(WebView::AutocompleteSuggestionSource::Search, "q"sv),
@@ -504,7 +504,7 @@ TEST_CASE(previewed_search_suggestion_is_copied_as_it_is_shown)
 
 TEST_CASE(previewed_search_suggestion_that_reads_like_the_page_address_is_copied_as_it_is_shown)
 {
-    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    auto settings = WebView::Settings::create_from_json("{}"sv);
     QWidget window;
     Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector {
                                                         suggestion(WebView::AutocompleteSuggestionSource::Search, "q"sv),

@@ -340,9 +340,8 @@ static void handle_quick_look_in_qt_views()
 
 static bool background_windows_ignore_pointer()
 {
-    if (!Application::has_settings())
-        return WebView::config_variable_definition(WebView::ConfigVariableID::IgnorePointerInBackgroundWindows).default_value.as_bool();
-    return Application::settings().config_variable_as_bool(WebView::ConfigVariableID::IgnorePointerInBackgroundWindows);
+    // NB: This is on by default.
+    return !Application::has_settings() || Application::settings().config_variable_as_bool(WebView::ConfigVariableID::IgnorePointerInBackgroundWindows);
 }
 
 static QWidget* native_widget_at(NSWindow* window, NSPoint location_in_window)

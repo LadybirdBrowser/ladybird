@@ -357,7 +357,7 @@ TEST_CASE(typed_address_keeps_its_text_when_merged_with_a_history_row_and_a_book
 
 static Optional<WebView::SearchEngine> duckduckgo()
 {
-    return WebView::builtin_search_engines().first_matching([](auto const& engine) { return engine.name == "DuckDuckGo"sv; }).copy();
+    return WebView::SearchEngine { "DuckDuckGo"_string, "https://duckduckgo.com/?q=%s"_string };
 }
 
 TEST_CASE(a_results_page_of_the_search_engine_shows_as_its_search)

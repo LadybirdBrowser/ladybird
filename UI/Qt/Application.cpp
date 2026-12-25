@@ -808,7 +808,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     auto state = initial_state.release_value();
     m_hub_connection->did_initialize();
 
-    m_settings = make<WebView::Settings>(WebView::Settings::create_from_json(TRY(JsonValue::from_string(state.settings_json))));
+    m_settings = adopt_own(*new WebView::Settings(WebView::Settings::create_from_json(state.settings_json)));
     create_session_store(state.data_directory, state.persists_sessions);
     create_history_store(state.data_directory, state.uses_sql_database);
     m_bookmark_store = make<BookmarkStore>(BookmarkStore::create(LexicalPath::join(state.config_directory, "Bookmarks.json"sv).string(), *m_favicon_store));
@@ -1190,11 +1190,12 @@ void Application::show_process_manager()
 
 void Application::initialize_platform_actions(PageOptions const& options)
 {
-    if (auto* hub = HubConnection::the_if_connected())
-        hub->set_settings_from_hub(m_settings->serialize_json());
-    m_settings->on_persist = [](JsonValue const& settings) {
-        if (auto* hub = HubConnection::the_if_connected())
-            hub->send_settings_changes(settings);
+    m_settings->on_persist = [this] {
+        auto* hub = HubConnection::the_if_connected();
+        if (!hub)
+            return;
+        if (auto changes = m_settings->take_changes_for_hub(); changes.has_value())
+            hub->async_update_settings(changes->id, move(changes->json));
     };
     m_settings->on_private_force_dark_change = [](String const& host, Optional<bool> enabled) {
         if (auto* hub = HubConnection::the_if_connected())

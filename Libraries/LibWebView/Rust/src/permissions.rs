@@ -41,10 +41,12 @@ pub enum PermissionName {
     Notifications,
 }
 
-impl PermissionName {
-    pub const ALL: [Self; 4] = [Self::Camera, Self::Geolocation, Self::Microphone, Self::Notifications];
+pub const PERMISSION_COUNT: usize = 4;
 
-    fn as_str(self) -> &'static str {
+impl PermissionName {
+    pub const ALL: [Self; PERMISSION_COUNT] = [Self::Camera, Self::Geolocation, Self::Microphone, Self::Notifications];
+
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Camera => "camera",
             Self::Geolocation => "geolocation",

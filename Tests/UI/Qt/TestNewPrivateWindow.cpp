@@ -42,8 +42,7 @@ struct BrowserSession {
         auto settings = WebView::Settings::create(ak_byte_string_from_qstring(profile.filePath("config/Settings.json")));
         TRY(settings.complete_first_run());
         settings.set_background_networking_enabled(false);
-        settings.set_restore_previous_session(restore_previous_session);
-        settings.set_new_tab_page_url(ak_url_from_qurl(QUrl(page_url + "new-tab")).release_value());
+        settings.apply_changes(ByteString::formatted(R"({{"restorePreviousSession":{},"newTabPageURL":"{}new-tab"}})", restore_previous_session, ak_byte_string_from_qstring(page_url)));
 
         auto environment = QProcessEnvironment::systemEnvironment();
         for (auto variable : { "XDG_DATA_HOME", "XDG_CACHE_HOME", "LOCALAPPDATA" })
