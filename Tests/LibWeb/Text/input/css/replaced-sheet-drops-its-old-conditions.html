@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="container-type: inline-size"><div class="target"></div></div>
+<script>
+    // Rules that replace gated ones while their sheet applies nowhere are not held to the old conditions.
+    test(() => {
+        const target = document.querySelector(".target");
+        const color = () => getComputedStyle(target).color;
+        const gatedRules = {
+            "@container": "@container (max-width: 1px) { .target { color: blue; } }",
+            "@starting-style": "@starting-style { .target { color: blue; } }",
+        };
+        const waysToTurnOff = {
+            "removed": [sheet => document.adoptedStyleSheets = [], sheet => document.adoptedStyleSheets = [sheet]],
+            "disabled": [sheet => sheet.disabled = true, sheet => sheet.disabled = false],
+        };
+        for (const [gate, gatedRule] of Object.entries(gatedRules)) {
+            for (const [name, [turnOff, turnOn]] of Object.entries(waysToTurnOff)) {
+                const sheet = new CSSStyleSheet();
+                sheet.replaceSync(gatedRule);
+                document.adoptedStyleSheets = [sheet];
+                const colors = [color()];
+                turnOff(sheet);
+                colors.push(color());
+                sheet.replaceSync(".target { color: red; }");
+                colors.push(color());
+                turnOn(sheet);
+                colors.push(color());
+                println(`${gate}, ${name}: ${colors.join(" | ")}`);
+                document.adoptedStyleSheets = [];
+            }
+        }
+    });
+</script>
