@@ -1688,6 +1688,24 @@ impl PreparedInlineContent {
         })
     }
 
+    pub(super) fn enter_plain_inline_boxes(
+        self: &std::sync::Arc<Self>,
+        context: &mut inline_formatting_context::InlineFormattingContext<'_>,
+    ) -> Vec<Node> {
+        debug_assert!(self.can_resolve_text_directly);
+        if !self.box_events.is_empty() {
+            context.keep_plain_inline_boxes(self.clone());
+        }
+        let mut entered_box_model_nodes = Vec::with_capacity(self.box_events.len() / 2);
+        for node in self.box_events.iter().filter_map(InlineBoxEvent::entered_box) {
+            if context.run.fragments.is_some() && context.run.fragmentainer.is_none() {
+                context.place_inline_box(node);
+            }
+            entered_box_model_nodes.push(node);
+        }
+        entered_box_model_nodes
+    }
+
     pub(crate) fn resolve_items_for_run(
         self: std::sync::Arc<Self>,
         context: &mut inline_formatting_context::InlineFormattingContext<'_>,
@@ -1700,16 +1718,7 @@ impl PreparedInlineContent {
         // With only text and no inline edges or tabs, every item takes its prepared width.
         // The inline boxes still get placed and contribute their struts and line pieces.
         if self.can_resolve_text_directly && (self.box_events.is_empty() || !context.pass.is_discarded_run()) {
-            if !self.box_events.is_empty() {
-                context.keep_plain_inline_boxes(self.clone());
-            }
-            let mut entered_box_model_nodes = Vec::with_capacity(self.box_events.len() / 2);
-            for node in self.box_events.iter().filter_map(InlineBoxEvent::entered_box) {
-                if context.run.fragments.is_some() && context.run.fragmentainer.is_none() {
-                    context.place_inline_box(node);
-                }
-                entered_box_model_nodes.push(node);
-            }
+            let entered_box_model_nodes = self.enter_plain_inline_boxes(context);
             let items = self.resolved_text_items(0..self.items.len()).collect::<Vec<_>>();
             return InlineLevelIterator {
                 entered_box_model_nodes,
@@ -1821,8 +1830,94 @@ impl<'pass> InlineContentPreparer<'pass> {
             }));
         }
         prepared.can_resolve_text_directly = Self::can_resolve_text_directly(pass, &prepared);
+        prepared.wraps_between_items = Self::wraps_between_items(pass, block_container, &prepared);
         pass.return_inline_content_preparation_buffers(preparer.buffers);
         prepared
+    }
+
+    /// Each normal wrap is at a single collapsing space or a boundary
+    /// between prepared items. Overflow breaking can still apply to an
+    /// oversized word, so the line builder must check the fit at this width.
+    fn wraps_between_items(pass: &LayoutPass<'_>, block: Node, prepared: &PreparedInlineContent) -> bool {
+        if !prepared.can_resolve_text_directly
+            || prepared.box_events.is_empty()
+            || !prepared.autospace_gaps.is_empty()
+            || prepared.has_soft_hyphen
+        {
+            return false;
+        }
+        let block_style = StyleValues::for_node(pass, block);
+        if block_style.writing_mode() != writing_mode::HORIZONTAL_TB
+            || block_style.text_wrap_mode() != text_wrap_mode::WRAP
+            || block_style.white_space_collapse() != white_space_collapse::COLLAPSE
+            || block_style.text_wrap_style() == text_wrap_style::BALANCE
+            || line_builder::may_justify_lines(block_style)
+        {
+            return false;
+        }
+        let mut previous_node = None;
+        let mut after_space = true;
+        for item in &prepared.items {
+            if item.length_in_node() == 0
+                || item.has(
+                    PreparedItem::SOFT_WRAPS
+                        | PreparedItem::CONTINUES_GRAPHEME
+                        | PreparedItem::COLLAPSES_INTO_PRECEDING_SPACE
+                        | PreparedItem::PRESERVED_ASCII_WHITESPACE,
+                )
+            {
+                return false;
+            }
+            if previous_node != Some(item.node()) {
+                let style = StyleValues::for_node(pass, pass.parent(item.node()));
+                if style.text_wrap_mode() != text_wrap_mode::WRAP
+                    || style.white_space_collapse() != white_space_collapse::COLLAPSE
+                {
+                    return false;
+                }
+                previous_node = Some(item.node());
+            }
+            let space = item.has(PreparedItem::COLLAPSIBLE_WHITESPACE);
+            if space {
+                if after_space {
+                    return false;
+                }
+            } else if item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
+                || item.shape().trailing_whitespace_length_in_code_units() != 0
+            {
+                return false;
+            }
+            after_space = space;
+        }
+        if after_space {
+            return false;
+        }
+
+        // An isolate can require bidi resolution even when it leaves the
+        // text in logical order. With no inline edges, the only other use
+        // of the positions on these lines is to prevent merging across a
+        // gap or a change of shaping level within a text node.
+        let Some(bidi) = &prepared.bidi else {
+            return true;
+        };
+        if block_style.direction() != direction::LTR
+            || bidi
+                .paragraphs
+                .iter()
+                .any(|paragraph| !paragraph.is_unidirectional_ltr || paragraph.alignment_direction != direction::LTR)
+        {
+            return false;
+        }
+        prepared.items.windows(2).enumerate().all(|(index, pair)| {
+            pair[0].node() != pair[1].node()
+                || bidi::can_merge_text(
+                    prepared.bidi_position(index),
+                    pair[0].length_in_node(),
+                    prepared
+                        .bidi_position(index + 1)
+                        .and_then(|pos| bidi.paragraphs.get(pos.paragraph).map(|paragraph| (pos, paragraph))),
+                )
+        })
     }
 
     /// Check once, while preparing the text. Subsequent layouts may use different
@@ -3678,10 +3773,12 @@ pub(crate) struct InlineLevelIterator {
 }
 
 impl InlineLevelIterator {
-    pub(crate) fn new_sharing_items(
+    /// Reuse the column's resolved items if available. Return None if the
+    /// paragraph could be laid out directly without resolving the items.
+    pub(crate) fn shared_items_for_layout(
         context: &mut inline_formatting_context::InlineFormattingContext<'_>,
         cache: &InlineItemCache,
-    ) -> Self {
+    ) -> Option<Self> {
         let containing_block = context.containing_block;
         let inline_basis = context.input.containing_block_constraints.inline_basis();
         let shared = cache
@@ -3705,17 +3802,19 @@ impl InlineLevelIterator {
             for node in entered_box_model_nodes.iter() {
                 lay_out_entered_inline_box(context, *node);
             }
-            return Self {
+            return Some(Self {
                 entered_box_model_nodes: entered_box_model_nodes.to_vec(),
                 empty_inline_boxes,
                 items: ItemQueue::Shared { items, next: 0 },
                 items_kept_for_looking_ahead: 0,
                 prepared,
-            };
+            });
         }
-        let iterator = context
-            .prepare_inline_content()
-            .resolve_items_for_run(context, AtomicInlineSizing::Layout);
+        let prepared = context.prepare_inline_content();
+        if prepared.wraps_between_items && context.try_prepared_inline_lines(&prepared) {
+            return None;
+        }
+        let iterator = prepared.resolve_items_for_run(context, AtomicInlineSizing::Layout);
         // The column measurement keeps whole block layouts. If the lines
         // can't split, the next pass normally places that block directly.
         // Leave the smaller prepared text in the cache and avoid copying
@@ -3725,10 +3824,10 @@ impl InlineLevelIterator {
             && !context.parent.allows_unforced_breaks()
             && !context.pass.is_discarded_run()
         {
-            return iterator;
+            return Some(iterator);
         }
         if !iterator.items.as_slice().iter().all(|item| item.type_.stays_on_lines()) {
-            return iterator;
+            return Some(iterator);
         }
         let items = iterator.items.into_vec();
         // A run that laid out atomic inlines still needs its own queue. Otherwise
@@ -3749,7 +3848,7 @@ impl InlineLevelIterator {
                 prepared: iterator.prepared.clone(),
             },
         );
-        Self { items, ..iterator }
+        Some(Self { items, ..iterator })
     }
 
     /// The next index among the original `item_count` items, unless all that remains

@@ -1065,9 +1065,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
     }
 
-    /// A complete line of text from one node with no inline boxes,
-    /// clamping or bidi reordering.
-    pub(super) fn append_prepared_line(
+    /// A run from one text node with no inline edges, clamping or bidi reordering.
+    pub(super) fn append_prepared_text<const HAS_INLINE_BOXES: bool>(
         &mut self,
         prepared: &prepared_inline_content::PreparedInlineContent,
         items: &[prepared_inline_content::PreparedItem],
@@ -1077,9 +1076,17 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.prepare_to_append_inline_content();
         let line_index = self.ensure_last_line_index();
         let mut line = self.line_mut(line_index);
-        debug_assert!(prepared.bidi.is_none());
+        debug_assert!(prepared.bidi.is_none() || (HAS_INLINE_BOXES && prepared.wraps_between_items));
         debug_assert!(!self.may_justify_lines);
+        let mut needs_strut = HAS_INLINE_BOXES;
         for (index, text) in items.iter().enumerate() {
+            // Record the position of this node's inline ancestors at the first space.
+            if needs_strut && text.has(prepared_inline_content::PreparedItem::COLLAPSIBLE_WHITESPACE) {
+                drop(line);
+                self.add_struts_of_inline_boxes_around(text.node(), CssPixels::default());
+                line = self.line_mut(line_index);
+                needs_strut = false;
+            }
             let mut glyphs = prepared.glyph_run(text);
             // Words and spaces from one text node in one font usually end up in the same fragment.
             // Leave room for them on the first append. A lone item can keep sharing its shape.
