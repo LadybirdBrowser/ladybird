@@ -145,6 +145,7 @@ pub const CURLOPT_SSL_CTX_DATA: c_int = 10109;
 pub const CURLOPT_CLOSESOCKETDATA: c_int = 10209;
 pub const CURLOPT_CONNECT_ONLY: LongOption = LongOption(141);
 pub const CURLOPT_RESOLVE: ListOption = ListOption(10203);
+pub const CURLOPT_PROXY_CAINFO: StringOption = StringOption(10246);
 pub const CURLOPT_PROXY_SSL_CIPHER_LIST: StringOption = StringOption(10259);
 pub const CURLOPT_SUPPRESS_CONNECT_HEADERS: LongOption = LongOption(265);
 pub const CURLOPT_TLS13_CIPHERS: StringOption = StringOption(10276);

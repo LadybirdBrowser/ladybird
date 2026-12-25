@@ -35,7 +35,7 @@ use crate::server::Options;
 // - PARTIAL_WILDCARD: issued by NAME_TEST_CA to DNS:w*.device.test.
 // - IP_AS_DNS_NAME: issued by NAME_TEST_CA to DNS:127.0.0.1, without an iPAddress name.
 // - CLIENT_ONLY_SELF_SIGNED: a self-signed certificate for device.test, for TLS client authentication only.
-const SELF_SIGNED_A_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
+pub(super) const SELF_SIGNED_A_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
 MIIBZDCCAQqgAwIBAgIBATAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlsb2NhbGhv
 c3QwIBcNMjAwMTAxMDAwMDAwWhgPMjA1MDAxMDEwMDAwMDBaMBQxEjAQBgNVBAMM
 CWxvY2FsaG9zdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABO9Zmgz9JJ+yYsdb
@@ -45,7 +45,7 @@ EzARgglsb2NhbGhvc3SHBH8AAAEwDAYDVR0TAQH/BAIwADAKBggqhkjOPQQDAgNI
 ADBFAiAptd6uWBDjWlh8EqsB14lrQ1pz+Rf+5OaPDPgTMtxrBQIhALF84JTwcteB
 a9KHLuihxdmnOEJHCOvmkyPTo5C0l+eG
 -----END CERTIFICATE-----";
-const SELF_SIGNED_A_KEY: &str = "-----BEGIN PRIVATE KEY-----
+pub(super) const SELF_SIGNED_A_KEY: &str = "-----BEGIN PRIVATE KEY-----
 MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgy9/s6BM6FpyYR9Lq
 gbX/FNOKvPDW8NSdr0W2k9rHT2WhRANCAATvWZoM/SSfsmLHW+vMmTQomR+500Wz
 8dseyUZ9Vx4h4wEgGFRlKHZLwJSEbIRZuKMpJLWkSLCo9bRVbGPiIcAP
@@ -181,7 +181,7 @@ PlmYVN+50AdEbRuiLj47Lf+kqT+hRANCAARyThVCK4pSpEguKZRuDn32qJ8EpZYc
 rnJf2a3gKzjLSOwWAnbuKHjIw3CcaXTC55ETZA2T650qwrbYDVud6Rb6
 -----END PRIVATE KEY-----";
 
-const HOST: &str = "device.test";
+pub(super) const HOST: &str = "device.test";
 
 const SELF_SIGNED_AND_NAME_MISMATCH: Requests_CertificateError =
     Requests_CertificateError::SELF_SIGNED.union(Requests_CertificateError::NAME_MISMATCH);
