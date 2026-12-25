@@ -29,12 +29,6 @@ enum class DocumentString : u8 {
     DesignMode,
 };
 
-// The booleans of a document that web_dom_document_boolean() reads.
-enum class DocumentBoolean : u8 {
-    HasFocus,
-    PictureInPictureEnabled,
-};
-
 // The objects of a document that web_dom_document_object() reads.
 enum class DocumentObject : u8 {
     FontComputer,
@@ -49,7 +43,7 @@ bool web_dom_document_last_modified(Document*, i64* milliseconds_since_epoch);
 FlatPtr web_dom_document_cookie_string(Document*);
 void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
 bool web_dom_document_set_design_mode(RustFFI::HookException*, Document*, FlatPtr value);
-bool web_dom_document_boolean(Document*, DocumentBoolean);
+bool web_dom_document_picture_in_picture_enabled(Document*);
 Element* web_dom_document_scrolling_element(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
@@ -102,15 +96,9 @@ bool web_dom_document_set_design_mode(RustFFI::HookException* exception, Documen
     return completed_normally(*exception, document->set_design_mode(Utf16String::from_raw(value)));
 }
 
-bool web_dom_document_boolean(Document* document, DocumentBoolean which)
+bool web_dom_document_picture_in_picture_enabled(Document* document)
 {
-    switch (which) {
-    case DocumentBoolean::HasFocus:
-        return document->has_focus_for_bindings();
-    case DocumentBoolean::PictureInPictureEnabled:
-        return document->picture_in_picture_enabled();
-    }
-    VERIFY_NOT_REACHED();
+    return document->picture_in_picture_enabled();
 }
 
 Element* web_dom_document_scrolling_element(Document* document)

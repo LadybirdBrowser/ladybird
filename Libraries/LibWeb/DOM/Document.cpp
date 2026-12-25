@@ -3579,69 +3579,10 @@ void Document::evaluate_media_rules()
     invalidate_dark_color_scheme_query_cache();
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hasfocus
-bool Document::has_focus_for_bindings() const
-{
-    // The Document hasFocus() method steps are to return the result of running the has focus steps given this.
-    return has_focus();
-}
-
 // https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
 bool Document::has_focus() const
 {
-    // 1. If target's node navigable is null, then return false.
-    auto navigable = this->navigable();
-    if (!navigable)
-        return false;
-
-    // 2. If target's node navigable's top-level traversable does not have system focus, then return false.
-    if (!page().client().has_focus())
-        return false;
-
-    // NB: The active document of a navigable another process hosts is there, and so is its focused area. The currently
-    //     focused area this page holds below that navigable stands for the rest of the walk: target is on it if the
-    //     area is in target, or in a document below target's node navigable.
-    auto walk_reaches_target_below = [&](HTML::Navigable& remote_navigable) {
-        auto focused_area = remote_navigable.currently_focused_area_shown_by_focused_navigable();
-        if (!focused_area)
-            return false;
-        if (&focused_area->document() == this)
-            return true;
-        auto focused_navigable = focused_area->document().navigable();
-        return focused_navigable && navigable->is_ancestor_of(*focused_navigable);
-    };
-
-    // 3. Let candidate be target's node navigable's top-level traversable's active document.
-    auto top_level_traversable = navigable->top_level_traversable();
-    auto* local_top_level_traversable = as_if<HTML::LocalNavigable>(*top_level_traversable);
-    if (!local_top_level_traversable)
-        return walk_reaches_target_below(*top_level_traversable);
-    auto candidate = local_top_level_traversable->active_document();
-
-    // 4. While true:
-    while (candidate) {
-        // 4.1. If candidate is target, then return true.
-        if (candidate.ptr() == this)
-            return true;
-
-        // 4.2. If the focused area of candidate is a navigable container with a non-null content navigable,
-        //      then set candidate to the active document of that navigable container's content navigable.
-        auto focused_area = candidate->focused_area();
-        if (auto* navigable_container = as_if<HTML::NavigableContainer>(focused_area.ptr())) {
-            if (auto content_navigable = HTML::content_navigable(*navigable_container)) {
-                auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable);
-                if (!local_navigable)
-                    return walk_reaches_target_below(*content_navigable);
-                candidate = local_navigable->active_document();
-                continue;
-            }
-        }
-
-        // 4.3. Otherwise, return false.
-        return false;
-    }
-
-    return false;
+    return RustFFI::rust_html_document_has_focus(this);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#fully-active-descendant-of-a-top-level-traversable-with-user-attention

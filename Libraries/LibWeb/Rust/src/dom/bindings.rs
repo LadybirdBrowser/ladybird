@@ -4653,6 +4653,12 @@ pub fn document_has_browsing_context(cx: impl OnMainThread, document: &NodeCell)
     node(cx, document).document_core().has_browsing_context()
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
+pub fn document_has_focus(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    crate::html::focus::has_focus(&mut main_thread, document)
+}
+
 /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
 pub fn document_active_sandboxing_flag_set(cx: impl OnMainThread, document: &NodeCell) -> SandboxingFlagSet {
     super::document::active_sandboxing_flag_set(node(cx, document))

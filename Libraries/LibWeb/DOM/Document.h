@@ -905,7 +905,6 @@ public:
     CSSPixelPoint visual_viewport_offset() const { return m_document_core.visual_viewport.offset; }
     [[nodiscard]] CSSPixelRect viewport_rect() const;
 
-    bool has_focus_for_bindings() const;
     bool has_focus() const;
 
     bool is_fully_active_descendant_of_a_top_level_traversable_with_user_attention() const;

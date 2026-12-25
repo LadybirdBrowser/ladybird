@@ -71,6 +71,10 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
+    /// The currently focused area that the focused navigable of the page shows below `navigable`, or null.
+    fn web_html_navigable_currently_focused_area_shown_by_focused_navigable(
+        navigable: RawNavigableRef,
+    ) -> RawNullableNodeRef;
     /// The bits of the active sandboxing flag set of the active document of `navigable`.
     fn web_html_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> u32;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, or null.
@@ -327,7 +331,7 @@ impl NavigableRef {
         core::iter::successors(Some(self), |navigable| navigable.parent())
     }
 
-    fn is_ancestor_of(self, other: NavigableRef) -> bool {
+    pub(super) fn is_ancestor_of(self, other: NavigableRef) -> bool {
         other.inclusive_ancestors().skip(1).any(|ancestor| ancestor == self)
     }
 
@@ -368,6 +372,11 @@ impl NavigableRef {
     pub fn active_document_origin(self) -> Option<Origin> {
         // SAFETY: The navigable is live.
         receive_from(|context| unsafe { web_html_navigable_active_document_origin(self, context, receive_origin) })
+    }
+
+    pub(super) fn currently_focused_area_shown_by_focused_navigable(self) -> Option<NodeRef> {
+        // SAFETY: The navigable is live, and the document of the focused area keeps it alive.
+        unsafe { web_html_navigable_currently_focused_area_shown_by_focused_navigable(self) }.into()
     }
 
     pub(crate) fn active_document_sandboxing_flag_set(self) -> SandboxingFlagSet {
