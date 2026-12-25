@@ -9,6 +9,7 @@
 
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use core::cell::Cell;
+use core::ffi::c_void;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
 use std::rc::Rc;
@@ -20,6 +21,7 @@ use liburl_rust::Url;
 use liburl_rust::origin::{OpaqueOriginKind, Origin};
 #[cfg(test)]
 use liburl_rust::url::{BasicParseOptions, basic_parse};
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::anchor_name_map::AnchorNameMapField;
 use super::direct_getters::Field;
@@ -119,6 +121,38 @@ impl<T> SharedField<T> {
 
     pub(super) fn set(&self, value: impl Into<Rc<T>>) {
         self.0.set(Some(value.into()));
+    }
+}
+
+unsafe extern "C" {
+    fn web_bindings_policy_container_unref(policy_container: NonNull<c_void>);
+}
+
+/// A field that holds a reference to a policy container or null, laid out as C++'s RefPtr<HTML::PolicyContainer>, which
+/// is what C++ sees it as.
+#[repr(transparent)]
+pub struct PolicyContainerField(Cell<Option<NonNull<c_void>>>);
+
+impl PolicyContainerField {
+    fn null() -> Self {
+        Self(Cell::new(None))
+    }
+}
+
+impl Drop for PolicyContainerField {
+    fn drop(&mut self) {
+        if let Some(policy_container) = self.0.take() {
+            // SAFETY: The field held a reference to the policy container.
+            unsafe { web_bindings_policy_container_unref(policy_container) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod ffi_test_stubs {
+    #[unsafe(no_mangle)]
+    extern "C" fn web_bindings_policy_container_unref(_policy_container: core::ptr::NonNull<core::ffi::c_void>) {
+        unreachable!("no document of a unit test has a policy container");
     }
 }
 
@@ -991,6 +1025,14 @@ pub struct DocumentCore {
     /// https://dom.spec.whatwg.org/#concept-document-origin
     #[gc(untraced = "an origin holds no cells")]
     pub(crate) origin: OriginField,
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container
+    #[gc(untraced = "a policy container holds no cells")]
+    policy_container: PolicyContainerField,
+    /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
+    #[gc(untraced = "the flags hold no cells")]
+    active_sandboxing_flag_set: Cell<SandboxingFlagSet>,
+    /// https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
+    was_created_via_cross_origin_redirects: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
     #[gc(untraced = "the document holds its navigable weakly")]
     node_navigable: WeakNavigableMember,
@@ -1010,7 +1052,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 664);
+const _: () = assert!(size_of::<DocumentCore>() == 680);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1114,6 +1156,9 @@ impl DocumentCore {
             base_url_override: OptionalUrlField::default(),
             url: UrlField::new(url),
             origin: OriginField::new(Origin::new_opaque(OpaqueOriginKind::Standard)),
+            policy_container: PolicyContainerField::null(),
+            active_sandboxing_flag_set: Cell::default(),
+            was_created_via_cross_origin_redirects: Cell::new(false),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
             full_activity_epoch: Cell::new(0),
@@ -1165,6 +1210,16 @@ impl DocumentCore {
         self.encoding
             .get()
             .map_or_else(|| ak::Utf16String::from_ascii(b"UTF-8"), StringField::to_utf16_string)
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
+    pub(crate) fn active_sandboxing_flag_set(&self) -> SandboxingFlagSet {
+        self.active_sandboxing_flag_set.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
+    pub(crate) fn was_created_via_cross_origin_redirects(&self) -> bool {
+        self.was_created_via_cross_origin_redirects.get()
     }
 
     pub(crate) fn last_modified(&self) -> Option<i64> {

@@ -412,10 +412,10 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     document->set_origin(initialization.origin);
     document->set_browsing_context(browsing_context);
     RustFFI::rust_dom_document_set_navigable_awaiting_activation(document.ptr(), navigation_params.navigable.ptr());
-    document->m_policy_container = navigation_params.policy_container;
+    document->set_policy_container(*navigation_params.policy_container);
     document->set_opener_policy(initialization.opener_policy);
     document->m_permissions_policy = initialization.permissions_policy;
-    document->m_active_sandboxing_flag_set = initialization.sandboxing_flags;
+    document->set_active_sandboxing_flag_set(initialization.sandboxing_flags);
     document->m_navigation_id = navigation_params.id;
 
     // INTEROP: A document that a reload or a traversal populates has no navigation ID, and other engines give its load
@@ -423,7 +423,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     if (!document->m_navigation_id.has_value() && WebDriver::BiDi::is_active())
         document->m_navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
     document->set_load_timing_info(load_timing_info);
-    document->m_was_created_via_cross_origin_redirects = navigation_params.response->redirect_taint() != Fetch::Infrastructure::RedirectTaint::SameOrigin;
+    document->m_document_core.was_created_via_cross_origin_redirects = navigation_params.response->redirect_taint() != Fetch::Infrastructure::RedirectTaint::SameOrigin;
     document->set_about_base_url(navigation_params.about_base_url);
     document->set_url(creation_url);
     document->set_id(initialization.document_id);
@@ -3392,27 +3392,17 @@ GC::Ref<HTML::History> Document::history() const
     return const_cast<Document*>(this)->history();
 }
 
-HTML::SandboxingFlagSet Document::active_sandboxing_flag_set() const
-{
-    return m_active_sandboxing_flag_set;
-}
-
-void Document::set_active_sandboxing_flag_set(HTML::SandboxingFlagSet sandboxing_flag_set)
-{
-    m_active_sandboxing_flag_set = sandboxing_flag_set;
-}
-
 NonnullRefPtr<HTML::PolicyContainer> Document::policy_container() const
 {
-    if (!m_policy_container) {
-        m_policy_container = HTML::PolicyContainer::create();
-    }
-    return *m_policy_container;
+    auto& policy_container = const_cast<Document&>(*this).m_document_core.policy_container;
+    if (!policy_container)
+        policy_container = HTML::PolicyContainer::create();
+    return *policy_container;
 }
 
 void Document::set_policy_container(NonnullRefPtr<HTML::PolicyContainer> policy_container)
 {
-    m_policy_container = policy_container;
+    m_document_core.policy_container = move(policy_container);
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
@@ -3890,7 +3880,7 @@ void Document::take_unload_timing_of_replaced_document(UnloadOfReplacedDocument 
     // 22. If newDocument is given, newDocument's was created via cross-origin redirects is false, and newDocument's
     //     origin is the same as oldDocument's origin, then set newDocument's previous document unload timing to
     //     unloadTimingInfo.
-    if (!m_was_created_via_cross_origin_redirects && origin().is_same_origin(unload.origin))
+    if (!m_document_core.was_created_via_cross_origin_redirects && origin().is_same_origin(unload.origin))
         m_document_core.previous_document_unload_timing = unload_timing_info;
 }
 
@@ -6108,11 +6098,6 @@ bool web_dom_document_cancel_navigation_fetch(Node* document)
 bool web_dom_document_cancel_other_fetches(Node* document)
 {
     return as<Document>(*document).cancel_other_fetches();
-}
-
-bool web_dom_document_was_created_via_cross_origin_redirects(Node* document)
-{
-    return as<Document>(*document).was_created_via_cross_origin_redirects();
 }
 
 double web_dom_document_unload_event_time(Node* old_document, Node* new_document)

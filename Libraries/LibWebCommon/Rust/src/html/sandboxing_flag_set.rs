@@ -15,6 +15,7 @@ use crate::rust_panic::abort_on_panic;
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#sandboxing-flag-set
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
 pub struct SandboxingFlagSet(u32);
 
 impl SandboxingFlagSet {
