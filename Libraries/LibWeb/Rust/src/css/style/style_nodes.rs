@@ -12,9 +12,9 @@
 //! a sheet detached with an identity that has been retired detaches nothing rather than something else.
 
 use crate::dom::entry_node::EntryHost;
+use crate::fast_hash::FastSet;
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 
 use libgc_api::Visitor;
 use libgc_api::capi::GCVisitor;
@@ -47,7 +47,7 @@ pub(crate) struct StyleNodes {
     /// Indexed by the text index of a text node's identity.
     texts: RefCell<Vec<NodeMember>>,
     /// The element identities that left their nodes since a rendering update last took in what the lanes reported.
-    retired_beside_lanes: RefCell<HashSet<u32>>,
+    retired_beside_lanes: RefCell<FastSet<u32>>,
     /// The root each scope numbers, in the order of the scopes, which only grow. The entries of roots that died or moved
     /// to another document are dropped as more scopes are numbered, so that the table stays about as big as the set of
     /// numbered roots alive in it.
