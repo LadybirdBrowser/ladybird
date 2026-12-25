@@ -22,6 +22,18 @@
         measure("normal", "   ");
         measure("normal", "xx xx", "15px");
         measure("normal", "xx-xx x");
+        measure("normal", "x-xxx xx-xx-x");
+        measure("normal", "xx-xx", "15px");
+        measure("normal", "xx- x");
+        measure("break-spaces", "x  xx-xxxx ");
+        measure("nowrap", "xx-xx x");
+        probe.style.letterSpacing = "5px";
+        measure("normal", "x-xxx xx");
+        probe.style.letterSpacing = "";
+        probe.style.wordBreak = "break-all";
+        measure("normal", "xxx xx");
+        measure("normal", "xxxx x", "15px");
+        probe.style.wordBreak = "";
         measure("break-spaces", "xx   x ");
         measure("break-spaces", "   ");
         measure("break-spaces", "  x xxx", "50px");
