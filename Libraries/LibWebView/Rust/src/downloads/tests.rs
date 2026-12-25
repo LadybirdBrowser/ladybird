@@ -1,0 +1,731 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use libhttp_rust::header::Header;
+use libhttp_rust::header_list::HeaderList;
+
+use super::*;
+
+const MIB: u64 = 1024 * 1024;
+const SIZE: u64 = 8 * MIB;
+const SECOND: Duration = Duration::from_secs(1);
+
+struct TestHost {
+    options: Cell<DownloadOptions>,
+    marked: RefCell<Vec<(PathBuf, bool)>>,
+}
+
+impl Host for Rc<TestHost> {
+    fn options(&self) -> DownloadOptions {
+        self.options.get()
+    }
+
+    fn move_file(&self, from: &Path, to: &Path, may_replace: bool) -> Result<()> {
+        if !may_replace && to.exists() {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        std::fs::rename(from, to)
+    }
+
+    fn mark_as_downloaded(&self, path: &Path, is_private: bool) {
+        self.marked.borrow_mut().push((path.to_owned(), is_private));
+    }
+}
+
+/// A browser whose requests, time and records a test controls. Its files are in a directory of its own.
+struct Browser {
+    downloads: Downloads,
+    host: Rc<TestHost>,
+    directory: PathBuf,
+}
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.directory).ok();
+    }
+}
+
+fn url(url: &str) -> Url {
+    basic_parse(url, BasicParseOptions::new()).unwrap()
+}
+
+fn header_list(headers: &[(&str, &str)]) -> HeaderList {
+    let mut list = HeaderList::new();
+    for &(name, value) in headers {
+        list.append(Header::new(name, value));
+    }
+    list
+}
+
+fn body(start: u64, size: u64) -> Vec<u8> {
+    (start..start + size).map(|offset| (offset % 251) as u8).collect()
+}
+
+impl Browser {
+    fn new() -> Self {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!("ladybird-downloads-{}-{count}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let host = Rc::new(TestHost {
+            options: Cell::new(DownloadOptions {
+                maximum_connections: 4,
+                splits_without_validators: false,
+                restarts_stalled_connections: true,
+            }),
+            marked: RefCell::default(),
+        });
+        Self {
+            downloads: Downloads::new(Box::new(host.clone())),
+            host,
+            directory,
+        }
+    }
+
+    fn new_download(&self) -> NewDownload {
+        NewDownload {
+            url: url("http://a.test/file"),
+            destination: self.directory.join("file.bin"),
+            is_private: false,
+            private_session: None,
+            total_size: None,
+            may_replace_destination: false,
+            can_issue_own_requests: true,
+            can_restart_from_zero: true,
+            same_site_context: DownloadSameSiteContext {
+                is_same_site: true,
+                is_top_level_navigation: true,
+                is_safe_method: true,
+            },
+            retry_credentials: Some(DownloadCredentials::Include),
+            failure: None,
+        }
+    }
+
+    fn actions(&mut self) -> Vec<Action> {
+        std::iter::from_fn(|| self.downloads.next_action()).collect()
+    }
+
+    fn requests(&mut self) -> Vec<NewRequest> {
+        let actions = self.actions().into_iter();
+        actions
+            .filter_map(|action| match action {
+                Action::StartRequest(request) => Some(request),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn request(&mut self) -> NewRequest {
+        let mut requests = self.requests();
+        assert_eq!(requests.len(), 1);
+        requests.remove(0)
+    }
+
+    /// Adds the download and requests its file.
+    fn start(&mut self, new: NewDownload) -> (DownloadId, NewRequest) {
+        let id = self.downloads.add(new);
+        self.downloads.request(id);
+        (id, self.request())
+    }
+
+    fn respond(&mut self, request: &NewRequest, status: u32, headers: &[(&str, &str)]) {
+        let headers = header_list(headers);
+        self.downloads
+            .did_receive_headers(request.download, request.request, &headers, Some(status), None, true);
+    }
+
+    fn respond_splittable(&mut self, request: &NewRequest) {
+        let size = SIZE.to_string();
+        let headers = [
+            ("Content-Length", &*size),
+            ("Accept-Ranges", "bytes"),
+            ("ETag", "\"1\""),
+        ];
+        self.respond(request, 200, &headers);
+    }
+
+    fn respond_with_range(&mut self, request: &NewRequest) {
+        let range = request.range.as_ref().unwrap().replace('=', " ");
+        let headers = [("Content-Range", &*format!("{range}/{SIZE}")), ("ETag", "\"1\"")];
+        self.respond(request, 206, &headers);
+    }
+
+    /// Starts a download that is split into four parts.
+    fn start_split(&mut self) -> (DownloadId, Vec<NewRequest>) {
+        let (id, first) = self.start(self.new_download());
+        self.respond_splittable(&first);
+        let mut requests = vec![first];
+        requests.extend(self.requests());
+        assert_eq!(requests.len(), 4);
+        (id, requests)
+    }
+
+    fn receive(&mut self, request: &NewRequest, start: u64, size: u64) {
+        let bytes = body(start, size);
+        self.downloads
+            .did_receive_data(request.download, Some(request.request), &bytes);
+    }
+
+    fn finish(&mut self, request: &NewRequest, delivered_size: u64, error: Option<&str>) {
+        self.downloads
+            .did_finish_request(request.download, request.request, delivered_size, error);
+    }
+
+    fn pass(&mut self, time: Duration) {
+        self.downloads.now += time;
+    }
+
+    /// Wakes the downloads for everything that the actions say.
+    fn wake(&mut self, actions: &[Action]) {
+        for action in actions {
+            if let Action::WakeAfter(wake, _) = action {
+                self.downloads.did_wake(*wake);
+            }
+        }
+    }
+
+    fn get(&self, id: DownloadId) -> &Download {
+        self.downloads.get(id).unwrap()
+    }
+
+    fn files(&self) -> Vec<String> {
+        let entries = self.directory.read_dir().unwrap();
+        let mut names: Vec<_> = entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn assert_failed(&self, id: DownloadId, error: &str) {
+        let download = self.get(id);
+        assert_eq!(download.status, DownloadStatus::Failed);
+        assert_eq!(download.error.as_deref(), Some(error));
+        assert_eq!(self.files(), [""; 0]);
+    }
+}
+
+#[test]
+fn one_response_becomes_the_file() {
+    let mut browser = Browser::new();
+    let (id, request) = browser.start(browser.new_download());
+    assert_eq!((&request.range, &request.if_range), (&None, &None));
+    assert!(request.includes_credentials);
+    assert_eq!(browser.files().len(), 1);
+    assert_eq!(browser.host.marked.borrow().len(), 1);
+
+    browser.respond(&request, 200, &[("Content-Length", "10")]);
+    assert_eq!(browser.get(id).total_size, Some(10));
+    assert!(matches!(
+        browser.actions()[..],
+        [Action::ResumeBody(_), Action::Updated(_)]
+    ));
+    browser.receive(&request, 0, 4);
+    browser.receive(&request, 4, 6);
+    browser.finish(&request, 10, None);
+
+    let download = browser.get(id);
+    assert_eq!(download.status, DownloadStatus::Completed);
+    assert_eq!((download.downloaded_size, download.total_size), (10, Some(10)));
+    assert_eq!(browser.files(), ["file.bin"]);
+    assert_eq!(std::fs::read(browser.directory.join("file.bin")).unwrap(), body(0, 10));
+    let actions = browser.actions();
+    assert!(actions.iter().any(|action| matches!(
+        action,
+        Action::Ended {
+            downloaded_size: 10,
+            error: None,
+            came_with_one_response: true,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn a_file_that_appeared_is_only_replaced_if_the_user_chose_so() {
+    for (may_replace, expected) in [(true, &["file.bin"][..]), (false, &["file (1).bin", "file.bin"])] {
+        let mut browser = Browser::new();
+        let mut new = browser.new_download();
+        new.may_replace_destination = may_replace;
+        let id = browser.downloads.add(new);
+        std::fs::write(browser.directory.join("file.bin"), "other").unwrap();
+        browser.downloads.did_receive_data(id, None, b"mine");
+        browser.downloads.finish(id);
+        assert_eq!(browser.files(), expected);
+        assert_eq!(std::fs::read(&browser.get(id).destination).unwrap(), b"mine");
+    }
+}
+
+#[test]
+fn a_free_destination_is_not_that_of_another_download() {
+    let mut browser = Browser::new();
+    let free = |browser: &Browser| {
+        let path = browser
+            .downloads
+            .free_destination(&browser.directory, Path::new("file.bin"));
+        path.file_name().unwrap().to_str().unwrap().to_owned()
+    };
+    assert_eq!(free(&browser), "file.bin");
+    let id = browser.downloads.add(browser.new_download());
+    assert_eq!(free(&browser), "file (1).bin");
+    std::fs::write(browser.directory.join("file (1).bin"), "").unwrap();
+    assert_eq!(free(&browser), "file (2).bin");
+    browser.downloads.cancel(id);
+    assert_eq!(free(&browser), "file.bin");
+}
+
+#[test]
+fn errors_fail_the_download_and_leave_no_file() {
+    let mut browser = Browser::new();
+    let (id, request) = browser.start(browser.new_download());
+    browser.respond(&request, 404, &[]);
+    browser.assert_failed(id, "Received error response code 404 while downloading file");
+
+    let (id, request) = browser.start(browser.new_download());
+    browser.receive(&request, 0, 5);
+    browser.finish(&request, 5, Some("Connection lost"));
+    browser.assert_failed(id, "Unable to download file: Connection lost");
+
+    let mut new = browser.new_download();
+    new.failure = Some("No".to_owned());
+    let id = browser.downloads.add(new);
+    browser.assert_failed(id, "No");
+
+    let mut new = browser.new_download();
+    new.destination = browser.directory.join("missing/file.bin");
+    let id = browser.downloads.add(new);
+    assert!(
+        browser
+            .get(id)
+            .error
+            .as_ref()
+            .unwrap()
+            .starts_with("Unable to save downloaded file: ")
+    );
+}
+
+#[test]
+fn redirects_are_followed_with_care() {
+    let mut browser = Browser::new();
+    let mut new = browser.new_download();
+    new.retry_credentials = Some(DownloadCredentials::SameOrigin);
+    let id = browser.downloads.add(new);
+    browser.downloads.cancel(id);
+    let actions = browser.actions();
+    browser.wake(&actions);
+    browser.downloads.retry(id, false);
+
+    let request = browser.request();
+    browser.respond(&request, 302, &[("Location", "/other")]);
+    let request = browser.request();
+    assert_eq!(request.url.as_str(), "http://a.test/other");
+    assert!(request.includes_credentials);
+    browser.respond(&request, 302, &[("Location", "https://b.test/")]);
+    let request = browser.request();
+    assert_eq!(request.url.as_str(), "https://b.test/");
+    assert!(!request.includes_credentials);
+    assert_eq!(browser.get(id).url.as_str(), "http://a.test/file");
+    browser.respond(&request, 302, &[("Location", "file:///etc/passwd")]);
+    browser.assert_failed(id, "Received an invalid redirect location while downloading file");
+
+    let (id, request) = browser.start(browser.new_download());
+    browser.respond(&request, 302, &[]);
+    browser.assert_failed(
+        id,
+        "Received a redirect response without a location while downloading file",
+    );
+
+    let (id, mut request) = browser.start(browser.new_download());
+    for _ in 0..MAXIMUM_REDIRECTS {
+        browser.respond(&request, 307, &[("Location", "/file")]);
+        request = browser.request();
+    }
+    browser.respond(&request, 307, &[("Location", "/file")]);
+    browser.assert_failed(id, "Received too many redirects while downloading file");
+}
+
+#[test]
+fn parts_make_up_the_file() {
+    let mut browser = Browser::new();
+    let (id, requests) = browser.start_split();
+    assert_eq!(requests[1].range.as_deref(), Some("bytes=2097152-4194303"));
+    assert_eq!(requests[1].if_range.as_deref(), Some("\"1\""));
+    assert_eq!(browser.downloads.segments(id).len(), 4);
+    assert!(browser.get(id).can_resume);
+
+    for (index, request) in requests.iter().enumerate().rev() {
+        if index > 0 {
+            browser.respond_with_range(request);
+        }
+        // NB: What comes after the end of the part is dropped.
+        browser.receive(request, index as u64 * 2 * MIB, 2 * MIB + 5);
+    }
+    assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+    assert_eq!(browser.get(id).downloaded_size, SIZE);
+    assert!(std::fs::read(browser.directory.join("file.bin")).unwrap() == body(0, SIZE));
+}
+
+#[test]
+fn an_idle_connection_takes_over_half_of_the_rest() {
+    let mut browser = Browser::new();
+    browser.host.options.set(DownloadOptions {
+        maximum_connections: 2,
+        ..browser.host.options.get()
+    });
+    let (id, first) = browser.start(browser.new_download());
+    browser.respond_splittable(&first);
+    let second = browser.request();
+    browser.receive(&first, 0, 4 * MIB);
+    assert!(
+        browser.requests().is_empty(),
+        "the second part is not known to be right yet"
+    );
+    browser.respond_with_range(&second);
+    assert_eq!(browser.request().range.as_deref(), Some("bytes=6291456-8388607"));
+    assert_eq!(browser.downloads.segments(id)[1], (4 * MIB, 6 * MIB - 1, 4 * MIB));
+}
+
+#[test]
+fn parts_are_given_up_if_the_server_does_not_serve_them() {
+    for (status, headers) in [
+        (403, vec![]),
+        (200, vec![]),
+        (206, vec![("Content-Range", "bytes 0-5/8388608")]),
+        (
+            206,
+            vec![("Content-Range", "bytes 2097152-4194303/8388608"), ("ETag", "\"2\"")],
+        ),
+    ] {
+        let mut browser = Browser::new();
+        let (id, requests) = browser.start_split();
+        browser.respond(&requests[1], status, &headers);
+        let stopped = browser.actions().into_iter();
+        let stopped = stopped.filter(|action| matches!(action, Action::StopRequest(_)));
+        assert_eq!(stopped.count(), 3);
+        assert!(!browser.get(id).can_resume);
+
+        browser.receive(&requests[0], 0, SIZE);
+        assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+    }
+}
+
+#[test]
+fn a_changed_file_is_downloaded_from_the_start_once() {
+    let mut browser = Browser::new();
+    let (id, requests) = browser.start_split();
+    browser.receive(&requests[0], 0, MIB);
+    browser.respond(&requests[1], 416, &[]);
+    assert_eq!(browser.get(id).downloaded_size, 0);
+    let first = browser.request();
+    assert_eq!(first.range, None);
+    // NB: The first response does not matter anymore.
+    browser.receive(&requests[0], MIB, MIB);
+    assert_eq!(browser.get(id).downloaded_size, 0);
+
+    browser.respond_splittable(&first);
+    let requests = browser.requests();
+    browser.respond(&requests[0], 416, &[]);
+    browser.assert_failed(id, "The file on the server changed while it was being downloaded");
+}
+
+#[test]
+fn a_server_that_refuses_gets_time() {
+    let mut browser = Browser::new();
+    let (id, mut request) = browser.start(browser.new_download());
+    for (retry_after, seconds) in [
+        (Some("7"), 7),
+        (Some("4294967295"), 60),
+        (Some("soon"), 4),
+        (None, 8),
+        (None, 16),
+    ] {
+        let headers: Vec<_> = retry_after.map(|value| ("Retry-After", value)).into_iter().collect();
+        browser.respond(&request, 429, &headers);
+        assert!(browser.get(id).is_waiting_to_retry);
+        let actions = browser.actions();
+        assert!(
+            actions
+                .iter()
+                .any(|action| matches!(action, Action::WakeAfter(_, delay) if delay.as_secs() == seconds))
+        );
+        browser.wake(&actions);
+        request = browser.request();
+    }
+    browser.respond(&request, 503, &[]);
+    browser.assert_failed(id, "The server is refusing further requests for this file");
+}
+
+#[test]
+fn a_stalled_part_is_requested_again_until_the_download_pauses() {
+    let mut browser = Browser::new();
+    let (id, first) = browser.start(browser.new_download());
+    browser.respond_splittable(&first);
+    let mut check = browser.actions();
+    let mut delays = Vec::new();
+    for _ in 0..40 {
+        if browser.get(id).status != DownloadStatus::InProgress {
+            break;
+        }
+        browser.pass(STALL_TIMEOUT);
+        browser.wake(&check);
+        check = browser.actions();
+        delays.extend(check.iter().filter_map(|action| match action {
+            Action::WakeAfter(_, delay) if *delay != STALL_CHECK_INTERVAL => Some(delay.as_secs()),
+            _ => None,
+        }));
+    }
+    delays.dedup();
+    assert_eq!(delays, [2, 4]);
+    let download = browser.get(id);
+    assert_eq!(download.status, DownloadStatus::Paused);
+    assert_eq!(
+        download.error.as_deref(),
+        Some("The download stalled and could not be revived")
+    );
+}
+
+#[test]
+fn a_paused_download_goes_on_where_it_was() {
+    let mut browser = Browser::new();
+    let (id, requests) = browser.start_split();
+    browser.receive(&requests[0], 0, MIB);
+    browser.downloads.pause(id);
+    assert_eq!(browser.get(id).status, DownloadStatus::Paused);
+    browser.receive(&requests[0], MIB, MIB);
+    assert_eq!(browser.get(id).downloaded_size, MIB);
+    browser.actions();
+
+    browser.downloads.resume(id);
+    let requests = browser.requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[0].range.as_deref(), Some("bytes=1048576-2097151"));
+    browser.respond_with_range(&requests[0]);
+    browser.receive(&requests[0], MIB, MIB);
+    assert_eq!(browser.get(id).downloaded_size, 2 * MIB);
+
+    // Without its partial file, the download starts over.
+    browser.downloads.pause(id);
+    std::fs::remove_file(browser.directory.join(&browser.files()[0])).unwrap();
+    browser.actions();
+    browser.downloads.resume(id);
+    assert_eq!(browser.request().range, None);
+}
+
+#[test]
+fn a_canceled_download_can_be_tried_again() {
+    let mut browser = Browser::new();
+    let (id, first) = browser.start(browser.new_download());
+    browser.receive(&first, 0, 5);
+    browser.downloads.cancel(id);
+    assert_eq!(browser.files(), [""; 0]);
+    let actions = browser.actions();
+    let error = actions.iter().find_map(|action| match action {
+        Action::Ended { error, .. } => error.as_deref(),
+        _ => None,
+    });
+    assert_eq!(error, Some("Download was canceled"));
+
+    browser.downloads.retry(id, false);
+    assert_eq!(
+        browser.get(id).status,
+        DownloadStatus::Canceled,
+        "the attempt is still there"
+    );
+    browser.wake(&actions);
+    browser.downloads.retry(id, false);
+    let request = browser.request();
+    browser.receive(&first, 0, 5);
+    assert_eq!(browser.get(id).downloaded_size, 0);
+    browser.receive(&request, 0, 3);
+    browser.finish(&request, 3, None);
+    assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+
+    browser.actions();
+    browser.downloads.retry(id, false);
+    assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+
+    let mut new = browser.new_download();
+    new.url = url("blob:http://a.test/x");
+    let id = browser.downloads.add(new);
+    browser.downloads.cancel(id);
+    assert!(!browser.get(id).can_retry);
+}
+
+#[test]
+fn updates_are_limited_and_have_a_rate() {
+    let mut browser = Browser::new();
+    let (id, request) = browser.start(browser.new_download());
+    let updates = |browser: &mut Browser| {
+        let actions = browser.actions();
+        let updates = actions.iter().filter(|action| matches!(action, Action::Updated(_)));
+        updates.count()
+    };
+    browser.receive(&request, 0, 1000);
+    assert_eq!(updates(&mut browser), 1);
+    browser.receive(&request, 1000, 1000);
+    assert_eq!(updates(&mut browser), 0);
+    browser.pass(SECOND);
+    browser.receive(&request, 2000, 1000);
+    assert_eq!(updates(&mut browser), 1);
+    assert_eq!(browser.get(id).bytes_per_second, Some(2000));
+    browser.pass(SECOND);
+    browser.receive(&request, 3000, 1000);
+    assert_eq!(browser.get(id).bytes_per_second, Some(1700));
+}
+
+#[test]
+fn private_downloads_outlive_their_windows_unseen() {
+    let mut browser = Browser::new();
+    let session = |id, has_ended| Some(Session { id, has_ended });
+    let mut start = |session| {
+        let new = NewDownload {
+            is_private: true,
+            private_session: session,
+            ..browser.new_download()
+        };
+        browser.start(new)
+    };
+    let (ongoing, request) = start(session(1, false));
+    let (canceled, _) = start(session(1, false));
+    let (other, _) = start(session(2, false));
+    browser.downloads.cancel(canceled);
+    browser.actions();
+
+    browser.downloads.discard_private(session(1, true));
+    let actions = browser.actions();
+    assert!(
+        actions
+            .iter()
+            .any(|action| matches!(action, Action::DetachedDownloadsChanged))
+    );
+    assert!(browser.downloads.has_detached());
+    assert!(browser.downloads.get(canceled).is_none());
+    assert_eq!(browser.get(other).status, DownloadStatus::InProgress);
+
+    browser.receive(&request, 0, 5);
+    browser.finish(&request, 5, None);
+    assert_eq!(browser.files().len(), 2);
+    assert!(!browser.downloads.has_detached());
+    let actions = browser.actions();
+    let is_seen = |action: &Action| matches!(action, Action::Updated(_) | Action::Removed { .. });
+    assert!(!actions.iter().any(is_seen));
+    browser.wake(&actions);
+    assert!(browser.downloads.get(ongoing).is_none());
+    assert!(!browser.actions().iter().any(is_seen));
+
+    browser.downloads.discard_private(None);
+    assert_eq!(browser.downloads.all().count(), 0);
+    assert_eq!(browser.files(), ["file.bin"]);
+}
+
+#[test]
+fn inactive_downloads_of_a_time_can_be_removed() {
+    let mut browser = Browser::new();
+    let active = browser.downloads.add(browser.new_download());
+    let canceled = browser.downloads.add(browser.new_download());
+    browser.downloads.cancel(canceled);
+    let created = browser.get(canceled).created_time;
+    let later = UnixDateTime::from_nanoseconds_since_epoch(created.nanoseconds_since_epoch() + 1);
+    browser.downloads.remove_inactive_created_since(later, None);
+    browser
+        .downloads
+        .remove_inactive_created_since(UnixDateTime::epoch(), Some(true));
+    assert_eq!(browser.downloads.all().count(), 2);
+    browser
+        .downloads
+        .remove_inactive_created_since(UnixDateTime::epoch(), Some(false));
+    assert_eq!(
+        browser.downloads.all().map(|download| download.id).collect::<Vec<_>>(),
+        [active]
+    );
+}
+
+fn last_record(actions: Vec<Action>) -> Option<Record> {
+    let records = actions.into_iter().filter_map(|action| match action {
+        Action::SaveRecord(record) => Some(record),
+        _ => None,
+    });
+    records.last()
+}
+
+#[test]
+fn a_download_goes_on_in_the_next_run() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 41);
+    let (id, first) = browser.start(browser.new_download());
+    assert_eq!(id, DownloadId(42));
+    browser.respond_splittable(&first);
+    browser.receive(&first, 0, 3 * MIB / 2);
+    browser.downloads.pause_all();
+    let record = last_record(browser.actions()).unwrap();
+    assert_eq!(
+        (record.id, record.total_size, &*record.etag),
+        (42, SIZE as i64, "\"1\"")
+    );
+
+    let next_run = || Downloads::new(Box::new(browser.host.clone()));
+    let is_removed = |downloads: &mut Downloads| {
+        let actions = std::iter::from_fn(|| downloads.next_action());
+        actions
+            .into_iter()
+            .any(|action| matches!(action, Action::RemoveRecord(42)))
+    };
+
+    // A record that cannot be read is left alone, with its file.
+    let mut downloads = next_run();
+    let unknown = Record {
+        segments: "[]".to_owned(),
+        ..record.clone()
+    };
+    downloads.restore(vec![unknown], 42);
+    assert_eq!(downloads.all().count(), 0);
+    assert!(!is_removed(&mut downloads));
+    assert_eq!(browser.files().len(), 1);
+
+    let mut downloads = next_run();
+    downloads.restore(vec![record.clone()], 42);
+    let download = downloads.get(id).unwrap();
+    assert_eq!(download.status, DownloadStatus::Paused);
+    assert_eq!(download.downloaded_size, 3 * MIB / 2);
+    downloads.resume(id);
+    // The end of what was written may be lost.
+    assert_eq!(downloads.segments(id)[0], (0, 2 * MIB - 1, MIB / 2));
+
+    // A record that cannot be right is removed, with its file.
+    let mut downloads = next_run();
+    let wrong = Record {
+        total_size: 5,
+        ..record
+    };
+    downloads.restore(vec![wrong], 42);
+    assert_eq!(downloads.all().count(), 0);
+    assert!(is_removed(&mut downloads));
+    assert_eq!(browser.files(), [""; 0]);
+}
+
+#[test]
+fn records_are_only_made_of_downloads_that_can_go_on() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    let mut new = browser.new_download();
+    new.is_private = true;
+    let (private, request) = browser.start(new);
+    browser.respond_splittable(&request);
+    assert!(last_record(browser.actions()).is_none());
+    let (other, request) = browser.start(browser.new_download());
+    browser.respond(&request, 200, &[("Content-Length", "10")]);
+    assert!(last_record(browser.actions()).is_none());
+    let (id, _) = browser.start_split();
+
+    browser.downloads.cancel_unresumable();
+    assert_eq!(browser.get(private).status, DownloadStatus::Canceled);
+    assert_eq!(browser.get(other).status, DownloadStatus::Canceled);
+    assert_eq!(browser.get(id).status, DownloadStatus::InProgress);
+}

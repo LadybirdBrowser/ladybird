@@ -104,7 +104,6 @@ class WebDriverBrowserConnection;
 class WebWorkerClient;
 class WebUI;
 
-struct DownloadRecord;
 struct BrowserOptions;
 struct NavigationFrame;
 struct NavigationParams;

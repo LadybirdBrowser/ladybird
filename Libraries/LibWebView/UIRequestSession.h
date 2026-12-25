@@ -14,6 +14,8 @@ namespace WebView {
 // A UI request may start without a private view. Give it its own session in that case, so a later
 // private window cannot pick it up. Requests made for an open window must not prolong its session.
 class UIRequestSession {
+    AK_ALLOC_WITH_KMALLOC;
+
 public:
     explicit UIRequestSession(IsPrivate is_private)
         : UIRequestSession(is_private, is_private == IsPrivate::Yes ? Application::private_session_if_open().ptr() : nullptr)

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/LexicalPath.h>
 #include <AK/String.h>
 #include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/HeaderList.h>
@@ -14,25 +13,6 @@
 #include <RustFFI.h>
 
 namespace Web {
-
-ByteString truncate_filename_to_byte_length(ByteString filename, size_t maximum_byte_length)
-{
-    if (filename.length() <= maximum_byte_length)
-        return filename;
-
-    auto is_utf8_continuation_byte = [](char byte) {
-        return (static_cast<u8>(byte) & 0b1100'0000) == 0b1000'0000;
-    };
-
-    // Avoid truncating in the middle of a multi-byte UTF-8 sequence.
-    auto length = maximum_byte_length;
-    for (size_t i = 0; i < 3; ++i) {
-        if (length == 0 || !is_utf8_continuation_byte(filename[length]))
-            break;
-        --length;
-    }
-    return filename.substring(0, length);
-}
 
 String sanitize_suggested_download_filename(StringView filename)
 {
@@ -44,21 +24,6 @@ String sanitize_suggested_download_filename(StringView filename)
         *static_cast<String*>(ctx) = MUST(String::from_utf8(bytes));
     });
     return sanitized;
-}
-
-ByteString numbered_download_filename(ByteString const& filename, u64 index)
-{
-    auto lexical_filename = LexicalPath { filename };
-    auto title = lexical_filename.title();
-    auto extension = lexical_filename.extension();
-    auto number = ByteString::formatted(" ({})", index);
-
-    // NB: The number always fits. The extension is shortened if the number leaves too little room for it, and the title
-    //     takes what remains.
-    auto room_for_extension_and_title = maximum_filename_byte_length - number.length();
-    auto dotted_extension = extension.is_empty() ? ByteString {} : truncate_filename_to_byte_length(ByteString::formatted(".{}", extension), room_for_extension_and_title);
-    auto truncated_title = truncate_filename_to_byte_length(title, room_for_extension_and_title - dotted_extension.length());
-    return ByteString::formatted("{}{}{}", truncated_title, number, dotted_extension);
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#getting-the-suggested-filename

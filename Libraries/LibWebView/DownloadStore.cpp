@@ -5,12 +5,11 @@
  */
 
 #include <AK/Array.h>
-#include <AK/JsonArray.h>
-#include <AK/JsonObject.h>
-#include <AK/JsonValue.h>
-#include <AK/NumericLimits.h>
+#include <AK/ByteString.h>
+#include <AK/String.h>
 #include <LibDatabase/Database.h>
 #include <LibWebView/DownloadStore.h>
+#include <LibWebView/StringFFI.h>
 #include <LibWebView/Utilities.h>
 
 namespace WebView {
@@ -19,65 +18,6 @@ static constexpr u32 DOWNLOAD_SCHEMA_BASELINE_VERSION = 1u;
 static constexpr u32 DOWNLOAD_SCHEMA_RESTARTABILITY_VERSION = 2u;
 static constexpr u32 DOWNLOAD_SCHEMA_REPLACEMENT_VERSION = 3u;
 static constexpr u32 DOWNLOAD_SCHEMA_SAME_SITE_CONTEXT_VERSION = 4u;
-
-static String serialize_segments(Vector<DownloadSegmentRecord> const& segments, u64 total_size)
-{
-    JsonArray serialized;
-
-    for (auto const& segment : segments) {
-        // NB: The segment of an unsplit download with a known size spans [0, total_size).
-        //     Its persisted inclusive end offset is total_size - 1, even if the active request is open-ended.
-        auto end_offset = segment.end_offset;
-        if (segments.size() == 1 && end_offset == NumericLimits<u64>::max() && total_size > 0)
-            end_offset = total_size - 1;
-
-        JsonObject serialized_segment;
-        serialized_segment.set("start"sv, segment.start_offset);
-        serialized_segment.set("end"sv, end_offset);
-        serialized_segment.set("next"sv, segment.next_offset);
-
-        serialized.must_append(move(serialized_segment));
-    }
-
-    return serialized.serialized();
-}
-
-static Optional<Vector<DownloadSegmentRecord>> deserialize_segments(StringView serialized)
-{
-    auto json = JsonValue::from_string(serialized);
-    if (json.is_error() || !json.value().is_array())
-        return {};
-
-    Vector<DownloadSegmentRecord> segments;
-
-    u64 expected_start = 0;
-
-    for (auto const& value : json.value().as_array().values()) {
-        if (!value.is_object())
-            return {};
-
-        auto const& object = value.as_object();
-        auto start_offset = object.get_integer<u64>("start"sv);
-        auto end_offset = object.get_integer<u64>("end"sv);
-        auto next_offset = object.get_integer<u64>("next"sv);
-
-        if (!start_offset.has_value() || !end_offset.has_value() || !next_offset.has_value())
-            return {};
-
-        if (*start_offset != expected_start || *end_offset < *start_offset)
-            return {};
-        if (*next_offset < *start_offset || *next_offset > *end_offset + 1)
-            return {};
-
-        expected_start = *end_offset + 1;
-        segments.append({ *start_offset, *end_offset, *next_offset });
-    }
-
-    if (segments.is_empty())
-        return {};
-
-    return segments;
-}
 
 ErrorOr<Database::MigrationOutcome> DownloadStore::migrate_schema(Database::Database& database, Database::MigrationMode mode)
 {
@@ -200,28 +140,29 @@ DownloadStore::DownloadStore(Database::Database& database, Statements&& statemen
 
 DownloadStore::~DownloadStore() = default;
 
-void DownloadStore::save_download(DownloadRecord const& download, UnixDateTime updated_at)
+void DownloadStore::save_download(FFI::DownloadRecord const& download, UnixDateTime updated_at)
 {
     if (!m_database)
         return;
     if (download.id < 0 || download.total_size < 0)
         return;
 
+    auto text = [](FFI::FfiBytes bytes) { return MUST(String::from_utf8(string_view(bytes))); };
     auto result = m_database->try_execute_statement(
         m_statements.upsert_download,
         {},
         download.id,
-        download.url,
-        download.display_url,
-        download.destination,
-        download.temporary_destination,
+        text(download.url),
+        text(download.display_url),
+        ByteString { string_view(download.destination) },
+        ByteString { string_view(download.temporary_destination) },
         download.total_size,
-        download.etag.value_or(String {}),
-        download.last_modified.value_or(String {}),
-        serialize_segments(download.segments, download.total_size),
+        text(download.etag),
+        text(download.last_modified),
+        text(download.segments),
         download.can_restart_from_zero,
         download.may_replace_destination,
-        download.same_site_context.status == HTTP::Cookie::SameSiteStatus::SameSite,
+        download.same_site_context.is_same_site,
         download.same_site_context.is_top_level_navigation,
         download.same_site_context.is_safe_method,
         download.created_time,
@@ -237,12 +178,10 @@ void DownloadStore::remove_download(i64 id)
     warn_of_store_delete_failure("download"sv, m_database->try_execute_statement(m_statements.delete_download, {}, id));
 }
 
-Vector<DownloadRecord> DownloadStore::resumable_downloads()
+void DownloadStore::for_each_resumable_download(Function<void(FFI::DownloadRecord const&)> const& callback)
 {
     if (!m_database)
-        return {};
-
-    Vector<DownloadRecord> downloads;
+        return;
 
     m_database->execute_statement(
         m_statements.list_downloads,
@@ -252,37 +191,37 @@ Vector<DownloadRecord> DownloadStore::resumable_downloads()
             if (id.is_error() || total_size.is_error() || id.value() < 0 || total_size.value() < 0)
                 return {};
 
-            auto segments = deserialize_segments(m_database->result_column<String>(statement_id, 8));
-            if (!segments.has_value())
-                return {};
+            auto text = [&](int column) { return m_database->result_column<ByteString>(statement_id, column); };
+            auto flag = [&](int column) { return m_database->result_column<bool>(statement_id, column); };
+            auto url = text(1);
+            auto display_url = text(2);
+            auto destination = text(3);
+            auto temporary_destination = text(4);
+            auto etag = text(6);
+            auto last_modified = text(7);
+            auto segments = text(8);
 
-            auto etag = m_database->result_column<String>(statement_id, 6);
-            auto last_modified = m_database->result_column<String>(statement_id, 7);
-
-            downloads.append(DownloadRecord {
+            callback({
                 .id = id.value(),
-                .url = m_database->result_column<String>(statement_id, 1),
-                .display_url = m_database->result_column<String>(statement_id, 2),
-                .destination = m_database->result_column<ByteString>(statement_id, 3),
-                .temporary_destination = m_database->result_column<ByteString>(statement_id, 4),
+                .url = ffi_bytes(url),
+                .display_url = ffi_bytes(display_url),
+                .destination = ffi_bytes(destination),
+                .temporary_destination = ffi_bytes(temporary_destination),
                 .total_size = total_size.value(),
-                .etag = etag.is_empty() ? Optional<String> {} : Optional<String> { move(etag) },
-                .last_modified = last_modified.is_empty() ? Optional<String> {} : Optional<String> { move(last_modified) },
-                .segments = segments.release_value(),
-                .created_time = m_database->result_column<UnixDateTime>(statement_id, 10),
-                .can_restart_from_zero = m_database->result_column<bool>(statement_id, 9),
-                .may_replace_destination = m_database->result_column<bool>(statement_id, 11),
+                .etag = ffi_bytes(etag),
+                .last_modified = ffi_bytes(last_modified),
+                .segments = ffi_bytes(segments),
+                .created_time = m_database->result_column<i64>(statement_id, 10),
+                .can_restart_from_zero = flag(9),
+                .may_replace_destination = flag(11),
                 .same_site_context = {
-                    .status = m_database->result_column<bool>(statement_id, 12) ? HTTP::Cookie::SameSiteStatus::SameSite : HTTP::Cookie::SameSiteStatus::CrossSite,
-                    .is_top_level_navigation = m_database->result_column<bool>(statement_id, 13),
-                    .is_safe_method = m_database->result_column<bool>(statement_id, 14),
+                    .is_same_site = flag(12),
+                    .is_top_level_navigation = flag(13),
+                    .is_safe_method = flag(14),
                 },
             });
-
             return {};
         });
-
-    return downloads;
 }
 
 i64 DownloadStore::maximum_download_id()
