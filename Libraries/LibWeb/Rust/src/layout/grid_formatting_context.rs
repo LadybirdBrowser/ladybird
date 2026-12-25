@@ -16,7 +16,8 @@ mod grid_lanes;
 use grid_lanes::{GridLanes, StackingAxisArea};
 
 use super::box_alignment::{
-    AxisDirections, ContentAlignment, ContentKeyword, OverflowSafety, SelfAlignment, SelfKeyword, SelfPosition,
+    AxisDirections, ContentAlignment, ContentDistribution, ContentKeyword, OverflowSafety, SelfAlignment, SelfKeyword,
+    SelfPosition,
 };
 
 /// Whether each gutter between consecutive tracks collapses.
@@ -3043,19 +3044,121 @@ impl<'pass> GridFormattingContext<'pass> {
         item: GridItem,
         mut constraints: ContainingBlockConstraints,
     ) -> ContainingBlockConstraints {
+        // NB: An item in an orthogonal flow wraps its lines to the available space in its block axis, which is that of
+        //     its rows once they are sized or where they are fixed, or else the grid container's.
         if constraints.percentage_basis_block_size.is_none()
-            || (!self.is_grid_lanes_stacking_axis(Axis::Row) && !self.item_establishes_orthogonal_flow(item))
+            || (!self.is_grid_lanes_stacking_axis(Axis::Row)
+                && (!self.item_establishes_orthogonal_flow(item)
+                    || self.use_row_sizes_for_column_percentages
+                    || self.fixed_track_span_size(item, Axis::Row).is_some()))
         {
             constraints.percentage_basis_block_size = if self.use_row_sizes_for_column_percentages {
-                Some(self.percentage_basis_size(item, Axis::Row))
+                let size = self.percentage_basis_size(item, Axis::Row);
+                // NB: The rows are sized, but the space align-content distributes into their gutters is not yet.
+                Some(if self.item_establishes_orthogonal_flow(item) {
+                    size + self.distributed_space_in_row_span(item)
+                } else {
+                    size
+                })
             } else {
-                self.fixed_track_span_size(item, Axis::Row)
-                    .map(|size| CssPixels::default().max(size - self.subgrid_edge_extra_margins_of(item, Axis::Row)))
+                // NB: An item in an orthogonal flow wraps its lines to its rows as track sizing floors them.
+                let size = if self.item_establishes_orthogonal_flow(item) {
+                    self.floored_fixed_track_span_size(item, Axis::Row)
+                        .map(|size| size + self.distributed_space_in_row_span(item))
+                } else {
+                    self.fixed_track_span_size(item, Axis::Row)
+                };
+                size.map(|size| CssPixels::default().max(size - self.subgrid_edge_extra_margins_of(item, Axis::Row)))
             };
         }
         constraints.quirks_mode_percentage_basis_block_size =
             self.quirks_mode_percentage_basis_for_items(constraints.percentage_basis_block_size);
         constraints
+    }
+
+    /// The space that align-content distributes into the gaps an item spans, where the grid container's block size is
+    /// definite and the rows are sized, or every row is fixed, so that the rows are placed before any of them are sized.
+    // NB: An item in an orthogonal flow takes its lines' length from its grid area, which includes that space.
+    fn distributed_space_in_row_span(&self, item: GridItem) -> CssPixels {
+        let available = self.axis_available(Axis::Row);
+        let tracks = self.axis_tracks(Axis::Row);
+        let alignment = self.content_alignment(Axis::Row);
+        // NB: Once the row gutters are resolved, they hold the distributed space already. Before, the space is only
+        //     known where the grid container's own block size is definite. Only the distributions that put space
+        //     between the tracks need the scan of every track below.
+        if item.span(Axis::Row) < 2
+            || !matches!(
+                alignment.distribution,
+                Some(
+                    ContentDistribution::SpaceBetween
+                        | ContentDistribution::SpaceAround
+                        | ContentDistribution::SpaceEvenly
+                )
+            )
+            || self.resolved_row_gutter_size.is_some()
+            || !self.container_cells.has_definite_block_size()
+            || !matches!(available, AvailableSize::Definite(_))
+            || (!self.use_row_sizes_for_column_percentages
+                && !tracks
+                    .iter()
+                    .all(|track| track.min_sizing.is_fixed(available) && track.max_sizing.is_fixed(available)))
+        {
+            return CssPixels::default();
+        }
+        // NB: As in resolve_track_spacing(), the space is shared by the gutters that do not collapse.
+        let gaps = self.axis_gaps(Axis::Row);
+        let collapsed = collapsed_gutters(tracks);
+        let track_sum = tracks.iter().fold(CssPixels::default(), |sum, track| {
+            sum + if self.use_row_sizes_for_column_percentages {
+                track.base_size
+            } else {
+                track
+                    .max_sizing
+                    .resolve(available)
+                    .max(track.min_sizing.resolve(available))
+            }
+        });
+        let (gap_sum, gap_count) = gaps
+            .iter()
+            .zip(&collapsed)
+            .filter(|&(_, &collapse)| !collapse)
+            .fold((CssPixels::default(), 0), |(sum, count), (gap, _)| {
+                (sum + gap.base_size, count + 1)
+            });
+        let distribution = alignment.distributed_space(
+            self.container_cells.content_block_size() - track_sum - gap_sum,
+            gap_count + 1,
+        );
+        let start = item.position(Axis::Row).max(0) as usize;
+        let end = start.saturating_add(item.span(Axis::Row)).min(tracks.len());
+        let mut gaps_kept = 0;
+        let mut space = CssPixels::default();
+        for (index, &collapse) in collapsed.iter().enumerate() {
+            if collapse {
+                continue;
+            }
+            if index >= start && index + 1 < end {
+                space += distribution.space_after(gaps_kept);
+            }
+            gaps_kept += 1;
+        }
+        space
+    }
+
+    /// Whether a row that `item` spans, whose maximum is fixed, may end up smaller than that maximum, as a definite
+    /// block size of the grid container leaves it less space than that.
+    fn fixed_row_span_may_shrink(&self, item: GridItem) -> bool {
+        if !self.container_cells.has_definite_block_size() {
+            return false;
+        }
+        let available = self.axis_available(Axis::Row);
+        let tracks = self.axis_tracks(Axis::Row);
+        let start = item.position(Axis::Row).max(0) as usize;
+        let end = start.saturating_add(item.span(Axis::Row)).min(tracks.len());
+        tracks[start.min(end)..end].iter().any(|track| {
+            !track.min_sizing.is_fixed(available)
+                || track.min_sizing.resolve(available) < track.max_sizing.resolve(available)
+        })
     }
 
     fn items_with_column_contributions_depending_on_row_sizes(&self) -> Vec<usize> {
@@ -3067,7 +3170,8 @@ impl<'pass> GridFormattingContext<'pass> {
                     // NB: The lines of an item in an orthogonal flow wrap to its row, which is now sized.
                     || (self.item_establishes_orthogonal_flow(item)
                         && self.item_facts(item).children_are_inline()
-                        && self.fixed_track_span_size(item, Axis::Row).is_none())
+                        && (self.fixed_track_span_size(item, Axis::Row).is_none()
+                            || self.fixed_row_span_may_shrink(item)))
                     || ((style.height().contains_percentage()
                         || style.min_height().contains_percentage()
                         || style.max_height().contains_percentage())
