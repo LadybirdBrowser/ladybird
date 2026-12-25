@@ -6,6 +6,8 @@
 
 use super::rendered_text::{RenderedTextBoundary, RenderedTextEdit, rendered_text_offset_for_dom_offset};
 use crate::css::css_enums::{text_security, text_transform, white_space_collapse};
+use crate::translation::primary_subtag;
+use ak::Utf16StringUnits;
 use ak::unicode_utils::{code_point_at, code_point_to_utf16, code_unit_length_for_code_point};
 use std::ffi::c_void;
 
@@ -273,6 +275,17 @@ fn mask_graphemes(input: TransformedText, mark: u16, source_length: usize) -> Tr
     masked
 }
 
+/// Whether ASCII text in the language of `locale` changes its case like ASCII text without a language: Turkish and
+/// Azerbaijani pair i with a dotted capital I, and Dutch capitalizes ij as one letter.
+fn ascii_case_mapping_ignores_language(locale: Option<&[u16]>) -> bool {
+    locale.is_none_or(|locale| {
+        let language = primary_subtag(Utf16StringUnits::Utf16(locale));
+        !["tr", "tur", "az", "aze", "nl", "nld"]
+            .iter()
+            .any(|special| language.eq_ignore_ascii_case(special))
+    })
+}
+
 fn normalize_whitespace(text: &mut [u16], collapse: u8) {
     let convert_newlines = matches!(
         collapse,
@@ -321,7 +334,7 @@ pub(super) fn render_text(
                 }
             }
             text_transform::LOWERCASE | text_transform::UPPERCASE
-                if locale.is_none() && source.iter().all(|unit| *unit <= 0x7f) =>
+                if ascii_case_mapping_ignores_language(locale) && source.iter().all(|unit| *unit <= 0x7f) =>
             {
                 for unit in &mut source {
                     let byte = *unit as u8;

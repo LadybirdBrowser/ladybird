@@ -1512,7 +1512,8 @@ impl DocumentTranslator {
     }
 }
 
-fn primary_subtag(language: Utf16StringUnits<'_>) -> Utf16StringUnits<'_> {
+/// The language of a language tag, without its script, region and other subtags.
+pub(crate) fn primary_subtag(language: Utf16StringUnits<'_>) -> Utf16StringUnits<'_> {
     let length = (0..language.len())
         .find(|&index| matches!(language.code_unit_at(index), 0x2D | 0x5F))
         .unwrap_or(language.len());
