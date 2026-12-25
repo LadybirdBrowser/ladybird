@@ -1,1 +1,1 @@
-sample distances across channel and rate changes: 1440,1440
+time of the discarded samples counts: yes
