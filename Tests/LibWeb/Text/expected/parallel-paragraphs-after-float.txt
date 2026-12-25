@@ -1,0 +1,7 @@
+top 32, lines 0+80 0+50
+top 32, lines 30+50 0+80
+top 32, lines 30+50 30+50 0+20
+top 19, lines 30+50 0+80
+top 20, lines 0+80 0+50
+top 32, lines 0+80 0+50
+top 32, lines 30+50 0+80

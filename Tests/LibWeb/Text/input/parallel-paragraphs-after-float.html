@@ -1,0 +1,46 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #flow { display: flow-root; width: 80px; font: 10px/10px Ahem; }
+    #float { float: left; width: 30px; }
+    #before { height: 20px; }
+    #paragraph { margin: 4px 0 0; }
+</style>
+<div id="flow">
+    <div id="float"></div>
+    <div id="before">x</div>
+    <div id="paragraph"><span>aa bb cc dd ee</span></div>
+</div>
+<script>
+    promiseTest(async () => {
+        internals.forceParallelLayout();
+        await document.fonts.load("10px Ahem");
+        const flow = document.getElementById("flow");
+        const paragraph = document.getElementById("paragraph");
+        function check(height, margin) {
+            document.getElementById("float").style.height = height + "px";
+            document.getElementById("before").style.marginBottom = margin + "px";
+            const origin = flow.getBoundingClientRect();
+            const top = paragraph.getBoundingClientRect().top - origin.top;
+            const lines = Array.from(paragraph.firstChild.getClientRects(), rect => `${rect.left - origin.left}+${rect.width}`);
+            println(`top ${top}, lines ${lines.join(" ")}`);
+        }
+
+        // The preceding margin wins. Grow the float across two line starts.
+        check(32, 12);
+        check(33, 12);
+        check(43, 12);
+        // Pull the paragraph back beside the float and push it out again.
+        check(20, -5);
+        check(20, -4);
+
+        // Change the width to force fresh line breaking. Check placement
+        // of the parallel layout against laying out the paragraph in flow.
+        internals.verifyReusedLayouts();
+        flow.style.width = "81px";
+        check(32, 12);
+        flow.style.width = "80px";
+        check(33, 12);
+    });
+</script>
