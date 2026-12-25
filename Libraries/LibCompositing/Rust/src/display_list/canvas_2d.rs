@@ -248,29 +248,28 @@ impl InlineData<'_> {
     }
 }
 
-/// Writes the records of the commands of a 2D canvas to a tape, which a recorder hands on and clears.
-#[derive(Default)]
-pub struct TapeWriter {
-    bytes: Vec<u8>,
+/// Appends the records of the commands of a 2D canvas to a tape.
+pub struct TapeWriter<'a> {
+    bytes: &'a mut Vec<u8>,
 }
 
-impl TapeWriter {
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+impl<'a> TapeWriter<'a> {
+    pub fn new(tape: &'a mut Vec<u8>) -> Self {
+        Self { bytes: tape }
     }
 
-    pub fn clear(&mut self) {
-        self.bytes.clear();
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes
     }
 
     fn append_with_inline_data<C: DisplayListCommand>(&mut self, write: impl FnOnce(&mut InlineData<'_>) -> C) {
-        append_record_with_inline_data(&mut self.bytes, |bytes, payload_start| {
+        append_record_with_inline_data(self.bytes, |bytes, payload_start| {
             write(&mut InlineData { bytes, payload_start })
         });
     }
 
     fn append_plain<C: DisplayListCommand>(&mut self, command: &C) {
-        append_record(&mut self.bytes, command, &[]);
+        append_record(self.bytes, command, &[]);
     }
 
     pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
@@ -659,7 +658,8 @@ mod tests {
     fn a_solid_fill_keeps_its_color_alpha_and_winding_rule() {
         let path = triangle();
         let color = Color(0x8070_5030);
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         let compositing = Compositing {
             global_alpha: 0.375,
             ..Compositing::default()
@@ -719,7 +719,8 @@ mod tests {
                 ..Compositing::default()
             },
         ] {
-            let mut writer = TapeWriter::default();
+            let mut tape = Vec::new();
+            let mut writer = TapeWriter::new(&mut tape);
             writer.fill_path(&path, &paint, WindingRule::Nonzero, &compositing);
             writer.stroke_path(&path, &paint, &stroke, &compositing);
             let commands = records(writer.bytes());
@@ -735,7 +736,8 @@ mod tests {
         let positions = [0.0, 1.0];
         let path = triangle();
         let filter = Filter::hue_rotate(90.0, None).serialize();
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.fill_path(
             &path,
             &linear_gradient(&colors, &positions),
@@ -783,7 +785,8 @@ mod tests {
     #[test]
     fn a_record_written_in_place_is_the_record_of_its_command_and_inline_data() {
         let path = triangle();
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.save();
         writer.clip_path(&path, WindingRule::EvenOdd);
         let mut expected = Vec::new();
@@ -809,7 +812,8 @@ mod tests {
 
     #[test]
     fn records_follow_each_other_in_recording_order() {
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.save();
         writer.set_transform(AffineTransform {
             values: [2.0, 0.0, 0.0, 2.0, 5.0, 6.0],
@@ -856,7 +860,8 @@ mod tests {
 
     #[test]
     fn the_summary_names_what_the_commands_draw_once() {
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.save();
         writer.clip_path(&triangle(), WindingRule::Nonzero);
         assert_eq!(Canvas2DTapeSummary::of(writer.bytes()), Canvas2DTapeSummary::default());
@@ -913,7 +918,8 @@ mod tests {
     #[test]
     fn a_filter_that_the_player_cannot_build_is_rejected() {
         let validate = |filter: &[u8]| {
-            let mut writer = TapeWriter::default();
+            let mut tape = Vec::new();
+            let mut writer = TapeWriter::new(&mut tape);
             writer.fill_path(
                 &triangle(),
                 &Paint::Color(Color(0xff00_0000)),
@@ -949,7 +955,8 @@ mod tests {
 
     #[test]
     fn a_draw_without_a_filter_carries_no_filter_bytes() {
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.draw_image_frame(
             ImageFrameResourceId(3),
             FloatRect::new(0.0, 0.0, 4.0, 4.0),
@@ -972,7 +979,8 @@ mod tests {
     fn a_solid_stroke_keeps_its_geometry_and_pruned_path() {
         let path = triangle();
         let color = Color(0x8070_5030);
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         let compositing = Compositing {
             global_alpha: 0.375,
             ..Compositing::default()
@@ -1010,7 +1018,8 @@ mod tests {
             assert!(validate_canvas_2d_tape(&invalid).is_err());
         }
 
-        writer.clear();
+        let mut dashed_tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut dashed_tape);
         stroke.dash_array = &[1.0, 2.0];
         writer.stroke_path(&path, &Paint::Color(color), &stroke, &compositing);
         assert_eq!(
@@ -1021,7 +1030,8 @@ mod tests {
 
     #[test]
     fn a_pattern_without_an_image_says_so() {
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.stroke_path(
             &triangle(),
             &Paint::Pattern {
@@ -1053,7 +1063,8 @@ mod tests {
 
     #[test]
     fn a_tape_holds_only_the_commands_of_its_kind() {
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.save();
         let mut run_bytes = vec![0u8; size_of::<DisplayListCommandRun>()];
         write_run_with_zeroed_padding(
@@ -1099,7 +1110,8 @@ mod tests {
                 CompositingAndBlendingOperator::SourceOver,
                 CompositingAndBlendingOperator::Copy,
             ] {
-                let mut writer = TapeWriter::default();
+                let mut tape = Vec::new();
+                let mut writer = TapeWriter::new(&mut tape);
                 writer.fill_path(
                     &triangle(),
                     &Paint::Color(Color(0xff00_0000)),
@@ -1150,7 +1162,8 @@ mod tests {
                 Err("Canvas glyph runs have a horizontal scale that is not finite"),
             ),
         ] {
-            let mut writer = TapeWriter::default();
+            let mut tape = Vec::new();
+            let mut writer = TapeWriter::new(&mut tape);
             writer.draw_glyph_runs(
                 &runs,
                 &[glyph, glyph],
@@ -1165,7 +1178,8 @@ mod tests {
 
     #[test]
     fn a_span_outside_its_payload_is_rejected() {
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         writer.clip_path(&triangle(), WindingRule::Nonzero);
         let mut tape = writer.bytes().to_vec();
         let size_offset = HEADER_SIZE
@@ -1201,7 +1215,8 @@ mod tests {
                 false,
             ),
         ] {
-            let mut writer = TapeWriter::default();
+            let mut tape = Vec::new();
+            let mut writer = TapeWriter::new(&mut tape);
             writer.put_pixels(
                 &vec![0; pixel_count * 4],
                 IntPoint { x: 0, y: 0 },
@@ -1220,7 +1235,8 @@ mod tests {
 
     #[test]
     fn draws_that_a_later_command_overwrites_are_dropped_and_the_state_is_kept() {
-        let mut writer = TapeWriter::default();
+        let mut tape = Vec::new();
+        let mut writer = TapeWriter::new(&mut tape);
         let rect = FloatRect::new(0.0, 0.0, 1.0, 1.0);
         writer.save();
         writer.clear_canvas(Color::from_rgb(1, 2, 3));
@@ -1254,7 +1270,8 @@ mod tests {
     #[test]
     fn the_state_commands_of_a_tape_leave_out_what_the_tape_restores_or_resets() {
         let types_of_state_commands = |write: &dyn Fn(&mut TapeWriter)| -> Vec<_> {
-            let mut writer = TapeWriter::default();
+            let mut tape = Vec::new();
+            let mut writer = TapeWriter::new(&mut tape);
             write(&mut writer);
             let state_commands = state_commands_of_canvas_2d_tape(writer.bytes());
             validate_canvas_2d_tape(&state_commands).unwrap();

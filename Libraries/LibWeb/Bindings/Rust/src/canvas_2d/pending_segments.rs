@@ -42,33 +42,32 @@ impl PendingSegments {
         self.segments.is_empty()
     }
 
-    /// Appends the record of a command for the canvas, which reads the pixels of `canvas_read`, if any.
+    /// Has `write` append the record of a command for the canvas, which reads the pixels of `canvas_read`, if any, to
+    /// the tape it goes on, and answers how many bytes the record takes.
     ///
     /// OPTIMIZATION: The tapes together make room for `expected_size` bytes from the start, up to a limit, so that they
     ///               do not grow and move again and again as the records of canvases that keep drawing come in.
     pub(crate) fn append_command(
         &mut self,
         canvas: CanvasOfConnection,
-        record: &[u8],
         canvas_read: Option<CanvasOfConnection>,
         expected_size: usize,
-    ) {
-        let index = if let Some(index) = self.segment_for_command(canvas, canvas_read) {
-            self.segments[index].segment.tape.extend_from_slice(record);
-            index
-        } else {
+        write: impl FnOnce(&mut Vec<u8>),
+    ) -> usize {
+        let index = self.segment_for_command(canvas, canvas_read).unwrap_or_else(|| {
             let capacity = expected_size
                 .min(LARGEST_TAPE_CAPACITY_HINT)
-                .saturating_sub(self.reserved_tape_capacity)
-                .max(record.len());
+                .saturating_sub(self.reserved_tape_capacity);
             self.reserved_tape_capacity += capacity;
-            let mut tape = Vec::with_capacity(capacity);
-            tape.extend_from_slice(record);
-            self.add_segment(canvas, tape)
-        };
+            self.add_segment(canvas, Vec::with_capacity(capacity))
+        });
         if let Some(canvas_read) = canvas_read {
             self.last_segments.entry(canvas_read).or_default().reading_canvas = Some(index);
         }
+        let tape = &mut self.segments[index].segment.tape;
+        let size_before = tape.len();
+        write(tape);
+        tape.len() - size_before
     }
 
     pub(crate) fn record_present(&mut self, canvas: CanvasOfConnection) {
@@ -154,11 +153,11 @@ mod tests {
     const C: CanvasId = CanvasId(3);
 
     fn draw(segments: &mut PendingSegments, canvas: CanvasId, command: u8) {
-        segments.append_command((1, canvas), &[command], None, 0);
+        segments.append_command((1, canvas), None, 0, |tape| tape.push(command));
     }
 
     fn draw_canvas(segments: &mut PendingSegments, canvas: CanvasId, command: u8, canvas_read: CanvasId) {
-        segments.append_command((1, canvas), &[command], Some((1, canvas_read)), 0);
+        segments.append_command((1, canvas), Some((1, canvas_read)), 0, |tape| tape.push(command));
     }
 
     fn contents(segments: &PendingSegments) -> Vec<(CanvasId, &[u8], bool)> {
