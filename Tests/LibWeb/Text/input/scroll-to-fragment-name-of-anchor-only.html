@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div name="shared">div</div>
+<img name="image">
+<form name="form"></form>
+<svg><a name="svg-anchor"></a></svg>
+<a name="shared" id="anchor">a</a>
+<script>
+    test(() => {
+        for (const fragment of ["shared", "image", "form", "svg-anchor"]) {
+            location.hash = fragment;
+            println(`#${fragment}: ${document.querySelector(":target")?.id ?? "no target"}`);
+        }
+    });
+</script>

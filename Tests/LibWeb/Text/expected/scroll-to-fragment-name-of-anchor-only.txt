@@ -1,0 +1,4 @@
+#shared: anchor
+#image: no target
+#form: no target
+#svg-anchor: no target
