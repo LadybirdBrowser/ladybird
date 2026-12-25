@@ -170,8 +170,12 @@ impl Violation {
         // SPEC ISSUE 1:  Is this kind of thing specified anywhere? I didn’t see anything that looked useful in [ECMA262].
         // NOTE: User agents need to ensure that the source file is the URL requested by the page, pre-redirects. If that’s
         //       not possible, user agents need to strip the URL down to an origin to avoid unintentional leakage.
-        // NB: We use the innermost stack frame that has a source location.
+        // NB: We use the innermost stack frame that has a source location. The name in a sourceURL comment is
+        //     not a URL that the page requested.
         let source_location = Vm::of_this_thread().innermost_source_range().and_then(|source_range| {
+            if source_range.code.is_named_by_its_code() {
+                return None;
+            }
             let file = basic_parse(source_range.filename().as_units(), BasicParseOptions::new())?;
             Some(SourceLocation {
                 file,

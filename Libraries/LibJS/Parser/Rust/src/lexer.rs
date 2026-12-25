@@ -116,7 +116,11 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 0x2F => {
                     let d = self.at(p + 1);
                     if d == 0x2F {
-                        p = self.skip_line_comment(p + 2);
+                        let end = self.skip_line_comment(p + 2);
+                        if matches!(self.at(p + 2), 0x23 | 0x40) {
+                            self.note_source_url_comment(p + 3, end);
+                        }
+                        p = end;
                     } else if d == 0x2A {
                         match self.skip_block_comment(p + 2) {
                             Some((end, had_newline)) => {
@@ -365,6 +369,34 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 return len;
             }
         }
+    }
+
+    /// Notes the name in a comment `//# sourceURL=name`, or `//@ sourceURL=name` as older tools write it, which goes on
+    /// from `start`, after the `#` or `@`, up to `end`. A name with whitespace in it does not count.
+    #[cold]
+    fn note_source_url_comment(&mut self, start: usize, end: usize) {
+        const DIRECTIVE: &[u8] = b" sourceURL=";
+        let is_directive = (start..)
+            .zip(DIRECTIVE)
+            .all(|(index, &byte)| self.at(index) == u32::from(byte));
+        if !is_directive {
+            return;
+        }
+        let is_whitespace = |index: usize| {
+            let c = self.at(index);
+            matches!(c, 0x20 | 0x09 | 0x0B | 0x0C) || (c >= 0x80 && is_unicode_whitespace(c))
+        };
+        let mut name = start + DIRECTIVE.len()..end;
+        while !name.is_empty() && is_whitespace(name.start) {
+            name.start += 1;
+        }
+        while !name.is_empty() && is_whitespace(name.end - 1) {
+            name.end -= 1;
+        }
+        if name.is_empty() || name.clone().any(is_whitespace) {
+            return;
+        }
+        self.source_url = Some((name.start as u32, name.end as u32));
     }
 
     fn skip_block_comment(&mut self, start: usize) -> Option<(usize, bool)> {

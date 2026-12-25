@@ -1434,7 +1434,6 @@ fn compile_eval(
     in_derived_constructor: bool,
     in_class_field_initializer: bool,
 ) -> Result<EvalResult<'_>, String> {
-    let source_code = SourceCode::create(Utf16String::default(), code);
     let context = EvalContext {
         starts_in_strict_mode: strict_caller == CallerMode::Strict,
         in_eval_function_context: in_function,
@@ -1447,13 +1446,15 @@ fn compile_eval(
         declarations,
         is_strict,
         private_names,
-    } = crate::compile::compile_eval(&source_code.code(), context).map_err(|errors| {
+        source_url,
+    } = crate::compile::compile_eval(&code, context).map_err(|errors| {
         errors
             .first()
             .map(|error| format!("{} (line: {}, column: {})", error.message, error.line, error.column))
             .unwrap_or_default()
     })?;
 
+    let source_code = SourceCode::create_for_dynamic_code(source_url, &code);
     let executable = Executable::create_with_source_code(vm, executable, Some(&source_code));
     executable.set_name(Utf16FlyString::from_utf8("eval"));
 

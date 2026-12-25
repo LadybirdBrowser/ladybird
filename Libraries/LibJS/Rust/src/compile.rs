@@ -535,6 +535,8 @@ pub struct CompiledEval {
     pub declarations: ScriptDeclarations,
     pub is_strict: bool,
     pub private_names: Vec<ak::Utf16FlyString>,
+    /// The name that the code gives itself with a sourceURL comment.
+    pub source_url: Option<Utf16String>,
 }
 
 /// Parse and compile an eval, or return its syntax errors and then its early errors.
@@ -555,6 +557,7 @@ pub fn compile_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Co
             .iter()
             .map(to_utf16_fly_string)
             .collect(),
+        source_url: tree.source_url(),
     })
 }
 
@@ -862,6 +865,12 @@ pub fn compile_module(parsed: ParsedProgram) -> CompiledModule {
 // Dynamic functions
 // =============================================================================
 
+pub struct ParsedDynamicFunction {
+    pub description: SharedFunctionDescription,
+    /// The name that the code gives itself with a sourceURL comment.
+    pub source_url: Option<Utf16String>,
+}
+
 // 20.2.1.1.1 CreateDynamicFunction ( ctor, newTarget, kind, paramArgs, bodyArg ), https://tc39.es/ecma262/#sec-createdynamicfunction
 /// Checks the parameters and the body of a dynamic function on their own and then describes `full_source`, the function
 /// expression made of them, or returns the first errors one of these steps reports. `body_source` is the body as the
@@ -871,7 +880,7 @@ pub fn parse_dynamic_function(
     parameters_source: &[u16],
     body_source: &[u16],
     kind: ast::FunctionKind,
-) -> Result<SharedFunctionDescription, Vec<ParseError>> {
+) -> Result<ParsedDynamicFunction, Vec<ParseError>> {
     // 18. Let params be ParseText(joinedParamsString, paramGrammar).
     // 19. If params is a List of errors, throw a SyntaxError exception.
     check_function_parameters(&ak::Utf16String::from_utf16(parameters_source), kind)?;
@@ -893,7 +902,7 @@ pub fn parse_dynamic_function(
 }
 
 /// Describes the function that the source of a dynamic function defines.
-fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<SharedFunctionDescription, Vec<ParseError>> {
+fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<ParsedDynamicFunction, Vec<ParseError>> {
     // The program is a single ExpressionStatement wrapping a FunctionExpression.
     let function_id = program_scope(tree).iter().find_map(|child| match child.kind() {
         StatementKind::FunctionDeclaration(function_declaration) => Some(function_declaration.function_id),
@@ -911,11 +920,10 @@ fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<SharedFunctionDesc
         }]);
     };
 
-    Ok(describe_shared_function(
-        tree,
-        function_id,
-        &EnclosingCode::of_program(),
-    ))
+    Ok(ParsedDynamicFunction {
+        description: describe_shared_function(tree, function_id, &EnclosingCode::of_program()),
+        source_url: tree.source_url(),
+    })
 }
 
 // =============================================================================

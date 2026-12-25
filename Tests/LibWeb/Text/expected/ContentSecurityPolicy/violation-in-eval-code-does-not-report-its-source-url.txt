@@ -1,0 +1,2 @@
+no comment: sourceFile="" lineNumber=0
+//# sourceURL=https://example.com/chosen-by-the-code.js: sourceFile="" lineNumber=0

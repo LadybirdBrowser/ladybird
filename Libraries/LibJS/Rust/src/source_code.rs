@@ -17,6 +17,8 @@ use crate::utf16::Utf16View;
 
 pub struct SourceCode {
     filename: Utf16String,
+    /// Whether the code chose its filename itself.
+    is_named_by_its_code: bool,
     code: Arc<SourceText>,
 }
 
@@ -24,7 +26,17 @@ impl SourceCode {
     pub fn create(filename: Utf16String, code: Utf16String) -> Rc<SourceCode> {
         Rc::new(Self {
             filename,
+            is_named_by_its_code: false,
             code: SourceText::of(&code),
+        })
+    }
+
+    /// The source code of an eval or a dynamic function, which has no filename but the one in its sourceURL comment.
+    pub fn create_for_dynamic_code(source_url: Option<Utf16String>, code: &Utf16String) -> Rc<SourceCode> {
+        Rc::new(Self {
+            is_named_by_its_code: source_url.is_some(),
+            filename: source_url.unwrap_or_default(),
+            code: SourceText::of(code),
         })
     }
 
@@ -32,12 +44,18 @@ impl SourceCode {
     pub fn create_sharing_code(filename: Utf16String, other: &SourceCode) -> Rc<SourceCode> {
         Rc::new(Self {
             filename,
+            is_named_by_its_code: false,
             code: Arc::clone(&other.code),
         })
     }
 
     pub fn filename(&self) -> &Utf16String {
         &self.filename
+    }
+
+    /// Whether the code chose its filename itself, so that the filename does not tell where the code is from.
+    pub fn is_named_by_its_code(&self) -> bool {
+        self.is_named_by_its_code
     }
 
     /// The code, which is decompressed first if nothing asked for it in a while (see [`SourceText`]).
