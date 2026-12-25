@@ -455,6 +455,38 @@ impl MatchedDeclarationsInputs {
     }
 }
 
+/// Follows `items` in tasks of `task_size`, each of which returns how many elements it visited and tested, and returns
+/// the sums of those.
+// OPTIMIZATION: Waking the threads of the pool and waiting for them takes longer than following hundreds of items that
+//               reach nothing, but a single one can also reach many elements. So this thread starts on its own, and the
+//               pool only gets the rest of the items once those before them were enough work.
+fn follow_in_tasks<T: Sync>(
+    pool: Option<&rayon::ThreadPool>,
+    items: &[T],
+    task_size: usize,
+    follow: impl Fn(&[T]) -> (u64, u64) + Sync,
+) -> (u64, u64) {
+    use rayon::prelude::*;
+    const VISITS_AND_TESTS_WORTH_THE_POOL: u64 = 128;
+
+    let add = |a: (u64, u64), b: (u64, u64)| (a.0 + b.0, a.1 + b.1);
+    let mut followed = (0, 0);
+    let mut rest = items;
+    while !rest.is_empty() {
+        if let Some(pool) = pool
+            && followed.0 + followed.1 >= VISITS_AND_TESTS_WORTH_THE_POOL
+            && rest.len() > task_size
+        {
+            let followed_by_pool = pool.install(|| rest.par_chunks(task_size).map(&follow).reduce(|| (0, 0), add));
+            return add(followed, followed_by_pool);
+        }
+        let (task, later) = rest.split_at(task_size.min(rest.len()));
+        followed = add(followed, follow(task));
+        rest = later;
+    }
+    followed
+}
+
 impl Live {
     /// Lets go of what the passes and invalidations work in and keep for the next one, for a document that stopped
     /// styling: the next pass makes it again.
@@ -1937,49 +1969,15 @@ impl Live {
             (follower.visits, follower.tests)
         };
 
-        let needs_pool = moves.len() > MOVES_PER_TASK
-            || new_previous_siblings.len() > MOVES_PER_TASK
-            || changes.len() > CHANGES_PER_TASK;
-        let (followed_visits, followed_tests) = match pool.as_deref() {
-            Some(pool) if needs_pool => {
-                use rayon::prelude::*;
-                pool.install(|| {
-                    let m = if moves.len() > MOVES_PER_TASK {
-                        moves
-                            .par_chunks(MOVES_PER_TASK)
-                            .map(follow_moves)
-                            .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
-                    } else {
-                        follow_moves(moves)
-                    };
-                    let n = if new_previous_siblings.len() > MOVES_PER_TASK {
-                        new_previous_siblings
-                            .par_chunks(MOVES_PER_TASK)
-                            .map(follow_new_previous)
-                            .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
-                    } else {
-                        follow_new_previous(new_previous_siblings)
-                    };
-                    let c = if changes.len() > CHANGES_PER_TASK {
-                        changes
-                            .par_chunks(CHANGES_PER_TASK)
-                            .map(follow_all)
-                            .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
-                    } else {
-                        follow_all(changes)
-                    };
-                    (m.0 + n.0 + c.0, m.1 + n.1 + c.1)
-                })
-            }
-            _ => {
-                let m = follow_moves(moves);
-                let n = follow_new_previous(new_previous_siblings);
-                let c = follow_all(changes);
-                (m.0 + n.0 + c.0, m.1 + n.1 + c.1)
-            }
-        };
-        visits += followed_visits;
-        tests += followed_tests;
+        let pool = pool.as_deref();
+        for (followed_visits, followed_tests) in [
+            follow_in_tasks(pool, moves, MOVES_PER_TASK, follow_moves),
+            follow_in_tasks(pool, new_previous_siblings, MOVES_PER_TASK, follow_new_previous),
+            follow_in_tasks(pool, changes, CHANGES_PER_TASK, follow_all),
+        ] {
+            visits += followed_visits;
+            tests += followed_tests;
+        }
         // NB: Each thread's followers add to the memo of the thread.
         for memo in self.scratch.memos.made() {
             let mut memo = memo.lock().expect("no invalidation panicked");
