@@ -1226,13 +1226,15 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                         let Some(run) = item.horizontal_ltr_glyphs(prepared) else {
                             break;
                         };
+                        let inline_offset = last.record.inline_length.to_double() as f32;
+                        let text_offset = line_box_fragment::code_units_u32(length);
                         if !glyphs.glyphs.append_keeping_placements_derived(
                             &mut glyphs.derived_placements_end,
                             run,
-                            last.record.inline_length.to_double() as f32,
-                            line_box_fragment::code_units_u32(length),
+                            inline_offset,
+                            text_offset,
                         ) {
-                            break;
+                            glyphs.glyphs.append_placed(run, inline_offset, text_offset);
                         }
                         length += item.length_in_node;
                         last.trailing_whitespace
