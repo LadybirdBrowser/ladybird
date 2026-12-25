@@ -29,8 +29,8 @@ use crate::embedding::host::class_table::{
     get_cache_metadata_into_abi, host_class_from_abi, lend_object_to_hook, lookup_phase_into_abi,
     optional_object_completion_from_hook, set_cache_metadata_into_abi, set_result_completion_from_hook,
 };
-use crate::embedding::host::host_array::{HostArray, as_host_array};
-use crate::embedding::host::host_function::{HostFunction, as_host_function};
+use crate::embedding::host::host_array::HostArray;
+use crate::embedding::host::host_function::HostFunction;
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
 use crate::embedding::object::{property_descriptor_from_abi, property_descriptor_to_abi};
 use crate::gc::class::{Class, cast_ref, define_cell, downcast_ref};
@@ -691,16 +691,13 @@ pub(crate) fn host_object_has_impure_lookup_internal_methods(object: &Object) ->
 }
 
 /// host_class_of(): the host class of an object of any host kind, or none for any other object.
+#[inline]
 pub fn host_class_of(object: &Object) -> Option<&'static JSHostClass> {
-    match object.class().id {
-        ClassId::HostObject => Some(as_host_object(object).host_class),
-        ClassId::HostFunction => Some(as_host_function(object).host_class),
-        ClassId::HostArray => Some(as_host_array(object).host_class),
-        _ => None,
-    }
+    host_class_and_data_slot_of(object).map(|(host_class, _)| host_class)
 }
 
 /// is_host_instance_of(): whether the object's host class is `table` or derives from it through JSHostClass::parent.
+#[inline]
 pub fn is_host_instance_of(object: &Object, table: &'static JSHostClass) -> bool {
     host_class_of(object).is_some_and(|host_class| host_class.is_or_derives_from(table))
 }
@@ -708,15 +705,29 @@ pub fn is_host_instance_of(object: &Object, table: &'static JSHostClass) -> bool
 /// The slot of an object of any host kind that holds the embedder's companion cell.
 #[inline]
 fn host_data_slot_of(object: &Object) -> Option<&ForeignCellSlot> {
+    host_class_and_data_slot_of(object).map(|(_, host_data)| host_data)
+}
+
+#[inline]
+fn host_class_and_data_slot_of(object: &Object) -> Option<(&'static JSHostClass, &ForeignCellSlot)> {
     // OPTIMIZATION: The class of the object, which every host class of a kind shares the layout of, tells its kind, so
     //               the object is not cast with another look at its class.
     let object = core::ptr::from_ref(object);
     // SAFETY: Each cast is to the layout of the kind of the object, which its class tells.
     unsafe {
         match (*object).class().id {
-            ClassId::HostObject => Some(&(*object.cast::<HostObject>()).host_data),
-            ClassId::HostFunction => Some(&(*object.cast::<HostFunction>()).host_data),
-            ClassId::HostArray => Some(&(*object.cast::<HostArray>()).host_data),
+            ClassId::HostObject => {
+                let object = &*object.cast::<HostObject>();
+                Some((object.host_class, &object.host_data))
+            }
+            ClassId::HostFunction => {
+                let object = &*object.cast::<HostFunction>();
+                Some((object.host_class, &object.host_data))
+            }
+            ClassId::HostArray => {
+                let object = &*object.cast::<HostArray>();
+                Some((object.host_class, &object.host_data))
+            }
             _ => None,
         }
     }
