@@ -20,7 +20,7 @@ use crate::frontend::layout::{LayoutConstants, LayoutValue};
 use crate::hash::{HashMap, HashSet};
 #[cfg(test)]
 use crate::identity::ExternalSymbol;
-use crate::intrinsic::{BytecodeOperation, FieldWidth, OperandLoad, OperandStore};
+use crate::intrinsic::{BranchOperation, BytecodeOperation, FieldWidth, OperandLoad, OperandStore};
 use crate::types::Type;
 use crate::{CompileError, CompileStage};
 use std::rc::Rc;
@@ -1035,6 +1035,41 @@ fn hot_use_count(function: &Function, value: ValueId) -> usize {
         .sum()
 }
 
+/// Whether blocks that are not cold use an integer, and only to compare it with others of its type.
+fn is_only_compared_in_hot_blocks(function: &Function, value: ValueId) -> bool {
+    let ty = &function.values[value.0].ty;
+    let hot_blocks = || function.blocks.iter().filter(|block| block.layout != BlockLayout::Cold);
+    let compared = hot_blocks()
+        .flat_map(|block| &block.instructions)
+        .map(|instruction| &function.instructions[instruction.0])
+        .filter(|instruction| {
+            matches!(
+                instruction.operation,
+                Operation::Intrinsic(Intrinsic::IntegerComparison(_))
+            )
+        })
+        .map(|instruction| instruction.inputs.as_slice());
+    let compared_by_branches =
+        hot_blocks().filter_map(|block| match &block.terminator {
+            Some(Terminator::CheckedOperation {
+                operation:
+                    Operation::Intrinsic(Intrinsic::Branch(
+                        BranchOperation::Equality { .. } | BranchOperation::Ordered { .. },
+                    )),
+                inputs,
+                ..
+            }) => Some(inputs.as_slice()),
+            _ => None,
+        });
+    let comparisons = compared
+        .chain(compared_by_branches)
+        .filter(|inputs| inputs.iter().all(|input| function.values[input.0].ty == *ty))
+        .flatten()
+        .filter(|input| **input == value)
+        .count();
+    comparisons > 0 && comparisons == hot_use_count(function, value)
+}
+
 fn rematerialize_cold_values(function: &mut Function, _: &mut AnalysisManager) -> bool {
     let candidates = function
         .instructions
@@ -1081,6 +1116,12 @@ fn rematerialize_cold_values(function: &mut Function, _: &mut AnalysisManager) -
                     if function.compares_shifted_tags && hot_use_count(function, *result) == 1 =>
                 {
                     instruction.operation.clone()
+                }
+                // A 32-bit comparison needs no sign extension of its inputs.
+                Operation::Intrinsic(Intrinsic::Value(ValueOperation::UnboxInt32 { rematerialized: false }))
+                    if is_only_compared_in_hot_blocks(function, *result) =>
+                {
+                    Intrinsic::Value(ValueOperation::UnboxInt32 { rematerialized: true }).into()
                 }
                 _ => return None,
             };
