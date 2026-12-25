@@ -10,6 +10,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/System.h>
 #include <LibGfx/SystemTheme.h>
+#include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
@@ -18,13 +19,17 @@
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CookieJar.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/HelperProcess.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/RequestServerSiteBindings.h>
+#include <LibWebView/Settings.h>
+#include <LibWebView/TabPerformanceMonitor.h>
 #include <LibWebView/UIRequestSession.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WorkerAgentManager.h>
@@ -221,6 +226,88 @@ TEST_CASE(retiring_a_private_session_settles_pending_requests)
     EXPECT(!instance->control_client().is_open());
     Core::EventLoop::current().spin_until([&] { return finished && estimate->is_resolved() && clear->is_resolved(); });
     EXPECT(!instance->ui_client().is_open());
+}
+
+TEST_CASE(a_request_server_uses_the_cookies_of_its_own_clients_alone)
+{
+    Test::HeadlessTestEnvironment environment { "TestRequestServerCookies"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& manager = WebView::Application::request_server_manager();
+    auto& session = WebView::Application::default_session();
+
+    struct Site {
+        URL::URL url;
+        HTTP::Cookie::PartitionContext context;
+        NonnullRefPtr<WebView::PartitionedRequestServerClient> client;
+        NonnullRefPtr<WebView::RequestServerInstance> instance;
+    };
+    auto create_site = [&](StringView origin) -> Site {
+        auto top_level_site = Utf16String::from_utf8(origin);
+        auto client = MUST(WebView::PartitionedRequestServerClient::connect(session, WebView::NavigationRequestSites { .top_level_site = top_level_site, .frame_site = top_level_site }, {}));
+        auto instance = MUST(manager.instance_for_site(session, top_level_site));
+        return { URL::Parser::basic_parse(origin).release_value(), { .top_level_site = top_level_site }, client, instance };
+    };
+    auto a = create_site("https://a.example"sv);
+    auto b = create_site("https://b.example"sv);
+    auto browser_instance = MUST(manager.browser_instance(session));
+    EXPECT_NE(a.instance.ptr(), b.instance.ptr());
+
+    auto same_site = HTTP::Cookie::SameSiteContext::same_site();
+    auto store = [&](WebView::RequestServerInstance& instance, int client_id, Site const& site, Optional<HTTP::Cookie::PartitionContext> context, StringView cookie) {
+        instance.control_client().on_store_response_cookies_and_hsts_policy(client_id, site.url, context, same_site, { *HTTP::Cookie::parse_cookie(site.url, cookie) }, {});
+    };
+    auto retrieve = [&](WebView::RequestServerInstance& instance, int client_id, Site const& site, Optional<HTTP::Cookie::PartitionContext> context) {
+        return instance.control_client().on_retrieve_http_cookie(client_id, site.url, context, same_site);
+    };
+    auto cookie_of = [&](Site const& site) {
+        return session.cookie_jar->get_cookie(site.url, HTTP::Cookie::Source::Http, site.context, same_site);
+    };
+
+    store(*a.instance, a.client->client_id(), a, a.context, "name=a; HttpOnly; SameSite=Strict"sv);
+    store(*b.instance, b.client->client_id(), b, b.context, "name=b; HttpOnly; SameSite=Strict"sv);
+    EXPECT_EQ(retrieve(*a.instance, a.client->client_id(), a, a.context), "name=a"sv);
+    EXPECT_EQ(retrieve(*b.instance, b.client->client_id(), b, b.context), "name=b"sv);
+
+    auto a_ui_client_id = a.instance->ui_client().request_server_client_id();
+    auto browser_ui_client_id = browser_instance->ui_client().request_server_client_id();
+    EXPECT_EQ(retrieve(*a.instance, a_ui_client_id, a, a.context), "name=a"sv);
+    EXPECT_EQ(retrieve(*browser_instance, browser_ui_client_id, b, {}), "name=b"sv);
+
+    for (auto client_id : { a.client->client_id(), a_ui_client_id, b.client->client_id(), b.instance->ui_client().request_server_client_id(), browser_ui_client_id }) {
+        for (auto const& context : { Optional<HTTP::Cookie::PartitionContext> {}, Optional<HTTP::Cookie::PartitionContext> { a.context }, Optional<HTTP::Cookie::PartitionContext> { b.context } }) {
+            EXPECT_NE(retrieve(*a.instance, client_id, b, context), "name=b"sv);
+            store(*a.instance, client_id, b, context, "name=changed"sv);
+            EXPECT_EQ(cookie_of(b), "name=b"sv);
+        }
+    }
+
+    a.instance->control_client().on_client_disconnected(b.client->client_id());
+    EXPECT_EQ(app->session_for_request_server_client(b.client->client_id()).ptr(), &session);
+}
+
+TEST_CASE(a_request_server_reports_the_network_use_of_its_own_clients_alone)
+{
+    Test::HeadlessTestEnvironment environment { "TestRequestServerNetworkUse"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    (void)WebView::TabPerformanceMonitor::the();
+    auto& manager = WebView::Application::request_server_manager();
+    auto& session = WebView::Application::default_session();
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+
+    auto site = "https://a.example"_utf16;
+    auto client = MUST(WebView::PartitionedRequestServerClient::connect(session, WebView::NavigationRequestSites { .top_level_site = site, .frame_site = site }, view->view_id()));
+    auto instance = MUST(manager.instance_for_site(session, site));
+    auto other_instance = MUST(manager.instance_for_site(session, "https://b.example"_utf16));
+
+    Optional<WebView::TabPerformanceStats> stats;
+    view->on_performance_stats = [&](auto const& new_stats) { stats = new_stats; };
+    WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::ShowTabPerformanceMonitor, true);
+
+    other_instance->control_client().on_network_usage({ { .client_id = client->client_id(), .download_bytes = 1000 } }, 500'000);
+    instance->control_client().on_network_usage({ { .client_id = client->client_id(), .upload_bytes = 1000 } }, 500'000);
+    VERIFY(Test::spin_until([&] { return stats.has_value() && stats->upload_bytes_per_second != 0; }));
+    EXPECT_EQ(stats->download_bytes_per_second, 0u);
 }
 
 TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
