@@ -100,6 +100,9 @@ pub(crate) fn needs_replaced_content_input(element: NodeRef, box_kind: ElementBo
     ) {
         return false;
     }
+    if box_kind == ElementBoxKind::Canvas {
+        return true;
+    }
     let class = element.class_id();
     [
         NodeClassId::HTMLInputElement,
@@ -109,7 +112,6 @@ pub(crate) fn needs_replaced_content_input(element: NodeRef, box_kind: ElementBo
         NodeClassId::HTMLEmbedElement,
         NodeClassId::HTMLVideoElement,
         NodeClassId::SVGImageElement,
-        NodeClassId::HTMLCanvasElement,
     ]
     .into_iter()
     .any(|candidate| class.is_a(candidate))

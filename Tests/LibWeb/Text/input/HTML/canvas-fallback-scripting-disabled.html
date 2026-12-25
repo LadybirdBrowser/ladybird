@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<canvas><button>Fallback</button><p>Text</p></canvas>
+<script>
+    promiseTest(async () => {
+        const canvas = document.querySelector("canvas");
+        println(`Scripting enabled: ${canvas.firstElementChild.getClientRects().length} fallback boxes`);
+
+        const frame = document.createElement("iframe");
+        frame.sandbox = "allow-same-origin";
+        frame.allow = "focus-without-user-activation *";
+        frame.srcdoc = `<!DOCTYPE html>${canvas.outerHTML}`;
+        await new Promise(resolve => {
+            frame.onload = resolve;
+            document.body.appendChild(frame);
+        });
+
+        const doc = frame.contentDocument;
+        const button = doc.querySelector("button");
+        println(`Scripting disabled: ${button.getClientRects().length} fallback boxes`);
+        button.focus();
+        println(`Focused: ${doc.activeElement.localName}`);
+
+        // With the context menu canceled, only the press itself changes the selection.
+        doc.addEventListener("contextmenu", event => event.preventDefault());
+        doc.getSelection().selectAllChildren(button);
+        const frameRect = frame.getBoundingClientRect();
+        const range = doc.createRange();
+        range.selectNodeContents(doc.querySelector("p"));
+        const textRect = range.getBoundingClientRect();
+        internals.click(
+            frameRect.left + frame.clientLeft + textRect.left + textRect.width / 2,
+            frameRect.top + frame.clientTop + textRect.top + textRect.height / 2,
+            1,
+            internals.BUTTON_RIGHT
+        );
+        const selection = doc.getSelection();
+        println(`Right-click: ${selection.type} in ${selection.anchorNode.parentNode.localName}`);
+    });
+</script>

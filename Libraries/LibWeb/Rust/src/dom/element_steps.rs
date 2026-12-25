@@ -1678,6 +1678,14 @@ pub(crate) fn element_box_kind(main_thread: &mut MainThread<'_>, element: NodeRe
     {
         return ElementBoxKind::NoBox;
     }
+    // https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
+    // In non-visual media, and in visual media if scripting is disabled for the canvas element or if support for
+    // canvas elements has been disabled, the canvas element represents its fallback content instead.
+    if class == NodeClassId::HTMLCanvasElement
+        && !html_canvas_element::represents_embedded_content(main_thread, element)
+    {
+        return ElementBoxKind::FromDisplay;
+    }
     match element_steps(class).box_kind {
         Some(BoxKindStep::Is(box_kind)) => box_kind,
         Some(BoxKindStep::Of(box_kind)) => box_kind(

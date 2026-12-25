@@ -30,6 +30,14 @@ unsafe extern "C" {
     fn web_html_canvas_element_drop_capture_sources(capture_sources: NonNull<c_void>);
 }
 
+/// https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
+pub(crate) fn represents_embedded_content(main_thread: &mut MainThread<'_>, canvas: NodeRef) -> bool {
+    // In interactive visual media, if scripting is enabled for the canvas element, and if support for canvas elements
+    // has been enabled, then the canvas element represents embedded content consisting of a dynamically created image,
+    // the element's bitmap.
+    !hooks::scripting_is_disabled(main_thread, canvas)
+}
+
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[repr(u8)]

@@ -1,0 +1,4 @@
+Scripting enabled: 0 fallback boxes
+Scripting disabled: 1 fallback boxes
+Focused: button
+Right-click: Caret in p
