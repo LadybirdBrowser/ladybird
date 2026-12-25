@@ -87,7 +87,12 @@ impl image_decoder_server::Handler for MessagesFromClient {
                 return;
             }
             reply.send(messages::DecodeImageResponse {
-                result: decode_image(message.data, message.ideal_size, message.still_frame_byte_limit),
+                result: decode_image(
+                    message.data,
+                    message.ideal_size,
+                    message.still_frame_byte_limit,
+                    message.premultiply_alpha,
+                ),
             });
         });
         Ok(())
@@ -101,7 +106,7 @@ impl image_decoder_server::Handler for MessagesFromClient {
         // discarded them or at a larger size than it has, so it is waiting on the reply and the decode runs right here
         // instead of on the thread pool.
         Ok(messages::DecodeFirstFrameSynchronouslyResponse {
-            result: decode_image(message.data, None, None),
+            result: decode_image(message.data, None, None, message.premultiply_alpha),
         })
     }
 

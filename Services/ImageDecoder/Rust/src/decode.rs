@@ -23,9 +23,10 @@ pub fn decode_image(
     data: IPC_BufferCopiedOnReceipt,
     ideal_size: Option<Gfx_IntSize>,
     still_frame_byte_limit: Option<u64>,
+    premultiply_alpha: bool,
 ) -> ImageDecoder_ImageResult {
     let result = match data.into_received_bytes() {
-        Some(data) => open_and_decode(&Arc::new(data), ideal_size, still_frame_byte_limit),
+        Some(data) => open_and_decode(&Arc::new(data), ideal_size, still_frame_byte_limit, premultiply_alpha),
         None => Err(DecodeError("The encoded data is invalid")),
     };
     match result {
@@ -38,6 +39,7 @@ fn open_and_decode(
     data: &EncodedImage,
     ideal_size: Option<Gfx_IntSize>,
     still_frame_byte_limit: Option<u64>,
+    premultiply_alpha: bool,
 ) -> Result<ImageDecoder_ImageData, DecodeError> {
     let mut image = OpenImage::open(data)?;
     if leaves_out_frame(&image, still_frame_byte_limit) {
@@ -51,7 +53,12 @@ fn open_and_decode(
     }
 
     // A client that plays an animation opens it for the frames after the first.
-    let frame = image.frame(0, ideal_size)?.into_premultiplied();
+    let frame = image.frame(0, ideal_size)?;
+    let frame = if premultiply_alpha {
+        frame.into_premultiplied()
+    } else {
+        frame.into_unpremultiplied()
+    };
     let gain_map = if image.frame_durations.len() > 1 {
         None
     } else {

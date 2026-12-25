@@ -302,7 +302,7 @@ fn create_image_bitmap_steps(
                 let decoded_frame = decode.frame.clone();
                 let token = decode.p.as_ptr().cast();
                 let steps = OnceSteps::new(vm, decode, decoded_blob).rooted();
-                image_decoder::decode_image(encoded_data, None, None, move |image| {
+                image_decoder::decode_image(encoded_data, None, None, true, move |image| {
                     // SAFETY: The steps keep the promise, which is the token, alive.
                     unsafe { web_html_end_image_decode_for_image_bitmap(token) };
                     if let Ok(image) = image {

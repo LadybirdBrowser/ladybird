@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="resources/texture-pixels.js"></script>
+<script src="resources/alpha-images.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const [name, url] of [["small", smallPNG], ["large", largePNG], ["animated", animatedPNG]]) {
+            const image = await loadImage(url);
+            printTexture(name, image);
+            printTexture(name + " premultiply", image, { premultiply: true });
+            printTexture(name + " RGB565", image, { format: gl.RGB, type: gl.UNSIGNED_SHORT_5_6_5 });
+            printTexture(name + " texSubImage2D", image, { subImage: true });
+            if (name === "large") {
+                println("discarded: " + (internals.discardDecodedImageFrames() > 0));
+                printTexture("after discard", image);
+                printTexture("premultiply after discard", image, { premultiply: true });
+            }
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 96;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgb(200, 100, 50)";
+        context.fillRect(0, 0, 96, 96);
+        const opaque = await loadImage(canvas.toDataURL());
+        internals.discardDecodedImageFrames();
+        printTexture("opaque", opaque, { rows: 1 });
+        printTexture("opaque premultiply", opaque, { rows: 1, premultiply: true });
+        println("opaque frames discarded: " + internals.discardDecodedImageFrames());
+    });
+</script>

@@ -657,7 +657,7 @@ impl ContextState {
                 }
             },
             TexImageSource::HTMLImageElement(object) => format_and_type_upload_images
-                .then(|| texture_image_frame(object).map(Frame::Image))
+                .then(|| texture_image_frame(object, self.unpack_premultiply_alpha.get()).map(Frame::Image))
                 .flatten(),
             TexImageSource::HTMLCanvasElement(object) => format_and_type_upload_images
                 .then(|| {

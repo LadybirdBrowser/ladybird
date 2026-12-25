@@ -122,6 +122,7 @@ impl ImageDecoder {
         encoded_data: AnonymousBuffer,
         ideal_size: Option<IntSize>,
         still_frame_byte_limit: Option<u64>,
+        premultiply_alpha: bool,
         asks_another_decoder: AsksAnotherDecoder,
         on_decoded: Box<dyn FnOnce(Result<DecodedImage, DecodeFailure>)>,
     ) {
@@ -133,33 +134,40 @@ impl ImageDecoder {
         let data_for_another_decoder = (asks_another_decoder == AsksAnotherDecoder::Yes).then(|| encoded_data.share());
         let this = self.this.clone();
         let generation = self.generation.get();
-        client.decode_image(encoded_data, ideal_size, still_frame_byte_limit, move |image| {
-            // NB: The decodes of an agent that goes away are not asked for again.
-            let this = this.upgrade();
-            if let (Err(DecodeFailure::Disconnected), Some(this), Some(encoded_data)) =
-                (&image, &this, data_for_another_decoder)
-            {
-                // NB: A request that could not be sent fails before the agent hears that the decoder is gone.
-                if this.generation.get() == generation {
-                    this.disconnect();
+        client.decode_image(
+            encoded_data,
+            ideal_size,
+            still_frame_byte_limit,
+            premultiply_alpha,
+            move |image| {
+                // NB: The decodes of an agent that goes away are not asked for again.
+                let this = this.upgrade();
+                if let (Err(DecodeFailure::Disconnected), Some(this), Some(encoded_data)) =
+                    (&image, &this, data_for_another_decoder)
+                {
+                    // NB: A request that could not be sent fails before the agent hears that the decoder is gone.
+                    if this.generation.get() == generation {
+                        this.disconnect();
+                    }
+                    this.decode_image(
+                        encoded_data,
+                        ideal_size,
+                        still_frame_byte_limit,
+                        premultiply_alpha,
+                        AsksAnotherDecoder::No,
+                        on_decoded,
+                    );
+                    return;
                 }
-                this.decode_image(
-                    encoded_data,
-                    ideal_size,
-                    still_frame_byte_limit,
-                    AsksAnotherDecoder::No,
-                    on_decoded,
-                );
-                return;
-            }
-            if let Err(error) = &image {
-                ak::dbgln!("Could not decode an image: {error}");
-            }
-            on_decoded(image);
-            if let Some(this) = this {
-                this.may_have_become_idle();
-            }
-        });
+                if let Err(error) = &image {
+                    ak::dbgln!("Could not decode an image: {error}");
+                }
+                on_decoded(image);
+                if let Some(this) = this {
+                    this.may_have_become_idle();
+                }
+            },
+        );
     }
 
     fn is_idle(&self) -> bool {
@@ -210,12 +218,14 @@ pub fn decode_image(
     encoded_data: AnonymousBuffer,
     ideal_size: Option<IntSize>,
     still_frame_byte_limit: Option<u64>,
+    premultiply_alpha: bool,
     on_decoded: impl FnOnce(Result<DecodedImage, DecodeFailure>) + 'static,
 ) {
     ImageDecoder::of_this_agent().decode_image(
         encoded_data,
         ideal_size,
         still_frame_byte_limit,
+        premultiply_alpha,
         AsksAnotherDecoder::Yes,
         Box::new(on_decoded),
     );
@@ -225,10 +235,11 @@ pub fn decode_image(
 /// does not have, or not at that size.
 pub(crate) fn decode_first_frame_synchronously(
     encoded_data: AnonymousBuffer,
+    premultiply_alpha: bool,
 ) -> Result<DecodedImageFrame, DecodeFailure> {
     let decoder = ImageDecoder::of_this_agent();
     let client = decoder.ensure_client().ok_or(DecodeFailure::Disconnected)?;
-    let frame = client.decode_first_frame_synchronously(encoded_data);
+    let frame = client.decode_first_frame_synchronously(encoded_data, premultiply_alpha);
     decoder.may_have_become_idle();
     frame
 }
@@ -307,10 +318,16 @@ pub unsafe extern "C" fn web_rust_image_decoder_decode_first_frame(
     on_decoded: NonNull<c_void>,
 ) {
     let on_decoded = CppCallback(on_decoded);
-    decode_image(share_encoded_data(encoded_data.as_slice()), None, None, move |image| {
-        let frame = image
-            .ok()
-            .and_then(|image| ImageFrameHandle::receive(image.first_frame?));
-        on_decoded.call(frame.as_ref());
-    });
+    decode_image(
+        share_encoded_data(encoded_data.as_slice()),
+        None,
+        None,
+        true,
+        move |image| {
+            let frame = image
+                .ok()
+                .and_then(|image| ImageFrameHandle::receive(image.first_frame?));
+            on_decoded.call(frame.as_ref());
+        },
+    );
 }

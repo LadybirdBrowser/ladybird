@@ -47,7 +47,7 @@ private:
 
     virtual void die() override { }
 
-    virtual void decode_image(IPC::BufferCopiedOnReceipt, Optional<Gfx::IntSize>, Optional<u64>, IPC::Reply<ImageDecoder::ImageResult> reply) override
+    virtual void decode_image(IPC::BufferCopiedOnReceipt, Optional<Gfx::IntSize>, Optional<u64>, bool, IPC::Reply<ImageDecoder::ImageResult> reply) override
     {
         ++s_decode_count;
         reply(ImageDecoder::ImageData {
@@ -59,7 +59,7 @@ private:
         });
     }
 
-    virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt) override { VERIFY_NOT_REACHED(); }
+    virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt, bool) override { VERIFY_NOT_REACHED(); }
     virtual void open_animation(u64, IPC::BufferCopiedOnReceipt) override { VERIFY_NOT_REACHED(); }
     virtual void close_animation(u64) override { VERIFY_NOT_REACHED(); }
     virtual void decode_animation_frames(u64, u32, u32, u8, IPC::Reply<ImageDecoder::FrameResult>) override { VERIFY_NOT_REACHED(); }

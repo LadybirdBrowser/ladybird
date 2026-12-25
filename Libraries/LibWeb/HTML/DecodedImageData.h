@@ -35,7 +35,7 @@ public:
 
     Optional<Painting::ImagePaint> image_paint(Painting::ImagePaintRequest const&) const;
 
-    Optional<Gfx::DecodedImageFrame> default_frame(Gfx::IntSize = {}) const;
+    Optional<Gfx::DecodedImageFrame> default_frame(Gfx::IntSize = {}, bool premultiply_alpha = true) const;
     Optional<Gfx::DecodedImageFrame> current_frame(Gfx::IntSize = {}) const;
     Optional<Gfx::DecodedImageFrame> vector_frame(Gfx::IntSize, CSS::PreferredColorScheme) const;
 
@@ -75,7 +75,7 @@ private:
 struct ShownImage {
     // The frame to draw the image with at `size`, or at its natural size, if it has one, without a size.
     Optional<Gfx::DecodedImageFrame> current_frame(Optional<Gfx::IntSize> size = {}) const;
-    Optional<Gfx::DecodedImageFrame> default_frame(Optional<Gfx::IntSize> size = {}) const;
+    Optional<Gfx::DecodedImageFrame> default_frame(Optional<Gfx::IntSize> size = {}, bool premultiply_alpha = true) const;
 
     GC::Ptr<DecodedImageData> data;
     CSS::SizeWithAspectRatio natural_size;

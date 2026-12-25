@@ -30,7 +30,7 @@ namespace Web::HTML {
 extern "C" {
 void web_rust_decoded_image_data_restart_animation(DecodedImageData*);
 void web_rust_decoded_image_data_document_state_changed(DecodedImageData*, DOM::RustFFI::DocumentStateChange);
-Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*);
+Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*, bool premultiply_alpha);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height);
 bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, float dest_width, float dest_height, float accumulated_scale_x, float accumulated_scale_y, u8 color_scheme, DOM::RustFFI::VectorImagePaint*);
 Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
@@ -90,11 +90,11 @@ Optional<Gfx::DecodedImageFrame> ShownImage::current_frame(Optional<Gfx::IntSize
     return data->current_frame(size.value_or(natural_frame_size(natural_size)));
 }
 
-Optional<Gfx::DecodedImageFrame> ShownImage::default_frame(Optional<Gfx::IntSize> size) const
+Optional<Gfx::DecodedImageFrame> ShownImage::default_frame(Optional<Gfx::IntSize> size, bool premultiply_alpha) const
 {
     if (!data)
         return {};
-    return data->default_frame(size.value_or(natural_frame_size(natural_size)));
+    return data->default_frame(size.value_or(natural_frame_size(natural_size)), premultiply_alpha);
 }
 
 GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const& element)
@@ -116,7 +116,7 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::current_frame(Gfx::IntSize si
     case Kind::Bitmap:
         return frame_at(static_cast<Gfx::DecodedImageFrame const*>(DOM::RustFFI::rust_bitmap_image_current_frame(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content))));
     case Kind::AnimatedBitmap:
-        return frame_at(web_rust_decoded_image_data_animated_first_frame(this));
+        return frame_at(web_rust_decoded_image_data_animated_first_frame(this, true));
     case Kind::Vector:
         return frame_at(web_rust_decoded_image_data_vector_frame(this, size.width(), size.height()));
     }
@@ -125,12 +125,13 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::current_frame(Gfx::IntSize si
 
 // The frame at the image's full size, for whatever reads the image's own pixels, e.g. a canvas it is drawn into, or none
 // if the image cannot be had at that size.
-Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize size) const
+Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize size, bool premultiply_alpha) const
 {
     switch (kind()) {
     case Kind::Bitmap:
-        return frame_at(static_cast<Gfx::DecodedImageFrame const*>(DOM::RustFFI::rust_bitmap_image_default_frame(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content))));
+        return frame_at(static_cast<Gfx::DecodedImageFrame const*>(DOM::RustFFI::rust_bitmap_image_default_frame(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content), premultiply_alpha)));
     case Kind::AnimatedBitmap:
+        return frame_at(web_rust_decoded_image_data_animated_first_frame(this, premultiply_alpha));
     case Kind::Vector:
         // FIXME: Implement this properly once we support animated SVGs, potentially by creating a temporary internal
         //        document which has animations disabled.
