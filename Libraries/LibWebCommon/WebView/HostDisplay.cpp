@@ -12,7 +12,7 @@
 #include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/IDNA.h>
 #include <LibUnicode/SpoofChecks.h>
-#include <LibWebView/HostDisplay.h>
+#include <LibWebCommon/WebView/HostDisplay.h>
 
 namespace WebView {
 

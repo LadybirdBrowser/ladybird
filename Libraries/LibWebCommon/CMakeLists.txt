@@ -110,6 +110,7 @@ set(SOURCES
     WebView/Debugger.cpp
     WebView/DOMNodeProperties.cpp
     WebView/Geolocation.cpp
+    WebView/HostDisplay.cpp
     WebView/Mutation.cpp
     WebView/Utilities.cpp
 )

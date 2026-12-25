@@ -25,10 +25,10 @@
 #include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/IDNA.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebCommon/WebView/HostDisplay.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/ExternalURLHandler.h>
-#include <LibWebView/HostDisplay.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/URL.h>
 
