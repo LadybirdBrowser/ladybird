@@ -2651,4 +2651,28 @@ void Page::update_documents_with_mutation_listeners()
         document->update_has_mutation_listener();
 }
 
+void DOM::RustFFI::web_page_keyboard_scroll_event_path_changed(DOM::Node* document, DOM::EventTarget* target)
+{
+    as<DOM::Document>(*document).page().keyboard_scroll_event_path_changed(*target);
+}
+
+void DOM::RustFFI::web_page_invalidate_compositor_wheel_event_listener_state(DOM::Node* document)
+{
+    auto& node_document = as<DOM::Document>(*document);
+    node_document.page().invalidate_compositor_wheel_event_listener_state(node_document);
+}
+
+void DOM::RustFFI::web_page_request_rendering_update(DOM::Node* document)
+{
+    auto& node_document = as<DOM::Document>(*document);
+    set_rendering_pending(node_document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    node_document.page().client().request_frame();
+}
+
+void DOM::RustFFI::web_page_update_needs_beforeunload_check(DOM::Node* document)
+{
+    if (auto navigable = as<DOM::Document>(*document).navigable())
+        navigable->page().update_needs_beforeunload_check();
+}
+
 }

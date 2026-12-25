@@ -46,7 +46,6 @@ namespace Web::Bindings {
 extern "C" {
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
 u16 web_bindings_wrappable_interface_name(Wrappable*);
-RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable*, u16* interface_name);
 }
 
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable* wrappable)
@@ -57,14 +56,6 @@ Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable* wrappable)
 u16 web_bindings_wrappable_interface_name(Wrappable* wrappable)
 {
     return to_underlying(wrappable->interface_name());
-}
-
-RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable* wrappable, u16* interface_name)
-{
-    auto name = InterfaceName::Unknown;
-    auto* owner = wrappable->rust_interface_owner(name);
-    *interface_name = to_underlying(name);
-    return owner;
 }
 
 extern "C" {

@@ -125,9 +125,9 @@ pub(super) const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u16 = 1 << 3;
 /// attributes.rs knows, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
 pub(super) const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 4;
-/// Whether the class overrides has_activation_behavior(), which only then can answer true.
+/// Whether the elements of the class can have activation behavior.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
-pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
+pub(super) const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
 /// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 pub(super) const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
@@ -153,14 +153,10 @@ unsafe extern "C" {
     safe static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT];
 }
 
-/// The unit tests model the activation behavior of an input element.
+/// The unit tests have no C++ classes.
 #[cfg(test)]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]
-static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {
-    let mut steps = [0; NODE_CLASS_ID_COUNT];
-    steps[NodeClassId::HTMLInputElement.index()] = NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
-    steps
-};
+static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = [0; NODE_CLASS_ID_COUNT];
 
 /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, for the steps it has in C++ or in Rust: those of the
 /// steps Rust runs for it, to which add_cxx_class_steps() adds those of its C++ class as C++ registers its hooks,
@@ -172,19 +168,7 @@ struct ClassSteps(UnsafeCell<[u16; NODE_CLASS_ID_COUNT]>);
 //         reads it. The unit tests never write it.
 unsafe impl Sync for ClassSteps {}
 
-#[cfg(not(test))]
 static CLASS_STEPS: ClassSteps = ClassSteps(UnsafeCell::new(element_steps::RUST_CLASS_STEPS));
-
-#[cfg(test)]
-static CLASS_STEPS: ClassSteps = ClassSteps(UnsafeCell::new({
-    let mut steps = element_steps::RUST_CLASS_STEPS;
-    let mut index = 0;
-    while index < NODE_CLASS_ID_COUNT {
-        steps[index] |= ladybird_dom_node_class_steps[index];
-        index += 1;
-    }
-    steps
-}));
 
 /// Adds the NODE_CLASS_HAS_* bits of each C++ class to CLASS_STEPS, and those of the steps of a form-associated element,
 /// which HTML::HTMLElement runs, to those of each form-associated class.
@@ -208,7 +192,6 @@ pub(super) unsafe fn add_cxx_class_steps() {
     }
 }
 
-/// The unit tests' table holds the bits of their C++ classes from the start.
 #[cfg(test)]
 pub(super) unsafe fn add_cxx_class_steps() {}
 

@@ -19,12 +19,12 @@
             }],
             "DOM::Element": {
                 "HTML::HTMLElement": ["shell", "inlines", {
-                    "HTML::HTMLAnchorElement": ["shell", "activation behavior"],
-                    "HTML::HTMLAreaElement": ["shell", "activation behavior"],
+                    "HTML::HTMLAnchorElement": "shell",
+                    "HTML::HTMLAreaElement": "shell",
                     "HTML::HTMLBRElement": "shell",
                     "HTML::HTMLBaseElement": "shell",
                     "HTML::HTMLBodyElement": "shell",
-                    "HTML::HTMLButtonElement": ["shell", "activation behavior"],
+                    "HTML::HTMLButtonElement": "shell",
                     "HTML::HTMLCanvasElement": ["shell", "inlines"],
                     "HTML::HTMLDListElement": "shell",
                     "HTML::HTMLDataElement": "shell",
@@ -43,7 +43,7 @@
                     "HTML::HTMLHtmlElement": "shell",
                     "HTML::HTMLImageElement": ["shell", "inlines", "adopting steps"],
                     "HTML::HTMLLIElement": "shell",
-                    "HTML::HTMLLabelElement": ["shell", "activation behavior"],
+                    "HTML::HTMLLabelElement": "shell",
                     "HTML::HTMLLegendElement": "shell",
                     "HTML::HTMLLinkElement": ["shell", "adopting steps"],
                     "HTML::HTMLMapElement": "shell",
@@ -67,13 +67,13 @@
                     "HTML::HTMLProgressElement": "shell",
                     "HTML::HTMLQuoteElement": "shell",
                     "HTML::HTMLScriptElement": ["shell", "adopting steps"],
-                    "HTML::HTMLSelectElement": ["shell", "inlines", "activation behavior"],
+                    "HTML::HTMLSelectElement": ["shell", "inlines"],
                     "HTML::HTMLSelectedContentElement": "shell",
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
                     "HTML::HTMLSourceElement": ["shell", "adopting steps"],
                     "HTML::HTMLSpanElement": "shell",
                     "HTML::HTMLStyleElement": ["shell", "adopting steps"],
-                    "HTML::HTMLSummaryElement": ["non-IDL shell", "activation behavior"],
+                    "HTML::HTMLSummaryElement": "non-IDL shell",
                     "HTML::HTMLTableCaptionElement": "shell",
                     "HTML::HTMLTableCellElement": "shell",
                     "HTML::HTMLTableColElement": "shell",
@@ -87,7 +87,7 @@
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::FormAssociatedTextControlElement": ["non-IDL shell", "inlines", {
-                        "HTML::HTMLInputElement": ["shell", "inlines", "adopting steps", "activation behavior"],
+                        "HTML::HTMLInputElement": ["shell", "inlines", "adopting steps"],
                         "HTML::HTMLTextAreaElement": "shell"
                     }],
                     "HTML::NavigableContainer": ["non-IDL shell", "inlines", {
@@ -98,7 +98,7 @@
                     }]
                 }],
                 "MathML::MathMLElement": ["shell", {
-                    "MathML::MathMLAnchorElement": ["shell", "activation behavior"],
+                    "MathML::MathMLAnchorElement": "shell",
                     "MathML::MathMLMiElement": "non-IDL shell",
                     "MathML::MathMLMspaceElement": "non-IDL shell"
                 }],
@@ -142,7 +142,7 @@
                         "SVG::SVGRadialGradientElement": "shell"
                     }],
                     "SVG::SVGGraphicsElement": ["shell", {
-                        "SVG::SVGAElement": ["shell", "activation behavior"],
+                        "SVG::SVGAElement": "shell",
                         "SVG::SVGClipPathElement": "shell",
                         "SVG::SVGDefsElement": "shell",
                         "SVG::SVGForeignObjectElement": "shell",

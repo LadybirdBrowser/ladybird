@@ -475,9 +475,9 @@ impl DocumentFragmentCore {
     }
 }
 
-/// Whether the document may have a node with a blocking wheel event listener, which C++ sets as it adds the first such
-/// listener, and as it adopts a node from a document that may have one. It is never cleared.
-pub const DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER: u8 = 1 << 0;
+/// Whether a node in the document has ever carried a blocking wheel event listener. It is never cleared: a node that
+/// stopped carrying one still has descendants whose inherited state has to be derived when they move.
+pub(super) const DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER: u8 = 1 << 0;
 /// Whether an observer registered in the document has ever asked for "childList" records, which mutation_observers.rs
 /// sets as one does, and as the document adopts a node one is registered on. It is never cleared. The same holds for
 /// the two flags below.

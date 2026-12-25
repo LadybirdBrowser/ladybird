@@ -7,8 +7,7 @@
 //! Dispatching an event: building the event's path from the cores of the targets it passes, walking it in the
 //! capturing and bubbling phases, and invoking the listeners of each target, which event_listeners.rs keeps. The steps
 //! that need the JavaScript side of an event, such as running the callback of a listener, are those of the bindings, which
-//! depend on this crate and so register them with it (see EventHooks). C++ answers for the classes that it still has, such
-//! as the "get the parent" of an event target that is no node and has one.
+//! depend on this crate and so register them with it (see EventHooks).
 //! https://dom.spec.whatwg.org/#concept-event-dispatch
 
 use core::ffi::c_void;
@@ -28,7 +27,6 @@ use super::event::EventCore;
 use super::event::EventKind;
 use super::event::EventPathItem;
 use super::event::EventRef;
-use super::event::RawEventRef;
 use super::event_handlers::WindowOfDocument;
 use super::event_listeners;
 use super::event_listeners::ClonedListeners;
@@ -36,12 +34,12 @@ use super::event_listeners::EventListenerRef;
 use super::event_listeners::ListenerCallback;
 use super::event_listeners::remove_an_event_listener;
 use super::event_listeners::with_cloned_listeners;
-use super::event_target::EVENT_TARGET_HAS_GET_THE_PARENT;
 use super::event_target::EventTargetCell;
 use super::event_target::EventTargetMember;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RawNullableEventTargetRef;
+use super::event_target::RustEventTargetCore;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
 use super::node_class::NodeClassId;
@@ -160,6 +158,10 @@ pub struct EventHooks {
         fn(window: &EventTargetCell, event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
     /// See [`add_event_handler_listener`].
     pub add_event_handler_listener: AddEventHandlerListener,
+    /// See [`connect_storage_for_storage_event_listener`].
+    pub connect_storage_for_storage_event_listener: fn(window: &EventTargetCell),
+    /// See [`notify_page_that_window_listens_for_gamepad_events`].
+    pub notify_page_that_window_listens_for_gamepad_events: fn(window: &EventTargetCell),
 }
 
 /// See [`add_event_handler_listener`].
@@ -190,14 +192,6 @@ impl EventTimingEntry {
 }
 
 unsafe extern "C" {
-    /// See [`event_listener_list_changed`].
-    fn web_dom_event_listener_list_changed(target: RawEventTargetRef, steps: u8);
-    /// See [`get_the_parent_of_object`].
-    fn web_dom_get_the_parent(target: RawEventTargetRef, event: RawEventRef) -> RawNullableEventTargetRef;
-    /// See [`has_activation_behavior`].
-    fn web_dom_has_activation_behavior(target: RawEventTargetRef) -> bool;
-    /// See [`run_activation_behavior`].
-    fn web_dom_run_activation_behavior(event: RawEventRef, activation_target: RawEventTargetRef);
     /// See [`window_of_document`].
     fn web_dom_window_of_document(document: RawNodeRef, which: WindowOfDocument) -> RawNullableEventTargetRef;
     /// See [`relevant_window`].
@@ -539,14 +533,17 @@ fn listener_is_of_world_of_event(
     (hooks(main_thread).listener_is_of_world_of_event)(event.cell(), listener.callback())
 }
 
-/// The steps that follow from adding a listener to `target`'s event listener list, or from removing it, which C++ owns:
-/// telling the page and the target's class of the change. `steps` are the LISTENER_LIST_CHANGE_* steps to run, which
-/// event_listeners.rs works out, and calls this only where there are any.
-///
+/// Allocates. Runs no script.
+pub(super) fn connect_storage_for_storage_event_listener(main_thread: &mut MainThread<'_>, window: EventTargetRef) {
+    (hooks(main_thread).connect_storage_for_storage_event_listener)(window.cell());
+}
+
 /// Runs no script.
-pub(super) fn event_listener_list_changed(_main_thread: &mut MainThread<'_>, target: EventTargetRef, steps: u8) {
-    // SAFETY: The callback is called on the main thread with a live target.
-    unsafe { web_dom_event_listener_list_changed(target, steps) };
+pub(super) fn notify_page_that_window_listens_for_gamepad_events(
+    main_thread: &mut MainThread<'_>,
+    window: EventTargetRef,
+) {
+    (hooks(main_thread).notify_page_that_window_listens_for_gamepad_events)(window.cell());
 }
 
 /// Steps 4 to 6 of activating an event handler. Allocates. Runs no script, and leaves the tree as it is.
@@ -589,29 +586,6 @@ fn set_event_type(event: EventRef, event_type: usize) {
         .set_type(unsafe { ak::Utf16FlyString::from_raw_borrowed(event_type) });
 }
 
-/// The "get the parent" of `target`, an object that is no node, given `event`, which C++ answers for an object whose
-/// class has one.
-/// https://dom.spec.whatwg.org/#get-the-parent
-///
-/// Runs no script, and leaves the tree as it is.
-fn get_the_parent_of_object(
-    _main_thread: &mut MainThread<'_>,
-    target: EventTargetRef,
-    event: EventRef,
-) -> Option<EventTargetRef> {
-    // SAFETY: The callback is called on the main thread with a live target and event.
-    unsafe { web_dom_get_the_parent(target, event) }.into()
-}
-
-/// Whether `target`, a node whose class can have activation behavior, has it.
-/// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
-///
-/// Runs no script, and leaves the tree as it is.
-fn has_activation_behavior(_main_thread: &mut MainThread<'_>, target: EventTargetRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live target.
-    unsafe { web_dom_has_activation_behavior(target) }
-}
-
 pub(crate) fn is_mouse_pointer_event(main_thread: &mut MainThread<'_>, event: EventRef) -> bool {
     (hooks(main_thread).is_mouse_pointer_event)(event.cell())
 }
@@ -637,17 +611,13 @@ fn set_target_of_coalesced_events(main_thread: &mut MainThread<'_>, event: Event
     (hooks(main_thread).set_target_of_coalesced_events)(event.cell());
 }
 
-/// An activation target of an event, with the activation behavior that Rust has for its class, if any, which the
-/// dispatch runs without asking C++ of the target's activation behavior: an element of such a class has the
-/// legacy-pre-activation and legacy-canceled-activation behaviors that Rust has for its class, if any.
 #[derive(Clone, Copy)]
 struct ActivationTarget {
-    target: EventTargetRef,
-    rust_activation_behavior: Option<ActivationBehaviorStep>,
+    node: NodeRef,
+    activation_behavior: ActivationBehaviorStep,
 }
 
-/// `target` as an activation target, if it has activation behavior, asking C++ only for a node whose class can have it,
-/// and does not have it in Rust.
+/// `target` as an activation target, if it has activation behavior.
 // OPTIMIZATION: The dispatch asks this of every target in an event path until one has activation behavior, and of most
 //               only the bit of their class, which is checked inline.
 #[inline(always)]
@@ -664,16 +634,10 @@ fn as_activation_target_of_class_with_activation_behavior(
     main_thread: &mut MainThread<'_>,
     target: EventTargetRef,
 ) -> Option<ActivationTarget> {
-    if element_steps::activation_behavior(target.class_id()).is_none() {
-        return has_activation_behavior(main_thread, target).then_some(ActivationTarget {
-            target,
-            rust_activation_behavior: None,
-        });
-    }
-    let node = target.as_node().expect("only a node has activation behavior in Rust");
+    let node = target.as_node().expect("only a node has activation behavior");
     element_steps::activation_behavior_of(main_thread, node).map(|activation_behavior| ActivationTarget {
-        target,
-        rust_activation_behavior: Some(activation_behavior),
+        node,
+        activation_behavior,
     })
 }
 
@@ -687,29 +651,14 @@ fn run_legacy_pre_activation_behavior(
     activation_target: ActivationTarget,
     activation_event_target: EventTargetRef,
 ) -> bool {
-    if activation_target.rust_activation_behavior.is_some() {
-        if let Some((legacy_pre_activation_behavior, _)) =
-            element_steps::legacy_activation_behaviors(activation_target.target.class_id())
-        {
-            let node = activation_target
-                .target
-                .as_node()
-                .expect("only a node has activation behavior in Rust");
-            legacy_pre_activation_behavior(main_thread, node);
-            return false;
-        }
-        // NB: Keep the original interactive ancestry if listeners remove or reparent the clicked node.
-        let Some(label) = activation_target
-            .target
-            .as_node()
-            .filter(|node| node.class_id() == NodeClassId::HTMLLabelElement)
-        else {
-            return false;
-        };
-        return label::is_interactive_descendant_event_target(main_thread, label, activation_event_target.as_node());
+    let node = activation_target.node;
+    if let Some((legacy_pre_activation_behavior, _)) = element_steps::legacy_activation_behaviors(node.class_id()) {
+        legacy_pre_activation_behavior(main_thread, node);
+        return false;
     }
-    // NB: No class with activation behavior in C++ has a legacy-pre-activation behavior.
-    false
+    // NB: Keep the original interactive ancestry if listeners remove or reparent the clicked node.
+    node.class_id() == NodeClassId::HTMLLabelElement
+        && label::is_interactive_descendant_event_target(main_thread, node, activation_event_target.as_node())
 }
 
 /// Whether `button` has a form owner that it submits or resets as it is activated.
@@ -789,9 +738,10 @@ fn activation_target_after_listeners(
     event: EventRef,
     activation_target: ActivationTarget,
 ) -> ActivationTarget {
-    let Some(button) = activation_target.target.as_node().filter(|node| is_button(*node)) else {
+    let button = activation_target.node;
+    if !is_button(button) {
         return activation_target;
-    };
+    }
     if !event.core().bubbles() {
         return activation_target;
     }
@@ -824,33 +774,23 @@ fn run_activation_behavior(
     activation_target: ActivationTarget,
     is_interactive_label_descendant: bool,
 ) {
-    if let Some(activation_behavior) = activation_target.rust_activation_behavior {
-        let node = activation_target
-            .target
-            .as_node()
-            .expect("only a node has activation behavior in Rust");
-        activation_behavior(main_thread, node, event, is_interactive_label_descendant);
-        return;
-    }
-    // SAFETY: The callback is called on the main thread with a live event and target.
-    unsafe { web_dom_run_activation_behavior(event, activation_target.target) };
+    (activation_target.activation_behavior)(
+        main_thread,
+        activation_target.node,
+        event,
+        is_interactive_label_descendant,
+    );
 }
 
 /// Step 12.2 of dispatching an event: runs `activation_target`'s legacy-canceled-activation behavior, if it has one.
 ///
 /// Can run script, allocate and change the tree.
 fn run_legacy_canceled_activation_behavior(main_thread: &mut MainThread<'_>, activation_target: ActivationTarget) {
-    if activation_target.rust_activation_behavior.is_some()
-        && let Some((_, legacy_canceled_activation_behavior)) =
-            element_steps::legacy_activation_behaviors(activation_target.target.class_id())
+    let node = activation_target.node;
+    if let Some((_, legacy_canceled_activation_behavior)) = element_steps::legacy_activation_behaviors(node.class_id())
     {
-        let node = activation_target
-            .target
-            .as_node()
-            .expect("only a node has activation behavior in Rust");
         legacy_canceled_activation_behavior(main_thread, node);
     }
-    // NB: No class with activation behavior in C++ has a legacy-canceled-activation behavior.
 }
 
 /// What dispatch reads of the event that does not change while its path is built.
@@ -890,11 +830,9 @@ fn get_the_parent(
     first_invocation_target: EventTargetRef,
 ) -> Option<EventParent> {
     let Some(node) = target.as_node() else {
-        // NB: Only an object whose class has a "get the parent" of its own can answer anything but null.
-        if target.core().flags() & EVENT_TARGET_HAS_GET_THE_PARENT == 0 {
-            return None;
-        }
-        return get_the_parent_of_object(main_thread, target, event).map(EventParent::Other);
+        return RustEventTargetCore::of_event_target(&target)?
+            .get_the_parent(main_thread)
+            .map(EventParent::Other);
     };
 
     if node.node_type() == NodeType::DOCUMENT_NODE {
@@ -1370,13 +1308,9 @@ pub(crate) fn dispatch(
         let new_activation_target = activation_target_after_listeners(main_thread, event, current_activation_target);
         // NB: An input that leaves its activation to the link runs neither its activation behavior nor its
         //     legacy-canceled-activation behavior, so what its legacy-pre-activation behavior saved is forgotten here.
-        if new_activation_target.target != current_activation_target.target
-            && let Some(input) = current_activation_target
-                .target
-                .as_node()
-                .filter(|node| node.class_id() == NodeClassId::HTMLInputElement)
-        {
-            forget_legacy_pre_activation_state(input);
+        let node = current_activation_target.node;
+        if new_activation_target.node != node && node.class_id() == NodeClassId::HTMLInputElement {
+            forget_legacy_pre_activation_state(node);
         }
         activation_target = Some(new_activation_target);
     }
@@ -2171,12 +2105,6 @@ pub unsafe extern "C" fn rust_dom_retarget(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // The dispatch reaches this function of C++ from code that the tests link but do not run.
-    #[unsafe(no_mangle)]
-    extern "C" fn web_dom_get_the_parent(_target: RawEventTargetRef, _event: RawEventRef) -> RawNullableEventTargetRef {
-        unreachable!("no test asks C++ for the parent of an event target");
-    }
     use crate::dom::test_tree;
 
     #[repr(C, align(8))]

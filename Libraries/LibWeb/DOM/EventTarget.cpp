@@ -11,21 +11,14 @@
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/EventTiming/EventTiming.h>
-#include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/HTML/Navigable.h>
-#include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/Page/Page.h>
-#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::DOM {
@@ -89,95 +82,6 @@ size_t EventTarget::external_memory_size() const
     return JS::saturating_add_external_memory_size(Base::external_memory_size(), RustFFI::rust_dom_event_target_data_external_memory_size(m_data.ptr()));
 }
 
-static void invalidate_compositor_keyboard_scroll_state(EventTarget& target)
-{
-    if (auto* window = as_if<HTML::Window>(target))
-        window->associated_document().page().keyboard_scroll_event_path_changed(target);
-    else if (auto* node = as_if<Node>(target))
-        node->document().page().keyboard_scroll_event_path_changed(target);
-}
-
-static void invalidate_compositor_wheel_event_listener_state(EventTarget& event_target)
-{
-    if (auto* window = as_if<HTML::Window>(event_target)) {
-        auto& document = window->associated_document();
-        document.set_needs_to_record_display_list();
-        document.page().invalidate_compositor_wheel_event_listener_state(document);
-        return;
-    }
-
-    if (auto* node = as_if<Node>(event_target)) {
-        // The document remembers that a blocking listener lives in it, so that a node arriving
-        // under this one later derives the state it inherits.
-        node->document().set_may_have_blocking_wheel_event_listener();
-        RustFFI::rust_dom_update_blocking_wheel_event_handler_state_for_subtree(node);
-        node->set_needs_repaint();
-        node->document().page().invalidate_compositor_wheel_event_listener_state(node->document());
-    }
-}
-
-static void wake_animation_frame_pump_for_animation_event_listener(EventTarget& event_target)
-{
-    if (auto* window = as_if<HTML::Window>(event_target)) {
-        if (Core::StatsLog::the())
-            set_rendering_pending(window->associated_document(), RenderingPendingReason::NeedsRenderingUpdate, 1);
-        window->associated_document().page().client().request_frame();
-        return;
-    }
-
-    if (auto* node = as_if<Node>(event_target)) {
-        set_rendering_pending(node->document(), RenderingPendingReason::NeedsRenderingUpdate, 1);
-        node->document().page().client().request_frame();
-    }
-}
-
-static void prepare_to_observe_css_animation_events(EventTarget& event_target)
-{
-    if (auto* window = as_if<HTML::Window>(event_target)) {
-        window->associated_document().prepare_to_observe_css_animation_events();
-        return;
-    }
-
-    if (auto* node = as_if<Node>(event_target))
-        node->document().prepare_to_observe_css_animation_events();
-}
-
-static void update_needs_beforeunload_check(HTML::Window& window)
-{
-    auto navigable = window.associated_document().navigable();
-    if (!navigable)
-        return;
-
-    navigable->page().update_needs_beforeunload_check();
-}
-
-// A storage event made in another process reaches this one only through the mirror of the map it changed, and a
-// window that has never touched its storage has no mirror. So the moment a window starts listening for storage
-// events, its Storage objects are created, which connects the mirrors and brings the events.
-static void connect_storage_for_storage_event_listener(HTML::Window& window)
-{
-    auto document = window.associated_document_if_any();
-    if (!document || !document->is_fully_active())
-        return;
-
-    if (auto local_storage = window.local_storage())
-        local_storage->connect();
-    if (auto session_storage = window.session_storage())
-        session_storage->connect();
-}
-
-static void notify_page_that_window_listens_for_gamepad_events(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    if (!document.navigable())
-        return;
-
-    if (!document.is_allowed_to_use_feature(PolicyControlledFeature::Gamepad))
-        return;
-
-    window.page().client().page_did_start_using_gamepads();
-}
-
 // https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
 void EventTarget::add_event_listener(Utf16FlyString const& type, GC::Ref<WebIDL::CallbackType> callback, AddEventListenerOptions const& options)
 {
@@ -194,28 +98,6 @@ void EventTarget::remove_event_listener(Utf16FlyString const& type, GC::Ptr<WebI
     //    then remove an event listener with this and that event listener.
     // NB: libweb_rust looks for the listener and removes it, see Rust/src/dom/event_listeners.rs.
     RustFFI::rust_dom_remove_matching_event_listener(this, type.raw_identity(), callback.ptr(), capture);
-}
-
-// NB: libweb_rust tells which of the steps that follow from adding a listener to the event listener list, or from
-//     removing it, apply, as RustFFI::LISTENER_LIST_CHANGE_* bits, see Rust/src/dom/event_listeners.rs.
-void EventTarget::run_event_listener_list_changed_steps(u8 steps)
-{
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_OBSERVE_CSS_ANIMATION_EVENTS)
-        prepare_to_observe_css_animation_events(*this);
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_KEYBOARD_SCROLL)
-        invalidate_compositor_keyboard_scroll_state(*this);
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_BLOCKING_WHEEL)
-        invalidate_compositor_wheel_event_listener_state(*this);
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_WAKE_ANIMATION_FRAME_PUMP)
-        wake_animation_frame_pump_for_animation_event_listener(*this);
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_BEFOREUNLOAD)
-        update_needs_beforeunload_check(as<HTML::Window>(*this));
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_CLASS_STEPS)
-        event_listener_list_changed();
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_GAMEPAD)
-        notify_page_that_window_listens_for_gamepad_events(as<HTML::Window>(*this));
-    if (steps & RustFFI::LISTENER_LIST_CHANGE_CONNECT_STORAGE)
-        connect_storage_for_storage_event_listener(as<HTML::Window>(*this));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
@@ -269,47 +151,14 @@ bool EventTarget::has_blocking_keyboard_event_listener() const
     return RustFFI::rust_dom_event_listener_list_has(this, RustFFI::EventListenerQuery::BlockingKeyboard, 0);
 }
 
-bool EventTarget::has_activation_behavior() const
-{
-    return false;
-}
-
-void EventTarget::activation_behavior(Event const&)
-{
-}
-
 }
 
 namespace Web::DOM {
 
 // Called by the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
 extern "C" {
-void web_dom_event_listener_list_changed(EventTarget*, u8 steps);
-EventTarget* web_dom_get_the_parent(EventTarget*, Event*);
-bool web_dom_has_activation_behavior(EventTarget*);
-void web_dom_run_activation_behavior(Event*, EventTarget* activation_target);
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument);
 EventTarget* web_dom_relevant_window_of_event_target(EventTarget*);
-}
-
-void web_dom_event_listener_list_changed(EventTarget* target, u8 steps)
-{
-    target->run_event_listener_list_changed_steps(steps);
-}
-
-EventTarget* web_dom_get_the_parent(EventTarget* target, Event* event)
-{
-    return target->get_parent(*event);
-}
-
-bool web_dom_has_activation_behavior(EventTarget* target)
-{
-    return target->has_activation_behavior();
-}
-
-void web_dom_run_activation_behavior(Event* event, EventTarget* activation_target)
-{
-    activation_target->activation_behavior(*event);
 }
 
 EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument which)

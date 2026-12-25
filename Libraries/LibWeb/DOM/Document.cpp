@@ -3211,6 +3211,16 @@ void RustFFI::web_dom_document_set_needs_to_record_display_list(Node* document)
     as<Document>(*document).set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
 }
 
+void RustFFI::web_dom_document_set_needs_to_record_display_list_and_hit_test(Node* document)
+{
+    as<Document>(*document).set_needs_to_record_display_list();
+}
+
+void RustFFI::web_dom_document_prepare_to_observe_css_animation_events(Node* document)
+{
+    as<Document>(*document).prepare_to_observe_css_animation_events();
+}
+
 // https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
 void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
 {

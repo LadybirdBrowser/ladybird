@@ -308,13 +308,6 @@ pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
     BroadcastChannel::deliver_message_locally(vm, message, None);
 }
 
-/// Loads the map of the Storage object now rather than on first access, so changes other processes make start
-/// arriving.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_storage_connect(storage: &InterfaceCell) {
-    storage.implementation::<Storage>().map().connect();
-}
-
 /// Calls `on_item` with each key of the map of the Storage object and its value, raw AK::Utf16Strings that Rust lends
 /// for the call.
 ///

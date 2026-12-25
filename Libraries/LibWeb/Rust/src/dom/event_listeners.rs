@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2020-2022, Andreas Kling <andreas@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -32,17 +33,24 @@ use ak::fly_string_raw;
 use libgc_api::member::store_member;
 use smallvec::SmallVec;
 
+use super::blocking_wheel_handlers;
 use super::dispatch;
-use super::event_target::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 use super::event_target::EventTargetRef;
+use super::event_target::RawEventTargetRef;
+use super::event_target::RustEventTargetCore;
+use super::layout_invalidation::set_needs_repaint_and_hit_test;
+use super::layout_invalidation::set_needs_to_record_display_list_and_hit_test;
 use super::node::NodeCell;
 use super::node::compress;
 use super::node::decompress;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
+use super::node_core::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
+use crate::html::window::WindowCore;
 use crate::stage::MainThread;
 
 /// The offset of the JavaScript object in a WebIDL::CallbackType, which the bindings check against the cell that they
@@ -441,47 +449,68 @@ pub(super) fn default_passive_value_of_type(event_type: usize, event_target: Eve
     false
 }
 
-// The steps that follow from adding a listener to an event target's event listener list, or from removing it, which
-// C++ owns, a bit each, in the order C++ runs them.
+unsafe extern "C" {
+    fn web_dom_document_prepare_to_observe_css_animation_events(document: RawNodeRef);
+    fn web_page_keyboard_scroll_event_path_changed(document: RawNodeRef, target: RawEventTargetRef);
+    fn web_page_invalidate_compositor_wheel_event_listener_state(document: RawNodeRef);
+    fn web_page_request_rendering_update(document: RawNodeRef);
+    fn web_page_update_needs_beforeunload_check(document: RawNodeRef);
+}
 
-/// Makes the document observe CSS animation events, for an added listener of one of their types.
-pub const LISTENER_LIST_CHANGE_OBSERVE_CSS_ANIMATION_EVENTS: u8 = 1 << 0;
-/// Tells the compositor that the targets that keyboard scrolling passes may have changed, for a keydown or keypress
-/// listener.
-pub const LISTENER_LIST_CHANGE_KEYBOARD_SCROLL: u8 = 1 << 1;
-/// Tells the compositor and the document of a blocking wheel listener, one for wheel or mousewheel that is not passive.
-pub const LISTENER_LIST_CHANGE_BLOCKING_WHEEL: u8 = 1 << 2;
-/// Wakes the animation frame pump, for an added listener of a CSS animation event type.
-pub const LISTENER_LIST_CHANGE_WAKE_ANIMATION_FRAME_PUMP: u8 = 1 << 3;
-/// Tells the page whether it has to check for beforeunload listeners, for a Window's beforeunload listener.
-pub const LISTENER_LIST_CHANGE_BEFOREUNLOAD: u8 = 1 << 4;
-/// Runs the steps of the target's class, which has them.
-pub const LISTENER_LIST_CHANGE_CLASS_STEPS: u8 = 1 << 5;
-/// Tells the page that a Window listens for gamepad events, for an added gamepadconnected or gamepaddisconnected
-/// listener.
-pub const LISTENER_LIST_CHANGE_GAMEPAD: u8 = 1 << 6;
-/// Connects a Window's storage, for an added storage listener.
-pub const LISTENER_LIST_CHANGE_CONNECT_STORAGE: u8 = 1 << 7;
-
-/// The LISTENER_LIST_CHANGE_* steps that adding `listener` to `target`'s event listener list, if `added`, or removing
-/// it, has: those of the target's class, and for a Window or a node, telling the page, the compositor and the document
-/// of a listener whose type they watch.
-fn event_listener_list_change_steps(target: EventTargetRef, listener: EventListenerRef, added: bool) -> u8 {
-    let flags = target.core().flags();
-    let class_steps = if flags & EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS != 0 {
-        LISTENER_LIST_CHANGE_CLASS_STEPS
+fn invalidate_compositor_wheel_event_listener_state(
+    main_thread: &mut MainThread<'_>,
+    target: EventTargetRef,
+    document: NodeRef,
+) {
+    if let Some(node) = target.as_node() {
+        // The document remembers that a blocking listener lives in it, so that a node arriving
+        // under this one later derives the state it inherits.
+        document
+            .document_core()
+            .add_flags(DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER);
+        blocking_wheel_handlers::update_state_for_subtree(main_thread, node);
+        set_needs_repaint_and_hit_test(main_thread, node);
     } else {
-        0
-    };
-    let is_window = flags & EVENT_TARGET_IS_WINDOW != 0;
-    if !is_window && target.as_node().is_none() {
-        return class_steps;
+        set_needs_to_record_display_list_and_hit_test(main_thread, document);
     }
+    // SAFETY: The document is live.
+    unsafe { web_page_invalidate_compositor_wheel_event_listener_state(document) };
+}
+
+/// Runs no script.
+pub(super) fn event_listener_list_changed(
+    main_thread: &mut MainThread<'_>,
+    target: EventTargetRef,
+    listener: EventListenerRef,
+    added: bool,
+) {
+    if let Some(core) = RustEventTargetCore::of_event_target(&target) {
+        core.event_listener_list_changed(main_thread);
+        return;
+    }
+    let node = target.as_node();
+    let is_window = target.core().flags() & EVENT_TARGET_IS_WINDOW != 0;
+    let document = if is_window {
+        WindowCore::of_event_target(&target).associated_document()
+    } else {
+        node.map(NodeRef::document)
+    };
+    let Some(document) = document else {
+        return;
+    };
     let fields = listener.fields();
-    let type_steps = match fields.type_raw() {
-        fly_string_raw!("keydown") | fly_string_raw!("keypress") => LISTENER_LIST_CHANGE_KEYBOARD_SCROLL,
+    match fields.type_raw() {
+        fly_string_raw!("click") => {
+            if let Some(node) = node.filter(|node| node.is_element() && node.is_connected()) {
+                crate::html::document_accessibility::click_listener_changed(main_thread, node);
+            }
+        }
+        fly_string_raw!("keydown") | fly_string_raw!("keypress") => {
+            // SAFETY: The document and the target are live.
+            unsafe { web_page_keyboard_scroll_event_path_changed(document, target) };
+        }
         fly_string_raw!("wheel") | fly_string_raw!("mousewheel") if fields.passive() != Some(true) => {
-            LISTENER_LIST_CHANGE_BLOCKING_WHEEL
+            invalidate_compositor_wheel_event_listener_state(main_thread, target, document);
         }
         fly_string_raw!("animationcancel")
         | fly_string_raw!("animationend")
@@ -492,40 +521,23 @@ fn event_listener_list_change_steps(target: EventTargetRef, listener: EventListe
         | fly_string_raw!("webkitAnimationStart")
             if added =>
         {
-            LISTENER_LIST_CHANGE_OBSERVE_CSS_ANIMATION_EVENTS | LISTENER_LIST_CHANGE_WAKE_ANIMATION_FRAME_PUMP
+            // SAFETY: The document is live.
+            unsafe {
+                web_dom_document_prepare_to_observe_css_animation_events(document);
+                web_page_request_rendering_update(document);
+            }
         }
-        // The page watches a Window's beforeunload and gamepad listeners,
-        // and a storage listener connects its storage.
-        fly_string_raw!("beforeunload") if is_window => LISTENER_LIST_CHANGE_BEFOREUNLOAD,
-        fly_string_raw!("storage") if is_window && added => LISTENER_LIST_CHANGE_CONNECT_STORAGE,
+        fly_string_raw!("beforeunload") if is_window => {
+            // SAFETY: The document is live.
+            unsafe { web_page_update_needs_beforeunload_check(document) };
+        }
+        fly_string_raw!("storage") if is_window && added => {
+            dispatch::connect_storage_for_storage_event_listener(main_thread, target);
+        }
         fly_string_raw!("gamepadconnected") | fly_string_raw!("gamepaddisconnected") if is_window && added => {
-            LISTENER_LIST_CHANGE_GAMEPAD
+            dispatch::notify_page_that_window_listens_for_gamepad_events(main_thread, target);
         }
-        _ => 0,
-    };
-    class_steps | type_steps
-}
-
-/// Runs the steps that follow from adding `listener` to `target`'s event listener list, if `added`, or from removing
-/// it, which C++ owns, where there are any, see [`event_listener_list_change_steps`].
-///
-/// Runs no script.
-pub(super) fn event_listener_list_changed(
-    main_thread: &mut MainThread<'_>,
-    target: EventTargetRef,
-    listener: EventListenerRef,
-    added: bool,
-) {
-    if let Some(node) = target.as_node()
-        && node.is_element()
-        && node.is_connected()
-        && listener.fields().type_raw() == fly_string_raw!("click")
-    {
-        crate::html::document_accessibility::click_listener_changed(main_thread, node);
-    }
-    let steps = event_listener_list_change_steps(target, listener, added);
-    if steps != 0 {
-        dispatch::event_listener_list_changed(main_thread, target, steps);
+        _ => {}
     }
 }
 

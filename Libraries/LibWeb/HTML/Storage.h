@@ -29,10 +29,6 @@ public:
         Session,
     };
 
-    // A window listening for storage events has its storage connected so that changes made in other processes reach
-    // it; a map is otherwise only loaded on first access.
-    void connect();
-
     void for_each_item(Function<void(Utf16String const& key, Utf16String const& value)> const&);
 
     void dump();

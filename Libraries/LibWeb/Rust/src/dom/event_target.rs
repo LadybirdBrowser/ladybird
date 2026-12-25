@@ -11,6 +11,7 @@
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
+use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
 use core::num::NonZeroU32;
@@ -29,6 +30,7 @@ use super::node_class::NodeClassId;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
 use super::prefix::EventTargetPrefix;
+use super::trace::ForeignCellMember;
 use crate::stage::MainThread;
 
 /// A field that holds an event target or null, laid out as C++'s GC::Member<DOM::EventTarget>, which is what C++ sees it
@@ -153,27 +155,23 @@ pub unsafe extern "C" fn rust_dom_event_target_data_external_memory_size(data: *
         })
 }
 
-// The flags of an event target's core, a bit each in its flags byte, which C++ sets as it constructs the target, from
-// which virtual functions its class overrides, and never changes.
+// The flags of an event target's core, a bit each in its flags byte, which C++ sets as it constructs the target, and
+// never changes.
 
-/// Whether the target is no node, and its class overrides get_parent(), which only then can answer anything but null.
-/// https://dom.spec.whatwg.org/#get-the-parent
-pub const EVENT_TARGET_HAS_GET_THE_PARENT: u8 = 1 << 0;
+/// Whether the target is a Bindings::RustEventTarget, which starts with a RustEventTargetPrefix.
+pub const EVENT_TARGET_IS_RUST_EVENT_TARGET: u8 = 1 << 0;
 /// Whether the target is a Window object.
 pub const EVENT_TARGET_IS_WINDOW: u8 = 1 << 1;
-/// Whether the target's class overrides event_listener_list_changed(), which C++ runs as a listener is added to the
-/// target's event listener list or removed from it.
-pub const EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS: u8 = 1 << 2;
 /// Whether the target is a WorkerGlobalScope object.
-pub const EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE: u8 = 1 << 3;
+pub const EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE: u8 = 1 << 2;
 /// Whether the target is a DedicatedWorkerGlobalScope object.
-pub const EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE: u8 = 1 << 4;
+pub const EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE: u8 = 1 << 3;
 /// Whether the target is a SharedWorkerGlobalScope object.
-pub const EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE: u8 = 1 << 5;
+pub const EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE: u8 = 1 << 4;
 /// Whether the target is a ServiceWorkerGlobalScope object.
-pub const EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE: u8 = 1 << 6;
+pub const EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE: u8 = 1 << 5;
 /// Whether the target is a WorkletGlobalScope object.
-pub const EVENT_TARGET_IS_WORKLET_GLOBAL_SCOPE: u8 = 1 << 7;
+pub const EVENT_TARGET_IS_WORKLET_GLOBAL_SCOPE: u8 = 1 << 6;
 
 /// The flag of the embedder flags of the cell of an event target that is no node, which C++ sets as it constructs the
 /// target, so that the bindings can tell an event target from any other wrappable without calling into C++. The
@@ -242,6 +240,105 @@ impl EventTargetCore {
     pub(super) fn set_listener_types(&self, capture_listener_types: u16, bubble_listener_types: u16) {
         self.capture_listener_types.set(capture_listener_types);
         self.bubble_listener_types.set(bubble_listener_types);
+    }
+}
+
+pub struct EventTargetOwnerSteps {
+    /// The Web::Bindings::InterfaceName of the owner's interface.
+    pub interface_name: u16,
+    /// https://dom.spec.whatwg.org/#get-the-parent
+    pub get_the_parent: unsafe fn(owner: NonNull<c_void>) -> Option<NonNull<EventTargetCell>>,
+    pub event_listener_list_changed: Option<unsafe fn(owner: NonNull<c_void>)>,
+}
+
+#[repr(transparent)]
+pub struct EventTargetOwnerStepsField(Cell<Option<&'static EventTargetOwnerSteps>>);
+
+#[derive(Trace)]
+#[repr(C)]
+pub struct RustEventTargetCore {
+    /// The object of an interface implemented in Rust that owns the target, whose wrappers are the target's.
+    owner: ForeignCellMember,
+    #[gc(untraced)]
+    owner_steps: EventTargetOwnerStepsField,
+}
+
+/// The start of every Bindings::RustEventTarget.
+#[repr(C)]
+pub struct RustEventTargetPrefix {
+    event_target: EventTargetPrefix,
+    core: RustEventTargetCore,
+}
+
+impl RustEventTargetCore {
+    /// The core of the RustEventTarget whose cell starts at `event_target`.
+    ///
+    /// # Safety
+    ///
+    /// `event_target` must be the start of a live Bindings::RustEventTarget, which the caller keeps alive for `'a`.
+    #[inline(always)]
+    pub unsafe fn of<'a>(event_target: NonNull<c_void>) -> &'a Self {
+        // SAFETY: Guaranteed by the caller; every RustEventTarget starts with a RustEventTargetPrefix, which
+        //         RustEventTarget.cpp asserts.
+        unsafe { &event_target.cast::<RustEventTargetPrefix>().as_ref().core }
+    }
+
+    #[inline(always)]
+    pub(super) fn of_event_target(target: &EventTargetRef) -> Option<&Self> {
+        if target.core().flags() & EVENT_TARGET_IS_RUST_EVENT_TARGET == 0 {
+            return None;
+        }
+        // SAFETY: The event target is a live RustEventTarget, whose cell starts where its EventTarget does.
+        Some(unsafe { Self::of(NonNull::from(target.cell()).cast()) })
+    }
+
+    pub fn owner(&self) -> NonNull<c_void> {
+        self.owner.get().expect("the event target has an owner")
+    }
+
+    pub fn owner_steps(&self) -> &'static EventTargetOwnerSteps {
+        self.owner_steps.0.get().expect("the event target has an owner")
+    }
+
+    /// # Safety
+    ///
+    /// `owner` must be the start of a live cell that the functions of `steps` take.
+    pub unsafe fn set_owner(&self, owner: NonNull<c_void>, steps: &'static EventTargetOwnerSteps) {
+        assert!(self.owner.get().is_none(), "the event target has no owner yet");
+        self.owner.set(owner);
+        self.owner_steps.0.set(Some(steps));
+    }
+
+    /// # Safety
+    ///
+    /// The functions of `steps` must take the live cell of any object of the interface that `steps` names.
+    pub unsafe fn set_owner_steps(&self, steps: &'static EventTargetOwnerSteps) {
+        assert!(
+            steps.interface_name == self.owner_steps().interface_name,
+            "the steps are those of the owner's interface"
+        );
+        self.owner_steps.0.set(Some(steps));
+    }
+
+    /// https://dom.spec.whatwg.org/#get-the-parent
+    ///
+    /// Runs no script, and leaves the tree as it is.
+    pub(super) fn get_the_parent(&self, main_thread: &mut MainThread<'_>) -> Option<EventTargetRef> {
+        // SAFETY: set_owner() was given the owner with its steps, which answer a live event target.
+        unsafe {
+            (self.owner_steps().get_the_parent)(self.owner())
+                .map(|parent| EventTargetRef::from_cell(parent.as_ref(), main_thread))
+        }
+    }
+
+    /// Runs no script.
+    pub(super) fn event_listener_list_changed(&self, _main_thread: &mut MainThread<'_>) {
+        if let Some(steps) = self.owner_steps.0.get()
+            && let Some(event_listener_list_changed) = steps.event_listener_list_changed
+        {
+            // SAFETY: set_owner() was given the owner with its steps.
+            unsafe { event_listener_list_changed(self.owner()) };
+        }
     }
 }
 
