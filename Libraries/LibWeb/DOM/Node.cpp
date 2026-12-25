@@ -1558,11 +1558,6 @@ public:
         HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
     }
 
-    static bool is_fully_active(Node* document)
-    {
-        return as<Document>(*document).is_fully_active();
-    }
-
     static bool input_step(Node* input, RustFFI::InputStep step, bool flag, Node* other)
     {
         return HTML::run_input_step(as<HTML::HTMLInputElement>(*input), step, flag, other);
@@ -1666,8 +1661,6 @@ public:
     {
         auto& window = as<HTML::Window>(*target);
         switch (step) {
-        case RustFFI::WindowStep::AssociatedDocumentIsFullyActive:
-            return window.associated_document().is_fully_active();
         case RustFFI::WindowStep::NavigableHasBeenDestroyed: {
             auto navigable = window.navigable();
             return navigable && navigable->has_been_destroyed();
@@ -1980,8 +1973,6 @@ public:
                 RustFFI::rust_html_select_update_picker(&self);
             }));
             return false;
-        case RustFFI::SelectStep::IsInShownDocument:
-            return element.document().navigable() && element.document().is_fully_active();
         case RustFFI::SelectStep::RebuildBox:
             element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
             return false;
@@ -2277,7 +2268,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
-        .is_fully_active = RustDOMHooks::is_fully_active,
         .set_associated_shadow_host_pseudo_element = RustDOMHooks::set_associated_shadow_host_pseudo_element,
         .input_step = RustDOMHooks::input_step,
         .format_date_time_parts = HTML::format_date_time_parts,

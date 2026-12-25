@@ -17,9 +17,9 @@ use crate::dom::bindings::{InputType, OnMainThread, main_thread_and_node};
 use crate::dom::dispatch::{
     PlatformInputEvent, UserInputEventType, create_beforeinput_event, create_composition_event, fire_user_input_event,
 };
+use crate::dom::document::is_fully_active;
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::editing::document_editing::{did_end_composition, editing_of, ensure_editing};
@@ -115,8 +115,7 @@ fn cursor_position(main_thread: &MainThread<'_>, document: NodeRef) -> Option<Bo
 /// focus, detach the editable, or navigate, so anything that edits through a target after a dispatch checks this first,
 /// and abandons the composition when it no longer holds.
 fn target_is_still(main_thread: &mut MainThread<'_>, document: NodeRef, target: InputEventsTarget) -> bool {
-    hooks::is_fully_active(main_thread, document)
-        && active_input_events_target(main_thread, document, None) == Some(target)
+    is_fully_active(document) && active_input_events_target(main_thread, document, None) == Some(target)
 }
 
 /// Dispatches the composition event in `document`, and answers whether it was not canceled.
@@ -127,7 +126,7 @@ fn dispatch_composition_event(
     data: &Utf16String,
 ) -> bool {
     // https://w3c.github.io/uievents/#events-compositionevents
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         return true;
     }
 
@@ -213,7 +212,7 @@ fn drop_stale_start(main_thread: &MainThread<'_>, document: NodeRef, target: Inp
 /// Replaces the marked text of `document`, which begins a composition where none goes on, with `text`.
 fn replace_marked_text(main_thread: &mut MainThread<'_>, document: NodeRef, text: &Utf16String) {
     let composition = &ensure_editing(&document).composition;
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         // There is no page left to dispatch compositionend at.
         composition.take();
         return;
@@ -352,7 +351,7 @@ fn commit_replacement(
         return false;
     };
     let composition = &ensure_editing(&document).composition;
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         composition.take();
         return true;
     }
@@ -453,7 +452,7 @@ pub unsafe extern "C" fn rust_editing_commit_composition(
 
     // Committed text that ends a word ends it as a typed character does, so the word gets the user's text replacement.
     let units = text.as_units();
-    if units.is_empty() || !hooks::is_fully_active(main_thread, document) {
+    if units.is_empty() || !is_fully_active(document) {
         return;
     }
     // A commit the page canceled inserted nothing, and leaves the caret where it was.

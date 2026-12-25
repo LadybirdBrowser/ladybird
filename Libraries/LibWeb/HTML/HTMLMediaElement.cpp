@@ -582,8 +582,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
     case Step::InvalidateStyleAfterReadyStateChange:
         CSS::Invalidation::invalidate_style_after_media_ready_state_change(self, argument != 0);
         return false;
-    case Step::NodeDocumentIsFullyActive:
-        return self.document().is_fully_active();
     case Step::UponHasEndedPlaybackPossiblyChanged:
         upon_has_ended_playback_possibly_changed(self);
         return false;

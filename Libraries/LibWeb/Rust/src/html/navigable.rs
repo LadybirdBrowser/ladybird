@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgc_api::capi::GCVisitor;
-use libgc_api::{ForeignCellRoot, Trace};
+use libgc_api::{ForeignCellRoot, Trace, WeakImpl};
 use liburl_rust::{
     BasicParseOptions, FfiOrigin, RustUrl, Url, basic_parse,
     origin::{OpaqueOriginKind, Origin},
@@ -27,7 +27,7 @@ use super::navigable_container::{node_navigable, url_matches_about_blank, url_ma
 use super::speculative_html_parser::document_origin;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
-use crate::dom::document::inclusive_descendant_navigables;
+use crate::dom::document::{inclusive_descendant_navigables, is_fully_active};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNodeRef, RawNullableNodeRef};
@@ -86,6 +86,8 @@ unsafe extern "C" {
     ) -> RawNullableNodeRef;
     /// The bits of the active sandboxing flag set of the active document of `navigable`.
     fn web_html_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> u32;
+    /// `navigable` must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_document_is_fully_active(navigable: RawNavigableRef) -> bool;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, or null.
     fn web_html_navigable_one_permitted_sandboxed_navigator(navigable: RawNavigableRef) -> RawNullableNavigableRef;
     fn web_html_snapshot_source_snapshot_params(source_document: RawNullableNodeRef) -> SourceSnapshotParams;
@@ -269,6 +271,31 @@ impl NavigableMember {
     }
 }
 
+/// C++ reads the field as a GC::WeakImpl const*.
+#[repr(transparent)]
+pub struct WeakNavigableMember(Cell<Option<WeakImpl>>);
+
+impl WeakNavigableMember {
+    pub(crate) const fn null() -> Self {
+        Self(Cell::new(None))
+    }
+
+    pub(crate) fn get(&self) -> Option<LocalNavigableRef> {
+        // SAFETY: Only this module writes the field, never while it is read, and on the main thread.
+        let weak = unsafe { &*self.0.as_ptr() };
+        // SAFETY: The cell of a live weak reference is a live local navigable.
+        weak.as_ref()?
+            .cell()
+            .map(|cell| LocalNavigableRef(unsafe { NavigableRef::from_cell(cell) }))
+    }
+
+    pub(crate) fn set(&self, _: &MainThread<'_>, navigable: Option<LocalNavigableRef>) {
+        // SAFETY: The navigable is a live cell, and the caller is on the main thread, which owns the heap.
+        let weak = navigable.map(|navigable| unsafe { WeakImpl::for_cell(navigable.0.0) });
+        drop(self.0.replace(weak));
+    }
+}
+
 /// The state of a navigable that Rust keeps.
 #[derive(Trace)]
 #[repr(C)]
@@ -300,7 +327,7 @@ impl NavigableRef {
         unsafe { web_html_navigable_core(*self).as_ref() }
     }
 
-    pub(super) fn as_local(self) -> Option<LocalNavigableRef> {
+    pub(crate) fn as_local(self) -> Option<LocalNavigableRef> {
         // SAFETY: The navigable is live.
         unsafe { web_html_navigable_is_local(self) }.then_some(LocalNavigableRef(self))
     }
@@ -361,6 +388,14 @@ impl NavigableRef {
         navigables
     }
 
+    pub(crate) fn active_document_is_fully_active(self) -> bool {
+        match self.as_local() {
+            Some(navigable) => navigable.active_document().is_some_and(is_fully_active),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => unsafe { web_html_remote_navigable_active_document_is_fully_active(self) },
+        }
+    }
+
     pub(super) fn is_ancestor_of(self, other: NavigableRef) -> bool {
         other.inclusive_ancestors().skip(1).any(|ancestor| ancestor == self)
     }
@@ -388,7 +423,7 @@ impl NavigableRef {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#top-level-traversable
-    pub(super) fn is_top_level_traversable(self) -> bool {
+    pub(crate) fn is_top_level_traversable(self) -> bool {
         // A top-level traversable is a traversable navigable with a null parent.
         // NB: Every navigable with a null parent is a traversable navigable.
         self.parent().is_none()

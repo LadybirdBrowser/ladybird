@@ -729,6 +729,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibGC/CAPI.h".to_string(),
         "LibGC/Member.h".to_string(),
         "LibGC/Ptr.h".to_string(),
+        "LibGC/Weak.h".to_string(),
         "LibURL/RustFFI.h".to_string(),
         "LibWeb/CSS/StyleEngineIdentifiers.h".to_string(),
         "LibWeb/DOM/ElementData.h".to_string(),
@@ -870,6 +871,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // NB: C++ only checks whether the field is null.
         ("EndStateField", "void const*"),
         ("HoverLinksField", "void const*"),
+        ("WeakNavigableMember", "GC::WeakImpl const*"),
         // NB: Only Rust reads the field.
         ("SubtreeInsertionScopeField", "void const*"),
         ("OptionalUrlField", "void const*"),

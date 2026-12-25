@@ -412,7 +412,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     document->m_content_type = move(content_type);
     document->set_origin(initialization.origin);
     document->set_browsing_context(browsing_context);
-    document->m_navigable_awaiting_activation = navigation_params.navigable.ptr();
+    RustFFI::rust_dom_document_set_navigable_awaiting_activation(document.ptr(), navigation_params.navigable.ptr());
     document->m_policy_container = navigation_params.policy_container;
     document->set_opener_policy(initialization.opener_policy);
     document->m_permissions_policy = initialization.permissions_policy;
@@ -3352,39 +3352,14 @@ void Document::set_referrer(Utf16String referrer)
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
-u64 Document::s_full_activity_epoch = 1;
-
-bool Document::update_is_fully_active() const
+bool Document::is_fully_active() const
 {
-    m_is_fully_active = compute_is_fully_active();
-    m_full_activity_epoch = s_full_activity_epoch;
-    return m_is_fully_active;
+    return RustFFI::rust_dom_document_is_fully_active(this);
 }
 
-bool Document::compute_is_fully_active() const
+void Document::invalidate_full_activity()
 {
-    // A Document d is said to be fully active when d is the active document of a navigable navigable, and either
-    // navigable is a top-level traversable or navigable's container document is fully active.
-    auto navigable = this->navigable();
-    if (!navigable)
-        return false;
-
-    // NB: A destroyed navigable has no container, but its document keeps its navigable until it has unloaded, which
-    //     happens after a round-trip through the UI process.
-    // INTEROP: Other engines unload the documents of a removed iframe — its own and its descendants' — before they
-    //          detach it, so their pagehide, visibilitychange, and unload handlers see fully active documents. So a
-    //          document in a destroyed subtree is fully active exactly while it's unloading, whether or not the document
-    //          its container belongs to has started unloading yet.
-    if (navigable->is_in_a_destroyed_subtree())
-        return unload_counter() > 0;
-
-    if (navigable->is_top_level_traversable())
-        return true;
-
-    // NB: The container document is the parent navigable's active document. Asking the parent navigable lets a parent
-    //     hosted in another process answer from its replicated state.
-    auto parent = navigable->parent();
-    return parent && parent->active_document_is_fully_active();
+    RustFFI::rust_dom_document_invalidate_full_activity();
 }
 
 bool Document::is_active() const
@@ -3940,9 +3915,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         return;
     case DecrementTerminationNestingLevel:
         HTML::relevant_agent(*this).event_loop->decrement_termination_nesting_level();
-        return;
-    case InvalidateFullActivity:
-        invalidate_full_activity();
         return;
     case DidStopBeingActiveDocumentInNavigable:
         did_stop_being_active_document_in_navigable();
@@ -5671,24 +5643,28 @@ URL::Origin Document::site_for_cookies() const
 
 GC::Ptr<HTML::LocalNavigable> Document::navigable() const
 {
-    return m_navigable.ptr();
+    auto const* navigable = m_document_core.node_navigable;
+    return navigable ? static_cast<HTML::LocalNavigable*>(navigable->ptr()) : nullptr;
+}
+
+GC::Ptr<HTML::LocalNavigable> Document::navigable_awaiting_activation() const
+{
+    auto const* navigable = m_document_core.navigable_awaiting_activation;
+    return navigable ? static_cast<HTML::LocalNavigable*>(navigable->ptr()) : nullptr;
 }
 
 void Document::set_navigable(GC::Ptr<HTML::LocalNavigable> navigable)
 {
-    if (m_navigable == navigable)
-        return;
+    RustFFI::rust_dom_document_set_node_navigable(this, navigable.ptr());
+}
 
-    GC::Ptr<Page> previous_page = m_navigable ? &m_navigable->page() : nullptr;
-    m_navigable = navigable.ptr();
-    if (navigable)
-        m_navigable_awaiting_activation = nullptr;
-    invalidate_full_activity();
+void Document::node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable> navigable)
+{
     HTML::main_thread_event_loop().document_navigable_did_change({});
-    rendering_pending_document_changed(*this);
     rendering_pending_document_changed(*this);
 
     // NB: A page without user edits keeps none as a document without any comes or goes.
+    GC::Ptr<Page> previous_page = previous_navigable ? &previous_navigable->page() : nullptr;
     if (previous_page) {
         previous_page->update_needs_beforeunload_check();
         if (had_user_edits() || previous_page->had_user_edits())
@@ -6376,10 +6352,8 @@ namespace Web::DOM {
 extern "C" {
 Document* web_dom_document_entry_document();
 bool web_dom_document_is_same_origin(Document const*, Document const*);
-HTML::LocalNavigable* web_dom_document_node_navigable(Document const*);
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
 void web_dom_document_abort_pending_navigation_parser_for_open(Document*);
-bool web_dom_document_is_fully_active(Document const*);
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
 void web_dom_document_set_no_quirks_mode(Document*);
@@ -6404,11 +6378,6 @@ bool web_dom_document_is_same_origin(Document const* document, Document const* o
     return document->origin() == other->origin();
 }
 
-HTML::LocalNavigable* web_dom_document_node_navigable(Document const* document)
-{
-    return document->navigable().ptr();
-}
-
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document* document)
 {
     document->erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
@@ -6417,11 +6386,6 @@ void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_
 void web_dom_document_abort_pending_navigation_parser_for_open(Document* document)
 {
     document->abort_pending_navigation_parser_for_open();
-}
-
-bool web_dom_document_is_fully_active(Document const* document)
-{
-    return document->is_fully_active();
 }
 
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document* document, Document const* entry_document)
@@ -6619,6 +6583,11 @@ bool web_html_confirm_unload(Node* document, void const* check_id)
         : top_level_origin->serialize();
     HTML::TemporaryExecutionContext context { HTML::relevant_settings_object(*document) };
     return page.did_request_before_unload(*static_cast<HTML::CrossProcessId const*>(check_id), source, *HTML::relevant_agent(*document).event_loop);
+}
+
+void web_dom_document_node_navigable_changed(Node* document, HTML::Navigable* previous_navigable, HTML::Navigable* navigable)
+{
+    as<Document>(*document).node_navigable_did_change(previous_navigable, navigable);
 }
 
 void web_html_local_navigable_for_each_child_navigable(HTML::LocalNavigable* navigable, void* context, ReceiveNavigable receive)

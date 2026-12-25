@@ -423,11 +423,6 @@ void web_html_navigable_container_report_state(Node* node)
     container.document().page().client().page_did_change_navigable_container_state(HTML::content_navigable(container)->id(), HTML::replicated_container_state(container));
 }
 
-HTML::Navigable* web_html_node_navigable(Node* document)
-{
-    return document->navigable().ptr();
-}
-
 void web_html_navigable_container_perform_url_and_history_update_steps(Node* container, void const* raw_url)
 {
     URL::URL url;

@@ -35,10 +35,11 @@ use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attr
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
+use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
-use crate::dom::hooks::{self, IsSubtreeRoot};
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -267,7 +268,7 @@ fn queue_element_task_to_run_object_representation_steps(main_thread: &mut MainT
 
     // AD-HOC: If the document isn't fully active, this task will never run, and we will indefinitely delay the load
     //         event.
-    if !hooks::is_fully_active(main_thread, document) {
+    if !is_fully_active(document) {
         return;
     }
 
@@ -325,7 +326,7 @@ fn run_object_representation_steps(main_thread: &mut MainThread<'_>, object: Nod
     //    fallback.
     // FIXME: Handle the element being in the stack of open elements.
     // FIXME: Handle the element not being rendered.
-    if !object.document_core().has_browsing_context() || !hooks::is_fully_active(main_thread, object.document()) {
+    if !object.document_core().has_browsing_context() || !is_fully_active(object.document()) {
         run_object_representation_fallback_steps(main_thread, object);
         return;
     }

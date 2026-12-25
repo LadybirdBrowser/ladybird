@@ -133,7 +133,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_browsing_context(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_navigable(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_history(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_storage_holder(document: *mut c_void, storage_type: StorageType) -> *mut c_void;
     fn web_bindings_document_set_storage_holder(document: *mut c_void, storage_type: StorageType, storage: *mut c_void);
@@ -143,7 +142,6 @@ unsafe extern "C" {
     fn web_html_document_allow_focus(document: *mut c_void) -> bool;
     fn web_bindings_document_ancestor_origins_list(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_is_fully_active(document: *mut c_void) -> bool;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
     fn web_bindings_document_origin(
         document: *mut c_void,
@@ -264,7 +262,6 @@ impl CppDocument {
         WeakCppDocument(WeakCppCell::new(vm, &self.0))
     }
 
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
     /// The Window of the document, if it has one.
     pub(crate) fn window(&self) -> Option<CppWindow> {
         // SAFETY: The document is live, and LibWeb returns its live Window, or null.
@@ -273,9 +270,10 @@ impl CppDocument {
         NonNull::new(window).map(|window| unsafe { CppWindow::from_raw(window.as_ptr()) })
     }
 
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
     pub(crate) fn is_fully_active(&self) -> bool {
-        // SAFETY: The Document is live.
-        unsafe { web_bindings_document_is_fully_active(self.0.as_ptr()) }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_is_fully_active(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#allowed-to-use
@@ -377,10 +375,10 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
     pub(crate) fn navigable(&self) -> Option<CppNavigable> {
-        // SAFETY: The Document is live, and LibWeb returns null or its live node navigable.
-        let navigable = unsafe { web_bindings_document_navigable(self.0.as_ptr()) };
-        // SAFETY: The navigable is live.
-        (!navigable.is_null()).then(|| unsafe { CppNavigable::from_raw(navigable) })
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_node_navigable(unsafe { OnMainThreadByContract::new() }, self.cell())
+            // SAFETY: The navigable is live.
+            .map(|navigable| unsafe { CppNavigable::from_raw(navigable.as_ptr()) })
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables
@@ -1048,12 +1046,10 @@ unsafe extern "C" {
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
     pub(crate) fn web_dom_document_is_same_origin(document: *mut c_void, other: *mut c_void) -> bool;
-    fn web_dom_document_node_navigable(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
         document: *mut c_void,
     );
     fn web_dom_document_abort_pending_navigation_parser_for_open(document: *mut c_void);
-    fn web_dom_document_is_fully_active(document: *mut c_void) -> bool;
     fn web_dom_document_run_the_url_and_history_update_steps_for_open(
         document: *mut c_void,
         entry_document: *mut c_void,
@@ -1772,9 +1768,8 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // AD-HOC: Inform the navigation API about aborting navigation in document's node navigable first, even when its
     //         ongoing navigation is not a navigation ID, so a same-document navigate event is aborted too.
     //         See https://github.com/whatwg/html/pull/13321
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    let navigable = unsafe { web_dom_document_node_navigable(document_pointer) };
-    if !navigable.is_null() {
+    if let Some(navigable) = dom_bindings::document_node_navigable(cx, document.cell()) {
+        let navigable = navigable.as_ptr();
         // SAFETY: The navigable is live, and the bindings run on the main thread.
         unsafe {
             web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable);
@@ -1819,8 +1814,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     dom_bindings::document_reset_editing_state_for_open(cx, document.cell());
 
     // 13. If document is fully active, then:
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_is_fully_active(document_pointer) } {
+    if dom_bindings::document_is_fully_active(cx, document.cell()) {
         // NB: LibWeb runs these steps, see Document::run_the_url_and_history_update_steps_for_open().
         // 1. Let newURL be a copy of entryDocument's URL.
         // 2. If entryDocument is not document, then set newURL's fragment to null.
@@ -1913,8 +1907,7 @@ pub(crate) fn open_window(
     features: Utf16String,
 ) -> WebIdlResult<Option<CppInterface>> {
     // 1. If this is not fully active, then throw an "InvalidAccessError" DOMException.
-    // SAFETY: The node is a live document.
-    if !unsafe { web_dom_document_is_fully_active(document_ptr(this)) } {
+    if !dom_bindings::document_is_fully_active(cx, this.cell()) {
         return Err(dom_exception(
             "InvalidAccessError",
             "Cannot perform open on a document that isn't fully active.",

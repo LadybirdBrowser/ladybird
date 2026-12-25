@@ -30,6 +30,7 @@ use libgc_api::Trace;
 
 use crate::dom::bindings::event_target_is_window;
 use crate::dom::dispatch::{CANCEL, EVENT_INIT_CANCELABLE, fire_an_event};
+use crate::dom::document::is_fully_active;
 use crate::dom::event_target::EventTargetCell;
 use crate::dom::event_target::EventTargetRef;
 use crate::dom::hooks;
@@ -41,6 +42,7 @@ use crate::dom::trace::InterfaceObjectRef;
 use crate::dom::trace::WrappableMember;
 use crate::html::dialog;
 use crate::html::popover;
+use crate::html::window::WindowCore;
 use crate::stage::MainThread;
 
 /// The id of a close watcher, unique among those its manager ever established.
@@ -203,8 +205,10 @@ fn manager_of<'a>(main_thread: &mut MainThread<'_>, window: EventTargetRef) -> &
 }
 
 /// Whether `window`'s associated Document is fully active.
-fn associated_document_is_fully_active(main_thread: &mut MainThread<'_>, window: EventTargetRef) -> bool {
-    hooks::window_step(main_thread, window, WindowStep::AssociatedDocumentIsFullyActive)
+fn associated_document_is_fully_active(window: EventTargetRef) -> bool {
+    WindowCore::of_event_target(&window)
+        .associated_document()
+        .is_some_and(is_fully_active)
 }
 
 /// What the Rust bindings do for the internal close watchers of CloseWatcher objects, which register it with
@@ -285,7 +289,7 @@ fn establish_a_close_watcher(
     action: CloseWatcherAction,
 ) -> CloseWatcherId {
     // 1. Assert: window's associated Document is fully active.
-    assert!(associated_document_is_fully_active(main_thread, window));
+    assert!(associated_document_is_fully_active(window));
 
     // 2. Let closeWatcher be a new close watcher, with
     //    window: window
@@ -355,7 +359,7 @@ fn request_to_close(
 
     // 4. Let window be closeWatcher's window.
     // 5. If window's associated Document is not fully active, then return true.
-    if !associated_document_is_fully_active(main_thread, window) {
+    if !associated_document_is_fully_active(window) {
         return true;
     }
 
@@ -415,7 +419,7 @@ fn close(main_thread: &mut MainThread<'_>, window: EventTargetRef, id: CloseWatc
     }
 
     // 3. If closeWatcher's window's associated Document is not fully active, then return.
-    if !associated_document_is_fully_active(main_thread, window) {
+    if !associated_document_is_fully_active(window) {
         return;
     }
 
@@ -549,7 +553,7 @@ pub fn establish_for_script(
 
     // 1. If this's relevant global object's associated Document is not fully active, then throw an
     //    "InvalidStateError" DOMException.
-    if !associated_document_is_fully_active(&mut main_thread, window) {
+    if !associated_document_is_fully_active(window) {
         return Err(CloseWatcherException::DocumentNotFullyActive);
     }
 

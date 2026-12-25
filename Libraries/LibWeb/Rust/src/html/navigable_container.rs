@@ -45,8 +45,6 @@ use crate::painting::host::FfiNaturalSize;
 use crate::stage::{MainThread, OnMainThread};
 
 unsafe extern "C" {
-    /// The node navigable of `document`, or null.
-    fn web_html_node_navigable(document: RawNodeRef) -> RawNullableNavigableRef;
     /// Lays the content document of `container` out again, and reports the state of `container` to the UI process.
     fn web_html_navigable_container_viewport_scrolling_changed(container: RawNodeRef);
     /// Whether the origins of the documents are same origin-domain.
@@ -207,8 +205,7 @@ pub(crate) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
 pub(crate) fn node_navigable(node: NodeRef) -> Option<LocalNavigableRef> {
-    // SAFETY: The document is live.
-    Option::<NavigableRef>::from(unsafe { web_html_node_navigable(node.document()) })?.as_local()
+    node.document_core().node_navigable().get()
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable

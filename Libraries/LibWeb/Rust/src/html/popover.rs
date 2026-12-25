@@ -24,6 +24,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::document::is_fully_active;
 use crate::dom::hooks;
 use crate::dom::hooks::PopoverStep;
 use crate::dom::hooks::ToggleTaskTracker;
@@ -433,8 +434,7 @@ fn check_popover_validity(
     //    1. If throwExceptions is true, then throw an "InvalidStateError" DOMException.
     //    2. Return false.
     let document = element.document();
-    if (expected_to_be_showing == ExpectedToBeShowing::No
-        && (!element.is_connected() || !hooks::is_fully_active(main_thread, document)))
+    if (expected_to_be_showing == ExpectedToBeShowing::No && (!element.is_connected() || !is_fully_active(document)))
         || expected_document.is_some_and(|expected| expected != document)
         || (element.class_id() == NodeClassId::HTMLDialogElement && dialog::is_modal(element))
         || crate::dom::fullscreen::fullscreen_flag(element)

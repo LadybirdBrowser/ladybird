@@ -11,6 +11,7 @@
 //! asking the page to show pickers stay in C++, which the steps here reach through hooks::input_step().
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
+use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
@@ -152,7 +153,7 @@ fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRe
             };
 
             // 2. If the element's node document is not fully active, then return.
-            if !hooks::is_fully_active(main_thread, input.document()) {
+            if !is_fully_active(input.document()) {
                 return;
             }
 
@@ -171,7 +172,7 @@ fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRe
             };
 
             // 2. If the element's node document is not fully active, then return.
-            if !hooks::is_fully_active(main_thread, input.document()) {
+            if !is_fully_active(input.document()) {
                 return;
             }
 
@@ -205,7 +206,7 @@ fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRe
             };
 
             // 2. If the element's node document is not fully active, then return.
-            if !hooks::is_fully_active(main_thread, input.document()) {
+            if !is_fully_active(input.document()) {
                 return;
             }
 

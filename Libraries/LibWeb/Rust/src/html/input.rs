@@ -20,6 +20,7 @@ use std::fmt::Write;
 use crate::dom::dispatch::PlatformInputEvent;
 use crate::dom::dispatch::create_beforeinput_event;
 use crate::dom::dispatch::fire_user_input_event;
+use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
@@ -35,7 +36,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_core::INPUT_TYPE_STATE_WEEK;
-use crate::dom::hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::editing::algorithms::string;
 use crate::html::color_well;
@@ -1298,7 +1298,7 @@ fn before_stepping_by_user_interaction(
     // NB: The event stays on the stack while listeners run, which keeps it alive.
     let event = create_beforeinput_event(main_thread, input, &mut beforeinput_event);
     fire_user_input_event(main_thread, event, input).not_canceled
-        && hooks::is_fully_active(main_thread, input.document())
+        && is_fully_active(input.document())
         && type_state(input) == type_state_before_event
         && is_mutable(main_thread, input, facts(type_state_before_event))
 }

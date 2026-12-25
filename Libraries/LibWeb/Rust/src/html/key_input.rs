@@ -30,6 +30,7 @@ use crate::dom::dispatch::{
     DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
     create_keyboard_event, create_text_input_event, fire_user_input_event,
 };
+use crate::dom::document::is_fully_active;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
@@ -224,8 +225,6 @@ pub enum InputEventsTargetKind {
 pub struct KeyInputFacts {
     /// The focused navigable of the page, which the steps only compare.
     pub(crate) focused_navigable: usize,
-    /// Whether the document is fully active.
-    pub(crate) fully_active: bool,
 }
 
 /// What the event handler sees.
@@ -233,6 +232,8 @@ pub struct KeyInputFacts {
 struct KeyInputState {
     /// The active document of the event handler's navigable.
     active_document: Option<NodeRef>,
+    /// Whether that document is fully active.
+    fully_active: bool,
     /// The focused area of that document.
     focused_area: Option<NodeRef>,
     /// What handles the input events of the focused navigable of the page, or null if this process does not host it.
@@ -293,7 +294,7 @@ impl KeyInputState {
 
     /// Whether `document` is still the active document, and it is fully active.
     fn is_active_and_fully_active(&self, document: NodeRef) -> bool {
-        self.active_document() == Some(document) && self.facts.fully_active
+        self.active_document() == Some(document) && self.fully_active
     }
 }
 
@@ -639,15 +640,13 @@ fn collapse_unless_shift(modifiers: u32) -> bool {
 
 fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef) -> KeyInputState {
     let active_document = hooks::active_document_of_event_handler(main_thread, handler);
-    let mut facts = KeyInputFacts {
-        focused_navigable: 0,
-        fully_active: false,
-    };
+    let mut facts = KeyInputFacts { focused_navigable: 0 };
     let focused_event_handler = active_document.map_or(EventHandlerRef::NULL, |document| {
         hooks::key_input_facts(main_thread, document, &mut facts)
     });
     KeyInputState {
         active_document,
+        fully_active: active_document.is_some_and(is_fully_active),
         focused_area: active_document.and_then(focused_area),
         focused_event_handler,
         facts,
@@ -1575,7 +1574,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let Some(document) = state.active_document() else {
             return (EventResult::Dropped, None);
         };
-        if !state.facts.fully_active {
+        if !state.fully_active {
             return (EventResult::Dropped, None);
         }
 
@@ -1661,7 +1660,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
     //         event from textInput whenever the TextEvent interface is exposed, so controlled editors depend on it.
     fn fire_text_input_event(&mut self, handler: EventHandlerRef, data: InputData) -> EventResult {
         let state = key_input_state_of(self, handler);
-        if state.active_document().is_none() || !state.facts.fully_active {
+        if state.active_document().is_none() || !state.fully_active {
             return EventResult::Dropped;
         }
 
@@ -1778,7 +1777,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
     ) -> EventResult {
         let state = self.state;
         let beforeinput_target = match state.active_document() {
-            Some(document) if state.facts.fully_active => match state.focused_area() {
+            Some(document) if state.fully_active => match state.focused_area() {
                 Some(focused_area) => match self.content_navigable_of(focused_area) {
                     None => Some((document, focused_area)),
                     Some(_) => None,
@@ -1802,7 +1801,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
 
         // NB: A document that is gone or not fully active fires no textInput event, which leaves the edit to be made.
         if self.state.active_document().is_some()
-            && self.state.facts.fully_active
+            && self.state.fully_active
             && let Some(focused_area) = self.state.focused_area()
         {
             // NB: The textInput event of a navigable container with a content navigable goes to its document.
@@ -1838,7 +1837,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         }
         if !event.then_keypress
             || self.state.facts.focused_navigable != focused_navigable_before
-            || !self.state.facts.fully_active
+            || !self.state.fully_active
         {
             return KeyEventOutcome::NotCanceled;
         }
@@ -1921,7 +1920,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let Some(document) = state.active_document() else {
             return EventResult::Dropped;
         };
-        if !state.facts.fully_active {
+        if !state.fully_active {
             return EventResult::Dropped;
         }
 
@@ -1962,7 +1961,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let Some(document) = self.state.active_document() else {
             return EventResult::Dropped;
         };
-        if !self.state.facts.fully_active {
+        if !self.state.fully_active {
             return EventResult::Dropped;
         }
         let Some(target) = self.state.input_events_target(self.main_thread) else {
@@ -2107,7 +2106,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
     /// InsertFromPaste or InsertReplacementText, into the InputEventsTarget of the active document, after a
     /// beforeinput event.
     fn insert_text(&mut self, input_type: InputType, data: InputData) -> EventResult {
-        if self.state.active_document().is_none() || !self.state.facts.fully_active {
+        if self.state.active_document().is_none() || !self.state.fully_active {
             return EventResult::Dropped;
         }
         let Some(target) = self.state.input_events_target(self.main_thread) else {
@@ -2155,7 +2154,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let Some(document) = self.state.active_document() else {
             return false;
         };
-        if !self.state.facts.fully_active {
+        if !self.state.fully_active {
             return false;
         }
 
@@ -2179,7 +2178,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let event_was_not_canceled = self.fire_clipboard_event(document, ClipboardAction::Copy, may_access_clipboard);
 
         // NB: The event listeners can make the document inactive, for example by removing its iframe.
-        if !may_access_clipboard || !hooks::is_fully_active(self.main_thread, document) {
+        if !may_access_clipboard || !is_fully_active(document) {
             return false;
         }
 
@@ -2210,7 +2209,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let Some(document) = self.state.active_document() else {
             return false;
         };
-        if !self.state.facts.fully_active {
+        if !self.state.fully_active {
             return false;
         }
 
@@ -2234,7 +2233,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let event_was_not_canceled = self.fire_clipboard_event(document, ClipboardAction::Cut, may_access_clipboard);
 
         // NB: The event listeners can make the document inactive, for example by removing its iframe.
-        if !may_access_clipboard || !hooks::is_fully_active(self.main_thread, document) {
+        if !may_access_clipboard || !is_fully_active(document) {
             return false;
         }
 
@@ -2351,7 +2350,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let Some(document) = self.state.active_document() else {
             return EventResult::Dropped;
         };
-        if !self.state.facts.fully_active {
+        if !self.state.fully_active {
             return EventResult::Dropped;
         }
 
@@ -2650,7 +2649,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         }
 
         if modifiers & MOD_CTRL == 0 && is_key(key, KeyCode::Key_Tab) {
-            if !self.state.facts.fully_active {
+            if !self.state.fully_active {
                 return EventResult::Dropped;
             }
             let direction = if modifiers & MOD_SHIFT != 0 {
@@ -2721,7 +2720,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                     return EventResult::Handled;
                 }
                 _ if is_key(key, KeyCode::Key_C) || is_key(key, KeyCode::Key_X) => {
-                    if self.state.active_document().is_none() || !self.state.facts.fully_active {
+                    if self.state.active_document().is_none() || !self.state.fully_active {
                         return EventResult::Dropped;
                     }
                     if is_key(key, KeyCode::Key_C) {
@@ -2758,7 +2757,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let cuts = (is_key(key, KeyCode::Key_Delete) && held == MOD_SHIFT && self.has_selected_content(document))
             || (is_key(key, KeyCode::Key_Cut) && held == 0);
         if copies || cuts {
-            if self.state.active_document().is_none() || !self.state.facts.fully_active {
+            if self.state.active_document().is_none() || !self.state.fully_active {
                 return EventResult::Dropped;
             }
             if copies {

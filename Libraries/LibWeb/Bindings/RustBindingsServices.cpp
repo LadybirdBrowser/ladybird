@@ -118,7 +118,6 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 Page* web_bindings_document_page(DOM::Document*);
 HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document*);
-HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
 HTML::History* web_bindings_document_history(DOM::Document*);
 HTML::Storage* web_bindings_document_storage_holder(DOM::Document*, HTML::Storage::Type);
 void web_bindings_document_set_storage_holder(DOM::Document*, HTML::Storage::Type, HTML::Storage*);
@@ -127,7 +126,6 @@ void web_bindings_document_run_the_printing_steps(DOM::Document*);
 void web_bindings_document_set_print_when_loaded(DOM::Document*);
 HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document*);
 HTML::Window* web_bindings_document_window(DOM::Document*);
-bool web_bindings_document_is_fully_active(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
 void web_bindings_document_origin(DOM::Document*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(DOM::Document*);
@@ -262,11 +260,6 @@ HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document* doc
     return document->browsing_context().ptr();
 }
 
-HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document* document)
-{
-    return document->navigable().ptr();
-}
-
 HTML::History* web_bindings_document_history(DOM::Document* document)
 {
     return document->history().ptr();
@@ -310,11 +303,6 @@ HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document* 
 HTML::Window* web_bindings_document_window(DOM::Document* document)
 {
     return document->window().ptr();
-}
-
-bool web_bindings_document_is_fully_active(DOM::Document* document)
-{
-    return document->is_fully_active();
 }
 
 static_assert(to_underlying(DOM::PolicyControlledFeature::EncryptedMedia) == 4);

@@ -433,8 +433,6 @@ pub struct ElementStepHooks {
     pub hyperlink_activation_facts: extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
     /// See [`repaint_images_associated_with_area`].
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
-    /// See [`is_fully_active`].
-    pub is_fully_active: extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`set_associated_shadow_host_pseudo_element`].
     pub set_associated_shadow_host_pseudo_element:
         extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
@@ -981,15 +979,6 @@ pub(crate) fn click_labeled_control(
     (hooks(main_thread).element_steps.click_labeled_control)(label, event, control)
 }
 
-/// Whether `document` is fully active.
-/// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn is_fully_active(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    (hooks(main_thread).element_steps.is_fully_active)(document)
-}
-
 /// A pseudo-element of a shadow host that an element of its internal shadow tree can be, see
 /// [`set_associated_shadow_host_pseudo_element`].
 #[repr(u8)]
@@ -1369,9 +1358,6 @@ pub(crate) fn close_watcher_manager(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowStep {
-    /// Answers whether the associated Document of the window is fully active.
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
-    AssociatedDocumentIsFullyActive,
     /// Answers whether the window has a navigable that has been destroyed, as that of a removed iframe is.
     NavigableHasBeenDestroyed,
     /// Answers whether the window has history-action activation.
@@ -1728,8 +1714,6 @@ pub enum MediaStep {
     /// Invalidates the style of the element after its readyState changed, where the argument says whether the element
     /// was buffering before.
     InvalidateStyleAfterReadyStateChange,
-    /// Whether the node document of the element is fully active.
-    NodeDocumentIsFullyActive,
     /// Updates the ended attribute of the element when the event loop next reaches step 1.
     UponHasEndedPlaybackPossiblyChanged,
     /// Tells the page of the element that its duration changed.
@@ -1837,8 +1821,6 @@ pub enum SelectStep {
     /// Queues an element task on the DOM manipulation task source given the element, which sends the items of its open
     /// drop-down box again, see rust_html_select_update_picker().
     QueuePickerUpdate,
-    /// Answers whether the node document of the element has a navigable and is fully active.
-    IsInShownDocument,
     /// Has the other node, the list box of the element, hand each mousedown event at it to
     /// rust_html_select_list_box_mousedown().
     ListenForListBoxMousedown,

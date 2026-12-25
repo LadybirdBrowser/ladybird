@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use crate::css::css_enums;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
@@ -1305,7 +1306,7 @@ pub extern "C" fn rust_html_select_update_picker(select: EntryNode<'_>) {
         return;
     }
     // A select moved to a document that isn't shown has no picker to update.
-    if !hooks::select_step(&mut main_thread, select, SelectStep::IsInShownDocument, None) {
+    if !is_fully_active(select.document()) {
         close_the_picker(&mut main_thread, select);
         return;
     }

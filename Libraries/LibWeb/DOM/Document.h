@@ -852,19 +852,13 @@ public:
 
     Utf16String dump_dom_tree_as_json() const;
 
-    bool is_fully_active() const
-    {
-        // Whether a document is fully active rarely changes, so the answer is kept until invalidate_full_activity().
-        if (m_full_activity_epoch == s_full_activity_epoch) [[likely]]
-            return m_is_fully_active;
-        return update_is_fully_active();
-    }
+    bool is_fully_active() const;
     bool is_active() const;
     bool observers_consider_fully_active() const { return m_observers_consider_document_fully_active; }
 
     // To call whenever anything that decides if a document is fully active changes: a navigable's parent, its being
     // destroyed, or its active document, or a document's navigable or unload counter.
-    static void invalidate_full_activity() { ++s_full_activity_epoch; }
+    static void invalidate_full_activity();
 
     [[nodiscard]] HTML::HTMLParser::AllowDeclarativeShadowRoots allow_declarative_shadow_roots() const;
     void set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow_declarative_shadow_roots);
@@ -1366,9 +1360,10 @@ public:
     // Maintained by LocalNavigable when it sets/clears its active document.
     GC::Ptr<HTML::LocalNavigable> navigable() const;
     void set_navigable(GC::Ptr<HTML::LocalNavigable>);
+    void node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable>);
 
     // The navigable whose active document this document, created for a navigation, is to become, until it does.
-    GC::Ptr<HTML::LocalNavigable> navigable_awaiting_activation() const { return m_navigable_awaiting_activation.ptr(); }
+    GC::Ptr<HTML::LocalNavigable> navigable_awaiting_activation() const;
 
     void set_needs_repaint(Badge<Node, Painting::BoxViewRepaintAccess, HTML::LocalNavigable, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
     {
@@ -1528,9 +1523,6 @@ private:
     void report_accessibility_focus();
 
     void cancel_active_refresh();
-
-    bool update_is_fully_active() const;
-    bool compute_is_fully_active() const;
 
     void queue_a_new_visibility_state_entry(HTML::VisibilityState, HighResolutionTime::DOMHighResTimeStamp timestamp);
 
@@ -1730,11 +1722,6 @@ private:
     bool m_browsing_context_group_has_remote_contexts { false };
     HTTP::CacheMode m_navigation_cache_mode { HTTP::CacheMode::Default };
     bool m_created_for_a_history_traversal { false };
-
-    // The answer is_fully_active() last gave, and the value of s_full_activity_epoch it's valid for.
-    mutable bool m_is_fully_active { false };
-    mutable u64 m_full_activity_epoch { 0 };
-    static u64 s_full_activity_epoch;
 
     HashTable<NonnullRefPtr<CSS::StyleSheetImport>> m_pending_css_import_rules;
     size_t m_number_of_pending_style_sheet_requests { 0 };
@@ -1951,10 +1938,6 @@ private:
     // The cursor position most recently invalidated for caret painting, so that moving the caret to another node
     // also repaints the node it moved away from.
     GC::Ptr<DOM::Position> m_previously_repainted_cursor_position;
-
-    // NOTE: This is GC::Weak, not GC::Ptr, on purpose. We don't want the document to keep some old detached navigable alive.
-    GC::Weak<HTML::LocalNavigable> m_navigable;
-    GC::Weak<HTML::LocalNavigable> m_navigable_awaiting_activation;
 
     Core::SharedVersion m_cookie_version { Core::INVALID_SHARED_VERSION };
     Optional<Core::SharedVersionIndex> m_cookie_version_index;
