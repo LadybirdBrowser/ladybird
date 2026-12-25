@@ -1,0 +1,32 @@
+animation started, after: update over; frame 1; animationstart; frame 2; frame 3
+animation started, beside: update over; frame 1; animationstart; frame 2; frame 3
+animation started by a class, after: update over; frame 1; animationstart; frame 2; frame 3
+animation started by a class, beside: update over; frame 1; animationstart; frame 2; frame 3
+animated element inserted, after: update over; frame 1; animationstart; frame 2; frame 3
+animated element inserted, beside: update over; frame 1; animationstart; frame 2; frame 3
+animation canceled, after: update over; frame 1; animationcancel; frame 2; frame 3
+animation canceled, beside: update over; frame 1; animationcancel; frame 2; frame 3
+animated element removed, after: update over; frame 1; frame 2; frame 3
+animated element removed, beside: update over; frame 1; frame 2; frame 3
+animation started after a style read, after: update over; frame 1; animationstart; frame 2; frame 3
+animation started after a style read, beside: update over; frame 1; animationstart; frame 2; frame 3
+animation started after a layout read, after: update over; frame 1; animationstart; frame 2; frame 3
+animation started after a layout read, beside: update over; frame 1; animationstart; frame 2; frame 3
+transition started, after: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+transition started, beside: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+transition canceled, after: update over; frame 1; transitioncancel; frame 2; frame 3
+transition canceled, beside: update over; frame 1; transitioncancel; frame 2; frame 3
+element with a starting style inserted, after: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+element with a starting style inserted, beside: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+element with a starting style inserted, beside style that moves nothing, after: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+element with a starting style inserted, beside style that moves nothing, beside: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+transition started, beside style that moves nothing, after: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+transition started, beside style that moves nothing, beside: update over; frame 1; transitionrun; transitionstart; frame 2; frame 3
+text written above an observed target, after: update over; first false at 4020
+text written above an observed target, beside: update over; first false at 4020
+style written above an observed target, after: update over; first false at 5000
+style written above an observed target, beside: update over; first false at 5000
+observed target removed, after: update over; first false at 0
+observed target removed, beside: the task waits for the update
+observed target moved in its list, after: update over
+observed target moved in its list, beside: the task waits for the update

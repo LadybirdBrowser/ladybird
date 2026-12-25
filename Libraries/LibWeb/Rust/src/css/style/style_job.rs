@@ -382,13 +382,14 @@ pub extern "C" fn style_engine_drain_flown_style_update(host: &DocumentHost, rea
 }
 
 /// Ends the drain of the style update of `host`'s document that flew, behind which the writes the host made beside
-/// it reach the render state.
+/// it reach the render state. Answers whether they are queued, rather than held until the host queues those it set aside.
 #[unsafe(no_mangle)]
-pub extern "C" fn style_engine_end_flown_style_drain(host: &DocumentHost) {
-    host.end_style_drain();
+pub extern "C" fn style_engine_end_flown_style_drain(host: &DocumentHost) -> bool {
+    let queued = host.end_style_drain();
     let memo = host.engine_memo();
     memo.flown_update_awaits_self_check
         .set(memo.style_self_check.is_enabled());
+    queued
 }
 
 /// Whether the render state installed the record `style_record` of the element `style_node` names in its box ahead of

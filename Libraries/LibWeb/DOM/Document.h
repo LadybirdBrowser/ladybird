@@ -159,6 +159,13 @@ enum class StyleEnvironmentChange : u8 {
 };
 AK_ENUM_BITWISE_OPERATORS(StyleEnvironmentChange);
 
+// Whether the style update that flew has just left nothing to lay out: no layout round flew then, and a build of the layout
+// tree that script asked for beside that style is the next layout update's.
+enum class StyleLeftNothingToLayOut : u8 {
+    No,
+    Yes,
+};
+
 #define ENUMERATE_INVALIDATE_LAYOUT_TREE_REASONS(X) \
     X(InternalsFullRebuildComparison)
 
@@ -552,6 +559,17 @@ public:
     // where `blocker` is none and the layout is not up to date. The next layout update takes it in. Answers whether the
     // round flies.
     bool let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker);
+    enum class LayoutOfFlownStyle : u8 {
+        // The layout takes in what was written beside the style update.
+        TakesInWritesBeside,
+        Flies,
+        // The style that flew left nothing to lay out.
+        UpToDate,
+    };
+    // As let_layout_fly(), for a style update that has landed: the layout goes on from the style as it flew, and what was
+    // written beside it is the next style update's, where that can be kept apart. The layout then records the last
+    // remembered sizes ahead of those writes.
+    LayoutOfFlownStyle let_layout_of_flown_style_fly();
     // Whether the layout that let_layout_fly() last let fly may ask for another round, which takes in what was written
     // since it flew: it built boxes, or a container query may restyle what it laid out.
     bool flown_layout_may_go_on() const { return m_flown_layout_may_go_on; }
@@ -569,8 +587,20 @@ public:
     };
     // Takes in the layout round that flew, as the frame it flew in left the document, and answers how that left the
     // document: no other round runs, so what was written since the round flew is the next layout update's.
-    FlownLayout take_flown_layout_in();
+    FlownLayout take_flown_layout_in(StyleLeftNothingToLayOut = StyleLeftNothingToLayOut::No);
     void note_style_read_between_rendering_updates();
+    // While one lives, the writes the host queued before it wait behind those made meanwhile.
+    class [[nodiscard]] WritesSetAside {
+        AK_MAKE_NONCOPYABLE(WritesSetAside);
+        AK_MAKE_NONMOVABLE(WritesSetAside);
+
+    public:
+        explicit WritesSetAside(Document&);
+        ~WritesSetAside();
+
+    private:
+        GC::Ref<Document> m_document;
+    };
     // While one lives, the document reads as the layout that flew left it: the writes made since wait behind those made
     // meanwhile, and its layout is up to date as of the frame.
     class [[nodiscard]] LayoutAsItFlew {
@@ -583,6 +613,7 @@ public:
 
     private:
         GC::Ref<Document> m_document;
+        WritesSetAside m_writes_set_aside;
     };
     void note_throttled_animation_style_update() { m_has_throttled_animation_style_update = true; }
     void note_animations_that_can_skip_per_frame_style_updates();
@@ -1527,6 +1558,11 @@ private:
     void service_compositor_animation_wakeup(double timestamp);
 
     void drain_style_update_that_flew(Layout::BegunRead const&);
+    enum class FirstLayoutRound : u8 {
+        DoesNotFly,
+        Flies,
+    };
+    FirstLayoutRound let_first_layout_round_fly();
     // Sets the effects whose animated style the next animated style update samples aside, and back again.
     void set_aside_effects_needing_animated_style_update();
     void restore_effects_needing_animated_style_update();
@@ -1743,6 +1779,7 @@ private:
     bool m_focus_fixup_rule_may_apply_after_flown_layout { false };
     bool m_force_dark_applied_to_visual_contexts { false };
     u64 m_svg_paint_resource_changes { 0 };
+    u64 m_svg_paint_resource_changes_when_style_flew { 0 };
     u64 m_svg_paint_resource_changes_when_layout_flew { 0 };
     bool m_is_updating_animated_style { false };
     bool m_has_throttled_animation_style_update { false };

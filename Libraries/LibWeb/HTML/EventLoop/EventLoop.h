@@ -28,6 +28,12 @@ enum class FfiFlightBlocker : uint8_t;
 
 }
 
+namespace Web::DOM {
+
+enum class StyleLeftNothingToLayOut : u8;
+
+}
+
 namespace Web::HTML {
 
 // Where the event loop follows the pointer at rest: between two tasks, or as a rendering update begins, which brings
@@ -316,18 +322,19 @@ private:
     void finish_rendering_update(double update_start_time);
     void resume_rendering_update_in_flight();
     void finish_ended_rendering_update_in_flight();
-    bool finish_ended_rendering_update_as_its_layout_flew();
+    bool finish_ended_rendering_update_as_its_layout_flew(DOM::StyleLeftNothingToLayOut);
     void run_reactions_that_waited_for_rendering_update();
     void process_input_events_that_waited_for_rendering_update();
     void note_script_ran_beside_rendering_update_in_flight();
     void take_in_style_written_beside_rendering_update(RenderingUpdateInFlight&);
     bool end_rendering_update_after_first_style_update();
-    bool finish_rendering_update_before_writes_beside_it();
+    bool finish_rendering_update_before_writes_beside_it(DOM::StyleLeftNothingToLayOut);
     // Goes on with the rendering update in flight where it has landed, and presents the recordings that have landed.
     void take_finished_frames_in();
     void update_hovers_that_may_be_stale(HoverUpdatePoint);
     bool queue_hover_that_may_be_stale(LocalNavigable&);
     bool let_layout_of_rendering_update_fly();
+    void note_layout_of_rendering_update_flew(RenderingUpdateInFlight&);
     void note_clock_lanes(ClockAnimations);
 
     Type m_type { Type::Window };

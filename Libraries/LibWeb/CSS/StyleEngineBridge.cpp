@@ -691,7 +691,22 @@ StyleEngine::StyleUpdateTimings StyleEngine::drain_flown_style_update(Layout::Be
 
 void StyleEngine::end_flown_style_drain()
 {
-    StyleEngineFFI::style_engine_end_flown_style_drain(m_render_document->host());
+    // NB: Where the host set its writes aside, those made beside the transaction are queued only once it queues them again.
+    if (!StyleEngineFFI::style_engine_end_flown_style_drain(m_render_document->host())) {
+        m_changes_wait_for_writes_set_aside = true;
+        return;
+    }
+    queue_changes_that_waited_for_flown_style_drain();
+}
+
+void StyleEngine::did_queue_writes_set_aside()
+{
+    if (exchange(m_changes_wait_for_writes_set_aside, false))
+        queue_changes_that_waited_for_flown_style_drain();
+}
+
+void StyleEngine::queue_changes_that_waited_for_flown_style_drain()
+{
     // Behind the writes made beside the transaction, the children it counted whose siblings changed beside it are
     // counted again.
     for (auto parent : exchange(m_parents_whose_children_changed_beside_flown_transaction, {})) {

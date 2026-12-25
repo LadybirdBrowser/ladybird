@@ -808,8 +808,12 @@ struct EventLoop::RenderingUpdateInFlight {
     bool script_ran_beside { false };
     // Whether script beside the update had the style that flew drained, which takes in what the script wrote before too.
     bool script_read_style_beside { false };
+    // Whether script wrote style beside the style update, once that was asked: only before the style that flew is drained.
+    Optional<bool> script_wrote_style_beside {};
     // Whether the layout of the update takes in style that script wrote beside its style update.
     bool takes_in_style_written_beside { false };
+    // Whether the layout of the update went on from the style as it flew, apart from what script wrote beside it.
+    bool style_flew_apart_from_writes_beside { false };
     // The docs with a view transition as the update began to fly, which it captures.
     Vector<GC::Root<DOM::Document>> docs_with_view_transition {};
     // Whether the layout that flew was taken in and did not lay the doc out, so that the update has to lay it out.
@@ -875,6 +879,16 @@ static bool style_update_may_start_transitions(DOM::Document& document)
         && (document.has_completed_style_update() || style_engine.has_starting_style_rules());
 }
 
+// Whether the update may have to fix up the focused area of `document`. Whether that stays focusable is only known once its
+// style is taken in: from then on, only where there is a focused area to fix up, or where that takes its layout to tell.
+// NB: A layout that may go on after the one that flew may restyle the focused area, as a container query it resolves does.
+static bool focus_fixup_rule_may_apply(DOM::Document& document, StyleTakenIn style_taken_in)
+{
+    if (style_taken_in == StyleTakenIn::Yes && !document.flown_layout_may_go_on())
+        return document.focus_fixup_rule_may_apply_after_flown_layout();
+    return DOM::RustFFI::rust_html_focus_fixup_rule_may_apply(document.focused_area().ptr());
+}
+
 // Which tasks a rendering update whose style update flies for its last doc holds back until the whole of it has
 // run, as the steps after its style and layout deliver to script what comes before any task: the intersection
 // observations of every doc, whose roots and targets the script of any document may reach, rendered or not, the resize
@@ -919,10 +933,7 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
         return held_tasks;
     if (style_taken_in == StyleTakenIn::No && style_update_may_start_transitions(document))
         return held_tasks;
-    // Whether the focused area stays focusable is only known once its style is taken in. From then on, the update holds
-    // the tasks of the doc only where it has a focused area to fix up, or where that takes its layout to tell.
-    // NB: A layout that may go on after the one that flew may restyle the focused area, as a container query it resolves does.
-    if (style_taken_in == StyleTakenIn::Yes && !document.flown_layout_may_go_on() ? document.focus_fixup_rule_may_apply_after_flown_layout() : DOM::RustFFI::rust_html_focus_fixup_rule_may_apply(document.focused_area().ptr()))
+    if (focus_fixup_rule_may_apply(document, style_taken_in))
         return held_tasks;
     return HeldTasks::None;
 }
@@ -1791,7 +1802,7 @@ void EventLoop::resume_rendering_update_in_flight()
 void EventLoop::finish_ended_rendering_update_in_flight()
 {
     if (m_rendering_update_in_flight && m_rendering_update_in_flight->ended() && m_rendering_update_in_flight->layout_flew
-        && finish_ended_rendering_update_as_its_layout_flew()) {
+        && finish_ended_rendering_update_as_its_layout_flew(DOM::StyleLeftNothingToLayOut::No)) {
         run_reactions_that_waited_for_rendering_update();
         return;
     }
@@ -1801,12 +1812,16 @@ void EventLoop::finish_ended_rendering_update_in_flight()
 // Script that ran beside an update whose layout flew comes after the whole of it, so where it wrote what moves style or
 // layout, the update goes on from the layout as it flew: the transitions and animations that style starts, cancels or
 // resumes are the next update's, and the scroll offsets follow the layout that flew. Answers whether the update is over.
-bool EventLoop::finish_rendering_update_before_writes_beside_it()
+bool EventLoop::finish_rendering_update_before_writes_beside_it(DOM::StyleLeftNothingToLayOut style_left_nothing_to_lay_out)
 {
     auto const& update = *m_rendering_update_in_flight;
-    if (!update.layout_flew || update.flown_layout_left_document_unlaid || !update.ended() || !update.script_ran_beside || update.held_for_testing)
+    if (!update.layout_flew || update.flown_layout_left_document_unlaid || !update.script_ran_beside || update.held_for_testing)
         return false;
     auto& document = update.document();
+    // NB: The style that flew may have the update hold tasks from its layout on, as where it starts an animation. Script
+    //     that ran beside that style still comes after the whole update.
+    if (!update.ended() && (!update.style_flew_apart_from_writes_beside || document.has_resize_observers() || EventTiming::has_pending_event_timing_entries(document) || focus_fixup_rule_may_apply(document, StyleTakenIn::Yes)))
+        return false;
     {
         Layout::ForcedReadScope read { document };
         // NB: Asking for style work may have the render state take the writes in, so the layout is asked about first.
@@ -1815,7 +1830,7 @@ bool EventLoop::finish_rendering_update_before_writes_beside_it()
     }
     {
         TemporaryChange running { m_running_rendering_task, true };
-        if (!finish_ended_rendering_update_as_its_layout_flew())
+        if (!finish_ended_rendering_update_as_its_layout_flew(style_left_nothing_to_lay_out))
             return false;
     }
     set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
@@ -1829,7 +1844,7 @@ bool EventLoop::finish_rendering_update_before_writes_beside_it()
 }
 
 // Answers whether the layout that flew laid the doc out, as the update's steps then went on from it.
-bool EventLoop::finish_ended_rendering_update_as_its_layout_flew()
+bool EventLoop::finish_ended_rendering_update_as_its_layout_flew(DOM::StyleLeftNothingToLayOut style_left_nothing_to_lay_out)
 {
     if (m_rendering_update_in_flight->flown_layout_left_document_unlaid)
         return false;
@@ -1837,7 +1852,7 @@ bool EventLoop::finish_ended_rendering_update_as_its_layout_flew()
     OwnPtr<RenderingUpdateInFlight> update;
     {
         DOM::Document::LayoutAsItFlew layout_as_it_flew { document };
-        if (auto flown_layout = document.take_flown_layout_in(); !m_rendering_update_in_flight->goes_on_from(flown_layout)) {
+        if (auto flown_layout = document.take_flown_layout_in(style_left_nothing_to_lay_out); !m_rendering_update_in_flight->goes_on_from(flown_layout)) {
             m_rendering_update_in_flight->observe_intersections_in(flown_layout);
             return false;
         }
@@ -1904,7 +1919,7 @@ EventLoop::LeavesWorkToNextUpdate EventLoop::finish_rendering_update_in_flight()
 {
     if (!m_rendering_update_in_flight)
         return LeavesWorkToNextUpdate::No;
-    if (end_rendering_update_after_first_style_update() || finish_rendering_update_before_writes_beside_it())
+    if (end_rendering_update_after_first_style_update() || finish_rendering_update_before_writes_beside_it(DOM::StyleLeftNothingToLayOut::No))
         return LeavesWorkToNextUpdate::Yes;
     // The steps after the style update take it in, waiting for it to land.
     resume_rendering_update_in_flight();
@@ -2068,8 +2083,11 @@ void EventLoop::take_in_style_written_beside_rendering_update(RenderingUpdateInF
     auto began = begin(Animations::RustFFI::CssAnimationsBegin::InTheNextUpdate);
     // NB: This is asked before the style that flew is taken in, which may leave style to update itself, as for the boxes it
     //     gives form controls. Script that read style beside the update had what it wrote before taken in along with it.
-    if (!update.layout_flew)
-        update.takes_in_style_written_beside = update.script_read_style_beside || document.wrote_style_beside_flown_style_update();
+    if (!update.layout_flew) {
+        if (!update.script_wrote_style_beside.has_value())
+            update.script_wrote_style_beside = document.wrote_style_beside_flown_style_update();
+        update.takes_in_style_written_beside = update.script_read_style_beside || *update.script_wrote_style_beside;
+    }
     document.update_style();
     begin(began);
 }
@@ -2081,6 +2099,22 @@ bool EventLoop::let_layout_of_rendering_update_fly()
     auto& update = *m_rendering_update_in_flight;
     VERIFY(!update.layout_flew);
     auto& document = update.document();
+    update.script_wrote_style_beside = document.wrote_style_beside_flown_style_update();
+    // NB: Script that read style beside the update had what it wrote before taken in along with it. An update of several docs
+    //     takes in what script writes to those before the last one, so it goes on with all of them as script left them.
+    if (update.docs.size() == 1 && update.script_ran_beside && !update.script_read_style_beside
+        && (*update.script_wrote_style_beside || document.has_queued_writes_that_may_stale_layout())) {
+        auto layout = [&] {
+            TemporaryChange running { m_running_rendering_task, true };
+            return document.let_layout_of_flown_style_fly();
+        }();
+        if (layout != DOM::Document::LayoutOfFlownStyle::TakesInWritesBeside) {
+            update.style_flew_apart_from_writes_beside = true;
+            note_layout_of_rendering_update_flew(update);
+            // NB: An update with nothing to lay out goes on at once, before the writes beside it.
+            return layout == DOM::Document::LayoutOfFlownStyle::Flies || update.held_for_testing || finish_rendering_update_before_writes_beside_it(DOM::StyleLeftNothingToLayOut::Yes);
+        }
+    }
     take_in_style_written_beside_rendering_update(update);
     {
         // NB: The style update ahead of the layout is a step of the rendering update, not a read of script.
@@ -2089,10 +2123,15 @@ bool EventLoop::let_layout_of_rendering_update_fly()
             return false;
     }
     record_last_remembered_sizes_in_flown_layout_of(document, update.takes_in_style_written_beside ? SkipsRowsEnrolledSinceLastRecord::Yes : SkipsRowsEnrolledSinceLastRecord::No);
+    note_layout_of_rendering_update_flew(update);
+    return true;
+}
+
+void EventLoop::note_layout_of_rendering_update_flew(RenderingUpdateInFlight& update)
+{
     update.layout_flew = true;
     update.held_tasks = tasks_rendering_update_holds(update.docs, StyleTakenIn::Yes, exchange(m_holds_next_layout_for_testing, false) ? LayoutHeldForTesting::Yes : LayoutHeldForTesting::No);
     update.least_held_tasks = min(update.least_held_tasks, update.held_tasks);
-    return true;
 }
 
 void EventLoop::note_hover_may_be_stale(LocalNavigable& navigable)
@@ -2131,7 +2170,7 @@ void EventLoop::take_finished_frames_in()
     // and a paused event loop does not come here.
     if (m_rendering_update_in_flight && !m_rendering_update_in_flight->held_for_testing
         && !CSS::StyleEngineFFI::style_engine_style_update_flies(m_rendering_update_in_flight->document().style_computer().style_engine().host())
-        && (m_rendering_update_in_flight->layout_flew ? !finish_rendering_update_before_writes_beside_it() : (!end_rendering_update_after_first_style_update() && !let_layout_of_rendering_update_fly())))
+        && (m_rendering_update_in_flight->layout_flew ? !finish_rendering_update_before_writes_beside_it(DOM::StyleLeftNothingToLayOut::No) : (!end_rendering_update_after_first_style_update() && !let_layout_of_rendering_update_fly())))
         resume_rendering_update_in_flight();
 
     // A frame that was taken in leaves the list as it is, which moves only the entries after it.

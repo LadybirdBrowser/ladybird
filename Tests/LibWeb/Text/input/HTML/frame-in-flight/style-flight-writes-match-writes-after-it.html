@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    @keyframes move { from { left: 0px; } to { left: 100px; } }
+    body { margin: 0; }
+    #spacer { white-space: pre; line-height: 20px; }
+    #spacer.styled { letter-spacing: 1px; }
+    #spacer.colored { color: rgb(0, 128, 0); }
+    .item { width: 20px; height: 20px; }
+    #box { position: relative; color: rgb(255, 0, 0); }
+    .moves { animation: move 1000s linear; }
+    .fades { transition: opacity 1000s linear; }
+    @starting-style { .fades { opacity: 0; } }
+</style>
+<div id="spacer">x</div>
+<div id="list"><div id="first" class="item"></div><div id="second" class="item"></div></div>
+<div id="box">box</div>
+<script>
+    // Whatever a task writes beside a rendering update whose style is in flight, the page hears of it as where the task
+    // runs once the update is over.
+    const listElement = list;
+    const [item, otherItem] = list.children;
+    const farAway = "x\n".repeat(200) + "x";
+    function insertElement(className) {
+        const element = document.createElement("div");
+        element.className = className;
+        box.append(element);
+    }
+    const cases = {
+        "animation started": { write: () => { box.style.animation = "move 1000s linear"; } },
+        "animation started by a class": { write: () => box.classList.add("moves") },
+        "animated element inserted": {
+            write: () => insertElement("moves"),
+        },
+        "animation canceled": {
+            prepare: () => { box.style.animation = "move 1000s linear"; },
+            write: () => { box.style.animation = "none"; },
+        },
+        "animated element removed": {
+            prepare: () => { box.style.animation = "move 1000s linear"; },
+            write: () => box.remove(),
+        },
+        "animation started after a style read": {
+            write: () => {
+                getComputedStyle(box).color;
+                box.style.animation = "move 1000s linear";
+            },
+        },
+        "animation started after a layout read": {
+            write: () => {
+                box.offsetTop;
+                box.style.animation = "move 1000s linear";
+            },
+        },
+        "transition started": {
+            prepare: () => { box.style.transition = "color 1000s linear"; },
+            write: () => { box.style.color = "rgb(0, 0, 255)"; },
+        },
+        "transition canceled": {
+            prepare: () => { box.style.transition = "color 1000s linear"; },
+            prepareMore: () => { box.style.color = "rgb(0, 0, 255)"; },
+            write: () => { box.style.transition = "none"; },
+        },
+        "element with a starting style inserted": { write: () => insertElement("fades") },
+        "element with a starting style inserted, beside style that moves nothing": {
+            styles: "colored",
+            write: () => insertElement("fades"),
+        },
+        "transition started, beside style that moves nothing": {
+            styles: "colored",
+            prepare: () => { box.style.transition = "color 1000s linear"; },
+            write: () => { box.style.color = "rgb(0, 0, 255)"; },
+        },
+        "text written above an observed target": {
+            observe: item,
+            write: () => { spacer.firstChild.data = farAway; },
+        },
+        "style written above an observed target": {
+            observe: item,
+            write: () => { spacer.style.height = "5000px"; },
+        },
+        // The update holds the tasks of a document that observes intersections until its style is taken in.
+        "observed target removed": { observe: item, write: () => item.remove(), waits: true },
+        "observed target moved in its list": { observe: item, write: () => listElement.append(item), waits: true },
+    };
+
+    async function run({ observe, styles = "styled", prepare, prepareMore, write, waits }, beside) {
+        const log = [];
+        let held = false;
+        const freshBox = box.cloneNode(false);
+        freshBox.textContent = "box";
+        freshBox.removeAttribute("style");
+        freshBox.removeAttribute("class");
+        box.replaceWith(freshBox);
+        await twoFramesLanded();
+        prepare?.();
+        await twoFramesLanded();
+        prepareMore?.();
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries)
+                log.push(`${entry.target.id} ${entry.isIntersecting} at ${entry.boundingClientRect.top}`);
+        });
+        if (observe)
+            observer.observe(observe);
+        await twoFramesLanded();
+        await nextTask();
+        const types = ["transitionrun", "transitionstart", "transitioncancel", "animationstart", "animationcancel"];
+        const listener = event => log.push(event.type);
+        for (const type of types)
+            document.addEventListener(type, listener);
+        await twoFramesLanded();
+        log.length = 0;
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                if (beside)
+                    internals.holdNextFrame("style");
+                internals.setManualRenderingOpportunities(true);
+                spacer.classList.add(styles);
+                setTimeout(async () => {
+                    if (!beside) {
+                        do await nextTask();
+                        while (internals.frameSchedulerState() !== "idle");
+                        await nextTask();
+                    }
+                    held = beside && waits && internals.renderingUpdateHoldsTasksOf(document);
+                    write();
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.releaseHeldFrame();
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+        log.push("update over");
+        internals.setManualRenderingOpportunities(false);
+        for (let i = 1; i <= 3; ++i) {
+            await nextFrame();
+            // NB: The task that notifies an observer may come before or after the callbacks of the next update.
+            if (!observe)
+                log.push(`frame ${i}`);
+        }
+        await nextTask();
+        observer.disconnect();
+        for (const type of types)
+            document.removeEventListener(type, listener);
+        if (!document.getElementById("box"))
+            listElement.after(freshBox);
+        listElement.replaceChildren(item, otherItem);
+        spacer.removeAttribute("class");
+        spacer.removeAttribute("style");
+        spacer.firstChild.data = "x";
+        await twoFramesLanded();
+        return held ? "the task waits for the update" : log.join("; ");
+    }
+
+    promiseTest(async () => {
+        for (const [name, test] of Object.entries(cases)) {
+            println(`${name}, after: ${await run(test, false)}`);
+            println(`${name}, beside: ${await run(test, true)}`);
+        }
+    });
+</script>
