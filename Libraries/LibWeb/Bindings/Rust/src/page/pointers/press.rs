@@ -87,6 +87,9 @@ pub(super) struct MousePress {
     /// Whether the press put off changing the selection it landed in.
     #[gc(untraced)]
     pub(super) preserved_selection: Cell<bool>,
+    /// The button and click count of the press that ended as it opened the context menu, whose release may still come.
+    #[gc(untraced)]
+    pub(super) released_into_context_menu: Cell<Option<(u32, i32)>>,
 }
 
 /// What a press does to the page that it is in. Laid out as PressEvent in Page/Pointers.h.
@@ -152,6 +155,7 @@ impl Pointers {
         press.opened_context_menu.set(false);
         press.is_drag_candidate.set(false);
         press.preserved_selection.set(false);
+        press.released_into_context_menu.set(None);
     }
 
     /// Ends the press, whose release went to another document.
