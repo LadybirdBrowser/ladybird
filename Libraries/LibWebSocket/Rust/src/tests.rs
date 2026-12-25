@@ -6,6 +6,7 @@
 
 use libhttp_rust::header::Header;
 
+use crate::websocket::MAXIMUM_UNWRITTEN_PONGS;
 use crate::{CloseStatusCode, ConnectionInfo, Error, Event, Message, ReadyState, WebSocket};
 
 /// A WebSocket whose random bytes are the ones given, over and over.
@@ -268,6 +269,72 @@ fn ping_is_answered_only_while_open() {
     // A ping that arrives before the server's reply to our Close frame.
     websocket.transport_received(&ping);
     assert_eq!(websocket.ready_state(), ReadyState::Closing);
+    assert!(!websocket.has_outgoing_bytes());
+}
+
+fn ping_with_number(number: u8) -> [u8; 3] {
+    [0x89, 1, number]
+}
+
+/// The payloads of pongs that have one byte of payload each.
+fn numbers_of_pongs(bytes: &[u8]) -> Vec<u8> {
+    let (pongs, rest) = bytes.as_chunks::<7>();
+    assert!(rest.is_empty());
+    pongs
+        .iter()
+        .map(|pong| {
+            assert_eq!(pong[..6], [0x8a, 0x81, 1, 2, 3, 4]);
+            pong[6] ^ 1
+        })
+        .collect()
+}
+
+#[test]
+fn pings_are_all_answered_while_the_transport_writes_the_pongs() {
+    let mut websocket = open_websocket();
+    for number in 0..100 {
+        websocket.transport_received(&ping_with_number(number));
+        let pong = websocket.take_outgoing_bytes();
+        assert_eq!(numbers_of_pongs(&pong), [number]);
+        websocket.transport_wrote(pong.len());
+        assert!(!websocket.has_outgoing_bytes());
+    }
+}
+
+#[test]
+fn only_the_latest_of_the_pings_beyond_the_unwritten_pongs_is_answered() {
+    let limit = MAXIMUM_UNWRITTEN_PONGS as u8;
+    let mut websocket = open_websocket();
+    for number in 0..100 {
+        websocket.transport_received(&ping_with_number(number));
+    }
+    assert_eq!(
+        numbers_of_pongs(&websocket.take_outgoing_bytes()),
+        (0..limit).collect::<Vec<_>>()
+    );
+
+    // Part of a pong makes no room for another one.
+    websocket.transport_wrote(6);
+    assert!(!websocket.has_outgoing_bytes());
+    websocket.transport_wrote(1);
+    assert_eq!(numbers_of_pongs(&websocket.take_outgoing_bytes()), [99]);
+
+    websocket.transport_received(&ping_with_number(100));
+    assert!(!websocket.has_outgoing_bytes());
+    websocket.transport_wrote(7 * MAXIMUM_UNWRITTEN_PONGS);
+    assert_eq!(numbers_of_pongs(&websocket.take_outgoing_bytes()), [100]);
+}
+
+#[test]
+fn a_waiting_ping_is_not_answered_after_a_close_frame() {
+    let mut websocket = open_websocket();
+    for number in 0..100 {
+        websocket.transport_received(&ping_with_number(number));
+    }
+    websocket.close(1000, b"");
+    let unwritten = websocket.take_outgoing_bytes();
+    assert_eq!(unwritten[7 * MAXIMUM_UNWRITTEN_PONGS], 0x88);
+    websocket.transport_wrote(unwritten.len());
     assert!(!websocket.has_outgoing_bytes());
 }
 
