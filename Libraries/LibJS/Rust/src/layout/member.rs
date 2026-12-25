@@ -11,7 +11,7 @@
 //! The slot is a `Cell`, so that a collector can rewrite it behind a shared reference, and `set()` goes through
 //! libgc_api's write barrier. The encoding is libgc_api's, see its member module.
 
-use core::cell::Cell;
+use core::cell::{Cell, OnceCell};
 use core::marker::PhantomData;
 use core::ptr::NonNull;
 
@@ -265,8 +265,58 @@ impl<T: Copy> RecordedCell<T> {
     }
 
     #[inline(always)]
+    pub fn take(&self) -> T
+    where
+        T: Default,
+    {
+        self.replace(T::default())
+    }
+
+    #[inline(always)]
     pub fn as_ptr(&self) -> *const T {
         self.0.as_ptr()
+    }
+}
+
+/// A `OnceCell` for references in a cell, which records its one store with the write barrier, as members do.
+#[repr(transparent)]
+pub struct RecordedOnceCell<T>(OnceCell<T>);
+
+impl<T> RecordedOnceCell<T> {
+    #[inline(always)]
+    pub const fn new() -> Self {
+        Self(OnceCell::new())
+    }
+
+    #[inline(always)]
+    pub fn get(&self) -> Option<&T> {
+        self.0.get()
+    }
+
+    /// Stores the value, or returns it if the cell has one already.
+    pub fn set(&self, value: T) -> Result<(), T> {
+        // SAFETY: A slot in the heap is in a live cell of the heap of this thread, as the cell is borrowed.
+        unsafe { remember(&raw const self.0) };
+        self.0.set(value)
+    }
+
+    /// The value, which `make` makes if the cell has none. It may allocate, but must not set the cell.
+    pub fn get_or_init(&self, make: impl FnOnce() -> T) -> &T {
+        if self.0.get().is_none() {
+            // NB: The record comes after make(), as a collection that it starts would clean the card again.
+            let value = make();
+            assert!(
+                self.set(value).is_ok(),
+                "a cell that is set once is not set while its value is made"
+            );
+        }
+        self.0.get().expect("the cell was set")
+    }
+}
+
+impl<T> Default for RecordedOnceCell<T> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
