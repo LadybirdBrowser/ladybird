@@ -59,6 +59,11 @@ pub enum State {
 }
 
 impl State {
+    // The size of the saved file is unknown until it is complete, even if the transfer size is known.
+    fn file_size(self, bytes_received: u64) -> Value {
+        size_json((self == Self::Complete).then_some(bytes_received))
+    }
+
     fn name(self) -> &'static str {
         match self {
             State::InProgress => "in_progress",
@@ -491,10 +496,11 @@ impl ExtensionDownloads {
         change("filename", json!(item.filename), json!(filename));
         change("state", json!(item.state.name()), json!(state.name()));
         change("error", json!(item.error), json!(error));
+        change("totalBytes", size_json(item.total_bytes), size_json(total_bytes));
         change(
-            "totalBytes",
-            json!(total_size_json(item.total_bytes)),
-            json!(total_size_json(total_bytes)),
+            "fileSize",
+            item.state.file_size(item.bytes_received),
+            state.file_size(bytes_received),
         );
         let end_time = (state != State::InProgress).then(|| item.end_time.clone().unwrap_or_else(|| iso_time(now_ms)));
         change("endTime", json!(item.end_time), json!(end_time));
@@ -538,8 +544,8 @@ impl ExtensionDownloads {
     }
 }
 
-fn total_size_json(total_bytes: Option<u64>) -> Value {
-    total_bytes.map_or(json!(-1), |total| json!(total))
+fn size_json(bytes: Option<u64>) -> Value {
+    bytes.map_or(json!(-1), |total| json!(total))
 }
 
 /// Which downloads a query matches.
@@ -558,7 +564,6 @@ impl Item {
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadItem
     pub fn to_json(&self, exists: bool) -> Value {
-        let total = total_size_json(self.total_bytes);
         let mut object = json!({
             "id": self.id,
             "url": self.url,
@@ -571,8 +576,8 @@ impl Item {
             "paused": false,
             "canResume": false,
             "bytesReceived": self.bytes_received,
-            "totalBytes": total,
-            "fileSize": if self.state == State::Complete { json!(self.bytes_received) } else { total },
+            "totalBytes": size_json(self.total_bytes),
+            "fileSize": self.state.file_size(self.bytes_received),
             "exists": exists,
         });
         if let Some(end_time) = &self.end_time {

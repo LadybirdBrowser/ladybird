@@ -64,6 +64,9 @@
                 `${args.filename.replace(token, "<token>")}: created ${created.data.argument.state}, ${change.state.previous} -> ${change.state.current}, ` +
                     `${relative(item.filename)}, exists ${item.exists}, saved ${saved === text ? "the same bytes" : saved}`
             );
+            println(
+                `fileSize: created ${created.data.argument.fileSize}, changed ${change.fileSize?.previous} -> ${change.fileSize?.current}, search ${item.fileSize}`
+            );
             return id;
         };
 
