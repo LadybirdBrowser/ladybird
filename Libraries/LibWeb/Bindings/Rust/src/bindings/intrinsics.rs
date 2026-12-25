@@ -385,11 +385,12 @@ fn iterator_prototype_definition(interface_name: u16) -> &'static IteratorProtot
     crate::bindings::generated::interface_objects::iterator_prototype_definition(interface_name)
 }
 
-/// Sets up the global object of the realm, a wrapper of the global other than a window whose interface the value of
-/// Web::Bindings::InterfaceName names: the interfaces exposed on it, and the members of that interface.
+/// Sets up the global object of the realm, a wrapper of a global other than a window: the interfaces exposed on it, and
+/// the members of its interface.
 #[cfg(web_idl_bindings)]
-pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, interface_name: u16) {
+pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>) {
     let global = realm.global_object();
+    let interface_name = interface_name_of_global_object(global);
     crate::bindings::generated::interface_objects::initialize_global_object(vm, realm, global, interface_name);
 }
 
@@ -471,7 +472,7 @@ pub(crate) fn css_style_sheet_is_exposed(_: Gc<Realm>) -> bool {
 }
 
 #[cfg(not(web_idl_bindings))]
-pub(crate) fn initialize_global_object(_: &Vm, _: Gc<Realm>, _: u16) {
+pub(crate) fn initialize_global_object(_: &Vm, _: Gc<Realm>) {
     unreachable!("a global has no interfaces without its bindings")
 }
 
@@ -736,13 +737,13 @@ pub(crate) fn define_unforgeable_members(vm: &Vm, realm: Gc<Realm>, wrapper: Gc<
 }
 
 #[cfg(web_idl_bindings)]
-fn cpp_wrapper_class(interface_name: u16) -> &'static JSHostClass {
+pub(crate) fn cpp_wrapper_class(interface_name: u16) -> &'static JSHostClass {
     crate::bindings::generated::wrapper_classes::CPP_WRAPPER_CLASSES[usize::from(interface_name)]
         .expect("the interface is implemented in C++ and has wrappers")
 }
 
 #[cfg(not(web_idl_bindings))]
-fn cpp_wrapper_class(_: u16) -> &'static JSHostClass {
+pub(crate) fn cpp_wrapper_class(_: u16) -> &'static JSHostClass {
     unreachable!("an interface has no wrappers without its bindings")
 }
 

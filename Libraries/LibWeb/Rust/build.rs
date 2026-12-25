@@ -189,9 +189,10 @@ struct NodeClass {
     last_descendant: usize,
     /// Whether the class is a class of elements, whose objects libweb_rust defines (see src/dom/element_objects.rs).
     rust_owned: bool,
-    /// For a class of nodes that adds nothing to the class it derives from, whose C++ class is the header-only shell
-    /// that generate_node_shells() writes: whether the class has an IDL interface of its own.
-    shell: Option<ShellInterface>,
+    /// Whether the class adds nothing to the class it derives from, and has the header-only C++ class that
+    /// generate_node_shells() writes. DOM/NodeClasses.json lists the subclasses of an abstract one after "shell", as in
+    /// ["shell", { "SVG::SVGSetElement": "shell" }].
+    is_shell: bool,
     /// The steps that Rust has for the class, which its shell forwards to.
     forwarded_steps: Vec<ForwardedStep>,
     /// Whether the shell of the class ends by including the handwritten {name}Inlines.h next to it, which holds the
@@ -236,15 +237,6 @@ impl ForwardedStep {
     }
 }
 
-/// Whether the shell of a class of nodes has an IDL interface of its own, which DOM/NodeClasses.json says by listing
-/// the class as "shell" or as "non-IDL shell". The shell of an abstract class lists its subclasses after its kind, as in
-/// ["shell", { "SVG::SVGSetElement": "shell" }].
-#[derive(Clone, Copy, PartialEq)]
-enum ShellInterface {
-    Idl,
-    NonIdl,
-}
-
 /// The classes whose prefixes lay out the elements whose objects libweb_rust defines.
 const ELEMENT_LAYOUT_CLASSES: [&str; 4] = ["Element", "HTMLElement", "MathMLElement", "SVGElement"];
 
@@ -253,7 +245,7 @@ const ELEMENT_LAYOUT_CLASSES: [&str; 4] = ["Element", "HTMLElement", "MathMLElem
 fn is_memberless_element_class(classes: &[NodeClass], index: usize) -> bool {
     let class = &classes[index];
     ELEMENT_LAYOUT_CLASSES.contains(&class.name.as_str())
-        || (class.shell.is_some()
+        || (class.is_shell
             && class
                 .parent
                 .is_some_and(|parent| is_memberless_element_class(classes, parent)))
@@ -275,22 +267,11 @@ fn collect_node_classes(
             return Err(format!("DOM/NodeClasses.json lists {name} twice").into());
         }
         let empty = serde_json::Map::new();
-        let shell_kind = |kind: &str| match kind {
-            "shell" => Some(ShellInterface::Idl),
-            "non-IDL shell" => Some(ShellInterface::NonIdl),
-            _ => None,
-        };
         let mut has_inlines = false;
-        let (subclasses, shell, forwarded_steps) = match subclasses {
-            serde_json::Value::Object(subclasses) => (subclasses, None, Vec::new()),
-            serde_json::Value::String(kind) if shell_kind(kind).is_some() => (&empty, shell_kind(kind), Vec::new()),
-            serde_json::Value::Array(entries)
-                if entries
-                    .first()
-                    .and_then(|kind| kind.as_str())
-                    .and_then(shell_kind)
-                    .is_some() =>
-            {
+        let (subclasses, is_shell, forwarded_steps) = match subclasses {
+            serde_json::Value::Object(subclasses) => (subclasses, false, Vec::new()),
+            serde_json::Value::String(kind) if kind == "shell" => (&empty, true, Vec::new()),
+            serde_json::Value::Array(entries) if entries.first().and_then(|kind| kind.as_str()) == Some("shell") => {
                 has_inlines = entries[1..].iter().any(|entry| entry.as_str() == Some("inlines"));
                 let subclasses = entries[1..]
                     .iter()
@@ -305,11 +286,11 @@ fn collect_node_classes(
                     .ok_or_else(|| {
                         format!("{qualified_name} in DOM/NodeClasses.json names a step that a shell cannot forward to")
                     })?;
-                (subclasses, entries[0].as_str().and_then(shell_kind), steps)
+                (subclasses, true, steps)
             }
             _ => {
                 return Err(format!(
-                    "{qualified_name} in DOM/NodeClasses.json lists neither its subclasses nor \"shell\" or \"non-IDL shell\""
+                    "{qualified_name} in DOM/NodeClasses.json lists neither its subclasses nor \"shell\""
                 )
                 .into());
             }
@@ -322,7 +303,7 @@ fn collect_node_classes(
             parent,
             last_descendant: index,
             rust_owned,
-            shell,
+            is_shell,
             forwarded_steps,
             has_inlines,
         });
@@ -505,10 +486,9 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
 }
 
 // Writes the C++ class of each class of nodes that DOM/NodeClasses.json lists as a shell: a header-only class that
-// adds nothing to the class it derives from. The class keeps the C++ type identity of the nodes, for is<>, as<> and
-// the bindings, and the interface name its vtable answers with, and overrides the C++ virtual functions of the steps
-// that Rust has for the class, to forward to them (see ForwardedStep). CMakeLists.txt copies the headers to where
-// <LibWeb/Namespace/Class.h> finds them.
+// adds nothing to the class it derives from. The class keeps the C++ type identity of the nodes, for is<> and as<>,
+// and overrides the C++ virtual functions of the steps that Rust has for the class, to forward to them (see
+// ForwardedStep). CMakeLists.txt copies the headers to where <LibWeb/Namespace/Class.h> finds them.
 //
 // A shell that derives from a layout class, or from a class that adds no member to one, is one libweb_rust makes the
 // elements of whole, with the vtable pointers DOM/ElementObjects.cpp takes from a probe of the class. One that derives
@@ -520,15 +500,11 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
 // derives from DOM::Document, which has the payload of that class and inherits its constructor.
 fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box<dyn Error>> {
     for (index, class) in classes.iter().enumerate() {
-        let Some(interface) = class.shell else {
+        if !class.is_shell {
             continue;
-        };
+        }
         let is_abstract = class.last_descendant != index;
         let base = &classes[class.parent.expect("a shell derives from a class of nodes")];
-        let wrappable = match interface {
-            ShellInterface::Idl => "WEB_WRAPPABLE",
-            ShellInterface::NonIdl => "WEB_NON_IDL_WRAPPABLE",
-        };
         let is_element = class.rust_owned;
         let is_document = base.name == "Document";
         let base_has_no_payload = match is_element {
@@ -560,7 +536,7 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
                 derived.parent == Some(index)
                     && match is_element {
                         true => !is_memberless_element_class(classes, derived_index),
-                        false => derived.shell.is_none(),
+                        false => !derived.is_shell,
                     }
             });
         let payload_constructor = if has_derived_class_with_payload {
@@ -593,7 +569,7 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
              {document_include}#include <LibWeb/{base_namespace}/{base_name}.h>\n\n\
              namespace Web::{namespace} {{\n\n\
              class {name}{final_specifier} : public {base_class} {{\n    \
-             {wrappable}({name}, {base_class});\n\
+             GC_CELL({name}, {base_class});\n\
              {friend}\n\
              {constructor_access}:\n\
              {constructor}\

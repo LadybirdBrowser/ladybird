@@ -25,10 +25,12 @@
 namespace Web::HTML {
 
 class WEB_API Window final : public DOM::EventTarget {
-    WEB_WRAPPABLE(Window, DOM::EventTarget);
+    GC_CELL(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
 
 public:
+    static constexpr u8 event_target_core_flag = DOM::RustFFI::EVENT_TARGET_IS_WINDOW;
+
     [[nodiscard]] static GC::Ref<Window> create();
 
     ~Window();

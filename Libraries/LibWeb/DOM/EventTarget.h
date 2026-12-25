@@ -29,13 +29,20 @@ inline u16 event_type_summary_bit(Utf16FlyString const& type)
 }
 
 class WEB_API EventTarget : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(EventTarget, Bindings::GCAllocatedWrappable);
+    GC_CELL(EventTarget, Bindings::GCAllocatedWrappable);
     GC_DECLARE_ALLOCATOR(EventTarget);
 
 public:
     virtual ~EventTarget() override = default;
 
     static GC::Ref<EventTarget> create();
+
+    // Whether the wrappable is an event target, other than a node, that has the EVENT_TARGET_* flag.
+    static bool wrappable_has_event_target_core_flag(Bindings::Wrappable const& wrappable, u8 flag)
+    {
+        auto const& event_target = static_cast<EventTarget const&>(wrappable);
+        return (event_target.embedder_flags() & RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE) && (event_target.m_event_target_core.flags & flag);
+    }
 
     struct EventListenerOptions {
         bool capture { false };

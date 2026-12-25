@@ -27,7 +27,10 @@ GC::Ref<AudioWorkletGlobalScope> AudioWorkletGlobalScope::create()
     return GC::Heap::the().allocate<AudioWorkletGlobalScope>();
 }
 
-AudioWorkletGlobalScope::AudioWorkletGlobalScope() = default;
+AudioWorkletGlobalScope::AudioWorkletGlobalScope()
+{
+    set_event_target_core_flag(event_target_core_flag);
+}
 
 AudioWorkletGlobalScope::~AudioWorkletGlobalScope() = default;
 
@@ -50,7 +53,7 @@ HTML::EnvironmentSettingsObject* web_audio_create_worklet_global_scope(HTML::Env
     auto inside_settings = HTML::WorkletEnvironmentSettingsObject::setup(page, move(realm_execution_context), *scope, *outside_settings);
 
     // Bindings initialization requires the realm's [[HostDefined]] slot.
-    Bindings::web_bindings_initialize_web_interfaces(scope.ptr(), to_underlying(scope->interface_name()));
+    Bindings::web_bindings_initialize_web_interfaces(scope.ptr());
 
     return inside_settings.ptr();
 }

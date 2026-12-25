@@ -57,8 +57,7 @@ use crate::html::environments::{
 };
 use crate::html::{cross_origin, exception_reporting};
 
-/// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
-/// the virtual functions of Web::Bindings::Wrappable.
+/// What an implementation can tell the bindings about its objects.
 pub(crate) trait Wrappable {
     const WRAPPER_HOOKS: Option<&'static JSHostObjectHooks> = None;
     const EXTRA_WRAPPER_FLAGS: u32 = 0;

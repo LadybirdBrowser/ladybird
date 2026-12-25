@@ -3139,8 +3139,7 @@ def write_rust_legacy_factory_function(out: TextIO, context: GenerationContext, 
 
 
 def write_cpp_interface_names(out: TextIO, usage: DefinitionUsage, interface_name_values: Dict[str, int]) -> None:
-    """The values by which the bindings ask LibWeb whether an object implements an interface that it implements in
-    C++."""
+    """The values by which the bindings name the interfaces that LibWeb implements in C++."""
     if not usage.cpp_interfaces_named_by_rust:
         return
     out.write(

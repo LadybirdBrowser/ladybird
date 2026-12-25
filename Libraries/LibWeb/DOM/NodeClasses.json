@@ -9,7 +9,7 @@
             }]
         }],
         "DOM::DocumentType": "shell",
-        "DOM::ParentNode": ["non-IDL shell", {
+        "DOM::ParentNode": ["shell", {
             "DOM::Document": {
                 "HTML::HTMLDocument": "shell",
                 "DOM::XMLDocument": "shell"
@@ -73,7 +73,7 @@
                     "HTML::HTMLSourceElement": ["shell", "adopting steps"],
                     "HTML::HTMLSpanElement": "shell",
                     "HTML::HTMLStyleElement": ["shell", "adopting steps"],
-                    "HTML::HTMLSummaryElement": "non-IDL shell",
+                    "HTML::HTMLSummaryElement": "shell",
                     "HTML::HTMLTableCaptionElement": "shell",
                     "HTML::HTMLTableCellElement": "shell",
                     "HTML::HTMLTableColElement": "shell",
@@ -86,11 +86,11 @@
                     "HTML::HTMLTrackElement": "shell",
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
-                    "HTML::FormAssociatedTextControlElement": ["non-IDL shell", "inlines", {
+                    "HTML::FormAssociatedTextControlElement": ["shell", "inlines", {
                         "HTML::HTMLInputElement": ["shell", "inlines", "adopting steps"],
                         "HTML::HTMLTextAreaElement": "shell"
                     }],
-                    "HTML::NavigableContainer": ["non-IDL shell", "inlines", {
+                    "HTML::NavigableContainer": ["shell", "inlines", {
                         "HTML::HTMLEmbedElement": ["shell", "adopting steps"],
                         "HTML::HTMLFrameElement": "shell",
                         "HTML::HTMLIFrameElement": ["shell", "inlines"],
@@ -99,8 +99,8 @@
                 }],
                 "MathML::MathMLElement": ["shell", {
                     "MathML::MathMLAnchorElement": "shell",
-                    "MathML::MathMLMiElement": "non-IDL shell",
-                    "MathML::MathMLMspaceElement": "non-IDL shell"
+                    "MathML::MathMLMiElement": "shell",
+                    "MathML::MathMLMspaceElement": "shell"
                 }],
                 "SVG::SVGElement": ["shell", "adopting steps", {
                     "SVG::SVGAnimationElement": ["shell", {

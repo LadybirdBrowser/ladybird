@@ -51,7 +51,7 @@ WorkerGlobalScope::WorkerGlobalScope(GC::Ref<Web::Page> page)
     static_assert(offsetof(WorkerGlobalScope, m_core) == offsetof(DOM::RustFFI::WorkerGlobalScopePrefix, core));
     static_assert(offsetof(WorkerGlobalScope, m_core) >= sizeof(DOM::EventTarget));
 
-    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE);
+    set_event_target_core_flag(event_target_core_flag);
     m_core.state = *web_html_worker_global_scope_create(*this, page, PolicyContainer::create().leak_ref());
 }
 
@@ -173,7 +173,7 @@ namespace Web::Bindings {
 
 void initialize_worker_web_interfaces(HTML::WorkerGlobalScope& worker_global_scope)
 {
-    web_bindings_initialize_web_interfaces(&worker_global_scope, to_underlying(worker_global_scope.interface_name()));
+    web_bindings_initialize_web_interfaces(&worker_global_scope);
 }
 
 }

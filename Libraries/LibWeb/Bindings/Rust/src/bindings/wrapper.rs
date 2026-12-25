@@ -20,10 +20,10 @@
 //!   one is in the WorldWrappers of the data of the world, which every realm of the world shares. Both sides of each
 //!   entry are weak.
 //!
-//! C++ keeps the object behind the wrapper, and tells the interface of a C++ object, which the wrapper is created for
-//! with the host class that the generated bindings give for the interface (see create_wrapper()). The interface of a
-//! node is in a generated table by node class, without a call into C++. The wrappers of a C++ object that an object of
-//! an interface implemented in Rust owns are the owner's.
+//! C++ keeps the object behind the wrapper, which is created with the host class that the generated bindings give for the
+//! interface of the object (see create_wrapper()). The interface is in a generated table, by class for a node and by
+//! EVENT_TARGET_* flag for a global. The wrappers of a C++ object that an object of an interface implemented in Rust owns
+//! are the owner's.
 //!
 //! Nothing here holds a wrapper strongly beyond a call: a wrapper lives in locals, which the collector scans, until the
 //! slot or the map of its world remembers it. The main-world fast path reads the slot without a call into C++.
@@ -81,13 +81,12 @@ pub(crate) unsafe fn wrap_rust_interface_object(_: *mut c_void, _: u16, _: *mut 
     unreachable!("without the generated bindings, C++ code names no interface that is implemented in Rust")
 }
 
-unsafe extern "C" {
-    /// The Web::Bindings::InterfaceName of the interface of the Bindings::Wrappable.
-    pub(crate) fn web_bindings_wrappable_interface_name(wrappable: *mut c_void) -> u16;
-}
-
 #[cfg(web_idl_bindings)]
-pub(crate) use crate::bindings::generated::wrapper_classes::{NODE_INTERFACE_NAMES, NODE_WRAPPER_INTERFACE_NAMES};
+pub(crate) use crate::bindings::generated::wrapper_classes::NODE_INTERFACE_NAMES;
+#[cfg(web_idl_bindings)]
+use crate::bindings::generated::wrapper_classes::{
+    EVENT_TARGET_INTERFACE_NAME, GLOBAL_INTERFACE_NAMES, NODE_WRAPPER_INTERFACE_NAMES,
+};
 
 /// Without the generated bindings, no node has an interface.
 #[cfg(not(web_idl_bindings))]
@@ -96,6 +95,39 @@ static NODE_WRAPPER_INTERFACE_NAMES: [u16; NODE_CLASS_ID_COUNT] = [0; NODE_CLASS
 /// Without the generated bindings, no node has an interface.
 #[cfg(not(web_idl_bindings))]
 pub(crate) static NODE_INTERFACE_NAMES: [u16; NODE_CLASS_ID_COUNT] = [0; NODE_CLASS_ID_COUNT];
+
+/// Without the generated bindings, no global has an interface.
+#[cfg(not(web_idl_bindings))]
+static GLOBAL_INTERFACE_NAMES: [(u8, u16); 0] = [];
+
+/// Without the generated bindings, no event target has an interface.
+#[cfg(not(web_idl_bindings))]
+const EVENT_TARGET_INTERFACE_NAME: u16 = 0;
+
+/// The Web::Bindings::InterfaceName of the interface of an object that LibWeb implements in C++.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+pub(crate) unsafe fn interface_name_of_wrappable(wrappable: NonNull<c_void>) -> u16 {
+    // SAFETY: Guaranteed by the caller.
+    let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
+    if class_id.is_a(NodeClassId::Node) {
+        // NB: A class has a lower id than the classes that descend from it.
+        return (0..=class_id.index())
+            .rev()
+            .find(|&index| NODE_INTERFACE_NAMES[index] != 0 && class_id.is_a(NodeClassId::from_index(index)))
+            .map(|index| NODE_INTERFACE_NAMES[index])
+            .expect("every node implements Node");
+    }
+    GLOBAL_INTERFACE_NAMES
+        .iter()
+        // SAFETY: Guaranteed by the caller, and the bindings run on the main thread of the agent of the wrappable.
+        .find(|(flag, _)| unsafe {
+            dom_bindings::wrappable_as_event_target_with_flag(OnMainThreadByContract::new(), wrappable, *flag).is_some()
+        })
+        .map_or(EVENT_TARGET_INTERFACE_NAME, |&(_, interface_name)| interface_name)
+}
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of `realm`, which the
 /// first call for that world creates. Only a wrappable without a wrapper in the main world, or a call in another
@@ -406,18 +438,18 @@ pub(crate) unsafe fn set_prototype_of_main_world_wrapper(
 
 /// Sets up the web interfaces of a global other than a window, a wrappable that has a wrapper in the main world, in the
 /// realm of that wrapper, whose global object it is: the interfaces exposed to the global and the members of its
-/// interface, whose Web::Bindings::InterfaceName is `interface_name`.
+/// interface.
 ///
 /// # Safety
 ///
-/// `wrappable` must be the start of the cell of a live Bindings::Wrappable of the interface.
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_initialize_web_interfaces(wrappable: NonNull<c_void>, interface_name: u16) {
+pub unsafe extern "C" fn web_bindings_initialize_web_interfaces(wrappable: NonNull<c_void>) {
     // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe { main_world_wrapper(wrappable) }.expect("the global has a wrapper in the main world");
     // NB: Only the realm of the main world sets the web interfaces of a global up this way.
     let realm = wrapper.shape().realm();
-    crate::bindings::intrinsics::initialize_global_object(Vm::of_this_thread(), realm, interface_name);
+    crate::bindings::intrinsics::initialize_global_object(Vm::of_this_thread(), realm);
 }
 
 /// The settings object of the realm of the wrapper of the wrappable in the main world, which it must have, for C++.
@@ -710,15 +742,9 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
         return unsafe { Gc::from_non_null(wrapper) };
     }
 
-    // OPTIMIZATION: The interface of a node is in the table by its class, without a virtual call.
-    // NB: An object that is no node can keep an id of its own where a node keeps its class id, as a range does, which
-    //     is past the class ids.
-    let interface_name = match NODE_INTERFACE_NAMES.get(class_id.index()) {
-        Some(&interface_name) if interface_name != 0 => interface_name,
-        // SAFETY: Guaranteed by the caller.
-        _ => unsafe { web_bindings_wrappable_interface_name(wrappable.as_ptr()) },
-    };
-    // SAFETY: Guaranteed by the caller, and C++ gives the interface of the wrappable.
+    // SAFETY: Guaranteed by the caller.
+    let interface_name = unsafe { interface_name_of_wrappable(wrappable) };
+    // SAFETY: Guaranteed by the caller, and the interface is that of the wrappable.
     unsafe { create_wrapper_of_cpp_interface(vm, realm, interface_name, wrappable) }.upcast()
 }
 
