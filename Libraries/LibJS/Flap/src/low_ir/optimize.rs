@@ -13,6 +13,7 @@ use super::{
 use crate::hash::{HashMap, HashSet};
 use crate::intrinsic::{
     BranchOperation, ComparisonRelation, EqualityCondition, IntegerBinaryOperation, IntegerSignedness, MemoryOperation,
+    ShiftOperation,
 };
 use crate::target::description::ZeroCondition;
 use crate::target::description::{
@@ -910,6 +911,54 @@ fn is_input(kind: Option<OperandKind>) -> bool {
     )
 }
 
+/// Drops the high bits of a value that is shifted right anyway with another shift, where the mask to do so is too wide
+/// to be an immediate on x86-64.
+pub(crate) fn select_shifts_for_wide_masks(instructions: &mut [Instruction]) {
+    let references = OperandReferences::count(instructions);
+    let binary = |operation| Operation::IntegerBinary {
+        operation,
+        width: IntegerWidth::U64,
+    };
+    let shift_right = binary(IntegerBinaryOperation::Shift(ShiftOperation::RightLogical));
+    for index in 0..instructions.len().saturating_sub(2) {
+        let [and, copy, shift] = &mut instructions[index..index + 3] else {
+            unreachable!()
+        };
+        let (
+            [Operand::VirtualRegister(masked), Operand::Immediate(mask)],
+            [Operand::VirtualRegister(destination), Operand::VirtualRegister(source)],
+            [Operand::VirtualRegister(shifted), Operand::Immediate(count)],
+        ) = (
+            and.operands.as_mut_slice(),
+            copy.operands.as_slice(),
+            shift.operands.as_mut_slice(),
+        )
+        else {
+            continue;
+        };
+        let unmasked_bits = i64::from((*mask as u64).leading_zeros());
+        let mask_bits = i64::from((*mask as u64).trailing_ones());
+        // NB: The masked value is defined, masked and copied. Any other use needs the value in place.
+        let selectable = and.opcode.operation() == binary(IntegerBinaryOperation::Binary(BinaryOperation::And))
+            && copy.opcode.operation() == Operation::Move(IntegerWidth::U64)
+            && shift.opcode.operation() == shift_right
+            && i32::try_from(*mask).is_err()
+            && unmasked_bits + mask_bits == i64::from(u64::BITS)
+            && unmasked_bits > 0
+            && masked == source
+            && destination == shifted
+            && destination != masked
+            && (0..mask_bits).contains(count)
+            && references.get(masked) == 3;
+        if !selectable {
+            continue;
+        }
+        and.opcode = binary(IntegerBinaryOperation::Shift(ShiftOperation::Left));
+        *mask = unmasked_bits;
+        *count += unmasked_bits;
+    }
+}
+
 fn address_register_operand(register: &AddressRegister) -> Operand {
     match register {
         AddressRegister::Virtual(register) => Operand::VirtualRegister(register.clone()),
@@ -1530,6 +1579,15 @@ mod tests {
         )
     }
 
+    fn shift_right(destination: &str, count: i64) -> Instruction {
+        binary(
+            IntegerBinaryOperation::Shift(ShiftOperation::RightLogical),
+            IntegerWidth::U64,
+            destination,
+            count,
+        )
+    }
+
     fn move_immediate(destination: &str, value: i64) -> Instruction {
         instruction(
             Operation::Move(IntegerWidth::U64),
@@ -1730,5 +1788,35 @@ mod tests {
         let mut reused = check(mask, mask);
         reused.push(assert_nonzero("masked"));
         assert_unchanged(select_high_mask_comparisons, reused);
+    }
+
+    #[test]
+    fn replaces_wide_masks_before_shifts_only_if_they_keep_all_low_bits() {
+        let low_mask = (1_i64 << 40) - 1;
+        let extract = |mask, count| {
+            vec![
+                move64("masked", "value"),
+                and(IntegerWidth::U64, "masked", mask),
+                move64("card", "masked"),
+                shift_right("card", count),
+            ]
+        };
+        let pass = |instructions: &mut Vec<Instruction>| select_shifts_for_wide_masks(instructions);
+        let mut instructions = extract(low_mask, 9);
+
+        pass(&mut instructions);
+
+        assert_eq!(instructions[1].operands[1], Operand::Immediate(24));
+        assert_eq!(instructions[3].operands[1], Operand::Immediate(33));
+        for value in [0, 511, 512, low_mask as u64, 0xfff9_1234_5678_9abc, u64::MAX] {
+            assert_eq!((value & low_mask as u64) >> 9, value << 24 >> 33);
+        }
+
+        assert_unchanged(pass, extract(low_mask - 1, 9));
+        assert_unchanged(pass, extract(low_mask, 40));
+        assert_unchanged(pass, extract(0xffff, 9));
+        let mut reused = extract(low_mask, 9);
+        reused.push(assert_nonzero("masked"));
+        assert_unchanged(pass, reused);
     }
 }

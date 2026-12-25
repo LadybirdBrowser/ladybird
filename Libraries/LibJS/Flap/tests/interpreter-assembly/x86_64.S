@@ -3282,9 +3282,8 @@ asm_handler_InitializeLexicalBinding:
     test rcx, rcx
     jz .Lasm_InitializeLexicalBinding.assert_failure_1
     lea rax, [rax + rdx * 8]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_InitializeLexicalBinding.ssa_block_6:
     add r13d, 5
@@ -3340,9 +3339,8 @@ asm_handler_DynamicInitializeLexicalBinding:
     test rcx, rcx
     jz .Lasm_DynamicInitializeLexicalBinding.assert_failure_1
     lea rax, [rax + rdx * 8]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_DynamicInitializeLexicalBinding.ssa_block_13:
     add r13d, 6
@@ -3387,9 +3385,8 @@ asm_handler_SetLexicalBinding:
     test rcx, rcx
     jz .Lasm_SetLexicalBinding.assert_failure_1
     lea rax, [rax + rdx * 8]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_SetLexicalBinding.ssa_block_7:
     add r13d, 5
@@ -3429,9 +3426,8 @@ asm_handler_SetInitializedBinding:
     test rcx, rcx
     jz .Lasm_SetInitializedBinding.assert_failure_1
     lea rax, [rax + rdx * 8]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_SetInitializedBinding.ssa_block_6:
     add r13d, 5
@@ -3492,9 +3488,8 @@ asm_handler_DynamicSetLexicalBinding:
     test rcx, rcx
     jz .Lasm_DynamicSetLexicalBinding.assert_failure_1
     lea rax, [rax + rdx * 8]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_DynamicSetLexicalBinding.ssa_block_13:
     add r13d, 6
@@ -4604,9 +4599,8 @@ asm_handler_PutByValue:
     test rdx, rdx
     jz .Lasm_PutByValue.assert_failure_0
     lea rax, [rcx + rax * 8]
-    movabs rcx, 34359738367
-    and rax, rcx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rdx + rax], 1
 .Lasm_PutByValue.ssa_block_50:
     add r13d, 9
@@ -4640,9 +4634,8 @@ asm_handler_PutByValue:
     test rdx, rdx
     jz .Lasm_PutByValue.assert_failure_1
     lea rax, [rcx + rax * 8]
-    movabs rcx, 34359738367
-    and rax, rcx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rdx + rax], 1
 .Lasm_PutByValue.ssa_block_54:
     add r13d, 9
@@ -4898,9 +4891,8 @@ asm_handler_PutByValue:
     test rcx, rcx
     jz .Lasm_PutByValue.assert_failure_6
     lea rax, [rax + rdx * 8]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_PutByValue.ssa_block_37:
     add r13d, 9
@@ -5114,9 +5106,8 @@ asm_handler_PutById:
     test rdx, rdx
     jz .Lasm_PutById.assert_failure_3
     lea rax, [rax + rcx * 8]
-    movabs rcx, 34359738367
-    and rax, rcx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rdx + rax], 1
 .Lasm_PutById.ssa_block_10:
     add r13d, 8
@@ -5695,9 +5686,8 @@ asm_handler_SetGlobal:
     test rax, rax
     jz .Lasm_SetGlobal.assert_failure_3
     lea rcx, [rcx + rdx * 8]
-    movabs rdx, 34359738367
-    and rcx, rdx
-    shr rcx, 9
+    shl rcx, 29
+    shr rcx, 38
     mov BYTE PTR [rax + rcx], 1
 .Lasm_SetGlobal.ssa_block_8:
     add r13d, 6
@@ -5726,9 +5716,8 @@ asm_handler_SetGlobal:
     test rdx, rdx
     jz .Lasm_SetGlobal.assert_failure_5
     lea rax, [rax + rcx * 8]
-    movabs rcx, 34359738367
-    and rax, rcx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rdx + rax], 1
 .Lasm_SetGlobal.ssa_block_6:
     add r13d, 6
@@ -6379,9 +6368,8 @@ asm_handler_InitObjectLiteralProperty:
     test rdx, rdx
     jz .Lasm_InitObjectLiteralProperty.assert_failure_3
     lea rax, [rax + rcx * 8]
-    movabs rcx, 34359738367
-    and rax, rcx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rdx + rax], 1
 .Lasm_InitObjectLiteralProperty.ssa_block_3:
     add r13d, 9
@@ -6526,9 +6514,8 @@ asm_handler_CreateDataPropertyOrThrow:
     test rsi, rsi
     jz .Lasm_CreateDataPropertyOrThrow.assert_failure_0
     lea rdx, [rdx + rax * 8]
-    movabs rdi, 34359738367
-    and rdx, rdi
-    shr rdx, 9
+    shl rdx, 29
+    shr rdx, 38
     mov BYTE PTR [rsi + rdx], 1
 .Lasm_CreateDataPropertyOrThrow.ssa_block_7:
     lea rax, [rax + 1]
@@ -6690,9 +6677,8 @@ asm_handler_PutPrivateById:
     test rdx, rdx
     jz .Lasm_PutPrivateById.assert_failure_3
     lea rax, [rcx + rax * 8]
-    movabs rcx, 34359738367
-    and rax, rcx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rdx + rax], 1
 .Lasm_PutPrivateById.ssa_block_11:
     add r13d, 7
@@ -6769,9 +6755,8 @@ asm_handler_DefineField:
     mov rdx, 0
     shl rdx, 3
     lea rax, [rax + rdx]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_DefineField.ssa_block_10:
     add r13d, 10
@@ -12460,9 +12445,8 @@ asm_handler_PutById_cold:
     mov rdx, 0
     shl rdx, 3
     lea rax, [rax + rdx]
-    movabs rdx, 34359738367
-    and rax, rdx
-    shr rax, 9
+    shl rax, 29
+    shr rax, 38
     mov BYTE PTR [rcx + rax], 1
 .Lasm_PutById.ssa_block_7:
     add r13d, 8
