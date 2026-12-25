@@ -3722,8 +3722,11 @@ impl Request {
             return;
         }
 
-        if let Some(certificate_path) = &self.server.options.certificate_path {
-            self.set_string_option(CURLOPT_CAINFO, certificate_path.to_bytes());
+        if let Some(certificate_path) = &self.server.options.certificate_path
+            && let Some(easy) = &self.easy
+            && tls::trust_root_certificates_in(easy, certificate_path) != CURLE_OK
+        {
+            ak::warnln!("Request: Failed to set the trusted root certificates");
         }
 
         // Without explicitly using the OS Native CA cert store on Windows, https requests timeout with

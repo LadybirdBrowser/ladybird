@@ -299,7 +299,7 @@ impl WebSocket {
         );
 
         if let Some(certificate_path) = &server.options.certificate_path {
-            set_string(CURLOPT_CAINFO, certificate_path.to_bytes());
+            tls::trust_root_certificates_in(&easy, certificate_path);
         }
         if tls::configure_certificate_verification(&easy, &websocket.aia_collector) != CURLE_OK {
             websocket.fail_later();
