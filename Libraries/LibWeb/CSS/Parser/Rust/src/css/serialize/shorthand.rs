@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::css::parser::grid_parser::is_custom_ident_placement;
 use crate::css::parser::value_parser::{ParseContext, ParseOutcome, parse_css_value};
 use crate::css::property_metadata::{longhands_for_shorthand, property_id};
 use crate::css::style_value::{GridTemplateAreaPayload, GridTrackSizeListPayload, ShorthandPayload, StyleValueBox};
@@ -753,36 +754,32 @@ pub(super) fn serialize(
             write(sink, get(property_id::FONT_FAMILY), mode);
         }
         property_id::GRID_AREA => {
-            let mut values = [
+            let values = [
                 get(property_id::GRID_ROW_START),
                 get(property_id::GRID_COLUMN_START),
                 get(property_id::GRID_ROW_END),
                 get(property_id::GRID_COLUMN_END),
             ];
-            let auto = |value: &StyleValueData| matches!(value, StyleValueData::GridTrackPlacement(placement) if placement.kind == 0);
-            let ident = |value: &StyleValueData| matches!(value, StyleValueData::CustomIdent { .. });
-            if auto(values[3]) && ident(values[1]) {
-                values[3] = values[1];
-            }
-            if auto(values[1]) && ident(values[0]) {
-                values = [values[0]; 4];
-            }
-            if auto(values[2]) && ident(values[0]) {
-                values[2] = values[0];
-            }
-            let count = if values.iter().all(|value| *value == values[0]) {
-                1
-            } else if values[0] == values[2] && values[1] == values[3] {
-                2
-            } else if values[1] == values[3] {
-                if auto(values[2]) {
-                    if auto(values[1]) { 1 } else { 2 }
+            let is_auto = |value: &StyleValueData| matches!(value, StyleValueData::GridTrackPlacement(placement) if placement.kind == 0);
+            // https://drafts.csswg.org/css-grid-2/#propdef-grid-area
+            // When grid-column-end is omitted, if grid-column-start is a <custom-ident>, grid-column-end is set to
+            // that <custom-ident>; otherwise, it is set to auto.
+            // When grid-row-end is omitted, if grid-row-start is a <custom-ident>, grid-row-end is set to that
+            // <custom-ident>; otherwise, it is set to auto.
+            // When grid-column-start is omitted, if grid-row-start is a <custom-ident>, all four longhands are set to
+            // that value. Otherwise, it is set to auto.
+            let is_value_when_omitted = |index: usize| {
+                let start = values[index.saturating_sub(2)];
+                if is_custom_ident_placement(start) {
+                    values[index] == start
                 } else {
-                    3
+                    is_auto(values[index])
                 }
-            } else {
-                4
             };
+            let count = (1..values.len())
+                .rev()
+                .find(|index| !is_value_when_omitted(*index))
+                .map_or(1, |index| index + 1);
             for (index, value) in values[..count].iter().enumerate() {
                 if index != 0 {
                     sink.push_ascii(" / ");

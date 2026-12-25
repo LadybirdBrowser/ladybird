@@ -1,0 +1,17 @@
+auto: auto
+1: 1
+a: a
+1 / 2: 1 / 2
+a / b: a / b
+1 / a: 1 / a
+1 / 2 / 3: 1 / 2 / 3
+1 / 2 / 3 / 4: 1 / 2 / 3 / 4
+1 / 2 / auto / 4: 1 / 2 / auto / 4
+auto / auto / auto / 4: auto / auto / auto / 4
+1 / 1 / 1 / 1: 1 / 1 / 1 / 1
+1 / 2 / 1 / 2: 1 / 2 / 1 / 2
+1 / 2 / auto / 2: 1 / 2 / auto / 2
+a / a / a / a: a
+a / b / a / b: a / b
+a / b / auto / b: a / b / auto
+span 2 / 3 / span 2: span 2 / 3 / span 2

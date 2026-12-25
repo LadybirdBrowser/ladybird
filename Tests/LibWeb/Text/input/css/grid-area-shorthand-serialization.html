@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const longhands = ["grid-row-start", "grid-column-start", "grid-row-end", "grid-column-end"];
+        const { style } = document.getElementById("target");
+        const values = () => longhands.map(name => style.getPropertyValue(name)).join(" | ");
+        for (const area of [
+            "auto", "1", "a", "1 / 2", "a / b", "1 / a", "1 / 2 / 3", "1 / 2 / 3 / 4", "1 / 2 / auto / 4", "auto / auto / auto / 4",
+            "1 / 1 / 1 / 1", "1 / 2 / 1 / 2", "1 / 2 / auto / 2", "a / a / a / a", "a / b / a / b", "a / b / auto / b", "span 2 / 3 / span 2",
+        ]) {
+            style.gridArea = area;
+            const before = values();
+            const serialized = style.gridArea;
+            style.gridArea = serialized;
+            println(`${area}: ${serialized}${values() === before ? "" : ` (changes ${before} to ${values()})`}`);
+        }
+    });
+</script>
