@@ -142,8 +142,17 @@ impl Input for &[u16] {
 
     #[inline(always)]
     fn find_code_unit(self, start: usize, end: usize, ch16: u16) -> Option<usize> {
-        let offset = self.get(start..end)?.iter().position(|&c| c == ch16)?;
-        Some(start + offset)
+        // OPTIMIZATION: Looking at all code units of a block before branching on them lets the compiler compare them with
+        //               vector instructions.
+        let units = self.get(start..end)?;
+        let (blocks, _) = units.as_chunks::<16>();
+        let blocks_without = blocks
+            .iter()
+            .take_while(|block| !block.iter().fold(false, |found, &unit| found | (unit == ch16)))
+            .count();
+        let skipped = blocks_without * 16;
+        let offset = units[skipped..].iter().position(|&unit| unit == ch16)?;
+        Some(start + skipped + offset)
     }
 
     #[inline(always)]
@@ -1266,7 +1275,8 @@ pub(crate) struct RequiredLiteralHint {
 
 struct StartPositionHint {
     includes_input_start: bool,
-    literal_code_units: Vec<u16>,
+    /// The one or two literal code units.
+    literals: CharRanges,
 }
 
 struct AlternativePrefixes {
@@ -1605,45 +1615,37 @@ fn analyze_start_position_hint(program: &Program, start: usize) -> Option<StartP
         return None;
     };
 
-    let mut hint = StartPositionHint {
-        includes_input_start: false,
-        literal_code_units: Vec::new(),
+    let mut includes_input_start = false;
+    let mut literals = Vec::new();
+    let mut add_start = |start| match start {
+        LeadingAlternativeStart::InputStart => includes_input_start = true,
+        LeadingAlternativeStart::LiteralCodeUnit(ch) => literals.push(CharRange {
+            start: u32::from(ch),
+            end: u32::from(ch),
+        }),
     };
     let mut pc = start;
 
     loop {
         match instructions.get(pc)? {
             Instruction::Split { prefer, other } => {
-                match leading_alternative_start_at(program, *prefer as usize)? {
-                    LeadingAlternativeStart::InputStart => hint.includes_input_start = true,
-                    LeadingAlternativeStart::LiteralCodeUnit(ch) => {
-                        if !hint.literal_code_units.contains(&ch) {
-                            hint.literal_code_units.push(ch);
-                        }
-                    }
-                }
+                add_start(leading_alternative_start_at(program, *prefer as usize)?);
                 pc = *other as usize;
             }
             _ => {
-                match leading_alternative_start_at(program, pc)? {
-                    LeadingAlternativeStart::InputStart => hint.includes_input_start = true,
-                    LeadingAlternativeStart::LiteralCodeUnit(ch) => {
-                        if !hint.literal_code_units.contains(&ch) {
-                            hint.literal_code_units.push(ch);
-                        }
-                    }
-                }
+                add_start(leading_alternative_start_at(program, pc)?);
                 break;
             }
         }
     }
 
     // Limit the set to two literals so each candidate needs at most two comparisons.
-    if (1..=2).contains(&hint.literal_code_units.len()) {
-        Some(hint)
-    } else {
-        None
-    }
+    literals.sort_unstable_by_key(|literal| literal.start);
+    literals.dedup();
+    (1..=2).contains(&literals.len()).then(|| StartPositionHint {
+        includes_input_start,
+        literals: CharRanges::new(literals),
+    })
 }
 
 #[inline(always)]
@@ -1652,17 +1654,11 @@ fn next_literal_start_from_hint<I: Input>(input: I, start: usize, hint: &StartPo
         return Some(0);
     }
 
-    match hint.literal_code_units.as_slice() {
-        [literal] => input.next_literal_start(start, *literal),
-        [first, second] => {
-            // Scan once for either literal. Searching the remaining suffix separately
-            // for each literal would repeatedly rescan it when one literal is absent.
-            (start..input.len()).find(|&pos| {
-                let code_unit = input.code_unit(pos);
-                code_unit == *first || code_unit == *second
-            })
-        }
-        _ => None,
+    // Scan once for any of the literals. Searching the remaining suffix separately
+    // for each literal would repeatedly rescan it when one literal is absent.
+    match &hint.literals[..] {
+        [literal] => input.next_literal_start(start, literal.start as u16),
+        _ => input.find_in_class(start, input.len(), &hint.literals, false),
     }
 }
 
