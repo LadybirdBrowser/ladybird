@@ -341,6 +341,8 @@ public:
     // Does nothing once the transport is gone. Reports to the agent a zero id, or an id above every one registered.
     void control_network_transport(Command::TransportControl const&);
 
+    void release_network_loaders();
+
     void remove(Badge<FetchEngineRecord>, FetchId);
 
     // Adding a network transport forgets those that are gone once the records hold twice as many as the last sweep left,

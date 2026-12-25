@@ -13,6 +13,7 @@
 #include <LibFetch/Fetch/Engine/EngineCommand.h>
 #include <LibFetch/Fetch/Engine/EngineCommandSink.h>
 #include <LibFetch/Fetch/Engine/InlineFetchExecutor.h>
+#include <LibFetch/Fetch/Engine/NetworkLoader.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGfx/Palette.h>
@@ -24,6 +25,7 @@
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Testing.h>
 #include <LibWeb/CSS/PropertyID.h>
+#include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -370,6 +372,17 @@ public:
     virtual void request_frame() override { VERIFY_NOT_REACHED(); }
     virtual void request_file(Web::FileRequest) override { VERIFY_NOT_REACHED(); }
     virtual bool is_headless() const override { return true; }
+    virtual Web::HubWillReply page_did_request_service_worker_match(Web::HTML::EnvironmentId const&, URL::URL const&, GC::Ref<GC::Function<void(Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>)>>) override
+    {
+        m_asked_for_a_service_worker_match = true;
+        return Web::HubWillReply::Yes;
+    }
+
+    // The Hub's answer never comes.
+    bool asked_for_a_service_worker_match() const { return m_asked_for_a_service_worker_match; }
+
+    // The page stays alive until the agent's heap goes, so this runs at the start of the heap's last collection.
+    Function<void()> on_finalize;
 
 private:
     AgentPageClient()
@@ -385,8 +398,16 @@ private:
         visitor.visit(m_page);
     }
 
+    virtual void finalize() override
+    {
+        Base::finalize();
+        if (on_finalize)
+            on_finalize();
+    }
+
     GC::Ref<Web::Page> m_page;
     RefPtr<Gfx::PaletteImpl> m_palette_impl;
+    bool m_asked_for_a_service_worker_match { false };
 };
 
 GC_DEFINE_ALLOCATOR(AgentPageClient);
@@ -419,9 +440,32 @@ static Web::HTML::SerializedEnvironmentSettingsObject outside_settings(URL::URL 
     };
 }
 
-// The fetch params of the fetches an agent started.
+// The fetch params of the fetches an agent started, and how many of those fetches still have a network loader.
 struct StartedFetches : RefCounted<StartedFetches> {
     Vector<NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams const>> fetch_params;
+    size_t live_network_loader_count { 0 };
+};
+
+class CountedNetworkLoader final : public Web::Fetch::Engine::NetworkLoader {
+public:
+    CountedNetworkLoader(NonnullRefPtr<StartedFetches> started, NonnullRefPtr<NetworkLoader> loader)
+        : m_started(move(started))
+        , m_loader(move(loader))
+    {
+        ++m_started->live_network_loader_count;
+    }
+
+    virtual ~CountedNetworkLoader() override { --m_started->live_network_loader_count; }
+
+    virtual bool can_load() const override { return m_loader->can_load(); }
+    virtual RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease) override
+    {
+        return m_loader->load(request, move(on_headers_received), move(on_data_received), move(on_cached_body_available), move(on_complete), transfer_lease);
+    }
+
+private:
+    NonnullRefPtr<StartedFetches> m_started;
+    NonnullRefPtr<NetworkLoader> m_loader;
 };
 
 // Records the fetch params of each fetch the agent starts, and hands each command on to the agent's earlier executor.
@@ -437,9 +481,17 @@ public:
 
     virtual void handle_command(Web::Fetch::Engine::EngineCommand command) override
     {
-        if (auto const* start = command.get_pointer<Web::Fetch::Engine::Command::StartFetch>())
+        if (auto* start = command.get_pointer<Web::Fetch::Engine::Command::StartFetch>()) {
             m_started->fetch_params.append(start->input.main_fetch.fetch_params);
+            start->input.network_loader = adopt_ref(*new CountedNetworkLoader(m_started, move(start->input.network_loader)));
+        }
         m_engine_executor->post(move(command));
+    }
+
+    virtual void release_network_loaders() override
+    {
+        m_engine_executor->shutdown();
+        m_engine_executor->release_network_loaders();
     }
 
 private:
@@ -521,16 +573,7 @@ public:
     // Fetches the URL, and runs the worker's tasks until the fetch's request is done. Returns the fetch's params.
     NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams const> fetch_until_done(StringView url)
     {
-        auto started = make_ref_counted<StartedFetches>();
-        auto& agent = Web::HTML::surrounding_agent();
-        Web::Fetch::Engine::FetchExecutorServices services {
-            .event_loop = Core::EventLoop::current_weak(),
-            .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
-            .authentication_entries = agent.fetch_executor->authentication_entries(),
-            .preflight_cache = agent.fetch_executor->preflight_cache(),
-        };
-        agent.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), make<StartRecordingEngine>(started, NonnullRefPtr { *agent.fetch_executor }));
-
+        auto started = record_started_fetches();
         auto request = Web::Fetch::Infrastructure::Request::create();
         request->set_url_list({ *URL::Parser::basic_parse(url) });
         request->set_client(m_settings->address());
@@ -547,6 +590,34 @@ public:
         return started->fetch_params.take_first();
     }
 
+    // Fetches the worker's own script, and runs the worker's tasks until the fetch waits for the Hub to say which service
+    // worker controls the worker.
+    NonnullRefPtr<StartedFetches> fetch_script_until_it_waits_for_the_hub()
+    {
+        auto started = record_started_fetches();
+        auto request = Web::Fetch::Infrastructure::Request::create();
+        request->set_url_list({ *URL::Parser::basic_parse("https://agent.test/worker.js"sv) });
+        request->set_client(m_settings->address());
+        request->set_destination(Web::Fetch::Infrastructure::Request::Destination::Worker);
+        request->set_reserved_client_snapshot(Web::Fetch::Fetching::snapshot_reserved_client_context(*m_settings));
+        auto algorithms = Web::Fetch::Infrastructure::FetchAlgorithms::create(Web::Fetch::Infrastructure::FetchAlgorithms::Input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard });
+
+        {
+            Web::HTML::TemporaryExecutionContext execution_context { *m_settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            (void)Web::Fetch::Fetching::fetch(*m_settings, request, algorithms);
+        }
+        Web::HTML::current_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(m_page), [](auto& page) {
+            return static_cast<AgentPageClient&>(page->client()).asked_for_a_service_worker_match();
+        }));
+        started->fetch_params.clear();
+        return started;
+    }
+
+    void set_on_last_collection(Function<void()> callback)
+    {
+        static_cast<AgentPageClient&>(m_page->client()).on_finalize = move(callback);
+    }
+
     // What the host of a worker does once the worker's event loop is destroyed.
     void shut_down()
     {
@@ -559,6 +630,20 @@ public:
     }
 
 private:
+    static NonnullRefPtr<StartedFetches> record_started_fetches()
+    {
+        auto started = make_ref_counted<StartedFetches>();
+        auto& agent = Web::HTML::surrounding_agent();
+        Web::Fetch::Engine::FetchExecutorServices services {
+            .event_loop = Core::EventLoop::current_weak(),
+            .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
+            .authentication_entries = agent.fetch_executor->authentication_entries(),
+            .preflight_cache = agent.fetch_executor->preflight_cache(),
+        };
+        agent.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), make<StartRecordingEngine>(started, NonnullRefPtr { *agent.fetch_executor }));
+        return started;
+    }
+
     GC::Ptr<Web::Page> m_page;
     GC::Ptr<Web::HTML::WorkerGlobalScope> m_global_scope;
     GC::Ptr<Web::HTML::WorkerEnvironmentSettingsObject> m_settings;
@@ -724,6 +809,23 @@ TEST_CASE(a_fetch_started_just_before_close_never_runs_its_in_parallel_steps)
 
         // Main fetch's in-parallel steps would make the response tainting of this no-cors request opaque.
         EXPECT_EQ(request->response_tainting(), Web::Fetch::Infrastructure::Request::ResponseTainting::Basic);
+    });
+}
+
+TEST_CASE(a_fetch_that_waits_for_the_hub_lets_go_of_its_page_before_the_heap_goes)
+{
+    set_up_process();
+    run_on_agent_threads(1, [](size_t) {
+        Core::EventLoop event_loop;
+        TestAgent agent;
+        auto started = agent.fetch_script_until_it_waits_for_the_hub();
+        EXPECT_EQ(started->live_network_loader_count, 1u);
+
+        // The fetch's network loader holds a root to the page, so it has to go before the heap collects the page.
+        Optional<size_t> live_count_at_last_collection;
+        agent.set_on_last_collection([&] { live_count_at_last_collection = started->live_network_loader_count; });
+        agent.close_and_shut_down();
+        EXPECT_EQ(live_count_at_last_collection, 0u);
     });
 }
 

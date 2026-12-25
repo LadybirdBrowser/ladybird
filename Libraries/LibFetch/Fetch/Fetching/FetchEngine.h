@@ -22,6 +22,7 @@ public:
 
     virtual void attach_to_executor(Engine::FetchExecutor& executor) override { m_records.attach_to_executor(executor); }
     virtual void handle_command(Engine::EngineCommand) override;
+    virtual void release_network_loaders() override { m_records.release_network_loaders(); }
 
 private:
     NonnullRefPtr<Engine::NetworkActivityObservers const> m_network_activity_observers;

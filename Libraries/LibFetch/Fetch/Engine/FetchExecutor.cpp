@@ -97,4 +97,10 @@ void FetchExecutor::shutdown()
     m_shut_down.store(true, AK::MemoryOrder::memory_order_release);
 }
 
+void FetchExecutor::release_network_loaders()
+{
+    VERIFY(m_shut_down.load(AK::MemoryOrder::memory_order_acquire));
+    m_engine->release_network_loaders();
+}
+
 }
