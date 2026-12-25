@@ -835,11 +835,16 @@ impl Extension {
         let Some(base) = super::parse_url(&self.base_url()) else {
             return;
         };
+        let resolve = |path: &str| {
+            basic_parse(path, BasicParseOptions::new().base_url(base.as_url_ref()))
+                .filter(|url| url.as_str().starts_with(base.as_str()))
+                .map(|url| Value::String(url.as_str().to_owned()))
+        };
+        // The script loader treats a question mark or hash as part of the filename. Pages opened by the
+        // browser, such as popups, can instead have a query and a fragment.
         let resolve_file = |file: &mut Value| {
-            if let Some(path) = file.as_str().and_then(url_path_of)
-                && let Some(url) = basic_parse(&path, BasicParseOptions::new().base_url(base.as_url_ref()))
-            {
-                *file = Value::String(url.as_str().to_owned());
+            if let Some(url) = file.as_str().and_then(url_path_of).and_then(|path| resolve(&path)) {
+                *file = url;
             }
         };
         let resolve_files = |entry: &mut Value, key: &str| {
@@ -869,6 +874,26 @@ impl Extension {
             .and_then(|entry| entry.get_mut("api_script"))
         {
             resolve_file(script);
+        }
+        let resolve_url = |value: &mut Value| {
+            if let Some(url) = value.as_str().and_then(resolve) {
+                *value = url;
+            }
+        };
+        if let Some(page) = self.manifest_json.get_mut("options_page") {
+            resolve_url(page);
+        }
+        for (key, member) in [
+            ("action", "default_popup"),
+            ("browser_action", "default_popup"),
+            ("page_action", "default_popup"),
+            ("sidebar_action", "default_panel"),
+            ("options_ui", "page"),
+            ("chrome_url_overrides", "newtab"),
+        ] {
+            if let Some(page) = self.manifest_json.get_mut(key).and_then(|entry| entry.get_mut(member)) {
+                resolve_url(page);
+            }
         }
     }
 

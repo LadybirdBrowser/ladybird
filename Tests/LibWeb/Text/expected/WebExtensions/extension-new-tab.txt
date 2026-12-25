@@ -1,5 +1,6 @@
 initial: about:newtab, not_controllable
 observer: true, controlled_by_other_extensions
+new tab URL in manifest: true
 new tab setting: true, controlled_by_this_extension
 tab 1: Extension new tab
 tab 2: Extension new tab

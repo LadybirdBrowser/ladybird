@@ -7,6 +7,7 @@
     const isPanel = tab => tab.url === location.href;
     await browser.runtime.sendMessage({
         panel: location.search,
+        matchesManifest: location.href === browser.runtime.getManifest().sidebar_action.default_panel,
         listedAsTab: tabs.some(isPanel),
         listedInWindow: windows.some(window => window.tabs.some(isPanel)),
         windowId: id,

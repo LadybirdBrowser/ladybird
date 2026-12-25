@@ -17,6 +17,7 @@
     }
     const lines = [];
     const setting = await browser.browserSettings.newTabPageOverride.get({});
+    lines.push(`new tab URL in manifest: ${browser.runtime.getManifest().chrome_url_overrides.newtab === expected}`);
     lines.push(`new tab setting: ${setting.value === expected}, ${setting.levelOfControl}`);
     for (let i = 0; i < 2; ++i) {
         const tab = await loaded(await browser.tabs.create({ active: i === 0 }));
