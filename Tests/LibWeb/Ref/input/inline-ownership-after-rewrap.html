@@ -1,0 +1,20 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/inline-ownership-after-rewrap-ref.html">
+<link rel="stylesheet" href="../data/fonts/ahem.css">
+<style>
+    div { width: 100px; font: 20px/1 Ahem; color: #00800080; }
+    .layer { position: relative; z-index: 1; }
+</style>
+<div id="block"><span id="outer" class="layer">XX <span id="middle">XX <span id="inner" class="layer">XX</span></span> XX</span></div>
+<script>
+    document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        // The middle box takes two lines from different owners. Each
+        // translucent glyph must be painted exactly once.
+        document.getElementById("outer").classList.remove("layer");
+        document.getElementById("inner").classList.remove("layer");
+        document.getElementById("middle").classList.add("layer");
+        document.getElementById("block").style.width = "40px";
+        document.documentElement.classList.remove("reftest-wait");
+    })));
+</script>

@@ -139,18 +139,22 @@ mod tests {
         arena.populate_paintable_row(node);
         let filter = Arc::new(FragmentOwnershipFilter::default());
         arena.committed_side_data_mut(node).fragment_ownership = Some(filter.clone());
+        assert!(arena.has_previous_fragment_ownership(node));
         arena.paintable_rows_mut().begin_paintable_row_recommit(node);
         assert!(arena.committed_side_data(node).fragment_ownership.is_none());
+        assert!(arena.has_previous_fragment_ownership(node));
         assert!(Arc::ptr_eq(
             &arena.take_previous_fragment_ownership(node).unwrap(),
             &filter
         ));
+        assert!(!arena.has_previous_fragment_ownership(node));
         assert!(arena.take_previous_fragment_ownership(node).is_none());
 
         arena.committed_side_data_mut(node).fragment_ownership = Some(filter);
         arena.paintable_rows_mut().begin_paintable_row_recommit(node);
         arena.clear_committed_box(node);
         arena.populate_paintable_row(node);
+        assert!(!arena.has_previous_fragment_ownership(node));
         assert!(arena.take_previous_fragment_ownership(node).is_none());
     }
 
@@ -1230,6 +1234,11 @@ impl LayoutNodeArena {
         debug_assert!(self.paintable_row_is_populated(id));
         RowMut::new(&mut self.paintable_rows.committed_side_data, id.slot_index() as usize)
             .expect("a populated row has side data")
+    }
+
+    pub(crate) fn has_previous_fragment_ownership(&self, id: NodeSlotId) -> bool {
+        self.committed_side_data(id).fragment_ownership.is_some()
+            || self.paintable_rows.previous_fragment_ownership[id.slot_index() as usize].is_some()
     }
 
     /// Takes the filter a row was assigned or the one it held before its recommit.
