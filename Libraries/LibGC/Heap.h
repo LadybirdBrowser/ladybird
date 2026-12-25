@@ -230,9 +230,8 @@ public:
 
     void did_sweep_blocks_for_allocation(Badge<CellAllocator>, size_t swept_blocks, i64 duration_ns);
 
-    // A sweep runs the destructors of dead cells between these, see will_allocate().
-    void will_destroy_swept_cell(Badge<CellAllocator>) { ++m_block_sweeps_in_progress; }
-    void did_destroy_swept_cell(Badge<CellAllocator>) { --m_block_sweeps_in_progress; }
+    // Sweeps count themselves here while they run the destructors of dead cells, see will_allocate().
+    size_t& block_sweeps_in_progress(Badge<CellAllocator>) { return m_block_sweeps_in_progress; }
 
     template<typename Callback>
     void for_each_block(Callback callback)
@@ -476,7 +475,7 @@ private:
     bool m_incremental_sweep_active { false };
     size_t m_blocks_to_sweep { 0 };
     size_t m_blocks_swept { 0 };
-    // How many destructors of swept cells are running, see will_allocate().
+    // How many sweeps are running the destructors of a block's dead cells, see will_allocate().
     size_t m_block_sweeps_in_progress { 0 };
     size_t m_marked_cell_bytes { 0 };
     size_t m_marked_external_bytes { 0 };
