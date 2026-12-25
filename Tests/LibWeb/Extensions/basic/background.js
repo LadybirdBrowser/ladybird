@@ -32,6 +32,7 @@ internals.setHiddenDocumentTimerWakeUpInterval(60 * 60 * 1000);
 
 const report = (async () => ({
     url: location.href,
+    script: browser.runtime.getManifest().background.scripts[0] === document.currentScript.src,
     closed: window.closed,
     timer: await new Promise(resolve => setTimeout(() => resolve("fired"), 0)),
     delayedTimer: await new Promise(resolve => setTimeout(() => resolve("fired"), 10)),

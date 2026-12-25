@@ -1,0 +1,16 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("manifest-urls"));
+        try {
+            const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/background.html`;
+            document.body.appendChild(iframe);
+            println(`background page recognizes its URL: ${await report}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
