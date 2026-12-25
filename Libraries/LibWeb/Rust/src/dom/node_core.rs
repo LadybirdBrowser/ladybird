@@ -656,6 +656,8 @@ pub enum DocumentLifecycleFlag {
     /// Whether the salvageable state of the document is false.
     /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#concept-document-salvageable
     IsUnsalvageable = 1 << 2,
+    /// Whether the document completely loaded without a node navigable, whose steps wait for one.
+    CompletelyLoadedIsDeferred = 1 << 3,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
@@ -1221,8 +1223,11 @@ impl DocumentCore {
         self.lifecycle_flags.get() & flag as u8 != 0
     }
 
-    pub(crate) fn set_lifecycle_flag(&self, flag: DocumentLifecycleFlag) {
-        self.lifecycle_flags.set(self.lifecycle_flags.get() | flag as u8);
+    pub(crate) fn set_lifecycle_flag(&self, flag: DocumentLifecycleFlag, value: bool) {
+        let flag = flag as u8;
+        let flags = self.lifecycle_flags.get();
+        self.lifecycle_flags
+            .set(if value { flags | flag } else { flags & !flag });
     }
 
     #[inline(always)]

@@ -795,7 +795,7 @@ public:
     void run_the_printing_steps();
 
     void completely_finish_loading();
-    bool completely_loaded_deferred() const { return m_completely_loaded_deferred; }
+    bool completely_loaded_deferred() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::CompletelyLoadedIsDeferred); }
     void queue_navigation_timing_entry();
 
     // NB: Callers outside LibWeb reach the focusing steps and the unfocusing steps through the document.
@@ -1601,7 +1601,6 @@ private:
     void set_open_flag(u8 flag, bool value) { m_document_core.open_flags = static_cast<u8>(value ? (m_document_core.open_flags | flag) : (m_document_core.open_flags & ~flag)); }
 
     bool has_lifecycle_flag(RustFFI::DocumentLifecycleFlag flag) const { return m_document_core.lifecycle_flags & to_underlying(flag); }
-    void set_lifecycle_flag(RustFFI::DocumentLifecycleFlag flag) { m_document_core.lifecycle_flags |= to_underlying(flag); }
 
     bool has_loading_flag(RustFFI::DocumentLoadingFlag flag) const { return m_document_core.loading_flags & to_underlying(flag); }
     void set_loading_flag(RustFFI::DocumentLoadingFlag flag, bool value)
@@ -1794,8 +1793,6 @@ private:
 
     // https://drafts.csswg.org/css-font-loading/#font-source
     GC::Ref<GC::ForeignCell> m_font_computer;
-
-    bool m_completely_loaded_deferred { false };
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
     Optional<Utf16String> m_navigation_id;

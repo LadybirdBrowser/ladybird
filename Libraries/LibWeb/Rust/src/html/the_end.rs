@@ -32,6 +32,7 @@ use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::html::document_activation::completely_finish_loading;
 use crate::html::fragment_scrolling::{
     IndicatedPart, clear_pending_text_directives, determine_the_indicated_part, has_pending_text_directives,
     has_text_fragment_ranges, pending_text_directive_scroll_is_allowed,
@@ -101,7 +102,6 @@ enum Operation {
     SetLoadEventEndTime,
     SetPageShowing,
     FirePageshow,
-    CompletelyFinishLoading,
     QueueNavigationTimingEntry,
     RunThePrintingSteps,
 }
@@ -783,7 +783,7 @@ impl EndState {
         }
 
         // 12. Completely finish loading the Document.
-        run(document, Operation::CompletelyFinishLoading);
+        completely_finish_loading(&mut main_thread, document_ref);
 
         // 13. Queue the navigation timing entry for the Document.
         run(document, Operation::QueueNavigationTimingEntry);

@@ -188,7 +188,6 @@ enum class TheEndOperation : u8 {
     SetLoadEventEndTime,
     SetPageShowing,
     FirePageshow,
-    CompletelyFinishLoading,
     QueueNavigationTimingEntry,
     RunThePrintingSteps,
 };
@@ -360,9 +359,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::FirePageshow:
         relevant_window(document).fire_a_page_transition_event(EventNames::pageshow, false);
-        return;
-    case TheEndOperation::CompletelyFinishLoading:
-        document.completely_finish_loading();
         return;
     case TheEndOperation::QueueNavigationTimingEntry:
         document.queue_navigation_timing_entry();

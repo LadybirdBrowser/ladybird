@@ -49,6 +49,7 @@ use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
+use crate::dom::visual_viewport::record_initial_viewport_sizes;
 use crate::stage::MainThread;
 
 use DocumentLifecycleOperation as Operation;
@@ -58,6 +59,23 @@ use DocumentLifecycleQuery as Query;
 #[repr(u8)]
 #[derive(Clone, Copy)]
 pub enum DocumentLifecycleOperation {
+    // Making active.
+    AssociateWindow,
+    SetActiveDocumentOfBrowsingContext,
+    SetActiveWindowOfBrowsingContext,
+    TellBrowserDocumentIsActiveInNavigable,
+    SetExecutionReadyFlag,
+    ReportDeferredFinishedLoading,
+    TellObserversDocumentBecameActive,
+
+    // Completely finishing loading.
+    ForgetNavigationFetch,
+    ReportContainerStateOfChildNavigables,
+    ReportHostedNavigableState,
+    StartActiveRefreshTimer,
+    ReportCompletelyFinishedLoading,
+    TellObserversDocumentCompletelyLoaded,
+
     // Both unloading and firing beforeunload.
     IncrementTerminationNestingLevel,
     DecrementTerminationNestingLevel,
@@ -75,6 +93,8 @@ pub enum DocumentLifecycleOperation {
 
     // Updating the visibility state.
     RenderingPendingDocumentChanged,
+    RunPageVisibilityChangeStepsForTimers,
+    QueueInitialVisibilityStateEntry,
     QueueVisibilityStateEntry,
     RunViewTransitionPageVisibilityChangeSteps,
     RunPageVisibilityChangeSteps,
@@ -165,7 +185,7 @@ unsafe extern "C" {
     fn web_html_stop_destruction_timeout(timer: NonNull<c_void>);
 }
 
-fn run(_: &mut MainThread<'_>, document: NodeRef, operation: Operation) {
+pub(super) fn run(_: &mut MainThread<'_>, document: NodeRef, operation: Operation) {
     // SAFETY: The document is live.
     unsafe { web_dom_document_run_lifecycle_operation(document, operation) };
 }
@@ -184,7 +204,7 @@ fn is_salvageable(document: NodeRef) -> bool {
 fn clear_salvageable(document: NodeRef) {
     document
         .document_core()
-        .set_lifecycle_flag(DocumentLifecycleFlag::IsUnsalvageable);
+        .set_lifecycle_flag(DocumentLifecycleFlag::IsUnsalvageable, true);
 }
 
 fn root_document(document: NodeRef) -> ForeignCellRoot {
@@ -231,6 +251,29 @@ pub extern "C" fn rust_html_make_document_unsalvageable(document: EntryNode<'_>)
     make_document_unsalvageable(document, "");
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#set-the-initial-visibility-state
+fn set_the_initial_visibility_state(main_thread: &mut MainThread<'_>, document: NodeRef, visibility_state: u8) {
+    // 1. Set document's visibility state to visibilityState.
+    document.document_core().set_visibility_state(visibility_state);
+    run(main_thread, document, Operation::RenderingPendingDocumentChanged);
+    // The Window's timers follow the document's visibility from here on (see Bindings/Rust/src/html/timers.rs).
+    run(main_thread, document, Operation::RunPageVisibilityChangeStepsForTimers);
+
+    // 2. Queue a new VisibilityStateEntry whose visibility state is document's visibility state and whose timestamp
+    //    is 0.
+    run(main_thread, document, Operation::QueueInitialVisibilityStateEntry);
+
+    // AD-HOC: Record the initial viewport and visual viewport state so that if the viewport changes before the
+    //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
+    record_initial_viewport_sizes(main_thread, document);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_set_the_initial_visibility_state(document: EntryNode<'_>, visibility_state: u8) {
+    let (mut main_thread, document) = document.enter();
+    set_the_initial_visibility_state(&mut main_thread, document, visibility_state);
+}
+
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
 fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeRef, visibility_state: u8) {
@@ -261,6 +304,7 @@ fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeR
     // 6. Run any page visibility change steps which may be defined in other specifications, with visibility state and
     //    document.
     run(main_thread, document, Operation::RunPageVisibilityChangeSteps);
+    run(main_thread, document, Operation::RunPageVisibilityChangeStepsForTimers);
 
     // 7. Fire an event named visibilitychange at document, with its bubbles attribute initialized to true.
     fire_an_event(
@@ -560,7 +604,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     the_end::cancel(document.cell());
 
     // AD-HOC: Mark this document as destroyed so we can remove tasks from the queue that will never be able to run.
-    core.set_lifecycle_flag(DocumentLifecycleFlag::HasBeenDestroyed);
+    core.set_lifecycle_flag(DocumentLifecycleFlag::HasBeenDestroyed, true);
     run(main_thread, document, Operation::RenderingPendingDocumentChanged);
     run(
         main_thread,
