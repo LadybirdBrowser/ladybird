@@ -13,7 +13,7 @@ use libjs_jit::CompileFailure;
 
 use super::allocation::SampleSlots;
 use super::code::{CompileState, FRUITLESS_LOOP_CHECKS_AFTER_INSTALL, JitCode, SnapshotExecutable};
-use super::compile_queue::{CompileResult, Compiled};
+use super::compile_queue::{CompileQueue, CompileResult, Compiled};
 use super::data_memory::DataMemory;
 use super::executable_memory::ExecutableMemory;
 use super::snapshot::{CapturedSnapshot, capture_snapshot};
@@ -219,6 +219,7 @@ pub fn finish_top_level_code(vm: &Vm, executable: &Executable) {
 
 /// Called by the interpreter once the running frame's executable has used up its tier-up budget. `pc` is the entry pc
 /// for function entries and the pc of the loop back edge instruction for loops.
+#[inline]
 pub fn on_budget_exhausted(vm: &Vm, pc: u32, is_loop: bool) {
     if vm.jit.take_stress_invalidation() {
         super::dependencies::invalidate_random_dependency(vm);
@@ -245,6 +246,16 @@ pub fn on_budget_exhausted(vm: &Vm, pc: u32, is_loop: bool) {
         executable.head.tier_up_budget.set(compile_wait_budget(options));
         return;
     }
+
+    tier_up(vm, executable, pc, is_loop);
+}
+
+/// Moves an executable that has no installed code and waits for none to its next tier, or gives it another budget.
+// OPTIMIZATION: This is kept out of on_budget_exhausted(), whose checks for finished compiles run at every call of an
+//               executable that waits for its code.
+#[inline(never)]
+fn tier_up(vm: &Vm, executable: Gc<Executable>, pc: u32, is_loop: bool) {
+    let options = &vm.jit.options;
 
     // A warm executable starts collecting feedback, and the tier-up threshold counts from here, unless the JIT would
     // never compile it.
@@ -579,15 +590,20 @@ pub fn compile_now(vm: &Vm, function: Gc<EcmascriptFunctionObject>) -> bool {
 }
 
 /// Installs the code of the compile jobs that finished since the last call.
+#[inline]
 pub fn install_finished_compiles(vm: &Vm) {
     let Some(queue) = vm.jit.started_compile_queue() else {
         return;
     };
     // OPTIMIZATION: Functions that wait for their code poll at every call, and most polls find no finished jobs.
     // NB: The "stress-install" option counts empty polls too.
-    if !queue.may_have_finished() && !vm.jit.options.stress_install {
-        return;
+    if queue.may_have_finished() || vm.jit.options.stress_install {
+        take_and_install_finished_compiles(vm, queue);
     }
+}
+
+#[inline(never)]
+fn take_and_install_finished_compiles(vm: &Vm, queue: &CompileQueue) {
     let results = vm.jit.compile_results_to_install(queue.take_finished());
     if !results.is_empty() {
         install_compile_results(vm, results, &DeferGc::new(vm));
