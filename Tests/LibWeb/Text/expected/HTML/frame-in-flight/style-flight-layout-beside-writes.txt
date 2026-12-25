@@ -1,0 +1,10 @@
+container inserted by the update, after: 123
+container inserted by the update, beside: 123
+text written before a table read, after: true
+text written before a table read, beside: true
+first letter written before a table read, after: true
+first letter written before a table read, beside: true
+focused element hidden by the update, after: body, body
+focused element hidden by the update, beside: body, body
+focused element hidden in place by the update, after: body, body
+focused element hidden in place by the update, beside: body, body

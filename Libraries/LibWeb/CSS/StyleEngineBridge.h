@@ -297,6 +297,8 @@ public:
     static constexpr auto scratch_trim_delay = AK::Duration::from_seconds(1);
     void trim_scratch();
     void end_flown_style_drain();
+    // Queues what a drain that ended while the host's writes were set aside left to wait behind them.
+    void did_queue_writes_set_aside();
     // Takes in the fonts passes resolved against a table older than the document's. Those of a transaction that flew wait
     // for the end of its drain, as what was written beside it does; a drain's own later passes publish the newer table
     // ahead of that.
@@ -351,7 +353,10 @@ private:
     GC::Ptr<StyleComputer> m_style_computer;
     GC::Ptr<Platform::Timer> m_scratch_trim_timer;
     MonotonicTime m_last_style_update_time { MonotonicTime::now() };
+    void queue_changes_that_waited_for_flown_style_drain();
+
     HashTable<StyleNodeID> m_parents_whose_children_changed_beside_flown_transaction;
+    bool m_changes_wait_for_writes_set_aside { false };
     HashTable<StyleNodeID> m_nodes_with_deferred_validity_states;
     bool m_local_link_state_is_withheld { false };
     bool m_validity_state_is_withheld { false };

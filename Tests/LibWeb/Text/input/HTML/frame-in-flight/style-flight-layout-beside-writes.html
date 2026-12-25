@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; font: 20px/20px monospace; }
+    #spacer { white-space: pre; }
+    #spacer.styled { letter-spacing: 1px; }
+    .container { container-type: inline-size; width: 500px; }
+    .contained { width: 50px; height: 10px; }
+    @container (min-width: 300px) { .contained { width: 123px; } }
+    .initial { width: max-content; }
+    .initial::first-letter { font-size: 40px; }
+    .gone { display: none; }
+    .invisible { visibility: hidden; }
+</style>
+<div id="spacer">x</div>
+<div id="stage"></div>
+<script>
+    // The layout of a rendering update whose style is in flight leaves what a task writes beside it to the next update,
+    // and neither of the two loses anything.
+    const writeText = () => { spacer.firstChild.data = "written"; };
+    const cases = {
+        "container inserted by the update": {
+            update: () => { stage.innerHTML = `<div class="container"><div class="contained"></div></div>`; },
+            write: writeText,
+            read: () => stage.querySelector(".contained").offsetWidth,
+        },
+        "text written before a table read": {
+            prepare: () => { stage.innerHTML = `<table><tr><td>a</td></tr></table><span>short</span>`; },
+            write: () => {
+                stage.querySelector("span").firstChild.data = "much longer";
+                stage.querySelector("td").colSpan = 2;
+            },
+            read: () => stage.querySelector("span").offsetWidth > 100,
+        },
+        "first letter written before a table read": {
+            prepare: () => { stage.innerHTML = `<table><tr><td>a</td></tr></table><div class="initial">short</div>`; },
+            write: () => {
+                stage.querySelector(".initial").firstChild.data = "much longer";
+                stage.querySelector("td").colSpan = 2;
+            },
+            read: () => stage.querySelector(".initial").offsetWidth > 120,
+        },
+        "focused element hidden by the update": {
+            prepare: () => {
+                stage.innerHTML = `<button>button</button>`;
+                stage.firstChild.focus();
+            },
+            update: () => stage.firstChild.classList.add("gone"),
+            write: writeText,
+            readsAtOnce: () => document.activeElement.localName,
+            read: () => document.activeElement.localName,
+        },
+        "focused element hidden in place by the update": {
+            prepare: () => {
+                stage.innerHTML = `<button>button</button>`;
+                stage.firstChild.focus();
+            },
+            leavesNothingToLayOut: true,
+            update: () => stage.firstChild.classList.add("invisible"),
+            write: writeText,
+            readsAtOnce: () => document.activeElement.localName,
+            read: () => document.activeElement.localName,
+        },
+    };
+
+    async function run({ prepare, leavesNothingToLayOut, update, write, read, readsAtOnce }, beside) {
+        prepare?.();
+        await twoFramesLanded();
+        await nextTask();
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                if (beside)
+                    internals.holdNextFrame("style");
+                internals.setManualRenderingOpportunities(true);
+                if (!leavesNothingToLayOut)
+                    spacer.classList.add("styled");
+                update?.();
+                setTimeout(async () => {
+                    if (!beside) {
+                        do await nextTask();
+                        while (internals.frameSchedulerState() !== "idle");
+                        await nextTask();
+                    }
+                    write();
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.releaseHeldFrame();
+        do await nextTask();
+        while (internals.frameSchedulerState() !== "idle");
+        await nextTask();
+        const log = readsAtOnce ? [readsAtOnce()] : [];
+        internals.setManualRenderingOpportunities(false);
+        await twoFramesLanded();
+        log.push(read());
+        stage.replaceChildren();
+        spacer.removeAttribute("class");
+        spacer.firstChild.data = "x";
+        await twoFramesLanded();
+        return log.join(", ");
+    }
+
+    promiseTest(async () => {
+        for (const [name, test] of Object.entries(cases)) {
+            println(`${name}, after: ${await run(test, false)}`);
+            println(`${name}, beside: ${await run(test, true)}`);
+        }
+    });
+</script>

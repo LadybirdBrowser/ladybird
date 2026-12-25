@@ -1229,6 +1229,7 @@ bool Document::let_style_update_fly(Layout::RustFFI::FfiFlightBlocker blocker)
     Layout::ForcedReadScope read { *this };
     update_highlight_style_observability();
     m_flown_style_update_inputs = CSS::let_style_update_fly(read, *this, blocker);
+    m_svg_paint_resource_changes_when_style_flew = m_svg_paint_resource_changes;
     return m_flown_style_update_inputs.has_value();
 }
 
