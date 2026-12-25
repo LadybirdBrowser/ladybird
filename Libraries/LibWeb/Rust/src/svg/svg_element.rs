@@ -27,6 +27,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::editing::document_editing::WeakNode;
+use crate::fast_hash::FastMap;
 use crate::html::html_or_svg_element;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::in_quirks_mode;
@@ -173,12 +174,13 @@ const MAXIMUM_PARSED_VALUES: usize = 4096;
 const MAXIMUM_LENGTH_OF_KEPT_VALUE: usize = 256;
 
 /// What each text of an attribute parses to, which is nothing if it is invalid.
-type ValuesByText = HashMap<Box<[u16]>, Option<StyleValueArc>>;
+// NB: The page picks the texts, so the hasher is seeded.
+type ValuesByText = HashMap<Box<[u16]>, Option<StyleValueArc>, foldhash::quality::RandomState>;
 
 #[derive(Default)]
 struct ParsedValues {
     /// By the property and whether the document is in quirks mode.
-    by_property: HashMap<(u16, bool), ValuesByText>,
+    by_property: FastMap<(u16, bool), ValuesByText>,
     count: usize,
 }
 

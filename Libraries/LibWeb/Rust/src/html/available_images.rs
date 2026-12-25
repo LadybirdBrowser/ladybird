@@ -67,10 +67,13 @@ struct Entry {
     cache_touch_serial: u64,
 }
 
+// NB: The page picks the URLs, so the hasher is seeded.
+type ImagesByKey = HashMap<AvailableImageKey, Entry, foldhash::quality::RandomState>;
+
 /// https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
 #[derive(Default)]
 pub struct AvailableImages {
-    images: HashMap<AvailableImageKey, Entry>,
+    images: ImagesByKey,
 }
 
 impl AvailableImages {
@@ -111,7 +114,7 @@ impl AvailableImages {
         // NB: Entries whose image data still has clients (e.g. a live element displaying it) are not counted or pruned.
         //     Pruning them frees no memory, since the clients keep the decoded data alive, but it forces a refetch if
         //     script recreates an element with the same URL, e.g. when a framework re-renders the page.
-        let cache_size = |images: &HashMap<AvailableImageKey, Entry>| {
+        let cache_size = |images: &ImagesByKey| {
             images
                 .values()
                 .filter(|entry| !entry.image_data.has_clients())
