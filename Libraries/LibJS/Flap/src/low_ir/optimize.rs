@@ -12,8 +12,8 @@ use super::{
 };
 use crate::hash::{HashMap, HashSet};
 use crate::intrinsic::{
-    BranchOperation, ComparisonRelation, EqualityCondition, IntegerBinaryOperation, IntegerSignedness, MemoryOperation,
-    ShiftOperation,
+    BranchOperation, ComparisonRelation, EqualityCondition, FloatConversion, FloatingPointOperation,
+    IntegerBinaryOperation, IntegerSignedness, MemoryOperation, ShiftOperation,
 };
 use crate::target::description::ZeroCondition;
 use crate::target::description::{
@@ -952,6 +952,53 @@ pub(crate) fn select_all_bits_branches(instructions: &mut Vec<Instruction>) {
     });
 }
 
+/// Converts the integer in a value to a double from the value itself, which needs only its low 32 bits.
+pub(crate) fn convert_boxed_integers_directly(instructions: &mut Vec<Instruction>) {
+    let mut definition_counts: HashMap<VirtualRegister, usize> = HashMap::default();
+    for instruction in instructions.iter() {
+        let description = instruction.opcode.description();
+        for (index, operand) in instruction.operands.iter().enumerate() {
+            if let Operand::VirtualRegister(register) = operand
+                && !is_input(description.operand_kind(index, instruction.operands.len()))
+            {
+                *definition_counts.entry(register.clone()).or_default() += 1;
+            }
+        }
+    }
+    let has_one_definition = |register: &VirtualRegister| definition_counts.get(register) == Some(&1);
+    let sources = instructions
+        .iter()
+        .filter_map(|instruction| match instruction.operands.as_slice() {
+            [
+                Operand::VirtualRegister(integer),
+                source @ Operand::VirtualRegister(value),
+            ] if instruction.opcode.operation() == Operation::UnboxInt32
+                && has_one_definition(integer)
+                && has_one_definition(value) =>
+            {
+                Some((integer.clone(), source.clone()))
+            }
+            _ => None,
+        })
+        .collect::<HashMap<_, _>>();
+    let conversion = Operation::Float(FloatingPointOperation::Convert(FloatConversion::Int32ToFloat64));
+    for instruction in instructions.iter_mut() {
+        if instruction.opcode.operation() == conversion
+            && let Some(Operand::VirtualRegister(integer)) = instruction.operands.get(1)
+            && let Some(source) = sources.get(integer)
+        {
+            instruction.operands[1] = source.clone();
+        }
+    }
+    let references = OperandReferences::count(instructions);
+    instructions.retain(|instruction| match instruction.operands.as_slice() {
+        [Operand::VirtualRegister(integer), _] if instruction.opcode.operation() == Operation::UnboxInt32 => {
+            !sources.contains_key(integer) || references.get(integer) > 1
+        }
+        _ => true,
+    });
+}
+
 /// Whether an operand of a kind is only read.
 fn is_input(kind: Option<OperandKind>) -> bool {
     matches!(
@@ -1876,6 +1923,42 @@ mod tests {
         let mut reused = check(0xfff8, 0xfff8);
         reused.push(assert_nonzero("tag"));
         assert_unchanged(select_all_bits_branches, reused);
+    }
+
+    #[test]
+    fn converts_boxed_integers_without_unboxing_them_first() {
+        let unbox = || instruction(Operation::UnboxInt32, [register("integer"), register("value")]);
+        let convert = || {
+            instruction(
+                Operation::Float(FloatingPointOperation::Convert(FloatConversion::Int32ToFloat64)),
+                [floating_point_register("double"), register("integer")],
+            )
+        };
+
+        let mut instructions = vec![move64("value", "input"), unbox(), convert()];
+        convert_boxed_integers_directly(&mut instructions);
+        assert_eq!(instructions.len(), 2);
+        assert_eq!(instructions[1].operands[1], register("value"));
+
+        // The integer has another use.
+        let mut instructions = vec![move64("value", "input"), unbox(), convert(), assert_nonzero("integer")];
+        convert_boxed_integers_directly(&mut instructions);
+        assert_eq!(instructions.len(), 4);
+
+        // The integer or the value may be another one by the time of the conversion.
+        assert_unchanged(
+            convert_boxed_integers_directly,
+            vec![
+                move64("value", "input"),
+                unbox(),
+                add64("integer", Operand::Immediate(1)),
+                convert(),
+            ],
+        );
+        assert_unchanged(
+            convert_boxed_integers_directly,
+            vec![move64("value", "first"), unbox(), move64("value", "second"), convert()],
+        );
     }
 
     #[test]
