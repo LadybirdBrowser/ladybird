@@ -713,6 +713,11 @@ impl Value {
             return Ok(self.as_string().property_key(vm));
         }
 
+        // OPTIMIZATION: The name of undefined is a static string, so there is no string to make and intern.
+        if self.is_undefined() {
+            return Ok(NAMES.undefined.clone());
+        }
+
         // 1. Let key be ? ToPrimitive(argument, string).
         let key = self.to_primitive(vm, PreferredType::String)?;
 
@@ -942,7 +947,7 @@ impl Value {
                 vm.throw_completion(ErrorKind::TypeError, ErrorType::Convert, &[&"symbol", &"string"])
             }
             // 3. If argument is undefined, return "undefined".
-            nan_box::UNDEFINED_TAG => Ok(Utf16String::from_utf8("undefined")),
+            nan_box::UNDEFINED_TAG => Ok(Utf16String::from(NAMES.undefined.as_string())),
             // 4. If argument is null, return "null".
             nan_box::NULL_TAG => Ok(Utf16String::from_utf8("null")),
             // 5. If argument is true, return "true".
