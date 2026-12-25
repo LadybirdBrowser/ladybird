@@ -2091,6 +2091,25 @@ impl<'pass> GridFormattingContext<'pass> {
                 self.layout_input.as_ref().unwrap().containing_block_constraints,
             ))
         };
+        // NB: A grid with size containment and an explicit intrinsic inner height takes that as its height when it
+        //     has no definite one, within its minimum and maximum sizes, so its rows repeat to fill it.
+        let contained_height = || {
+            let facts = NodeFacts::new(&self.run.pass, self.run.box_);
+            facts
+                .node_has_size_containment()
+                .then(|| facts.explicit_intrinsic_inner_height())
+                .flatten()
+        };
+        let (available, maximum_size) = if !axis.is_column()
+            && !matches!(available, AvailableSize::Definite(_))
+            && let Some(height) = contained_height()
+        {
+            let height = maximum_size.map_or(height, |maximum| height.min(maximum));
+            let height = minimum_size().map_or(height, |minimum| height.max(minimum));
+            (AvailableSize::Definite(height), Some(height))
+        } else {
+            (available, maximum_size)
+        };
         // NB: A maximum size smaller than the minimum size is floored by it.
         //     https://drafts.csswg.org/css-sizing-3/#max-size-properties
         let maximum_size = match (maximum_size, available) {
