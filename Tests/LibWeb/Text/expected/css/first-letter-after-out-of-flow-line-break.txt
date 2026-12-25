@@ -1,0 +1,20 @@
+in flow, br: no first letter
+in flow, br in a span: no first letter
+in flow, br in a block: no first letter
+in flow, wbr: no first letter
+in flow, text: first letter styled
+float: left, br: no first letter
+float: left, br in a span: no first letter
+float: left, br in a block: no first letter
+float: left, wbr: no first letter
+float: left, text: first letter styled
+float: right, br: no first letter
+float: right, br in a span: no first letter
+float: right, br in a block: no first letter
+float: right, wbr: no first letter
+float: right, text: first letter styled
+position: absolute, br: no first letter
+position: absolute, br in a span: no first letter
+position: absolute, br in a block: no first letter
+position: absolute, wbr: no first letter
+position: absolute, text: first letter styled

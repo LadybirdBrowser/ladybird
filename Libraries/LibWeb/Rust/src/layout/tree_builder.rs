@@ -1923,7 +1923,7 @@ fn find_first_letter_in_block(host: &mut TreeBuilderHost<'_>, block: LayoutNode)
             }
             let data = host.data(node);
             if is_marker_content(data)
-                || node_is_out_of_flow(host, node)
+                || (node_facts::kind_is_box(data.kind.get()) && node_is_out_of_flow(host, node))
                 || node_facts::kind_is_svg_resource_box(data.kind.get())
             {
                 return TraversalDecision::SkipChildrenAndContinue;

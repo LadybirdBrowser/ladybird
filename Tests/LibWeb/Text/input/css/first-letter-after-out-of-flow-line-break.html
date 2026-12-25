@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .line { width: 300px; font: 20px/24px monospace }
+    .line::first-letter { font-size: 60px }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        for (const style of ["", "float: left", "float: right", "position: absolute"]) {
+            for (const [name, markup] of Object.entries({
+                "br": "<br>abc",
+                "br in a span": "<span><br></span>abc",
+                "br in a block": "<div><br>abc</div>",
+                "wbr": "<wbr>abc",
+                "text": "abc",
+            })) {
+                container.innerHTML = `<div class="line">${markup}</div>`;
+                for (const element of container.querySelectorAll("br, wbr"))
+                    element.style.cssText = style;
+                const text = document.createTreeWalker(container, NodeFilter.SHOW_TEXT).nextNode();
+                const range = document.createRange();
+                range.setStart(text, 0);
+                range.setEnd(text, 1);
+                const styled = range.getBoundingClientRect().width > 20;
+                println(`${style || "in flow"}, ${name}: ${styled ? "first letter styled" : "no first letter"}`);
+            }
+        }
+    });
+</script>
