@@ -76,6 +76,7 @@ namespace Web::DOM {
     X(NavigableSetViewportSize)                       \
     X(SVGImageElementFetchTheDocument)                \
     X(SVGResourceElementAttributeChange)              \
+    X(SVGNaturalSizeChange)                           \
     X(SVGViewBoxChange)                               \
     X(StyleChange)
 

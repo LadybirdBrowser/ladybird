@@ -348,6 +348,16 @@ pub(crate) fn attribute_change_steps(
         set_needs_layout_update(main_thread, element, LayoutUpdateReason::SVGViewBoxChange);
     }
 
+    // NB: The width and height of an <svg> element give its box its natural size, also where author style overrides the
+    //     presentational hints they map to, so that no style changes.
+    if !has_namespace
+        && value_changed
+        && element.class_id() == NodeClassId::SVGSVGElement
+        && matches!(local_name, ak::fly_string_raw!("width") | ak::fly_string_raw!("height"))
+    {
+        set_needs_layout_update(main_thread, element, LayoutUpdateReason::SVGNaturalSizeChange);
+    }
+
     // NB: The boxes that reference a <mask>, <clipPath> or <marker> are laid out by its area and coordinate systems.
     if referencing_boxes_read_attribute(element.class_id(), local_name) {
         for referencing_element in resource_box_referencing_elements(element) {

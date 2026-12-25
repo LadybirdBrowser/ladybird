@@ -23,6 +23,7 @@ pub enum LayoutUpdateReason {
     HTMLVideoElementNaturalDimensionsChange,
     MathMLAttributeChange,
     SVGResourceElementAttributeChange,
+    SVGNaturalSizeChange,
     SVGViewBoxChange,
 }
 

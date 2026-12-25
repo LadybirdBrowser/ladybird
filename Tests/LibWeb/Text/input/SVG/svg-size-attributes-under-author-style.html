@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // The width and height attributes of an <svg> give it its natural size where author style sets the properties to auto.
+    test(() => {
+        const cases = [
+            ["height", "max-width: 100%; height: auto"],
+            ["width", "width: auto"],
+            ["width", "width: 100px; height: auto"],
+            ["height", "width: 100px; height: auto"],
+        ];
+        const makeSVG = (style, width, height) => {
+            const container = document.createElement("div");
+            container.innerHTML = `<svg width="${width}" height="${height}" style="${style}"></svg>`;
+            document.body.append(container);
+            return container.firstChild;
+        };
+        const sizeOf = svg => {
+            const { width, height } = svg.getBoundingClientRect();
+            return `${width}x${height}`;
+        };
+        for (const [attribute, style] of cases) {
+            const svg = makeSVG(style, 40, 30);
+            const before = sizeOf(svg);
+            svg.setAttribute(attribute, 77);
+            const fresh = makeSVG(style, attribute === "width" ? 77 : 40, attribute === "height" ? 77 : 30);
+            println(`${attribute} under "${style}": ${before} -> ${sizeOf(svg)}, as a fresh one: ${sizeOf(svg) === sizeOf(fresh)}`);
+            svg.parentNode.remove();
+            fresh.parentNode.remove();
+        }
+    });
+</script>
