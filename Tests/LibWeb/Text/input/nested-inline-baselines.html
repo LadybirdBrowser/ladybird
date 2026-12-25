@@ -7,6 +7,7 @@
     li:not(.empty) #empty { display: none; }
     .marker::marker, .empty #empty { line-height: 40px; }
     .shifted #outer { vertical-align: 10px; }
+    .tall #outer { line-height: 40px; }
 </style>
 <ol><li>a<span id="outer"><span>b</span><span id="inner">c</span></span><span id="empty"></span>d</li></ol>
 <script>
@@ -23,6 +24,47 @@
                 return range.getBoundingClientRect().top - line.top;
             });
             println(`${style} height ${line.height}, text tops ${tops}`);
+        }
+
+        const outer = document.getElementById("outer");
+        const inner = document.getElementById("inner");
+        for (const style of ["normal", "tall", "shifted", "marker", "normal"]) {
+            item.className = style;
+            const line = item.getBoundingClientRect();
+            const tops = [outer, inner].map(box => box.getBoundingClientRect().top - line.top);
+            println(`${style} height ${line.height}, box tops ${tops}`);
+        }
+
+        // Only the middle line contains a descendant of the shifted box.
+        item.style.width = "20px";
+        const before = document.createElement("span");
+        const after = document.createElement("span");
+        before.textContent = "a ";
+        after.textContent = " c";
+        outer.replaceChildren(inner);
+        item.replaceChildren(before, outer, after);
+        for (const style of ["normal", "shifted", "tall", "normal"]) {
+            item.className = style;
+            const block = item.getBoundingClientRect();
+            const tops = [before, inner, after].map(box => box.getBoundingClientRect().top - block.top);
+            println(`${style} wrapped height ${block.height}, box tops ${tops}`);
+        }
+
+        // These shifts stay inside the block's strut. The ancestor has
+        // no direct text, but its box still needs its shifted baseline.
+        outer.style.lineHeight = "10px";
+        for (const shift of ["5px", "-5px", "super", "sub", "baseline"]) {
+            outer.style.verticalAlign = shift;
+            const block = item.getBoundingClientRect();
+            const tops = [outer, inner, after].map(box => box.getBoundingClientRect().top - block.top);
+            println(`${shift} inside height ${block.height}, box tops ${tops}`);
+        }
+        outer.style.verticalAlign = "5px";
+        inner.style.verticalAlign = "-5px";
+        {
+            const block = item.getBoundingClientRect();
+            const tops = [outer, inner, after].map(box => box.getBoundingClientRect().top - block.top);
+            println(`nested inside height ${block.height}, box tops ${tops}`);
         }
     });
 </script>

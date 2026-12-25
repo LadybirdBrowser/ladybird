@@ -1831,6 +1831,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         }
         prepared.can_resolve_text_directly = Self::can_resolve_text_directly(pass, &prepared);
         prepared.wraps_between_items = Self::wraps_between_items(pass, block_container, &prepared);
+        prepared.inline_text_metrics = Self::inline_text_metrics(pass, block_container, &prepared);
         pass.return_inline_content_preparation_buffers(preparer.buffers);
         prepared
     }
@@ -1918,6 +1919,56 @@ impl<'pass> InlineContentPreparer<'pass> {
                         .and_then(|pos| bidi.paragraphs.get(pos.paragraph).map(|paragraph| (pos, paragraph))),
                 )
         })
+    }
+
+    /// For alphabetic baselines and simple vertical-align shifts, placement
+    /// relative to the line's baseline is independent of where the text wraps.
+    fn inline_text_metrics(
+        pass: &LayoutPass<'_>,
+        block: Node,
+        prepared: &PreparedInlineContent,
+    ) -> Option<Box<[prepared_inline_content::InlineTextMetrics]>> {
+        use prepared_inline_content::InlineTextMetrics;
+        if !prepared.can_resolve_text_directly || prepared.box_events.is_empty() {
+            return None;
+        }
+        let style = StyleValues::for_node(pass, block);
+        if style.writing_mode() != writing_mode::HORIZONTAL_TB {
+            return None;
+        }
+        let root = InlineTextMetrics::new(block, style, CssPixels::default(), None)?;
+        if root.above + root.below != style.line_height() {
+            return None;
+        }
+        let mut entries = vec![root];
+        // Once an inline differs from the block, keep all its descendants:
+        // their text can be the only thing giving it a piece on a line.
+        let mut ancestors = smallvec::SmallVec::<[InlineTextMetrics; 4]>::new();
+        for event in &prepared.box_events {
+            let Some(node) = event.entered_box() else {
+                ancestors.pop();
+                continue;
+            };
+            let facts = NodeFacts::new(pass, node);
+            if !facts.is_fragmented_inline() {
+                return None;
+            }
+            let parent = ancestors.last().copied().unwrap_or(root);
+            let style = facts.style();
+            let shift = line_builder::shift_alphabetic_baseline(
+                parent.shift,
+                style,
+                StyleValues::for_node(pass, pass.parent(node)),
+                style.line_height(),
+            )?;
+            let metrics = InlineTextMetrics::new(node, style, shift, Some(parent))?;
+            if !ancestors.is_empty() || metrics != (InlineTextMetrics { node, ..root }) {
+                entries.push(metrics);
+                ancestors.push(metrics);
+            }
+        }
+        entries[1..].sort_unstable_by_key(|entry| entry.node.index);
+        Some(entries.into_boxed_slice())
     }
 
     /// Check once, while preparing the text. Subsequent layouts may use different

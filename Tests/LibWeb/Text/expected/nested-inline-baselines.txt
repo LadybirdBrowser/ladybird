@@ -3,3 +3,18 @@ empty height 40, text tops 15,15,15
 shifted height 30, text tops 15,5,15
 marker height 40, text tops 15,15,15
 normal height 20, text tops 5,5,5
+normal height 20, box tops 5,5
+tall height 40, box tops 15,15
+shifted height 30, box tops 5,5
+marker height 40, box tops 15,15
+normal height 20, box tops 5,5
+normal wrapped height 60, box tops 5,25,45
+shifted wrapped height 70, box tops 5,25,55
+tall wrapped height 80, box tops 5,35,65
+normal wrapped height 60, box tops 5,25,45
+5px inside height 60, box tops 20,20,45
+-5px inside height 60, box tops 30,30,45
+super inside height 60, box tops 21.671875,21.671875,45
+sub inside height 60, box tops 27,27,45
+baseline inside height 60, box tops 25,25,45
+nested inside height 60, box tops 20,25,45

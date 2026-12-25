@@ -1,0 +1,24 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    div { font: 10px/20px Ahem; }
+</style>
+<div id="block"><span id="first">xx</span><span id="gap"><span> </span></span><span id="last">x</span></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        // On wrapping, the space disappears but its ancestor still contributes
+        // a strut to the first line. Only that line can grow with the strut.
+        for (const width of ["40px", "20px", "40px"]) {
+            block.style.width = width;
+            for (const [height, shift] of [["50px", "baseline"], ["10px", "50%"], ["10px", "150%"]]) {
+                gap.style.lineHeight = height;
+                gap.style.verticalAlign = shift;
+                const line = block.getBoundingClientRect();
+                const tops = [first, last].map(box => box.getBoundingClientRect().top - line.top);
+                println(`${width} ${height} ${shift} height ${line.height}, text tops ${tops}`);
+            }
+        }
+    });
+</script>

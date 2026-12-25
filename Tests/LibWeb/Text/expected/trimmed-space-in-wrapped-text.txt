@@ -1,0 +1,9 @@
+40px 50px baseline height 50, text tops 20,20
+40px 10px 50% height 20, text tops 5,5
+40px 10px 150% height 30, text tops 15,15
+20px 50px baseline height 70, text tops 20,55
+20px 10px 50% height 40, text tops 5,25
+20px 10px 150% height 50, text tops 15,35
+40px 50px baseline height 50, text tops 20,20
+40px 10px 50% height 20, text tops 5,5
+40px 10px 150% height 30, text tops 15,15
