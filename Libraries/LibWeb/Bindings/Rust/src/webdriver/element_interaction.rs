@@ -320,6 +320,9 @@ pub(super) fn send_keys_to_an_element(
     // 6. Let file be true if element is input element in the file upload state, or false otherwise.
     let file = webdriver::is_file_input(cx, element.cell());
 
+    // NB: Step 8 asks whether the element had focus before this step focused it.
+    let had_focus = webdriver::has_focus(cx, element.cell());
+
     // 7. If file is false or the session's strict file interactability, is true run the following substeps:
     if !file || strict_file_interactability {
         // 1. Scroll into view the element.
@@ -403,7 +406,9 @@ pub(super) fn send_keys_to_an_element(
 
     // -> element is content editable
     // -> otherwise
-    webdriver::set_the_text_insertion_caret(cx, element.cell());
+    if !had_focus {
+        webdriver::set_the_text_insertion_caret(cx, element.cell());
+    }
 
     // 9. Let input state be the result of get the input state with session and session's current top-level browsing
     //    context.
