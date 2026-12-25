@@ -120,11 +120,16 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
     let animation = record.associated_animation();
     drop(record);
 
+    // Restrict throttling within a rendered document to infinite transform-only effects until animation overflow
+    // updates can also be throttled safely.
+    if !timing.iteration_count.is_infinite() {
+        return false;
+    }
+
     // An animation inside a box-less iframe can't affect its embedding document's rendering. Check the containers
     // before the target-local cache, since their layout can change without changing the target's style or layout box.
     // Reverse playback and effects with a finite end time need ticks to finish, even with an infinite iteration count.
     if let Some(animation) = &animation
-        && timing.iteration_count.is_infinite()
         && {
             let animation = animation.borrow();
             animation.playback().playback_rate > 0.0 && animation.associated_effect_end().value.is_infinite()
@@ -133,14 +138,15 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
     {
         return true;
     }
+    if has_pseudo_element {
+        return false;
+    }
 
     // An animation that only moves or repaints content inside a zero-opacity subtree changes nothing that shows or
     // that hit testing finds. Check the ancestors before the target-local cache, since a change to their opacity
     // leaves the target's style and layout box alone. A transform also moves the scrollable overflow of the scroll
     // container that the target's overflow reaches, so that one has to be hidden with the target too.
-    if timing.iteration_count.is_infinite()
-        && !has_pseudo_element
-        && let Some(keyframes) = &keyframes
+    if let Some(keyframes) = &keyframes
         && keyframes.target_custom_properties().is_empty()
         && !keyframes.target_properties().is_empty()
         && keyframes
@@ -187,12 +193,6 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
             }
             PerFrameStyleUpdateSkipDecision::Unknown => {}
         }
-    }
-
-    // Restrict throttling within a rendered document to infinite transform-only effects until animation overflow
-    // updates can also be throttled safely.
-    if !timing.iteration_count.is_infinite() || has_pseudo_element {
-        return cache_result(false);
     }
 
     if !is_connected {
