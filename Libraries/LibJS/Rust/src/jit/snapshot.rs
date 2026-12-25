@@ -1484,8 +1484,7 @@ impl SnapshotBuilder<'_> {
             layout: FrameLayout {
                 number_of_registers: executable.number_of_registers(),
                 registers_and_locals_count: executable.registers_and_locals_count(),
-                number_of_constants: u32::try_from(executable.constants().len())
-                    .expect("the constant count fits in u32"),
+                number_of_constants: executable.constant_count(),
                 number_of_arguments: executable.number_of_arguments(),
             },
             constants: {

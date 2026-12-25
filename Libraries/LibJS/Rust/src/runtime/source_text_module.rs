@@ -723,10 +723,7 @@ impl SourceTextModule {
         assert!(self.has_top_level_await() || self.executable.get().is_some());
 
         let (registers_and_locals_count, constant_count) = match self.executable.get() {
-            Some(executable) => (
-                executable.registers_and_locals_count(),
-                u32::try_from(executable.constants().len()).expect("the constant count fits in u32"),
-            ),
+            Some(executable) => (executable.registers_and_locals_count(), executable.constant_count()),
             None => (0, 0),
         };
 

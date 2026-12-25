@@ -336,8 +336,7 @@ fn deferred_argument_frame_pointer(value: Value) -> Option<u32> {
 
 /// The slot of the first argument of frames of `executable`.
 fn arguments_base_of(executable: &Executable) -> u32 {
-    executable.registers_and_locals_count()
-        + u32::try_from(executable.constants().len()).expect("the constant count fits in u32")
+    executable.argument_index_base()
 }
 
 /// Where `frame_state`, of a frame of `executable`, has the argument `argument`, if it lists it.

@@ -344,7 +344,7 @@ impl Vm {
         }
 
         let registers_and_locals_count = executable.registers_and_locals_count();
-        let constant_count = u32::try_from(executable.constants().len()).expect("constant count fits in u32");
+        let constant_count = executable.constant_count();
 
         // 2. Let scriptContext be a new ECMAScript code execution context.
         let stack = vm.interpreter_stack();
@@ -590,8 +590,7 @@ impl Vm {
         let stack = self.interpreter_stack();
 
         let registers_and_locals_count = callee_executable.registers_and_locals_count();
-        let constant_count =
-            u32::try_from(callee_executable.constants().len()).expect("the constant count fits in u32");
+        let constant_count = callee_executable.constant_count();
         let argument_count = passed_argument_count.max(formal_parameter_count);
 
         let callee_context_pointer = stack.allocate(registers_and_locals_count, constant_count, argument_count)?;

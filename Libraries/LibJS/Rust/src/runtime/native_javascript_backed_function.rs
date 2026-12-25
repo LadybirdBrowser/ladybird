@@ -117,8 +117,7 @@ impl NativeJavaScriptBackedFunction {
         let function = as_native_javascript_backed_function(object);
         let bytecode_executable = function.bytecode_executable(vm)?;
         stack_frame_info.registers_and_locals_count = bytecode_executable.registers_and_locals_count();
-        stack_frame_info.constant_count =
-            u32::try_from(bytecode_executable.constants().len()).expect("the constant count fits in u32");
+        stack_frame_info.constant_count = bytecode_executable.constant_count();
         // NB: This makes room for as many arguments as the function's length, where an ECMAScript function makes room
         //     for its formal parameters. The builtin files only declare functions whose two counts are the same.
         let function_length =

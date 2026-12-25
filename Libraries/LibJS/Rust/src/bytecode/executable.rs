@@ -2135,6 +2135,13 @@ impl Executable {
         self.head.registers_and_locals_count.get()
     }
 
+    /// How many constants there are.
+    /// NB: Calls read this next to the other counts in the head. The slice of the constants keeps its length in front
+    ///     of them, in memory that calls into JIT code need not touch.
+    pub fn constant_count(&self) -> u32 {
+        self.head.registers_and_locals_and_constants_count.get() - self.head.registers_and_locals_count.get()
+    }
+
     pub fn global_variable_cache(&self, index: u32) -> &GlobalVariableCache {
         &self.head.global_variable_caches[index as usize]
     }
