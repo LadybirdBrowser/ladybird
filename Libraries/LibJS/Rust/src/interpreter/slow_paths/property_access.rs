@@ -260,14 +260,23 @@ fn put_by_id_as<A: AccessorCalls>(
     let executable = vm.current_executable();
     let property_key = executable.get_property_key(&instruction.property);
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    // NB: A megamorphic put sees more shapes than its hash tables hold, so it goes through the VM's keyed property
-    //     store cache, which has room for many more.
+    // NB: A megamorphic put sees more shapes than its hash tables hold, so one that they miss goes through the VM's keyed
+    //     property store cache, which has room for many more, but does not hold setters.
     if cache.is_megamorphic()
         && base.is_object()
         && base.as_object().is_cacheable_across_realms()
         && property_key.is_string()
         && put_kind_from_operand(instruction.kind) == PutKind::Normal
     {
+        match put_through_cache(base.as_object(), value, cache, 0, Some(property_key)) {
+            CachedPut::Done => return Ok(A::done()),
+            CachedPut::Accessor(accessor) => {
+                if let Some(setter) = accessor.setter(vm) {
+                    return A::setter(vm, setter, base, value);
+                }
+            }
+            CachedPut::Miss => {}
+        }
         put_by_value_with_keyed_store_cache(vm, pc, base, value, property_key, Some((cache, 0)))?;
         return Ok(A::done());
     }
