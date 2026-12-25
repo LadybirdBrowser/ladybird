@@ -1,5 +1,7 @@
 two-br: (0,5 0x10) (0,25 0x10)
 br-then-text: (0,5 0x10) (0,25 10x10)
+nested-br-then-text: (0,5 0x10) (0,25 20x10)
+nested-br-then-lines: (0,5 0x10) (0,25 10x10) (0,45 20x10)
 text-br-br: (0,5 10x10) (0,25 0x10)
 nested-in-padding: (30,5 0x10)
 nested-in-padding-with-text: (30,5 0x10)
