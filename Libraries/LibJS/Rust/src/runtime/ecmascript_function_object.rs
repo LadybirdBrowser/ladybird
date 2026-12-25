@@ -929,6 +929,12 @@ impl EcmascriptFunctionObject {
         // NB: Callers skip OrdinaryCallBindThis for functions that do not use the supplied receiver, including arrows.
         debug_assert!(self.uses_this() && self.this_mode() != ThisMode::Lexical);
 
+        // OPTIMIZATION: An object is the this value in both of the other modes, and most functions have no environment
+        //               that keeps it.
+        if this_argument.is_object() && !self.shared_data().function_environment_has_this_binding() {
+            return this_argument;
+        }
+
         // 3. Let calleeRealm be F.[[Realm]].
         let callee_realm = self.realm().expect("an ECMAScript function has a realm");
 

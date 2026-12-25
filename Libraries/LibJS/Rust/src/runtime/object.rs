@@ -2797,7 +2797,13 @@ impl Object {
         (self.methods().get_stack_frame_info)(self, vm, info)
     }
 
+    #[inline]
     pub fn function_realm(&self) -> Option<Gc<Realm>> {
+        // OPTIMIZATION: Calls ask for the realm of ECMAScript functions all the time, which does not need the call
+        //               through the method table (see ECMASCRIPT_FUNCTION_OBJECT_METHODS).
+        if self.is_ecmascript_function_object() {
+            return Some(self.shape().realm());
+        }
         (self.methods().function_realm)(self)
     }
 
