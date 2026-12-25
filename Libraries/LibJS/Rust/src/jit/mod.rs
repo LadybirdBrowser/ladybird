@@ -34,12 +34,13 @@ pub use crate::jit_options as options;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use libgc_api::Trace;
 
 use crate::bytecode::executable::Executable;
+use crate::fast_hash::HashMap;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::gc_ref_cell::ref_cell_for_trace;
 use crate::gc::visitor::Visitor;

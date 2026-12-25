@@ -15,13 +15,13 @@
 use core::cell::RefCell;
 use core::ops::Range;
 use core::ptr::NonNull;
-use std::collections::HashMap;
 
 pub use libjs_jit::code::Dependency;
 pub use libjs_jit::snapshot::CellId;
 
 use super::code::CompileState;
 use crate::bytecode::executable::Executable;
+use crate::fast_hash::HashMap;
 use crate::gc::sweep::Sweep;
 use crate::gc::weak::{GcWeak, SweptAfterCollection};
 use crate::interpreter::vm::Vm;

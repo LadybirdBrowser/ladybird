@@ -10,7 +10,6 @@
 use core::num::NonZeroU64;
 use libjs_abi::Builtin;
 use libjs_abi::host_member::HostMember;
-use std::collections::HashMap;
 
 use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, OpCode};
 use libjs_jit::code::ExitKind;
@@ -36,6 +35,7 @@ use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, Prop
 use crate::bytecode::feedback::{CallFeedbackForwarding, CallSite, call_feedback_flags, keyed_feedback_bits};
 use crate::bytecode::instruction::instruction_length_from_bytes;
 use crate::bytecode::{instruction_at, op};
+use crate::fast_hash::HashMap;
 use crate::gc::class::Extends;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::root::MarkedVec;
@@ -1853,7 +1853,7 @@ pub(super) fn capture_snapshot<'d>(
             realm,
             depth: 0,
         }],
-        indices: HashMap::new(),
+        indices: HashMap::default(),
         target,
         compiled_function_fields,
         closure_templates: List::empty(),
@@ -1862,8 +1862,8 @@ pub(super) fn capture_snapshot<'d>(
         environment_templates: Vec::new(),
         bound_arguments: Vec::new(),
         lexical_environment_templates: List::empty(),
-        construct_this_shapes: HashMap::new(),
-        super_constructors: HashMap::new(),
+        construct_this_shapes: HashMap::default(),
+        super_constructors: HashMap::default(),
         iterator_kinds: 0,
     };
     if let Some(function) = function {

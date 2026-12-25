@@ -9,7 +9,6 @@
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ops::ControlFlow;
-use std::collections::HashMap;
 
 use ak::Zone;
 use libgc_api::Trace;
@@ -24,6 +23,7 @@ use super::data_memory::DataMemory;
 use super::entry_table::{JIT_ENTRY_SLOT_MASK, JitEntryTable, NO_JIT_ENTRY_SLOT};
 use super::executable_memory::ExecutableMemory;
 use crate::bytecode::executable::{Executable, PropertyLookupCache, PropertyLookupCacheTier};
+use crate::fast_hash::HashMap;
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::ref_cell_for_trace;
 use crate::gc::owned::{OwnedRefCell, borrow_owned_mut};
@@ -273,7 +273,7 @@ impl JitCode {
     ) -> Self {
         let entry = entry_at(&memory, 0);
         let addresses: Vec<u64> = embedded_cells.iter().map(|cell| cell.as_ptr() as u64).collect();
-        let mut slots = addresses.iter().map(|&address| (address, None)).collect();
+        let mut slots: CellSlots = addresses.iter().map(|&address| (address, None)).collect();
         let (embedded_cells, function_cells) = split_function_cells(embedded_cells, &mut slots, defer_gc);
         // NB: Inlining a particular function embeds it. For calls guarded by shared
         //     code, exits recover the actual closure from the frame. Drop samples
@@ -297,7 +297,7 @@ impl JitCode {
             .collect();
         Self {
             exit_count: Cell::new(0),
-            interpreted_frames: RefCell::new(HashMap::new()),
+            interpreted_frames: RefCell::new(HashMap::default()),
             interpreted_frame_count_to_forget_at: Cell::new(MIN_INTERPRETED_FRAME_COUNT_TO_FORGET_AT),
             memory,
             entry,
@@ -587,7 +587,7 @@ impl JitCode {
         if frames.len() < self.interpreted_frame_count_to_forget_at.get() {
             return;
         }
-        let mut live_frames = HashMap::new();
+        let mut live_frames = HashMap::default();
         vm.for_each_live_execution_context(|frame| {
             if let Some(checks) = frames.remove(&frame.frame_id.get()) {
                 live_frames.insert(frame.frame_id.get(), checks);
@@ -616,6 +616,9 @@ impl JitCode {
     }
 }
 
+/// Where code keeps each cell it embeds, by the address of the cell, or none for a cell without a place yet.
+type CellSlots = HashMap<u64, Option<CellSlot>>;
+
 /// Cells that belong to ECMAScript functions, each with its function (see `JitCode::function_cells`).
 type FunctionCells = Vec<(Gc<CellHeader>, Gc<CellHeader>)>;
 
@@ -623,7 +626,7 @@ type FunctionCells = Vec<(Gc<CellHeader>, Gc<CellHeader>)>;
 /// `JitCode::function_cells`), returning the other embedded cells and those cells, with their functions.
 fn split_function_cells(
     mut embedded_cells: Vec<Gc<CellHeader>>,
-    slots: &mut HashMap<u64, Option<CellSlot>>,
+    slots: &mut CellSlots,
     _defer_gc: &DeferGc<'_>,
 ) -> (Vec<Gc<CellHeader>>, FunctionCells) {
     // The relocation table initially names exactly the embedded cells, with no slots assigned.

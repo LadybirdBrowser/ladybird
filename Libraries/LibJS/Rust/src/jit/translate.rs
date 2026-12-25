@@ -21,7 +21,6 @@
 //!   (`call_site_frames()`, `call_site_frame_arguments()`).
 
 use core::ptr::NonNull;
-use std::collections::HashMap;
 
 use libgc_api::Trace;
 use libjs_abi::register;
@@ -38,6 +37,7 @@ use crate::bytecode::executable::Executable;
 use crate::bytecode::instruction::{OpCode, instruction_length_from_bytes};
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
+use crate::fast_hash::HashMap;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
@@ -213,7 +213,7 @@ impl<'a> SiteValues<'a> {
             root,
             site,
             dump,
-            created: defer_gc.cover(HashMap::new()),
+            created: defer_gc.cover(HashMap::default()),
             remember: false,
             deferred_arguments: None,
         }
