@@ -94,10 +94,10 @@ For day-to-day DOM implementation work, realm decisions should fit in this
 contract:
 
 > Implementation code never mentions realms. Bindings choose realms. You think
-> about global ownership in exactly two situations: (1) a non-`Node` wrappable
-> may be observed from several globals before it is wrapped — override
-> `relevant_global_impl()` and return the owning `Window`, `Document`'s window,
-> or worker global-scope implementation; (2) you mint a `Promise` for later
+> about global ownership in exactly two situations: (1) an object of an
+> interface implemented in Rust may be observed from several globals before it
+> is wrapped — implement `Wrappable::relevant_realm()` and return the realm of
+> its relevant global object; (2) you mint a `Promise` for later
 > resolution — use the promise vending helper for the relevant object or
 > settings object. Everything else — exceptions, return values, events,
 > callbacks — is realm-free in ordinary implementation code.

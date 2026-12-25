@@ -64,8 +64,7 @@ pub(crate) trait Wrappable {
     const EXTRA_WRAPPER_FLAGS: u32 = 0;
 
     /// The realm of the relevant global object of the object, which the wrapper of the object in the main world is
-    /// created in, as Wrappable::relevant_global_impl() decides for a C++ implementation object. Without one, the
-    /// wrapper is created in the realm that first asks for it.
+    /// created in. Without one, the wrapper is created in the realm that first asks for it.
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         None
     }

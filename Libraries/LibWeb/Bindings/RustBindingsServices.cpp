@@ -41,13 +41,7 @@ namespace Web::Bindings {
 // NB: The exports for the C++ callers that need the wrapper of a wrappable, and for the Rust bindings, which wrap it,
 //     declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" {
-Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
 u16 web_bindings_wrappable_interface_name(Wrappable*);
-}
-
-Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable* wrappable)
-{
-    return wrappable->relevant_global_impl().ptr();
 }
 
 u16 web_bindings_wrappable_interface_name(Wrappable* wrappable)

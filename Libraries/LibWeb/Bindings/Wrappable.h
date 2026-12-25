@@ -117,8 +117,6 @@ public:
     virtual Vector<Utf16FlyString> supported_property_names() const;
     virtual bool is_supported_property_name(Utf16FlyString const& name) const;
 
-    [[nodiscard]] virtual GC::Ptr<Wrappable> relevant_global_impl() const { return nullptr; }
-
     static constexpr size_t main_world_wrapper_offset() { return offsetof(Wrappable, m_main_world_wrapper); }
 
     // The class of the node this is, or DOM::NodeClassId::NotANode if it is no node. See DOM/NodeClassId.h. It is the
