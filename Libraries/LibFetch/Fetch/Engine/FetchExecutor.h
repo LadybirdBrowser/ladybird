@@ -38,6 +38,10 @@ public:
     // Drops every command and deferred work that has not started running; one that has started completes.
     void shutdown();
 
+    // Lets go of what the fetches load their network requests through, which can hold roots to cells of the agent's heap.
+    // Called on the engine's thread after shutdown, once nothing runs the fetches on.
+    void release_network_loaders();
+
     [[nodiscard]] KnownHSTSHostProvider& known_hsts_host_provider() const;
     [[nodiscard]] AuthenticationEntries& authentication_entries() const { return m_services.authentication_entries; }
     [[nodiscard]] Infrastructure::PreflightCache& preflight_cache() const { return m_services.preflight_cache; }
