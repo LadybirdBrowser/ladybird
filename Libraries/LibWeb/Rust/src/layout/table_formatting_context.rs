@@ -3704,22 +3704,24 @@ impl<'pass> TableFormattingContext<'pass> {
         let mut row_ranges_of_row_groups = self.row_ranges_of_row_groups().into_iter().peekable();
         for (group, group_box) in &self.row_group_boxes {
             let group = *group;
-            let mut block_start = group_block_offset;
-            let mut block_end = group_block_offset;
-            let mut inline_size = CssPixels::default();
-            let mut has_rows = false;
             let rows_of_group = row_ranges_of_row_groups
                 .next_if(|(group_of_rows, _)| *group_of_rows == group)
                 .map_or(0..0, |(_, rows)| rows);
-            for row_box in &self.row_boxes[rows_of_group] {
+            let block_start = self.row_boxes[rows_of_group.clone()]
+                .first()
+                .map_or(group_block_offset, |row| row.content_offset.get().y);
+            let mut block_end = block_start;
+            let mut inline_size = CssPixels::default();
+            group_block_offset = block_start;
+            for row_index in rows_of_group {
+                let row_box = &self.row_boxes[row_index];
                 let used = &row_box.cells;
-                let row_block_offset = row_box.content_offset.get().y;
-                if !has_rows {
-                    block_start = row_block_offset;
-                    has_rows = true;
-                }
-                block_end = row_block_offset + used.border_box_block_size(false);
                 inline_size = inline_size.max(used.border_box_inline_size(false));
+                if self.rows[row_index].is_collapsed {
+                    continue;
+                }
+                block_end = row_box.content_offset.get().y + used.border_box_block_size(false);
+                group_block_offset = block_end + block_spacing;
             }
             let used = &group_box.cells;
             used.set_content_block_size(block_end - block_start);
@@ -3731,7 +3733,6 @@ impl<'pass> TableFormattingContext<'pass> {
                 inline_offset,
                 block_start,
             );
-            group_block_offset = block_end + if has_rows { block_spacing } else { CssPixels::default() };
         }
         debug_assert!(
             row_ranges_of_row_groups.next().is_none(),

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<style>
+    table { border-spacing: 10px; }
+    td { width: 40px; height: 40px; padding: 0; }
+    tbody tr { visibility: collapse; }
+</style>
+<table>
+    <tbody><tr><td></td></tr></tbody>
+</table>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        const row = document.createElement("tr");
+        row.insertCell();
+        table.prepend(row);
+
+        const group = table.tBodies[0];
+        const top = table.getBoundingClientRect().top;
+        for (const element of [group, group.rows[0]]) {
+            const rect = element.getBoundingClientRect();
+            println(`${element.tagName} top=${rect.top - top} height=${rect.height}`);
+        }
+    });
+</script>
