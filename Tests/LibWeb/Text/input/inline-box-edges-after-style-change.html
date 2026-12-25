@@ -1,0 +1,32 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #block { font: 10px/20px Ahem; }
+</style>
+<div id="block">A<span id="target">BCD</span> <span id="after">E</span></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const block = document.getElementById("block");
+        const target = document.getElementById("target");
+        const after = document.getElementById("after");
+        function textStart(element) {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect().left - block.getBoundingClientRect().left;
+        }
+        function resize(width) {
+            block.style.width = width + "px";
+            println(`${width} B at ${textStart(target)}, E at ${textStart(after)}`);
+        }
+        resize(200);
+        resize(100);
+        target.style.cssText = "padding-left: 10%; margin-right: 5%; border-left: 4px solid; position: relative; left: 3px";
+        resize(100);
+        resize(200);
+        target.style.cssText = "";
+        resize(200);
+        resize(100);
+    });
+</script>

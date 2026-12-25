@@ -24,6 +24,7 @@ pub(crate) struct PreparedInlineContent {
     /// ordered by item and then UTF-16 offset.
     pub(super) soft_wraps: Box<[(u32, std::ops::Range<u32>)]>,
     pub(super) has_soft_hyphen: bool,
+    pub(super) can_resolve_text_directly: bool,
     pub(super) bidi: Option<Box<PreparedBidi>>,
     /// The spaces that text-autospace inserts before text items, ordered by item.
     pub(super) autospace_gaps: Box<[AutospaceGap]>,
@@ -322,6 +323,7 @@ impl InlineContentPreparationBuffers {
             tab_stops: self.tab_stops.drain(..).collect(),
             soft_wraps: self.soft_wraps.drain(..).collect(),
             has_soft_hyphen: std::mem::take(&mut self.has_soft_hyphen),
+            can_resolve_text_directly: false,
             bidi: None,
             autospace_gaps: self.autospace_gaps.drain(..).collect(),
         }
@@ -554,6 +556,10 @@ impl PreparedInlineContent {
             .or_else(|| first_difference("autospace gap", &self.autospace_gaps, &fresh.autospace_gaps))
             .or_else(|| {
                 (self.has_soft_hyphen != fresh.has_soft_hyphen).then(|| "different soft hyphen presence".to_owned())
+            })
+            .or_else(|| {
+                (self.can_resolve_text_directly != fresh.can_resolve_text_directly)
+                    .then(|| "different text item resolution".to_owned())
             })
             .or_else(|| (self.bidi != fresh.bidi).then(|| "different paragraph bidi data".to_owned()))
     }

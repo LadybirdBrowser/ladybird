@@ -1685,15 +1685,17 @@ impl PreparedInlineContent {
         if !context.atomic_items_are_right_to_left {
             context.bidi_paragraphs = self.bidi_paragraphs();
         }
-        // OPTIMIZATION: With only text and no inline boxes or tabs, every item takes its prepared width.
-        //               We can skip looking for atomic inlines and tracking box edges for each item.
-        if self.box_events.is_empty()
-            && self.tab_stops.is_empty()
-            && self.items.iter().all(|item| item.type_() == ItemType::Text)
-        {
+        // With only text and no inline edges or tabs, every item takes its prepared width.
+        // The inline boxes still get placed and contribute their struts and line pieces.
+        if self.can_resolve_text_directly && (self.box_events.is_empty() || !context.pass.is_discarded_run()) {
+            let mut entered_box_model_nodes = Vec::with_capacity(self.box_events.len() / 2);
+            for node in self.box_events.iter().filter_map(InlineBoxEvent::entered_box) {
+                place_entered_inline_box(context, node, Default::default(), Default::default());
+                entered_box_model_nodes.push(node);
+            }
             let items = self.resolved_text_items(0..self.items.len()).collect::<Vec<_>>();
             return InlineLevelIterator {
-                entered_box_model_nodes: Vec::new(),
+                entered_box_model_nodes,
                 empty_inline_boxes: Default::default(),
                 items: ItemQueue::Owned(items.into_iter()),
                 items_kept_for_looking_ahead: 0,
@@ -1801,8 +1803,59 @@ impl<'pass> InlineContentPreparer<'pass> {
                 inline_edge_basis: preparer.bidi.inline_edge_basis,
             }));
         }
+        prepared.can_resolve_text_directly = Self::can_resolve_text_directly(pass, &prepared);
         pass.return_inline_content_preparation_buffers(preparer.buffers);
         prepared
+    }
+
+    /// Check once, while preparing the text. Subsequent layouts may use different
+    /// containing block sizes, so no metrics may depend on a percentage basis.
+    fn can_resolve_text_directly(pass: &LayoutPass<'_>, prepared: &PreparedInlineContent) -> bool {
+        if !prepared.tab_stops.is_empty() || !prepared.items.iter().all(|item| item.type_() == ItemType::Text) {
+            return false;
+        }
+        for event in &prepared.box_events {
+            if event.position() != InlineBoxEvent::position_at(event.item_index(), false) {
+                return false;
+            }
+            let Some(node) = event.entered_box() else {
+                // NB: The walk looks one node ahead. A box can open and close at the same
+                //     item and still contain it. Leave empty boxes to the resolver.
+                if event.leaves_before_item() || event.item_index() == prepared.items.len() {
+                    return false;
+                }
+                continue;
+            };
+            if prepared.empty_inline_bidi_position(node).is_some() {
+                return false;
+            }
+            let facts = NodeFacts::new(pass, node);
+            let style = facts.style();
+            // Ruby also qualifies as flow inside, but needs to be grouped into columns.
+            if style.display() != FfiDisplay::inline()
+                || !style.width().is_auto()
+                || !style.height().is_auto()
+                || style.position() != crate::css::css_enums::positioning::STATIC
+                || facts.insets_use_anchor_functions()
+                || style.margin_left().contains_percentage()
+                || style.margin_right().contains_percentage()
+                || style.margin_top().contains_percentage()
+                || style.margin_bottom().contains_percentage()
+                || style.padding_left().contains_percentage()
+                || style.padding_right().contains_percentage()
+                || style.padding_top().contains_percentage()
+                || style.padding_bottom().contains_percentage()
+            {
+                return false;
+            }
+            // cells_before_sizing leaves both auto sizes indefinite for an inline.
+            let mut sides = used_values::RootInputCells::default();
+            sides.resolve_box_model(&style, CssPixels::default());
+            if sides != used_values::RootInputCells::default() {
+                return false;
+            }
+        }
+        true
     }
 
     fn style(&self, node: Node) -> StyleValues<'pass> {
@@ -3512,6 +3565,16 @@ fn lay_out_entered_inline_box(
     let basis = constraints.inline_basis();
     sides.resolve_box_model(&style, basis);
     let insets = context.compute_inset(node);
+    place_entered_inline_box(context, node, sides, insets);
+    (sides, style.display())
+}
+
+fn place_entered_inline_box(
+    context: &inline_formatting_context::InlineFormattingContext<'_>,
+    node: Node,
+    sides: used_values::RootInputCells,
+    insets: abspos_engine::InFlowBoxInsets,
+) {
     context.keep_entered_inline_box(node, sides, insets);
     if context.run.fragments.is_some() && context.run.fragmentainer.is_none() {
         formatting_context::place_child(
@@ -3527,7 +3590,6 @@ fn lay_out_entered_inline_box(
             None,
         );
     }
-    (sides, style.display())
 }
 
 struct SharedInlineItems {
