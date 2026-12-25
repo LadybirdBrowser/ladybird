@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<style>
+    .lines { display: flow-root; width: 100px; line-height: 20px; font-size: 10px; }
+    .lines div { display: inline-block; width: 50px; height: 20px; }
+    .lines .tall { height: 40px; }
+</style>
+<script src="include.js"></script>
+<body></body>
+<script>
+    const markup = `<div class="lines"><div class="tall"></div><div id="aligned"></div><div></div><div></div><div></div><div id="last"></div></div>`;
+    const spanMarkup = `<div class="lines"><div class="tall"></div><div id="aligned"></div><div></div><div></div><span><div></div><div id="last"></div></span></div>`;
+
+    const align = () => { document.getElementById("aligned").style.verticalAlign = "top"; };
+    const remove = () => { document.getElementById("last").remove(); };
+    const append = () => { document.querySelector(".lines").append(document.createElement("div")); };
+    const measure = () => {
+        const lines = document.querySelector(".lines");
+        const top = lines.getBoundingClientRect().top;
+        const tops = [...lines.querySelectorAll("div")].map(box => box.getBoundingClientRect().top - top);
+        return `${tops.join(",")} height ${lines.offsetHeight}`;
+    };
+
+    function check(name, initialMarkup, changes) {
+        document.body.innerHTML = initialMarkup;
+        measure();
+        for (const change of changes)
+            change();
+        const incremental = measure();
+
+        // The same tree, laid out from scratch.
+        const copy = document.querySelector(".lines").outerHTML;
+        document.body.innerHTML = "";
+        document.body.offsetHeight;
+        document.body.innerHTML = copy;
+        const fresh = measure();
+        println(`${name}: ${incremental === fresh ? "same as fresh layout" : `got ${incremental}, expected ${fresh}`}`);
+    }
+
+    test(() => {
+        for (const [where, initialMarkup] of [["in the block", markup], ["in a span", spanMarkup]]) {
+            check(`${where}: remove`, initialMarkup, [remove]);
+            check(`${where}: align`, initialMarkup, [align]);
+            check(`${where}: remove, align`, initialMarkup, [remove, align]);
+            check(`${where}: align, remove`, initialMarkup, [align, remove]);
+            check(`${where}: append, align`, initialMarkup, [append, align]);
+            check(`${where}: align, append`, initialMarkup, [align, append]);
+            check(`${where}: append, remove, align`, initialMarkup, [append, remove, align]);
+            check(`${where}: align, append, remove`, initialMarkup, [align, append, remove]);
+            check(`${where}: remove, layout, align, append`, initialMarkup, [remove, measure, align, append]);
+            check(`${where}: align, layout, append, remove`, initialMarkup, [align, measure, append, remove]);
+        }
+    });
+</script>

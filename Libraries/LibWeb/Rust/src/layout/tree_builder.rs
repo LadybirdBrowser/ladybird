@@ -702,7 +702,7 @@ pub(crate) fn detach_remaining_rows_for_removal(
                 }
                 let list_box = list_box_of_entry(arena, arena.list_entry_top_row(row));
                 if !list_box.is_invalid() {
-                    arena.set_needs_layout_update(list_box, true);
+                    arena.set_needs_layout_update_for_child_list_change(list_box, true);
                 }
             }
         }

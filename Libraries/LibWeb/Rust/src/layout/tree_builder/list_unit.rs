@@ -1446,7 +1446,9 @@ fn invalidate_layout_for_list_change(
         ListChange::Unchanged => {}
         ListChange::InsertedOnly => state.rebuilt_subtree_roots.extend(new_top_rows.iter().copied()),
         // NB: Boxes that left the list leave the boxes that stay as they were, so the list's box lays out again with them.
-        ListChange::RemovedOnly => host.arena_mut().set_needs_layout_update(root, true),
+        ListChange::RemovedOnly => host
+            .arena_mut()
+            .set_needs_layout_update_for_child_list_change(root, true),
         ListChange::Restructured => {
             host.arena_mut().note_child_list_restructured(root);
             state.rebuilt_subtree_roots.push(root);
@@ -1623,7 +1625,8 @@ pub(super) fn split_first_letter_again(host: &mut TreeBuilderHost<'_>, owner: St
         host.arena_mut().detach_child(parent, first_letter);
         host.free_subtree(first_letter);
         host.arena_mut().note_child_list_restructured(parent);
-        host.arena_mut().set_needs_layout_update(parent, true);
+        host.arena_mut()
+            .set_needs_layout_update_for_child_list_change(parent, true);
     }
     if let FirstLetterSearch::Found(target) = find_first_letter_in_block(host, owner_row) {
         create_first_letter_boxes(host, owner, target);
@@ -1633,7 +1636,8 @@ pub(super) fn split_first_letter_again(host: &mut TreeBuilderHost<'_>, owner: St
         if !first_letter.is_invalid() {
             let parent = host.parent(first_letter);
             host.arena_mut().note_child_list_restructured(parent);
-            host.arena_mut().set_needs_layout_update(parent, true);
+            host.arena_mut()
+                .set_needs_layout_update_for_child_list_change(parent, true);
         }
     }
 }

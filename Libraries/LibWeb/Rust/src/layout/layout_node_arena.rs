@@ -680,17 +680,36 @@ impl SlotMetadata {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What a change does to the boxes above it, the lesser first: line reuse keeps lines across the first, and none across
+/// the second.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum AncestorInvalidation {
-    StructuralChanges(u32),
+    /// A child list changed, or its box was marked for layout because it did.
+    ChildListChange,
     ContentChange,
 }
 
 /// Whether a walk up from a change resets the cached intrinsic sizes of the boxes it reaches.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum AncestorIntrinsicSizes {
-    Reset,
     Kept,
+    Reset,
+}
+
+/// An ancestor that walks up from changes reached, and the most they did from there up.
+#[derive(Clone, Copy)]
+struct InvalidatedAncestor {
+    node: NodeSlotId,
+    invalidation: AncestorInvalidation,
+    intrinsic_sizes: AncestorIntrinsicSizes,
+}
+
+impl InvalidatedAncestor {
+    const NONE: Self = Self {
+        node: NodeSlotId::INVALID,
+        invalidation: AncestorInvalidation::ChildListChange,
+        intrinsic_sizes: AncestorIntrinsicSizes::Kept,
+    };
 }
 
 pub(crate) type ShellFactory = (*mut c_void, unsafe extern "C" fn(*mut c_void, NodeSlotId, NodeKind));
@@ -1517,8 +1536,9 @@ pub(crate) struct LayoutNodeArena {
     next_rows_built_for_same_node: ForkVec<NodeSlotId>,
     /// What writes since the layout stage last looked did to the boxes its run memos hold entries of.
     memo_invalidations: super::memo_invalidations::MemoInvalidations,
-    /// Recent ancestors whose path to the root was already invalidated by this content sync.
-    ancestors_invalidated_during_sync: Option<[NodeSlotId; 16]>,
+    /// Some of the ancestors that walks reached since the layout stage last took the memo invalidations, each at the
+    /// place its slot gives it.
+    recently_invalidated_ancestors: [InvalidatedAncestor; 16],
     /// How many slots the arena held when the layout stage last took the memo invalidations. A box in a slot past
     /// them was made since.
     slots_when_memo_invalidations_were_taken: u32,
@@ -1742,7 +1762,7 @@ impl LayoutNodeArena {
             paint_fact_writes: 0,
             next_rows_built_for_same_node: ForkVec::default(),
             memo_invalidations: Default::default(),
-            ancestors_invalidated_during_sync: None,
+            recently_invalidated_ancestors: [InvalidatedAncestor::NONE; _],
             slots_when_memo_invalidations_were_taken: 0,
             layout_trace: super::trace::TraceRecord::default(),
             tree_build_allocations: None,
@@ -1835,6 +1855,7 @@ impl LayoutNodeArena {
         }
         self.slots_when_memo_invalidations_were_taken =
             u32::try_from(self.slot_metadata.len()).expect("layout node arena exhausted its slot ID space");
+        self.forget_recently_invalidated_ancestors();
         std::mem::take(&mut self.memo_invalidations)
     }
 
@@ -7181,6 +7202,11 @@ impl LayoutNodeArena {
         self.invalidate_ancestors_for_change_below(parent, invalidation, ancestor_intrinsic_sizes);
     }
 
+    /// Has the next walks go all the way up, as the ancestors reached before are not all the boxes above a change now.
+    fn forget_recently_invalidated_ancestors(&mut self) {
+        self.recently_invalidated_ancestors = [InvalidatedAncestor::NONE; _];
+    }
+
     pub(super) fn invalidate_ancestors_for_change_below(
         &mut self,
         mut ancestor: NodeSlotId,
@@ -7188,24 +7214,36 @@ impl LayoutNodeArena {
         mut intrinsic_sizes: AncestorIntrinsicSizes,
     ) {
         while !ancestor.is_invalid() {
-            if invalidation == AncestorInvalidation::ContentChange
-                && intrinsic_sizes == AncestorIntrinsicSizes::Kept
-                && let Some(recent) = &mut self.ancestors_invalidated_during_sync
-            {
-                // A previous walk did everything this one would do from here up. A collision
-                // just makes us walk farther. Always count structural changes separately and
-                // keep walking as long as we have intrinsic sizes to reset.
-                let slot = ancestor.slot_index() as usize % recent.len();
-                if recent[slot] == ancestor {
-                    break;
-                }
-                recent[slot] = ancestor;
+            if self.ancestor_is_already_invalidated(ancestor, invalidation, intrinsic_sizes) {
+                break;
             }
             ancestor = self.invalidate_ancestor_for_change_below(ancestor, invalidation, &mut intrinsic_sizes);
         }
     }
 
-    /// Invalidates one ancestor and returns its parent. Once a box contains the size change,
+    /// Whether walks for earlier changes already did everything that a walk for this one would do from `ancestor` up.
+    // OPTIMIZATION: Changes tend to arrive together, below the same ancestors. Nothing stores a fragment cache epoch or
+    //               a memo entry before the layout stage takes the memo invalidations, and a subtree that moves
+    //               meanwhile makes the arena forget these ancestors.
+    pub(super) fn ancestor_is_already_invalidated(
+        &self,
+        ancestor: NodeSlotId,
+        invalidation: AncestorInvalidation,
+        intrinsic_sizes: AncestorIntrinsicSizes,
+    ) -> bool {
+        let recent = &self.recently_invalidated_ancestors;
+        let recent = recent[ancestor.slot_index() as usize % recent.len()];
+        // NB: Line trimming and MathML layout facts, which the walk resets too, are brought up to date before the stage
+        //     takes the memo invalidations.
+        recent.node == ancestor
+            && recent.invalidation >= invalidation
+            && recent.intrinsic_sizes >= intrinsic_sizes
+            && self.text_box_trim.is_empty()
+            && self.math_layout_facts.is_empty()
+    }
+
+    /// Invalidates one ancestor and returns its parent. The caller walks on from there, until it reaches the root or an
+    /// ancestor that ancestor_is_already_invalidated() answers for. Once a box contains the size change,
     /// ancestors farther up no longer need to reset their intrinsic sizes.
     pub(super) fn invalidate_ancestor_for_change_below(
         &mut self,
@@ -7213,6 +7251,16 @@ impl LayoutNodeArena {
         invalidation: AncestorInvalidation,
         intrinsic_sizes: &mut AncestorIntrinsicSizes,
     ) -> NodeSlotId {
+        let place = ancestor.slot_index() as usize % self.recently_invalidated_ancestors.len();
+        let recent = &mut self.recently_invalidated_ancestors[place];
+        if recent.node != ancestor {
+            *recent = InvalidatedAncestor {
+                node: ancestor,
+                ..InvalidatedAncestor::NONE
+            };
+        }
+        recent.invalidation = recent.invalidation.max(invalidation);
+        recent.intrinsic_sizes = recent.intrinsic_sizes.max(*intrinsic_sizes);
         let data = self.data(ancestor);
         let reset_intrinsic_sizes =
             *intrinsic_sizes == AncestorIntrinsicSizes::Reset && super::node_facts::kind_is_box(data.kind.get());
@@ -7243,11 +7291,7 @@ impl LayoutNodeArena {
         reset_intrinsic_sizes: bool,
     ) {
         let epoch = self.unpublished_facts_mut(node).fragment_cache_epoch;
-        let changes = match invalidation {
-            AncestorInvalidation::ContentChange => 1,
-            AncestorInvalidation::StructuralChanges(count) => count,
-        };
-        let (next_epoch, wrapped) = epoch.overflowing_add(changes);
+        let (next_epoch, wrapped) = epoch.overflowing_add(1);
         *epoch = next_epoch;
         if wrapped {
             self.paintable_rows.invalidate_committed_geometry(node.slot_index());
@@ -7264,7 +7308,7 @@ impl LayoutNodeArena {
             self.math_layout_facts.insert(node, MathLayoutFacts::new(facts.kind));
         }
         self.memo_invalidations
-            .note_fragment_cache_epoch_bumped(node, invalidation, reset_intrinsic_sizes);
+            .note_fragment_cache_epoch_bumped(node, next_epoch, invalidation, reset_intrinsic_sizes);
     }
 
     pub(crate) fn invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(&mut self, node: NodeSlotId) {
@@ -7288,6 +7332,7 @@ impl LayoutNodeArena {
         self.link_child(parent, child, before);
         self.assign_pre_order_labels_to_inserted_subtree(parent, child);
         self.note_layout_subtree_attached(child);
+        self.forget_recently_invalidated_ancestors();
         self.note_child_attached(parent, child);
     }
 
@@ -7366,7 +7411,7 @@ impl LayoutNodeArena {
         parent_may_be_seen_by_layout: bool,
     ) {
         if parent_may_be_seen_by_layout {
-            self.note_children_attached_to_built_parent(parent, 1);
+            self.note_children_attached_to_built_parent(parent);
         }
         self.derive_facts_of_attached_node_with(
             child,
@@ -7377,7 +7422,7 @@ impl LayoutNodeArena {
     }
 
     /// Notes what attaching children to `parent`, a box a layout pass may have seen, changes for the boxes above.
-    pub(super) fn note_children_attached_to_built_parent(&mut self, parent: NodeSlotId, count: u32) {
+    pub(super) fn note_children_attached_to_built_parent(&mut self, parent: NodeSlotId) {
         // OPTIMIZATION: A parent in a slot the arena grew by since the layout stage last took the memo invalidations
         //               was made since: no layout pass has seen it, so the stage's memos hold no entry of it and
         //               nothing holds its fragment cache epoch. Linking it into the tree notes, or noted, the change
@@ -7387,7 +7432,7 @@ impl LayoutNodeArena {
             // NB: The list's change marks the parent for layout, which resets its intrinsic sizes.
             self.invalidate_self_and_ancestors(
                 parent,
-                AncestorInvalidation::StructuralChanges(count),
+                AncestorInvalidation::ChildListChange,
                 AncestorIntrinsicSizes::Kept,
             );
         }
@@ -7465,7 +7510,7 @@ impl LayoutNodeArena {
         self.unlink_child(parent, child);
         self.invalidate_self_and_ancestors(
             parent,
-            AncestorInvalidation::StructuralChanges(1),
+            AncestorInvalidation::ChildListChange,
             AncestorIntrinsicSizes::Reset,
         );
     }
@@ -7909,10 +7954,6 @@ pub(crate) fn known_layout_staleness(host: &DocumentHost) -> KnownLayoutStalenes
 
 /// Refreshes text content, replaced-content facts and line trimming ahead of a pass that caches them.
 pub(crate) fn sync_enrolled_content_for_layout(arena: &mut LayoutNodeArena) {
-    // Text and replaced content arrive together, often under the same ancestors. The tree
-    // stays put and no layout can reuse a fragment between these publications, so one
-    // content change to a common ancestor invalidates it for all of them.
-    arena.ancestors_invalidated_during_sync = Some([NodeSlotId::INVALID; _]);
     // A built row can already have been rendered or enrolled individually. In either
     // case ensure_text_content sees the up-to-date key after the first sync.
     let built = arena.built_text_rows_awaiting_sync.take_rows();
@@ -7931,7 +7972,6 @@ pub(crate) fn sync_enrolled_content_for_layout(arena: &mut LayoutNodeArena) {
         super::rendered_text::ensure_text_content(arena, node);
     }
     arena.sync_enrolled_replaced_content_facts();
-    arena.ancestors_invalidated_during_sync = None;
     if !arena.pending_text_box_trim.is_empty() {
         arena.sync_text_box_trim();
     }
@@ -8921,7 +8961,7 @@ mod tests {
     }
 
     #[test]
-    fn content_sync_only_combines_walks_that_have_no_more_intrinsic_sizes_to_reset() {
+    fn walks_for_content_changes_stop_where_an_earlier_one_did_as_much() {
         let mut arena = LayoutNodeArena::new();
         let parent = arena.allocate_for_test().slot;
         let a = arena.allocate_for_test().slot;
@@ -8941,7 +8981,6 @@ mod tests {
             .intrinsic_size_caches
             .max_content_block_size_cache_put(parent, key, measurement);
 
-        arena.ancestors_invalidated_during_sync = Some([NodeSlotId::INVALID; _]);
         let epoch = |arena: &LayoutNodeArena| arena.data(parent).fragment_cache_epoch;
         let initial = epoch(&arena);
         arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(a);
@@ -8955,8 +8994,13 @@ mod tests {
             Some(measurement)
         );
 
-        arena.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(b);
+        arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(a);
         assert_eq!(epoch(&arena), initial + 2);
+        arena.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(b);
+        assert_eq!(epoch(&arena), initial + 3);
+        arena.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(a);
+        arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(a);
+        assert_eq!(epoch(&arena), initial + 3);
         scratch.apply_memo_invalidations(&mut arena);
         assert_eq!(
             scratch
@@ -8965,9 +9009,20 @@ mod tests {
             None
         );
 
-        arena.ancestors_invalidated_during_sync = None;
         arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(a);
-        assert_eq!(epoch(&arena), initial + 3);
+        assert_eq!(epoch(&arena), initial + 4);
+        scratch.apply_memo_invalidations(&mut arena);
+
+        // A content change does more than a child list change, so only the latter stops at the other.
+        for (invalidation, expected) in [
+            (super::AncestorInvalidation::ChildListChange, initial + 5),
+            (super::AncestorInvalidation::ChildListChange, initial + 5),
+            (super::AncestorInvalidation::ContentChange, initial + 6),
+            (super::AncestorInvalidation::ChildListChange, initial + 6),
+        ] {
+            arena.invalidate_self_and_ancestors(b, invalidation, super::AncestorIntrinsicSizes::Kept);
+            assert_eq!(epoch(&arena), expected);
+        }
     }
 
     #[test]
@@ -9004,14 +9059,6 @@ mod tests {
         *arena.unpublished_facts_mut(node).fragment_cache_epoch = u32::MAX;
         arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(node);
         assert_eq!(arena.data(node).fragment_cache_epoch, 0);
-        assert_eq!(current(&arena), None);
-
-        // A batch can cross zero without ending at zero.
-        *arena.unpublished_facts_mut(node).fragment_cache_epoch = 1;
-        commit_from_layout(&mut arena);
-        *arena.unpublished_facts_mut(node).fragment_cache_epoch = u32::MAX;
-        arena.invalidate_one(node, super::AncestorInvalidation::StructuralChanges(2), false);
-        assert_eq!(arena.data(node).fragment_cache_epoch, 1);
         assert_eq!(current(&arena), None);
     }
 

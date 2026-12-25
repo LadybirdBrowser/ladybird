@@ -449,7 +449,6 @@ pub(crate) struct FcRunCacheEntry {
     validity: FcRunCacheValidity,
     pub(super) result: formatting_context::LayoutResult,
     last_used_at_layout_commit: LastUse,
-    structural_epoch_bumps_when_stored: u32,
 }
 
 // NB: The run cache keeps an entry for most boxes, so this keeps each entry in the allocator's 384 byte size class.
@@ -564,10 +563,13 @@ fn same_allocation<T>(left: Option<&std::sync::Arc<T>>, right: Option<&std::sync
     }
 }
 
+/// The fragment cache epochs of a box that only changes of child lists, its own or ones below it, moved it through
+/// since the first.
 #[derive(Clone, Copy, Default)]
-struct InlineLayoutDamage {
+struct ChildListChanges {
     generation: u8,
-    structural_epoch_bumps: u32,
+    first_epoch: u32,
+    last_epoch: u32,
 }
 
 /// How many entries a box keeps beside its latest one and the one whose fragments it committed, the newest first.
@@ -632,7 +634,7 @@ pub(crate) struct FcRunCacheStore {
     /// Written in place, while a fork of the arena reads them as they were when it was made.
     slots: super::pass_column::ForkSharedRows<FcRunCacheSlot>,
     /// Noted between passes, and only read during one.
-    inline_layout_damage: crate::fork_vec::ForkVec<InlineLayoutDamage>,
+    child_list_changes: crate::fork_vec::ForkVec<ChildListChanges>,
     queued_for_sweep: super::pass_column::PassFlags,
 }
 
@@ -658,13 +660,13 @@ impl FcRunCacheStore {
                 bytes += first;
             }
             bytes
-        }) + self.inline_layout_damage.row_bytes()
+        }) + self.child_list_changes.row_bytes()
     }
 
     pub(super) fn fork(&self) -> Self {
         Self {
             slots: self.slots.fork(),
-            inline_layout_damage: self.inline_layout_damage.clone(),
+            child_list_changes: self.child_list_changes.clone(),
             queued_for_sweep: super::pass_column::PassFlags::default(),
         }
     }
@@ -714,6 +716,7 @@ impl FcRunCacheStore {
 
     /// The first entry of `slot` that `answers`, trying the one whose fragments the box committed first, then the
     /// latest, then the earlier ones newest first. A matching entry stays stored and hands out a shared handle.
+    #[cfg(test)]
     fn first_entry_where(
         &self,
         slot: u32,
@@ -754,86 +757,65 @@ impl FcRunCacheStore {
         self.slots.reset_row_where(slot as usize, |entries| {
             entries.latest.is_some() || entries.committed.is_some() || !entries.earlier.is_empty()
         });
-        self.forget_inline_layout_damage(slot);
+        self.forget_child_list_changes(slot);
     }
 
-    pub(crate) fn note_inline_layout_damage(&mut self, box_: Node, changes: u32) {
+    /// Notes that only changes of child lists moved the fragment cache epoch of `box_` from `first_epoch` on to
+    /// `last_epoch`.
+    pub(crate) fn note_child_list_changes(&mut self, box_: Node, first_epoch: u32, last_epoch: u32) {
         if !self.slot_holds_entries(box_.slot_index()) {
             return;
         }
-        let damage = &mut self.inline_layout_damage;
-        if damage.len() <= box_.slot_index() as usize {
-            damage.resize_with_default(box_.slot_index() as usize + 1);
+        let rows = &mut self.child_list_changes;
+        if rows.len() <= box_.slot_index() as usize {
+            rows.resize_with_default(box_.slot_index() as usize + 1);
         }
-        let entry = &mut damage[box_.slot_index() as usize];
-        if entry.generation != box_.generation() {
-            *entry = InlineLayoutDamage {
-                generation: box_.generation(),
-                structural_epoch_bumps: changes,
-            };
-        } else {
-            entry.structural_epoch_bumps = entry.structural_epoch_bumps.wrapping_add(changes);
+        let changes = &mut rows[box_.slot_index() as usize];
+        // NB: A change of anything else is not noted here, but it leaves a gap between the epochs.
+        if changes.generation != box_.generation() || changes.last_epoch != first_epoch {
+            changes.generation = box_.generation();
+            changes.first_epoch = first_epoch;
         }
+        changes.last_epoch = last_epoch;
     }
 
-    /// How many structural changes the inline content of `box_` saw while it held entries, which an entry tells apart
-    /// from those before its run by the count when it was stored.
-    fn structural_epoch_bumps_of(&self, box_: Node) -> u32 {
-        self.inline_layout_damage
-            .get(box_.slot_index() as usize)
-            .filter(|damage| damage.generation == box_.generation())
-            .map_or(0, |damage| damage.structural_epoch_bumps)
-    }
-
-    fn forget_inline_layout_damage(&mut self, slot: u32) {
-        if let Some(damage) = self.inline_layout_damage.get_mut(slot as usize) {
-            *damage = InlineLayoutDamage::default();
+    fn forget_child_list_changes(&mut self, slot: u32) {
+        if let Some(changes) = self.child_list_changes.get_mut(slot as usize) {
+            *changes = ChildListChanges::default();
         }
     }
 
-    /// A stale entry survives until the sweep after the pass, allowing structural inline damage to use its line data
-    /// during the fresh run.
+    /// The entry of `box_` that would answer for `key` if only child lists had not changed since it was stored. A stale
+    /// entry survives until the sweep after the pass, so the fresh run can use its line data.
     fn structurally_damaged_entry(
         &self,
         box_: Node,
         validity: FcRunCacheValidity,
         key: &LayoutRequest,
     ) -> Option<std::sync::Arc<FcRunCacheEntry>> {
-        let structural_epoch_bumps = self.structural_epoch_bumps_of(box_);
-        let entry_was_damaged_since_stored = |entry: &FcRunCacheEntry| {
-            let structural_epoch_bumps_since_stored =
-                structural_epoch_bumps.wrapping_sub(entry.structural_epoch_bumps_when_stored);
-            entry.result.fragment.is_some()
-                && structural_epoch_bumps_since_stored != 0
-                && entry.validity.slot_generation == validity.slot_generation
-                && entry.key.matches(
-                    key,
-                    entry
-                        .result
-                        .observed
-                        .never_observed
-                        .accepted_when_reusing_stale_line_data_after_structural_inline_damage(),
-                )
-                // Each child-list edit bumps once when topology changes and once
-                // when the parent is marked for layout-tree-update layout.
-                && validity
-                    .fragment_cache_epoch
-                    .wrapping_sub(entry.validity.fragment_cache_epoch)
-                    == structural_epoch_bumps_since_stored
-                        .checked_mul(2)
-                        .expect("inline layout damage epoch delta overflowed")
-        };
-        if structural_epoch_bumps == 0 {
-            debug_assert!(
-                self.first_entry_where(box_.slot_index(), entry_was_damaged_since_stored)
-                    .is_none()
-            );
-            return None;
-        }
+        let changes = self
+            .child_list_changes
+            .get(box_.slot_index() as usize)
+            .filter(|changes| {
+                changes.generation == box_.generation() && changes.last_epoch == validity.fragment_cache_epoch
+            })?;
+        let epochs_since_first = |epoch: u32| epoch.wrapping_sub(changes.first_epoch);
         self.first_entry_where_summary_allows(
             box_.slot_index(),
             |summary| summary.holds_fragments && summary.slot_generation == validity.slot_generation,
-            entry_was_damaged_since_stored,
+            |entry| {
+                entry.result.fragment.is_some()
+                    && entry.validity.slot_generation == validity.slot_generation
+                    && epochs_since_first(entry.validity.fragment_cache_epoch) < epochs_since_first(changes.last_epoch)
+                    && entry.key.matches(
+                        key,
+                        entry
+                            .result
+                            .observed
+                            .never_observed
+                            .accepted_when_reusing_stale_line_data_after_structural_inline_damage(),
+                    )
+            },
         )
     }
 
@@ -842,11 +824,10 @@ impl FcRunCacheStore {
     fn store(
         &self,
         box_: Node,
-        mut entry: FcRunCacheEntry,
+        entry: FcRunCacheEntry,
         is_committed: impl Fn(&FcRunCacheEntry) -> bool,
     ) -> std::sync::Arc<FcRunCacheEntry> {
         let slot = box_.slot_index();
-        entry.structural_epoch_bumps_when_stored = self.structural_epoch_bumps_of(box_);
         let stored = self.slots.with_row_mut(slot as usize, |entries| {
             entries.earlier.retain(|earlier| earlier.key != entry.key);
             let mut displaced = entries.committed.take_if(|committed| committed.key == entry.key);
@@ -890,7 +871,7 @@ impl FcRunCacheStore {
     ) {
         let Self {
             slots,
-            inline_layout_damage,
+            child_list_changes,
             queued_for_sweep,
         } = self;
         queued_for_sweep.retain_raised_flags(|slot| {
@@ -931,9 +912,9 @@ impl FcRunCacheStore {
             entries.refresh_summaries();
             if entries.latest.is_none()
                 && entries.committed.is_none()
-                && let Some(damage) = inline_layout_damage.get_mut(slot as usize)
+                && let Some(changes) = child_list_changes.get_mut(slot as usize)
             {
-                *damage = InlineLayoutDamage::default();
+                *changes = ChildListChanges::default();
             }
             may_go_unused
         });
@@ -1133,7 +1114,6 @@ impl FcRunCacheAttempt {
                         validity,
                         result,
                         last_used_at_layout_commit: LastUse::at(pass.arena().layout_commit_count()),
-                        structural_epoch_bumps_when_stored: 0,
                     },
                     |entry| entry.holds_committed_fragments(pass.arena(), box_),
                 ));
@@ -1153,7 +1133,6 @@ impl FcRunCacheAttempt {
             validity,
             result,
             last_used_at_layout_commit: LastUse::at(pass.arena().layout_commit_count()),
-            structural_epoch_bumps_when_stored: 0,
         };
         formatting_context::LayoutResultHandle::Stored(
             store().store(box_, entry, |entry| entry.holds_committed_fragments(pass.arena(), box_)),
@@ -1271,7 +1250,6 @@ mod tests {
                 residue: None,
             },
             last_used_at_layout_commit: LastUse::at(layout_commit_count),
-            structural_epoch_bumps_when_stored: 0,
         }
     }
 
@@ -1574,89 +1552,90 @@ mod tests {
     }
 
     #[test]
-    fn queued_memo_invalidations_count_structural_changes_only_while_the_box_holds_entries() {
+    fn an_entry_supplies_its_lines_only_while_nothing_but_child_lists_changed() {
         use crate::layout::in_flow_block_cache::InFlowBlockCacheStore;
-        use crate::layout::layout_node_arena::AncestorInvalidation::{ContentChange, StructuralChanges};
+        use crate::layout::layout_node_arena::AncestorInvalidation::{self, ChildListChange, ContentChange};
         use crate::layout::memo_invalidations::MemoInvalidations;
-        let mut store = FcRunCacheStore::for_test();
-        let mut in_flow_block_cache = InFlowBlockCacheStore::default();
-        let mut text_memos = crate::layout::rendered_text::TextMemos::default();
-        let mut prepared_inline_content = crate::layout::prepared_inline_content::PreparedInlineContentMemos::default();
-        let mut intrinsic_size_caches = crate::layout::layout_node_arena::IntrinsicSizeCaches::default();
         let node = Node::new(0, 1);
-        let mut notes = MemoInvalidations::default();
-        notes.note_fragment_cache_epoch_bumped(node, StructuralChanges(1), false);
-        notes.apply_to(
-            &mut store,
-            &mut in_flow_block_cache,
-            &mut text_memos,
-            &mut prepared_inline_content,
-            &mut intrinsic_size_caches,
-        );
-        assert_eq!(store.structural_epoch_bumps_of(node), 0);
+        let apply = |store: &mut FcRunCacheStore, changes: &[(u32, AncestorInvalidation)]| {
+            let mut notes = MemoInvalidations::default();
+            for &(epoch, invalidation) in changes {
+                notes.note_fragment_cache_epoch_bumped(node, epoch, invalidation, false);
+            }
+            notes.apply_to(
+                store,
+                &mut InFlowBlockCacheStore::default(),
+                &mut crate::layout::rendered_text::TextMemos::default(),
+                &mut crate::layout::prepared_inline_content::PreparedInlineContentMemos::default(),
+                &mut crate::layout::layout_node_arena::IntrinsicSizeCaches::default(),
+            );
+        };
+        // The epoch when the entry was stored that supplies its lines to a run at `epoch`, if any.
+        let supplying = |store: &FcRunCacheStore, epoch: u32, width: i64| {
+            let validity = FcRunCacheValidity {
+                slot_generation: 1,
+                fragment_cache_epoch: epoch,
+            };
+            store
+                .structurally_damaged_entry(node, validity, &at(width))
+                .map(|entry| entry.validity.fragment_cache_epoch)
+        };
+        let store_at = |store: &mut FcRunCacheStore, epoch: u32, width: i64| {
+            store.store(
+                node,
+                entry(at(width), epoch, Some(root_with_a_descendant()), 0),
+                nothing_is_committed,
+            );
+        };
 
-        store.store(
-            node,
-            entry(at(100), 1, Some(root_with_a_descendant()), 0),
-            nothing_is_committed,
-        );
-        let mut notes = MemoInvalidations::default();
-        notes.note_fragment_cache_epoch_bumped(node, StructuralChanges(3), false);
-        notes.note_fragment_cache_epoch_bumped(node, ContentChange, false);
-        notes.note_fragment_cache_epoch_bumped(node, StructuralChanges(1), false);
-        notes.apply_to(
-            &mut store,
-            &mut in_flow_block_cache,
-            &mut text_memos,
-            &mut prepared_inline_content,
-            &mut intrinsic_size_caches,
-        );
-        assert_eq!(store.structural_epoch_bumps_of(node), 4);
+        let mut store = FcRunCacheStore::for_test();
+        apply(&mut store, &[(1, ChildListChange)]);
+        assert_eq!(supplying(&store, 1, 300), None, "the box holds no entry");
 
-        let reused = Node::new(0, 2);
+        store_at(&mut store, 1, 300);
+        assert_eq!(supplying(&store, 1, 300), None, "nothing changed");
+        apply(&mut store, &[(2, ChildListChange), (3, ChildListChange)]);
+        assert_eq!(supplying(&store, 3, 300), Some(1));
+        assert_eq!(supplying(&store, 3, 320), None, "the run is at another size");
+
+        // A later entry leaves an earlier one able to supply its lines.
+        store_at(&mut store, 3, 320);
+        apply(&mut store, &[(4, ChildListChange)]);
+        assert_eq!(supplying(&store, 4, 300), Some(1));
+        assert_eq!(supplying(&store, 4, 320), Some(3));
+
+        // A content change is told apart whatever the order it came in.
+        apply(&mut store, &[(5, ContentChange)]);
+        assert_eq!(supplying(&store, 5, 300), None);
+        apply(&mut store, &[(6, ChildListChange)]);
+        assert_eq!(supplying(&store, 6, 300), None);
+        for changes in [
+            [(7, ContentChange), (8, ChildListChange)],
+            [(9, ChildListChange), (10, ContentChange)],
+        ] {
+            let last = changes[1].0;
+            store_at(&mut store, last - 2, 300);
+            apply(&mut store, &changes);
+            assert_eq!(supplying(&store, last, 300), None);
+        }
+
+        // The epoch can wrap.
+        store_at(&mut store, u32::MAX, 300);
+        apply(&mut store, &[(0, ChildListChange)]);
+        assert_eq!(supplying(&store, 0, 300), Some(u32::MAX));
+
         let mut notes = MemoInvalidations::default();
-        notes.note_fragment_cache_epoch_bumped(node, StructuralChanges(1), false);
+        notes.note_fragment_cache_epoch_bumped(node, 1, ChildListChange, false);
         notes.note_slot_freed(node.slot_index());
-        notes.note_fragment_cache_epoch_bumped(reused, StructuralChanges(1), false);
+        notes.note_fragment_cache_epoch_bumped(Node::new(0, 2), 1, ChildListChange, false);
         notes.apply_to(
             &mut store,
-            &mut in_flow_block_cache,
-            &mut text_memos,
-            &mut prepared_inline_content,
-            &mut intrinsic_size_caches,
+            &mut InFlowBlockCacheStore::default(),
+            &mut crate::layout::rendered_text::TextMemos::default(),
+            &mut crate::layout::prepared_inline_content::PreparedInlineContentMemos::default(),
+            &mut crate::layout::layout_node_arena::IntrinsicSizeCaches::default(),
         );
         assert!(!store.slot_holds_entries(0));
-        assert_eq!(store.structural_epoch_bumps_of(reused), 0);
-    }
-
-    #[test]
-    fn a_store_keeps_the_inline_damage_an_earlier_entry_saw() {
-        let mut store = FcRunCacheStore::for_test();
-        let box_ = Node::new(0, 1);
-        store.store(
-            box_,
-            entry(at(300), 1, Some(root_with_a_descendant()), 0),
-            nothing_is_committed,
-        );
-        store.note_inline_layout_damage(box_, 1);
-        store.store(box_, entry(at(320), 3, None, 0), nothing_is_committed);
-        let damaged_validity = FcRunCacheValidity {
-            slot_generation: 1,
-            fragment_cache_epoch: 3,
-        };
-        let damaged = store
-            .structurally_damaged_entry(box_, damaged_validity, &at(300))
-            .expect("the entry stored before the damage supplies its line data");
-        assert_eq!(
-            damaged.key.input.available_space.inline_size,
-            AvailableSize::definite(px(300))
-        );
-        store.note_inline_layout_damage(box_, 1);
-        assert!(
-            store
-                .structurally_damaged_entry(box_, damaged_validity, &at(300))
-                .is_none()
-        );
     }
 
     #[test]
