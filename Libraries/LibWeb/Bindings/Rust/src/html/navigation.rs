@@ -42,6 +42,7 @@ use crate::bindings::world::{StoredPromise, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_controller::AbortController;
 use crate::dom::document::CppDocument;
+use crate::dom::element::CppElement;
 use crate::dom::event::Event;
 use crate::dom::event::EventInit;
 use crate::dom::event::EventInterface;
@@ -100,10 +101,6 @@ unsafe extern "C" {
     );
     fn web_html_navigation_active_session_history_entry(window: *mut c_void) -> *mut c_void;
     fn web_html_navigation_navigable_is_top_level_traversable(window: *mut c_void) -> bool;
-    fn web_html_navigation_is_same_origin_domain_with_element_document(
-        document: *mut c_void,
-        element: *mut c_void,
-    ) -> bool;
     fn web_html_navigation_report_navigation_api_state_update(document: *mut c_void, entry: *mut c_void);
     fn web_html_navigation_inform_the_navigation_api_about_aborting_navigation(document: *mut c_void);
 }
@@ -1527,10 +1524,9 @@ impl Navigation {
         // 16. If sourceElement is non-null and sourceElement's node document's origin and document's origin are not
         //     same origin-domain, then set sourceElement to null.
         let source_element = source_element.filter(|element| {
-            // SAFETY: The Document and the Element are live.
-            unsafe {
-                web_html_navigation_is_same_origin_domain_with_element_document(document.as_ptr(), element.as_ptr())
-            }
+            // SAFETY: The cell is a live Element.
+            let element = unsafe { CppElement::from_raw(element.as_ptr()) };
+            element.document().origin().is_same_origin_domain(&document.origin())
         });
 
         // 17. Initialize event's sourceElement to sourceElement.

@@ -17,6 +17,7 @@ use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::member::store_member;
 use liburl_rust::Url;
+use liburl_rust::origin::{OpaqueOriginKind, Origin};
 
 use super::anchor_name_map::AnchorNameMapField;
 use super::direct_getters::Field;
@@ -91,6 +92,30 @@ impl OptionalUrlField {
 
     pub(crate) fn set(&self, url: Option<Rc<Url>>) {
         self.0.set(url);
+    }
+}
+
+/// A field of a document's core that always holds a value, which only Rust reads.
+#[repr(transparent)]
+pub struct SharedField<T>(Cell<Option<Rc<T>>>);
+
+pub type OriginField = SharedField<Origin>;
+
+const _: () = assert!(size_of::<OriginField>() == 8);
+
+impl<T> SharedField<T> {
+    fn new(value: T) -> Self {
+        Self(Cell::new(Some(Rc::new(value))))
+    }
+
+    pub(crate) fn get(&self) -> Rc<T> {
+        let value = self.0.take().expect("the field always holds a value");
+        self.0.set(Some(value.clone()));
+        value
+    }
+
+    pub(super) fn set(&self, value: impl Into<Rc<T>>) {
+        self.0.set(Some(value.into()));
     }
 }
 
@@ -957,6 +982,9 @@ pub struct DocumentCore {
     /// https://dom.spec.whatwg.org/#document-base-url-override
     #[gc(untraced = "a URL holds no cells")]
     pub(crate) base_url_override: OptionalUrlField,
+    /// https://dom.spec.whatwg.org/#concept-document-origin
+    #[gc(untraced = "an origin holds no cells")]
+    pub(crate) origin: OriginField,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
     #[gc(untraced = "the document holds its navigable weakly")]
     node_navigable: WeakNavigableMember,
@@ -976,7 +1004,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 648);
+const _: () = assert!(size_of::<DocumentCore>() == 656);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1078,6 +1106,7 @@ impl DocumentCore {
             frozen_base_url: OptionalUrlField::default(),
             about_base_url: OptionalUrlField::default(),
             base_url_override: OptionalUrlField::default(),
+            origin: OriginField::new(Origin::new_opaque(OpaqueOriginKind::Standard)),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
             full_activity_epoch: Cell::new(0),

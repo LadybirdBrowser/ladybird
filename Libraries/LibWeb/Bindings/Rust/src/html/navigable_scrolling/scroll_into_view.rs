@@ -43,11 +43,6 @@ impl ScrollIntoViewSteps for Steps<'_> {
         )
     }
 
-    fn is_same_origin(&self, document: &NodeCell, other: &NodeCell) -> bool {
-        // SAFETY: The documents are live.
-        unsafe { crate::dom::document::web_dom_document_is_same_origin(cell_pointer(document), cell_pointer(other)) }
-    }
-
     fn perform_a_scroll(&mut self, document: &NodeCell, element: Option<&NodeCell>, position: CssPixelPoint) {
         let Some(scrolling) = scrolling_of_document(document) else {
             return;

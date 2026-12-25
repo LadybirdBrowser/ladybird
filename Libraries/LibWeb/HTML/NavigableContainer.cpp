@@ -407,11 +407,6 @@ void web_html_navigable_container_viewport_scrolling_changed(Node* node)
     container.document().page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(container));
 }
 
-bool web_html_navigable_container_documents_are_same_origin_domain(Node* a, Node* b)
-{
-    return as<Document>(*a).origin().is_same_origin_domain(as<Document>(*b).origin());
-}
-
 void web_html_navigable_container_report_state(Node* node)
 {
     auto& container = as<HTML::NavigableContainer>(*node);

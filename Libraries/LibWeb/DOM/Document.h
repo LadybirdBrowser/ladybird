@@ -335,7 +335,6 @@ public:
         document->initialize_document();
         return document;
     }
-    [[nodiscard]] static GC::Ref<Document> create_for_constructor(HTML::Window&);
     [[nodiscard]] static GC::Ref<Document> create_for_fragment_parsing(Page&, GC::Ref<EventTarget> relevant_global_event_target);
     // NB: The animations of the document die when it is swept, not when it is finalized, so that the finalizer of
     //     another dead cell can still reach them.
@@ -393,7 +392,7 @@ public:
     StringView serialized_base_url() const;
     // What a hover of the render clock tells the page the link it is over with.
 
-    URL::Origin const& origin() const;
+    URL::Origin origin() const;
     void set_origin(URL::Origin const& origin);
 
     HTML::OpenerPolicy const& opener_policy() const { return m_opener_policy; }
@@ -1705,9 +1704,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-coop
     HTML::OpenerPolicy m_opener_policy;
-
-    // https://dom.spec.whatwg.org/#concept-document-origin
-    URL::Origin m_origin { URL::Origin::create_opaque() };
 
     // https://drafts.csswg.org/css-font-loading/#font-source
     GC::Ref<GC::ForeignCell> m_font_computer;

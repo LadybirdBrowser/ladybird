@@ -152,7 +152,7 @@ impl DOMParser {
         // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers
         //         and avoids a crash, since we expect the origin to always be set.
         // Spec issue: https://github.com/whatwg/html/issues/11429
-        set_origin_for_parse_html(&document.node(), &settings_object);
+        set_origin_for_parse_html(cx, &document.node());
 
         // 4. Return document.
         Ok(document.node())

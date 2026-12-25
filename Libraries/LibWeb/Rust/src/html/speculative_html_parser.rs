@@ -13,12 +13,9 @@
 
 use core::cell::OnceCell;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use std::collections::HashSet;
 
-use liburl_rust::FfiOrigin;
 use liburl_rust::Url;
-use liburl_rust::origin::Origin;
 use liburl_rust::url::BasicParseOptions;
 use libweb_html_tokenizer::preload_scanner::PreloadScanner;
 use libweb_html_tokenizer::preload_scanner::PreloadScannerAction;
@@ -34,15 +31,6 @@ use crate::dom::rare_extras::ensure_rare_extras;
 use crate::html::source_set::media_matches_the_environment;
 use crate::stage::MainThread;
 
-unsafe extern "C" {
-    /// Calls `on_origin` with `origin` and the origin of `document`, which lives for the call.
-    fn web_bindings_document_origin(
-        document: &NodeCell,
-        origin: *mut c_void,
-        on_origin: unsafe extern "C" fn(origin: *mut c_void, document_origin: *const FfiOrigin),
-    );
-}
-
 /// https://html.spec.whatwg.org/multipage/parsing.html#list-of-speculative-fetch-urls
 #[derive(Default)]
 pub(crate) struct SpeculativeFetchUrlsField(OnceCell<Box<RefCell<HashSet<Url>>>>);
@@ -51,18 +39,6 @@ impl SpeculativeFetchUrlsField {
     fn list(&self) -> &RefCell<HashSet<Url>> {
         self.0.get_or_init(Box::default)
     }
-}
-
-/// https://dom.spec.whatwg.org/#concept-document-origin
-pub(crate) fn document_origin(document: &NodeCell) -> Origin {
-    unsafe extern "C" fn on_origin(context: *mut c_void, origin: *const FfiOrigin) {
-        // SAFETY: The context is the result below, and C++ lends a live origin for the call.
-        unsafe { *context.cast::<Option<Origin>>() = Some((*origin).to_origin()) };
-    }
-    let mut result: Option<Origin> = None;
-    // SAFETY: The document is live, and C++ calls on_origin once, with a live origin, before it returns.
-    unsafe { web_bindings_document_origin(document, (&raw mut result).cast(), on_origin) };
-    result.expect("a document has an origin")
 }
 
 /// https://dom.spec.whatwg.org/#concept-document-url

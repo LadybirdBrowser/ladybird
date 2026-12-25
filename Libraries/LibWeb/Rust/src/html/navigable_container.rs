@@ -48,8 +48,6 @@ use crate::stage::{MainThread, OnMainThread};
 unsafe extern "C" {
     /// Lays the content document of `container` out again, and reports the state of `container` to the UI process.
     fn web_html_navigable_container_viewport_scrolling_changed(container: RawNodeRef);
-    /// Whether the origins of the documents are same origin-domain.
-    fn web_html_navigable_container_documents_are_same_origin_domain(a: RawNodeRef, b: RawNodeRef) -> bool;
     /// Reports the state of `container`, which has a content navigable, to the UI process.
     fn web_html_navigable_container_report_state(container: RawNodeRef);
     /// Performs the URL and history update steps given the active document of the content navigable of `container` and
@@ -644,8 +642,12 @@ fn content_document_of(container: NodeRef) -> Option<NodeRef> {
     let document = active_document_of_content_navigable(container)?;
 
     // 3. If document's origin and container's node document's origin are not same origin-domain, then return null.
-    // SAFETY: The documents are live.
-    if !unsafe { web_html_navigable_container_documents_are_same_origin_domain(document, container.document()) } {
+    if !document
+        .document_core()
+        .origin
+        .get()
+        .is_same_origin_domain(&container.document().document_core().origin.get())
+    {
         return None;
     }
 

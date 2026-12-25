@@ -24,7 +24,6 @@ use liburl_rust::{
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
-use super::speculative_html_parser::document_origin;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::document::{inclusive_descendant_navigables, is_fully_active};
@@ -74,8 +73,8 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
-    /// Calls `receive` with the origin of the active document of `navigable`, if it has one.
-    fn web_html_navigable_active_document_origin(
+    /// Calls `receive` with the origin of the active document of `navigable`, which must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_document_origin(
         navigable: RawNavigableRef,
         context: *mut c_void,
         receive: ReceiveLentValue,
@@ -435,8 +434,15 @@ impl NavigableRef {
     }
 
     pub fn active_document_origin(self) -> Option<Origin> {
-        // SAFETY: The navigable is live.
-        receive_from(|context| unsafe { web_html_navigable_active_document_origin(self, context, receive_origin) })
+        match self.as_local() {
+            Some(navigable) => navigable
+                .active_document()
+                .map(|document| Origin::clone(&document.document_core().origin.get())),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => receive_from(|context| unsafe {
+                web_html_remote_navigable_active_document_origin(self, context, receive_origin);
+            }),
+        }
     }
 
     pub(super) fn currently_focused_area_shown_by_focused_navigable(self) -> Option<NodeRef> {
@@ -576,7 +582,7 @@ pub(super) fn has_cross_origin_ancestor(document: NodeRef) -> bool {
     let Some(navigable) = node_navigable(document) else {
         return false;
     };
-    let origin = document_origin(document.cell());
+    let origin = document.document_core().origin.get();
     navigable.inclusive_ancestors().skip(1).any(|ancestor| {
         ancestor
             .active_document_origin()
@@ -753,7 +759,7 @@ pub(crate) fn navigate(
             }
 
             // 3. Set initiatorOriginSnapshot to sourceDocument's origin.
-            initiator_origin_snapshot = document_origin(source_document.cell());
+            initiator_origin_snapshot = Origin::clone(&source_document.document_core().origin.get());
 
             // 4. Set initiatorBaseURLSnapshot to sourceDocument's document base URL.
             initiator_base_url_snapshot = source_document.document_object().base_url();

@@ -53,7 +53,7 @@ use crate::html::html_element::set_attribute_value;
 use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
-use crate::html::speculative_html_parser::{document_origin, document_url};
+use crate::html::speculative_html_parser::document_url;
 use crate::html::text_directive::{TextDirective, invoke_text_directives, parse_the_fragment_directive};
 use crate::html::the_end;
 use crate::stage::{MainThread, OnMainThread};
@@ -282,7 +282,7 @@ pub(crate) fn check_if_a_text_directive_can_be_scrolled(
     }
 
     // 8. If initiator origin is non-null and document's origin is same origin with initiator origin, return true.
-    if initiator_origin.is_some_and(|origin| document_origin(document.cell()).is_same_origin(origin)) {
+    if initiator_origin.is_some_and(|origin| document.document_core().origin.get().is_same_origin(origin)) {
         return true;
     }
 

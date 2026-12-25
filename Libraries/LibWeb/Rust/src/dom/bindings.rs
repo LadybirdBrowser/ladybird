@@ -11,9 +11,11 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16FlyString;
 use libgc_api::ForeignCellRoot;
+use liburl_rust::origin::Origin;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::adopt::adopt;
@@ -2488,6 +2490,17 @@ pub fn document_ready_state(cx: impl OnMainThread, this: &NodeCell) -> DocumentR
 
 pub fn serialized_document_url(_cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     document_steps::serialized_document_url(this)
+}
+
+/// https://dom.spec.whatwg.org/#concept-document-origin
+pub fn document_origin(cx: impl OnMainThread, this: &NodeCell) -> Rc<Origin> {
+    node(cx, this).document_core().origin.get()
+}
+
+/// https://dom.spec.whatwg.org/#concept-document-origin
+pub fn set_document_origin(cx: impl OnMainThread, this: &NodeCell, origin: Rc<Origin>) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    document_steps::set_document_origin(&mut main_thread, document, origin);
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer

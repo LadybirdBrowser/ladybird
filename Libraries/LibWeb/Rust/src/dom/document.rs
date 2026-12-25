@@ -78,7 +78,6 @@ use crate::html::navigable_container::url_matches_about_blank;
 use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::speculative_html_parser::document_origin;
 use crate::html::speculative_html_parser::document_url;
 use crate::namespace;
 use crate::stage::MainThread;
@@ -90,6 +89,8 @@ unsafe extern "C" {
     fn web_dom_document_url(document: &NodeCell) -> RustUrl;
     /// Stores the URL of `document`, whose cookie version follows it.
     fn web_dom_document_store_url(document: RawNodeRef, url: &RustUrl);
+    /// Has the style of `document` follow its origin, which changed.
+    fn web_dom_document_origin_changed(document: RawNodeRef);
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_shared_element_data_cache(document: NonNull<NodeCell>) -> *mut core::ffi::c_void;
     /// The bits of the active sandboxing flag set of `document`.
@@ -496,6 +497,40 @@ pub(crate) fn serialized_document_url(document: &NodeCell) -> ak::Utf16String {
     ak::Utf16String::from_ascii(unsafe { lend_document_url(document).borrow() }.as_str().as_bytes())
 }
 
+/// https://dom.spec.whatwg.org/#concept-document-origin
+pub(crate) fn set_document_origin(_: &mut MainThread<'_>, document: NodeRef, origin: Rc<Origin>) {
+    document.document_core().origin.set(origin);
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_origin_changed(document) };
+}
+
+/// https://dom.spec.whatwg.org/#concept-document-origin
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_origin(document: EntryNode<'_>, origin: &FfiOrigin) {
+    let (mut main_thread, document) = document.enter();
+    // SAFETY: The caller lends the origin for the call.
+    let origin = unsafe { origin.to_origin() };
+    set_document_origin(&mut main_thread, document, Rc::new(origin));
+}
+
+/// Calls `on_origin` with `context` and the origin of `document`.
+/// https://dom.spec.whatwg.org/#concept-document-origin
+///
+/// # Safety
+/// The callback must take `context`, and copy the origin before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_origin(
+    document: EntryNode<'_>,
+    context: *mut c_void,
+    on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+) {
+    let (_, document) = document.enter();
+    // SAFETY: Guaranteed by the caller.
+    FfiOrigin::with_origin(&document.document_core().origin.get(), |origin| unsafe {
+        on_origin(context, origin);
+    });
+}
+
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_set_the_url(document: EntryNode<'_>, url: &RustUrl) {
@@ -721,7 +756,7 @@ fn site_for_cookies(document: NodeRef) -> Origin {
                 if active_sandboxing_flag_set(document).contains(SandboxingFlagSet::SANDBOXED_ORIGIN) {
                     document_url(document.cell()).origin()
                 } else {
-                    document_origin(document.cell())
+                    Origin::clone(&document.document_core().origin.get())
                 },
             );
         }
