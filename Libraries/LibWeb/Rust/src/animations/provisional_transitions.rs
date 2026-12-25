@@ -12,8 +12,8 @@ use super::effect::AnimationEffectCell;
 use super::element_animations::{AnimationOwnerSlot, ElementAnimations, TransitionProperty};
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::transition::FfiTransitionActionKind;
+use crate::fast_hash::FastMap;
 use smallvec::SmallVec;
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -48,8 +48,8 @@ pub(crate) struct ProvisionalTransitionState {
 #[derive(Default)]
 pub(crate) struct ProvisionalTransitions {
     states: Vec<ProvisionalTransitionState>,
-    by_property: HashMap<(TransitionTarget, TransitionProperty), usize>,
-    by_target: HashMap<TransitionTarget, SmallVec<[usize; 2]>>,
+    by_property: FastMap<(TransitionTarget, TransitionProperty), usize>,
+    by_target: FastMap<TransitionTarget, SmallVec<[usize; 2]>>,
 }
 
 impl ProvisionalTransitions {

@@ -8,10 +8,10 @@
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
 use crate::dom::entry_node::EntryNode;
+use crate::fast_hash::{FastMap, FastSet};
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 
 use super::arrivals;
 use super::boundary::{self, StyleChange};
@@ -102,7 +102,7 @@ pub(crate) struct InitialFeatures {
     deferred: RefCell<Vec<StyleNodeID>>,
     /// The queue of those waiting to be prepared, in the order noted, with the slot of a canceled one cleared.
     awaiting_preparation: RefCell<Vec<Option<StyleNodeID>>>,
-    awaiting_preparation_slots: RefCell<HashMap<StyleNodeID, usize>>,
+    awaiting_preparation_slots: RefCell<FastMap<StyleNodeID, usize>>,
     /// Preparation also holds changes to elements with installed styles. Reads of
     /// those styles must wait for them even if the host's selector state did not move.
     pub(super) pending_placeholder_styles: Cell<bool>,
@@ -799,7 +799,7 @@ pub(crate) fn record_top_layer_changed(document: NodeRef) {
 /// of the relation publish again on arrival: a slottable the list it became a member of, a slot the list it owns.
 fn republish_assigned_slots_of(main_thread: &mut MainThread<'_>, nodes: &[NodeRef]) {
     with_rooted_nodes(main_thread, |main_thread, slot_list| {
-        let mut seen = HashSet::new();
+        let mut seen = FastSet::default();
         for &node in nodes {
             if let Some(slot) = node.assigned_slot() {
                 slots::assign_slottables_of_slot_if_needed(main_thread, slot);
