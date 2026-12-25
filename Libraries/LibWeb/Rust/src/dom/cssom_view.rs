@@ -42,7 +42,7 @@ use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::NodeShape as _;
-use crate::layout::script_entries::{TextRange, text_range_rects};
+use crate::layout::script_entries::{TextRange, text_range_rects, unrendered_text_rect};
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::render_state_has_paintable_row;
 use crate::painting::hit_test::to_css_point;
@@ -1351,10 +1351,22 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
                 filter_dom_start,
                 filter_dom_end,
             };
+            let selects_text = filter_dom_start < filter_dom_end.min(current.read(main_thread).length());
             host.read_rows(forced_read(), false, |rows| {
+                let rect_count = rects.len();
                 text_range_rects(rows, slot, text_range, &mapping, |rect| {
                     rects.push(ClientRect::of(rect).rounded_to_float());
                 });
+
+                // INTEROP: Selected text that renders nothing, like the space at a soft wrap or a newline, has a rect
+                //          with no width beside the rendered text.
+                if rects.len() == rect_count
+                    && selects_text
+                    && selection_state != SELECTION_STATE_FULL
+                    && let Some(rect) = unrendered_text_rect(rows, slot, filter_dom_start, &mapping)
+                {
+                    rects.push(ClientRect::of(rect).rounded_to_float());
+                }
             });
         }
     }
@@ -1372,18 +1384,12 @@ fn range_bounding_client_rect(main_thread: &mut MainThread<'_>, range: &RangeCel
     };
 
     // 3. If all rectangles in list have zero width or height, return the first rectangle in list.
-    let has_zero_width_or_height = |rect: &ClientRect| rect.width == 0.0 || rect.height == 0.0;
-    if list.iter().all(has_zero_width_or_height) {
-        return first;
-    }
-
     // 4. Otherwise, return a DOMRect object describing the smallest rectangle that includes all of the rectangles in
     //    list of which the height or width is not zero.
-    list[1..]
-        .iter()
-        .filter(|rect| !has_zero_width_or_height(rect))
-        .fold(first, |bounding_rect, &rect| bounding_rect.united(rect))
-        .rounded_to_float()
+    list.into_iter()
+        .filter(|rect| rect.width != 0.0 && rect.height != 0.0)
+        .reduce(ClientRect::united)
+        .map_or(first, ClientRect::rounded_to_float)
 }
 
 /// The rects that getClientRects() answers for `range`.
