@@ -805,6 +805,42 @@ impl GlyphBuffer {
         true
     }
 
+    /// Concatenate runs that advance on the same baseline by their exact
+    /// width on the 1/64px grid, without materializing glyph placements.
+    pub fn join_simple_shapes<'a>(
+        mut shapes: impl Iterator<Item = &'a SharedShape>,
+        glyph_count: usize,
+    ) -> Option<Self> {
+        let first = shapes.next()?;
+        let baseline_y = first.glyphs().baseline_y;
+        let mut advance = 0.0;
+        let mut glyphs = Vec::new();
+        for shape in std::iter::once(first).chain(shapes) {
+            let run = shape.glyphs();
+            if run.placements.is_some()
+                || run.simple_advance <= 0.0
+                || run.simple_advance != shape.width()
+                || run.baseline_y.to_bits() != baseline_y.to_bits()
+            {
+                return None;
+            }
+            advance += run.simple_advance;
+            if advance >= MAX_EXACT_PEN_POSITION {
+                return None;
+            }
+            if glyphs.is_empty() {
+                glyphs.reserve_exact(glyph_count);
+            }
+            glyphs.extend_from_slice(run);
+        }
+        Some(Self {
+            glyphs: GlyphStorage::Owned(glyphs),
+            baseline_y,
+            simple_advance: advance,
+            placements: None,
+        })
+    }
+
     #[must_use]
     pub fn is_remainder(&self) -> bool {
         matches!(self.glyphs, GlyphStorage::Remainder(_))
@@ -1601,6 +1637,23 @@ mod glyph_buffer_tests {
             shaped.extend_from_within(..);
             assert_places_glyphs_as_shaped(&buffer, &shaped);
         }
+    }
+
+    #[test]
+    fn joining_simple_shapes_preserves_placement_and_cluster_offsets() {
+        let run = plain_run();
+        let shape = SharedShape::from_glyphs(GlyphBuffer::from_shaped(&run), 20.75, 0, 0.0, 0.0);
+        let joined = GlyphBuffer::join_simple_shapes([&shape, &shape].into_iter(), 6).unwrap();
+        let mut expected = run.clone();
+        for mut glyph in run.iter().copied() {
+            glyph.x += 20.75;
+            glyph.cluster_start += 3;
+            expected.push(glyph);
+        }
+        assert_places_glyphs_as_shaped(&joined, &expected);
+        assert_eq!(joined.simple_advance, 41.5);
+        let wider = SharedShape::from_glyphs(GlyphBuffer::from_shaped(&run), 21.0, 0, 0.0, 0.0);
+        assert!(GlyphBuffer::join_simple_shapes([&wider, &shape].into_iter(), 6).is_none());
     }
 
     #[test]
