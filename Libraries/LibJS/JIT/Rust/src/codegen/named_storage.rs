@@ -161,13 +161,26 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load32(old_capacity, &Address::new(storage, capacity_offset));
         self.masm.bind(have_capacity);
 
-        // The size class for half again the old capacity, or the new property
-        // count if that is more.
-        self.masm.load64(capacity, &self.save_address(1));
-        self.masm.load32(
-            capacity,
-            &Address::new(capacity, self.runtime.layout.shape_property_count as i32),
-        );
+        // The size class for half again the old capacity, the new property
+        // count, or as many properties as `Shape::expected_property_count()`
+        // says, up to a few, whichever is the most.
+        let layout = self.runtime.layout;
+        let (shape, expected) = (cell, storage);
+        let within_limit = self.masm.new_label();
+        let limit = layout.max_expected_properties;
+        self.masm.load64(shape, &self.save_address(1));
+        self.masm.load32(capacity, &at(shape, layout.shape_property_count));
+        self.emit_load_compressed_cell(expected, &at(shape, layout.shape_property_storage));
+        self.masm.load32(expected, &at(expected, layout.descriptor_array_size));
+        self.masm
+            .branch32_imm(Condition::BelowOrEqual, expected, limit as i32, within_limit);
+        self.masm.move_imm32(expected, limit);
+        self.masm.bind(within_limit);
+        let at_least_expected = self.masm.new_label();
+        self.masm
+            .branch32(Condition::AboveOrEqual, capacity, expected, at_least_expected);
+        self.masm.move32(capacity, expected);
+        self.masm.bind(at_least_expected);
         self.masm.shr32_imm(scratch, old_capacity, 1);
         self.masm.add32(scratch, scratch, old_capacity);
         let at_least_needed = self.masm.new_label();

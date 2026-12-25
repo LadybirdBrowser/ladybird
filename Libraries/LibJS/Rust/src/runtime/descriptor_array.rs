@@ -49,6 +49,8 @@ pub struct DescriptorArray {
     // A clear bit rules out the key for every shape sharing this array. Deletion leaves the bit set
     // since another key may share it.
     key_filter: Cell<u32>,
+    /// The number of entries, for JIT code (see `Shape::expected_property_count()`).
+    pub(crate) size: Cell<u32>,
     entries: GcRefCell<Vec<Entry>>,
     entry_indices_by_enum_index: RefCell<Vec<u32>>,
 }
@@ -168,6 +170,7 @@ impl DescriptorArray {
         Self {
             header: CellHeader::for_class(Self::CLASS),
             key_filter: Cell::new(key_filter),
+            size: Cell::new(entries.len() as u32),
             entries: GcRefCell::new(entries),
             entry_indices_by_enum_index: RefCell::new(entry_indices_by_enum_index),
         }
@@ -226,7 +229,7 @@ impl DescriptorArray {
     }
 
     pub fn size(&self) -> u32 {
-        self.entries.borrow().len() as u32
+        self.size.get()
     }
 
     pub fn lookup(&self, property_key: &PropertyKey, descriptor_count: u32) -> Option<PropertyMetadata> {
@@ -270,14 +273,16 @@ impl DescriptorArray {
     pub fn set(&self, vm: &Vm, property_key: &PropertyKey, metadata: PropertyMetadata, enum_index: u32) {
         // SAFETY: The entries belong to this descriptor array. A new key may be a symbol.
         unsafe { libgc_api::member::remember(self) };
+        let mut entries = self.entries.borrow_mut(vm);
         set_entry(
             &self.key_filter,
-            &mut self.entries.borrow_mut(vm),
+            &mut entries,
             &mut self.entry_indices_by_enum_index.borrow_mut(),
             property_key,
             metadata,
             enum_index,
         );
+        self.size.set(entries.len() as u32);
     }
 
     pub fn set_attributes(
@@ -300,6 +305,7 @@ impl DescriptorArray {
         let removed_offset = entries[index].offset;
         let removed_enum_index = entries[index].enum_index;
         entries.remove(index);
+        self.size.set(entries.len() as u32);
         if entries.len() == LINEAR_SEARCH_LIMIT {
             entries.sort_unstable_by_key(|entry| entry.enum_index);
             entry_indices_by_enum_index.clear();

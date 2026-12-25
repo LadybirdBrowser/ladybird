@@ -813,6 +813,17 @@ impl Shape {
         new_shape
     }
 
+    /// The most properties any object had that went on from this shape along the chain of transitions the shape is part
+    /// of, or the property count of the shape. The next object with the shape likely gets the same ones.
+    // NB: The shapes along a chain of transitions share one descriptor array. Where the chain forks, the first shape after
+    //     the fork keeps the array, and the others get arrays of their own.
+    pub fn expected_property_count(&self) -> u32 {
+        if self.is_dictionary() {
+            return self.property_count();
+        }
+        self.descriptors().map_or(0, |descriptors| descriptors.size())
+    }
+
     /// How many properties objects with the shape got after it at most, up to `limit`: the length of the longest chain of
     /// forward transitions from it, looking at no more than `limit` shapes in all.
     pub fn longest_forward_transition_chain(&self, limit: u32) -> u32 {

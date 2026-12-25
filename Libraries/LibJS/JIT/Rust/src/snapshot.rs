@@ -3053,6 +3053,14 @@ pub struct RuntimeLayout {
     pub named_properties_capacity: i32,
     /// `Shape::property_count` (u32).
     pub shape_property_count: u32,
+    /// `Shape::property_storage` (compressed), the descriptor array of a
+    /// shape that is no dictionary.
+    pub shape_property_storage: u32,
+    /// `DescriptorArray::size` (u32).
+    pub descriptor_array_size: u32,
+    /// How many properties growing named property storage makes room for at
+    /// most because other objects of the shape got that many.
+    pub max_expected_properties: u32,
     /// `TypedArrayBase::cached_data_offset` (u64): the offset of the
     /// element data in the primitive storage cage, or
     /// `typed_array_cached_data_offset_invalid`.

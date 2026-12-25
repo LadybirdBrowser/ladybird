@@ -552,6 +552,19 @@ fn remove_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKe
     }
 }
 
+/// How many properties the named storage of an object makes room for at most because other objects of its shape got that
+/// many (see `Shape::expected_property_count()`). An object that stops earlier leaves less than this many slots empty.
+pub const MAX_EXPECTED_PROPERTIES: u32 = 4;
+
+// Each count up to the limit has a size class of its own, so storage for it is not rounded up to more.
+const _: () = {
+    let mut count = 1;
+    while count <= MAX_EXPECTED_PROPERTIES {
+        assert!(value_storage::SIZE_CLASS_CAPACITIES[count as usize - 1] == count);
+        count += 1;
+    }
+};
+
 /// Plain objects (exactly an Object, as create() and create_with_premade_shape() make them) come in size classes by how
 /// many named property values they hold inline: the smallest one that fits the properties of their shape at creation,
 /// so that most of them never need named property storage of their own.
@@ -4771,8 +4784,12 @@ impl Object {
             return;
         }
         // NB: Grow by at least 50% so named property storage uses ValueStorage's 1.5x intermediate size classes (6, 12,
-        //     24, ...).
-        let new_capacity = needed.max(old_capacity.saturating_add(old_capacity / 2));
+        //     24, ...). Below that, make room right away for the few properties objects of the shape got before. JIT code
+        //     has the same rule.
+        let expected = self.shape().expected_property_count();
+        let new_capacity = needed
+            .max(old_capacity.saturating_add(old_capacity / 2))
+            .max(expected.min(MAX_EXPECTED_PROPERTIES));
         self.move_named_storage_out_of_line(old_capacity, new_capacity);
     }
 

@@ -67,9 +67,11 @@ use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::data_view::DataView;
 use crate::runtime::date::Date;
+use crate::runtime::descriptor_array::DescriptorArray;
 use crate::runtime::function_environment::{
     FUNCTION_ENVIRONMENT_FUNCTION_OBJECT_OFFSET, FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET,
 };
+use crate::runtime::object::MAX_EXPECTED_PROPERTIES;
 use crate::runtime::object::{ObjectMethods, PropertyKind};
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::value_storage;
@@ -223,6 +225,9 @@ fn runtime_layout() -> RuntimeLayout {
         //     elements.
         named_properties_capacity: -(INDEXED_ELEMENTS_HEADER_SIZE as i32),
         shape_property_count: offset(offset_of!(Shape, property_count)),
+        shape_property_storage: offset(offset_of!(Shape, property_storage)),
+        descriptor_array_size: offset(offset_of!(DescriptorArray, size)),
+        max_expected_properties: MAX_EXPECTED_PROPERTIES,
         typed_array_cached_data_offset: offset(offset_of!(TypedArrayBase, window.cached_data_offset)),
         typed_array_cached_data_offset_invalid: TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID as u64,
         typed_array_array_length: offset(offset_of!(TypedArrayBase, window.length.length)),
