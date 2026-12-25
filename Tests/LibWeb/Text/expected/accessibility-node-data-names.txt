@@ -5,21 +5,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="cell text" bounds=10,10 68x22 row_index=0
         n4 cell name="cell text" bounds=10,10 68x22 column_index=0
           n5 text leaf name="cell text" bounds=11,13 66x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 21,0 26,0 34,0 40,0 49,0 59,0 lines=0@16
-  n6 button name="hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="inner text" bounds=111,35 85x20
-    n9 generic bounds=120,38 67x14
-      n10 text leaf name="inner text" bounds=120,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
-  n11 text leaf name="field label" bounds=205,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
-  n12 textbox name="field label" bounds=289,35 169x20 editable lines=0@14
+  n6 button name="hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="inner text" bounds=109,35 83x20
+    n9 generic bounds=117,38 67x14
+      n10 text leaf name="inner text" bounds=117,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
+  n11 text leaf name="field label" bounds=201,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
+  n12 textbox name="field label" bounds=285,35 169x20 editable lines=0@14
   n13 paragraph description="first description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 133x16
     n16 text leaf name="first description" bounds=8,109 133x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 51,0 60,0 69,0 78,0 87,0 92,0 101,0 108,0 113,0 123,0 lines=0@16
-  n17 button name="pending" bounds=149,108 65x20
-    n18 text leaf name="pending" bounds=158,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=222,108 81x20
-    n20 text leaf name="generated" bounds=231,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=149,108 63x20
+    n18 text leaf name="pending" bounds=157,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=220,108 79x20
+    n20 text leaf name="generated" bounds=228,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -34,10 +34,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == cell textContent
 n0 generic bounds=8,8 784x204
@@ -46,21 +46,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="new cell text" bounds=10,10 105x22 row_index=0
         n4 cell name="new cell text" bounds=10,10 105x22 column_index=0
           n5 text leaf name="new cell text" bounds=11,13 103x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 59,0 63,0 71,0 78,0 87,0 96,0 lines=0@16
-  n6 button name="hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="inner text" bounds=111,35 85x20
-    n9 generic bounds=120,38 67x14
-      n10 text leaf name="inner text" bounds=120,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
-  n11 text leaf name="field label" bounds=205,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
-  n12 textbox name="field label" bounds=289,35 169x20 editable lines=0@14
+  n6 button name="hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="inner text" bounds=109,35 83x20
+    n9 generic bounds=117,38 67x14
+      n10 text leaf name="inner text" bounds=117,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
+  n11 text leaf name="field label" bounds=201,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
+  n12 textbox name="field label" bounds=285,35 169x20 editable lines=0@14
   n13 paragraph description="first description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 133x16
     n16 text leaf name="first description" bounds=8,109 133x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 51,0 60,0 69,0 78,0 87,0 92,0 101,0 108,0 113,0 123,0 lines=0@16
-  n17 button name="pending" bounds=149,108 65x20
-    n18 text leaf name="pending" bounds=158,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=222,108 81x20
-    n20 text leaf name="generated" bounds=231,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=149,108 63x20
+    n18 text leaf name="pending" bounds=157,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=220,108 79x20
+    n20 text leaf name="generated" bounds=228,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -75,10 +75,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == cell Text.data
 n0 generic bounds=8,8 784x204
@@ -87,21 +87,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="inner text" bounds=111,35 85x20
-    n9 generic bounds=120,38 67x14
-      n10 text leaf name="inner text" bounds=120,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
-  n11 text leaf name="field label" bounds=205,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
-  n12 textbox name="field label" bounds=289,35 169x20 editable lines=0@14
+  n6 button name="hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="inner text" bounds=109,35 83x20
+    n9 generic bounds=117,38 67x14
+      n10 text leaf name="inner text" bounds=117,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
+  n11 text leaf name="field label" bounds=201,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
+  n12 textbox name="field label" bounds=285,35 169x20 editable lines=0@14
   n13 paragraph description="first description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 133x16
     n16 text leaf name="first description" bounds=8,109 133x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 51,0 60,0 69,0 78,0 87,0 92,0 101,0 108,0 113,0 123,0 lines=0@16
-  n17 button name="pending" bounds=149,108 65x20
-    n18 text leaf name="pending" bounds=158,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=222,108 81x20
-    n20 text leaf name="generated" bounds=231,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=149,108 63x20
+    n18 text leaf name="pending" bounds=157,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=220,108 79x20
+    n20 text leaf name="generated" bounds=228,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -116,10 +116,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == hidden aria-labelledby target
 n0 generic bounds=8,8 784x204
@@ -128,21 +128,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="inner text" bounds=111,35 85x20
-    n9 generic bounds=120,38 67x14
-      n10 text leaf name="inner text" bounds=120,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
-  n11 text leaf name="field label" bounds=205,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
-  n12 textbox name="field label" bounds=289,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="inner text" bounds=109,35 83x20
+    n9 generic bounds=117,38 67x14
+      n10 text leaf name="inner text" bounds=117,38 67x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 3,0 11,0 19,0 27,0 34,0 41,0 46,0 54,0 62,0 lines=0@14
+  n11 text leaf name="field label" bounds=201,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
+  n12 textbox name="field label" bounds=285,35 169x20 editable lines=0@14
   n13 paragraph description="first description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 133x16
     n16 text leaf name="first description" bounds=8,109 133x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 51,0 60,0 69,0 78,0 87,0 92,0 101,0 108,0 113,0 123,0 lines=0@16
-  n17 button name="pending" bounds=149,108 65x20
-    n18 text leaf name="pending" bounds=158,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=222,108 81x20
-    n20 text leaf name="generated" bounds=231,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=149,108 63x20
+    n18 text leaf name="pending" bounds=157,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=220,108 79x20
+    n20 text leaf name="generated" bounds=228,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -157,10 +157,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == name from content
 n0 generic bounds=8,8 784x204
@@ -169,21 +169,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="field label" bounds=236,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
-  n12 textbox name="field label" bounds=320,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="field label" bounds=232,36 75x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 23,0 31,0 39,0 44,0 53,0 62,0 71,0 lines=0@16
+  n12 textbox name="field label" bounds=316,35 169x20 editable lines=0@14
   n13 paragraph description="first description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 133x16
     n16 text leaf name="first description" bounds=8,109 133x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 51,0 60,0 69,0 78,0 87,0 92,0 101,0 108,0 113,0 123,0 lines=0@16
-  n17 button name="pending" bounds=149,108 65x20
-    n18 text leaf name="pending" bounds=158,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=222,108 81x20
-    n20 text leaf name="generated" bounds=231,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=149,108 63x20
+    n18 text leaf name="pending" bounds=157,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=220,108 79x20
+    n20 text leaf name="generated" bounds=228,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -198,10 +198,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == label text
 n0 generic bounds=8,8 784x204
@@ -210,21 +210,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="new field label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="new field label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph description="first description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 133x16
     n16 text leaf name="first description" bounds=8,109 133x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 51,0 60,0 69,0 78,0 87,0 92,0 101,0 108,0 113,0 123,0 lines=0@16
-  n17 button name="pending" bounds=149,108 65x20
-    n18 text leaf name="pending" bounds=158,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=222,108 81x20
-    n20 text leaf name="generated" bounds=231,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=149,108 63x20
+    n18 text leaf name="pending" bounds=157,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=220,108 79x20
+    n20 text leaf name="generated" bounds=228,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -239,10 +239,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == aria-label
 n0 generic bounds=8,8 784x204
@@ -251,21 +251,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph description="first description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 133x16
     n16 text leaf name="first description" bounds=8,109 133x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 36,0 44,0 51,0 60,0 69,0 78,0 87,0 92,0 101,0 108,0 113,0 123,0 lines=0@16
-  n17 button name="pending" bounds=149,108 65x20
-    n18 text leaf name="pending" bounds=158,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=222,108 81x20
-    n20 text leaf name="generated" bounds=231,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=149,108 63x20
+    n18 text leaf name="pending" bounds=157,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=220,108 79x20
+    n20 text leaf name="generated" bounds=228,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -280,10 +280,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == aria-describedby target
 n0 generic bounds=8,8 784x204
@@ -292,21 +292,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph description="second description" bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 151x16
     n16 text leaf name="second description" bounds=8,109 151x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 70,0 79,0 88,0 97,0 106,0 110,0 120,0 127,0 131,0 142,0 lines=0@16
-  n17 button name="pending" bounds=167,108 65x20
-    n18 text leaf name="pending" bounds=176,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=241,108 81x20
-    n20 text leaf name="generated" bounds=250,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="pending" bounds=167,108 63x20
+    n18 text leaf name="pending" bounds=175,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=239,108 79x20
+    n20 text leaf name="generated" bounds=247,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -321,10 +321,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == id appears for a pending reference
 n0 generic bounds=8,8 784x204
@@ -333,21 +333,21 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
   n15 generic bounds=8,109 151x16
     n16 text leaf name="second description" bounds=8,109 151x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 54,0 62,0 70,0 79,0 88,0 97,0 106,0 110,0 120,0 127,0 131,0 142,0 lines=0@16
-  n17 button name="second description" bounds=167,108 65x20
-    n18 text leaf name="pending" bounds=176,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n19 button name="generated" bounds=241,108 81x20
-    n20 text leaf name="generated" bounds=250,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n17 button name="second description" bounds=167,108 63x20
+    n18 text leaf name="pending" bounds=175,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n19 button name="generated" bounds=239,108 79x20
+    n20 text leaf name="generated" bounds=247,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n21 button name="pick alpha" bounds=8,128 784x21
     n22 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n23 combobox bounds=46,129 72x20
@@ -362,10 +362,10 @@ n0 generic bounds=8,8 784x204
   n32 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n33 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n34 textbox bounds=600,171 169x20 editable lines=0@14
-  n35 button name="shown sometimes" bounds=8,192 134x20
-    n36 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n37 generic bounds=65,195 68x14
-      n38 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n35 button name="shown sometimes" bounds=8,192 132x20
+    n36 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n37 generic bounds=64,195 68x14
+      n38 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == referenced id removed
 n0 generic bounds=8,8 784x204
@@ -374,19 +374,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="generated" bounds=81,108 81x20
-    n18 text leaf name="generated" bounds=90,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="generated" bounds=79,108 79x20
+    n18 text leaf name="generated" bounds=87,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick alpha" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -401,10 +401,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == generated content
 n0 generic bounds=8,8 784x204
@@ -413,19 +413,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick alpha" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -440,10 +440,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == embedded select value
 n0 generic bounds=8,8 784x204
@@ -452,19 +452,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -479,10 +479,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == embedded input value
 n0 generic bounds=8,8 784x204
@@ -491,19 +491,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -518,10 +518,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == value of an input in its own label
 n0 generic bounds=8,8 784x204
@@ -530,19 +530,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -557,10 +557,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox name="retargeted label" bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == label for retargeted
 n0 generic bounds=8,8 784x204
@@ -569,19 +569,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -596,10 +596,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox bounds=423,171 169x20 editable lines=0@14
   n32 textbox name="retargeted label" bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == labelled input id renamed
 n0 generic bounds=8,8 784x204
@@ -608,19 +608,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -635,10 +635,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == unrelated text
 n0 generic bounds=8,8 784x204
@@ -647,19 +647,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="unrelated edit" bounds=10,10 111x22 row_index=0
         n4 cell name="unrelated edit" bounds=10,10 111x22 column_index=0
           n5 text leaf name="unrelated edit" bounds=11,13 109x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 19,0 28,0 36,0 41,0 50,0 57,0 66,0 73,0 81,0 90,0 98,0 103,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -674,10 +674,10 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 
 == visibility: hidden in a name from content
 n0 generic bounds=8,8 784x204
@@ -686,19 +686,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="unrelated edit" bounds=10,10 111x22 row_index=0
         n4 cell name="unrelated edit" bounds=10,10 111x22 column_index=0
           n5 text leaf name="unrelated edit" bounds=11,13 109x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 19,0 28,0 36,0 41,0 50,0 57,0 66,0 73,0 81,0 90,0 98,0 103,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -713,8 +713,8 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+  n33 button name="shown" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
 
 == visibility back
 n0 generic bounds=8,8 784x204
@@ -723,19 +723,19 @@ n0 generic bounds=8,8 784x204
       n3 row name="unrelated edit" bounds=10,10 111x22 row_index=0
         n4 cell name="unrelated edit" bounds=10,10 111x22 column_index=0
           n5 text leaf name="unrelated edit" bounds=11,13 109x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 19,0 28,0 36,0 41,0 50,0 57,0 66,0 73,0 81,0 90,0 98,0 103,0 lines=0@16
-  n6 button name="new hidden label" bounds=8,35 95x20
-    n7 text leaf name="button text" bounds=17,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
-  n8 button name="new inner text" bounds=111,35 117x20
-    n9 generic bounds=120,38 99x14
-      n10 text leaf name="new inner text" bounds=120,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
-  n11 text leaf name="new field label" bounds=236,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
-  n12 textbox name="explicit label" bounds=358,35 169x20 editable lines=0@14
+  n6 button name="new hidden label" bounds=8,35 93x20
+    n7 text leaf name="button text" bounds=16,38 77x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 16,0 21,0 27,0 36,0 44,0 50,0 56,0 63,0 71,0 lines=0@14
+  n8 button name="new inner text" bounds=109,35 115x20
+    n9 generic bounds=117,38 99x14
+      n10 text leaf name="new inner text" bounds=117,38 99x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 8,0 15,0 24,0 31,0 35,0 43,0 51,0 58,0 65,0 72,0 78,0 85,0 93,0 lines=0@14
+  n11 text leaf name="new field label" bounds=232,36 113x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 43,0 48,0 57,0 61,0 69,0 77,0 81,0 90,0 100,0 109,0 lines=0@16
+  n12 textbox name="explicit label" bounds=354,35 169x20 editable lines=0@14
   n13 paragraph bounds=8,71 784x20
     n14 text leaf name="described" bounds=8,73 74x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 7,0 16,0 25,0 34,0 43,0 48,0 57,0 66,0 lines=0@16
-  n15 button name="pending" bounds=8,108 65x20
-    n16 text leaf name="pending" bounds=17,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
-  n17 button name="Before generated" bounds=81,108 131x20
-    n18 text leaf name="generated" bounds=141,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
+  n15 button name="pending" bounds=8,108 63x20
+    n16 text leaf name="pending" bounds=16,111 47x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 23,0 29,0 33,0 41,0 lines=0@14
+  n17 button name="Before generated" bounds=79,108 129x20
+    n18 text leaf name="generated" bounds=138,111 63x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 6,0 13,0 21,0 28,0 36,0 43,0 49,0 56,0 lines=0@14
   n19 button name="pick beta" bounds=8,128 784x21
     n20 text leaf name="pick " bounds=8,130 38x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 13,0 22,0 30,0 lines=0@16
     n21 combobox bounds=46,129 72x20
@@ -750,8 +750,8 @@ n0 generic bounds=8,8 784x204
   n30 text leaf name="retargeted label" bounds=288,172 126x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 24,0 33,0 42,0 50,0 58,0 65,0 74,0 82,0 90,0 94,0 103,0 113,0 122,0 lines=0@16
   n31 textbox bounds=423,171 169x20 editable lines=0@14
   n32 textbox bounds=600,171 169x20 editable lines=0@14
-  n33 button name="shown sometimes" bounds=8,192 134x20
-    n34 text leaf name="shown " bounds=17,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
-    n35 generic bounds=65,195 68x14
-      n36 text leaf name="sometimes" bounds=65,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
+  n33 button name="shown sometimes" bounds=8,192 132x20
+    n34 text leaf name="shown " bounds=16,195 48x14 font="SerenitySans" 13.328125 400 normal color=#000000 background=#efefef characters=0,0 7,0 15,0 24,0 33,0 41,0 lines=0@14
+    n35 generic bounds=64,195 68x14
+      n36 text leaf name="sometimes" bounds=64,195 68x14 font="SerenitySans" 13.328125 400 normal color=#000000 characters=0,0 7,0 16,0 26,0 33,0 39,0 43,0 53,0 60,0 lines=0@14
 

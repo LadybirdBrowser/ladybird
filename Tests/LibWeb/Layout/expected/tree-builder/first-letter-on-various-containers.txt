@@ -46,14 +46,14 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
           TextNode <#text> (not painted)
         TextNode <#text> (not painted)
       BlockContainer <(anonymous)> at [8,72] [0+0+0 784 0+0+0] [0+0+0 20 0+0+0] children: inline
-        frag 0 from BlockContainer start: 0, length: 0, rect: [17,75 43.984375x14] baseline: 14
-        BlockContainer <button.fl> at [17,75] inline-block [0+2+7 43.984375 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
-          BlockContainer <(anonymous)> at [17,75] flex-container(column) [0+0+0 43.984375 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
-            BlockContainer <(anonymous)> at [17,75] flex-item [0+0+0 43.984375 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-              frag 0 from TextNode start: 0, length: 5, rect: [24.78125,75 36.203125x14] baseline: 11
+        frag 0 from BlockContainer start: 0, length: 0, rect: [16,75 43.984375x14] baseline: 14
+        BlockContainer <button.fl> at [16,75] inline-block [0+2+6 43.984375 6+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+          BlockContainer <(anonymous)> at [16,75] flex-container(column) [0+0+0 43.984375 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+            BlockContainer <(anonymous)> at [16,75] flex-item [0+0+0 43.984375 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+              frag 0 from TextNode start: 0, length: 5, rect: [23.78125,75 36.203125x14] baseline: 11
                   "utton"
-              InlineNode <(anonymous)> at [17,75] [0+0+0 7.78125 0+0+0] [0+0+0 14 0+0+0]
-                frag 0 from TextNode start: 0, length: 1, rect: [17,75 7.78125x14] baseline: 11
+              InlineNode <(anonymous)> at [16,75] [0+0+0 7.78125 0+0+0] [0+0+0 14 0+0+0]
+                frag 0 from TextNode start: 0, length: 1, rect: [16,75 7.78125x14] baseline: 11
                     "B"
                 TextNode <#text> (not painted)
               TextNode <#text> (not painted)

@@ -127,7 +127,7 @@ html|input::placeholder, html|textarea::placeholder {
 }
 
 html|button, html|input[type=submit], html|input[type=button], html|input[type=reset], html|input[type=color], html|input::file-selector-button {
-    padding: 1px 7px;
+    padding: 1px 6px;
 }
 
 html|button, html|input[type=submit], html|input[type=button], html|input[type=reset], html|input[type=color], html|select, ::file-selector-button {

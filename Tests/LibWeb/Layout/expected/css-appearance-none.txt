@@ -1,11 +1,11 @@
 Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
   BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 125 0+0+0] [BFC] children: not-inline
     BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 109 0+0+8] children: inline
-      frag 0 from BlockContainer start: 0, length: 0, rect: [17,11 0x14] baseline: 14
-      frag 1 from TextNode start: 0, length: 13, rect: [26,9 116.171875x16] baseline: 13
+      frag 0 from BlockContainer start: 0, length: 0, rect: [16,11 0x14] baseline: 14
+      frag 1 from TextNode start: 0, length: 13, rect: [24,9 116.171875x16] baseline: 13
           "Normal button"
-      frag 2 from BlockContainer start: 0, length: 0, rect: [17,31 0x14] baseline: 14
-      frag 3 from TextNode start: 0, length: 20, rect: [26,29 181.203125x16] baseline: 13
+      frag 2 from BlockContainer start: 0, length: 0, rect: [16,31 0x14] baseline: 14
+      frag 3 from TextNode start: 0, length: 20, rect: [24,29 181.203125x16] baseline: 13
           "No appearance button"
       frag 4 from CheckBox start: 0, length: 0, rect: [12,51 13x13] baseline: 16
       frag 5 from TextNode start: 0, length: 15, rect: [28,51 136.296875x16] baseline: 13
@@ -19,21 +19,21 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
       frag 10 from BlockContainer start: 0, length: 0, rect: [13,114 0x0] baseline: 3
       frag 11 from TextNode start: 0, length: 19, rect: [16,101 169.234375x16] baseline: 13
           "No appearance radio"
-      BlockContainer <input> at [17,11] inline-block [0+2+7 0 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
-        BlockContainer <(anonymous)> at [17,11] flex-container(column) [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
-          BlockContainer <(anonymous)> at [17,11] flex-item [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-            frag 0 from BlockContainer start: 0, length: 0, rect: [17,11 0x14] baseline: 11
-            BlockContainer <span> at [17,11] inline-block [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-              frag 0 from TextNode start: 0, length: 0, rect: [17,11 0x14] baseline: 11
+      BlockContainer <input> at [16,11] inline-block [0+2+6 0 6+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [16,11] flex-container(column) [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [16,11] flex-item [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [16,11 0x14] baseline: 11
+            BlockContainer <span> at [16,11] inline-block [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+              frag 0 from TextNode start: 0, length: 0, rect: [16,11 0x14] baseline: 11
               TextNode <#text> (not painted)
       TextNode <#text> (not painted)
       BreakNode <br> (not painted)
-      BlockContainer <input> at [17,31] inline-block [0+2+7 0 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
-        BlockContainer <(anonymous)> at [17,31] flex-container(column) [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
-          BlockContainer <(anonymous)> at [17,31] flex-item [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-            frag 0 from BlockContainer start: 0, length: 0, rect: [17,31 0x14] baseline: 11
-            BlockContainer <span> at [17,31] inline-block [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-              frag 0 from TextNode start: 0, length: 0, rect: [17,31 0x14] baseline: 11
+      BlockContainer <input> at [16,31] inline-block [0+2+6 0 6+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [16,31] flex-container(column) [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [16,31] flex-item [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [16,31 0x14] baseline: 11
+            BlockContainer <span> at [16,31] inline-block [0+0+0 0 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+              frag 0 from TextNode start: 0, length: 0, rect: [16,31 0x14] baseline: 11
               TextNode <#text> (not painted)
       TextNode <#text> (not painted)
       BreakNode <br> (not painted)

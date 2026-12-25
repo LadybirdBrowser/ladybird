@@ -46,24 +46,24 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         TableWrapper <(anonymous)> at [8,120] [0+0+0 0 0+0+784] [0+0+0 0 0+0+0] [BFC] children: not-inline
           Box <(anonymous)> at [8,120] table-box [0+0+0 0 0+0+0] [0+0+0 0 0+0+0] [TFC] children: not-inline
       BlockContainer <div> at [8,120] [0+0+0 784 0+0+0] [0+0+0 48 0+0+0] children: inline
-        frag 0 from BlockContainer start: 0, length: 0, rect: [17,123 71.0625x42] baseline: 42
-        BlockContainer <button#button> at [17,123] inline-block [0+2+7 71.0625 7+2+0] [0+2+1 42 1+2+0] [BFC] children: not-inline
-          BlockContainer <(anonymous)> at [17,123] flex-container(column) [0+0+0 71.0625 0+0+0] [0+0+0 42 0+0+0] [FFC] children: not-inline
-            BlockContainer <(anonymous)> at [17,123] flex-item [0+0+0 71.0625 0+0+0] [0+0+0 42 0+0+0] [BFC] children: not-inline
-              BlockContainer <(anonymous)> at [17,123] [0+0+0 71.0625 0+0+0] [0+0+0 14 0+0+0] children: inline
-                frag 0 from TextNode start: 0, length: 6, rect: [17,123 36.671875x14] baseline: 11
+        frag 0 from BlockContainer start: 0, length: 0, rect: [16,123 71.0625x42] baseline: 42
+        BlockContainer <button#button> at [16,123] inline-block [0+2+6 71.0625 6+2+0] [0+2+1 42 1+2+0] [BFC] children: not-inline
+          BlockContainer <(anonymous)> at [16,123] flex-container(column) [0+0+0 71.0625 0+0+0] [0+0+0 42 0+0+0] [FFC] children: not-inline
+            BlockContainer <(anonymous)> at [16,123] flex-item [0+0+0 71.0625 0+0+0] [0+0+0 42 0+0+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [16,123] [0+0+0 71.0625 0+0+0] [0+0+0 14 0+0+0] children: inline
+                frag 0 from TextNode start: 0, length: 6, rect: [16,123 36.671875x14] baseline: 11
                     "label "
                 TextNode <#text> (not painted)
-                InlineNode <span> at [53.671875,123] [0+0+0 34.390625 0+0+0] [0+0+0 14 0+0+0]
-                  frag 0 from TextNode start: 0, length: 6, rect: [53.671875,123 34.390625x14] baseline: 11
+                InlineNode <span> at [52.671875,123] [0+0+0 34.390625 0+0+0] [0+0+0 14 0+0+0]
+                  frag 0 from TextNode start: 0, length: 6, rect: [52.671875,123 34.390625x14] baseline: 11
                       "inline"
                   TextNode <#text> (not painted)
-              BlockContainer <div> at [17,137] [0+0+0 71.0625 0+0+0] [0+0+0 14 0+0+0] children: inline
-                frag 0 from TextNode start: 0, length: 5, rect: [35.578125,137 33.890625x14] baseline: 11
+              BlockContainer <div> at [16,137] [0+0+0 71.0625 0+0+0] [0+0+0 14 0+0+0] children: inline
+                frag 0 from TextNode start: 0, length: 5, rect: [34.578125,137 33.890625x14] baseline: 11
                     "block"
                 TextNode <#text> (not painted)
-              BlockContainer <(anonymous)> at [17,151] [0+0+0 71.0625 0+0+0] [0+0+0 14 0+0+0] children: inline
-                frag 0 from TextNode start: 1, length: 4, rect: [42.109375,151 20.828125x14] baseline: 11
+              BlockContainer <(anonymous)> at [16,151] [0+0+0 71.0625 0+0+0] [0+0+0 14 0+0+0] children: inline
+                frag 0 from TextNode start: 1, length: 4, rect: [41.109375,151 20.828125x14] baseline: 11
                     "tail"
                 TextNode <#text> (not painted)
       FieldSetBox <fieldset#fieldset> at [24,175.59375] [2+2+12 752 12+2+2] [0+2+5.59375 46 10+2+0] [BFC] children: not-inline
