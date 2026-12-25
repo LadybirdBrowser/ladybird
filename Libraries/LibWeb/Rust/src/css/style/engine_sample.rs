@@ -375,8 +375,43 @@ impl RetainedState {
                 font: font_inputs,
                 defaults: &self.process_style.default_groups,
             };
+            // OPTIMIZATION: Where `color` is all the overlay changes of the inherited text group, only the colors in the
+            //               group can differ from those of the base record's. Patch them into a copy of that group.
+            let text = group_index::INHERITED_TEXT;
+            let patches_text_colors = groups & (1 << text) != 0
+                && !rebuilds_every_group
+                && !rebuilds_font
+                && longhands.same_record_as(view.longhands())
+                && overlay.entries().iter().all(|entry| {
+                    entry.property == prop::COLOR
+                        || crate::css::property_metadata::property_style_group_index(entry.property).map(usize::from)
+                            != Some(text)
+                });
+            let built_groups = if patches_text_colors {
+                groups & !(1 << text)
+            } else {
+                groups
+            };
             unsafe {
-                crate::css::table_group_builder::build_group_payloads(&source, groups, &build_inputs, &mut rebuilt);
+                crate::css::table_group_builder::build_group_payloads(
+                    &source,
+                    built_groups,
+                    &build_inputs,
+                    &mut rebuilt,
+                );
+            }
+            if patches_text_colors {
+                // SAFETY: We copied the base record's live inherited text payload above.
+                rebuilt[text] = unsafe {
+                    patch_group_payload(
+                        text,
+                        payloads[text],
+                        |values| {
+                            crate::css::table_group_builder::fill_inherited_text_colors(&source, &color_input, values);
+                        },
+                        GroupShares::new(&self.process_style.default_groups, text, None),
+                    )
+                };
             }
         }
         // A sample may add a will-change hint without changing any interaction longhand.

@@ -2360,6 +2360,26 @@ fn text_box_edge_codes(data: &StyleValueData) -> ComputedTextBoxEdge {
     }
 }
 
+/// Updates the element's color and every other color an inherited text group holds, which may read it.
+pub(super) fn fill_inherited_text_colors(
+    values: &LonghandSource,
+    input: &ColorResolutionInput,
+    payload: &mut InheritedTextValues,
+) {
+    let data = |property| values.value(property).expect("the table holds every color");
+    let color = |property| resolved_color(input, property, data(property)).expect("a computed color resolves");
+    let held_color = |property| style_color(data(property), input).expect("a computed color resolves");
+    payload.color = color(property_id::COLOR);
+    payload.color_style_value = ComputedStyleValueHandle::from_retained(values.handle(property_id::COLOR));
+    payload.webkit_text_fill_color = color(property_id::_WEBKIT_TEXT_FILL_COLOR);
+    payload.webkit_text_stroke_color = held_color(property_id::_WEBKIT_TEXT_STROKE_COLOR);
+    payload.text_emphasis_color = held_color(property_id::TEXT_EMPHASIS_COLOR);
+    if !payload.text_shadow.as_slice().is_empty() {
+        payload.text_shadow =
+            RetainedComputedShadowList::from_vec(lower_shadow_layers(values, property_id::TEXT_SHADOW, input));
+    }
+}
+
 /// Builds the complete inherited text payload in Rust.
 fn build_inherited_text_group(
     values: &LonghandSource,
