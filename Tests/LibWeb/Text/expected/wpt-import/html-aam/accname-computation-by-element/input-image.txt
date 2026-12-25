@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	input[type="image"] expecting name from 2 aria-labelledby refs
+Pass	input[type="image"] expecting name from 1 aria-labelledby ref
+Pass	input[type="image"] expecting name from aria-label
+Pass	input[type="image"] expecting name from 2 labels
+Pass	input[type="image"] expecting name from 1 label
+Pass	input[type="image"] expecting name from encapsulating label
+Pass	input[type="image"] expecting name from alt
+Pass	input[type="image"] expecting name from empty alt
+Pass	input[type="image"] expecting name from title

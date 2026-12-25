@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Fail
+Fail	Input with hidden label
+Fail	Table with hidden caption
+Fail	Table with two captions, the first hidden
+Fail	Fieldset with hidden legend
+Fail	Fieldset with two legends, the first hidden

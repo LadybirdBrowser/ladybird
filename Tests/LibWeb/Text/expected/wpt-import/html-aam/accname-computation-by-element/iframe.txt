@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	iframe expecting name from 2 aria-labelledby refs
+Pass	iframe expecting name from 1 aria-labelledby ref
+Pass	iframe expecting name from aria-label
+Pass	iframe expecting name from title
+Pass	iframe expecting name to be empty

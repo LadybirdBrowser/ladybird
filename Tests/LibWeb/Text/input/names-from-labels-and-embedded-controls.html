@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<label for="a1"><span>Name</span></label><input id="a1" data-case="label with an element">
+<label>One <b>two</b> three<input data-case="label around its control"></label>
+<label for="a2"><span><i>Deep</i> er</span></label><input id="a2" type="checkbox" data-case="label with nested elements">
+<label for="a3"><img alt="Alt" src="data:,"></label><input id="a3" data-case="label with an image">
+<label for="a4" aria-label="Aria">Text</label><input id="a4" data-case="label with an aria-label">
+<label for="a5">Text<span hidden>Hidden</span></label><input id="a5" data-case="label with a hidden element">
+<label for="a6"><button>Button</button></label><input id="a6" data-case="label with a button">
+<label for="a7">A</label><label for="a7">B</label><input id="a7" data-case="two labels">
+<label for="b1">Flash <span><input value="3"></span> times</label><input id="b1" type="checkbox" data-case="label with a text input">
+<label for="b2">Flash <input value="3" aria-label="Aria"> times</label><input id="b2" type="checkbox" data-case="label with a text input that has an aria-label">
+<label for="b3">Flash <input aria-label="Aria"> times</label><input id="b3" type="checkbox" data-case="label with an empty text input that has an aria-label">
+<label for="b4"><select><option>1<option selected>2</select> times</label><input id="b4" data-case="label with a select">
+<label for="b5">Flash <input type="range" value="5" aria-label="Aria"> times</label><input id="b5" type="checkbox" data-case="label with a slider">
+<label for="c1">Label</label><input id="c1" value="Value"><button aria-labelledby="c1" data-case="named by a labeled text input">Text</button>
+<label for="c2">Label</label><input id="c2"><button aria-labelledby="c2" data-case="named by an empty labeled text input">Text</button>
+<input id="c3" value="Value" aria-label="Aria"><button aria-labelledby="c3" data-case="named by a text input with an aria-label">Text</button>
+<label for="c4">Label</label><select id="c4"><option>Option</select><button aria-labelledby="c4" data-case="named by a labeled select">Text</button>
+<div id="c5" role="textbox" aria-label="Aria">Value</div><button aria-labelledby="c5" data-case="named by a textbox role with an aria-label">Text</button>
+<label for="c6">Label</label><span id="c7">A <input id="c6"> B</span><button aria-labelledby="c7" data-case="named by an element around an empty labeled text input">Text</button>
+<input id="c8" value="Value" aria-label="Aria" aria-labelledby="c8 c9" data-case="named by itself and another element"><span id="c9">Text</span>
+<select id="e1"><option>One<option value="2" selected>Two</select><button aria-labelledby="e1" data-case="named by a select with a value attribute">Text</button>
+<select id="e2"><option value="2" label="Label" selected>Two</select><button aria-labelledby="e2" data-case="named by a select with a label attribute">Text</button>
+<select id="e3" multiple><option value="1" selected>One<option>Two<option value="3" selected>Three</select><button aria-labelledby="e3" data-case="named by a select with two selected options">Text</button>
+<select id="e4" multiple><option>One<option>Two</select><button aria-labelledby="e4" data-case="named by a select with no selected option">Text</button>
+<div id="e5" role="listbox"><div role="option" aria-selected="true" aria-label="Aria">One</div><div role="option">Two</div><div role="option" aria-selected="true">Three</div></div><button aria-labelledby="e5" data-case="named by a listbox role with two selected options">Text</button>
+<div id="e6" role="listbox"><div role="group" aria-label="Group"><div role="option" aria-selected="true">One</div><div role="option">Two</div></div></div><button aria-labelledby="e6" data-case="named by a listbox role with a selected option in a group">Text</button>
+<label for="f1">Text <input hidden value="Hidden"></label><input id="f1" data-case="label with a hidden text input">
+<span id="f2">Text <input aria-hidden="true" value="Hidden"></span><button aria-labelledby="f2" data-case="named by an element around an aria-hidden text input">Text</button>
+<span id="f3">Text <select style="display: none"><option>Hidden</select></span><button aria-labelledby="f3" data-case="named by an element around an undisplayed select">Text</button>
+<button data-case="button around a hidden text input">Text <input hidden value="Hidden"></button>
+<input id="f4" hidden value="Value"><button aria-labelledby="f4" data-case="named by a hidden text input">Text</button>
+<span id="g1">In <span role="combobox"><img alt="US" src="data:,"> dollars</span></span><button aria-labelledby="g1" data-case="named by an element around a combobox role with an image">Text</button>
+<span id="g2">In <span role="combobox">dollars<span role="listbox" hidden><span role="option">euros</span></span></span></span><button aria-labelledby="g2" data-case="named by an element around a combobox role with a hidden listbox">Text</button>
+<div role="region" aria-labelledby="d1" data-case="region around a label, named by the control"><label>Text <input id="d1"></label></div>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll("[data-case]"))
+            println(`${element.dataset.case}: ${internals.getComputedRole(element)} "${internals.getComputedLabel(element)}"`);
+    });
+</script>
