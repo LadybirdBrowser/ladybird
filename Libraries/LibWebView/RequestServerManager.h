@@ -64,6 +64,7 @@ public:
     HashTable<int> const& client_ids() const { return m_client_ids; }
     bool is_retired() const { return m_retired; }
     bool has_client(int client_id) const { return m_client_ids.contains(client_id); }
+    bool has_client_or_ui_client(int client_id) const;
 
     // Whether the client is one this RequestServer handed out for a navigation that the UI process fetches.
     bool has_navigation_client(int client_id) const { return m_navigation_clients.contains(client_id); }
