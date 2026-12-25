@@ -2038,6 +2038,15 @@ pub(crate) mod inlining {
     /// The IR of `return a0.value` whose cache entries call getters that
     /// are closures of the callee `return this`.
     fn dump_getter_call(getters: &[u64], exit_sites: Vec<(u32, ExitKind)>) -> String {
+        dump_getter_call_with_budget(getters, exit_sites, 250)
+    }
+
+    /// Like `dump_getter_call()`, with a budget of `budget_instructions` for the callees that are not inlined always.
+    fn dump_getter_call_with_budget(
+        getters: &[u64],
+        exit_sites: Vec<(u32, ExitKind)>,
+        budget_instructions: u32,
+    ) -> String {
         use super::property_access::{add_caches, cache, get_by_id, own};
         use crate::snapshot::{AccessorFunctionSnapshot, PropertyCacheEntrySnapshot, PropertyCacheEntryType};
         let program = assemble(|_| vec![get_by_id(r(5), a(0), 0), Instruction::Return { value: r(5) }]);
@@ -2066,7 +2075,15 @@ pub(crate) mod inlining {
             .collect();
         snapshot.executables[0].property_caches = add_caches(&mut snapshot, &[cache(entries)]);
         snapshot.executables[0].exit_sites = snapshot.add(&exit_sites);
+        snapshot.options.inlining.budget_instructions = budget_instructions;
         dump(&optimized_graph(&snapshot), &test_layout())
+    }
+
+    #[test]
+    fn small_getters_are_inlined_without_any_budget_left() {
+        let dump = dump_getter_call_with_budget(&[CALLEE_FUNCTION], Vec::new(), 0);
+        assert!(dump.contains("CheckAccessorFunction"), "{dump}");
+        assert!(!dump.contains("ProbePropertyCache"), "{dump}");
     }
 
     #[test]
