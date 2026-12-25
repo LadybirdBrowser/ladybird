@@ -11,6 +11,8 @@
         "32": "icon?2.png",
         "64": "file%23a%3Fb.png"
     },
+    "browser_action": { "default_icon": { "16": "./small.png", "48": "/large.png" } },
+    "page_action": { "default_icon": "small.png" },
     "browser_specific_settings": { "gecko": { "update_url": "https://example.com/updates" } },
     "homepage_url": "https://example.com/management",
     "permissions": ["management"],

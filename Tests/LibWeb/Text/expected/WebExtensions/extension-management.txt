@@ -1,6 +1,9 @@
 getAll(), self: Management test extension, Management, Lists the extensions, 1.2, extension, development, true, false, <origin>/options.html, https://example.com/management, ["management"]
 options URL in manifest: true
 icons: 16 <origin>/small.png, 24 <origin>/icon#1.png, 32 <origin>/icon?2.png, 48 <origin>/large.png, 64 <origin>/file%23a%3Fb.png
+icon URLs in manifest: true
+action icons: true, true
+page action icon: true
 update URL: https://example.com/updates
 getSelf() is get(): true
 getAll(), other extension: Basic test extension, true, development

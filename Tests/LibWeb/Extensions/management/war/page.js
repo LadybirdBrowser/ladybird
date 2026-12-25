@@ -28,6 +28,10 @@
     lines.push(`options URL in manifest: ${manifest.options_ui.page === getSelf.optionsUrl}`);
     const icons = getSelf.icons?.map(icon => `${icon.size} ${icon.url.replace(location.origin, "<origin>")}`);
     lines.push(`icons: ${icons?.join(", ")}`);
+    lines.push(`icon URLs in manifest: ${getSelf.icons.every(icon => manifest.icons[icon.size] === icon.url)}`);
+    const actionIcons = manifest.browser_action.default_icon;
+    lines.push(`action icons: ${actionIcons[16] === manifest.icons[16]}, ${actionIcons[48] === manifest.icons[48]}`);
+    lines.push(`page action icon: ${manifest.page_action.default_icon === manifest.icons[16]}`);
     lines.push(`update URL: ${getSelf.updateUrl}`);
     lines.push(
         `getSelf() is get(): ${JSON.stringify(getSelf) === JSON.stringify(await browser.management.get(self.id))}`
