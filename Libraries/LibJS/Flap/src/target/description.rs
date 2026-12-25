@@ -167,6 +167,11 @@ pub(crate) enum Operation {
         width: IntegerWidth,
     },
     Or32Branch(SignCondition),
+    /// Branches if the bits of a mask are all set in a register, or if they are not.
+    AllBitsBranch {
+        width: IntegerWidth,
+        condition: EqualityCondition,
+    },
     Negate,
     Not(IntegerWidth),
     Modulo(IntegerWidth),
@@ -1017,6 +1022,7 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
                     .coalesces(&[(0, 1)])
             }
         }
+        Operation::AllBitsBranch { .. } => &const { plain(&[GprIn, Imm]).trailing(&[Label]).pre_scratches(&[], &[X9]) },
         Operation::Or32Branch(_) => {
             &const {
                 plain(&[GprOut, GprIn, GprInOrImm])

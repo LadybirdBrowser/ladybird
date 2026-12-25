@@ -1944,6 +1944,16 @@ impl Backend for X86_64Backend {
         Ok(())
     }
 
+    fn finalize_all_bits_branch(
+        &self,
+        emit: &mut Emit<'_>,
+        _: IntegerWidth,
+        _: EqualityCondition,
+        _: &[AllocatedOperand],
+    ) -> Result<(), CompileError> {
+        emit.error("x86-64 tests masks in place")
+    }
+
     fn finalize_or32_branch(
         &self,
         emit: &mut Emit<'_>,

@@ -403,6 +403,12 @@ define_machine_opcodes! {
     [Test64Immediate] => Self::Test64Immediate => [[R, I]] encoding {
         immediate(1).is_some_and(|value| is_logical_immediate(IntegerWidth::U64, value as u64))
     } printing simple!("tst"; native(0), SimpleOperand::HashImmediate(1, true));
+    [TestMissingBits(IntegerWidth)] => Self::TestMissingBits(width) => [[R, R]] encoding {
+        matches!(width, IntegerWidth::U32 | IntegerWidth::U64)
+    } printing simple!("bics"; SimpleOperand::Literal(match width {
+        IntegerWidth::U64 => "xzr",
+        _ => "wzr",
+    }), integer(0, width), integer(1, width));
     [Test64Register] => Self::Test64Register => [[R, R]] printing simple!("tst"; native(0), native(1));
     [CompareAndBranchZero { width: IntegerWidth, condition: ZeroCondition }] => Self::CompareAndBranchZero { width, condition } => [[R, L]] printing simple!(condition.select("cbz", "cbnz"); integer(0, width), SimpleOperand::Label(1));
     [TestBitAndBranch { width: IntegerWidth, condition: TestCondition }] => Self::TestBitAndBranch { width, condition } => [[R, I, L]] encoding {
@@ -815,6 +821,7 @@ impl Opcode {
             | Self::CompareImmediate(_)
             | Self::CompareNegativeImmediate(_)
             | Self::Test64Immediate
+            | Self::TestMissingBits(_)
             | Self::Test64Register
             | Self::CompareDouble
             | Self::Negate32WithFlags => FlagEffect::Overwrites,

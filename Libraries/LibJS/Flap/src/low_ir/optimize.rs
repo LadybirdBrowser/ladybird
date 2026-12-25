@@ -78,6 +78,10 @@ pub(crate) fn inverted_branch_operation(opcode: &impl ControlFlowOpcode) -> Opti
     Some(match operation {
         Operation::Branch(operation) => Operation::Branch(operation.inverted()?),
         Operation::Or32Branch(condition) => Operation::Or32Branch(condition.inverted()),
+        Operation::AllBitsBranch { width, condition } => Operation::AllBitsBranch {
+            width,
+            condition: condition.inverted(),
+        },
         _ => return None,
     })
 }
@@ -894,6 +898,58 @@ fn high_mask_comparison(window: &[Instruction], references: &OperandReferences) 
             },
         ]
     })
+}
+
+/// Tests whether a value has all bits of a tag mask without a masked copy of its tag, for targets that can do so.
+pub(crate) fn select_all_bits_branches(instructions: &mut Vec<Instruction>) {
+    let references = OperandReferences::count(instructions);
+    rewrite_windows(instructions, 3, |window| {
+        let [definition, and, branch] = window else {
+            unreachable!()
+        };
+        let (
+            [Operand::VirtualRegister(masked), source @ Operand::VirtualRegister(_)],
+            [Operand::VirtualRegister(and_destination), Operand::Immediate(mask)],
+            [
+                Operand::VirtualRegister(compared),
+                Operand::Immediate(compared_mask),
+                label,
+            ],
+        ) = (
+            definition.operands.as_slice(),
+            and.operands.as_slice(),
+            branch.operands.as_slice(),
+        )
+        else {
+            return None;
+        };
+        let Operation::Branch(BranchOperation::Equality {
+            width: IntegerWidth::U16,
+            condition,
+        }) = branch.opcode.operation()
+        else {
+            return None;
+        };
+        let (width, tested_bits) = match definition.opcode.operation() {
+            Operation::ExtractTag => (IntegerWidth::U64, mask << 48),
+            Operation::Move(IntegerWidth::U64) => (IntegerWidth::U32, *mask),
+            _ => return None,
+        };
+        let selectable = and.opcode.operation()
+            == (Operation::IntegerBinary {
+                operation: IntegerBinaryOperation::Binary(BinaryOperation::And),
+                width: IntegerWidth::U16,
+            })
+            && (1..=i64::from(u16::MAX)).contains(mask)
+            && mask == compared_mask
+            && masked == and_destination
+            && masked == compared
+            && references.get(masked) == 3;
+        selectable.then(|| Instruction {
+            opcode: Operation::AllBitsBranch { width, condition },
+            operands: vec![source.clone(), Operand::Immediate(tested_bits), label.clone()],
+        })
+    });
 }
 
 /// Whether an operand of a kind is only read.
@@ -1788,6 +1844,38 @@ mod tests {
         let mut reused = check(mask, mask);
         reused.push(assert_nonzero("masked"));
         assert_unchanged(select_high_mask_comparisons, reused);
+    }
+
+    #[test]
+    fn branches_on_all_bits_of_a_tag_without_a_copy() {
+        let check = |mask, compared_mask| {
+            vec![
+                instruction(Operation::ExtractTag, [register("tag"), register("value")]),
+                and(IntegerWidth::U16, "tag", mask),
+                branch_if_equal(IntegerWidth::U16, "tag", Operand::Immediate(compared_mask)),
+            ]
+        };
+        let mut instructions = check(0xfff8, 0xfff8);
+
+        select_all_bits_branches(&mut instructions);
+
+        assert_eq!(instructions.len(), 1);
+        assert_eq!(
+            instructions[0].opcode.operation(),
+            Operation::AllBitsBranch {
+                width: IntegerWidth::U64,
+                condition: EqualityCondition::Equal,
+            }
+        );
+        assert_eq!(
+            instructions[0].operands,
+            [register("value"), Operand::Immediate(0xfff8 << 48), label(".target")]
+        );
+
+        assert_unchanged(select_all_bits_branches, check(0xfff8, 0xfff0));
+        let mut reused = check(0xfff8, 0xfff8);
+        reused.push(assert_nonzero("tag"));
+        assert_unchanged(select_all_bits_branches, reused);
     }
 
     #[test]

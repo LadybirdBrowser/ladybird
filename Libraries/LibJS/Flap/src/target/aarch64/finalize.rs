@@ -2390,6 +2390,25 @@ impl Backend for Aarch64Backend {
         pair_store(emit, width, sources, address, scratches)
     }
 
+    fn finalize_all_bits_branch(
+        &self,
+        emit: &mut Emit<'_>,
+        width: IntegerWidth,
+        condition: EqualityCondition,
+        operands: &[AllocatedOperand],
+    ) -> Result<(), CompileError> {
+        let value = operands.physical_register(0);
+        let mask = operands.immediate(1);
+        let scratch = operands.physical_register(2);
+        let target = operands.label(3);
+        move_immediate(emit, scratch, mask, width);
+        emit!(emit.output, Aarch64;
+            Opcode::TestMissingBits(width) => [register scratch, register value];
+            Opcode::BranchCondition(condition.select(super::Condition::Equal, super::Condition::NotEqual)) => [label target];
+        );
+        Ok(())
+    }
+
     fn finalize_or32_branch(
         &self,
         emit: &mut Emit<'_>,
