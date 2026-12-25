@@ -619,6 +619,7 @@ pub(super) fn moving_steps(
     moved_node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
+    subtree_root: NodeRef,
 ) {
     if moved_node.is_connected() {
         anchor_name_map::register_again_after_move(main_thread, moved_node);
@@ -634,7 +635,7 @@ pub(super) fn moving_steps(
     }
 
     if moved_node.class_id().is_a(NodeClassId::HTMLElement) {
-        html_element::moving_steps(main_thread, moved_node, old_ancestor);
+        html_element::moving_steps(main_thread, moved_node, old_ancestor, subtree_root);
     }
 }
 
