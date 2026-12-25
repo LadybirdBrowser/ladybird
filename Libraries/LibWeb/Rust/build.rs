@@ -204,11 +204,9 @@ struct NodeClass {
 /// A step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
 /// function that runs the step, after that of its base class, or for activation behavior, which the dispatch in
 /// libweb_rust runs itself, which the shell says it has. DOM/NodeClasses.json names those of a shell after its kind, as
-/// in ["shell", "post-connection steps"].
+/// in ["shell", "adopting steps"].
 #[derive(Clone, Copy, PartialEq)]
 enum ForwardedStep {
-    PostConnection,
-    ChildrenChanged,
     Adopting,
     ActivationBehavior,
 }
@@ -216,8 +214,6 @@ enum ForwardedStep {
 impl ForwardedStep {
     fn from_name(name: &str) -> Option<Self> {
         match name {
-            "post-connection steps" => Some(Self::PostConnection),
-            "children changed steps" => Some(Self::ChildrenChanged),
             "adopting steps" => Some(Self::Adopting),
             "activation behavior" => Some(Self::ActivationBehavior),
             _ => None,
@@ -227,8 +223,6 @@ impl ForwardedStep {
     /// The name of the step's NODE_CLASS_HAS_* bit in libweb_rust.
     fn bit(self) -> &'static str {
         match self {
-            Self::PostConnection => "NODE_CLASS_HAS_POST_CONNECTION_STEPS",
-            Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
         }
@@ -237,20 +231,6 @@ impl ForwardedStep {
     /// The override of the step's C++ virtual function in a shell, which forwards to the step in Rust.
     fn forwarder(self) -> &'static str {
         match self {
-            Self::PostConnection => {
-                "    virtual void post_connection() override\n    \
-                 {\n        \
-                 Base::post_connection();\n        \
-                 DOM::RustFFI::rust_dom_run_class_post_connection_steps(this);\n    \
-                 }\n"
-            }
-            Self::ChildrenChanged => {
-                "    virtual void children_changed(ChildrenChangedMetadata const& metadata) override\n    \
-                 {\n        \
-                 Base::children_changed(metadata);\n        \
-                 DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, static_cast<DOM::RustFFI::ChildrenChangeKind>(metadata.type), metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr, metadata.old_previous_sibling.ptr());\n    \
-                 }\n"
-            }
             Self::Adopting => {
                 "    virtual void adopted_from(DOM::Document& old_document) override\n    \
                  {\n        \
@@ -797,7 +777,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "ElementObjectHooks".to_string(),
         "EventCore".to_string(),
         "UserInputEventType".to_string(),
-        "InsertionKind".to_string(),
         "RangeCore".to_string(),
         "RootedNodeListCore".to_string(),
         "SlotCore".to_string(),

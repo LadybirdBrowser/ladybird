@@ -8,6 +8,8 @@
 //! https://dom.spec.whatwg.org/#concept-node-remove
 
 use super::element::is_custom;
+use super::element_steps::ChildrenChangeKind;
+use super::element_steps::run_children_changed_steps;
 use super::element_steps::run_removing_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
@@ -103,7 +105,14 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
     }
 
     // 17. Run the children changed steps for parent.
-    hooks::finish_removal(main_thread, node, parent, old_previous_sibling);
+    hooks::tell_pointers_of_removal(main_thread, parent);
+    run_children_changed_steps(
+        main_thread,
+        parent,
+        ChildrenChangeKind::Removal,
+        Some(node),
+        old_previous_sibling,
+    );
 
     bump_dom_tree_version(main_thread, parent);
 
@@ -229,7 +238,8 @@ pub(super) fn remove_all_children_with_steps(
     }
 
     // 17. Run the children changed steps for parent.
-    hooks::end_removing_all_children(main_thread, parent);
+    hooks::tell_pointers_of_removal(main_thread, parent);
+    run_children_changed_steps(main_thread, parent, ChildrenChangeKind::AllChildrenRemoved, None, None);
 
     bump_dom_tree_version(main_thread, parent);
 }

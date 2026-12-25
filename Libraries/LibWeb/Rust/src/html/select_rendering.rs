@@ -1318,13 +1318,6 @@ pub extern "C" fn rust_html_select_update_picker(select: EntryNode<'_>) {
     request_the_picker(&mut main_thread, select);
 }
 
-/// Has the rendering of the select elements of `option` show its label, as text below one of its descendants changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_option_label_may_have_changed(option: EntryNode<'_>) {
-    let (mut main_thread, option) = option.enter();
-    option::update_selection_label(&mut main_thread, option);
-}
-
 /// The children changed steps of select elements.
 pub(crate) fn children_changed_steps(
     main_thread: &mut MainThread<'_>,

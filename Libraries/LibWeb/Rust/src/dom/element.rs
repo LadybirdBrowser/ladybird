@@ -15,6 +15,7 @@ use super::anchor_name_map;
 use super::attributes::fly_string_of;
 use super::document;
 use super::element_core::Attribute;
+use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK;
@@ -54,6 +55,7 @@ use crate::html::form_owner::reposition_associated_elements_after_move;
 use crate::html::html_element;
 use crate::html::html_element::input_method_context_changed;
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
+use crate::html::option::update_selection_label;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::style_element::is_render_blocking;
 use crate::html::style_element::unblock_rendering;
@@ -61,6 +63,9 @@ use crate::html::table;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
+    /// Has the children of `element` whose style reads their place among their siblings restyled.
+    fn web_dom_element_invalidate_style_after_children_changed(element: RawNodeRef);
+
     fn web_dom_element_class_list_attribute_changed(element: RawNodeRef);
 
     /// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
@@ -604,6 +609,22 @@ pub(super) fn removing_steps(
 
     if removed_node.class_id().is_a(NodeClassId::HTMLElement) {
         html_element::removing_steps(main_thread, removed_node, old_ancestor);
+    }
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
+pub(super) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let core = element.element_core().expect("the node is an element");
+    if element.style_node_id().is_some() || core.flags() & ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION != 0 {
+        // SAFETY: The element is live.
+        unsafe { web_dom_element_invalidate_style_after_children_changed(element) };
+    }
+
+    // NB: Option labels include descendant text, so mutations below a wrapper must update their cached labels too.
+    for ancestor in element.ancestors() {
+        if ancestor.class_id().is_a(NodeClassId::HTMLOptionElement) {
+            update_selection_label(main_thread, ancestor);
+        }
     }
 }
 

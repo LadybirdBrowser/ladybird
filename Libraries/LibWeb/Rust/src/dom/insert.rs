@@ -8,11 +8,15 @@
 //! https://dom.spec.whatwg.org/#concept-node-insert
 
 use super::adopt::adopt;
+use super::cssom_view::document_element;
 use super::element::CustomElementState;
 use super::element::custom_element_state;
 use super::element::is_custom;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
+use super::element_steps::ChildrenChangeKind;
+use super::element_steps::run_children_changed_steps;
 use super::element_steps::run_insertion_steps;
+use super::element_steps::run_post_connection_steps;
 use super::hooks;
 use super::hooks::DomInserter;
 use super::hooks::Inserter;
@@ -20,13 +24,19 @@ use super::hooks::InsertionKind;
 use super::hooks::ParserInserter;
 use super::hooks::SubtreeInsertionScope;
 use super::id_map;
+use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::has_display_contents;
+use super::layout_invalidation::may_have_layout_box;
+use super::layout_invalidation::set_needs_layout_tree_update;
 use super::links;
 use super::links::SubtreeRoots;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
+use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::range::adjust_live_ranges_for_insertion;
 use super::remove::remove_all_children;
@@ -51,6 +61,10 @@ use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::named_properties;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    fn web_dom_run_content_scripts_whose_time_came(document: RawNodeRef);
+}
 
 /// https://dom.spec.whatwg.org/#concept-node-insert
 ///
@@ -182,7 +196,7 @@ pub(crate) fn insert_as_children_of_unobservable_fragment(
         return;
     }
     hooks::begin_insertion(main_thread, parent, None);
-    // NB: The children changed steps are told that parent itself was inserted, for want of the fragment.
+    // NB: The parent stands in for the fragment.
     insert_nodes::<DomInserter>(main_thread, parent, parent, nodes, None, true);
 }
 
@@ -253,9 +267,20 @@ fn insert_nodes<I: Inserter>(
     }
 
     // 9. Run the children changed steps for parent.
-    // NB: The callback also marks the layout tree for the inserted nodes before the post-connection steps, which can run
-    //     script that reads layout geometry.
-    hooks::end_insertion::<I>(main_thread, parent, node, nodes);
+    run_children_changed_steps(main_thread, parent, ChildrenChangeKind::Inserted, None, None);
+
+    if I::KIND == InsertionKind::Dom {
+        // AD-HOC: The content scripts of extensions that run at document_start run once the document has its document
+        //         element, of whatever kind it is.
+        if parent.node_type() == NodeType::DOCUMENT_NODE && node.is_element() && document_element(parent).is_some() {
+            // SAFETY: The document is live.
+            unsafe { web_dom_run_content_scripts_whose_time_came(parent) };
+        }
+
+        // NB: The marks are set before the post-connection steps, since those can run script that reads layout
+        //     geometry and must find the inserted nodes waiting for their boxes.
+        mark_layout_tree_for_inserted_nodes(main_thread, parent, nodes);
+    }
 
     // https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
     // If insertedNode is an Element that is not on the stack of open elements of an HTML parser, then process internal
@@ -296,29 +321,32 @@ fn insert_nodes<I: Inserter>(
         //       the post-connection steps while we’re traversing the node tree. This is because the post-connection
         //       steps can modify the tree’s structure, making live traversal unsafe, possibly leading to the
         //       post-connection steps being called multiple times on the same node.
-        let mut static_node_list = Vec::new();
+        with_rooted_nodes(main_thread, |main_thread, static_node_list| {
+            // 11. For each node of nodes, in tree order:
+            for &node in nodes {
+                // NB: A subtree that has left the connected tree holds no node that awaits its connection steps.
+                if !node.is_connected() {
+                    continue;
+                }
 
-        // 11. For each node of nodes, in tree order:
-        for &node in nodes {
-            // NB: A subtree that has left the connected tree holds no node that awaits its connection steps.
-            if !node.is_connected() {
-                continue;
-            }
-
-            // 1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
-            //    order: append inclusiveDescendant to staticNodeList.
-            // NB: By now, only nodes whose class has post-connection steps await their connection steps.
-            for inclusive_descendant in shadow_including_inclusive_descendants(node) {
-                if inclusive_descendant.core().take_awaits_connection_steps() {
-                    static_node_list.push(inclusive_descendant);
+                // 1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
+                //    order: append inclusiveDescendant to staticNodeList.
+                // NB: By now, only nodes whose class has post-connection steps await their connection steps.
+                for inclusive_descendant in shadow_including_inclusive_descendants(node) {
+                    if inclusive_descendant.core().take_awaits_connection_steps() {
+                        static_node_list.push(inclusive_descendant);
+                    }
                 }
             }
-        }
 
-        // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
-        if !static_node_list.is_empty() {
-            hooks::run_post_connection_steps(main_thread, &static_node_list);
-        }
+            // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
+            for index in 0..static_node_list.len() {
+                let node = static_node_list.get(index);
+                if node.is_connected() {
+                    run_post_connection_steps(main_thread, node);
+                }
+            }
+        });
     }
 
     // NB: Only an inserted li element can make the insertion renumber a list. The parser's insertions leave the list
@@ -330,6 +358,33 @@ fn insert_nodes<I: Inserter>(
     }
 
     bump_dom_tree_version(main_thread, parent);
+}
+
+/// Marks the layout tree for `nodes`, which were inserted into `parent`.
+fn mark_layout_tree_for_inserted_nodes(main_thread: &mut MainThread<'_>, parent: NodeRef, nodes: &[NodeRef]) {
+    if !parent.is_connected() {
+        return;
+    }
+    let is_boxless_style_element = (parent.class_id().is_a(NodeClassId::HTMLStyleElement)
+        || parent.class_id().is_a(NodeClassId::SVGStyleElement))
+        && !may_have_layout_box(parent);
+    if is_boxless_style_element {
+        return;
+    }
+    // NB: Layout is not up to date here, so the installed style of the parent is read.
+    if let Some(parent_element) = parent.parent().filter(|parent| parent.is_element())
+        && has_display_contents(main_thread, parent)
+    {
+        set_needs_layout_tree_update(
+            main_thread,
+            parent_element,
+            LayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents,
+        );
+    }
+    set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::NodeInsertBefore);
+    for &node in nodes {
+        set_needs_layout_tree_update(main_thread, node, LayoutTreeUpdateReason::NodeInsertBefore);
+    }
 }
 
 /// Link a node already adopted into the parent's document and run its insertion steps.

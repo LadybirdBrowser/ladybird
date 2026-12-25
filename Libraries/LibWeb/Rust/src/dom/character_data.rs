@@ -9,6 +9,8 @@
 //! Replacing the data of a CharacterData node, and what follows from it.
 //! https://dom.spec.whatwg.org/#concept-cd-replace
 
+use super::element_steps::ChildrenChangeKind;
+use super::element_steps::run_children_changed_steps;
 use super::hooks;
 use super::insert::insert;
 use super::layout_invalidation::LayoutTreeUpdateReason;
@@ -199,7 +201,7 @@ pub(crate) fn replace_data(
 
     // 13. If node's parent is non-null, then run the children changed steps for node's parent.
     if let Some(parent) = node.parent() {
-        hooks::children_changed_by_mutation(main_thread, parent, node);
+        run_children_changed_steps(main_thread, parent, ChildrenChangeKind::Mutation, None, None);
     }
 
     // OPTIMIZATION: Data replaced with the same data leaves the rest as it is.

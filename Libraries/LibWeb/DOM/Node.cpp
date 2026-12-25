@@ -130,12 +130,6 @@ namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
 static_assert(sizeof(Node) == 96);
-
-// NB: The C++ classes whose children changed steps are in Rust pass the kind of the change on as this cast.
-static_assert(to_underlying(Node::ChildrenChangedMetadata::Type::Inserted) == to_underlying(RustFFI::ChildrenChangeKind::Inserted));
-static_assert(to_underlying(Node::ChildrenChangedMetadata::Type::Removal) == to_underlying(RustFFI::ChildrenChangeKind::Removal));
-static_assert(to_underlying(Node::ChildrenChangedMetadata::Type::AllChildrenRemoved) == to_underlying(RustFFI::ChildrenChangeKind::AllChildrenRemoved));
-static_assert(to_underlying(Node::ChildrenChangedMetadata::Type::Mutation) == to_underlying(RustFFI::ChildrenChangeKind::Mutation));
 #endif
 
 // NB: libweb_rust follows the compressed node pointers of the cores with a copy of the heap region base of its own,
@@ -456,8 +450,8 @@ void Node::insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_
 // https://dom.spec.whatwg.org/#concept-node-insert
 void Node::parser_insert_before(GC::Ref<Node> node, GC::Ptr<Node> child)
 {
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/insert.rs, and leaves out what RustFFI::InsertionKind::Parser
-    //     says, for the one node the parser has just created and inserts into a tree the style engine does not track.
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/insert.rs, and leaves out what its InsertionKind::Parser says,
+    //     for the one node the parser has just created and inserts into a tree the style engine does not track.
     VERIFY(!is_tracked_by_style_engine());
     RustFFI::rust_dom_parser_insert(this, node.ptr(), child.ptr());
 }
@@ -1013,10 +1007,6 @@ u8 Node::layout_tree_update_reuse_reason(SetNeedsLayoutTreeUpdateReason reason)
     return 0;
 }
 
-void Node::post_connection()
-{
-}
-
 ParentNode* Node::parent_or_shadow_host()
 {
     if (is<ShadowRoot>(*this))
@@ -1517,6 +1507,8 @@ void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateR
             return SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData;
         case LayoutTreeUpdateReason::NodeInsertBefore:
             return SetNeedsLayoutTreeUpdateReason::NodeInsertBefore;
+        case LayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents:
+            return SetNeedsLayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents;
         case LayoutTreeUpdateReason::NodeRemove:
             return SetNeedsLayoutTreeUpdateReason::NodeRemove;
         case LayoutTreeUpdateReason::StyleChange:
@@ -1528,6 +1520,11 @@ void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateR
         }
         VERIFY_NOT_REACHED();
     }());
+}
+
+void RustFFI::web_dom_run_content_scripts_whose_time_came(Node* document)
+{
+    WebExtensions::run_content_scripts_whose_time_came(as<Document>(*document));
 }
 
 void RustFFI::web_dom_mark_box_of_changed_text(Node* text)
@@ -1629,7 +1626,7 @@ static TypeAheadSearch& type_ahead_search()
 class RustDOMHooks {
 public:
     // https://dom.spec.whatwg.org/#concept-node-insert
-    // NB: The parser's insertions leave this out, see RustFFI::InsertionKind::Parser.
+    // NB: The parser's insertions leave this out, see InsertionKind::Parser in Rust/src/dom/hooks.rs.
     static void begin_insertion(Node* parent, Node* node)
     {
         auto& document = parent->document();
@@ -1710,60 +1707,6 @@ public:
         subtree_insertion_scope.leave();
     }
 
-    // https://dom.spec.whatwg.org/#concept-node-insert
-    template<RustFFI::InsertionKind kind>
-    static void end_insertion(Node* parent, Node* node, ReadonlySpan<GC::Ref<Node>> nodes)
-    {
-        // NB: libweb_rust queues the tree mutation record of step 8 before this, see Rust/src/dom/insert.rs.
-
-        // 9. Run the children changed steps for parent.
-        Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Inserted, *node };
-        parent->children_changed(metadata);
-
-        // AD-HOC: The content scripts of extensions that run at document_start run once the document has its document
-        //         element, of whatever kind it is.
-        if (auto* document = as_if<Document>(*parent); document && node->is_element() && document->document_element())
-            WebExtensions::run_content_scripts_whose_time_came(*document);
-
-        // NB: The parser inserts into a tree the layout tree does not hold yet, see RustFFI::InsertionKind::Parser.
-        if constexpr (kind == RustFFI::InsertionKind::Parser)
-            return;
-
-        // NB: The marks are set before the post-connection steps, since those can run script that reads layout
-        //     geometry and must find the inserted nodes waiting for their boxes.
-        auto is_boxless_style_element = (parent->is_html_style_element() || parent->is_svg_style_element()) && !parent->may_have_layout_box();
-        if (parent->is_connected() && !is_boxless_style_element) {
-            // NB: Called during DOM insertion, layout is not up to date. The element's installed style is read.
-            auto is_display_contents = [&] {
-                auto* element = as_if<Element>(*parent);
-                return element && element->has_style() && CSS::display_from_ffi_display(element->style_group<CSS::ComputedValues::BoxValues>()->display).is_contents();
-            };
-            if (parent->parent_element() && is_display_contents())
-                parent->parent_element()->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents);
-            parent->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
-            for (auto& inserted_node : nodes) {
-                inserted_node->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
-            }
-        }
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-insert
-    static void run_post_connection_steps(ReadonlySpan<GC::Ref<Node>> nodes)
-    {
-        // NB: libweb_rust collected staticNodeList, of the nodes whose class has post-connection steps, in memory the
-        //     heap does not scan, see Rust/src/dom/insert.rs.
-        GC::RootVector<GC::Ref<Node>, 1> static_node_list;
-        static_node_list.ensure_capacity(nodes.size());
-        for (auto node : nodes)
-            static_node_list.unchecked_append(node);
-
-        // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
-        for (auto& node : static_node_list) {
-            if (node->is_connected())
-                node->post_connection();
-        }
-    }
-
     static void schedule_list_item_renumbering_for_list_owner(Node* element)
     {
         as<Element>(*element).schedule_list_item_renumber_for_list_owner();
@@ -1787,26 +1730,15 @@ public:
         return children_removal;
     }
 
-    // NB: The pointer may have been over a removed node.
-    static void tell_event_handler_of_removal(Node& parent)
+    static void tell_pointers_of_removal(Node* old_parent)
     {
-        auto const* shadow_root = as_if<ShadowRoot>(parent);
-        if (!(shadow_root && host_of(*shadow_root) ? host_of(*shadow_root)->is_connected() : parent.is_connected()))
+        auto const* shadow_root = as_if<ShadowRoot>(*old_parent);
+        if (!(shadow_root && host_of(*shadow_root) ? host_of(*shadow_root)->is_connected() : old_parent->is_connected()))
             return;
-        if (auto navigable = parent.document().navigable()) {
+        if (auto navigable = old_parent->document().navigable()) {
             if (auto pointers = navigable->event_handler().pointers_if_created())
-                web_page_pointers_did_remove_nodes_from(*pointers, parent);
+                web_page_pointers_did_remove_nodes_from(*pointers, *old_parent);
         }
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-remove
-    static void end_removing_all_children(Node* parent)
-    {
-        tell_event_handler_of_removal(*parent);
-
-        // 17. Run the children changed steps for parent.
-        Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::AllChildrenRemoved, *parent };
-        parent->children_changed(metadata);
     }
 
     // https://dom.spec.whatwg.org/#concept-node-remove
@@ -1865,17 +1797,6 @@ public:
         //     chain. Republish that chain before the removing steps clear the focused area.
         if (facts.holds_a_propagating_state_source)
             CSS::Invalidation::invalidate_style_after_subtree_holding_a_state_source_left(*node, old_flat_tree_parent);
-    }
-
-    // https://dom.spec.whatwg.org/#concept-node-remove
-    static void finish_removal(Node* node, Node* parent, Node* old_previous_sibling)
-    {
-        // NB: libweb_rust runs steps 15 and 16 before this, see Rust/src/dom/remove.rs.
-        tell_event_handler_of_removal(*parent);
-
-        // 17. Run the children changed steps for parent.
-        Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Removal, *node, old_previous_sibling };
-        parent->children_changed(metadata);
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node
@@ -2667,11 +2588,6 @@ public:
         node->detach_remaining_layout_nodes_for_removal();
     }
 
-    static void children_changed_by_mutation(Node* parent, Node* node)
-    {
-        parent->children_changed({ Node::ChildrenChangedMetadata::Type::Mutation, *node });
-    }
-
     static void keyboard_scroll_dom_tree_changed(Node* node)
     {
         node->document().page().keyboard_scroll_dom_tree_changed(*node);
@@ -2764,11 +2680,6 @@ public:
         for (auto const& hint : hints)
             list_hints.unchecked_append({ static_cast<CSS::PropertyID>(hint.property_id), CSS::RustStyleValueHandle { static_cast<CSS::StyleValueFFI::StyleValueData const*>(hint.value) } });
     }
-};
-
-template<RustFFI::InsertionKind kind>
-static constexpr RustFFI::InsertionHooks s_rust_insertion_hooks {
-    .end_insertion = RustDOMHooks::end_insertion<kind>,
 };
 
 // NB: What the Rust bindings do for custom elements, which libweb_rust calls through its DOM hooks. Defined in
@@ -2884,19 +2795,15 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
 }
 
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
-    .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
-    .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
     .begin_insertion = RustDOMHooks::begin_insertion,
     .with_subtree_insertion_scope = RustDOMHooks::with_subtree_insertion_scope,
     .inserted_into_connected_children = RustDOMHooks::inserted_into_connected_children,
-    .run_post_connection_steps = RustDOMHooks::run_post_connection_steps,
     .schedule_list_item_renumbering = RustDOMHooks::schedule_list_item_renumbering,
     .schedule_list_item_renumbering_for_list_owner = RustDOMHooks::schedule_list_item_renumbering_for_list_owner,
     .begin_removing_all_children = RustDOMHooks::begin_removing_all_children,
-    .end_removing_all_children = RustDOMHooks::end_removing_all_children,
+    .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
     .prepare_removal = RustDOMHooks::prepare_removal,
     .after_removal_unlink = RustDOMHooks::after_removal_unlink,
-    .finish_removal = RustDOMHooks::finish_removal,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
     .cloning = {
         .clone_single_node = RustDOMHooks::clone_single_node,
@@ -2920,7 +2827,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
-    .children_changed_by_mutation = RustDOMHooks::children_changed_by_mutation,
     .selection_range_changed = Selection::RustSelectionHooks::selection_range_changed,
     .selection_moved_by_user = Selection::RustSelectionHooks::selection_moved_by_user,
     .window_inner_height = Selection::RustSelectionHooks::window_inner_height,

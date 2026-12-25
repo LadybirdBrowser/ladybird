@@ -362,23 +362,6 @@ public:
     GC::Ptr<Element> parent_element();
     GC::Ptr<Element const> parent_element() const;
 
-    virtual void post_connection();
-
-    struct ChildrenChangedMetadata {
-        enum class Type {
-            Inserted,
-            Removal,
-            AllChildrenRemoved,
-            Mutation,
-        };
-        Type type {};
-        GC::Ref<Node> node;
-        // For a removal, the sibling that was before the removed node, if any.
-        GC::Ptr<Node> old_previous_sibling {};
-    };
-    // FIXME: It would be good if we could always provide this metadata for use in optimizations.
-    virtual void children_changed(ChildrenChangedMetadata const&) { }
-
     virtual void adopted_from(Document&) { }
     virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const { return {}; }
 
@@ -662,16 +645,12 @@ struct CellConstructionHook<T> {
         using DOM::Node;
         // NB: libweb_rust adds the steps of a form-associated element to those of each form-associated class.
         u16 steps = 0;
-        if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)
-            steps |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
         if constexpr (IsBaseOf<DOM::Element, T>) {
             if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
                 steps |= NODE_CLASS_HAS_BOX_KIND;
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
-        if (!IsOneOf<decltype(&T::children_changed), void (Node::*)(Node::ChildrenChangedMetadata const&), void (DOM::Element::*)(Node::ChildrenChangedMetadata const&)>)
-            steps |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
         if (!IsSame<decltype(&T::adopted_from), void (Node::*)(DOM::Document&)>)
             steps |= NODE_CLASS_HAS_ADOPTING_STEPS;
         return steps;

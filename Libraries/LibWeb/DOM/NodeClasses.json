@@ -28,19 +28,19 @@
                     "HTML::HTMLCanvasElement": ["shell", "inlines"],
                     "HTML::HTMLDListElement": "shell",
                     "HTML::HTMLDataElement": "shell",
-                    "HTML::HTMLDataListElement": ["shell", "children changed steps"],
-                    "HTML::HTMLDetailsElement": ["shell", "children changed steps"],
+                    "HTML::HTMLDataListElement": "shell",
+                    "HTML::HTMLDetailsElement": "shell",
                     "HTML::HTMLDialogElement": ["shell", "inlines"],
                     "HTML::HTMLDirectoryElement": "shell",
                     "HTML::HTMLDivElement": "shell",
-                    "HTML::HTMLFieldSetElement": ["shell", "children changed steps"],
+                    "HTML::HTMLFieldSetElement": "shell",
                     "HTML::HTMLFontElement": "shell",
                     "HTML::HTMLFormElement": ["shell", "inlines", "named properties"],
-                    "HTML::HTMLFrameSetElement": ["shell", "children changed steps"],
+                    "HTML::HTMLFrameSetElement": "shell",
                     "HTML::HTMLHRElement": "shell",
                     "HTML::HTMLHeadElement": "shell",
                     "HTML::HTMLHeadingElement": "shell",
-                    "HTML::HTMLHtmlElement": ["shell", "children changed steps"],
+                    "HTML::HTMLHtmlElement": "shell",
                     "HTML::HTMLImageElement": ["shell", "inlines", "adopting steps"],
                     "HTML::HTMLLIElement": "shell",
                     "HTML::HTMLLabelElement": ["shell", "activation behavior"],
@@ -49,8 +49,8 @@
                     "HTML::HTMLMapElement": "shell",
                     "HTML::HTMLMarqueeElement": "shell",
                     "HTML::HTMLMediaElement": ["shell", "inlines", {
-                        "HTML::HTMLAudioElement": ["shell", "children changed steps", "adopting steps"],
-                        "HTML::HTMLVideoElement": ["shell", "inlines", "children changed steps", "adopting steps"]
+                        "HTML::HTMLAudioElement": ["shell", "adopting steps"],
+                        "HTML::HTMLVideoElement": ["shell", "inlines", "adopting steps"]
                     }],
                     "HTML::HTMLMenuElement": "shell",
                     "HTML::HTMLMetaElement": "shell",
@@ -58,7 +58,7 @@
                     "HTML::HTMLModElement": "shell",
                     "HTML::HTMLOListElement": "shell",
                     "HTML::HTMLOptGroupElement": "shell",
-                    "HTML::HTMLOptionElement": ["shell", "inlines", "children changed steps"],
+                    "HTML::HTMLOptionElement": ["shell", "inlines"],
                     "HTML::HTMLOutputElement": "shell",
                     "HTML::HTMLParagraphElement": "shell",
                     "HTML::HTMLParamElement": "shell",
@@ -66,13 +66,13 @@
                     "HTML::HTMLPreElement": "shell",
                     "HTML::HTMLProgressElement": "shell",
                     "HTML::HTMLQuoteElement": "shell",
-                    "HTML::HTMLScriptElement": ["shell", "post-connection steps", "children changed steps", "adopting steps"],
-                    "HTML::HTMLSelectElement": ["shell", "inlines", "children changed steps", "activation behavior"],
-                    "HTML::HTMLSelectedContentElement": ["shell", "post-connection steps"],
+                    "HTML::HTMLScriptElement": ["shell", "adopting steps"],
+                    "HTML::HTMLSelectElement": ["shell", "inlines", "activation behavior"],
+                    "HTML::HTMLSelectedContentElement": "shell",
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
                     "HTML::HTMLSourceElement": ["shell", "adopting steps"],
                     "HTML::HTMLSpanElement": "shell",
-                    "HTML::HTMLStyleElement": ["shell", "children changed steps", "adopting steps"],
+                    "HTML::HTMLStyleElement": ["shell", "adopting steps"],
                     "HTML::HTMLSummaryElement": ["non-IDL shell", "activation behavior"],
                     "HTML::HTMLTableCaptionElement": "shell",
                     "HTML::HTMLTableCellElement": "shell",
@@ -82,18 +82,18 @@
                     "HTML::HTMLTableSectionElement": "shell",
                     "HTML::HTMLTemplateElement": ["shell", "adopting steps"],
                     "HTML::HTMLTimeElement": "shell",
-                    "HTML::HTMLTitleElement": ["shell", "children changed steps"],
+                    "HTML::HTMLTitleElement": "shell",
                     "HTML::HTMLTrackElement": "shell",
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::FormAssociatedTextControlElement": ["non-IDL shell", "inlines", {
                         "HTML::HTMLInputElement": ["shell", "inlines", "adopting steps", "activation behavior"],
-                        "HTML::HTMLTextAreaElement": ["shell", "children changed steps"]
+                        "HTML::HTMLTextAreaElement": "shell"
                     }],
                     "HTML::NavigableContainer": ["non-IDL shell", "inlines", {
-                        "HTML::HTMLEmbedElement": ["shell", "post-connection steps", "adopting steps"],
-                        "HTML::HTMLFrameElement": ["shell", "post-connection steps"],
-                        "HTML::HTMLIFrameElement": ["shell", "inlines", "post-connection steps"],
+                        "HTML::HTMLEmbedElement": ["shell", "adopting steps"],
+                        "HTML::HTMLFrameElement": "shell",
+                        "HTML::HTMLIFrameElement": ["shell", "inlines"],
                         "HTML::HTMLObjectElement": ["shell", "adopting steps"]
                     }]
                 }],
@@ -102,7 +102,7 @@
                     "MathML::MathMLMiElement": "non-IDL shell",
                     "MathML::MathMLMspaceElement": "non-IDL shell"
                 }],
-                "SVG::SVGElement": ["shell", "children changed steps", "adopting steps", {
+                "SVG::SVGElement": ["shell", "adopting steps", {
                     "SVG::SVGAnimationElement": ["shell", {
                         "SVG::SVGAnimateElement": "shell",
                         "SVG::SVGAnimateMotionElement": "shell",
@@ -175,7 +175,7 @@
                     "SVG::SVGMarkerElement": "shell",
                     "SVG::SVGMetadataElement": "shell",
                     "SVG::SVGPatternElement": "shell",
-                    "SVG::SVGScriptElement": ["shell", "post-connection steps"],
+                    "SVG::SVGScriptElement": "shell",
                     "SVG::SVGStopElement": "shell",
                     "SVG::SVGStyleElement": "shell",
                     "SVG::SVGTitleElement": "shell"

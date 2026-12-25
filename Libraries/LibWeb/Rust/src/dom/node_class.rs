@@ -118,9 +118,9 @@ pub(super) const NODE_CLASS_HAS_REMOVING_STEPS: u16 = 1 << 1;
 /// Whether the class has moving steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-move-ext
 pub(super) const NODE_CLASS_HAS_MOVING_STEPS: u16 = 1 << 2;
-/// Whether the class has post-connection steps, which only a class that overrides post_connection() has.
+/// Whether the class has post-connection steps.
 /// https://dom.spec.whatwg.org/#concept-node-post-connection-ext
-pub const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u16 = 1 << 3;
+pub(super) const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u16 = 1 << 3;
 /// Whether the class has attribute change steps beyond those of every element and every HTML element, whose names
 /// attributes.rs knows, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
@@ -130,7 +130,7 @@ pub(super) const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 4;
 pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
 /// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
-pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
+pub(super) const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
 /// Whether the C++ class works out the box its elements ask for, which C++ does as layout asks for it, see
 /// element_steps.rs.
 pub const NODE_CLASS_HAS_BOX_KIND: u16 = 1 << 8;
