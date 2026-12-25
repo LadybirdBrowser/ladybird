@@ -15,7 +15,7 @@ use core::cell::Cell;
 /// with every FUNCTION_ENTRY / LOOP_ITERATION loop iterations counting as one more invocation.
 pub mod tier_up_costs {
     pub const FUNCTION_ENTRY: i32 = 16;
-    pub const LOOP_ITERATION: i32 = 1;
+    pub const LOOP_ITERATION: i32 = 4;
 }
 
 /// Where the interpreter finds an executable's feedback arrays, as offsets into the primitive storage cage, which the
