@@ -520,17 +520,17 @@ void ExtensionRegistry::record_blocking_web_request_listeners(Extension const& e
         warnln("Could not keep the webRequest listeners of the extension {} for its next start", extension.id());
 }
 
-URL::URL ExtensionRegistry::new_tab_page_url(IsPrivate is_private, URL::URL const& configured_url) const
+URL::URL ExtensionRegistry::resolve_new_tab_page_url(IsPrivate is_private, URL::URL const& url) const
 {
-    if (is_private == IsPrivate::Yes || configured_url != Settings::default_new_tab_page_url())
-        return configured_url;
+    if (is_private == IsPrivate::Yes || url != Settings::default_new_tab_page_url())
+        return url;
     auto page = FFI::web_extensions_registry_new_tab_page(m_registry);
     if (page.length == 0)
-        return configured_url;
-    auto url = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(page.data), page.length });
-    if (!url.has_value() || !extension_for_url(*url))
-        return configured_url;
-    return url.release_value();
+        return url;
+    auto page_url = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(page.data), page.length });
+    if (!page_url.has_value() || !extension_for_url(*page_url))
+        return url;
+    return page_url.release_value();
 }
 
 RefPtr<Extension> ExtensionRegistry::find_by_id(StringView id) const
@@ -579,7 +579,7 @@ Vector<String> ExtensionRegistry::take_changed_settings()
         .cache_enabled = Application::web_content_options().enable_http_memory_cache == EnableMemoryHTTPCache::Yes
             || Application::request_server_options().http_disk_cache_mode == HTTPDiskCacheMode::Enabled,
     };
-    auto page = new_tab_page_url(IsPrivate::No, configured_new_tab_page);
+    auto page = resolve_new_tab_page_url(IsPrivate::No, configured_new_tab_page);
     auto owner = page == configured_new_tab_page ? nullptr : extension_for_url(page);
     auto url = page.serialize();
     auto owner_id = owner ? owner->id().bytes_as_string_view() : StringView {};

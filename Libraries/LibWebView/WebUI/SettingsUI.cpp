@@ -21,6 +21,9 @@
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/StringFFI.h>
+#include <LibWebView/ViewImplementation.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebUI/SettingsUI.h>
 
 namespace WebView {
@@ -222,6 +225,12 @@ void SettingsUI::perform_action(FFI::SettingsPageAction const& action)
         break;
     case Tag::RemovePasskey:
         remove_passkey(MUST(String::from_utf8(string_view(action.remove_passkey._0))));
+        break;
+    case Tag::OpenNewTabPage:
+        if (!has_client())
+            break;
+        if (auto* page = client().page(page_id()); page && page->displays_tab())
+            page->view().load_from_browser_ui(Application::settings().new_tab_page_url(), Web::Bindings::NavigationHistoryBehavior::Replace);
         break;
     }
 }

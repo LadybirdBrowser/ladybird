@@ -249,8 +249,6 @@ document.addEventListener("WebUIMessage", event => {
         makeDefaultBrowser.disabled = false;
         defaultBrowserFailure = data;
         updateDefaultBrowser();
-    } else if (name === "firstRunCompleted") {
-        location.replace(data);
     } else if (name === "firstRunError") {
         saveStatus.textContent = data;
         setupOptions.disabled = false;

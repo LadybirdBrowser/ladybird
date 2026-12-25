@@ -1,0 +1,6 @@
+{
+    "manifest_version": 3,
+    "name": "New tab page",
+    "version": "1",
+    "chrome_url_overrides": { "newtab": "tab.html" }
+}

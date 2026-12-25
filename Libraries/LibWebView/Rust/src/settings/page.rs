@@ -154,6 +154,8 @@ pub enum SettingsPageAction {
     },
     LoadPasskeys,
     RemovePasskey(FfiBytes),
+    /// Opens the new tab page in place of this one.
+    OpenNewTabPage,
 }
 
 pub struct SettingsPage {
@@ -562,7 +564,7 @@ impl SettingsPage {
                 json!("Could not save your settings. Please try again."),
             );
         } else {
-            self.send("firstRunCompleted", json!(settings.values().new_tab_page_url));
+            self.actions.push_back(SettingsPageAction::OpenNewTabPage);
         }
     }
 

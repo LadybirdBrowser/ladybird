@@ -97,6 +97,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto extension_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/slow-popup"));
     auto dialog_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/dialog-popup"));
     auto large_popup_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/large-popup"));
+    auto new_tab_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/new-tab"));
     auto commands_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/shortcuts"));
     // The first "--" is the value of an option. Only the second separates the URLs from the options.
     Array argument_strings {
@@ -110,6 +111,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         dialog_path.bytes_as_string_view(),
         "--load-extension"sv,
         large_popup_path.bytes_as_string_view(),
+        "--load-extension"sv,
+        new_tab_path.bytes_as_string_view(),
         "--screenshot-path"sv,
         "--"sv,
         "--"sv,
@@ -425,7 +428,7 @@ TEST_CASE(second_launch_from_dock)
     EXPECT(first->isMinimized());
     EXPECT(!second->isMinimized());
     EXPECT_EQ(second->tab_count(), 1);
-    EXPECT(QTest::qWaitFor([&] { return first->view().url() == Application::settings().new_tab_page_url(); }));
+    EXPECT(QTest::qWaitFor([&] { return first->view().title() == "Extension new tab"_utf16; }));
 
     first->deleteLater();
     second->deleteLater();
@@ -484,6 +487,51 @@ static QAction& tab_menu_action(Tab& tab, QString const& label)
     }
     warnln("No menu action with the label '{}'", label);
     VERIFY_NOT_REACHED();
+}
+
+static void set_new_tab_page(URL::URL const& url)
+{
+    Application::settings().apply_changes(ByteString::formatted(R"({{"newTabPageURL":"{}"}})", url));
+}
+
+TEST_CASE(extension_new_tab_page_at_startup_in_new_windows_and_on_home)
+{
+    auto& application = Application::the();
+    auto& settings = Application::settings();
+    auto original = settings.new_tab_page_url();
+    ScopeGuard restore([&] { set_new_tab_page(original); });
+
+    auto custom = URL::Parser::basic_parse("data:text/html,<title>Custom</title>"sv).release_value();
+    for (auto const& configured : { URL::about_newtab(), custom }) {
+        set_new_tab_page(configured);
+        auto expected_title = configured == custom ? "Custom"_utf16 : "Extension new tab"_utf16;
+        auto check_page = [&](BrowserWindow& window) {
+            EXPECT(QTest::qWaitFor([&] { return window.view().title() == expected_title && !window.view().is_loading(); }));
+            EXPECT(window.current_tab()->url_is_hidden());
+            EXPECT_EQ(window.focusWidget(), &window.current_tab()->location_edit());
+        };
+
+        auto& startup = application.new_window({ configured });
+        auto close_startup = delete_after_test(startup);
+        check_page(startup);
+
+        auto& window = application.open_new_window(WebView::IsPrivate::No);
+        auto close_window = delete_after_test(window);
+        check_page(window);
+
+        window.view().load(URL::about_blank());
+        VERIFY(QTest::qWaitFor([&] { return window.view().url() == URL::about_blank() && !window.view().is_loading(); }));
+        application.navigate_home_action()->trigger();
+        EXPECT(QTest::qWaitFor([&] { return window.view().title() == expected_title && !window.view().is_loading(); }));
+
+        application.open_startup_tabs(window, { configured });
+        check_page(window);
+    }
+
+    set_new_tab_page(URL::about_newtab());
+    auto& private_window = application.open_new_window(WebView::IsPrivate::Yes);
+    auto close_private_window = delete_after_test(private_window);
+    EXPECT(QTest::qWaitFor([&] { return private_window.view().url() == URL::about_newtab(); }));
 }
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)

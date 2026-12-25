@@ -798,9 +798,7 @@ void hub_view_load(View* view, Arguments::ViewLoad& arguments)
             return;
     }
 
-    if (!url.has_value())
-        url = Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
-    view->load_from_browser_ui(*url, history_behavior);
+    view->load_from_browser_ui(url, history_behavior);
 }
 
 void hub_view_check_single_word_search(View* view, Arguments::ViewCheckSingleWordSearch& arguments, PendingReply* reply)

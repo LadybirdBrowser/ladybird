@@ -24,9 +24,9 @@ TEST_CASE(new_tab_override_keeps_private_and_custom_pages)
     auto extension = MUST(registry.load_with_new_id_for_testing(directory));
     auto const& builtin = WebView::Settings::default_new_tab_page_url();
     auto custom = URL::Parser::basic_parse("https://example.org/"sv).release_value();
-    EXPECT_EQ(registry.new_tab_page_url(IsPrivate::Yes, builtin), builtin);
-    EXPECT_EQ(registry.new_tab_page_url(IsPrivate::No, custom), custom);
-    EXPECT_EQ(registry.new_tab_page_url(IsPrivate::No, builtin).serialize(), MUST(String::formatted("{}tab.html?source=new#start", extension->base_url().serialize())));
+    EXPECT_EQ(registry.resolve_new_tab_page_url(IsPrivate::Yes, builtin), builtin);
+    EXPECT_EQ(registry.resolve_new_tab_page_url(IsPrivate::No, custom), custom);
+    EXPECT_EQ(registry.resolve_new_tab_page_url(IsPrivate::No, builtin).serialize(), MUST(String::formatted("{}tab.html?source=new#start", extension->base_url().serialize())));
 }
 
 TEST_CASE(new_windows_use_the_provider_until_it_unloads)
@@ -37,11 +37,11 @@ TEST_CASE(new_windows_use_the_provider_until_it_unloads)
     auto provider = MUST(registry.load_with_new_id_for_testing(directory));
     auto other_directory = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/action"sv));
     auto other = MUST(registry.load_with_new_id_for_testing(other_directory));
-    EXPECT(registry.new_tab_page_url(IsPrivate::No, builtin).origin().is_same_origin(provider->base_url().origin()));
-    EXPECT_EQ(registry.new_tab_page_url(IsPrivate::Yes, builtin), builtin);
+    EXPECT(registry.resolve_new_tab_page_url(IsPrivate::No, builtin).origin().is_same_origin(provider->base_url().origin()));
+    EXPECT_EQ(registry.resolve_new_tab_page_url(IsPrivate::Yes, builtin), builtin);
     registry.unload(*provider);
     EXPECT(registry.find_by_id(other->id()));
-    EXPECT_EQ(registry.new_tab_page_url(IsPrivate::No, builtin), builtin);
+    EXPECT_EQ(registry.resolve_new_tab_page_url(IsPrivate::No, builtin), builtin);
 }
 
 TEST_CASE(new_tab_override_follows_install_order_across_reloads_and_unloads)
@@ -49,7 +49,7 @@ TEST_CASE(new_tab_override_follows_install_order_across_reloads_and_unloads)
     WebView::ExtensionRegistry registry({}, "en-US"sv);
     auto directory = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/new-tab"sv));
     auto const& builtin = WebView::Settings::default_new_tab_page_url();
-    auto destination = [&] { return registry.new_tab_page_url(IsPrivate::No, builtin); };
+    auto destination = [&] { return registry.resolve_new_tab_page_url(IsPrivate::No, builtin); };
     EXPECT_EQ(destination(), builtin);
     auto first = MUST(registry.load_with_new_id_for_testing(directory));
     auto first_url = destination();

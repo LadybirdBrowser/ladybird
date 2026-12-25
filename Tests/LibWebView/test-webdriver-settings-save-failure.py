@@ -9,6 +9,7 @@ import json
 import runpy
 import subprocess
 import tempfile
+import time
 
 from pathlib import Path
 
@@ -107,28 +108,28 @@ def run_test(webdriver_binary):
 
             settings_path.rmdir()
             command("url", {"url": "about:welcome"})
-            result = command(
+            command(
                 "execute/async",
                 {
                     "script": """
                     const done = arguments[0];
-                    document.addEventListener('WebUIMessage', event => {
-                        const name = event.detail.name;
-                        if (name === 'firstRunCompleted' || name === 'firstRunError') done(name);
-                    });
                     const options = document.querySelector('#setup-options');
-                    if (!options.disabled) return ladybird.sendMessage('completeFirstRun');
+                    if (!options.disabled) return done();
                     const observer = new MutationObserver(() => {
                         if (options.disabled) return;
                         observer.disconnect();
-                        ladybird.sendMessage('completeFirstRun');
+                        done();
                     });
                     observer.observe(options, {attributes: true, attributeFilter: ['disabled']});
                 """,
                     "args": [],
                 },
             )
-            assert result == "firstRunCompleted", result
+            script("ladybird.sendMessage('completeFirstRun');")
+            deadline = time.monotonic() + 30
+            while (page := script("return location.href;")) != "about:newtab":
+                assert time.monotonic() < deadline, page
+                time.sleep(0.05)
             open_settings()
             assert not note_shown(), "The warning stayed after the first-run setup saved the settings"
 
