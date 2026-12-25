@@ -238,11 +238,8 @@ pub fn allocate_environment<T: GcCell>(
     };
     let count = shape.binding_count;
     let environment = if let Some(size_class) = inline_binding_size_class(shape.size()) {
-        let environment = heap.allocate_with_size_class(
-            heap.size_classes(T::CLASS, cell_sizes)[size_class],
-            environment,
-            Value::EMPTY,
-        );
+        let environment =
+            heap.allocate_with_size_class(heap.size_classes(cell_sizes)[size_class], environment, Value::EMPTY);
         let record = declarative(&environment);
         // SAFETY: The size class has room for the bindings after T.
         let values = unsafe { environment.as_ptr().cast::<u8>().add(size_of::<T>()) }.cast::<Value>();

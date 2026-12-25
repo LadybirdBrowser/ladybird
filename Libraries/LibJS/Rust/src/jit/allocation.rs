@@ -290,7 +290,7 @@ fn function_environment_size_class_allocator(vm: &Vm, size_class: usize) -> Opti
             ));
         }
         let size_class =
-            heap.size_classes(DeclarativeEnvironment::CLASS, &DECLARATIVE_ENVIRONMENT_CELL_SIZES)[size_class - 1];
+            heap.size_classes::<DeclarativeEnvironment>(&DECLARATIVE_ENVIRONMENT_CELL_SIZES)[size_class - 1];
         return Some((size_class.local_free_list()?, size_class.cell_size()));
     }
     if size_class == 0 {
@@ -299,7 +299,7 @@ fn function_environment_size_class_allocator(vm: &Vm, size_class: usize) -> Opti
             size(size_of::<FunctionEnvironment>()),
         ));
     }
-    let size_class = heap.size_classes(FunctionEnvironment::CLASS, &FUNCTION_ENVIRONMENT_CELL_SIZES)[size_class - 1];
+    let size_class = heap.size_classes::<FunctionEnvironment>(&FUNCTION_ENVIRONMENT_CELL_SIZES)[size_class - 1];
     Some((size_class.local_free_list()?, size_class.cell_size()))
 }
 
@@ -508,8 +508,8 @@ pub fn lexical_environment_templates(
             let binding_count = shape.map_or(0, |shape| shape.size());
             let (allocator, cell_size) = match inline_binding_size_class(binding_count) {
                 Some(size_class) => {
-                    let size_class = heap
-                        .size_classes(DeclarativeEnvironment::CLASS, &DECLARATIVE_ENVIRONMENT_CELL_SIZES)[size_class];
+                    let size_class =
+                        heap.size_classes::<DeclarativeEnvironment>(&DECLARATIVE_ENVIRONMENT_CELL_SIZES)[size_class];
                     (size_class.local_free_list()?, size_class.cell_size())
                 }
                 None if binding_count == 0 => (

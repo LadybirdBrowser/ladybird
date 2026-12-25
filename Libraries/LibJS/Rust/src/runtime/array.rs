@@ -188,7 +188,7 @@ impl Array {
         base.inline_named_capacity
             .set(ARRAY_INLINE_NAMED_CAPACITIES[size_class] as u8);
         let array = Self::from_base(base);
-        let size_class_allocator = vm.heap().size_classes(Self::CLASS, &ARRAY_CELL_SIZES)[size_class];
+        let size_class_allocator = vm.heap().size_classes(&ARRAY_CELL_SIZES)[size_class];
         let cell = vm
             .heap()
             .allocate_with_size_class(size_class_allocator, array, Value::UNDEFINED);

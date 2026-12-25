@@ -149,8 +149,8 @@ pub fn cell_header_template() -> [u64; VALUES_OFFSET / 8] {
 
 /// The size classes of ValueStorage cells in `heap`, in the order of SIZE_CLASS_CAPACITIES, for JIT code that
 /// allocates storage itself.
-pub fn size_classes(heap: &Heap) -> &[SizeClassAllocator] {
-    heap.size_classes(ValueStorage::CLASS, &SIZE_CLASS_CELL_SIZES)
+pub fn size_classes(heap: &Heap) -> &[SizeClassAllocator<ValueStorage>] {
+    heap.size_classes(&SIZE_CLASS_CELL_SIZES)
 }
 
 /// Allocates storage for at least `capacity` values (rounded up to its size class), all set to `fill`, and returns the
