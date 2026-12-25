@@ -58,7 +58,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/FormControlInfrastructure.h>
-#include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -1472,12 +1471,6 @@ public:
         document.report_container_state_of_child_navigables();
     }
 
-    static void first_base_elements_changed(Node* document, Node* first_base_element_with_href, Node* first_base_element_with_target, bool href_of_first_base_element_with_href_changed)
-    {
-        auto base_element = [](Node* node) -> HTML::HTMLBaseElement* { return node ? &as<HTML::HTMLBaseElement>(*node) : nullptr; };
-        as<Document>(*document).first_base_elements_changed(base_element(first_base_element_with_href), base_element(first_base_element_with_target), href_of_first_base_element_with_href_changed);
-    }
-
     static void set_associated_shadow_host_pseudo_element(Node* element, RustFFI::ShadowHostPseudoElement pseudo_element)
     {
         auto pseudo = [&] {
@@ -2276,7 +2269,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
-        .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,

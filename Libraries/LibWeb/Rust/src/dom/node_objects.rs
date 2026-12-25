@@ -42,6 +42,7 @@ use super::node_class::NODE_OBJECT_HAS_PAYLOAD;
 use super::node_class::NODE_OBJECT_PAYLOAD_HAS_EDGES;
 use super::node_class::NodeClassId;
 use super::node_core::CharacterDataCore;
+use super::node_core::DocumentCore;
 use super::node_core::DocumentFragmentCore;
 use super::node_core::DocumentTypeCore;
 use super::node_core::NODE_IS_CLOSED_SHADOW_ROOT;
@@ -319,6 +320,12 @@ unsafe impl RustCell for DocumentObject {
 // SAFETY: The object is the prefix of DOM::Document, which Document.cpp asserts the class starts with, and which
 //         DOM::HTMLDocument and DOM::XMLDocument derive from.
 unsafe impl PayloadObject for DocumentObject {}
+
+impl DocumentObject {
+    pub(super) fn core(&self) -> &DocumentCore {
+        &self.document.core
+    }
+}
 
 impl Drop for DocumentObject {
     fn drop(&mut self) {

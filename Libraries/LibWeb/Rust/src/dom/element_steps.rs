@@ -1635,11 +1635,15 @@ fn presentational_hints_for_cxx(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: EntryNode<'_>, name: usize) -> bool {
     let (main_thread, element) = element.enter();
+    attribute_is_presentational_hint(&main_thread, element, name)
+}
+
+pub(crate) fn attribute_is_presentational_hint(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     element_steps(element.class_id())
         .is_presentational_hint
         .is_some_and(|is_presentational_hint| {
             let element = element
-                .read(&main_thread)
+                .read(main_thread)
                 .as_element()
                 .expect("only an element has presentational hints");
             is_presentational_hint(element, name)

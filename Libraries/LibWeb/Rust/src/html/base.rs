@@ -13,21 +13,33 @@
 //! - The base element is the first base element in tree order with an href content attribute in its Document, and its
 //!   href content attribute is changed.
 //!
-//! NB: Only the first base element with an href attribute of a document has a frozen base URL that anything reads,
-//!     which C++ keeps on the document. The steps of base elements below tell the document which of its base elements
-//!     are the first with an href attribute and the first with a target attribute, whenever either may have changed,
-//!     and the document sets the frozen base URL as the situations above occur.
+//! NB: Only the frozen base URL of the first base element with an href attribute of a document is ever read, so the
+//!     document keeps it.
+
+use std::rc::Rc;
+
+use liburl_rust::RustUrl;
+use liburl_rust::Url;
 
 use super::presentational_hints::attribute;
 use super::presentational_hints::attribute_in_no_namespace;
-use crate::dom::hooks;
+use super::speculative_html_parser::document_url;
+use crate::dom::document::respond_to_base_url_changes;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::domurl;
 use crate::stage::MainThread;
+
+unsafe extern "C" {
+    /// Whether running Is base allowed for Document? on `base` and `document` returns "Blocked".
+    /// https://w3c.github.io/webappsec-csp/#allow-base-for-document
+    fn web_dom_document_base_is_blocked(document: RawNodeRef, base: &RustUrl) -> bool;
+}
 
 pub(crate) fn is_in_a_document_tree(node: NodeRef) -> bool {
     node.root().node_type() == NodeType::DOCUMENT_NODE
@@ -59,21 +71,76 @@ fn first_base_elements(main_thread: &MainThread<'_>, document: NodeRef) -> (Opti
     (with_href, with_target)
 }
 
-/// Tells the node document of `element`, a base element, which of its base elements are the first with an href
-/// attribute and the first with a target attribute, which a change to `element` may have changed, as it may have
-/// changed the href attribute of `element` where `href_changed` says so.
+/// Updates the first base elements of the node document of `element`, a base element that changed.
 fn first_base_elements_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef, href_changed: bool) {
     let document = element.document();
     let (with_href, with_target) = first_base_elements(main_thread, document);
-    hooks::first_base_elements_changed(
-        main_thread,
-        document,
-        with_href,
-        with_target,
-        href_changed && with_href == Some(element),
-    );
+    let core = document.document_core();
+    core.set_first_base_element_with_target(with_target);
+
+    // https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
+    // The frozen base URL must be immediately set for an element whenever any of the following situations occur:
+    // - The base element becomes the first base element in tree order with an href content attribute in its Document.
+    // - The base element is the first base element in tree order with an href content attribute in its Document, and
+    //   its href content attribute is changed.
+    let becomes_the_first = with_href != core.first_base_element_with_href();
+    core.set_first_base_element_with_href(with_href);
+    match with_href {
+        Some(with_href) if becomes_the_first || (href_changed && with_href == element) => {
+            let old_base_url = document.document_object().base_url();
+            set_the_frozen_base_url(main_thread, with_href, &old_base_url);
+        }
+        Some(_) => {}
+        None => core.frozen_base_url.set(None),
+    }
+
     // NB: The href of an expect link is resolved against the document base URL, which this may have changed.
     crate::html::link::process_internal_resource_links(main_thread, document);
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#set-the-frozen-base-url
+fn set_the_frozen_base_url(main_thread: &mut MainThread<'_>, element: NodeRef, old_base_url: &Url) {
+    // 1. Let document be element's node document.
+    let document = element.document();
+    let document_object = document.document_object();
+    let frozen_base_url = &document.document_core().frozen_base_url;
+
+    // 2. Let urlRecord be the result of parsing the value of element's href content attribute with document's fallback
+    //    base URL, and document's character encoding. (Thus, the base element isn't affected by itself.)
+    let fallback_base_url = document_object.fallback_base_url();
+    let url_record = element
+        .read(main_thread)
+        .as_element()
+        .and_then(|element| attribute_in_no_namespace(element, ak::fly_string_raw!("href")))
+        .and_then(|href| {
+            domurl::parse(
+                href.units(),
+                Some(fallback_base_url.as_url_ref()),
+                Some(document_object.encoding_or_default()),
+            )
+        });
+
+    // 3. If any of the following are true:
+    //    - urlRecord is failure;
+    //    - urlRecord's scheme is "data" or "javascript"; or
+    //    - running Is base allowed for Document? on urlRecord and document returns "Blocked",
+    //    then set element's frozen base URL to document's fallback base URL and return.
+    let url_record = url_record.filter(|url_record| {
+        !matches!(url_record.scheme(), "data" | "javascript")
+            // SAFETY: The document is live, and the URL lives for the call.
+            && !unsafe { web_dom_document_base_is_blocked(document, &RustUrl::from_url(url_record)) }
+    });
+    let Some(url_record) = url_record else {
+        frozen_base_url.set(Some(Rc::new(fallback_base_url)));
+        return;
+    };
+
+    // 4. Set element's frozen base URL to urlRecord.
+    frozen_base_url.set(Some(Rc::new(url_record)));
+
+    // 5. Respond to base URL changes given document.
+    let url = document_url(document.cell());
+    respond_to_base_url_changes(main_thread, document, &url, old_base_url);
 }
 
 /// The insertion steps of a base element.

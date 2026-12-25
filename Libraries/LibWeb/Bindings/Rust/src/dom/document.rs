@@ -168,8 +168,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_url(document: *mut c_void) -> liburl_rust::RustUrl;
-    fn web_dom_document_base_url(document: &NodeCell) -> liburl_rust::RustUrl;
-    fn web_dom_document_fallback_base_url(document: &NodeCell) -> liburl_rust::RustUrl;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_decoded_svg(document: *mut c_void) -> bool;
     fn web_bindings_document_load_timing_info(document: *mut c_void, load_timing_info: *mut DocumentLoadTimingInfo);
@@ -478,14 +476,14 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
     pub(crate) fn base_url(&self) -> Url {
-        // SAFETY: The live document owns the URL, which we copy immediately.
-        unsafe { web_dom_document_base_url(self.cell()).to_url() }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_base_url(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
     pub(crate) fn fallback_base_url(&self) -> Url {
-        // SAFETY: The live document owns the URL, which we copy immediately.
-        unsafe { web_dom_document_fallback_base_url(self.cell()).to_url() }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_fallback_base_url(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url

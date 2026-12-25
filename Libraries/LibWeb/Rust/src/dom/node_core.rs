@@ -11,10 +11,12 @@ use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField
 use core::cell::Cell;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::member::store_member;
+use liburl_rust::Url;
 
 use super::anchor_name_map::AnchorNameMapField;
 use super::direct_getters::Field;
@@ -68,6 +70,25 @@ impl NodePointer {
     #[inline(always)]
     pub(super) fn from_compressed(compressed: u32) -> Self {
         Self(NonZeroU32::new(compressed).expect("a node pointer is never null"))
+    }
+}
+
+/// A field of a document's core that holds a URL or null, which only Rust reads.
+#[derive(Default)]
+#[repr(transparent)]
+pub struct OptionalUrlField(Cell<Option<Rc<Url>>>);
+
+const _: () = assert!(size_of::<OptionalUrlField>() == 8);
+
+impl OptionalUrlField {
+    pub(crate) fn get(&self) -> Option<Rc<Url>> {
+        let url = self.0.take();
+        self.0.set(url.clone());
+        url
+    }
+
+    pub(crate) fn set(&self, url: Option<Rc<Url>>) {
+        self.0.set(url);
     }
 }
 
@@ -830,6 +851,20 @@ pub struct DocumentCore {
     subtree_insertion_scope: SubtreeInsertionScopeField,
     /// The visual viewport of the document, see visual_viewport.rs.
     visual_viewport: VisualViewportState,
+    /// The first base element of the document with an href attribute, in tree order, see html/base.rs.
+    first_base_element_with_href: NodeMember,
+    /// The first base element of the document with a target attribute, in tree order, see html/base.rs.
+    first_base_element_with_target: NodeMember,
+    /// The frozen base URL of the first base element with an href attribute, see html/base.rs.
+    /// https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
+    #[gc(untraced = "a URL holds no cells")]
+    pub(crate) frozen_base_url: OptionalUrlField,
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
+    #[gc(untraced = "a URL holds no cells")]
+    pub(crate) about_base_url: OptionalUrlField,
+    /// https://dom.spec.whatwg.org/#document-base-url-override
+    #[gc(untraced = "a URL holds no cells")]
+    pub(crate) base_url_override: OptionalUrlField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -843,7 +878,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 448);
+const _: () = assert!(size_of::<DocumentCore>() == 480);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -923,6 +958,11 @@ impl DocumentCore {
             anchor_names: AnchorNameMapField::empty(),
             subtree_insertion_scope: SubtreeInsertionScopeField::null(),
             visual_viewport: VisualViewportState::new(),
+            first_base_element_with_href: NodeMember::null(),
+            first_base_element_with_target: NodeMember::null(),
+            frozen_base_url: OptionalUrlField::default(),
+            about_base_url: OptionalUrlField::default(),
+            base_url_override: OptionalUrlField::default(),
         }
     }
 
@@ -1507,6 +1547,26 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn set_focused_area(&self, focused_area: Option<NodeRef>) {
         self.focused_area.set(focused_area.map(NodeRef::pointer));
+    }
+
+    /// The first base element of the document with an href attribute.
+    pub(crate) fn first_base_element_with_href(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps the element alive.
+        unsafe { NodeRef::from_member(&self.first_base_element_with_href) }
+    }
+
+    pub(crate) fn set_first_base_element_with_href(&self, element: Option<NodeRef>) {
+        self.first_base_element_with_href.set(element.map(NodeRef::pointer));
+    }
+
+    /// The first base element of the document with a target attribute.
+    pub(crate) fn first_base_element_with_target(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps the element alive.
+        unsafe { NodeRef::from_member(&self.first_base_element_with_target) }
+    }
+
+    pub(crate) fn set_first_base_element_with_target(&self, element: Option<NodeRef>) {
+        self.first_base_element_with_target.set(element.map(NodeRef::pointer));
     }
 
     /// The editing host that has the focus, if any.

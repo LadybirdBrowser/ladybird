@@ -17,7 +17,6 @@ use core::ffi::c_void;
 use std::collections::HashSet;
 
 use liburl_rust::FfiOrigin;
-use liburl_rust::RustUrl;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::BasicParseOptions;
@@ -26,6 +25,7 @@ use libweb_html_tokenizer::preload_scanner::PreloadScannerAction;
 use libweb_html_tokenizer::preload_scanner::PreloadScannerEntry;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 
+use crate::dom::document::lend_document_url;
 use crate::dom::hooks;
 use crate::dom::hooks::SpeculativeFetch;
 use crate::dom::node::NodeCell;
@@ -41,8 +41,6 @@ unsafe extern "C" {
         origin: *mut c_void,
         on_origin: unsafe extern "C" fn(origin: *mut c_void, document_origin: *const FfiOrigin),
     );
-    /// The URL of `document`, which the document keeps.
-    fn web_bindings_document_url(document: &NodeCell) -> RustUrl;
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#list-of-speculative-fetch-urls
@@ -70,7 +68,7 @@ pub(crate) fn document_origin(document: &NodeCell) -> Origin {
 /// https://dom.spec.whatwg.org/#concept-document-url
 pub(crate) fn document_url(document: &NodeCell) -> Url {
     // SAFETY: The document is live, and keeps the URL that is lent for the call.
-    unsafe { web_bindings_document_url(document).to_url() }
+    unsafe { lend_document_url(document).to_url() }
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parser
