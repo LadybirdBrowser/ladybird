@@ -220,9 +220,6 @@ struct PendingAnimationEventHost {
 
 extern "C" {
 
-void rust_html_stop_loading_after_parsing(Document&);
-void rust_xml_abort_parser(Document&);
-
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
 
@@ -3682,45 +3679,7 @@ void Document::queue_a_new_visibility_state_entry(HTML::VisibilityState visibili
 // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
 void Document::update_the_visibility_state(HTML::VisibilityState visibility_state)
 {
-    // 1. If document's visibility state equals visibilityState, then return.
-    if (this->visibility_state() == visibility_state)
-        return;
-
-    // 2. Set document's visibility state to visibilityState.
-    m_document_core.visibility_state = to_underlying(visibility_state);
-    rendering_pending_document_changed(*this);
-
-    // 3. Queue a new VisibilityStateEntry whose visibility state is visibilityState and whose timestamp is the current
-    //    high resolution time given document's relevant global object.
-    queue_a_new_visibility_state_entry(visibility_state, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-
-    // FIXME: 4. Run the screen orientation change steps with document.
-
-    // 5. Run the view transition page visibility change steps with document.
-    web_rust_document_view_transition_page_visibility_change_steps(*this);
-
-    // 6. Run any page visibility change steps which may be defined in other specifications, with visibility state and
-    //    document.
-    notify_each_document_observer([&](auto const& document_observer) {
-        return document_observer.document_visibility_state_observer();
-    },
-        this->visibility_state());
-    // The page visibility change steps for timers (see Bindings/Rust/src/html/timers.rs).
-    if (auto window = this->window(); window && &window->associated_document() == this)
-        web_html_window_timers_document_visibility_state_changed(*window);
-
-    // 7. Fire an event named visibilitychange at document, with its bubbles attribute initialized to true.
-    auto event = DOM::Event::create(
-        HTML::EventNames::visibilitychange,
-        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-    event->set_bubbles(true);
-    dispatch_event(event);
-
-    if (this->visibility_state() == HTML::VisibilityState::Visible) {
-        flush_throttled_animation_style_update();
-        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        page().client().request_frame_for(*this);
-    }
+    RustFFI::rust_html_update_the_visibility_state(this, to_underlying(visibility_state));
 }
 
 void Document::schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation)
@@ -4354,42 +4313,182 @@ Vector<GC::Root<HTML::Navigable>> Document::document_tree_child_navigables()
     return navigables;
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unloading-document-cleanup-steps
-void Document::run_unloading_cleanup_steps()
+// NB: See Rust/src/html/document_lifecycle.rs, which runs the steps in their order.
+void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation operation)
 {
-    // 1. Let window be document's relevant global object.
-    auto& window_settings_object = relevant_settings_object();
+    using enum RustFFI::DocumentLifecycleOperation;
+    switch (operation) {
+    case IncrementTerminationNestingLevel:
+        HTML::relevant_agent(*this).event_loop->increment_termination_nesting_level();
+        return;
+    case DecrementTerminationNestingLevel:
+        HTML::relevant_agent(*this).event_loop->decrement_termination_nesting_level();
+        return;
+    case InvalidateFullActivity:
+        invalidate_full_activity();
+        return;
+    case DidStopBeingActiveDocumentInNavigable:
+        did_stop_being_active_document_in_navigable();
+        return;
 
-    // 2. For each WebSocket object webSocket whose relevant global object is window, make disappear webSocket.
-    //    If this affected any WebSocket objects, then make document unsalvageable given document and "websocket".
-    auto affected_any_web_sockets = HTML::make_disappear_all_web_sockets(window_settings_object);
-    if (affected_any_web_sockets == HTML::AffectedAnyWebSockets::Yes)
-        make_unsalvageable("websocket"_utf16);
+    case ForciblyCloseAllEventSources:
+        HTML::forcibly_close_all_event_sources(relevant_settings_object());
+        return;
+    case ClearMapOfActiveTimers:
+        HTML::clear_map_of_active_timers(relevant_settings_object());
+        return;
+    case CloseConnections:
+        HTML::close_all_idb_connections(relevant_settings_object());
+        web_rust_rtc_close_peer_connections(relevant_settings_object());
+        return;
+    case ClearObjectsWithPendingActivity:
+        HTML::clear_objects_with_pending_activity(relevant_settings_object());
+        return;
+    case RunUnloadingCleanupStepsOfOtherSpecifications:
+        run_unloading_cleanup_steps_of_other_specifications();
+        return;
 
-    // FIXME: 3. For each WebTransport object transport whose relevant global object is window, run the context cleanup steps given transport.
+    case RenderingPendingDocumentChanged:
+        rendering_pending_document_changed(*this);
+        return;
+    case QueueVisibilityStateEntry:
+        queue_a_new_visibility_state_entry(visibility_state(), HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
+        return;
+    case RunViewTransitionPageVisibilityChangeSteps:
+        web_rust_document_view_transition_page_visibility_change_steps(*this);
+        return;
+    case RunPageVisibilityChangeSteps:
+        notify_each_document_observer([&](auto const& document_observer) {
+            return document_observer.document_visibility_state_observer();
+        },
+            visibility_state());
+        // The page visibility change steps for timers (see Bindings/Rust/src/html/timers.rs).
+        if (auto window = this->window(); window && &window->associated_document() == this)
+            web_html_window_timers_document_visibility_state_changed(*window);
+        return;
+    case ResumeRendering:
+        flush_throttled_animation_style_update();
+        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
+        page().client().request_frame_for(*this);
+        return;
 
-    // 4. If document's salvageable state is false, then:
-    if (!m_salvageable) {
-        // 1. For each EventSource object eventSource whose relevant global object is equal to window, forcibly close eventSource.
-        HTML::forcibly_close_all_event_sources(window_settings_object);
+    case TellBrowserDocumentIsGoingAway:
+        // NB: A held parser start of a document that goes away is never released.
+        if (auto cap = exchange(m_parser_start_hold_cap, nullptr))
+            cap->stop();
+        m_parser_start_hold = ParserStartHold::None;
 
-        // 2. Clear window's map of active timers.
-        HTML::clear_map_of_active_timers(window_settings_object);
+        // AD-HOC: The WebExtension API of the document stops working when it goes away.
+        WebExtensions::document_is_going_away(*this);
+        WebExtensions::document_stopped_being_active(*this);
+
+        page().active_media_session_tracker().document_became_inactive(*this);
+        page().client().page_did_cancel_web_authentication_requests_of_document(id());
+        return;
+    case StopActivity:
+        web_page_abandon_notifications_of(*this);
+        if (auto find_in_page_session = m_page->find_in_page_session())
+            web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
+        stop_compositor_animation_timers();
+        cancel_active_refresh();
+        return;
+    case TellObserversDocumentBecameInactive:
+        tell_observers_document_became_inactive();
+        return;
+    case DisentanglePorts:
+        if (auto window = this->window(); window && &window->associated_document() == this && !m_window_is_taken_over_after_unload)
+            HTML::MessagePort::disentangle_ports_of_environment(window->relevant_settings_object());
+        return;
+    case TearDownRendering:
+        tear_down_layout_tree();
+        // AD-HOC: A destroyed document presents no frame again, so it lets go of the frames it presented and published,
+        //         which would otherwise keep its whole layout and paint state alive until it is collected.
+        if (m_layout_node_arena)
+            Layout::RustFFI::document_host_release_frames_of_destroyed_document(m_layout_node_arena->host());
+        return;
+    case RemoveTasks:
+        HTML::main_thread_event_loop().task_queue().remove_tasks_matching([this](auto& task) {
+            return task.document() == this && !task.is_kept_while_unrunnable();
+        });
+        return;
+    case TellResizeObserversDocumentWasDestroyed:
+        if (m_resize_observers)
+            web_rust_document_resize_observers_document_was_destroyed(m_resize_observers.ptr());
+        return;
+    case ClearBrowsingContext:
+        m_browsing_context = nullptr;
+        return;
+    case DestroyNavigablesOfContainers:
+        destroy_navigables_of_containers();
+        return;
+    case LeaveNavigable:
+        if (auto navigable = this->navigable()) {
+            navigable->set_active_document(nullptr);
+
+            // AD-HOC: A mouse interaction that began in this navigable holds input state outside the DOM, which goes
+            //         away with the document it began in.
+            page().navigable_document_destroyed({}, *navigable);
+            web_page_close_select_dropdown_of_destroyed_document(*this);
+        }
+        return;
+    case RemoveFromOwnerSetsOfWorkers:
+        HTML::relevant_settings_object(*this).release_owned_worker_agents();
+        return;
+    case DidAbandonPage:
+        heap().did_abandon_object_graph();
+        return;
+    case DidAbandonDocument:
+        heap().did_abandon_subgraph(*this);
+        return;
+
+    case ForgetNavigationCacheMode:
+        if (exchange(m_navigation_cache_mode, HTTP::CacheMode::Default) != HTTP::CacheMode::Default && !is_completely_loaded())
+            report_container_state_of_child_navigables();
+        return;
+    case AbortNavigationForWebDriverBiDi:
+        if (m_navigation_id.has_value()) {
+            if (WebDriver::BiDi::is_active()) {
+                if (auto navigable = this->navigable())
+                    WebDriver::BiDi::navigation_event(*navigable, "browsingContext.navigationAborted"sv, m_navigation_id, url());
+            }
+            m_navigation_id = {};
+        }
+        return;
+    case ForgetDeferredParserStart:
+        m_deferred_parser_start = nullptr;
+        // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
+        release_held_parser_start();
+        return;
+    case DidChangeWhetherItDelaysItsContainer:
+        did_change_whether_it_delays_its_container();
+        return;
+    case UnblockRendering:
+        while (!m_render_blocking_elements.is_empty()) {
+            auto element = *m_render_blocking_elements.begin();
+            element->unblock_rendering();
+        }
+        return;
     }
+    VERIFY_NOT_REACHED();
+}
 
-    // https://w3c.github.io/IndexedDB/#database-connection
-    // If the execution context where the connection was created is destroyed
-    // (for example due to the user navigating away from that page), the connection is closed.
-    // AD-HOC: We have no way to detect when the execution context that created the connection is destroyed, and
-    //         making LibJS notify us of that would undoubtedly be very costly to performance. All other browsers also
-    //         opt not to follow the spec exactly in regards to this, instead letting the connection stay open until
-    //         GC collects it. However, we need to be proactive about this when navigating for the sake of test-web.
-    HTML::close_all_idb_connections(window_settings_object);
-    web_rust_rtc_close_peer_connections(window_settings_object);
+bool Document::answer_lifecycle_query(RustFFI::DocumentLifecycleQuery query) const
+{
+    switch (query) {
+    case RustFFI::DocumentLifecycleQuery::NavigableHasOngoingNavigation: {
+        auto navigable = this->navigable();
+        return navigable && !navigable->ongoing_navigation().has<Empty>();
+    }
+    case RustFFI::DocumentLifecycleQuery::WindowHasStickyActivation:
+        return HTML::relevant_window(*this).has_sticky_activation();
+    case RustFFI::DocumentLifecycleQuery::ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless:
+        return showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless();
+    }
+    VERIFY_NOT_REACHED();
+}
 
-    // AD-HOC: An unloaded document's objects have no activity left to finish, so the window stops keeping them alive.
-    HTML::clear_objects_with_pending_activity(window_settings_object);
-
+void Document::run_unloading_cleanup_steps_of_other_specifications()
+{
     FileAPI::run_unloading_cleanup_steps(*this);
     fully_exit_fullscreen();
     PointerLock::unloading_cleanup_steps(*this);
@@ -4409,92 +4508,8 @@ void Document::run_unloading_cleanup_steps()
         WebDriver::BiDi::unloading_document_cleanup_steps(*this);
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
-void Document::destroy()
+void Document::destroy_navigables_of_containers()
 {
-    // NB: A held parser start of a document that goes away is never released.
-    if (auto cap = exchange(m_parser_start_hold_cap, nullptr))
-        cap->stop();
-    m_parser_start_hold = ParserStartHold::None;
-
-    // AD-HOC: The WebExtension API of the document stops working when it goes away.
-    WebExtensions::document_is_going_away(*this);
-    WebExtensions::document_stopped_being_active(*this);
-
-    page().active_media_session_tracker().document_became_inactive(*this);
-    page().client().page_did_cancel_web_authentication_requests_of_document(id());
-
-    // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
-
-    // NB: Every way a page goes away ends up here: navigating, closing its tab, and discarding it. When the process
-    //     lives on, nothing else would tell the heap that the page has just become garbage. Frames can come and go
-    //     frequently, so let the heap reclaim their old cells at the next collection without scheduling one.
-    auto document_becomes_garbage = navigable() && !is_initial_about_blank();
-    auto page_becomes_garbage = document_becomes_garbage && navigable()->is_top_level_traversable();
-
-    // 2. Abort document.
-    abort();
-
-    web_page_abandon_notifications_of(*this);
-    if (auto find_in_page_session = m_page->find_in_page_session())
-        web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
-    stop_compositor_animation_timers();
-    cancel_active_refresh();
-
-    // AD-HOC: Notify document observers that this document became inactive.
-    //         This handles iframe-removal destruction, which doesn't otherwise go through
-    //         did_stop_being_active_document_in_navigable().
-    if (m_observers_consider_document_fully_active) {
-        m_observers_consider_document_fully_active = false;
-        notify_each_document_observer([&](auto const& document_observer) {
-            return document_observer.document_became_inactive();
-        });
-    }
-
-    // 3. Set document's salvageable state to false.
-    m_salvageable = false;
-
-    // AD-HOC: Disentangle the ports of the window's realm, which closes the transports of the channels that document
-    //         took part in, so that the ports at their other ends learn that nothing arrives any more. A window that
-    //         was reused for another document, or that the document created once this one is unloaded takes over, keeps
-    //         its ports. The specification once did this here, as steps of destroying a document, and no longer does.
-    if (auto window = this->window(); window && &window->associated_document() == this && !m_window_is_taken_over_after_unload)
-        HTML::MessagePort::disentangle_ports_of_environment(window->relevant_settings_object());
-
-    // 4. Run any unloading document cleanup steps for document that are defined by this specification and other applicable specifications.
-    run_unloading_cleanup_steps();
-
-    // AD-HOC: Destruction does not go through did_stop_being_active_document_in_navigable().
-    //         Tear the layout tree down now instead of holding it until finalization.
-    tear_down_layout_tree();
-    // AD-HOC: A destroyed document presents no frame again, so it lets go of the frames it presented and published,
-    //         which would otherwise keep its whole layout and paint state alive until it is collected.
-    if (m_layout_node_arena)
-        Layout::RustFFI::document_host_release_frames_of_destroyed_document(m_layout_node_arena->host());
-
-    // 5. Remove any tasks whose document is document from any task queue (without running those tasks).
-    // AD-HOC: Except for a task that's kept while unrunnable, since its element can still be adopted into a document
-    //         that can run it.
-    HTML::main_thread_event_loop().task_queue().remove_tasks_matching([this](auto& task) {
-        return task.document() == this && !task.is_kept_while_unrunnable();
-    });
-
-    // AD-HOC: Destroying the document abandons "the end", whose remaining steps run in tasks that step 5 just
-    //         removed. Cancel its state, so that its timeout doesn't report it as stuck.
-    HTML::Parser::rust_html_the_end_cancel(*this);
-
-    // AD-HOC: Mark this document as destroyed so we can remove tasks from the queue that will never be able to run.
-    set_lifecycle_flag(RustFFI::DocumentLifecycleFlag::HasBeenDestroyed);
-    rendering_pending_document_changed(*this);
-    rendering_pending_document_changed(*this);
-    if (m_resize_observers)
-        web_rust_document_resize_observers_document_was_destroyed(m_resize_observers.ptr());
-
-    // 6. Set document's browsing context to null.
-    m_browsing_context = nullptr;
-    m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
-
-    // Not in the spec:
     for (auto navigable_container : HTML::all_navigable_containers()) {
         if (&navigable_container->document() == this && HTML::content_navigable(*navigable_container)) {
             auto& child_navigable = *HTML::content_navigable(*navigable_container);
@@ -4509,177 +4524,18 @@ void Document::destroy()
             }
         }
     }
-
-    // 7. Set document's node navigable's active session history entry's document state's document to null.
-    if (auto navigable = this->navigable()) {
-        navigable->set_active_document(nullptr);
-
-        // AD-HOC: A mouse interaction that began in this navigable holds input state outside the DOM, which goes away
-        //         with the document it began in.
-        page().navigable_document_destroyed({}, *navigable);
-        web_page_close_select_dropdown_of_destroyed_document(*this);
-    }
-
-    // 8. Remove document from the owner set of each WorkerGlobalScope object whose set contains document.
-    HTML::relevant_settings_object(*this).release_owned_worker_agents();
-
-    // FIXME: 9. For each workletGlobalScope in document's worklet global scopes, terminate workletGlobalScope.
-
-    if (page_becomes_garbage)
-        heap().did_abandon_object_graph();
-    else if (document_becomes_garbage)
-        heap().did_abandon_subgraph(*this);
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-document-unsalvageable
-void Document::make_unsalvageable([[maybe_unused]] Utf16View reason)
+bool Document::cancel_navigation_fetch()
 {
-    // FIXME: 1. Let details be a new not restored reason details whose reason is reason.
-    // FIXME: 2. Append details to document's bfcache blocking details.
-
-    // 3. Set document's salvageable state to false.
-    set_salvageable(false);
-}
-
-struct DocumentLifecycleState : public GC::Cell {
-    GC_CELL(DocumentLifecycleState, GC::Cell);
-    GC_DECLARE_ALLOCATOR(DocumentLifecycleState);
-
-    static constexpr int TIMEOUT_MS = 15000;
-
-    DocumentLifecycleState(GC::Ref<Document> document, size_t remaining, GC::Ref<GC::Function<void()>> finish_callback)
-        : remaining_children(remaining)
-        , document(document)
-        , finish_callback(finish_callback)
-        , timeout(Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(TIMEOUT_MS), GC::create_function(GC::Heap::the(), GC::captures(*this), [](DocumentLifecycleState& self) {
-            if (self.remaining_children > 0)
-                dbgln("FIXME: Document unload/destruction timed out with {} remaining children", self.remaining_children);
-        })))
-    {
-        timeout->start();
-    }
-
-    virtual void visit_edges(Visitor& visitor) override
-    {
-        Base::visit_edges(visitor);
-        visitor.visit(document);
-        visitor.visit(finish_callback);
-        visitor.visit(timeout);
-    }
-
-    void did_process_child()
-    {
-        if (--remaining_children > 0)
-            return;
-        timeout->stop();
-        queue_a_task(HTML::Task::Source::NavigationAndTraversal, nullptr, nullptr, finish_callback);
-    }
-
-    size_t remaining_children { 0 };
-    GC::Ref<Document> document;
-    GC::Ref<GC::Function<void()>> finish_callback;
-    GC::Ref<Platform::Timer> timeout;
-};
-
-GC_DEFINE_ALLOCATOR(DocumentLifecycleState);
-
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document-and-its-descendants
-void Document::destroy_a_document_and_its_descendants(GC::Ptr<GC::Function<void()>> after_all_destruction)
-{
-    // 1. If document is not fully active, then:
-    if (!is_fully_active()) {
-        // 1. Let reason be a string from user-agent specific blocking reasons. If none apply, then let reason be
-        //    "masked".
-        // FIXME: user-agent specific blocking reasons.
-        auto reason = "masked"_utf16;
-
-        // 2. Make document unsalvageable given document and reason.
-        make_unsalvageable(reason);
-
-        // FIXME: 3. If document's node navigable is a top-level traversable, build not restored reasons for a top-level
-        //    traversable and its descendants given document's node navigable.
-    }
-
-    // 2. Let childNavigables be document's child navigables.
-    IGNORE_USE_IN_ESCAPING_LAMBDA auto child_navigables = navigable()->child_navigables();
-
-    // 6. Queue a global task on the navigation and traversal task source given document's relevant global object to
-    //    perform the following steps:
-    auto finish_callback = GC::create_function(GC::Heap::the(), GC::captures(*this, after_all_destruction), [](auto& document, auto& after_all_destruction) {
-        // 1. Destroy document.
-        document.destroy();
-
-        // 2. If afterAllDestruction was given, then run it.
-        if (after_all_destruction)
-            after_all_destruction->function()();
-    });
-
-    // AD-HOC: We avoid allocating a DocumentLifecycleState in case there's no child navigables.
-    if (child_navigables.is_empty()) {
-        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*this), finish_callback);
-        return;
-    }
-
-    // 3. Let numberDestroyed be 0.
-    auto destruction_state = GC::Heap::the().allocate<DocumentLifecycleState>(*this, child_navigables.size(), finish_callback);
-
-    // 4. For each childNavigable of childNavigables, queue a global task on the navigation and traversal task source
-    //    given childNavigable's active window to perform the following steps:
-    for (auto& child_navigable : child_navigables) {
-        // A child navigable may have already unloaded its active document (and window) by the time
-        // the parent starts destruction. In that case there is no global task target; it is already
-        // destroyed for the purposes of this algorithm.
-        auto active_window = child_navigable->active_window();
-        auto increment_destroyed = GC::create_function(GC::Heap::the(), GC::captures(destruction_state), [](auto& destruction_state) { destruction_state->did_process_child(); });
-        if (!active_window) {
-            increment_destroyed->function()();
-            continue;
-        }
-
-        queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*active_window),
-            GC::create_function(GC::Heap::the(), GC::captures(child_navigable, increment_destroyed), [](auto& child_navigable, auto& increment_destroyed) {
-                // 1. Destroy a document and its descendants given childNavigable's active document and incrementDestroyed.
-                if (auto active_document = child_navigable->active_document())
-                    active_document->destroy_a_document_and_its_descendants(increment_destroyed);
-                else
-                    increment_destroyed->function()();
-            }));
-    }
-
-    // 5. Wait until numberDestroyed equals childNavigable's size.
-    // NB: This is handled by destruction_state.
-}
-
-void Document::report_container_state_of_child_navigables()
-{
-    // NB: Navigable containers in shadow trees have child navigables too.
-    for_each_shadow_including_descendant([&](Node& node) {
-        if (auto* container = as_if<HTML::NavigableContainer>(node)) {
-            if (auto content_navigable = HTML::content_navigable(*container))
-                page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(*container));
-        }
-        return TraversalDecision::Continue;
-    });
-}
-
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
-void Document::abort()
-{
-    // 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
-
-    // 2. Cancel any instances of the fetch algorithm in the context of document,
-    //    discarding any tasks queued for them, and discarding any further data received from the network for them.
-    //    If this resulted in any instances of the fetch algorithm being canceled
-    //    or any queued tasks or any network data getting discarded,
-    //    then make document unsalvageable given document and "fetch".
-    bool canceled_fetch = HTML::stop_body_delivery(m_ongoing_navigation_fetch);
+    auto canceled_fetch = HTML::stop_body_delivery(m_ongoing_navigation_fetch);
     m_ongoing_navigation_fetch = nullptr;
+    return canceled_fetch;
+}
 
-    // NB: An aborted document may never become completely loaded. Its load is over, so the requests it makes from now
-    //     on must not use the cache mode of its navigation anymore.
-    if (exchange(m_navigation_cache_mode, HTTP::CacheMode::Default) != HTTP::CacheMode::Default && !is_completely_loaded())
-        report_container_state_of_child_navigables();
-
+bool Document::cancel_other_fetches()
+{
+    bool canceled_fetch = false;
     auto cancel_fetch = [&](GC::Ptr<Fetch::Infrastructure::FetchController> controller) {
         if (!controller || !controller->control_block().is_ongoing())
             return;
@@ -4709,110 +4565,53 @@ void Document::abort()
             cancel_fetch(controller.ptr());
         }
     }
+    return canceled_fetch;
+}
 
-    if (canceled_fetch)
-        make_unsalvageable("fetch"_utf16);
+void Document::tell_observers_document_became_inactive()
+{
+    if (!m_observers_consider_document_fully_active)
+        return;
+    m_observers_consider_document_fully_active = false;
+    notify_each_document_observer([&](auto const& document_observer) {
+        return document_observer.document_became_inactive();
+    });
+}
 
-    // 3. If document's during-loading navigation ID for WebDriver BiDi is non-null, then:
-    if (m_navigation_id.has_value()) {
-        // 1. Invoke WebDriver BiDi navigation aborted with document's node navigable and a new WebDriver BiDi navigation
-        //    status whose id is document's during-loading navigation ID for WebDriver BiDi, status is "canceled", and
-        //    url is document's URL.
-        if (WebDriver::BiDi::is_active()) {
-            if (auto navigable = this->navigable())
-                WebDriver::BiDi::navigation_event(*navigable, "browsingContext.navigationAborted"sv, m_navigation_id, url());
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
+void Document::destroy()
+{
+    RustFFI::rust_html_destroy_a_document(this);
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-document-unsalvageable
+void Document::make_unsalvageable(StringView)
+{
+    RustFFI::rust_html_make_document_unsalvageable(this);
+}
+
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document-and-its-descendants
+void Document::destroy_a_document_and_its_descendants(GC::Ptr<GC::Function<void()>> after_all_destruction)
+{
+    RustFFI::rust_html_destroy_a_document_and_its_descendants(this, after_all_destruction.ptr());
+}
+
+void Document::report_container_state_of_child_navigables()
+{
+    // NB: Navigable containers in shadow trees have child navigables too.
+    for_each_shadow_including_descendant([&](Node& node) {
+        if (auto* container = as_if<HTML::NavigableContainer>(node)) {
+            if (auto content_navigable = HTML::content_navigable(*container))
+                page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(*container));
         }
-
-        // 2. Set document's during-loading navigation ID for WebDriver BiDi to null.
-        m_navigation_id = {};
-    }
-
-    auto parser = active_parser();
-    auto navigable = this->navigable();
-    // AD-HOC: Don't complete a document that's being replaced, or discard fetched scripts on a page whose
-    //         script-inserted scripts wait for the parser's scripts to finish.
-    bool preserve_deferred_scripts = parser && parser->stopped()
-        && (unload_counter() > 0 || (navigable && !navigable->ongoing_navigation().has<Empty>())
-            || RustFFI::rust_html_document_script_inserted_scripts_wait_for_parsing(this));
-
-    // AD-HOC: Step 4 would prevent document.open() from writing replacement contents when it stops a navigation.
-    //         Once parsing ends, cancel the pending scripts and load event without marking the parser aborted.
-    if (!preserve_deferred_scripts && this->parser() && has_html_parser_end_state()) {
-        rust_html_stop_loading_after_parsing(*this);
-    }
-    // 4. If document has an active parser, then:
-    else if ((parser && !preserve_deferred_scripts) || has_loading_flag(RustFFI::DocumentLoadingFlag::XmlParserActive)) {
-        // 1. Set document's active parser was aborted to true.
-        set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
-
-        // 2. Abort that parser with updateReadiness set to true.
-        if (parser)
-            parser->abort(HTML::HTMLParser::UpdateReadiness::Yes);
-        else
-            rust_xml_abort_parser(*this);
-
-        // 3. Make document unsalvageable given document and "parser-aborted".
-        make_unsalvageable("parser-aborted"_utf16);
-    }
-    // AD-HOC: Abort a navigation's parser that hasn't been created yet too, as step 11 of document.open() does, and
-    //         update the document's readiness as aborting it with updateReadiness set to true would.
-    else if (has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending)) {
-        set_navigation_parser_is_pending(false);
-        set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
-        set_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, true);
-        m_deferred_parser_start = nullptr;
-        // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
-        release_held_parser_start();
-        HTML::Parser::rust_html_update_the_current_document_readiness(*this, HTML::DocumentReadyState::Interactive);
-        HTML::Parser::rust_html_update_the_current_document_readiness(*this, HTML::DocumentReadyState::Complete);
-        release_service_worker_jobs_waiting_for_dom_content_loaded();
-    }
-
-    if (active_parser_was_aborted())
-        did_change_whether_it_delays_its_container();
-
-    // NB: Stopped fetches discard their completion tasks, so their elements cannot release rendering themselves.
-    while (!m_render_blocking_elements.is_empty()) {
-        auto element = *m_render_blocking_elements.begin();
-        element->unblock_rendering();
-    }
+        return TraversalDecision::Continue;
+    });
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants
 void Document::abort_a_document_and_its_descendants()
 {
-    // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
-
-    // 2. Let descendantNavigables be document's descendant navigables.
-    auto descendant_navigables = this->descendant_navigables();
-
-    // 3. For each descendantNavigable of descendantNavigables, queue a global task on the navigation and traversal task source given descendantNavigable's active window to perform the following steps:
-    for (auto& navigable : descendant_navigables) {
-        // NB: The active window of a descendant hosted by another process is there. The UI process queues the task in
-        //     that process, on the descendant's document, whose descendants that process aborts in turn; the
-        //     salvageable state it finds does not come back here, and Ladybird keeps no document alive on it.
-        auto* descendant_navigable = as_if<HTML::LocalNavigable>(*navigable);
-        if (!descendant_navigable) {
-            if (auto* remote_navigable = as_if<HTML::RemoteNavigable>(*navigable); remote_navigable->parent() && is<HTML::LocalNavigable>(*remote_navigable->parent()))
-                page().client().page_did_request_remote_document_abort(remote_navigable->id());
-            continue;
-        }
-        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*descendant_navigable->active_window()), GC::create_function(GC::Heap::the(), GC::captures(*this, descendant_navigable), [](Document& self, HTML::LocalNavigable* descendant_navigable) {
-            // NOTE: This is not in the spec but we need to abort ongoing navigations in all descendant navigables.
-            //       See https://github.com/whatwg/html/issues/9711
-            descendant_navigable->stop_ongoing_navigation();
-
-            // 1. Abort descendantNavigable's active document.
-            descendant_navigable->active_document()->abort();
-
-            // 2. If descendantNavigable's active document's salvageable is false, then set document's salvageable to false.
-            if (!descendant_navigable->active_document()->m_salvageable)
-                self.m_salvageable = false;
-        }));
-    }
-
-    // 4. Abort document.
-    abort();
+    RustFFI::rust_html_abort_a_document_and_its_descendants(this);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#active-parser
@@ -4863,119 +4662,7 @@ void Document::ensure_style_engine_tracks_tree()
 // When the initial Window is reused, keep the unload times until its replacement Document can be created.
 void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedDocument>* unload_of_replaced_document)
 {
-    // FIXME: 1. Assert: this is running as part of a task queued on oldDocument's event loop.
-
-    // 2. Let unloadTimingInfo be a new document unload timing info.
-    Optional<DocumentUnloadTimingInfo> unload_timing_info { DocumentUnloadTimingInfo {} };
-
-    // 3. If newDocument is not given, then set unloadTimingInfo to null.
-    if (!new_document && !unload_of_replaced_document)
-        unload_timing_info.clear();
-    HighResolutionTime::DOMHighResTimeStamp unload_event_start_shared_time = 0;
-
-    // 4. Otherwise, if newDocument's event loop is not oldDocument's event loop, then the user agent may be unloading
-    //    oldDocument in parallel. In that case, the user agent should set unloadTimingInfo to null.
-    // NOTE: We unload oldDocument synchronously, so unloadTimingInfo remains non-null when newDocument is given.
-
-    // 5. Let intendToStoreInBfcache be true if the user agent intends to keep oldDocument alive in a session history
-    //    entry, such that it can later be used for history traversal.
-    auto intend_to_store_in_bfcache = false;
-
-    // 6. Let eventLoop be oldDocument's relevant agent's event loop.
-    auto& event_loop = *HTML::relevant_agent(*this).event_loop;
-
-    // 7. Increase eventLoop's termination nesting level by 1.
-    event_loop.increment_termination_nesting_level();
-
-    // 8. Increase oldDocument's unload counter by 1.
-    m_document_core.unload_counter += 1;
-    invalidate_full_activity();
-
-    // 9. If intendToKeepInBfcache is false, then set oldDocument's salvageable state to false.
-    if (!intend_to_store_in_bfcache)
-        m_salvageable = false;
-
-    // 10. If oldDocument's page showing is true:
-    // INTEROP: Other browsers run these steps for every document they unload, such as an initial about:blank or one that
-    //          is still loading.
-    //          https://github.com/whatwg/html/issues/12288
-    // 1. Set oldDocument's page showing to false.
-    set_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing, false);
-
-    // 2. Fire a page transition event named pagehide at oldDocument's relevant global object with oldDocument's
-    //    salvageable state.
-    HTML::relevant_window(*this).fire_a_page_transition_event(HTML::EventNames::pagehide, m_salvageable);
-
-    // 3. Update the visibility state of oldDocument to "hidden".
-    update_the_visibility_state(HTML::VisibilityState::Hidden);
-
-    // 11. If unloadTimingInfo is not null, then set unloadTimingInfo's unload event start time to the current high
-    //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
-    //     object's cross-origin isolated capability.
-    if (unload_timing_info.has_value() && new_document) {
-        auto current_high_resolution_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*new_document));
-        unload_timing_info->unload_event_start_time = HighResolutionTime::coarsen_time(current_high_resolution_time, HTML::relevant_settings_object(*this).cross_origin_isolated_capability());
-    } else if (unload_timing_info.has_value()) {
-        unload_event_start_shared_time = HighResolutionTime::unsafe_shared_current_time();
-    }
-
-    // 12. If oldDocument's salvageable state is false, then fire an event named unload at oldDocument's relevant global
-    //     object, with legacy target override flag set.
-    if (!m_salvageable) {
-        auto event = DOM::Event::create(
-            HTML::EventNames::unload,
-            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-        HTML::relevant_window(*this).dispatch_event_with_legacy_target_override(event);
-    }
-
-    // 13. If unloadTimingInfo is not null, then set unloadTimingInfo's unload event end time to the current high
-    //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
-    //     object's cross-origin isolated capability.
-    if (unload_timing_info.has_value() && new_document) {
-        auto current_high_resolution_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*new_document));
-        unload_timing_info->unload_event_end_time = HighResolutionTime::coarsen_time(current_high_resolution_time, HTML::relevant_settings_object(*this).cross_origin_isolated_capability());
-    } else if (unload_timing_info.has_value()) {
-        *unload_of_replaced_document = UnloadOfReplacedDocument {
-            .origin = origin(),
-            .cross_origin_isolated_capability = HTML::relevant_settings_object(*this).cross_origin_isolated_capability(),
-            .unload_event_start_time = unload_event_start_shared_time,
-            .unload_event_end_time = HighResolutionTime::unsafe_shared_current_time(),
-        };
-    }
-
-    // 14. Decrease eventLoop's termination nesting level by 1.
-    event_loop.decrement_termination_nesting_level();
-
-    // FIXME: 15. Set oldDocument's suspension time to the current high resolution time given document's relevant global object.
-
-    // FIXME: 16. Set oldDocument's suspended timer handles to the result of getting the keys for the map of active timers.
-
-    // FIXME: 17. Set oldDocument's has been scrolled by the user to false.
-
-    // 18. Run any unloading document cleanup steps for oldDocument that are defined by this specification and other
-    //     applicable specifications.
-    run_unloading_cleanup_steps();
-
-    // FIXME: 19. If oldDocument's node navigable is a top-level traversable, build not restored reasons for a top-level
-    //     traversable and its descendants given oldDocument's node navigable.
-
-    // 20. If oldDocument's salvageable state is false, then destroy oldDocument.
-    if (!m_salvageable)
-        destroy();
-
-    // 21. Decrease oldDocument's unload counter by 1.
-    m_document_core.unload_counter -= 1;
-    invalidate_full_activity();
-
-    // 22. If newDocument is given, newDocument's was created via cross-origin redirects is false, and newDocument's
-    //     origin is the same as oldDocument's origin, then set newDocument's previous document unload timing to
-    //     unloadTimingInfo.
-    if (new_document && !new_document->m_was_created_via_cross_origin_redirects && new_document->origin().is_same_origin(origin())) {
-        VERIFY(unload_timing_info.has_value());
-        new_document->set_previous_document_unload_timing(unload_timing_info.release_value());
-    }
-
-    did_stop_being_active_document_in_navigable();
+    RustFFI::rust_html_unload_a_document(this, new_document.ptr(), unload_of_replaced_document);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document
@@ -5050,12 +4737,7 @@ void Document::did_stop_being_active_document_in_navigable()
 
     schedule_html_parser_end_check();
 
-    if (m_observers_consider_document_fully_active) {
-        m_observers_consider_document_fully_active = false;
-        notify_each_document_observer([&](auto const& document_observer) {
-            return document_observer.document_became_inactive();
-        });
-    }
+    tell_observers_document_became_inactive();
 }
 
 // https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
@@ -6990,69 +6672,9 @@ bool Document::showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload
-Document::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id)
+RustFFI::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id)
 {
-    // 1. Let unloadPromptCanceled be false.
-    auto unload_prompt_canceled = false;
-
-    // 2. Increase the document's unload counter by 1.
-    m_document_core.unload_counter++;
-    invalidate_full_activity();
-
-    // 3. Increase document's relevant agent's event loop's termination nesting level by 1.
-    auto& event_loop = *HTML::relevant_agent(*this).event_loop;
-    event_loop.increment_termination_nesting_level();
-
-    // 4. Let eventFiringResult be the result of firing an event named beforeunload at document's relevant global object,
-    //    using BeforeUnloadEvent, with the cancelable attribute initialized to true.
-    auto& window = HTML::relevant_window(*this);
-    auto beforeunload_event = HTML::create_before_unload_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::beforeunload, { .cancelable = true });
-    auto event_firing_result = window.dispatch_event(*beforeunload_event);
-
-    // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.
-    event_loop.decrement_termination_nesting_level();
-
-    // 6. If all of the following are true:
-    if (
-        //    - unloadPromptShown is false;
-        !unload_prompt_shown
-        //    - document's active sandboxing flag set does not have its sandboxed modals flag set;
-        && !has_flag(document().active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedModals)
-        //    - document's relevant global object has sticky activation;
-        && window.has_sticky_activation()
-        //    - eventFiringResult is false, or the returnValue attribute of event is not the empty string; and
-        && (!event_firing_result || !HTML::before_unload_event_return_value(*beforeunload_event)->is_empty())
-        //    - showing an unload prompt is unlikely to be annoying, deceptive, or pointless,
-        && showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless()) {
-        // 1. Set unloadPromptShown to true.
-        unload_prompt_shown = true;
-
-        // FIXME: 2. Invoke WebDriver BiDi user prompt opened with document's relevant global object, "beforeunload", and "".
-        // 3. Ask the user to confirm that they wish to unload the document, and pause while waiting for the user's response.
-        auto top_level_traversable = page().top_level_traversable();
-        auto top_level_origin = top_level_traversable->active_document_origin();
-        auto top_level_url = top_level_traversable->active_document_url();
-        VERIFY(top_level_origin.has_value());
-        VERIFY(top_level_url.has_value());
-        auto source = top_level_origin->is_opaque()
-            ? MUST(String::formatted("{}://", top_level_url->scheme()))
-            : top_level_origin->serialize();
-        HTML::TemporaryExecutionContext context { relevant_settings_object() };
-        auto confirmed = page().did_request_before_unload(check_id, source, event_loop);
-
-        // 4. If the user did not confirm the page navigation, set unloadPromptCanceled to true.
-        if (!confirmed)
-            unload_prompt_canceled = true;
-
-        // FIXME: 5. Invoke WebDriver BiDi user prompt closed with document's relevant global object and true if unloadPromptCanceled is false or false otherwise.
-    }
-
-    // 7. Decrease document's unload counter by 1.
-    m_document_core.unload_counter--;
-    invalidate_full_activity();
-
-    // 8. Return (unloadPromptShown, unloadPromptCanceled).
-    return { unload_prompt_shown, unload_prompt_canceled };
+    return RustFFI::rust_html_steps_to_fire_beforeunload(this, unload_prompt_shown, &check_id);
 }
 
 bool Document::has_active_view_transition() const
@@ -7533,6 +7155,137 @@ void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML
 bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const* navigable)
 {
     return navigable->ongoing_navigation().has<Utf16String>();
+}
+
+}
+
+// NB: What Rust/src/html/document_lifecycle.rs asks of C++.
+namespace Web::DOM::RustFFI {
+
+void web_dom_document_run_lifecycle_operation(Node* document, DocumentLifecycleOperation operation)
+{
+    as<Document>(*document).run_lifecycle_operation(operation);
+}
+
+bool web_dom_document_answer_lifecycle_query(Node* document, DocumentLifecycleQuery query)
+{
+    return as<Document>(*document).answer_lifecycle_query(query);
+}
+
+bool web_dom_document_make_disappear_all_web_sockets(Node* document)
+{
+    return HTML::make_disappear_all_web_sockets(as<Document>(*document).relevant_settings_object()) == HTML::AffectedAnyWebSockets::Yes;
+}
+
+bool web_dom_document_cancel_navigation_fetch(Node* document)
+{
+    return as<Document>(*document).cancel_navigation_fetch();
+}
+
+bool web_dom_document_cancel_other_fetches(Node* document)
+{
+    return as<Document>(*document).cancel_other_fetches();
+}
+
+bool web_dom_document_was_created_via_cross_origin_redirects(Node* document)
+{
+    return as<Document>(*document).was_created_via_cross_origin_redirects();
+}
+
+void web_dom_document_set_previous_document_unload_timing(Node* document, double unload_event_start_time, double unload_event_end_time)
+{
+    as<Document>(*document).set_previous_document_unload_timing({
+        .unload_event_start_time = unload_event_start_time,
+        .unload_event_end_time = unload_event_end_time,
+    });
+}
+
+double web_dom_document_unload_event_time(Node* old_document, Node* new_document)
+{
+    if (!new_document)
+        return HighResolutionTime::unsafe_shared_current_time();
+    auto current_high_resolution_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*new_document));
+    return HighResolutionTime::coarsen_time(current_high_resolution_time, HTML::relevant_settings_object(*old_document).cross_origin_isolated_capability());
+}
+
+void web_dom_document_set_unload_of_replaced_document(Node* document, void* unload, double unload_event_start_time, double unload_event_end_time)
+{
+    *static_cast<Optional<UnloadOfReplacedDocument>*>(unload) = UnloadOfReplacedDocument {
+        .origin = as<Document>(*document).origin(),
+        .cross_origin_isolated_capability = HTML::relevant_settings_object(*document).cross_origin_isolated_capability(),
+        .unload_event_start_time = unload_event_start_time,
+        .unload_event_end_time = unload_event_end_time,
+    };
+}
+
+void web_html_fire_a_page_transition_event(Node* document, size_t event_name, bool persisted)
+{
+    HTML::relevant_window(*document).fire_a_page_transition_event(Utf16FlyString::from_raw(event_name), persisted);
+}
+
+bool web_html_fire_beforeunload(Node* document, bool* return_value_is_empty)
+{
+    auto event = HTML::create_before_unload_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)), HTML::EventNames::beforeunload, { .cancelable = true });
+    auto event_firing_result = HTML::relevant_window(*document).dispatch_event(*event);
+    *return_value_is_empty = HTML::before_unload_event_return_value(*event)->is_empty();
+    return event_firing_result;
+}
+
+bool web_html_confirm_unload(Node* document, void const* check_id)
+{
+    auto& page = document->document().page();
+    auto top_level_traversable = page.top_level_traversable();
+    auto top_level_origin = top_level_traversable->active_document_origin();
+    auto top_level_url = top_level_traversable->active_document_url();
+    VERIFY(top_level_origin.has_value());
+    VERIFY(top_level_url.has_value());
+    auto source = top_level_origin->is_opaque()
+        ? MUST(String::formatted("{}://", top_level_url->scheme()))
+        : top_level_origin->serialize();
+    HTML::TemporaryExecutionContext context { HTML::relevant_settings_object(*document) };
+    return page.did_request_before_unload(*static_cast<HTML::CrossProcessId const*>(check_id), source, *HTML::relevant_agent(*document).event_loop);
+}
+
+void web_dom_document_for_each_descendant_navigable(Node* document, void* context, ReceiveNavigable receive)
+{
+    for (auto& navigable : as<Document>(*document).descendant_navigables())
+        receive(context, navigable.ptr());
+}
+
+void web_html_local_navigable_for_each_child_navigable(HTML::LocalNavigable* navigable, void* context, ReceiveNavigable receive)
+{
+    for (auto& child_navigable : navigable->child_navigables())
+        receive(context, child_navigable.ptr());
+}
+
+void web_html_local_navigable_stop_ongoing_navigation(HTML::LocalNavigable* navigable)
+{
+    navigable->stop_ongoing_navigation();
+}
+
+void web_html_request_remote_document_abort(Node* document, HTML::Navigable* navigable)
+{
+    document->document().page().client().page_did_request_remote_document_abort(navigable->id());
+}
+
+void web_html_run_after_all_destruction(void* after_all_destruction)
+{
+    static_cast<GC::Function<void()>*>(after_all_destruction)->function()();
+}
+
+void* web_html_start_destruction_timeout()
+{
+    static constexpr int TIMEOUT_MS = 15000;
+    auto timer = Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(TIMEOUT_MS), GC::create_function(GC::Heap::the(), [] {
+        dbgln("FIXME: Document unload/destruction timed out");
+    }));
+    timer->start();
+    return timer.ptr();
+}
+
+void web_html_stop_destruction_timeout(void* timer)
+{
+    static_cast<Platform::Timer*>(timer)->stop();
 }
 
 }

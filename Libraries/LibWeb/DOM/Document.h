@@ -1055,8 +1055,6 @@ public:
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document-and-its-descendants
     void destroy_a_document_and_its_descendants(GC::Ptr<GC::Function<void()>> after_all_destruction = {});
 
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
-    void abort();
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants
     void abort_a_document_and_its_descendants();
 
@@ -1078,6 +1076,8 @@ public:
     DocumentUnloadTimingInfo& previous_document_unload_timing() { return m_previous_document_unload_timing; }
     DocumentUnloadTimingInfo const& previous_document_unload_timing() const { return m_previous_document_unload_timing; }
     void set_previous_document_unload_timing(DocumentUnloadTimingInfo const& previous_document_unload_timing) { m_previous_document_unload_timing = previous_document_unload_timing; }
+
+    bool was_created_via_cross_origin_redirects() const { return m_was_created_via_cross_origin_redirects; }
 
     GC::Ptr<NavigationTiming::PerformanceNavigationTiming> navigation_timing_entry() const { return m_navigation_timing_entry; }
     void set_navigation_timing_entry(GC::Ref<NavigationTiming::PerformanceNavigationTiming> entry) { m_navigation_timing_entry = entry; }
@@ -1119,9 +1119,12 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#set-the-initial-visibility-state
     void set_initial_visibility_state(HTML::VisibilityState);
 
-    void set_salvageable(bool value) { m_salvageable = value; }
+    void make_unsalvageable(StringView reason);
 
-    void make_unsalvageable(Utf16View reason);
+    void run_lifecycle_operation(RustFFI::DocumentLifecycleOperation);
+    bool answer_lifecycle_query(RustFFI::DocumentLifecycleQuery) const;
+    bool cancel_navigation_fetch();
+    bool cancel_other_fetches();
 
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     DOM::RustFFI::AvailableImages const& list_of_available_images() const { return *m_list_of_available_images; }
@@ -1384,11 +1387,7 @@ public:
     void set_needs_to_record_display_list();
     void set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
 
-    struct StepsToFireBeforeunloadResult {
-        bool unload_prompt_shown { false };
-        bool unload_prompt_canceled { false };
-    };
-    StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
+    RustFFI::StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
 
     GC::Ptr<GC::ForeignCell> view_transitions() const { return m_view_transitions; }
     void set_view_transitions(GC::Ref<GC::ForeignCell> view_transitions) { m_view_transitions = view_transitions; }
@@ -1571,7 +1570,9 @@ private:
     };
     void after_layout_commit(Layout::BegunRead const& read, LayoutTreeChanged);
 
-    void run_unloading_cleanup_steps();
+    void run_unloading_cleanup_steps_of_other_specifications();
+    void destroy_navigables_of_containers();
+    void tell_observers_document_became_inactive();
     bool showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const;
 
     void evaluate_media_rules();
@@ -1724,9 +1725,6 @@ private:
     size_t m_number_of_pending_style_sheet_requests { 0 };
 
     GC::Ptr<HTML::History> m_history;
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#concept-document-salvageable
-    bool m_salvageable { true };
 
     bool m_window_is_taken_over_after_unload { false };
 

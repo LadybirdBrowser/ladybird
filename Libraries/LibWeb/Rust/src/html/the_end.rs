@@ -288,13 +288,6 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     run(document, Operation::NotifyOfReadiness);
 }
 
-/// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
-/// NB: Can run script.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_update_the_current_document_readiness(document: &NodeCell, readiness: DocumentReadyState) {
-    update_the_current_document_readiness(document, readiness);
-}
-
 /// Discards the fetches the speculative HTML parser of the Document's parser started.
 pub(crate) fn discard_speculative_preloads(document: &NodeCell) {
     run(document, Operation::DiscardSpeculativePreloads);
@@ -983,8 +976,7 @@ pub extern "C" fn rust_html_the_end_has_dispatched_dom_content_loaded(document: 
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_stop_loading_after_parsing(document: &NodeCell) {
+pub(super) fn stop_loading_after_parsing(document: &NodeCell) {
     if let Some(state) = node_of(document).document_core().parser_end_state().get() {
         abort(document);
         release_service_worker_jobs(document);
@@ -1006,9 +998,4 @@ pub(crate) fn cancel(document: &NodeCell) {
     if let Some(state) = core.parser_end_state().replace(None) {
         state.cancel();
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_the_end_cancel(document: &NodeCell) {
-    cancel(document);
 }

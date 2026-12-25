@@ -196,6 +196,14 @@ void web_html_queue_a_global_task(Node* node, TaskSource task_source, void* step
     HTML::queue_global_task(static_cast<HTML::Task::Source>(task_source), HTML::relevant_settings_object(*node), create_steps(steps), HTML::Task::Priority::Normal, discard_steps ? create_steps(discard_steps).ptr() : nullptr);
 }
 
+// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-task
+void web_html_queue_a_task_without_a_document(Node* node, TaskSource task_source, void* steps)
+{
+    HTML::queue_a_task(static_cast<HTML::Task::Source>(task_source), nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(*node, OwnedNodeTaskSteps { steps }), [](Node& node, OwnedNodeTaskSteps& steps) {
+        steps.run(node);
+    }));
+}
+
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
 void web_html_queue_a_media_element_task(Node* element, TaskRetention retention, void* steps)
 {

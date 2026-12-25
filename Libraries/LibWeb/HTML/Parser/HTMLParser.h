@@ -34,9 +34,6 @@ namespace Parser {
 extern "C" {
 // Defined in Rust/src/html/the_end.rs.
 void rust_html_the_end_schedule_progress_check(DOM::Document&);
-void rust_html_the_end_cancel(DOM::Document&);
-// NB: Can run script.
-void rust_html_update_the_current_document_readiness(DOM::Document&, DocumentReadyState);
 
 // Defined in Rust/src/html/parser.rs.
 HTMLParser* rust_html_active_parser(DOM::Document const&);
