@@ -115,6 +115,53 @@ impl ImageDecoder {
         Some(client)
     }
 
+    // NB: The decoder can be gone before the agent hears of it, or be brought down by another image, so an image that it did
+    //     not answer for is asked of the next one. It is only asked once more, as it may be what brings decoders down.
+    fn decode_image(
+        &self,
+        encoded_data: AnonymousBuffer,
+        ideal_size: Option<IntSize>,
+        still_frame_byte_limit: Option<u64>,
+        asks_another_decoder: AsksAnotherDecoder,
+        on_decoded: Box<dyn FnOnce(Result<DecodedImage, DecodeFailure>)>,
+    ) {
+        let Some(client) = self.ensure_client() else {
+            self.event_loop
+                .deferred_invoke_local(|| on_decoded(Err(DecodeFailure::Disconnected)));
+            return;
+        };
+        let data_for_another_decoder = (asks_another_decoder == AsksAnotherDecoder::Yes).then(|| encoded_data.share());
+        let this = self.this.clone();
+        let generation = self.generation.get();
+        client.decode_image(encoded_data, ideal_size, still_frame_byte_limit, move |image| {
+            // NB: The decodes of an agent that goes away are not asked for again.
+            let this = this.upgrade();
+            if let (Err(DecodeFailure::Disconnected), Some(this), Some(encoded_data)) =
+                (&image, &this, data_for_another_decoder)
+            {
+                // NB: A request that could not be sent fails before the agent hears that the decoder is gone.
+                if this.generation.get() == generation {
+                    this.disconnect();
+                }
+                this.decode_image(
+                    encoded_data,
+                    ideal_size,
+                    still_frame_byte_limit,
+                    AsksAnotherDecoder::No,
+                    on_decoded,
+                );
+                return;
+            }
+            if let Err(error) = &image {
+                ak::dbgln!("Could not decode an image: {error}");
+            }
+            on_decoded(image);
+            if let Some(this) = this {
+                this.may_have_become_idle();
+            }
+        });
+    }
+
     fn is_idle(&self) -> bool {
         self.client.borrow().as_ref().is_some_and(|client| client.is_idle())
     }
@@ -149,6 +196,13 @@ impl ImageDecoder {
     }
 }
 
+/// Whether a decode whose decoder goes away before it answers is asked of another one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AsksAnotherDecoder {
+    Yes,
+    No,
+}
+
 /// Has an image decoded for the agent, and tells it on a later turn. One that can be decoded at reduced sizes is decoded at the
 /// smallest that still covers the ideal size. With a limit, a still image whose frame would take up that many bytes or more
 /// comes without its frame.
@@ -158,23 +212,13 @@ pub fn decode_image(
     still_frame_byte_limit: Option<u64>,
     on_decoded: impl FnOnce(Result<DecodedImage, DecodeFailure>) + 'static,
 ) {
-    let decoder = ImageDecoder::of_this_agent();
-    let Some(client) = decoder.ensure_client() else {
-        decoder
-            .event_loop
-            .deferred_invoke_local(|| on_decoded(Err(DecodeFailure::Disconnected)));
-        return;
-    };
-    let decoder = decoder.this.clone();
-    client.decode_image(encoded_data, ideal_size, still_frame_byte_limit, move |image| {
-        if let Err(error) = &image {
-            ak::dbgln!("Could not decode an image: {error}");
-        }
-        on_decoded(image);
-        if let Some(decoder) = decoder.upgrade() {
-            decoder.may_have_become_idle();
-        }
-    });
+    ImageDecoder::of_this_agent().decode_image(
+        encoded_data,
+        ideal_size,
+        still_frame_byte_limit,
+        AsksAnotherDecoder::Yes,
+        Box::new(on_decoded),
+    );
 }
 
 /// Decodes the first frame of an image at its full size while the caller waits, for one that needs the pixels of an image it
