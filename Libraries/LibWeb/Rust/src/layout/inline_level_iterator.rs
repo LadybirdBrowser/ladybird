@@ -433,7 +433,10 @@ impl Item {
                 .has(PreparedItem::COLLAPSES_INTO_PRECEDING_SPACE)
     }
 
-    fn prepared_item<'prepared>(&self, prepared: &'prepared PreparedInlineContent) -> &'prepared PreparedItem {
+    pub(super) fn prepared_item<'prepared>(
+        &self,
+        prepared: &'prepared PreparedInlineContent,
+    ) -> &'prepared PreparedItem {
         let prepared_item = &prepared.items[self.prepared_item_index as usize];
         debug_assert_eq!(
             prepared_item.node(),

@@ -1133,32 +1133,36 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             && let Some(last) = line_data.fragments.last_mut()
             && last.bidi_position.is_none()
         {
-            // Reserve once when the rest of the line is likely to merge into this fragment.
-            if prepared.fonts.len() == 1
-                && style.writing_mode() == writing_mode::HORIZONTAL_TB
+            if style.writing_mode() == writing_mode::HORIZONTAL_TB
                 && let Some(first) = items.first()
                 && !last.has_soft_wrap_opportunity_after
                 && last.layout_node == first.node
                 && last.start() + last.length_in_code_units() == first.offset_in_node
                 && let Some(glyphs) = &mut last.glyphs
             {
-                let additional = items.iter().map(|item| item.glyph_count(prepared)).sum();
-                glyphs.glyphs.reserve(additional);
+                // Only reserve for the entire batch if all of it uses one font.
+                if prepared.fonts.len() == 1 {
+                    let additional = items.iter().map(|item| item.glyph_count(prepared)).sum();
+                    glyphs.glyphs.reserve(additional);
+                }
 
-                // A single font and language cover the whole batch. Append its glyphs
-                // directly until a gap or a glyph needs individual positioning.
+                // All items come from the same text node, so they share a shaping language.
+                // A fallback font can still start a new fragment within the batch.
+                let first_prepared = first.prepared_item(prepared);
                 if last.record.direction == direction::LTR
                     && last.current_insert_direction == direction::LTR
                     && !glyphs.is_upright
-                    && glyphs.font == prepared.fonts[0]
-                    && prepared.other_languages.is_none()
-                    && glyphs.language == prepared.language
+                    && glyphs.font == *prepared.font_of(first_prepared)
+                    && glyphs.language == prepared.language_of(first_prepared)
                 {
                     let start = last.record.start();
                     let mut length = last.record.length_in_code_units();
                     while let Some((item, rest)) = items.split_first() {
                         debug_assert_eq!(item.node, first.node);
-                        if item.offset_in_node != start + length || item.bidi_inline_box_edges.is_some() {
+                        if item.offset_in_node != start + length
+                            || item.bidi_inline_box_edges.is_some()
+                            || item.prepared_item(prepared).font_index() != first_prepared.font_index()
+                        {
                             break;
                         }
                         let Some(run) = item.horizontal_ltr_glyphs(prepared) else {
