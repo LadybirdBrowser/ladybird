@@ -380,6 +380,13 @@ pub(crate) fn did_change_content(canvas: &NodeCell) {
     presentation(canvas).has_unpresented_content.set(true);
 }
 
+/// Whether the canvas element already has content that the next frame which shows it presents, and nothing captures the
+/// canvas, so that another draw of its context has nobody to tell.
+pub(crate) fn next_frame_presents_content(canvas: &NodeCell) -> bool {
+    let presentation = presentation(canvas);
+    presentation.has_unpresented_content.get() && !presentation.has_capture_sources()
+}
+
 /// Presents what the canvas element drew since it was presented last.
 fn prepare_for_compositing(this: &DomNode) {
     let mode = context_of(this).0;
