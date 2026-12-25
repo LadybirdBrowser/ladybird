@@ -41,12 +41,14 @@ use core::ops::ControlFlow;
 use smallvec::SmallVec;
 
 use super::css_tokenizer::TokenizerInput;
+use super::selector::AttributeCaseType;
 use super::selector::SelectorRef;
 use super::selector::SimpleSelector;
 use super::style::fast_hash::FastMap as HashMap;
 use super::style::index::StyleAtomID;
 use super::style::input_types::StateFact;
 use super::style::selector::NthPosition;
+use super::style::selector::attribute_value_matches;
 use super::style::selector_evaluation::ElementFeatures;
 use super::style::selector_evaluation::SelectorBindings;
 use super::style::selector_evaluation::SelectorEvaluator;
@@ -165,16 +167,17 @@ pub(crate) struct DomSelectorProgram {
     /// The raw identity of each name the selectors compare, by its atom, in an open-addressed table at most half full,
     /// whose size is a power of two: a name lies in the slot its atom's low bits name, or in the first free one after.
     raws: Box<[(StyleAtomID, usize)]>,
-    /// The local name and first class every subject requires, or zero.
+    /// The local name, first class and first attribute name every subject requires, or zero.
     subject_local_name: usize,
     subject_class: usize,
+    subject_attribute: usize,
     /// The names every subject requires. A subtree missing any of them has no matches.
     subject_names: RequiredNames,
     /// The names each selector requires across all its compounds.
     names_in_the_tree: Box<[RequiredNames]>,
     /// Whether any attribute selector can read the element's inline style.
     reads_style_attribute: bool,
-    /// Whether the local name and first class tests cover the entire query.
+    /// Whether the tests of the local name, the first class and the first attribute cover the entire query.
     covered_by_walk: bool,
     /// Whether matching one element can ask the same question twice, which is only worth remembering answers for.
     lone_match_repeats_questions: bool,
@@ -285,8 +288,8 @@ struct SubjectRequirements {
 }
 
 impl SubjectRequirements {
-    /// Whether next_element_in_subtree() already checks every simple selector,
-    /// provided it can compare classes case sensitively. Selector queries have
+    /// Whether next_element_in_subtree() and a [`CoveredAttribute`] already check every simple selector,
+    /// provided the walk can compare classes case sensitively. Selector queries have
     /// no default namespace.
     fn covers(&self, selector: crate::css::selector::Selector<'_>) -> bool {
         use crate::css::selector::NamespaceType;
@@ -301,8 +304,72 @@ impl SubjectRequirements {
                     SimpleSelector::Class(name) => self.classes.first() == Some(&raw_of(name.name)),
                     SimpleSelector::TagName(name) => self.local_name != 0 && any_namespace(name.namespace_type),
                     SimpleSelector::Universal(name) => any_namespace(name.namespace_type),
+                    SimpleSelector::Attribute(attribute) => {
+                        self.attribute_names.as_slice() == [raw_of(attribute.qualified_name.name)]
+                            && names_a_filtered_attribute(&attribute)
+                            && compares_values_case_sensitively(&attribute)
+                    }
                     _ => false,
                 })
+    }
+}
+
+/// Whether `attribute` compares the values of every element's attribute as they are written.
+fn compares_values_case_sensitively(attribute: &crate::css::selector::AttributeSelector<'_>) -> bool {
+    match attribute.case_type {
+        AttributeCaseType::Sensitive => true,
+        AttributeCaseType::Insensitive => false,
+        AttributeCaseType::Default => !attribute.names_a_legacy_case_insensitive_attribute,
+    }
+}
+
+/// The one attribute selector of a query [`SubjectRequirements::covers`], which tests elements without an evaluator.
+struct CoveredAttribute<'q> {
+    name: usize,
+    selector: crate::css::selector::AttributeSelector<'q>,
+}
+
+impl<'q> CoveredAttribute<'q> {
+    fn of(program: &'q DomSelectorProgram) -> Option<Self> {
+        if program.subject_attribute == 0 {
+            return None;
+        }
+        let compound = program.sources.first()?.view().first_compound();
+        compound.simple_selectors.iter().find_map(|simple| match simple {
+            SimpleSelector::Attribute(selector) => Some(Self {
+                name: program.subject_attribute,
+                selector,
+            }),
+            _ => None,
+        })
+    }
+
+    fn matches(&self, element: Element<'_>) -> bool {
+        attributes_named(element, self.name, false).any(|attribute| {
+            let (operator, literal) = (self.selector.match_type, self.selector.value);
+            match value_text(attribute) {
+                TokenizerInput::Latin1(value) => attribute_value_matches(operator, value, literal, false),
+                TokenizerInput::Utf16(value) => attribute_value_matches(operator, value, literal, false),
+            }
+        })
+    }
+}
+
+/// The attributes of `element` with the local name `name`, in no namespace, or in any for `any_namespace`.
+#[inline]
+fn attributes_named(element: Element<'_>, name: usize, any_namespace: bool) -> impl Iterator<Item = &Attribute> {
+    // NB: An attribute in an empty namespace is in no namespace to a selector.
+    element.attributes().iter().filter(move |attribute| {
+        attribute.name().local_name().raw_identity() == name
+            && (any_namespace || attribute.name().namespace().is_none_or(FlyStringField::is_empty))
+    })
+}
+
+#[inline]
+fn value_text(attribute: &Attribute) -> TokenizerInput<'_> {
+    match attribute.value().units() {
+        ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => TokenizerInput::Latin1(units),
+        ak::Utf16StringUnits::Utf16(units) => TokenizerInput::Utf16(units),
     }
 }
 
@@ -453,7 +520,8 @@ pub(crate) fn compile_program(
     let (id_lookup, covered_by_walk) = match selectors.as_slice() {
         [selector] => (
             DomIdLookup::of(selector.view(), raw_of),
-            subject.covers(selector.view()),
+            // NB: Only the evaluator stops where the style attribute waits to be written.
+            !reads_style_attribute && subject.covers(selector.view()),
         ),
         _ => (DomIdLookup::NONE, false),
     };
@@ -482,6 +550,7 @@ pub(crate) fn compile_program(
         raws: raw_table(raws),
         subject_local_name: subject.local_name,
         subject_class: subject.classes.first().copied().unwrap_or(0),
+        subject_attribute: subject.attribute_names.first().copied().unwrap_or(0),
         subject_names: RequiredNames {
             classes: bits(&subject.classes),
             attributes: bits(&subject.attribute_names),
@@ -841,12 +910,7 @@ impl<'q> ElementFeatures for DomFeatures<'_, 'q> {
 
     #[inline]
     fn attributes_named(&self, name: StyleAtomID, any_namespace: bool) -> impl Iterator<Item = &'q Attribute> + '_ {
-        let name = self.subject.raw(name);
-        // NB: An attribute in an empty namespace is in no namespace to a selector.
-        self.element.attributes().iter().filter(move |attribute| {
-            attribute.name().local_name().raw_identity() == name
-                && (any_namespace || attribute.name().namespace().is_none_or(FlyStringField::is_empty))
-        })
+        attributes_named(self.element, self.subject.raw(name), any_namespace)
     }
 }
 
@@ -905,10 +969,7 @@ impl<'q> SelectorSubject for DomSubject<'q> {
 
     #[inline]
     fn attribute_value_text(&self, attribute: &'q Attribute) -> Option<TokenizerInput<'_>> {
-        Some(match attribute.value().units() {
-            ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => TokenizerInput::Latin1(units),
-            ak::Utf16StringUnits::Utf16(units) => TokenizerInput::Utf16(units),
-        })
+        Some(value_text(attribute))
     }
 
     #[inline]
@@ -1324,12 +1385,15 @@ impl DomSelectorQuery<'_> {
             Some(from) => from.read(main_thread).as_element(),
             None => next(root),
         };
-        // A walk that checks the entire selector needs no evaluator.
+        // A walk that checks the entire selector, but for an attribute, needs no evaluator.
         let mut matcher = (!walk_proves_match).then(|| DomQuery::new(self, root, main_thread, false));
+        let covered_attribute = walk_proves_match.then(|| CoveredAttribute::of(program)).flatten();
         while let Some(element) = candidate {
             let matches = match &mut matcher {
                 Some(matcher) => matcher.matches(element.node()),
-                None => Ok(true),
+                None => Ok(covered_attribute
+                    .as_ref()
+                    .is_none_or(|attribute| attribute.matches(element))),
             };
             match matches {
                 Ok(true) => {

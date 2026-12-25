@@ -1,0 +1,31 @@
+[data-id]: 13
+[data-id="1"]: 6
+[data-id=""]: 1
+[data-id~="1"]: 7
+[data-id~=""]: 0
+[data-id|="1"]: 7
+[data-id^="1"]: 8
+[data-id^=""]: 0
+[data-id$="1"]: 6
+[data-id*="1"]: 9
+[data-id="ab"]: 0
+[data-id="ab" i]: 1
+[data-id="ab" s]: 0
+[data-id="é"]: 1
+[data-id$="é"]: 2
+[DATA-ID="1"]: 5
+[|data-id="1"]: 6
+[*|data-id="1"]: 7
+p[data-id="1"]: 4
+.a[data-id="1"]: 2
+p.a[data-id="1"]: 1
+.a.b[data-id="1"]: 0
+[data-id^="1"][data-id$="2"]: 2
+[class="a"][data-id="1"]: 2
+[type="checkbox"]: 2
+[type="checkbox" s]: 1
+[viewBox="0 0 1 1"]: 1
+[viewbox="0 0 1 1"]: 0
+[style="color: red;"]: 1
+:is([data-id="1"]): 6
+#root [data-id="1"]: 6
