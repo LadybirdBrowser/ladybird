@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 500px"></iframe>
+<script>
+    // A @media rule nested in a style rule that insertRule() adds follows the first change of its media query.
+    asyncTest(async done => {
+        const frame = document.getElementById("frame");
+        const frameDocument = frame.contentDocument;
+        frameDocument.body.innerHTML = "<style></style><div class='target'></div>";
+        const target = frameDocument.querySelector(".target");
+        const colorAt = async width => {
+            frame.style.width = `${width}px`;
+            frame.offsetWidth;
+            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            return frame.contentWindow.getComputedStyle(target).color;
+        };
+        await colorAt(500);
+        frameDocument.querySelector("style").sheet.insertRule(".target { color: red; @media (min-width: 400px) { color: green; } }");
+        for (const width of [500, 300, 500, 300])
+            println(`${width}px: ${await colorAt(width)}`);
+        done();
+    });
+</script>

@@ -1261,6 +1261,20 @@ pub fn rules_changed(_: impl OnMainThread, sheet: &NativeStyleSheet) {
     recalculate_rule_caches(sheet, None);
 }
 
+/// Whether `rule` is a `@media` rule, or holds one at any depth.
+fn holds_media_rule(rule: RuleRef<'_>) -> bool {
+    rule.rule_type() == NativeRuleType::Media
+        || rule
+            .visit_children(&mut |child| {
+                if holds_media_rule(child) {
+                    std::ops::ControlFlow::Break(())
+                } else {
+                    std::ops::ControlFlow::Continue(())
+                }
+            })
+            .is_break()
+}
+
 /// `rule` arrived in the rules of `sheet`.
 pub fn rule_inserted(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
     let sheet = &*sheet.retained();
@@ -1269,6 +1283,8 @@ pub fn rule_inserted(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &Nati
     // OPTIMIZATION: A style rule or a keyframes rule arriving in a style element's own sheet changes only which rules
     //               the scope holds, so dropping the rule cache is enough. Anything else can change what the sheet as
     //               a whole contributes, which is what invalidate_owners() reads anew.
+    // NB: The media queries of a `@media` rule nested in the style rule are evaluated now, as the sheet's are: a later
+    //     evaluation tells what changed by what they evaluated to before it.
     // OPTIMIZATION: A style rule that holds no rule defines nothing the rule cache of a scope collects, so the cache
     //               stands. A page that makes its style rules as it runs inserts one such rule after another.
     let style_element_sheet = !sheet.constructed()
@@ -1281,6 +1297,7 @@ pub fn rule_inserted(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &Nati
             RuleRef::Materialized(rule).rule_type(),
             NativeRuleType::Keyframes | NativeRuleType::Style
         )
+        || holds_media_rule(RuleRef::Materialized(rule))
     {
         invalidate_owners(sheet);
     } else if !crate::css::rule::is_style_rule_without_child_rules(rule) {
