@@ -2872,7 +2872,7 @@ struct RolledBack {
 }
 
 /// The logical or physical counterpart of `property` in the element's resolved writing mode and direction.
-fn logical_counterpart(property: u16, writing_mode: u8, direction: u8) -> Option<u16> {
+pub(super) fn logical_counterpart(property: u16, writing_mode: u8, direction: u8) -> Option<u16> {
     use crate::css::style_compute::{
         LOGICAL_ALIAS_BIT, PHYSICAL_TO_LOGICAL_BIT, map_logical_alias_to_physical, map_physical_to_logical_alias,
         table_row_bits,
@@ -2917,7 +2917,7 @@ const PSEUDO_ELEMENT_ADJUSTMENT_FACTS: u32 = {
 /// The outermost shorthand a longhand pending substitution takes its part of, and the value that
 /// shorthand was written with. A shorthand nested in another, such as `border-width` in `border`,
 /// is itself pending the outer one.
-fn written_shorthand_of_pending(
+pub(super) fn written_shorthand_of_pending(
     shorthand: u16,
     value: &crate::css::style_value::RetainedStyleValueData,
 ) -> (u16, &crate::css::style_value::RetainedStyleValueData) {
@@ -2931,7 +2931,7 @@ fn written_shorthand_of_pending(
 }
 
 /// The longhand's part of a substituted shorthand value, as the cascade expands it.
-fn expanded_longhand_value(
+pub(super) fn expanded_longhand_value(
     shorthand: u16,
     property: u16,
     value: &crate::css::style_value::RetainedStyleValueData,

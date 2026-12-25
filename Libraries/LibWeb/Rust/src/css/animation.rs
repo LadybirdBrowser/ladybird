@@ -410,7 +410,6 @@ pub struct FfiAnimationStyleSheetResourceContext {
 }
 
 impl FfiAnimationStyleSheetResourceContext {
-    #[cfg(test)]
     const fn empty() -> Self {
         Self {
             base_url: std::ptr::null(),
@@ -484,7 +483,12 @@ fn animation_specified_value_source(value: &StyleValueData, is_inherited: bool) 
     // https://www.w3.org/TR/css-cascade-4/#inherit-initial
     // If the cascaded value of a property is the unset keyword, then if it is an inherited
     // property, this is treated as inherit, and if it is not, this is treated as initial.
-    if *keyword == crate::css::style_compute::keyword::UNSET {
+    // NB: A `revert` that rolls back to a declaration has taken its value already.
+    // FIXME: A custom property rolls back to what a user style sheet declares.
+    if matches!(
+        *keyword,
+        crate::css::style_compute::keyword::UNSET | crate::css::style_compute::keyword::REVERT
+    ) {
         return if is_inherited {
             FfiAnimationSpecifiedValueSource::Inherited
         } else {
@@ -500,9 +504,7 @@ fn animation_specified_value_source(value: &StyleValueData, is_inherited: bool) 
     }
     if matches!(
         *keyword,
-        crate::css::style_compute::keyword::REVERT
-            | crate::css::style_compute::keyword::REVERT_LAYER
-            | crate::css::style_compute::keyword::REVERT_RULE
+        crate::css::style_compute::keyword::REVERT_LAYER | crate::css::style_compute::keyword::REVERT_RULE
     ) {
         return FfiAnimationSpecifiedValueSource::Underlying;
     }
@@ -614,8 +616,10 @@ fn resolve_animation_declarations(
     writing_mode: u8,
     direction: u8,
     important_property_bitmap: &[u8],
+    declared_below_author_styles: &dyn Fn(u16) -> Option<(u16, RetainedStyleValueData)>,
 ) -> ResolvedAnimationDeclarations {
     let mut candidates = Vec::new();
+    let mut reverts_author_styles = false;
     for declaration in declarations {
         assert!(
             declaration.value.optional_data().is_some(),
@@ -645,15 +649,34 @@ fn resolve_animation_declarations(
             &mut |longhand_id, data, _| {
                 let physical_property_id =
                     crate::css::style_compute::map_logical_alias_to_physical(longhand_id, writing_mode, direction);
+                // https://drafts.csswg.org/css-cascade-5/#default
+                // Rolls back the cascaded value to the user level, so that the specified value is calculated as if no
+                // author-origin rules were specified for this property on this element. For the purpose of revert, this
+                // origin includes the Animation origin.
+                let reverts = matches!(
+                    data.data(),
+                    StyleValueData::Keyword {
+                        keyword: crate::css::style_compute::keyword::REVERT
+                    }
+                );
+                reverts_author_styles |= reverts;
+                let reverted = reverts
+                    .then(|| declared_below_author_styles(physical_property_id))
+                    .flatten();
+                let (source_longhand_id, value) = reverted.unwrap_or_else(|| (longhand_id, data.clone_retained()));
                 candidates.push(AnimationPropertyConflictCandidate {
                     keyframe_index: declaration.keyframe_index,
                     physical_property_id,
                     custom_name_id: 0,
                     custom_is_inherited: false,
                     source_property_id: declaration.property_id,
-                    source_longhand_id: longhand_id,
-                    value: data.clone(),
-                    style_sheet_resource_context: declaration.style_sheet_resource_context,
+                    source_longhand_id,
+                    value,
+                    style_sheet_resource_context: if reverts {
+                        FfiAnimationStyleSheetResourceContext::empty()
+                    } else {
+                        declaration.style_sheet_resource_context
+                    },
                     use_initial: declaration.use_initial,
                     is_transition: declaration.is_transition,
                     // OPTIMIZATION: Values resulting from animations other than CSS transitions
@@ -790,6 +813,7 @@ fn resolve_animation_declarations(
         font_metric_reads,
         needs_document_base_url,
         unfixed_random_sharings,
+        reverts_author_styles,
         ..ResolvedAnimationDeclarations::default()
     }
 }
@@ -808,6 +832,8 @@ pub(crate) struct ResolvedAnimationDeclarations {
     pub(crate) font_metric_reads: FontMetricReads,
     pub(crate) needs_document_base_url: bool,
     pub(crate) unfixed_random_sharings: Vec<AnimationUnfixedRandomSharing>,
+    /// Whether a value is what the rules below the author ones declare, which the element's own style may not show.
+    pub(crate) reverts_author_styles: bool,
 }
 
 struct AnimationValuePlan {
@@ -9518,6 +9544,10 @@ pub(crate) fn resolve_published_animation_declarations(
         .zip(easings)
         .map(|((key, composite), easing)| AnimationKeyframePlan { key, easing, composite })
         .collect();
+    let below_author_styles = std::cell::LazyCell::new(|| engine.cascade_below_author_styles(node, pseudo, longhands));
+    let declared_below_author_styles = |property| {
+        below_author_styles.declared_value(property, &|property, written| substitute(property, &[], written))
+    };
     let mut resolved = resolve_animation_declarations(
         &declarations,
         &effects,
@@ -9525,6 +9555,7 @@ pub(crate) fn resolve_published_animation_declarations(
         writing_mode,
         direction,
         important_property_bitmap,
+        &declared_below_author_styles,
     );
     resolved.uses_tree_counting_function |= style_query_references
         .into_inner()
@@ -10109,7 +10140,7 @@ mod tests {
                 &keyword_value(keyword::REVERT),
                 crate::css::property_metadata::property_is_inherited(property_id::COLOR)
             ),
-            FfiAnimationSpecifiedValueSource::Underlying
+            FfiAnimationSpecifiedValueSource::Inherited
         );
         assert_eq!(
             animation_specified_value_source(
@@ -10175,7 +10206,7 @@ mod tests {
             result_of_transition: false,
         }];
 
-        let resolved = resolve_animation_declarations(&declarations, &effects, keyframes, 0, 0, &[]);
+        let resolved = resolve_animation_declarations(&declarations, &effects, keyframes, 0, 0, &[], &|_| None);
         assert_eq!(resolved.value_plans.len(), 1);
         let plan = &resolved.value_plans[0];
         assert_eq!(plan.property_id, property_id::OPACITY);
@@ -10201,7 +10232,7 @@ mod tests {
             use_initial: false,
             is_transition: false,
         };
-        let resolved = resolve_animation_declarations(&[declaration], &[], Vec::new(), 0, 0, &[]);
+        let resolved = resolve_animation_declarations(&[declaration], &[], Vec::new(), 0, 0, &[], &|_| None);
         assert!(!resolved.properties.is_empty());
         let mut found_synthesized = false;
         for property in &resolved.properties {

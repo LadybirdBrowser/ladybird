@@ -9,6 +9,7 @@
 //!
 #[cfg(test)]
 mod allocation_tests;
+mod below_author_styles;
 mod bloom;
 mod cascade;
 pub(crate) mod compute;
