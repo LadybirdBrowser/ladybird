@@ -1,0 +1,22 @@
+Event
+  isTrusted,expando: false get isTrusted undefined true false
+  isTrusted: false get isTrusted undefined true false
+  isTrusted,expando: false get isTrusted undefined true false
+  shares the getter: true
+  can delete: false
+  can redefine: false
+MouseEvent
+  isTrusted,expando: false get isTrusted undefined true false
+  isTrusted: false get isTrusted undefined true false
+  isTrusted,expando: false get isTrusted undefined true false
+  shares the getter: true
+  can delete: false
+  can redefine: false
+CustomizedEvent
+  isTrusted,field,expando: false get isTrusted undefined true false
+  isTrusted,field: false get isTrusted undefined true false
+  isTrusted,field,expando: false get isTrusted undefined true false
+  shares the getter: true
+  can delete: false
+  can redefine: false
+trusted event: isTrusted: true get isTrusted undefined true false

@@ -40,7 +40,7 @@ use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::global_object::global_object_is_window;
 use crate::bindings::intrinsics::{
-    add_interface_prototype_to_table, create_wrapper_with_kept_shape, define_unforgeable_members,
+    add_interface_prototype_to_table, create_wrapper_with_kept_shape, define_unforgeable_members_of_new_wrapper,
     ensure_interface_object, ensure_interface_prototype_object, interface_prototype_in_table,
 };
 use crate::bindings::platform_object::preserve_identity_of_wrapper;
@@ -711,7 +711,7 @@ fn create_wrapper<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc
         )
     };
     if let Some(interface_name) = T::UNFORGEABLE_MEMBERS_INTERFACE {
-        define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
+        define_unforgeable_members_of_new_wrapper(vm, realm, wrapper.upcast(), T::INTERFACE_NAME, interface_name);
     }
     T::initialize_wrapper(vm, wrapper.upcast());
     wrapper
