@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Doesn't skip past small snappable content
+Pass	Doesn't skip past large snappable content
+Pass	Scrolls multiple smaller items into view
+Pass	Scrolls past items currently in view
+Pass	Scrolls more than a page if necessary

@@ -226,6 +226,7 @@ pub(crate) fn select_resnap_destination(
             start: axis_current_offset,
             direction: CssPixels::default(),
             starting_positions_boundary: None,
+            preferred_travel: None,
         };
         let choice = choose_snap_offset_for_axis(
             axis_candidates,

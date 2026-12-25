@@ -148,6 +148,8 @@ pub struct SnapSelectionStrategy {
     /// Snap positions short of this offset in the direction of travel are not selected; it defaults to the start
     /// offset.
     pub starting_positions_boundary: Option<CssPixelPoint>,
+    /// Whether the operation scrolls by a page, which prefers the snap positions that travel no more than a page.
+    pub is_page_scroll: bool,
 }
 
 // The snap areas a scroll container is snapped to in each axis, so that it can be re-snapped to those same snap areas
@@ -165,6 +167,9 @@ pub struct SnapAxisSelection {
     pub start: CssPixels,
     pub direction: CssPixels,
     pub starting_positions_boundary: Option<CssPixels>,
+    /// The least and most distance from the start that the snap positions the scroll prefers travel, if it prefers
+    /// any.
+    pub preferred_travel: Option<(CssPixels, CssPixels)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -497,21 +502,43 @@ pub fn choose_snap_offset_for_axis(
     let proximity_range = snapport_size / 3;
     #[allow(non_snake_case)]
     let SNAP_POSITION_BOUNDARY_TOLERANCE: CssPixels = CssPixels::from_integer(1);
+    // AD-HOC: A scroll by a page prefers the snap positions it reaches traveling no more than a page, so that it does
+    //         not skip past content it never showed, and at least part of one, so that it moves on. It falls back to
+    //         the others only when none of those is valid. This matches other engines.
+    let preferred_offsets = selection
+        .preferred_travel
+        .filter(|_| selection.direction != CssPixels::default())
+        .map(|(least, most)| {
+            if selection.direction > CssPixels::default() {
+                (selection.start + least, selection.start + most)
+            } else {
+                (selection.start - most, selection.start - least)
+            }
+        });
     let mut best_choice = None;
     let mut best_distance = CssPixels::default();
-    let mut consider_candidate = |offset: CssPixels, candidate: &SnapPositionCandidate| {
+    let mut best_preferred_choice = None;
+    let mut best_preferred_distance = CssPixels::default();
+    let mut consider_candidate = |offset: CssPixels, candidate: &SnapPositionCandidate, is_preferred: bool| {
         let distance = abs(offset - selection.destination);
         if strictness == SnapStrictness::Proximity && distance > proximity_range {
             return;
         }
-        if best_choice.is_none() || distance < best_distance {
-            best_choice = Some(SnapAxisChoice {
+        let (choice, choice_distance) = if is_preferred {
+            (&mut best_preferred_choice, &mut best_preferred_distance)
+        } else {
+            (&mut best_choice, &mut best_distance)
+        };
+        if choice.is_none() || distance < *choice_distance {
+            *choice = Some(SnapAxisChoice {
                 offset,
                 area: candidate.area,
             });
-            best_distance = distance;
+            *choice_distance = distance;
         }
     };
+    let is_preferred_offset =
+        |offset: CssPixels| preferred_offsets.is_some_and(|(start, end)| offset >= start && offset <= end);
     let mut first_always_stop_choice: Option<SnapAxisChoice> = None;
     let mut track_always_stop_candidate = |candidate: &SnapPositionCandidate| {
         if first_always_stop_choice
@@ -547,7 +574,10 @@ pub fn choose_snap_offset_for_axis(
             is_beyond_in_direction(candidate.offset, selection.start, selection.direction)
                 && is_at_or_beyond_in_direction(candidate.offset, boundary, selection.direction)
         }) {
-            consider_candidate(candidate.offset, candidate);
+            consider_candidate(candidate.offset, candidate, false);
+            if is_preferred_offset(candidate.offset) {
+                consider_candidate(candidate.offset, candidate, true);
+            }
         }
 
         // NB: A snap area larger than the snapport contributes the scroll offsets at which it covers the snapport,
@@ -578,8 +608,19 @@ pub fn choose_snap_offset_for_axis(
             consider_candidate(
                 selection.destination.clamp(covering_range.start, covering_range.end),
                 candidate,
+                false,
             );
+            if let Some((start, end)) = preferred_offsets {
+                let start = start.max(covering_range.start);
+                let end = end.min(covering_range.end);
+                if start <= end {
+                    consider_candidate(selection.destination.clamp(start, end), candidate, true);
+                }
+            }
         }
+    }
+    if best_preferred_choice.is_some() {
+        best_choice = best_preferred_choice;
     }
 
     // https://drafts.csswg.org/css-scroll-snap-1/#valdef-scroll-snap-type-mandatory
@@ -596,6 +637,7 @@ pub fn choose_snap_offset_for_axis(
             start: selection.destination,
             direction: CssPixels::default(),
             starting_positions_boundary: None,
+            preferred_travel: None,
         };
         best_choice = choose_snap_offset_for_axis(
             candidates,
@@ -713,13 +755,15 @@ pub fn select_snap_destination_with_candidates(
     let axis_selection = |axis_destination: CssPixels,
                           axis_displacement: CssPixels,
                           axis_start: Option<CssPixels>,
-                          axis_boundary: Option<CssPixels>| {
+                          axis_boundary: Option<CssPixels>,
+                          snapport_length: CssPixels| {
         let Some(axis_start) = axis_start.filter(|_| axis_displacement != CssPixels::default()) else {
             return SnapAxisSelection {
                 destination: axis_destination,
                 start: axis_destination,
                 direction: CssPixels::default(),
                 starting_positions_boundary: None,
+                preferred_travel: None,
             };
         };
         let mut boundary = None;
@@ -731,6 +775,9 @@ pub fn select_snap_destination_with_candidates(
             start: axis_start,
             direction: axis_displacement,
             starting_positions_boundary: boundary,
+            preferred_travel: strategy
+                .is_page_scroll
+                .then(|| (snapport_length.scaled(0.4), snapport_length)),
         }
     };
     let axis_of = |offset: Option<CssPixelPoint>, horizontal: bool| {
@@ -741,12 +788,14 @@ pub fn select_snap_destination_with_candidates(
         strategy.displacement.x,
         axis_of(strategy.start_offset, true),
         axis_of(strategy.starting_positions_boundary, true),
+        snapport.width,
     );
     let y_selection = axis_selection(
         destination.y,
         strategy.displacement.y,
         axis_of(strategy.start_offset, false),
         axis_of(strategy.starting_positions_boundary, false),
+        snapport.height,
     );
     let choose_x = |cross_axis_offset: Option<CssPixels>, only_area: Option<SnapAreaIdentity>| {
         choose_snap_offset_for_axis(

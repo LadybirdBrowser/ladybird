@@ -150,6 +150,7 @@ impl ContextState {
             target_scroll_node_index,
             self.async_scroll_tree.css_pixels_from_device_offset(delta),
             key_step.snap_selection_intent,
+            key_step.is_page_step,
             css_scroll_in_flight_destination,
             now,
         ) {

@@ -221,7 +221,7 @@ impl NavigableScrolling {
                 .find(|scrolling_box| {
                     self.continued_scroll_step_moves(*scrolling_box, delta, ScrollAnimationKind::Keyboard)
                 })
-            && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent)
+            && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent, false)
         {
             return;
         }
@@ -243,7 +243,7 @@ impl NavigableScrolling {
         if let Some(scrolling_box) = boxes.scrolling_box_for_key_input(point(CssPixels::default(), direction)) {
             let delta = point(CssPixels::default(), direction * scrolling_box.page_scroll_distance());
             if self.continued_scroll_step_moves(scrolling_box, delta, ScrollAnimationKind::Keyboard)
-                && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent)
+                && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent, true)
             {
                 return;
             }
@@ -268,7 +268,7 @@ impl NavigableScrolling {
         let _key_holds_boxes_it_scrolls = self.hold_scroll_gesture_until_key_release(key, intent);
         let delta = point(CssPixels::default(), delta_y);
         if let Some(scrolling_box) = boxes.scrolling_box_for_key_input(delta)
-            && self.perform_a_snapped_scroll_for_key_input(scrolling_box, delta, intent, ScrollKind::Absolute)
+            && self.perform_a_snapped_scroll_for_key_input(scrolling_box, delta, intent, ScrollKind::Absolute, false)
         {
             return;
         }
