@@ -837,7 +837,7 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
         }
         Operation::Call(CallKind::BinarySlowPath) => {
             &const {
-                plain(&[FuncSymbol, GprIn, GprIn, GprIn])
+                plain(&[FuncSymbol, Imm, GprIn, GprIn])
                     .terminal()
                     .call()
                     .x86_64(spec().scratches(&[RAX, R11]))

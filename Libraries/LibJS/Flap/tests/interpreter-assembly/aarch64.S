@@ -7985,32 +7985,30 @@ asm_handler_Add_cold:
     fcvtzs w1, d0
     scvtf d16, w1
     fcmp d0, d16
-    b.ne .Lasm_Add.ssa_box_number_6_not_integer
-    cbz x1, .Lasm_Add.ssa_box_number_6_check_negative_zero
+    b.ne .Lasm_Add.ssa_box_number_5_not_integer
+    cbz x1, .Lasm_Add.ssa_box_number_5_check_negative_zero
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_Add.ssa_box_number_6_done
-.Lasm_Add.ssa_box_number_6_check_negative_zero:
+    b .Lasm_Add.ssa_box_number_5_done
+.Lasm_Add.ssa_box_number_5_check_negative_zero:
     fmov x0, d0
-    tbnz x0, #63, .Lasm_Add.ssa_box_number_6_not_integer
+    tbnz x0, #63, .Lasm_Add.ssa_box_number_5_not_integer
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_Add.ssa_box_number_6_done
-.Lasm_Add.ssa_box_number_6_not_integer:
+    b .Lasm_Add.ssa_box_number_5_done
+.Lasm_Add.ssa_box_number_5_not_integer:
     fmov x0, d0
     fcmp d0, d0
     b.vs .Lasm_Add.canon_nan_0
 .Lasm_Add.canon_nan_0_ret:
-.Lasm_Add.ssa_box_number_6_done:
+.Lasm_Add.ssa_box_number_5_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #6]!
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Add.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -8019,19 +8017,11 @@ asm_handler_Add_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_add_values)
-    tbnz x0, #63, .Lasm_Add.binary_result_restore_1
-    tbz x0, #32, .Lasm_Add.binary_result_restore_1
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Add.binary_result_restore_1:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8087,32 +8077,30 @@ asm_handler_Sub_cold:
     fcvtzs w1, d0
     scvtf d16, w1
     fcmp d0, d16
-    b.ne .Lasm_Sub.ssa_box_number_6_not_integer
-    cbz x1, .Lasm_Sub.ssa_box_number_6_check_negative_zero
+    b.ne .Lasm_Sub.ssa_box_number_5_not_integer
+    cbz x1, .Lasm_Sub.ssa_box_number_5_check_negative_zero
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_Sub.ssa_box_number_6_done
-.Lasm_Sub.ssa_box_number_6_check_negative_zero:
+    b .Lasm_Sub.ssa_box_number_5_done
+.Lasm_Sub.ssa_box_number_5_check_negative_zero:
     fmov x0, d0
-    tbnz x0, #63, .Lasm_Sub.ssa_box_number_6_not_integer
+    tbnz x0, #63, .Lasm_Sub.ssa_box_number_5_not_integer
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_Sub.ssa_box_number_6_done
-.Lasm_Sub.ssa_box_number_6_not_integer:
+    b .Lasm_Sub.ssa_box_number_5_done
+.Lasm_Sub.ssa_box_number_5_not_integer:
     fmov x0, d0
     fcmp d0, d0
     b.vs .Lasm_Sub.canon_nan_0
 .Lasm_Sub.canon_nan_0_ret:
-.Lasm_Sub.ssa_box_number_6_done:
+.Lasm_Sub.ssa_box_number_5_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #6]!
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Sub.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -8121,19 +8109,11 @@ asm_handler_Sub_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_sub_values)
-    tbnz x0, #63, .Lasm_Sub.binary_result_restore_1
-    tbz x0, #32, .Lasm_Sub.binary_result_restore_1
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Sub.binary_result_restore_1:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8195,32 +8175,30 @@ asm_handler_Mul_cold:
     fcvtzs w1, d0
     scvtf d16, w1
     fcmp d0, d16
-    b.ne .Lasm_Mul.ssa_box_number_6_not_integer
-    cbz x1, .Lasm_Mul.ssa_box_number_6_check_negative_zero
+    b.ne .Lasm_Mul.ssa_box_number_5_not_integer
+    cbz x1, .Lasm_Mul.ssa_box_number_5_check_negative_zero
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_Mul.ssa_box_number_6_done
-.Lasm_Mul.ssa_box_number_6_check_negative_zero:
+    b .Lasm_Mul.ssa_box_number_5_done
+.Lasm_Mul.ssa_box_number_5_check_negative_zero:
     fmov x0, d0
-    tbnz x0, #63, .Lasm_Mul.ssa_box_number_6_not_integer
+    tbnz x0, #63, .Lasm_Mul.ssa_box_number_5_not_integer
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_Mul.ssa_box_number_6_done
-.Lasm_Mul.ssa_box_number_6_not_integer:
+    b .Lasm_Mul.ssa_box_number_5_done
+.Lasm_Mul.ssa_box_number_5_not_integer:
     fmov x0, d0
     fcmp d0, d0
     b.vs .Lasm_Mul.canon_nan_0
 .Lasm_Mul.canon_nan_0_ret:
-.Lasm_Mul.ssa_box_number_6_done:
+.Lasm_Mul.ssa_box_number_5_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #6]!
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Mul.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -8229,19 +8207,11 @@ asm_handler_Mul_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_mul_values)
-    tbnz x0, #63, .Lasm_Mul.binary_result_restore_1
-    tbz x0, #32, .Lasm_Mul.binary_result_restore_1
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Mul.binary_result_restore_1:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8256,9 +8226,7 @@ asm_handler_Exp:
     ldrb w1, [x21, #5]
     ldr x0, [x27, x0, lsl #3]
     ldr x1, [x27, x1, lsl #3]
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #6
@@ -8267,19 +8235,11 @@ asm_handler_Exp:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_exp_values)
-    tbnz x0, #63, .Lasm_Exp.binary_result_restore_0
-    tbz x0, #32, .Lasm_Exp.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Exp.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10041,9 +10001,7 @@ asm_handler_PostfixIncrement_cold_end:
 asm_handler_Div_cold:
 // Cold paths for Div
 .Lasm_Div.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -10052,19 +10010,11 @@ asm_handler_Div_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_div_values)
-    tbnz x0, #63, .Lasm_Div.binary_result_restore_1
-    tbz x0, #32, .Lasm_Div.binary_result_restore_1
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Div.binary_result_restore_1:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10107,9 +10057,7 @@ asm_handler_LessThan_cold:
     b.mi .Lasm_LessThan.ssa_block_1
     b .Lasm_LessThan.ssa_block_2
 .Lasm_LessThan.ssa_block_3:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -10118,19 +10066,11 @@ asm_handler_LessThan_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_less_than_values)
-    tbnz x0, #63, .Lasm_LessThan.binary_result_restore_0
-    tbz x0, #32, .Lasm_LessThan.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThan.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10170,9 +10110,7 @@ asm_handler_LessThanEquals_cold:
     b.ls .Lasm_LessThanEquals.ssa_block_1
     b .Lasm_LessThanEquals.ssa_block_2
 .Lasm_LessThanEquals.ssa_block_3:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -10181,19 +10119,11 @@ asm_handler_LessThanEquals_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_less_than_equals_values)
-    tbnz x0, #63, .Lasm_LessThanEquals.binary_result_restore_0
-    tbz x0, #32, .Lasm_LessThanEquals.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThanEquals.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10233,9 +10163,7 @@ asm_handler_GreaterThan_cold:
     b.gt .Lasm_GreaterThan.ssa_block_1
     b .Lasm_GreaterThan.ssa_block_2
 .Lasm_GreaterThan.ssa_block_3:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -10244,19 +10172,11 @@ asm_handler_GreaterThan_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_greater_than_values)
-    tbnz x0, #63, .Lasm_GreaterThan.binary_result_restore_0
-    tbz x0, #32, .Lasm_GreaterThan.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThan.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10296,9 +10216,7 @@ asm_handler_GreaterThanEquals_cold:
     b.ge .Lasm_GreaterThanEquals.ssa_block_1
     b .Lasm_GreaterThanEquals.ssa_block_2
 .Lasm_GreaterThanEquals.ssa_block_3:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -10307,19 +10225,11 @@ asm_handler_GreaterThanEquals_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_greater_than_equals_values)
-    tbnz x0, #63, .Lasm_GreaterThanEquals.binary_result_restore_0
-    tbz x0, #32, .Lasm_GreaterThanEquals.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThanEquals.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10361,9 +10271,7 @@ asm_handler_BitwiseXor_cold:
     b.ne .Lasm_BitwiseXor.ssa_block_1
     b .Lasm_BitwiseXor.ssa_block_7
 .Lasm_BitwiseXor.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -10372,19 +10280,11 @@ asm_handler_BitwiseXor_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_bitwise_xor_values)
-    tbnz x0, #63, .Lasm_BitwiseXor.binary_result_restore_0
-    tbz x0, #32, .Lasm_BitwiseXor.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseXor.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10933,9 +10833,7 @@ asm_handler_BitwiseAnd_cold:
     b.ne .Lasm_BitwiseAnd.ssa_block_1
     b .Lasm_BitwiseAnd.ssa_block_7
 .Lasm_BitwiseAnd.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -10944,19 +10842,11 @@ asm_handler_BitwiseAnd_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_bitwise_and_values)
-    tbnz x0, #63, .Lasm_BitwiseAnd.binary_result_restore_0
-    tbz x0, #32, .Lasm_BitwiseAnd.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseAnd.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11008,9 +10898,7 @@ asm_handler_BitwiseOr_cold:
     b.ne .Lasm_BitwiseOr.ssa_block_1
     b .Lasm_BitwiseOr.ssa_block_7
 .Lasm_BitwiseOr.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #6
@@ -11019,19 +10907,11 @@ asm_handler_BitwiseOr_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_bitwise_or_values)
-    tbnz x0, #63, .Lasm_BitwiseOr.binary_result_restore_0
-    tbz x0, #32, .Lasm_BitwiseOr.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseOr.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11050,9 +10930,7 @@ asm_handler_BitwiseOr_cold_end:
 asm_handler_LeftShift_cold:
 // Cold paths for LeftShift
 .Lasm_LeftShift.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #6
@@ -11061,19 +10939,11 @@ asm_handler_LeftShift_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_left_shift_values)
-    tbnz x0, #63, .Lasm_LeftShift.binary_result_restore_0
-    tbz x0, #32, .Lasm_LeftShift.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LeftShift.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11082,9 +10952,7 @@ asm_handler_LeftShift_cold_end:
 asm_handler_RightShift_cold:
 // Cold paths for RightShift
 .Lasm_RightShift.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #6
@@ -11093,19 +10961,11 @@ asm_handler_RightShift_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_right_shift_values)
-    tbnz x0, #63, .Lasm_RightShift.binary_result_restore_0
-    tbz x0, #32, .Lasm_RightShift.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_RightShift.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11122,9 +10982,7 @@ asm_handler_UnsignedRightShift_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_UnsignedRightShift.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #6
@@ -11133,19 +10991,11 @@ asm_handler_UnsignedRightShift_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_unsigned_right_shift_values)
-    tbnz x0, #63, .Lasm_UnsignedRightShift.binary_result_restore_0
-    tbz x0, #32, .Lasm_UnsignedRightShift.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_UnsignedRightShift.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11237,9 +11087,7 @@ asm_handler_Mod_cold:
 .Lasm_Mod.ssa_block_1:
     ldrb w1, [x21, #5]
     ldr x1, [x27, x1, lsl #3]
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #6
@@ -11248,19 +11096,11 @@ asm_handler_Mod_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_mod_values)
-    tbnz x0, #63, .Lasm_Mod.binary_result_restore_0
-    tbz x0, #32, .Lasm_Mod.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Mod.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11401,9 +11241,7 @@ asm_handler_LooselyEquals_cold:
     cmp w1, w9
     b.eq .Lasm_LooselyEquals.ssa_block_38
 .Lasm_LooselyEquals.ssa_block_1:
-    ldrb w1, [x21, #3]
     sub sp, sp, #16
-    str w1, [sp, #8]
     mov x3, x0
     mov x4, x2
     mov w5, #6
@@ -11412,19 +11250,11 @@ asm_handler_LooselyEquals_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_loosely_equals_values)
-    tbnz x0, #63, .Lasm_LooselyEquals.binary_result_restore_0
-    tbz x0, #32, .Lasm_LooselyEquals.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyEquals.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11461,9 +11291,7 @@ asm_handler_LooselyInequals_cold:
     cmp w1, w9
     b.eq .Lasm_LooselyInequals.ssa_block_38
 .Lasm_LooselyInequals.ssa_block_1:
-    ldrb w1, [x21, #3]
     sub sp, sp, #16
-    str w1, [sp, #8]
     mov x3, x0
     mov x4, x2
     mov w5, #6
@@ -11472,19 +11300,11 @@ asm_handler_LooselyInequals_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_loosely_inequals_values)
-    tbnz x0, #63, .Lasm_LooselyInequals.binary_result_restore_0
-    tbz x0, #32, .Lasm_LooselyInequals.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyInequals.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15020,9 +14840,7 @@ asm_handler_AddLhsInt32_cold:
     b.ne .Lasm_AddLhsInt32.ssa_block_5
     ldr w1, [x21, #4]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x1
     mov x4, x0
     mov w5, #9
@@ -15031,19 +14849,11 @@ asm_handler_AddLhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_add_values)
-    tbnz x0, #63, .Lasm_AddLhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_AddLhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AddLhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15056,23 +14866,23 @@ asm_handler_AddLhsInt32_cold:
     fcvtzs w1, d0
     scvtf d16, w1
     fcmp d0, d16
-    b.ne .Lasm_AddLhsInt32.ssa_box_number_6_not_integer
-    cbz x1, .Lasm_AddLhsInt32.ssa_box_number_6_check_negative_zero
+    b.ne .Lasm_AddLhsInt32.ssa_box_number_5_not_integer
+    cbz x1, .Lasm_AddLhsInt32.ssa_box_number_5_check_negative_zero
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_AddLhsInt32.ssa_box_number_6_done
-.Lasm_AddLhsInt32.ssa_box_number_6_check_negative_zero:
+    b .Lasm_AddLhsInt32.ssa_box_number_5_done
+.Lasm_AddLhsInt32.ssa_box_number_5_check_negative_zero:
     fmov x0, d0
-    tbnz x0, #63, .Lasm_AddLhsInt32.ssa_box_number_6_not_integer
+    tbnz x0, #63, .Lasm_AddLhsInt32.ssa_box_number_5_not_integer
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_AddLhsInt32.ssa_box_number_6_done
-.Lasm_AddLhsInt32.ssa_box_number_6_not_integer:
+    b .Lasm_AddLhsInt32.ssa_box_number_5_done
+.Lasm_AddLhsInt32.ssa_box_number_5_not_integer:
     fmov x0, d0
     fcmp d0, d0
-    b.vs .Lasm_AddLhsInt32.canon_nan_1
-.Lasm_AddLhsInt32.canon_nan_1_ret:
-.Lasm_AddLhsInt32.ssa_box_number_6_done:
+    b.vs .Lasm_AddLhsInt32.canon_nan_0
+.Lasm_AddLhsInt32.canon_nan_0_ret:
+.Lasm_AddLhsInt32.ssa_box_number_5_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #9]!
@@ -15090,9 +14900,9 @@ asm_handler_AddLhsInt32_cold:
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_AddLhsInt32.canon_nan_1:
+.Lasm_AddLhsInt32.canon_nan_0:
     fmov x0, d8
-    b .Lasm_AddLhsInt32.canon_nan_1_ret
+    b .Lasm_AddLhsInt32.canon_nan_0_ret
 asm_handler_AddLhsInt32_cold_end:
 asm_handler_AddRhsInt32_cold:
 // Cold paths for AddRhsInt32
@@ -15122,23 +14932,23 @@ asm_handler_AddRhsInt32_cold:
     fcvtzs w1, d0
     scvtf d16, w1
     fcmp d0, d16
-    b.ne .Lasm_AddRhsInt32.ssa_box_number_8_not_integer
-    cbz x1, .Lasm_AddRhsInt32.ssa_box_number_8_check_negative_zero
+    b.ne .Lasm_AddRhsInt32.ssa_box_number_7_not_integer
+    cbz x1, .Lasm_AddRhsInt32.ssa_box_number_7_check_negative_zero
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_AddRhsInt32.ssa_box_number_8_done
-.Lasm_AddRhsInt32.ssa_box_number_8_check_negative_zero:
+    b .Lasm_AddRhsInt32.ssa_box_number_7_done
+.Lasm_AddRhsInt32.ssa_box_number_7_check_negative_zero:
     fmov x0, d0
-    tbnz x0, #63, .Lasm_AddRhsInt32.ssa_box_number_8_not_integer
+    tbnz x0, #63, .Lasm_AddRhsInt32.ssa_box_number_7_not_integer
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_AddRhsInt32.ssa_box_number_8_done
-.Lasm_AddRhsInt32.ssa_box_number_8_not_integer:
+    b .Lasm_AddRhsInt32.ssa_box_number_7_done
+.Lasm_AddRhsInt32.ssa_box_number_7_not_integer:
     fmov x0, d0
     fcmp d0, d0
     b.vs .Lasm_AddRhsInt32.canon_nan_0
 .Lasm_AddRhsInt32.canon_nan_0_ret:
-.Lasm_AddRhsInt32.ssa_box_number_8_done:
+.Lasm_AddRhsInt32.ssa_box_number_7_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #9]!
@@ -15147,9 +14957,7 @@ asm_handler_AddRhsInt32_cold:
 .Lasm_AddRhsInt32.ssa_block_1:
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15158,19 +14966,11 @@ asm_handler_AddRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_add_values)
-    tbnz x0, #63, .Lasm_AddRhsInt32.binary_result_restore_1
-    tbz x0, #32, .Lasm_AddRhsInt32.binary_result_restore_1
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AddRhsInt32.binary_result_restore_1:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15207,23 +15007,23 @@ asm_handler_SubRhsInt32_cold:
     fcvtzs w1, d0
     scvtf d16, w1
     fcmp d0, d16
-    b.ne .Lasm_SubRhsInt32.ssa_box_number_8_not_integer
-    cbz x1, .Lasm_SubRhsInt32.ssa_box_number_8_check_negative_zero
+    b.ne .Lasm_SubRhsInt32.ssa_box_number_7_not_integer
+    cbz x1, .Lasm_SubRhsInt32.ssa_box_number_7_check_negative_zero
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_SubRhsInt32.ssa_box_number_8_done
-.Lasm_SubRhsInt32.ssa_box_number_8_check_negative_zero:
+    b .Lasm_SubRhsInt32.ssa_box_number_7_done
+.Lasm_SubRhsInt32.ssa_box_number_7_check_negative_zero:
     fmov x0, d0
-    tbnz x0, #63, .Lasm_SubRhsInt32.ssa_box_number_8_not_integer
+    tbnz x0, #63, .Lasm_SubRhsInt32.ssa_box_number_7_not_integer
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_SubRhsInt32.ssa_box_number_8_done
-.Lasm_SubRhsInt32.ssa_box_number_8_not_integer:
+    b .Lasm_SubRhsInt32.ssa_box_number_7_done
+.Lasm_SubRhsInt32.ssa_box_number_7_not_integer:
     fmov x0, d0
     fcmp d0, d0
     b.vs .Lasm_SubRhsInt32.canon_nan_0
 .Lasm_SubRhsInt32.canon_nan_0_ret:
-.Lasm_SubRhsInt32.ssa_box_number_8_done:
+.Lasm_SubRhsInt32.ssa_box_number_7_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #9]!
@@ -15232,9 +15032,7 @@ asm_handler_SubRhsInt32_cold:
 .Lasm_SubRhsInt32.ssa_block_1:
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15243,19 +15041,11 @@ asm_handler_SubRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_sub_values)
-    tbnz x0, #63, .Lasm_SubRhsInt32.binary_result_restore_1
-    tbz x0, #32, .Lasm_SubRhsInt32.binary_result_restore_1
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SubRhsInt32.binary_result_restore_1:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15273,9 +15063,7 @@ asm_handler_MulRhsInt32_cold:
     b.ne .Lasm_MulRhsInt32.ssa_block_13
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15284,19 +15072,11 @@ asm_handler_MulRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_mul_values)
-    tbnz x0, #63, .Lasm_MulRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_MulRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_MulRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15309,23 +15089,23 @@ asm_handler_MulRhsInt32_cold:
     fcvtzs w1, d0
     scvtf d16, w1
     fcmp d0, d16
-    b.ne .Lasm_MulRhsInt32.ssa_box_number_8_not_integer
-    cbz x1, .Lasm_MulRhsInt32.ssa_box_number_8_check_negative_zero
+    b.ne .Lasm_MulRhsInt32.ssa_box_number_7_not_integer
+    cbz x1, .Lasm_MulRhsInt32.ssa_box_number_7_check_negative_zero
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_MulRhsInt32.ssa_box_number_8_done
-.Lasm_MulRhsInt32.ssa_box_number_8_check_negative_zero:
+    b .Lasm_MulRhsInt32.ssa_box_number_7_done
+.Lasm_MulRhsInt32.ssa_box_number_7_check_negative_zero:
     fmov x0, d0
-    tbnz x0, #63, .Lasm_MulRhsInt32.ssa_box_number_8_not_integer
+    tbnz x0, #63, .Lasm_MulRhsInt32.ssa_box_number_7_not_integer
     mov w0, w1
     movk x0, #0x7ffa, lsl #48
-    b .Lasm_MulRhsInt32.ssa_box_number_8_done
-.Lasm_MulRhsInt32.ssa_box_number_8_not_integer:
+    b .Lasm_MulRhsInt32.ssa_box_number_7_done
+.Lasm_MulRhsInt32.ssa_box_number_7_not_integer:
     fmov x0, d0
     fcmp d0, d0
-    b.vs .Lasm_MulRhsInt32.canon_nan_1
-.Lasm_MulRhsInt32.canon_nan_1_ret:
-.Lasm_MulRhsInt32.ssa_box_number_8_done:
+    b.vs .Lasm_MulRhsInt32.canon_nan_0
+.Lasm_MulRhsInt32.canon_nan_0_ret:
+.Lasm_MulRhsInt32.ssa_box_number_7_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #9]!
@@ -15350,9 +15130,9 @@ asm_handler_MulRhsInt32_cold:
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_MulRhsInt32.canon_nan_1:
+.Lasm_MulRhsInt32.canon_nan_0:
     fmov x0, d8
-    b .Lasm_MulRhsInt32.canon_nan_1_ret
+    b .Lasm_MulRhsInt32.canon_nan_0_ret
 asm_handler_MulRhsInt32_cold_end:
 .p2align 4
 asm_handler_ExpRhsInt32:
@@ -15360,9 +15140,7 @@ asm_handler_ExpRhsInt32:
     ldr x0, [x27, x0, lsl #3]
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15371,19 +15149,11 @@ asm_handler_ExpRhsInt32:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_exp_values)
-    tbnz x0, #63, .Lasm_ExpRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_ExpRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ExpRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15397,9 +15167,7 @@ asm_handler_DivRhsInt32_cold:
 .Lasm_DivRhsInt32.ssa_block_1:
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15408,19 +15176,11 @@ asm_handler_DivRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_div_values)
-    tbnz x0, #63, .Lasm_DivRhsInt32.binary_result_restore_1
-    tbz x0, #32, .Lasm_DivRhsInt32.binary_result_restore_1
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DivRhsInt32.binary_result_restore_1:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15468,9 +15228,7 @@ asm_handler_BitwiseXorRhsInt32_cold:
     b.ne .Lasm_BitwiseXorRhsInt32.ssa_block_1
     b .Lasm_BitwiseXorRhsInt32.ssa_block_7
 .Lasm_BitwiseXorRhsInt32.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15479,19 +15237,11 @@ asm_handler_BitwiseXorRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_bitwise_xor_values)
-    tbnz x0, #63, .Lasm_BitwiseXorRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_BitwiseXorRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseXorRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15546,9 +15296,7 @@ asm_handler_BitwiseAndRhsInt32_cold:
     b.ne .Lasm_BitwiseAndRhsInt32.ssa_block_1
     b .Lasm_BitwiseAndRhsInt32.ssa_block_7
 .Lasm_BitwiseAndRhsInt32.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15557,19 +15305,11 @@ asm_handler_BitwiseAndRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_bitwise_and_values)
-    tbnz x0, #63, .Lasm_BitwiseAndRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_BitwiseAndRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseAndRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15624,9 +15364,7 @@ asm_handler_BitwiseOrRhsInt32_cold:
     b.ne .Lasm_BitwiseOrRhsInt32.ssa_block_1
     b .Lasm_BitwiseOrRhsInt32.ssa_block_7
 .Lasm_BitwiseOrRhsInt32.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15635,19 +15373,11 @@ asm_handler_BitwiseOrRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_bitwise_or_values)
-    tbnz x0, #63, .Lasm_BitwiseOrRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_BitwiseOrRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseOrRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15668,9 +15398,7 @@ asm_handler_LeftShiftRhsInt32_cold:
 .Lasm_LeftShiftRhsInt32.ssa_block_1:
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15679,19 +15407,11 @@ asm_handler_LeftShiftRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_left_shift_values)
-    tbnz x0, #63, .Lasm_LeftShiftRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_LeftShiftRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LeftShiftRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15702,9 +15422,7 @@ asm_handler_RightShiftRhsInt32_cold:
 .Lasm_RightShiftRhsInt32.ssa_block_1:
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15713,19 +15431,11 @@ asm_handler_RightShiftRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_right_shift_values)
-    tbnz x0, #63, .Lasm_RightShiftRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_RightShiftRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_RightShiftRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15744,9 +15454,7 @@ asm_handler_UnsignedRightShiftRhsInt32_cold:
 .Lasm_UnsignedRightShiftRhsInt32.ssa_block_1:
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15755,19 +15463,11 @@ asm_handler_UnsignedRightShiftRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_unsigned_right_shift_values)
-    tbnz x0, #63, .Lasm_UnsignedRightShiftRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_UnsignedRightShiftRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_UnsignedRightShiftRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15840,9 +15540,7 @@ asm_handler_ModRhsInt32_cold:
 .Lasm_ModRhsInt32.ssa_block_1:
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15851,19 +15549,11 @@ asm_handler_ModRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_mod_values)
-    tbnz x0, #63, .Lasm_ModRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_ModRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ModRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15878,9 +15568,7 @@ asm_handler_LessThanRhsInt32_cold:
     b.ne .Lasm_LessThanRhsInt32.ssa_block_15
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15889,19 +15577,11 @@ asm_handler_LessThanRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_less_than_values)
-    tbnz x0, #63, .Lasm_LessThanRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_LessThanRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThanRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15924,9 +15604,7 @@ asm_handler_LessThanEqualsRhsInt32_cold:
     b.ne .Lasm_LessThanEqualsRhsInt32.ssa_block_15
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15935,19 +15613,11 @@ asm_handler_LessThanEqualsRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_less_than_equals_values)
-    tbnz x0, #63, .Lasm_LessThanEqualsRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_LessThanEqualsRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThanEqualsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15970,9 +15640,7 @@ asm_handler_GreaterThanRhsInt32_cold:
     b.ne .Lasm_GreaterThanRhsInt32.ssa_block_15
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -15981,19 +15649,11 @@ asm_handler_GreaterThanRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_greater_than_values)
-    tbnz x0, #63, .Lasm_GreaterThanRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_GreaterThanRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThanRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16016,9 +15676,7 @@ asm_handler_GreaterThanEqualsRhsInt32_cold:
     b.ne .Lasm_GreaterThanEqualsRhsInt32.ssa_block_15
     ldur w1, [x21, #5]
     movk x1, #0x7ffa, lsl #48
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -16027,19 +15685,11 @@ asm_handler_GreaterThanEqualsRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_greater_than_equals_values)
-    tbnz x0, #63, .Lasm_GreaterThanEqualsRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_GreaterThanEqualsRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThanEqualsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16283,9 +15933,7 @@ asm_handler_LooselyEqualsRhsInt32_cold:
     cmp x9, x0, lsr #48
     b.eq .Lasm_LooselyEqualsRhsInt32.ssa_block_38
 .Lasm_LooselyEqualsRhsInt32.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -16294,19 +15942,11 @@ asm_handler_LooselyEqualsRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_loosely_equals_values)
-    tbnz x0, #63, .Lasm_LooselyEqualsRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_LooselyEqualsRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyEqualsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16343,9 +15983,7 @@ asm_handler_LooselyInequalsRhsInt32_cold:
     cmp x9, x0, lsr #48
     b.eq .Lasm_LooselyInequalsRhsInt32.ssa_block_38
 .Lasm_LooselyInequalsRhsInt32.ssa_block_1:
-    ldrb w2, [x21, #3]
     sub sp, sp, #16
-    str w2, [sp, #8]
     mov x3, x0
     mov x4, x1
     mov w5, #9
@@ -16354,19 +15992,11 @@ asm_handler_LooselyInequalsRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_loosely_inequals_values)
-    tbnz x0, #63, .Lasm_LooselyInequalsRhsInt32.binary_result_restore_0
-    tbz x0, #32, .Lasm_LooselyInequalsRhsInt32.binary_result_restore_0
-    ldr w9, [sp, #8]
     ldr x10, [sp]
-    str x10, [x27, x9, lsl #3]
-    add sp, sp, #16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyInequalsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
     tbz x0, #32, .Lslow_path_transfer
+    ldrb w9, [x21, #3]
+    str x10, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
