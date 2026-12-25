@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/anonymous-box-color-with-new-pseudo-element-ref.html">
+<style>
+    body { color: blue }
+    .before, .after { color: green }
+    .before::before, .after::after { content: ""; display: block }
+</style>
+<div id="first"><div></div>text</div>
+<div id="second"><div></div>text</div>
+<script>
+    document.body.offsetWidth;
+    first.className = "before";
+    second.className = "after";
+</script>
