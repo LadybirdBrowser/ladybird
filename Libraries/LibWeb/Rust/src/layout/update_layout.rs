@@ -977,6 +977,9 @@ impl LayoutRoundJob {
     pub(crate) fn run(self, state: &mut ArenaHandle) -> LayoutRoundAnswer {
         let work = OwedHostWork::default();
         let viewport_size = (self.facts.viewport_inline_size_raw, self.facts.viewport_block_size_raw);
+        state
+            .arena_mut()
+            .mark_orthogonal_flows_for_layout_if_viewport_moved(viewport_size);
         let mut answer = self.run_with(state, &work);
         answer.work = work.resolve(state.arena_mut());
         answer.owed_images = OwedImage::take_from(state.arena_mut());
