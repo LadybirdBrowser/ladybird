@@ -1135,8 +1135,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         true
     }
 
-    /// The preceding word started this line. Borrow all the following spaces
-    /// and words that fit, and update the line's block size once.
+    /// Borrow consecutive spaces and words that fit the current line,
+    /// and update the line's block size once.
     pub(super) fn append_fitting_text(
         &mut self,
         items: &[inline_level_iterator::Item],

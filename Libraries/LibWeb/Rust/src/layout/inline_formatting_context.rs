@@ -3610,15 +3610,23 @@ impl<'context> InlineFormattingContext<'context> {
         item_count: usize,
         item_state: &mut InlineItemRunState,
         mut consumed_item_nodes: Option<&mut Vec<(usize, Node)>>,
+        start: InlineRunStart,
     ) {
         let prepared = iterator.prepared_content();
         let items = iterator.items();
-        // Start only at spaces so a long unbreakable sequence is scanned once.
-        if items.len() < 2
-            || !items[0].is_collapsible_whitespace
-            || items.len() != iterator.remaining_items().len()
-            || !prepared.autospace_gaps.is_empty()
-        {
+        // Start at a line boundary or at a space so a long unbreakable sequence is scanned once.
+        if items.len() < 2 || items.len() != iterator.remaining_items().len() || !prepared.autospace_gaps.is_empty() {
+            return;
+        }
+        if matches!(start, InlineRunStart::LineStart) {
+            // Let the regular loop collapse leading spaces and carry their edges.
+            let first = &items[0];
+            if !first.is_simple_wrapping_text() || first.is_whitespace(self, prepared) {
+                return;
+            }
+            self.set_current_line_start_offset(item_count - items.len(), first.offset_in_node);
+            line_builder.prepare_to_append_inline_content();
+        } else if !items[0].is_collapsible_whitespace {
             return;
         }
         let Some(mut remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
@@ -3792,6 +3800,9 @@ impl<'context> InlineFormattingContext<'context> {
             && !float_fit_trial
             && line_limit.is_none()
             && !self.pass.is_discarded_run();
+        let can_append_inline_runs = can_append_fitting_words
+            && !iterator.prepared_content().box_events.is_empty()
+            && self.style(self.containing_block).white_space_collapse() == white_space_collapse::COLLAPSE;
         let mut last_text_style = None;
         loop {
             if float_fit_trial && line_builder.float_refit().is_some() {
@@ -3800,6 +3811,16 @@ impl<'context> InlineFormattingContext<'context> {
             if needs_float_fitting {
                 needs_float_fitting = false;
                 self.fit_lines_around_floats(iterator, line_builder, item_count, pending_resume_offset, &item_state);
+                if can_append_inline_runs && pending_resume_offset.is_none() && iterator.items().len() == item_count {
+                    self.append_fitting_inline_runs(
+                        iterator,
+                        line_builder,
+                        item_count,
+                        &mut item_state,
+                        consumed_item_nodes.as_mut(),
+                        InlineRunStart::LineStart,
+                    );
+                }
             }
             if self.stops_at_line_clamp_point(line_builder, &mut state_at_clamp_point) {
                 break;
@@ -4262,6 +4283,16 @@ impl<'context> InlineFormattingContext<'context> {
                                     if let Some(line) = self.line_data_mut().line_boxes.last_mut() {
                                         line.start = next_line_start;
                                     }
+                                    if can_append_inline_runs {
+                                        self.append_fitting_inline_runs(
+                                            iterator,
+                                            line_builder,
+                                            item_count,
+                                            &mut item_state,
+                                            consumed_item_nodes.as_mut(),
+                                            InlineRunStart::LineStart,
+                                        );
+                                    }
                                     continue;
                                 }
                                 item_state.whitespace_measured_next_run = true;
@@ -4349,13 +4380,14 @@ impl<'context> InlineFormattingContext<'context> {
                     //     the entry we already added to consumed_item_nodes for this text node.
                     if can_append_fitting_words && wrapping_word && iterator.items().len() >= 2 {
                         self.append_fitting_words(iterator, line_builder, item.node, style, item_index);
-                        if !iterator.prepared_content().box_events.is_empty() {
+                        if can_append_inline_runs {
                             self.append_fitting_inline_runs(
                                 iterator,
                                 line_builder,
                                 item_count,
                                 &mut item_state,
                                 consumed_item_nodes.as_mut(),
+                                InlineRunStart::Space,
                             );
                         }
                     }
@@ -5720,6 +5752,11 @@ struct StateBeforeFindingLineBreaks {
     parent: block_formatting_context::StateBeforeFindingLineBreaks,
     block_axis_float_clearance: CssPixels,
     text_box_trim_end_of_latest_formatted_line: Option<(usize, CssPixels)>,
+}
+
+enum InlineRunStart {
+    LineStart,
+    Space,
 }
 
 #[derive(Clone, Default)]
