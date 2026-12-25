@@ -9,8 +9,8 @@
         const style = document.createElement("style");
         style.textContent = `
             @layer first;
-            @import url("${cssURL(font("First"))}");
             @layer second;
+            @import url("${cssURL(font("First"))}");
             @import url("${cssURL(font("Second"))}");
             ${font("Own")}
         `;
@@ -21,7 +21,7 @@
         println(`Fonts: ${fonts()}`);
 
         // The sheets it imports leave the document along with the sheet.
-        const imported = style.sheet.cssRules[1].styleSheet;
+        const imported = style.sheet.cssRules[2].styleSheet;
         style.remove();
         println(`Fonts without the sheet: ${fonts()}`);
         imported.insertRule(font("Late"), 0);

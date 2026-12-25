@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	length and item
+Pass	insertRule before imports
+Pass	insertRule after imports
+Pass	insert other rules to pre-import layer statements fails
+Pass	insert other rules before the first layer statement without imports
+Pass	deleteRule before imports
+Pass	deleteRule after imports
