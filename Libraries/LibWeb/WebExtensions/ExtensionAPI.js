@@ -3460,13 +3460,8 @@
             if (onclick !== undefined) copy.onclick = typeof onclick === "function";
             return copy;
         };
-        // NB: As in other browsers, the pages of an extension whose background page is not persistent give every item an
-        //     ID, as the items outlive that page.
-        const background = bootstrap.manifest.background;
-        const needsIds =
-            background !== null &&
-            typeof background === "object" &&
-            (bootstrap.manifest.manifest_version !== 2 || background.persistent === false);
+        // A Manifest V3 extension must supply IDs even when it declares no background page.
+        const needsIds = bootstrap.manifest.manifest_version !== 2 || bootstrap.manifest.background?.persistent === false;
         // NB: The Hub answers requests in their order, so the onclick of an item is set and deleted in that order, and
         //     only for requests that succeed.
         const setOnclick = (id, onclick) => {

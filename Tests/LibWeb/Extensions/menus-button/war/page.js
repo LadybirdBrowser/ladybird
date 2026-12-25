@@ -26,7 +26,12 @@ const commands = {
         await create({ id: "all", title: "All", contexts: ["all"] });
         await create({ id: "browser-action", title: "Browser action", contexts: ["browser_action"] });
         await create({ id: "seventh", title: "Seventh", contexts: ["action"] });
-        return [];
+        const error = await new Promise(resolve =>
+            browser.menus.create({ title: "No ID", contexts: ["action"] }, () =>
+                resolve(browser.runtime.lastError?.message)
+            )
+        );
+        return [`create without an ID: ${error}`];
     },
     async update() {
         return [
