@@ -1023,31 +1023,34 @@ impl RopeString {
     fn concatenate_pieces(&self) -> Utf16String {
         // Visit the right side first so that a left-associated chain like a + b + c
         // needs only one pending subtree. Keep short chains entirely on the stack.
-        let mut pending = SmallVec::<[Gc<PrimitiveString>; 8]>::new();
-        let mut pieces = SmallVec::<[Utf16StringUnits<'_>; 16]>::new();
-        let mut current = Gc::from_ref(&self.base);
-        loop {
-            let mut next = None;
-            while current.deferred_kind() == DeferredKind::Rope {
-                // In a chain of appends the right side is already flat. Keep the left
-                // side at hand and only stack it if we descend into another rope.
-                if let Some(left) = next {
-                    pending.push(left);
+        let pieces_in_reverse = || {
+            let mut pending = SmallVec::<[Gc<PrimitiveString>; 8]>::new();
+            let mut next = Some(Gc::from_ref(&self.base));
+            core::iter::from_fn(move || {
+                let mut current = next.take().or_else(|| pending.pop())?;
+                while current.deferred_kind() == DeferredKind::Rope {
+                    let (lhs, rhs) = current.as_rope_string().halves();
+                    // In a chain of appends the right side is already flat. Keep the left
+                    // side at hand and only stack it if we descend into another rope.
+                    if let Some(left) = next.replace(lhs) {
+                        pending.push(left);
+                    }
+                    current = rhs;
                 }
-                let (lhs, rhs) = current.as_rope_string().halves();
-                next = Some(lhs);
-                current = rhs;
-            }
-            // SAFETY: The rope keeps its pieces alive until it resolves, and getting
-            // a view of one of them cannot collect garbage.
-            let piece = unsafe { current.as_non_null().as_ref() };
-            pieces.push(piece.utf16_string_view().as_units());
-            let Some(left) = next.or_else(|| pending.pop()) else {
-                break;
-            };
-            current = left;
-        }
-        Utf16String::from_units_concatenation(pieces.iter().rev().copied())
+                // SAFETY: The rope keeps its pieces alive until it resolves, and getting
+                // a view of one of them cannot collect garbage.
+                let piece = unsafe { current.as_non_null().as_ref() };
+                Some(piece.utf16_string_view().as_units())
+            })
+        };
+
+        // OPTIMIZATION: The length of the string is known, so ASCII pieces go straight to their places as we find them.
+        //               Only a string with other pieces has to see them all first, to choose its storage.
+        let length = self.base.length_in_utf16_code_units();
+        Utf16String::from_ascii_pieces_in_reverse(length, pieces_in_reverse()).unwrap_or_else(|| {
+            let pieces: SmallVec<[Utf16StringUnits<'_>; 16]> = pieces_in_reverse().collect();
+            Utf16String::from_units_concatenation(pieces.iter().rev().copied())
+        })
     }
 }
 
