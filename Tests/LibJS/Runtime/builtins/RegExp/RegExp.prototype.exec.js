@@ -610,6 +610,31 @@ test("greedy quantifiers before the end of the input", () => {
     expect(/(?<=^[a-c]+$)/.exec("abc").index).toBe(3);
 });
 
+test("a single greedy loop at the end of the input", () => {
+    expect(/\s+$/.exec("a  b \t\n").index).toBe(4);
+    expect(/\s+$/.exec("a  b \t\n")[0]).toBe(" \t\n");
+    expect(/\s+$/.exec("a  b")).toBeNull();
+    expect(/\s+$/.exec("")).toBeNull();
+    expect(/\s+$/.exec("   ").index).toBe(0);
+    expect(/ {2,}$/.exec("a  b ")).toBeNull();
+    expect(/ {2,}$/.exec("a b   ").index).toBe(3);
+    expect(/[^a]+$/.exec("a\u{1f600}\u0100").index).toBe(1);
+    expect(/.+$/s.exec("a\nb").index).toBe(0);
+    expect(/.+$/.exec("a\nbc").index).toBe(2);
+    expect("a  b  ".replace(/\s+$/g, "")).toBe("a  b");
+
+    // The match cannot start before lastIndex.
+    const pattern = /\s+$/g;
+    pattern.lastIndex = 3;
+    expect(pattern.exec("a    ").index).toBe(3);
+    expect(pattern.lastIndex).toBe(5);
+    expect(pattern.exec("a    ")).toBeNull();
+    const sticky = /\s+$/y;
+    expect(sticky.exec("a  ")).toBeNull();
+    sticky.lastIndex = 2;
+    expect(sticky.exec("a  ").index).toBe(2);
+});
+
 test("lastIndex that becomes read-only while it is converted to a number", () => {
     const pattern = /a/g;
     pattern.lastIndex = {
