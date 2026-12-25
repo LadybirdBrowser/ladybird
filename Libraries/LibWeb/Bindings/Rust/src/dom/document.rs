@@ -2328,7 +2328,7 @@ fn create_document_for_parse_html(settings_object: &CppEnvironmentSettingsObject
     node_of(unsafe { document.as_ref() })
 }
 
-fn set_origin_for_parse_html(document: &DomNode, settings_object: &CppEnvironmentSettingsObject) {
+pub(crate) fn set_origin_for_parse_html(document: &DomNode, settings_object: &CppEnvironmentSettingsObject) {
     // SAFETY: The document and the settings object are live, and the bindings run on the main thread.
     unsafe { web_dom_document_set_origin_for_parse_html(document.cell(), settings_object.as_ptr()) }
 }
