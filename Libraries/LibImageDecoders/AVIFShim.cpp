@@ -39,11 +39,14 @@ extern "C" void* ladybird_avif_open(ReadonlyBytes data, AvifDescription* descrip
     // NB: An axis of 0 exchanges the top and bottom, and an axis of 1 the left and right.
     if (image.transformFlags & AVIF_TRANSFORM_IMIR)
         mirroring = image.imir.axis == 0 ? AvifMirroring::TopAndBottom : AvifMirroring::LeftAndRight;
+    // NB: libavif counts the repeats after the first play, and has negative values for an infinite and an unspecified
+    //     number of them.
+    auto const loop_count = decoder->imageCount > 1 && decoder->repetitionCount >= 0 ? static_cast<u32>(decoder->repetitionCount) + 1 : 0;
     *description = {
         .stored_size = { static_cast<int>(image.width), static_cast<int>(image.height) },
         .has_alpha = decoder->alphaPresent == AVIF_TRUE,
         .frame_count = static_cast<size_t>(decoder->imageCount),
-        .loop_count = decoder->imageCount > 1 && decoder->repetitionCount > 0 ? static_cast<u32>(decoder->repetitionCount) : 0,
+        .loop_count = loop_count,
         .rotation = image.transformFlags & AVIF_TRANSFORM_IROT ? image.irot.angle : static_cast<u8>(0),
         .mirroring = mirroring,
         .color_primaries = static_cast<u8>(image.colorPrimaries),
