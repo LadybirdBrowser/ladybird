@@ -141,6 +141,12 @@ addEventListener("message", async event => {
             browser.tabs.setZoomSettings(tab.id, { mode: "manual" })
         )}`
     );
+    // A listener editing its copy of the update must not change which filters match it.
+    browser.tabs.onUpdated.addListener((tabId, changes, updatedTab) => {
+        if (tabId !== tab.id || !changes.mutedInfo) return;
+        updatedTab.url = first;
+        changes.mutedInfo.muted = false;
+    });
     const matchingUpdates = new Set();
     const listen = (name, filter) =>
         browser.tabs.onUpdated.addListener((tabId, changes) => {
