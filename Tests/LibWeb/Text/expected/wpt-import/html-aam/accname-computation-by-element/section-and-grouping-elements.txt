@@ -1,0 +1,105 @@
+Harness status: OK
+
+Found 100 tests
+
+100 Pass
+Pass	header expecting name from 2 aria-labelledby refs
+Pass	header expecting name from 1 aria-labelledby ref
+Pass	header expecting name from aria-label
+Pass	header expecting name from title
+Pass	header expecting name to be empty
+Pass	nav expecting name from 2 aria-labelledby refs
+Pass	nav expecting name from 1 aria-labelledby ref
+Pass	nav expecting name from aria-label
+Pass	nav expecting name from title
+Pass	nav expecting name to be empty
+Pass	search expecting name from 2 aria-labelledby refs
+Pass	search expecting name from 1 aria-labelledby ref
+Pass	search expecting name from aria-label
+Pass	search expecting name from title
+Pass	search expecting name to be empty
+Pass	form expecting name from 2 aria-labelledby refs
+Pass	form expecting name from 1 aria-labelledby ref
+Pass	form expecting name from aria-label
+Pass	form expecting name from title
+Pass	form expecting name to be empty
+Pass	main expecting name from 2 aria-labelledby refs
+Pass	main expecting name from 1 aria-labelledby ref
+Pass	main expecting name from aria-label
+Pass	main expecting name from title
+Pass	main expecting name to be empty
+Pass	section expecting name from 2 aria-labelledby refs
+Pass	section expecting name from 1 aria-labelledby ref
+Pass	section expecting name from aria-label
+Pass	section expecting name from title
+Pass	section expecting name to be empty
+Pass	article expecting name from 2 aria-labelledby refs
+Pass	article expecting name from 1 aria-labelledby ref
+Pass	article expecting name from aria-label
+Pass	article expecting name from title
+Pass	article expecting name to be empty
+Pass	aside expecting name from 2 aria-labelledby refs
+Pass	aside expecting name from 1 aria-labelledby ref
+Pass	aside expecting name from aria-label
+Pass	aside expecting name from title
+Pass	aside expecting name to be empty
+Pass	footer expecting name from 2 aria-labelledby refs
+Pass	footer expecting name from 1 aria-labelledby ref
+Pass	footer expecting name from aria-label
+Pass	footer expecting name from title
+Pass	footer expecting name to be empty
+Pass	hgroup expecting name from 2 aria-labelledby refs
+Pass	hgroup expecting name from 1 aria-labelledby ref
+Pass	hgroup expecting name from aria-label
+Pass	hgroup expecting name from title
+Pass	hgroup expecting name to be empty
+Pass	dialog expecting name from 2 aria-labelledby refs
+Pass	dialog expecting name from 1 aria-labelledby ref
+Pass	dialog expecting name from aria-label
+Pass	dialog expecting name from title
+Pass	dialog expecting name to be empty
+Pass	address expecting name from 2 aria-labelledby refs
+Pass	address expecting name from 1 aria-labelledby ref
+Pass	address expecting name from aria-label
+Pass	address expecting name from title
+Pass	address expecting name to be empty
+Pass	application expecting name from 2 aria-labelledby refs
+Pass	application expecting name from 1 aria-labelledby ref
+Pass	application expecting name from aria-label
+Pass	application expecting name from title
+Pass	application expecting name to be empty
+Pass	audio expecting name from 2 aria-labelledby refs
+Pass	audio expecting name from 1 aria-labelledby ref
+Pass	audio expecting name from aria-label
+Pass	audio expecting name from title
+Pass	audio expecting name to be empty
+Pass	video expecting name from 2 aria-labelledby refs
+Pass	video expecting name from 1 aria-labelledby ref
+Pass	video expecting name from aria-label
+Pass	video expecting name from title
+Pass	video expecting name to be empty
+Pass	ul expecting name from 2 aria-labelledby refs
+Pass	ul expecting name from 1 aria-labelledby ref
+Pass	ul expecting name from aria-label
+Pass	ul expecting name from title
+Pass	ul expecting name to be empty
+Pass	ol expecting name from 2 aria-labelledby refs
+Pass	ol expecting name from 1 aria-labelledby ref
+Pass	ol expecting name from aria-label
+Pass	ol expecting name from title
+Pass	ol expecting name to be empty
+Pass	dl expecting name from 2 aria-labelledby refs
+Pass	dl expecting name from 1 aria-labelledby ref
+Pass	dl expecting name from aria-label
+Pass	dl expecting name from title
+Pass	dl expecting name to be empty
+Pass	meter expecting name from 2 aria-labelledby refs
+Pass	meter expecting name from 1 aria-labelledby ref
+Pass	meter expecting name from aria-label
+Pass	meter expecting name from title
+Pass	meter expecting name to be empty
+Pass	progress expecting name from 2 aria-labelledby refs
+Pass	progress expecting name from 1 aria-labelledby ref
+Pass	progress expecting name from aria-label
+Pass	progress expecting name from title
+Pass	progress expecting name to be empty

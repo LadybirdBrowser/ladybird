@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use ak::Utf16StringUnits;
+use ak::{Utf16FlyString, Utf16StringUnits};
 
 use crate::css::css_enums::{content_visibility, visibility};
 use crate::dom::collection::for_each_label;
@@ -18,10 +18,13 @@ use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node}
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
+use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
+use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::descendant_text_content;
 use crate::dom::rooted_nodes::RootedNodes;
@@ -29,14 +32,17 @@ use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
 use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::editing::algorithms::is_text;
+use crate::html::accessibility_tree::password_mask_offset;
 use crate::html::aria_attributes::{append_elements_referred_to, value_or_default_semantics};
 use crate::html::aria_role::{AriaRole, NameCheck, RoleLookup, element_default_role, look_up_role};
-use crate::html::attr_associated::ReflectedElementsAttribute;
-use crate::html::document_accessibility::is_referenced_from_aria;
+use crate::html::attr_associated::{ReflectedElementsAttribute, ReflectedTarget, with_explicitly_set_attr_elements};
 use crate::html::input_state::{self, type_state};
 use crate::html::label::is_labelable;
+use crate::html::microsyntaxes::code_units;
+use crate::html::option;
 use crate::html::presentational_hints::attribute;
 use crate::html::select;
+use crate::html::text_control;
 use crate::layout::counters::CounterOwner;
 use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE};
 use crate::layout::script_entries::{generated_content_accessible_text, rendered_text_of_text_row};
@@ -44,7 +50,7 @@ use crate::painting::style_queries;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types;
-use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
+use libwebcommon_rust::infra::strings::{split_on_ascii_whitespace, strip_and_collapse_ascii_whitespace};
 
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
@@ -100,17 +106,58 @@ fn allows_name_from_content(role: AriaRole) -> bool {
     )
 }
 
+fn is_password_input(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::HTMLInputElement) && type_state(node) == INPUT_TYPE_STATE_PASSWORD
+}
+
 /// The first child of `parent` of the class `class_id`.
 fn first_child_of_class(parent: NodeRef, class_id: NodeClassId) -> Option<NodeRef> {
     parent.children().find(|child| child.class_id().is_a(class_id))
 }
 
+/// What a name and description depend on besides the inclusive ancestors and descendants of their element.
+#[derive(Default)]
+pub(crate) struct TextSources {
+    /// The unique IDs of the controls whose labels they depend on.
+    pub(crate) labeled_controls: Vec<i64>,
+    /// The unique IDs of those labels.
+    pub(crate) labels: Vec<i64>,
+    /// The IDs that decide which elements they come from.
+    pub(crate) ids: Vec<Utf16FlyString>,
+    pub(crate) any_node: bool,
+}
+
+impl TextSources {
+    /// Notes the elements that the aria-labelledby or aria-describedby of `element` refers to, or can come to refer to.
+    fn note_references(
+        &mut self,
+        main_thread: &MainThread<'_>,
+        element: NodeRef,
+        reference: ReflectedElementsAttribute,
+    ) {
+        let ids = attribute(as_element(main_thread, element), reference.local_name().raw_identity());
+        for id in ids.iter().flat_map(|ids| split_on_ascii_whitespace(ids.units())) {
+            self.ids.push(Utf16FlyString::from_utf16(&code_units(id)));
+        }
+        // NB: The elements set through element reflection or ElementInternals can be anywhere.
+        self.any_node |= [ReflectedTarget::Element, ReflectedTarget::ElementInternals]
+            .into_iter()
+            .any(|target| with_explicitly_set_attr_elements(element, target, reference, |_| ()).is_some());
+    }
+}
+
 struct Computation<'a, 'b> {
     main_thread: &'a mut MainThread<'b>,
+    sources: &'a mut TextSources,
     visited_nodes: HashSet<NodePointer>,
     role_lookup: RoleLookup,
     /// Whether to go by the default role of the element being named, rather than by its role attribute.
     ignore_role_attribute: bool,
+    /// Whether the current node is part of an aria-labelledby or aria-describedby traversal.
+    is_in_reference_traversal: bool,
+    /// Whether the current node is part of the traversal of a hidden element that aria-labelledby or aria-describedby
+    /// refers to.
+    is_in_hidden_traversal: bool,
 }
 
 impl Computation<'_, '_> {
@@ -139,6 +186,9 @@ impl Computation<'_, '_> {
             .bound_pseudo_element_row(style_node, generated_for)
             .is_none()
         {
+            return;
+        }
+        if self.is_hidden_and_not_referenced(element) {
             return;
         }
         // NB: The build that registers this box also resolves its content — and it stays put until the box is
@@ -205,25 +255,35 @@ impl Computation<'_, '_> {
         false
     }
 
-    fn has_hidden_ancestor(&self, element: NodeRef) -> bool {
-        core::iter::successors(Some(element), |node| node.parent_or_shadow_host())
-            .any(|node| node.is_element() && self.is_hidden(node))
+    /// Whether `element` is hidden, and isn't part of a reference whose root is hidden, for step 2A.
+    fn is_hidden_and_not_referenced(&self, element: NodeRef) -> bool {
+        !self.is_in_hidden_traversal && self.is_hidden(element)
     }
 
-    fn has_referenced_and_hidden_ancestor(&mut self, element: NodeRef) -> bool {
-        core::iter::successors(element.parent_or_shadow_host(), |node| node.parent_or_shadow_host())
-            .any(|node| node.is_element() && is_referenced_from_aria(self.main_thread, node) && self.is_hidden(node))
+    /// The text alternative of `root`, which a reference leads to.
+    fn text_alternative_of_traversal_root(&mut self, root: NodeRef) -> Vec<u16> {
+        let was_in_hidden_traversal = self.is_in_hidden_traversal;
+        self.updated_layout(root);
+        self.is_in_hidden_traversal |= root.is_element() && self.is_hidden(root);
+        let text = self.name_or_description(root, IsDescendant::Yes, None);
+        self.is_in_hidden_traversal = was_in_hidden_traversal;
+        text
     }
 
     /// The textual contents of the text node `text`, unless they are hidden and nothing refers to them.
     fn text_alternative(&mut self, text: NodeRef) -> Option<Vec<u16>> {
-        if let Some(parent) = text.parent().filter(|parent| parent.is_element())
-            && !(is_referenced_from_aria(self.main_thread, parent)
-                || !self.is_hidden(parent)
-                || !self.has_hidden_ancestor(parent)
-                || self.has_referenced_and_hidden_ancestor(parent))
+        if let Some(parent) = parent_or_shadow_host_element(text)
+            && self.is_hidden_and_not_referenced(parent)
         {
             return None;
+        }
+        if let Some(input) = text
+            .root()
+            .parent_or_shadow_host()
+            .filter(|host| is_password_input(*host))
+            && text_control::text_node(&input) == Some(text)
+        {
+            return Some(self.password_mask(input));
         }
         if let Some(host) = document_and_host(self.main_thread, text.document())
             && let Some(slot) = layout_node(self.main_thread, host, text)
@@ -254,13 +314,6 @@ impl Computation<'_, '_> {
         })
     }
 
-    fn has_attribute(&self, element: NodeRef, name: usize) -> bool {
-        element
-            .read(self.main_thread)
-            .as_element()
-            .is_some_and(|element| attribute(element, name).is_some())
-    }
-
     fn text_content(&self, node: NodeRef) -> ak::Utf16String {
         descendant_text_content(self.main_thread, node)
     }
@@ -269,10 +322,19 @@ impl Computation<'_, '_> {
         push_units(text, node.read(self.main_thread).data().units());
     }
 
-    /// The value of an input element that has a value attribute.
-    fn append_input_value_if_specified(&mut self, builder: &mut Vec<u16>, input: NodeRef) {
-        if self.has_attribute(input, ak::fly_string_raw!("value")) {
-            append_string(builder, &input_state::value(self.main_thread, input));
+    /// The mask of the value of the password input `input`.
+    fn password_mask(&mut self, input: NodeRef) -> Vec<u16> {
+        let value = text_control::relevant_value(self.main_thread, input);
+        let password = value.to_utf16();
+        vec![0x2022; password_mask_offset(&password, password.len())]
+    }
+
+    /// The value of the input element `input`, or its mask for a password input.
+    fn input_value(&mut self, input: NodeRef) -> Vec<u16> {
+        if is_password_input(input) {
+            self.password_mask(input)
+        } else {
+            to_vec(&input_state::value(self.main_thread, input))
         }
     }
 
@@ -322,6 +384,13 @@ impl Computation<'_, '_> {
             // substep G below) traverse upward through ancestor nodes of every text node, and check in that way to do the
             // equivalent of what this step seems to have been intended to do.
             // https://github.com/w3c/aria/issues/2387
+            // NB: Such an element supplies nothing itself, so only step F applies to it. And it doesn't count as visited
+            //     afterward, nor does its text, so that a reference to it can still use them.
+            if is_descendant == IsDescendant::Yes && self.is_hidden_and_not_referenced(element) {
+                let text = self.text_from_content(element);
+                self.visited_nodes.remove(&element.pointer());
+                return text;
+            }
 
             // B. Otherwise:
             // - if computing a name, and the current node has an aria-labelledby attribute that contains at least one valid
@@ -337,6 +406,11 @@ impl Computation<'_, '_> {
             // SAFETY: The call is made on the main thread.
             let result = unsafe {
                 with_rooted_node_list(|referenced_elements| {
+                    if self.is_in_reference_traversal {
+                        return None;
+                    }
+                    self.sources
+                        .note_references(self.main_thread, element, ReflectedElementsAttribute::AriaLabelledBy);
                     append_elements_referred_to(
                         self.main_thread,
                         element,
@@ -357,11 +431,11 @@ impl Computation<'_, '_> {
                         // check for an aria-label value; but the “div group explicitly labelledby self and heading” subtest at
                         // https://wpt.fyi/results/accname/name/comp_labelledby.html won’t pass unless we do this check.
                         // https://github.com/w3c/aria/issues/2388
-                        if let Some(label) = self.non_blank_aria_label(node) {
-                            total_accumulated_text.push(u16::from(b' '));
-                            append_string(&mut total_accumulated_text, &label);
-                        }
                         if self.visited_nodes.contains(&node.pointer()) {
+                            if let Some(label) = self.non_blank_aria_label(node) {
+                                total_accumulated_text.push(u16::from(b' '));
+                                append_string(&mut total_accumulated_text, &label);
+                            }
                             continue;
                         }
 
@@ -372,7 +446,9 @@ impl Computation<'_, '_> {
                         // AppendTextEquivFromContent) and Blink (AXNodeObject::ShouldIncludeContentInTextAlternative takes any
                         // aria_label_or_description_root) do. Step F itself never looks for references — so a referenced node
                         // computing its own name gets its content only if its role allows name from content.
-                        let result = self.name_or_description(node, IsDescendant::Yes, None);
+                        self.is_in_reference_traversal = true;
+                        let result = self.text_alternative_of_traversal_root(node);
+                        self.is_in_reference_traversal = false;
                         // c. Append the result, with a space, to the accumulated text.
                         total_accumulated_text.push(u16::from(b' '));
                         total_accumulated_text.extend_from_slice(&result);
@@ -398,6 +474,18 @@ impl Computation<'_, '_> {
                 return result;
             }
 
+            // C. Embedded Control: Otherwise, if the current node is a control embedded within the label (e.g. any element
+            //    directly referenced by aria-labelledby) for another widget, where the user can adjust the embedded control's
+            //    value, then return the embedded control as part of the text alternative in the following manner:
+            // AD-HOC: The spec returns the value of the control even if it's empty. We go on to the next steps then, so that
+            //         an empty control still contributes its own label.
+            if is_descendant == IsDescendant::Yes
+                && let Some(value) = self.embedded_control_value(element)
+                && !value.iter().all(|&unit| character_types::is_ascii_whitespace(unit))
+            {
+                return value;
+            }
+
             // D. AriaLabel: Otherwise, if the current node has an aria-label attribute whose value is not undefined, not
             //    the empty string, nor, when trimmed of whitespace, is not the empty string:
             //
@@ -414,33 +502,20 @@ impl Computation<'_, '_> {
                 }
             }
 
-            // C. Embedded Control: Otherwise, if the current node is a control embedded within the label (e.g. any element
-            //    directly referenced by aria-labelledby) for another widget, where the user can adjust the embedded control's
-            //    value, then return the embedded control as part of the text alternative in the following manner:
-            if is_labelable(element) {
-                // SAFETY: The call is made on the main thread.
-                let result = unsafe {
-                    with_rooted_node_list(|labels| {
-                        for_each_label(self.main_thread, element, |label| {
-                            labels.push(label);
-                        });
-                        if labels.is_empty() {
-                            return None;
-                        }
-                        Some(self.embedded_control_text(element, labels))
-                    })
-                };
-                if let Some(result) = result {
-                    return result;
-                }
-            }
-
             // E. Host Language Label: Otherwise, if the current node's native markup provides an attribute (e.g. alt) or
             //    element (e.g. HTML label or SVG title) that defines a text alternative, return that alternative in the form
             //    of a flat string as defined by the host language.
-            // TODO: Confirm (through existing WPT test cases) whether HTMLLabelElement is already handled (by the code for
-            // step C. “Embedded Control” above) in conformance with the spec requirements — and if not, then add handling.
             //
+            // https://w3c.github.io/html-aam/#accname-computation
+            // Otherwise use the associated label element(s) accessible name(s) - if more than one label is associated;
+            // concatenate by DOM order, delimited by spaces.
+            if is_labelable(element) {
+                let name = self.name_from_labels(element);
+                if !name.iter().all(|&unit| character_types::is_ascii_whitespace(unit)) {
+                    return name;
+                }
+            }
+
             // https://w3c.github.io/html-aam/#img-element-accessible-name-computation
             // use alt attribute, even if its value is the empty string.
             // See also https://wpt.fyi/results/accname/name/comp_tooltip.tentative.html.
@@ -469,18 +544,18 @@ impl Computation<'_, '_> {
             // 2. If the accessible name is still empty, then: if the table element has a child that is a caption element,
             //    then use the subtree of the first such element.
             if element.class_id().is_a(NodeClassId::HTMLTableElement)
-                && let Some(caption) = first_child_of_class(element, NodeClassId::HTMLTableCaptionElement)
+                && let Some(text) = self.text_of_first_shown_child(element, NodeClassId::HTMLTableCaptionElement)
             {
-                return to_vec(&self.text_content(caption));
+                return text;
             }
 
             // https://w3c.github.io/html-aam/#fieldset-element-accessible-name-computation
             // 2. If the accessible name is still empty, then: if the fieldset element has a child that is a legend element,
             //    then use the subtree of the first such element.
             if element.class_id().is_a(NodeClassId::HTMLFieldSetElement)
-                && let Some(legend) = first_child_of_class(element, NodeClassId::HTMLLegendElement)
+                && let Some(text) = self.text_of_first_shown_child(element, NodeClassId::HTMLLegendElement)
             {
-                return to_vec(&self.text_content(legend));
+                return text;
             }
 
             if element.class_id().is_a(NodeClassId::HTMLInputElement) {
@@ -515,58 +590,15 @@ impl Computation<'_, '_> {
             // AccessibilityObject::dependsOnTextUnderElement() is a switch over the roles that name from content, and
             // AXNodeObject::ShouldIncludeContentInTextAlternative needs SupportsNameFromContents() when there's no
             // aria_label_or_description_root.
-            if is_descendant == IsDescendant::Yes
-                || self
-                    .role_of_named_element(element)
-                    .is_some_and(allows_name_from_content)
+            // AD-HOC: The spec doesn't exclude select elements. But the options of one are its choices rather than its text, so
+            //         only step 2C uses them.
+            if !element.class_id().is_a(NodeClassId::HTMLSelectElement)
+                && (is_descendant == IsDescendant::Yes
+                    || self
+                        .role_of_named_element(element)
+                        .is_some_and(allows_name_from_content))
             {
-                // i. Set the accumulated text to the empty string.
-                total_accumulated_text.clear();
-
-                // ii. Name From Generated Content: Check for CSS generated textual content associated with the current node
-                //     and include it in the accumulated text. The CSS ::before and ::after pseudo elements [CSS2] can provide
-                //     textual content for elements that have a content model.
-                // a. For ::before pseudo elements, User agents MUST prepend CSS textual content, without a space, to the textual
-                //    content of the current node.
-                // b. For ::after pseudo elements, User agents MUST append CSS textual content, without a space, to the textual
-                //    content of the current node. NOTE: The code for handling the ::after pseudo elements case is further below,
-                //    following the “iii. For each child node of the current node” code.
-                self.append_generated_content(&mut total_accumulated_text, element, GENERATED_FOR_BEFORE);
-
-                // SAFETY: The call is made on the main thread.
-                unsafe {
-                    with_rooted_node_list(|child_nodes| {
-                        self.rendered_child_nodes(element, child_nodes);
-
-                        // iv. Name From Each Child: For each rendered child node of the current node
-                        for index in 0..child_nodes.len() {
-                            let child_node = child_nodes.get(index);
-                            if !child_node.is_element() && !is_text(child_node) {
-                                continue;
-                            }
-                            let should_add_space = self.child_takes_space(child_node);
-                            if self.visited_nodes.contains(&child_node.pointer()) {
-                                continue;
-                            }
-
-                            // a. Set the current node to the child node.
-                            // b. Compute the text alternative of the current node beginning with step 2. Set the result to that text alternative.
-                            let result = self.name_or_description(child_node, IsDescendant::Yes, None);
-
-                            // J. Append a space character and the result of each step above to the total accumulated text.
-                            // AD-HOC: Doing the space-adding here is in a different order from what the spec states.
-                            if should_add_space {
-                                total_accumulated_text.push(u16::from(b' '));
-                            }
-
-                            // c. Append the result to the accumulated text.
-                            total_accumulated_text.extend_from_slice(&result);
-                        }
-                    });
-                }
-
-                // NOTE: See step ii.b above.
-                self.append_generated_content(&mut total_accumulated_text, element, GENERATED_FOR_AFTER);
+                total_accumulated_text = self.text_from_content(element);
 
                 // v. Return the accumulated text if it is not the empty string ("").
                 if !total_accumulated_text.is_empty() {
@@ -586,10 +618,11 @@ impl Computation<'_, '_> {
         // appear to achieve what it seems to be intended to achieve. Specifically, the spec algorithm as written doesn’t
         // cause traversal through element subtrees in way that’s necessary to check for descendants that are referenced by
         // aria-labelledby or aria-describedby and/or un-hidden. See the comment for substep A above.
-        if is_text(root_node)
-            && let Some(text) = self.text_alternative(root_node)
-        {
-            return text;
+        if is_text(root_node) {
+            if let Some(text) = self.text_alternative(root_node) {
+                return text;
+            }
+            self.visited_nodes.remove(&root_node.pointer());
         }
 
         // H. Otherwise, if the current node is a descendant of an element whose Accessible Name or Accessible Description
@@ -622,92 +655,180 @@ impl Computation<'_, '_> {
         total_accumulated_text
     }
 
-    /// The text of the controls embedded in the `labels` of `control`, for step 2C.
-    fn embedded_control_text(&mut self, control: NodeRef, labels: &RootedNodes<'_>) -> Vec<u16> {
-        let mut builder = Vec::new();
-        for index in 0..labels.len() {
-            if !builder.is_empty() {
-                builder.push(u16::from(b' '));
-            }
-            let mut next_child = labels.get(index).first_child();
-            while let Some(node) = next_child {
-                next_child = node.next_sibling();
-                // AD-HOC: https://wpt.fyi/results/accname/name/comp_host_language_label.html has “encapsulation”
-                // tests, from which can be induced a requirement that when computing the accessible name for a
-                // <label>-ed form control (“embedded control”), then any content (text content or attribute values)
-                // from the control itself that would otherwise be included in the accessible-name computation for
-                // it ancestor <label> must instead be skipped and not included. The HTML-AAM spec seems to maybe
-                // be trying to achieve that result by expressing specific steps for each particular type of form
-                // control. But what all that reduces/optimizes/simplifies down to is just, “skip over self”.
-                // https://github.com/w3c/aria/issues/2389
-                if node == control {
-                    continue;
-                }
+    /// The text alternatives of the generated content and the rendered children of `element`, for step 2F.
+    fn text_from_content(&mut self, element: NodeRef) -> Vec<u16> {
+        // i. Set the accumulated text to the empty string.
+        let mut total_accumulated_text = Vec::new();
 
-                if node.is_element() {
-                    let role = self.role(node);
-                    let is_input = node.class_id().is_a(NodeClassId::HTMLInputElement);
-                    let is_select = node.class_id().is_a(NodeClassId::HTMLSelectElement);
+        // ii. Name From Generated Content: Check for CSS generated textual content associated with the current node
+        //     and include it in the accumulated text. The CSS ::before and ::after pseudo elements [CSS2] can provide
+        //     textual content for elements that have a content model.
+        // a. For ::before pseudo elements, User agents MUST prepend CSS textual content, without a space, to the textual
+        //    content of the current node.
+        // b. For ::after pseudo elements, User agents MUST append CSS textual content, without a space, to the textual
+        //    content of the current node. NOTE: The code for handling the ::after pseudo elements case is further below,
+        //    following the “iii. For each child node of the current node” code.
+        self.append_generated_content(&mut total_accumulated_text, element, GENERATED_FOR_BEFORE);
 
-                    if role == Some(AriaRole::textbox) {
-                        // i. Textbox: If the embedded control has role textbox, return its value.
-                        if is_input {
-                            self.append_input_value_if_specified(&mut builder, node);
-                        } else {
-                            append_string(&mut builder, &self.text_content(node));
-                        }
-                    } else if role == Some(AriaRole::combobox) {
-                        // ii. Combobox/Listbox: If the embedded control has role combobox or listbox, return the text
-                        //     alternative of the chosen option.
-                        if is_input {
-                            self.append_input_value_if_specified(&mut builder, node);
-                        } else if is_select {
-                            append_string(&mut builder, &select::value(self.main_thread, node));
-                        } else {
-                            append_string(&mut builder, &self.text_content(node));
-                        }
-                    } else if role == Some(AriaRole::listbox) {
-                        // ii. Combobox/Listbox: If the embedded control has role combobox or listbox, return the text
-                        //     alternative of the chosen option.
-                        if is_select {
-                            append_string(&mut builder, &select::value(self.main_thread, node));
-                        }
-                        let mut next_option = node.first_child();
-                        while let Some(child) = next_option {
-                            next_option = child.next_sibling();
-                            if child.is_element()
-                                && self.role(child) == Some(AriaRole::option)
-                                && self
-                                    .aria_value(child, ak::fly_string_raw!("aria-selected"))
-                                    .is_some_and(|selected| units_equal_ascii(selected.as_units(), "true"))
-                            {
-                                append_string(&mut builder, &self.text_content(child));
-                            }
-                        }
-                    } else if role == Some(AriaRole::spinbutton) || role == Some(AriaRole::slider) {
-                        let aria_valuenow = self.aria_value(node, ak::fly_string_raw!("aria-valuenow"));
-                        let aria_valuetext = self.aria_value(node, ak::fly_string_raw!("aria-valuetext"));
+        // SAFETY: The call is made on the main thread.
+        unsafe {
+            with_rooted_node_list(|child_nodes| {
+                self.rendered_child_nodes(element, child_nodes);
 
-                        // iii. Range: If the embedded control has role range (e.g., a spinbutton or slider):
-                        // a. If the aria-valuetext property is present, return its value,
-                        if let Some(valuetext) = aria_valuetext {
-                            append_string(&mut builder, &valuetext);
-                        }
-                        // b. Otherwise, if the aria-valuenow property is present, return its value
-                        else if let Some(valuenow) = aria_valuenow {
-                            append_string(&mut builder, &valuenow);
-                        }
-                        // c. Otherwise, use the value as specified by a host language attribute.
-                        else if is_input {
-                            self.append_input_value_if_specified(&mut builder, node);
-                        }
+                // iv. Name From Each Child: For each rendered child node of the current node
+                for index in 0..child_nodes.len() {
+                    let child_node = child_nodes.get(index);
+                    if !child_node.is_element() && !is_text(child_node) {
+                        continue;
                     }
-                } else if is_text(node) {
-                    self.append_data(&mut builder, node);
+                    let should_add_space = self.child_takes_space(child_node);
+                    if self.visited_nodes.contains(&child_node.pointer()) {
+                        continue;
+                    }
+
+                    // a. Set the current node to the child node.
+                    // b. Compute the text alternative of the current node beginning with step 2. Set the result to that text alternative.
+                    let result = self.name_or_description(child_node, IsDescendant::Yes, None);
+
+                    // J. Append a space character and the result of each step above to the total accumulated text.
+                    // AD-HOC: Doing the space-adding here is in a different order from what the spec states.
+                    if should_add_space {
+                        total_accumulated_text.push(u16::from(b' '));
+                    }
+
+                    // c. Append the result to the accumulated text.
+                    total_accumulated_text.extend_from_slice(&result);
                 }
+            });
+        }
+
+        // NOTE: See step ii.b above.
+        self.append_generated_content(&mut total_accumulated_text, element, GENERATED_FOR_AFTER);
+        total_accumulated_text
+    }
+
+    /// The text alternative of the first child of `element` of the class `class_id` that isn't hidden, for step 2E.
+    fn text_of_first_shown_child(&mut self, element: NodeRef, class_id: NodeClassId) -> Option<Vec<u16>> {
+        self.updated_layout(element);
+        let child = element
+            .children()
+            .find(|&child| child.class_id().is_a(class_id) && !self.is_hidden_and_not_referenced(child))?;
+        let text = self.name_or_description(child, IsDescendant::Yes, None);
+        (!text.iter().all(|&unit| character_types::is_ascii_whitespace(unit))).then_some(text)
+    }
+
+    /// The text alternatives of the labels of `control` that aren't hidden, for step 2E.
+    fn name_from_labels(&mut self, control: NodeRef) -> Vec<u16> {
+        let control_id = unique_id(self.main_thread, control);
+        self.sources.labeled_controls.push(control_id);
+        // NB: A label whose for attribute holds the control's ID is another element's if that comes first with the ID.
+        let id = as_element(self.main_thread, control).id();
+        self.sources.ids.extend(id.map(|id| id.to_fly_string()));
+        let mut name = Vec::new();
+        // SAFETY: The call is made on the main thread.
+        unsafe {
+            with_rooted_node_list(|labels| {
+                for_each_label(self.main_thread, control, |label| {
+                    labels.push(label);
+                });
+                for index in 0..labels.len() {
+                    let label = labels.get(index);
+                    self.sources.labels.push(unique_id(self.main_thread, label));
+                    if self.visited_nodes.contains(&label.pointer()) {
+                        continue;
+                    }
+                    self.updated_layout(label);
+                    // AD-HOC: Step 2A uses the content of a label that's hidden itself. But the html-aam tests expect
+                    //         no name from such a label, nor from such a caption or legend.
+                    //         https://github.com/w3c/html-aam/pull/533
+                    if self.is_hidden_and_not_referenced(label) {
+                        continue;
+                    }
+                    let text = self.name_or_description(label, IsDescendant::Yes, None);
+                    if !name.is_empty() {
+                        name.push(u16::from(b' '));
+                    }
+                    name.extend_from_slice(&text);
+                }
+            });
+        }
+        name
+    }
+
+    /// The value of `control` where it's a control whose value the user can adjust, for step 2C.
+    fn embedded_control_value(&mut self, control: NodeRef) -> Option<Vec<u16>> {
+        let is_input = control.class_id().is_a(NodeClassId::HTMLInputElement);
+        let is_select = control.class_id().is_a(NodeClassId::HTMLSelectElement);
+        let mut value = Vec::new();
+        match self.role(control)? {
+            // i. Textbox: If the embedded control has role textbox, return its value.
+            // ii. Combobox/Listbox: If the embedded control has role combobox or listbox, return the text alternative of
+            //     the chosen option.
+            // NB: The searchbox role is a kind of textbox.
+            AriaRole::textbox | AriaRole::searchbox | AriaRole::combobox if is_input => {
+                value = self.input_value(control);
+            }
+            AriaRole::combobox | AriaRole::listbox if is_select => {
+                let mut options = Vec::new();
+                select::for_each_option(control, |option| {
+                    if option::selectedness(option) {
+                        let label = self
+                            .non_blank_aria_label(option)
+                            .unwrap_or_else(|| option::display_label(self.main_thread, option));
+                        options.push(to_vec(&label));
+                    }
+                    true
+                });
+                value = options.join(&u16::from(b' '));
+            }
+            AriaRole::textbox | AriaRole::searchbox | AriaRole::combobox => {
+                value = self.text_from_content(control);
+            }
+            AriaRole::listbox => {
+                let mut options = Vec::new();
+                self.append_selected_options(&mut options, control);
+                value = options.join(&u16::from(b' '));
+            }
+            // iii. Range: If the embedded control has role range (e.g., a spinbutton or slider):
+            AriaRole::spinbutton | AriaRole::slider => {
+                // a. If the aria-valuetext property is present, return its value,
+                if let Some(valuetext) = self.aria_value(control, ak::fly_string_raw!("aria-valuetext")) {
+                    append_string(&mut value, &valuetext);
+                }
+                // b. Otherwise, if the aria-valuenow property is present, return its value,
+                else if let Some(valuenow) = self.aria_value(control, ak::fly_string_raw!("aria-valuenow")) {
+                    append_string(&mut value, &valuenow);
+                }
+                // c. Otherwise, use the value as specified by a host language attribute.
+                else if is_input {
+                    value = self.input_value(control);
+                }
+            }
+            _ => return None,
+        }
+        Some(value)
+    }
+
+    /// The names of the selected options among the children of `parent`, and in the groups among them.
+    fn append_selected_options(&mut self, options: &mut Vec<Vec<u16>>, parent: NodeRef) {
+        let mut next_child = parent.first_child();
+        while let Some(child) = next_child {
+            next_child = child.next_sibling();
+            if !child.is_element() {
+                continue;
+            }
+            match self.role(child) {
+                Some(AriaRole::group) => self.append_selected_options(options, child),
+                Some(AriaRole::option)
+                    if self
+                        .aria_value(child, ak::fly_string_raw!("aria-selected"))
+                        .is_some_and(|selected| units_equal_ascii(selected.as_units(), "true")) =>
+                {
+                    options.push(self.name_or_description(child, IsDescendant::Yes, None));
+                }
+                _ => {}
             }
         }
-        builder
     }
 
     /// The xlink:title attribute of `element`.
@@ -772,24 +893,39 @@ fn to_flat_string(text: &[u16]) -> ak::Utf16String {
 /// The accessible name of `node`, and whether its title supplied it.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
 pub(crate) fn accessible_name(main_thread: &mut MainThread<'_>, node: NodeRef) -> (ak::Utf16String, bool) {
-    compute_accessible_name(main_thread, node, false)
+    accessible_name_with_sources(main_thread, node, &mut TextSources::default())
+}
+
+/// The accessible name of `node`, and whether its title supplied it. Notes in `sources` what the name depends on.
+pub(crate) fn accessible_name_with_sources(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    sources: &mut TextSources,
+) -> (ak::Utf16String, bool) {
+    compute_accessible_name(main_thread, node, false, sources)
 }
 
 /// Whether `element` would have an accessible name without its role attribute.
 pub(crate) fn has_name_without_role_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    !compute_accessible_name(main_thread, element, true).0.is_empty()
+    !compute_accessible_name(main_thread, element, true, &mut TextSources::default())
+        .0
+        .is_empty()
 }
 
 fn compute_accessible_name(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     ignore_role_attribute: bool,
+    sources: &mut TextSources,
 ) -> (ak::Utf16String, bool) {
     let mut computation = Computation {
         main_thread,
+        sources,
         visited_nodes: HashSet::new(),
         role_lookup: RoleLookup::new(NameCheck::NamingAttributes),
         ignore_role_attribute,
+        is_in_reference_traversal: false,
+        is_in_hidden_traversal: false,
     };
     // User agents MUST compute an accessible name using the rules outlined below in the section titled Accessible Name and Description Computation.
     let mut name_used_title = false;
@@ -797,12 +933,14 @@ fn compute_accessible_name(
     (to_flat_string(&name), name_used_title)
 }
 
-/// The accessible description of `node`, given whether its title supplied its name.
+/// The accessible description of `node`, given whether its title supplied its name. Notes in `sources` what the
+/// description depends on.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_description
 pub(crate) fn accessible_description(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     name_used_title: bool,
+    sources: &mut TextSources,
 ) -> ak::Utf16String {
     // If aria-describedby is present, user agents MUST compute the accessible description by concatenating the text alternatives for elements referenced by an aria-describedby attribute on the current element.
     // The text alternatives for the referenced elements are computed using a number of methods, outlined below in the section titled Accessible Name and Description Computation.
@@ -810,11 +948,15 @@ pub(crate) fn accessible_description(
         return ak::Utf16String::default();
     }
 
+    sources.note_references(main_thread, node, ReflectedElementsAttribute::AriaDescribedBy);
     let mut computation = Computation {
         main_thread,
+        sources,
         visited_nodes: HashSet::new(),
         role_lookup: RoleLookup::new(NameCheck::NamingAttributes),
         ignore_role_attribute: false,
+        is_in_reference_traversal: true,
+        is_in_hidden_traversal: false,
     };
     // SAFETY: The call is made on the main thread.
     let builder = unsafe {
@@ -834,8 +976,7 @@ pub(crate) fn accessible_description(
                 // the "text alternative computation" for referenced elements. IsDescendant::Yes marks this as an
                 // aria-describedby traversal, so step 2F takes the referenced element's content whatever its role — see the
                 // notes at step 2B and step 2F in name_or_description().
-                let description =
-                    computation.name_or_description(described_by_elements.get(index), IsDescendant::Yes, None);
+                let description = computation.text_alternative_of_traversal_root(described_by_elements.get(index));
                 if !description.is_empty() {
                     if !builder.is_empty() {
                         builder.push(u16::from(b' '));

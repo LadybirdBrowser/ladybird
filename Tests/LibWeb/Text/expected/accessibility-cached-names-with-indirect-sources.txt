@@ -1,0 +1,52 @@
+initial: labeled "Label caption", button "caption", reflecting "caption", custom "caption", heading "inner", around "Flash times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+caption text changed: labeled "Label changed", button "changed", reflecting "changed", custom "changed", heading "inner", around "Flash times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+label of a control in the heading changed: labeled "Label changed", button "changed", reflecting "changed", custom "changed", heading "new inner", around "Flash times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+label of a control in the description changed: labeled "Label changed", button "changed", reflecting "changed", custom "changed", heading "new inner", around "Flash times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+value typed into an embedded control: labeled "Label changed", button "changed", reflecting "changed", custom "changed", heading "new inner", around "Flash 3 times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+reflected element changed: labeled "Label changed", button "changed", reflecting "other", custom "changed", heading "new inner", around "Flash 3 times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+text of the new reflected element changed: labeled "Label changed", button "changed", reflecting "new other", custom "changed", heading "new inner", around "Flash 3 times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+caption removed: labeled "Label", button "", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+caption inserted again: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+parent of a label without aria-hidden: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+parent of a label not displayed: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+parent of a label displayed: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+parent of a label with content-visibility: hidden: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+parent of a label with visible content: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+rule with content-visibility: hidden: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One", styled-reflecting "Three", waiting "Button"
+nothing stale
+rule without content-visibility: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+rule with display: none: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One", styled-reflecting "Three", waiting "Button"
+nothing stale
+rule with display: inline-block: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+label of a control in the heading moved to another control: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+label moved back to the control in the heading: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+caption ID changed: labeled "Label", button "", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+caption ID changed back: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale
+ID that a button refers to added: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Three Four"
+nothing stale
+same ID given to an element before it: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Paragraph"
+nothing stale
+ID removed from the first element: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Three Four"
+nothing stale
+ID removed from the other element: labeled "Label inserted", button "inserted", reflecting "new other", custom "", heading "new inner", around "Flash 3 times", parented "Parented", styled "One Two", styled-reflecting "Three Four", waiting "Button"
+nothing stale

@@ -1,0 +1,18 @@
+Harness status: OK
+
+Found 13 tests
+
+13 Pass
+Pass	name from content of a display: contents element, followed by an inline sibling
+Pass	name from content of a display: contents element, followed by a block sibling
+Pass	name from content of a display: contents element, followed by a text sibling
+Pass	name from content of a display: contents element with the link role, followed by a sibling
+Pass	name from content of a display: contents element with a block child
+Pass	name from content of a display: contents element in a flex container
+Pass	name from content of a display: contents element in a flex container, text after an element
+Pass	name from content of a display: contents element in a flex container, with a child that does not render
+Pass	name from content of a display: contents element in a flex container, with a display: contents child
+Pass	name from content of a display: contents element with the link role in a grid container
+Pass	name from content of a display: contents shadow host, with a node assigned to a slot
+Pass	name from content of a display: contents shadow host, with the fallback content of a slot
+Pass	name from content of a display: contents shadow host, with a child that is not assigned to a slot

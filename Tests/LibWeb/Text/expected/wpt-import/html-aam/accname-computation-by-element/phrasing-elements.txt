@@ -1,0 +1,140 @@
+Harness status: OK
+
+Found 135 tests
+
+135 Pass
+Pass	dfn expecting name from 2 aria-labelledby refs
+Pass	dfn expecting name from 1 aria-labelledby ref
+Pass	dfn expecting name from aria-label
+Pass	dfn expecting name from title
+Pass	dfn expecting name to be empty
+Pass	ruby expecting name from 2 aria-labelledby refs
+Pass	ruby expecting name from 1 aria-labelledby ref
+Pass	ruby expecting name from aria-label
+Pass	ruby expecting name from title
+Pass	ruby expecting name to be empty
+Pass	hr expecting name from 2 aria-labelledby refs
+Pass	hr expecting name from 1 aria-labelledby ref
+Pass	hr expecting name from aria-label
+Pass	hr expecting name from title
+Pass	hr expecting name to be empty
+Pass	abbr expecting name from 2 aria-labelledby refs
+Pass	abbr expecting name from 1 aria-labelledby ref
+Pass	abbr expecting name from aria-label
+Pass	abbr expecting name from title
+Pass	abbr expecting name to be empty
+Pass	b expecting name from 2 aria-labelledby refs
+Pass	b expecting name from 1 aria-labelledby ref
+Pass	b expecting name from aria-label
+Pass	b expecting name from title
+Pass	b expecting name to be empty
+Pass	bdi expecting name from 2 aria-labelledby refs
+Pass	bdi expecting name from 1 aria-labelledby ref
+Pass	bdi expecting name from aria-label
+Pass	bdi expecting name from title
+Pass	bdi expecting name to be empty
+Pass	bdo expecting name from 2 aria-labelledby refs
+Pass	bdo expecting name from 1 aria-labelledby ref
+Pass	bdo expecting name from aria-label
+Pass	bdo expecting name from title
+Pass	bdo expecting name to be empty
+Pass	br expecting name from 2 aria-labelledby refs
+Pass	br expecting name from 1 aria-labelledby ref
+Pass	br expecting name from aria-label
+Pass	br expecting name from title
+Pass	br expecting name to be empty
+Pass	cite expecting name from 2 aria-labelledby refs
+Pass	cite expecting name from 1 aria-labelledby ref
+Pass	cite expecting name from aria-label
+Pass	cite expecting name from title
+Pass	cite expecting name to be empty
+Pass	code expecting name from 2 aria-labelledby refs
+Pass	code expecting name from 1 aria-labelledby ref
+Pass	code expecting name from aria-label
+Pass	code expecting name from title
+Pass	code expecting name to be empty
+Pass	em expecting name from 2 aria-labelledby refs
+Pass	em expecting name from 1 aria-labelledby ref
+Pass	em expecting name from aria-label
+Pass	em expecting name from title
+Pass	em expecting name to be empty
+Pass	i expecting name from 2 aria-labelledby refs
+Pass	i expecting name from 1 aria-labelledby ref
+Pass	i expecting name from aria-label
+Pass	i expecting name from title
+Pass	i expecting name to be empty
+Pass	kbd expecting name from 2 aria-labelledby refs
+Pass	kbd expecting name from 1 aria-labelledby ref
+Pass	kbd expecting name from aria-label
+Pass	kbd expecting name from title
+Pass	kbd expecting name to be empty
+Pass	mark expecting name from 2 aria-labelledby refs
+Pass	mark expecting name from 1 aria-labelledby ref
+Pass	mark expecting name from aria-label
+Pass	mark expecting name from title
+Pass	mark expecting name to be empty
+Pass	q expecting name from 2 aria-labelledby refs
+Pass	q expecting name from 1 aria-labelledby ref
+Pass	q expecting name from aria-label
+Pass	q expecting name from title
+Pass	q expecting name to be empty
+Pass	rp expecting name from 2 aria-labelledby refs
+Pass	rp expecting name from 1 aria-labelledby ref
+Pass	rp expecting name from aria-label
+Pass	rp expecting name from title
+Pass	rp expecting name to be empty
+Pass	rt expecting name from 2 aria-labelledby refs
+Pass	rt expecting name from 1 aria-labelledby ref
+Pass	rt expecting name from aria-label
+Pass	rt expecting name from title
+Pass	rt expecting name to be empty
+Pass	s expecting name from 2 aria-labelledby refs
+Pass	s expecting name from 1 aria-labelledby ref
+Pass	s expecting name from aria-label
+Pass	s expecting name from title
+Pass	s expecting name to be empty
+Pass	samp expecting name from 2 aria-labelledby refs
+Pass	samp expecting name from 1 aria-labelledby ref
+Pass	samp expecting name from aria-label
+Pass	samp expecting name from title
+Pass	samp expecting name to be empty
+Pass	small expecting name from 2 aria-labelledby refs
+Pass	small expecting name from 1 aria-labelledby ref
+Pass	small expecting name from aria-label
+Pass	small expecting name from title
+Pass	small expecting name to be empty
+Pass	strong expecting name from 2 aria-labelledby refs
+Pass	strong expecting name from 1 aria-labelledby ref
+Pass	strong expecting name from aria-label
+Pass	strong expecting name from title
+Pass	strong expecting name to be empty
+Pass	sub expecting name from 2 aria-labelledby refs
+Pass	sub expecting name from 1 aria-labelledby ref
+Pass	sub expecting name from aria-label
+Pass	sub expecting name from title
+Pass	sub expecting name to be empty
+Pass	sup expecting name from 2 aria-labelledby refs
+Pass	sup expecting name from 1 aria-labelledby ref
+Pass	sup expecting name from aria-label
+Pass	sup expecting name from title
+Pass	sup expecting name to be empty
+Pass	time expecting name from 2 aria-labelledby refs
+Pass	time expecting name from 1 aria-labelledby ref
+Pass	time expecting name from aria-label
+Pass	time expecting name from title
+Pass	time expecting name to be empty
+Pass	u expecting name from 2 aria-labelledby refs
+Pass	u expecting name from 1 aria-labelledby ref
+Pass	u expecting name from aria-label
+Pass	u expecting name from title
+Pass	u expecting name to be empty
+Pass	var expecting name from 2 aria-labelledby refs
+Pass	var expecting name from 1 aria-labelledby ref
+Pass	var expecting name from aria-label
+Pass	var expecting name from title
+Pass	var expecting name to be empty
+Pass	wbr expecting name from 2 aria-labelledby refs
+Pass	wbr expecting name from 1 aria-labelledby ref
+Pass	wbr expecting name from aria-label
+Pass	wbr expecting name from title
+Pass	wbr expecting name to be empty

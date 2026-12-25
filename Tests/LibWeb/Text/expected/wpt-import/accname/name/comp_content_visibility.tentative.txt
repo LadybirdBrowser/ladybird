@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 6 tests
+
+3 Pass
+3 Fail
+Fail	Label: HTML heading element under content-visibility auto condition
+Fail	Label: HTML button element under content-visibility auto condition
+Fail	Label: HTML link element under content-visibility auto condition
+Pass	Role: HTML heading element under content-visibility auto condition
+Pass	Role: HTML button element under content-visibility auto condition
+Pass	Role: HTML link element under content-visibility auto condition

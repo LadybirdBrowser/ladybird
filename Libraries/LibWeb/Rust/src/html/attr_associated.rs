@@ -30,7 +30,6 @@ use crate::dom::rare_extras::RarerExtras;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::strings::BorrowedString;
-use crate::dom::tree_version::bump_dom_tree_version;
 use crate::html::document_accessibility;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
@@ -241,14 +240,9 @@ fn set_explicitly_set_attr_elements(
     attribute: ReflectedElementsAttribute,
     elements: Option<Box<[WeakElement]>>,
 ) {
-    let mut had_elements = false;
     if let Some(references) = rarer_extras(element).and_then(|extras| extras.aria_references.get(target)) {
-        let mut entries = references.elements.borrow_mut();
-        let count = entries.len();
-        entries.retain(|(name, _)| *name != attribute);
-        had_elements = entries.len() != count;
+        references.elements.borrow_mut().retain(|(name, _)| *name != attribute);
     }
-    let has_elements = elements.is_some();
     if let Some(elements) = elements {
         ensure_rare_extras(main_thread, element)
             .ensure_rarer()
@@ -257,10 +251,6 @@ fn set_explicitly_set_attr_elements(
             .elements
             .borrow_mut()
             .push((attribute, elements));
-    }
-    // NB: The elements that ARIA attributes refer to are cached per DOM tree version, see document_accessibility.rs.
-    if had_elements || has_elements {
-        bump_dom_tree_version(main_thread, element);
     }
 }
 

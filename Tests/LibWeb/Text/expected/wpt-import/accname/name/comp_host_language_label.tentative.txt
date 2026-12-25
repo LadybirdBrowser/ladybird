@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	html: label[for][role=none]
+Pass	html: label[role=none] encapsulation
+Pass	html:label[for]+input[role=none] (role invalidated due to focusability)
+Pass	html: label>input[role=none] (with label encapsulation, role invalidated due to focusability)
+Pass	html: label[for][role=none]+input[role=none] (role invalidated due to focusability)
+Pass	html: label[role=none]>input[role=none] (with label encapsulation, role invalidated due to focusability)
+Pass	svg: svg>circle>title[role=none] (role none set on title doesn't affect circle acc name)
+Pass	html: fieldset>legend[role=none] (role none set on legend doesn't affect fieldset acc name)
+Pass	html: table>caption[role=none] (role none set on caption doesn't affect table acc name)

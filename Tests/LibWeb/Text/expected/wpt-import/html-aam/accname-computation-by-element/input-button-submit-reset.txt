@@ -1,0 +1,29 @@
+Harness status: OK
+
+Found 23 tests
+
+22 Pass
+1 Fail
+Pass	input[type="button"] expecting name from 2 aria-labelledby refs
+Pass	input[type="button"] expecting name from 1 aria-labelledby ref
+Pass	input[type="button"] expecting name from aria-label
+Pass	input[type="button"] expecting name from 2 labels
+Pass	input[type="button"] expecting name from 1 label
+Pass	input[type="button"] expecting name from encapsulating label
+Pass	input[type="button"] expecting name from value
+Fail	input[type="button"] expecting name from title
+Pass	input[type="button"] expecting name to be empty
+Pass	input[type="submit"] expecting name from 2 aria-labelledby refs
+Pass	input[type="submit"] expecting name from 1 aria-labelledby ref
+Pass	input[type="submit"] expecting name from aria-label
+Pass	input[type="submit"] expecting name from 2 labels
+Pass	input[type="submit"] expecting name from 1 label
+Pass	input[type="submit"] expecting name from encapsulating label
+Pass	input[type="submit"] expecting name from value
+Pass	input[type="reset"] expecting name from 2 aria-labelledby refs
+Pass	input[type="reset"] expecting name from 1 aria-labelledby ref
+Pass	input[type="reset"] expecting name from aria-label
+Pass	input[type="reset"] expecting name from 2 labels
+Pass	input[type="reset"] expecting name from 1 label
+Pass	input[type="reset"] expecting name from encapsulating label
+Pass	input[type="reset"] expecting name from value

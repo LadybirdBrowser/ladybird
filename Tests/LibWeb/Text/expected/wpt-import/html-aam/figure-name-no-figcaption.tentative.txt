@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 9 tests
+
+8 Pass
+1 Fail
+Pass	figure with figcaption - no name
+Pass	figure with figcaption and aria-label
+Pass	figure with figcaption and aria-labelledby pointing to another element
+Pass	figure with aria-labelledby pointing to figcaption
+Pass	figure with figcaption and title
+Pass	figure with figcaption and img without alt
+Fail	img without alt within a figure with figcaption
+Pass	img without alt but with title within a figure with figcaption
+Pass	img without alt within a figure with figcaption, and with other flow content within the figure

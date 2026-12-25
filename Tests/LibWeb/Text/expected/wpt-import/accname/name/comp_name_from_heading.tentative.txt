@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 6 tests
+
+1 Pass
+5 Fail
+Fail	alertdialog role, name from heading
+Fail	article role, name from heading
+Fail	dialog role, name from heading
+Pass	group role, verify name is NOT from heading
+Fail	native dialog element, name from heading
+Fail	article role, name from DFS heading

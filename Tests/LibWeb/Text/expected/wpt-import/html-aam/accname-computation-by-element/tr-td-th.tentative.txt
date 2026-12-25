@@ -1,0 +1,36 @@
+Harness status: OK
+
+Found 30 tests
+
+24 Pass
+6 Fail
+Pass	tr expecting name from 2 aria-labelledby refs
+Pass	tr expecting name from 1 aria-labelledby ref
+Pass	tr expecting name from aria-label
+Fail	tr expecting name from title
+Fail	tr expecting name to be empty
+Pass	th expecting name from 2 aria-labelledby refs
+Pass	th expecting name from 1 aria-labelledby ref
+Pass	th expecting name from aria-label
+Fail	th expecting name from title
+Fail	th expecting name to be empty
+Pass	td expecting name from 2 aria-labelledby refs
+Pass	td expecting name from 1 aria-labelledby ref
+Pass	td expecting name from aria-label
+Fail	td expecting name from title
+Fail	td expecting name to be empty
+Pass	thead expecting name from 2 aria-labelledby refs
+Pass	thead expecting name from 1 aria-labelledby ref
+Pass	thead expecting name from aria-label
+Pass	thead expecting name from title
+Pass	thead expecting name to be empty
+Pass	tbody expecting name from 2 aria-labelledby refs
+Pass	tbody expecting name from 1 aria-labelledby ref
+Pass	tbody expecting name from aria-label
+Pass	tbody expecting name from title
+Pass	tbody expecting name to be empty
+Pass	tfoot expecting name from 2 aria-labelledby refs
+Pass	tfoot expecting name from 1 aria-labelledby ref
+Pass	tfoot expecting name from aria-label
+Pass	tfoot expecting name from title
+Pass	tfoot expecting name to be empty
