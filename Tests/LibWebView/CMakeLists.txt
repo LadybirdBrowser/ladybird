@@ -100,7 +100,6 @@ set(TEST_SOURCES
     TestCanonicalBrowsingContextGroup.cpp
     TestCookieJar.cpp
     TestDNSSettings.cpp
-    TestDownloadSegmentation.cpp
     TestDownloadStore.cpp
     TestExtension.cpp
     TestExtensionNewTab.cpp

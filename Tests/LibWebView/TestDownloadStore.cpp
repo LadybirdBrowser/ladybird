@@ -8,6 +8,7 @@
 #include <LibDatabase/Database.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/DownloadStore.h>
+#include <LibWebView/FileDownloader.h>
 
 static NonnullRefPtr<Database::Database> create_database()
 {
@@ -318,4 +319,38 @@ TEST_CASE(migrating_an_already_migrated_schema_is_a_no_op)
     EXPECT_EQ(MUST(WebView::DownloadStore::migrate_schema(database)), Database::MigrationOutcome::Success);
     EXPECT_EQ(MUST(WebView::DownloadStore::migrate_schema(database)), Database::MigrationOutcome::Success);
     EXPECT_EQ(MUST(WebView::DownloadStore::migrate_schema(database, Database::MigrationMode::CheckOnly)), Database::MigrationOutcome::Success);
+}
+
+TEST_CASE(estimated_time_remaining)
+{
+    WebView::FileDownloader::Download download {
+        .id = 1,
+        .is_private = WebView::IsPrivate::No,
+        .url = URL::about_blank(),
+        .destination = LexicalPath { "/tmp/file"sv },
+        .status = WebView::FileDownloader::DownloadStatus::InProgress,
+        .downloaded_size = 400,
+        .total_size = 1000,
+        .error = {},
+        .can_resume = true,
+        .bytes_per_second = {},
+        .is_waiting_to_retry = false,
+        .created_time = {},
+    };
+
+    EXPECT(!download.estimated_time_remaining().has_value());
+
+    download.bytes_per_second = 100;
+    EXPECT_EQ(download.estimated_time_remaining(), AK::Duration::from_seconds(6));
+
+    download.downloaded_size = 1000;
+    EXPECT(!download.estimated_time_remaining().has_value());
+
+    download.downloaded_size = 400;
+    download.total_size = {};
+    EXPECT(!download.estimated_time_remaining().has_value());
+
+    download.total_size = 1000;
+    download.bytes_per_second = 0;
+    EXPECT(!download.estimated_time_remaining().has_value());
 }
