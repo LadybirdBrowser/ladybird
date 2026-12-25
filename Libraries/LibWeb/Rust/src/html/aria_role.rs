@@ -34,7 +34,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{descendant_text_content, flat_tree_parent};
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::editing::algorithms::has_local_name;
-use crate::html::accessible_name::{accessible_name, has_name_without_role_attribute};
+use crate::html::accessible_name::{accessible_name, has_name_from_author};
 use crate::html::aria_attributes::{
     append_elements_referred_to, has_global_aria_attribute, value_or_default_semantics,
 };
@@ -816,7 +816,7 @@ fn svg_default_role(main_thread: &mut MainThread<'_>, element: NodeRef, lookup: 
 }
 
 /// The default ARIA role of `element`, where it has one. Runs no script.
-pub(crate) fn element_default_role(
+fn element_default_role(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     lookup: &mut RoleLookup,
@@ -1054,7 +1054,7 @@ fn role_from_role_value(
         if source == RoleSource::RoleAttribute
             && (role == Role::form || role == Role::region)
             && !match lookup.name_check {
-                NameCheck::ComputedName => has_name_without_role_attribute(main_thread, element),
+                NameCheck::ComputedName => has_name_from_author(main_thread, element),
                 NameCheck::NamingAttributes => has_naming_attribute(main_thread, element),
             }
         {
