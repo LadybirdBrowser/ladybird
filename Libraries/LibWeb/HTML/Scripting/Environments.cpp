@@ -10,7 +10,6 @@
 #include <AK/Atomic.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibGC/WeakInlines.h>
 #include <LibURL/InternalURLs.h>
 #include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -20,7 +19,6 @@
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
-#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
@@ -58,19 +56,6 @@ bool web_html_is_scripting_disabled(EnvironmentSettingsObject&);
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
 size_t const web_html_environment_settings_object_realm_execution_context_offset = EnvironmentSettingsObject::realm_execution_context_offset();
 }
-
-GC_DEFINE_ALLOCATOR(Environment);
-
-Environment::Environment(EnvironmentId id, URL::URL creation_url, Optional<URL::URL> top_level_creation_url, Optional<URL::Origin> top_level_origin, GC::Ptr<BrowsingContext> target_browsing_context)
-    : id(move(id))
-    , creation_url(move(creation_url))
-    , top_level_creation_url(move(top_level_creation_url))
-    , top_level_origin(move(top_level_origin))
-    , target_browsing_context(target_browsing_context)
-{
-}
-
-Environment::~Environment() = default;
 
 static EnvironmentSettingsObjectAddress allocate_an_address()
 {
@@ -354,47 +339,46 @@ EnvironmentSettingsObject& entry_settings_object()
 }
 
 // https://whatpr.org/html/13110/webappapis.html#secure-context
-bool is_secure_context(Environment const& environment)
+bool is_secure_context(EnvironmentSettingsObject const& environment)
 {
     // 1. If environment is an environment settings object, then:
-    if (auto const* environment_settings_object = as_if<EnvironmentSettingsObject>(environment)) {
-        // 1. Let global be environment's global object.
-        auto const& global = environment_settings_object->global_object_impl();
+    // NB: Every environment of an agent is.
+    // 1. Let global be environment's global object.
+    auto const& global = environment.global_object_impl();
 
-        // 2. If global is a WorkerGlobalScope, then:
-        if (auto const* worker = as_if<WorkerGlobalScope>(global)) {
-            // AD-HOC: A service worker has no owners. Its registration requires a secure context and a potentially
-            //         trustworthy script origin, so it is one.
-            if (is<ServiceWorker::ServiceWorkerGlobalScope>(*worker))
-                return true;
-
-            // 1. If global's owner set[0]'s relevant settings object is a secure context, then return true.
-            // NOTE: We only need to check the 0th item since they will necessarily all be consistent.
-            if (worker->owner_is_secure_context(0))
-                return true;
-
-            // 2. Return false.
-            return false;
-        }
-
-        // 3. If global is a WorkletGlobalScope, then return true.
-        // NOTE: Worklets can only be created in secure contexts.
-        if (is<WorkletGlobalScope>(global))
+    // 2. If global is a WorkerGlobalScope, then:
+    if (auto const* worker = as_if<WorkerGlobalScope>(global)) {
+        // AD-HOC: A service worker has no owners. Its registration requires a secure context and a potentially
+        //         trustworthy script origin, so it is one.
+        if (is<ServiceWorker::ServiceWorkerGlobalScope>(*worker))
             return true;
+
+        // 1. If global's owner set[0]'s relevant settings object is a secure context, then return true.
+        // NOTE: We only need to check the 0th item since they will necessarily all be consistent.
+        if (worker->owner_is_secure_context(0))
+            return true;
+
+        // 2. Return false.
+        return false;
     }
+
+    // 3. If global is a WorkletGlobalScope, then return true.
+    // NOTE: Worklets can only be created in secure contexts.
+    if (is<WorkletGlobalScope>(global))
+        return true;
 
     // NB: LibWebCommon runs the remaining steps, which the UI process also needs.
     return is_secure_context(environment.top_level_creation_url.value(), environment.top_level_origin);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#non-secure-context
-bool is_non_secure_context(Environment const& environment)
+bool is_non_secure_context(EnvironmentSettingsObject const& environment)
 {
     // An environment is a non-secure context if it is not a secure context.
     return !is_secure_context(environment);
 }
 
-SerializedEnvironment Environment::serialized_environment() const
+SerializedEnvironment EnvironmentSettingsObject::serialized_environment() const
 {
     return SerializedEnvironment {
         .creation_url = creation_url,

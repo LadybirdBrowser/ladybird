@@ -7,7 +7,6 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/Scripting/WorkletEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/WorkletGlobalScope.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
@@ -42,7 +41,6 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
         move(inherited_api_base_url), outside_settings.origin(), outside_settings.has_cross_site_ancestor(),
         inherited_policy_container, outside_settings.cross_origin_isolated_capability(), outside_settings.agent_cluster_id(),
         outside_settings.agent_cluster_cross_origin_isolation_mode(), outside_settings.time_origin());
-    settings_object->target_browsing_context = nullptr;
 
     // 6. Set settings object's id to a new unique opaque string, creation URL to inheritedAPIBaseURL, top-level
     //    creation URL to null, target browsing context to null, and active service worker to null.

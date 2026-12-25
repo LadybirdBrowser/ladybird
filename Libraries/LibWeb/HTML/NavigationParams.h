@@ -55,9 +55,6 @@ struct NavigationParams : GC::Cell {
     // AD-HOC: The unsafe shared current time from before navigable's active document unloaded.
     Optional<double> unsafe_navigation_start_time;
 
-    // A window environment reserved during the fetch takes over this target browsing context.
-    GC::Ptr<BrowsingContext> reserved_environment_target_browsing_context;
-
     // null or an algorithm accepting a Document, once it has been created
     GC::Ptr<GC::Function<void(DOM::Document&)>> commit_early_hints { nullptr };
 

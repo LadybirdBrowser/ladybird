@@ -62,7 +62,6 @@ void NavigationParams::visit_edges(Visitor& visitor)
     visitor.visit(response);
     visitor.visit(commit_early_hints);
     visitor.visit(window_to_reuse);
-    visitor.visit(reserved_environment_target_browsing_context);
     visitor.visit(browsing_context);
 }
 

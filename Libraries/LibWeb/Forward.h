@@ -590,7 +590,6 @@ enum class SelectionDirection : u8;
 
 struct Agent;
 class ScriptAbortHandle;
-struct Environment;
 struct EnvironmentSettingsObject;
 struct NavigationParams;
 struct PreparedNavigation;

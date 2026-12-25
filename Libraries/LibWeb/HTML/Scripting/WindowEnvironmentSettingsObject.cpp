@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
@@ -39,7 +38,7 @@ void WindowEnvironmentSettingsObject::visit_edges(GC::Cell::Visitor& visitor)
 }
 
 // https://html.spec.whatwg.org/multipage/window-object.html#set-up-a-window-environment-settings-object
-void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation_url, GC::Ref<GC::Cell> execution_context, GC::Ptr<BrowsingContext> target_browsing_context, URL::URL top_level_creation_url, URL::Origin top_level_origin, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, Optional<EnvironmentId> environment_id)
+void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation_url, GC::Ref<GC::Cell> execution_context, URL::URL top_level_creation_url, URL::Origin top_level_origin, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, Optional<EnvironmentId> environment_id)
 {
     // 1. Let realm be the value of execution context's Realm component.
     // 2. Let window be realm's global object.
@@ -56,13 +55,12 @@ void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation
     //    1. Set settings object's id to reservedEnvironment's id, target browsing context to reservedEnvironment's
     //       target browsing context, and active service worker to reservedEnvironment's active service worker.
     //    2. Set reservedEnvironment's id to the empty string.
-    // NB: The Hub sends the reserved environment's ID and the agent already holds its target browsing context. The
-    //     document's initialization sets the active service worker.
+    // NB: The Hub sends the reserved environment's ID, and the document's initialization sets the active service worker.
+    //     Nothing reads the target browsing context of a settings object.
     // 5. Otherwise, set settings object's id to a new unique opaque string, settings object's target browsing context
     //    to null, and settings object's active service worker to null.
     // NB: The Hub can also assign an ID without reserving the environment.
     settings_object->id = environment_id.has_value() ? environment_id.release_value() : EnvironmentId::generate();
-    settings_object->target_browsing_context = target_browsing_context;
 
     // 6. Set settings object's creation URL to creationURL,
     //    settings object's top-level creation URL to topLevelCreationURL,

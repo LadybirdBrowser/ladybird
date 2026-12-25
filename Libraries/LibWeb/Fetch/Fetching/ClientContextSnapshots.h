@@ -32,9 +32,9 @@ namespace Web::Fetch::Fetching {
 [[nodiscard]] bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const&);
 
 [[nodiscard]] WEB_API NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject&);
-[[nodiscard]] WEB_API NonnullRefPtr<Infrastructure::ReservedClientContextSnapshot const> snapshot_reserved_client_context(HTML::Environment const&);
+[[nodiscard]] WEB_API NonnullRefPtr<Infrastructure::ReservedClientContextSnapshot const> snapshot_reserved_client_context(HTML::EnvironmentSettingsObject const&);
 
-[[nodiscard]] WEB_API Optional<Infrastructure::NetworkPartitionKey> determine_the_network_partition_key(HTML::Environment const&);
+[[nodiscard]] WEB_API Optional<Infrastructure::NetworkPartitionKey> determine_the_network_partition_key(HTML::EnvironmentSettingsObject const&);
 [[nodiscard]] String environment_default_user_agent_value(LoaderConfig const&, HTML::EnvironmentSettingsObject const&);
 
 }
