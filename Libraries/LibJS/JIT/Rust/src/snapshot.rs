@@ -1240,6 +1240,11 @@ intrinsics! {
     //     keyed get gives, and the length of arrays. A data property
     //     has its value whatever the receiver is.
     ReflectGet: helper(Value; [Value, Value] => Lookup, reads(NAMED | ELEMENTS_AND_COUNTS));
+    /// The value of an index of a host object that its class answers for, like an item of a collection.
+    // NB: The helper declines for other objects, and for indices that the class has no value for, which may be
+    //     found on the prototype chain. The class runs no code of the page, but may make the object that is the
+    //     value, whose prototype may be new too.
+    HostObjectIndexedValue: helper(Value; [Int32 { absent: None }] => Value, reads(ALL), writes(NAMED | HOST_FIELDS));
     /// `Error.isError`.
     // NB: Whether an object is an error never changes, so the helper
     //     reads nothing and never declines.

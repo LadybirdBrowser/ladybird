@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+
+        // Every render replaces the elements, so that each read finds an item without a wrapper.
+        function collectIds(list) {
+            const ids = [];
+            for (let i = 0, item; (item = list[i]) !== undefined; ++i) ids.push(item.id);
+            return ids.join();
+        }
+
+        const live = container.getElementsByTagName("*");
+        const results = new Set();
+        for (let render = 0; render < 400; ++render) {
+            container.innerHTML = `<p id="a"><b id="b"></b></p><i id="c"></i>`;
+            results.add(collectIds(live));
+            results.add(collectIds(container.querySelectorAll("*")));
+        }
+        println(`ids: ${[...results].join(" | ")}`);
+
+        println(`same item twice: ${live[1] === live[1]}, ${live[1] === container.querySelector("b")}`);
+        println(`after removal: ${(container.firstChild.remove(), collectIds(live))}`);
+        println(`empty: "${(container.replaceChildren(), collectIds(live))}"`);
+
+        println(`array: ${collectIds([{ id: "x" }, { id: "y" }])}`);
+        println(`array-like: ${collectIds({ 0: { id: "z" } })}`);
+        println(`tokens: ${collectIds(Object.assign(document.createElement("p"), { className: "one two" }).classList)}`);
+
+        HTMLCollection.prototype[1] = { id: "from the prototype" };
+        container.innerHTML = `<p id="a"></p>`;
+        println(`index on the prototype: ${collectIds(live)}`);
+        delete HTMLCollection.prototype[1];
+
+        try {
+            collectIds(null);
+        } catch (error) {
+            println(`null: ${error.name}`);
+        }
+    });
+</script>

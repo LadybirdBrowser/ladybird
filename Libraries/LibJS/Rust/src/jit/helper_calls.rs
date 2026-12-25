@@ -343,6 +343,7 @@ jit_intrinsics! {
         ReflectHas: native(reflect_object::HAS_FUNCTION);
         ReflectOwnKeys: native(reflect_object::OWN_KEYS_FUNCTION) helper(reflect_own_keys);
         ReflectGet: native(reflect_object::GET_FUNCTION) helper(reflect_get);
+        HostObjectIndexedValue: helper(host_object_indexed_value);
         ErrorIsError: native(error_constructor::IS_ERROR_FUNCTION) helper(error_is_error);
         ObjectIsExtensible: native(object_constructor::IS_EXTENSIBLE_FUNCTION);
         ReflectIsExtensible: native(reflect_object::IS_EXTENSIBLE_FUNCTION);
@@ -888,6 +889,22 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
         Some((value, _)) if !value.is_accessor() => value.0,
         _ => Value::EMPTY.0,
     }
+}
+
+/// The value of the object at the index, if the class of the object answers for its indices and has one, or the empty
+/// value.
+#[jit_abi]
+extern "C" fn host_object_indexed_value(_vm: &Vm, object: u64, index: i32) -> ValueResult {
+    let object = Value::from_bits(object);
+    if !object.is_object() || index < 0 {
+        return ValueResult::DECLINED;
+    }
+    let object = object.as_object();
+    let Some(get_own_index) = object.methods().get_own_index else {
+        return ValueResult::DECLINED;
+    };
+    // NB: Where the class throws, the slow path asks it again and throws what it throws then.
+    get_own_index(&object, index as u32).map_or(ValueResult::DECLINED, |value| ValueResult(value.0))
 }
 
 /// Error.isError(argument).

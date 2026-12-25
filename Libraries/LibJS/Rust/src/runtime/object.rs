@@ -908,7 +908,7 @@ impl Object {
         unsafe { class_at(core::ptr::from_ref(self).cast()) }
     }
 
-    fn methods(&self) -> &'static ObjectMethods {
+    pub(crate) fn methods(&self) -> &'static ObjectMethods {
         self.class()
             .object_methods
             .expect("an object class has internal methods")

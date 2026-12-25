@@ -1,0 +1,9 @@
+ids: a,b,c
+same item twice: true, true
+after removal: c
+empty: ""
+array: x,y
+array-like: z
+tokens: ,
+index on the prototype: a,from the prototype
+null: TypeError

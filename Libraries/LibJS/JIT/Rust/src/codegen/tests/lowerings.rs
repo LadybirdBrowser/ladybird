@@ -3425,6 +3425,17 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         cached_item: 40,
         cached_index: 44,
     };
+    const INDEX_OF_HELPER: i32 = 7;
+    /// Stands in for a class that answers for one index that the inline read misses.
+    #[jit_abi]
+    extern "C" fn host_object_indexed_value(_vm: *mut u64, _object: u64, index: i32) -> u64 {
+        if index == INDEX_OF_HELPER {
+            value::int32(77)
+        } else {
+            value::EMPTY
+        }
+    }
+
     let program = assemble(|_| {
         vec![
             Instruction::Enter,
@@ -3441,6 +3452,10 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
 
     for fallback in [EXITED, MARKER] {
         let (snapshot, compiled) = compile_program(&program, |snapshot| {
+            snapshot.runtime.helper_calls = crate::snapshot::HelperCallAddresses(|intrinsic| match intrinsic {
+                crate::snapshot::Intrinsic::HostObjectIndexedValue => host_object_indexed_value as *const () as u64,
+                _ => 0,
+            });
             snapshot.runtime.direct_indexed_getter = Some(crate::test_zone().alloc(getter));
             snapshot.executables[0].feedback.keyed = snapshot.add(&[KeyedFeedbackSnapshot {
                 bits: keyed_feedback_bits::INT32_INDEX | keyed_feedback_bits::DIRECT_INDEXED_GETTER,
@@ -3474,6 +3489,9 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         for index in [-1, 0, 2, i32::MAX] {
             assert_eq!(read(&object, index), fallback);
         }
+        // NB: Code only asks the class once a site exited, as the inline read is enough for most sites.
+        let answer_of_class = if fallback == MARKER { value::int32(77) } else { EXITED };
+        assert_eq!(read(&object, INDEX_OF_HELPER), answer_of_class);
         object[9] = getter.classes[1];
         assert_eq!(read(&object, 1), object_value(&result));
         object[9] += 1;

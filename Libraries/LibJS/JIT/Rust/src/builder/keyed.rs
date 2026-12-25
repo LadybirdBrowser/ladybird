@@ -324,6 +324,17 @@ impl<'a> GraphBuilder<'a, '_> {
                     reads_past_end: reads_missing_elements,
                 };
                 let element = self.emit(probe, &[object, index], Some(Repr::Tagged));
+                let empty = self.constant(value::EMPTY);
+                let (missed, found) =
+                    self.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[element, empty]);
+                self.block = found;
+                let element = self.refine(BranchCondition::TaggedEquals { equal: true }, false, &[element, empty]);
+                self.end_hot_path(&mut slow_paths, &[element]);
+                // NB: The probe misses for items that have no wrapper yet and for collections that keep no list of
+                //     their items, which walks over new elements meet all the time.
+                self.block = missed;
+                let intrinsic = Intrinsic::HostObjectIndexedValue;
+                let element = self.emit(Op::CallIntrinsic { intrinsic }, &[object, index], Some(Repr::Tagged));
                 let element = self.branch_if_empty(&mut slow_paths, element);
                 self.end_hot_path(&mut slow_paths, &[element]);
             }
