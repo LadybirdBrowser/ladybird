@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @property --length { syntax: "<length>"; inherits: false; initial-value: 7px; }
+    @property --other { syntax: "<length>"; inherits: false; initial-value: 8px; }
+    @property --inheriting { syntax: "<length>"; inherits: true; initial-value: 9px; }
+    #container { font-size: 10px; line-height: 15px; font-family: serif; --inheriting: 5px; --from-parent: 2em; }
+    .pseudo::before { content: "a"; --length: 2em; font-size: var(--length, 30px); }
+    @layer lower, upper;
+    @layer lower { .reverting { font-size: var(--length); } }
+    @layer upper { .reverting { --length: 2em; font-size: revert-layer; } }
+    #sized { container-type: inline-size; width: 100px; }
+    .toggled { --length: 2em; }
+    .toggled.on { font-size: var(--length); }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        const show = (label, element, names, pseudo) => {
+            const style = getComputedStyle(element, pseudo);
+            const values = ["font-size", "line-height", "font-family", ...names].map(name => `${name}: ${style.getPropertyValue(name)}`);
+            println(`${label}: ${values.join(", ")}`);
+        };
+        const cases = [
+            ["fallback", "--length: 2em; font-size: var(--length, 30px)", ["--length"]],
+            ["through an unregistered property", "--length: 2em; --plain: var(--length); font-size: var(--plain)", ["--length", "--plain"]],
+            ["through two registered properties", "--length: var(--other); --other: 2em; font-size: var(--length)", ["--length", "--other"]],
+            ["in a calculation", "--length: calc(1px + 1em); font-size: calc(var(--length) + 1px)", ["--length"]],
+            ["read beside the cycle", "--length: 2em; font-size: var(--length); --other: calc(var(--length) + 1em)", ["--length", "--other"]],
+            ["falling back to what the parent has", "--inheriting: 2em; font-size: var(--inheriting)", ["--inheriting"]],
+            ["taking its unit from the parent", "--length: var(--from-parent); font-size: var(--length)", ["--length"]],
+            ["in a shorthand", "--length: 2em; font: var(--length) monospace", ["--length"]],
+            ["beside a shorthand that lost", "--length: 2em; --family: monospace; font: 20px var(--family); font-size: var(--length)", ["--length"]],
+            ["line height against itself", "--length: 2lh; line-height: var(--length)", ["--length"]],
+            ["line height against the font", "--length: 2em; line-height: var(--length)", ["--length"]],
+            ["fallback that is not taken", "--length: 20px; --other: 2em; font-size: var(--length, var(--other))", ["--length", "--other"]],
+            ["fallback that is taken", "--other: 2em; font-size: var(--none, var(--other))", ["--other"]],
+            ["line height with a condition on the font", "font-size: 20px; --length: 2lh; line-height: if(style(1em = 20px): 30px; else: var(--length))", ["--length"]],
+            ["through a condition", "--flag: 1; --length: if(style(--flag: 1): 2em; else: 1px); font-size: var(--length)", ["--length"]],
+            ["through a condition that is not met", "--flag: 0; --length: if(style(--flag: 1): 2em; else: 1px); font-size: var(--length)", ["--length"]],
+            ["line height through a condition on the font", "font-size: 20px; --length: if(style(1em = 10px): 2lh; else: 30px); line-height: var(--length)", ["--length"]],
+            ["through an attribute", "--length: attr(data-length type(<length>)); font-size: var(--length)", ["--length"]],
+            ["not substituted", "--length: 2em; font-size: 20px", ["--length"]],
+            ["not registered", "--plain: 2em; font-size: var(--plain)", ["--plain"]],
+        ];
+        for (const [label, css, names] of cases) {
+            const element = document.createElement("div");
+            element.dataset.length = "2em";
+            element.style.cssText = css;
+            container.append(element);
+            show(label, element, names);
+            element.remove();
+        }
+
+        const pseudo = document.createElement("div");
+        pseudo.className = "pseudo";
+        const toggled = document.createElement("div");
+        toggled.className = "toggled";
+        container.append(pseudo, toggled);
+        show("pseudo-element", pseudo, ["--length"], "::before");
+        show("no cycle yet", toggled, ["--length"]);
+        toggled.classList.add("on");
+        show("with a cycle", toggled, ["--length"]);
+        toggled.style.setProperty("--length", "20px");
+        show("without its unit", toggled, ["--length"]);
+        toggled.style.removeProperty("--length");
+        show("with its unit again", toggled, ["--length"]);
+        toggled.classList.remove("on");
+        show("no cycle any more", toggled, ["--length"]);
+        toggled.style.cssText = "--length: var(--from-parent); font-size: var(--length)";
+        show("with the unit of the parent", toggled, ["--length"]);
+        container.style.setProperty("--from-parent", "20px");
+        show("without the unit of the parent", toggled, ["--length"]);
+        toggled.remove();
+
+        const reverting = document.createElement("div");
+        reverting.className = "reverting";
+        container.append(reverting);
+        show("below a reverting declaration", reverting, ["--length"]);
+        reverting.remove();
+
+        // Whether the option an element draws for its line height is the one on a cycle decides whether there is one.
+        let consistent = 0;
+        for (let i = 0; i < 20; ++i) {
+            const drawing = document.createElement("div");
+            container.append(drawing);
+            drawing.style.cssText = "--length: 2px; line-height: random-item(property-scoped element-scoped, 30px, var(--length))";
+            const drawsLength = getComputedStyle(drawing).lineHeight === "2px";
+            drawing.style.setProperty("--length", "2lh");
+            const style = getComputedStyle(drawing);
+            const values = `${style.lineHeight} ${style.getPropertyValue("--length")}`;
+            if (values === (drawsLength ? "15px 7px" : "30px 60px"))
+                ++consistent;
+            drawing.remove();
+        }
+        println(`elements with a cycle only where they draw it: ${consistent} of 20`);
+
+        const animated = document.createElement("div");
+        animated.style.cssText = "--length: 2em; font-size: var(--length)";
+        container.append(animated);
+        const animation = animated.animate({ "--length": ["5px", "15px"] }, 1000);
+        animation.pause();
+        show("animated without its unit", animated, ["--length"]);
+        animation.currentTime = 500;
+        show("animated further", animated, ["--length"]);
+        animation.cancel();
+        show("not animated any more", animated, ["--length"]);
+
+        // An animated font takes the place of the declared one, so there is no cycle, until the animation is gone.
+        const fontAnimation = animated.animate({ fontSize: ["20px", "40px"] }, 1000);
+        fontAnimation.pause();
+        show("with an animated font", animated, ["--length"]);
+        animated.style.lineHeight = "25px";
+        show("with an animated font and another line height", animated, ["--length"]);
+        fontAnimation.cancel();
+        show("without the animated font", animated, ["--length"]);
+        animated.remove();
+
+        const sized = document.createElement("div");
+        sized.id = "sized";
+        const contained = document.createElement("div");
+        contained.style.cssText = "--length: 2em; font-size: if(style(10cqw = 10px): var(--length); else: 30px)";
+        sized.append(contained);
+        container.append(sized);
+        show("cycle in a container of 100px", contained, ["--length"]);
+        sized.style.width = "200px";
+        show("no cycle in one of 200px", contained, ["--length"]);
+        sized.style.width = "100px";
+        show("cycle in one of 100px again", contained, ["--length"]);
+        sized.remove();
+        pseudo.remove();
+    });
+</script>

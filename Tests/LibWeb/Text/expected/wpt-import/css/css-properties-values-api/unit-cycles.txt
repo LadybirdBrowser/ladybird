@@ -1,0 +1,32 @@
+Harness status: OK
+
+Found 27 tests
+
+27 Pass
+Pass	Font-dependent unregistered variables can be used in font-size
+Pass	Registered universal variables referencing font-dependent units can be used in font-size
+Pass	Font-dependent unregistered variables referencing env() can be used in font-size
+Pass	Non-font-dependent variables can be used in font-size
+Pass	Lengths with em units may not be referenced from font-size
+Pass	Lengths with ex units may not be referenced from font-size
+Pass	Lengths with ch units may not be referenced from font-size
+Pass	Lengths with lh units may not be referenced from font-size
+Pass	Lengths with rem units may be referenced from font-size on non-root element
+Pass	Lengths with rem units may not be referenced from font-size on root element
+Pass	Lengths with lh units may not be referenced from line-height
+Pass	Fallback may not use font-relative units
+Pass	Fallback may not use line-height-relative units
+Pass	Fallback not triggered while inside em unit cycle
+Pass	Fallback not triggered while inside ex unit cycle
+Pass	Fallback not triggered while inside ch unit cycle
+Pass	Fallback not triggered while inside rem unit cycle on root element
+Pass	Fallback not triggered while inside lh unit cycle
+Pass	Lengths with em units are detected via var references
+Pass	Lengths with ex units are detected via var references
+Pass	Lengths with ch units are detected via var references
+Pass	Lengths with rem units are detected via var references
+Pass	Lengths with lh units are detected via var references
+Pass	Inherited lengths with em units may be used
+Pass	Inherited lengths with ex units may be used
+Pass	Inherited lengths with ch units may be used
+Pass	Inherited lengths with lh units may be used
