@@ -582,6 +582,36 @@ impl Utf16String {
         result
     }
 
+    /// Creates a string of `length` ASCII code units from its pieces, which come in order from the last one to the first,
+    /// copying each piece into the string's storage directly. Returns None once a piece is not ASCII, and for lengths
+    /// that AK stores without an allocation.
+    pub fn from_ascii_pieces_in_reverse<'a>(
+        length: usize,
+        pieces: impl IntoIterator<Item = Utf16StringUnits<'a>>,
+    ) -> Option<Self> {
+        if length < size_of::<usize>() {
+            return None;
+        }
+        let result = Self::create_uninitialized(length, StorageKind::one_byte(true));
+        let storage = result.long_storage();
+        let mut start = length;
+        for piece in pieces {
+            let Utf16StringUnits::Ascii(units) = piece else {
+                return None;
+            };
+            start = start
+                .checked_sub(units.len())
+                .expect("the pieces add up to the length of the string");
+            // SAFETY: The allocation has space for `length` bytes, and the piece fits in front of those written so far.
+            unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), storage.add(start), units.len()) };
+        }
+        assert_eq!(start, 0, "the pieces add up to the length of the string");
+        // SAFETY: Every byte of the allocation is written.
+        let bytes = unsafe { crate::slice_from_raw_parts(storage.cast_const(), length) };
+        assert!(bytes.is_ascii(), "the ASCII pieces are ASCII");
+        Some(result)
+    }
+
     /// Creates a string in AK's native representation from `pieces` one after the other, choosing canonical one-byte
     /// storage when every code unit is at most U+00FF and UTF-16 storage otherwise, and writing directly into the
     /// string's storage in a single allocation.
