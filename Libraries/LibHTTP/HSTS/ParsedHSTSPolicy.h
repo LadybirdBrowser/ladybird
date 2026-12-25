@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
 #include <LibIPC/Forward.h>
@@ -23,6 +24,9 @@ struct ParsedHSTSPolicy {
 };
 
 Optional<ParsedHSTSPolicy> parse_header(StringView header_value);
+
+// The form in which domain names are compared: in lowercase, and without the dot that ends a fully qualified name.
+String canonicalize_domain_name(StringView);
 
 }
 

@@ -36,6 +36,26 @@ TEST_CASE(superdomain_not_matched_without_include_subdomains)
     EXPECT(!store->is_known_hsts_host("sub.example.test"sv));
 }
 
+TEST_CASE(fully_qualified_name_matches_with_and_without_its_trailing_dot)
+{
+    auto store = WebView::HSTSStore::create();
+    store->store_policy("example.test"_string, HTTP::HSTS::ParsedHSTSPolicy { AK::Duration::from_seconds(3600), true });
+    EXPECT(store->is_known_hsts_host("example.test."sv));
+    EXPECT(store->is_known_hsts_host("EXAMPLE.test.."sv));
+    EXPECT(store->is_known_hsts_host("sub.example.test."sv));
+    EXPECT(!store->is_known_hsts_host("notexample.test."sv));
+    EXPECT(!store->is_known_hsts_host("."sv));
+
+    store->store_policy("example.test."_string, HTTP::HSTS::ParsedHSTSPolicy { AK::Duration::zero(), false });
+    EXPECT(!store->is_known_hsts_host("example.test"sv));
+    EXPECT(!store->is_known_hsts_host("example.test."sv));
+
+    store->store_policy("other.test."_string, HTTP::HSTS::ParsedHSTSPolicy { AK::Duration::from_seconds(3600), false });
+    EXPECT(store->is_known_hsts_host("other.test"sv));
+    EXPECT(store->is_known_hsts_host("other.test."sv));
+    EXPECT(!store->is_known_hsts_host("sub.other.test."sv));
+}
+
 TEST_CASE(unknown_host_is_not_hsts_known)
 {
     auto store = WebView::HSTSStore::create();
@@ -74,6 +94,71 @@ TEST_CASE(persisted_policies_round_trip_on_fresh_database)
 
     auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
     EXPECT(store->is_known_hsts_host("example.test"sv));
+}
+
+TEST_CASE(policies_saved_under_a_name_with_a_trailing_dot_still_apply)
+{
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(WebView::HSTSStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+
+    auto insert = TRY_OR_FAIL(database->prepare_statement("INSERT INTO HSTSPolicies VALUES (?, ?, ?, ?);"sv));
+    auto now = UnixDateTime::now();
+    auto expiry = now + AK::Duration::from_seconds(3600);
+    auto expired = now - AK::Duration::from_seconds(3600);
+    database->execute_statement(insert, {}, "dotted.test."_string, expiry, true, now);
+    database->execute_statement(insert, {}, "both.test"_string, expiry, true, now);
+    database->execute_statement(insert, {}, "both.test."_string, expiry, false, now);
+    database->execute_statement(insert, {}, "expired-with-dot.test"_string, expiry, false, now);
+    database->execute_statement(insert, {}, "expired-with-dot.test."_string, expired, false, now);
+    database->execute_statement(insert, {}, "expired-without-dot.test"_string, expired, false, now);
+    database->execute_statement(insert, {}, "expired-without-dot.test."_string, expiry, false, now);
+    database->execute_statement(insert, {}, "both-expired.test"_string, expired, false, now);
+    database->execute_statement(insert, {}, "both-expired.test."_string, UnixDateTime::earliest(), false, now);
+
+    {
+        auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
+        EXPECT(store->is_known_hsts_host("dotted.test"sv));
+        EXPECT(store->is_known_hsts_host("sub.dotted.test."sv));
+        EXPECT(store->is_known_hsts_host("sub.both.test"sv));
+        EXPECT(store->is_known_hsts_host("expired-with-dot.test"sv));
+        EXPECT(store->is_known_hsts_host("expired-without-dot.test"sv));
+        EXPECT(!store->is_known_hsts_host("both-expired.test"sv));
+
+        store->store_policy("dotted.test"_string, HTTP::HSTS::ParsedHSTSPolicy { AK::Duration::zero(), false });
+    }
+
+    auto select_names_with_trailing_dot = TRY_OR_FAIL(database->prepare_statement("SELECT domain FROM HSTSPolicies WHERE domain LIKE '%.';"sv));
+    size_t names_with_trailing_dot = 0;
+    database->execute_statement(select_names_with_trailing_dot, [&](auto) -> ErrorOr<void> {
+        ++names_with_trailing_dot;
+        return {};
+    });
+    EXPECT_EQ(names_with_trailing_dot, 0u);
+
+    auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
+    EXPECT(!store->is_known_hsts_host("dotted.test."sv));
+    EXPECT(store->is_known_hsts_host("sub.both.test."sv));
+    EXPECT(store->is_known_hsts_host("expired-without-dot.test"sv));
+}
+
+TEST_CASE(policies_saved_under_a_name_with_a_trailing_dot_apply_if_the_database_rejects_writes)
+{
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(WebView::HSTSStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+
+    auto insert = TRY_OR_FAIL(database->prepare_statement("INSERT INTO HSTSPolicies VALUES (?, ?, ?, ?);"sv));
+    auto now = UnixDateTime::now();
+    database->execute_statement(insert, {}, "dotted.test."_string, now + AK::Duration::from_seconds(3600), false, now);
+
+    database->execute_statement(TRY_OR_FAIL(database->prepare_statement("PRAGMA query_only = ON;"sv)), {});
+    {
+        auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
+        EXPECT(store->is_known_hsts_host("dotted.test"sv));
+    }
+    database->execute_statement(TRY_OR_FAIL(database->prepare_statement("PRAGMA query_only = OFF;"sv)), {});
+
+    auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
+    EXPECT(store->is_known_hsts_host("dotted.test."sv));
 }
 
 TEST_CASE(newer_hsts_schema_reports_database_too_new)

@@ -161,6 +161,11 @@ Optional<ParsedHSTSPolicy> parse_header(StringView header_value)
     };
 }
 
+String canonicalize_domain_name(StringView domain)
+{
+    return domain.trim("."sv, TrimMode::Right).to_ascii_lowercase_string();
+}
+
 }
 
 template<>
