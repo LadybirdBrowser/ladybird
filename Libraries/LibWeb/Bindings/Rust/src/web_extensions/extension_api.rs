@@ -69,6 +69,9 @@ unsafe extern "C" {
     /// getDomain() as bits. Gives a string, which the callee gives up, through `result` for an answer that has one.
     fn web_extensions_public_suffix(query: u8, hostname: usize, options: u8, result: *mut usize) -> u8;
 
+    /// The window of the page, or zero when it has none.
+    fn web_extensions_current_window_id(context: *mut c_void) -> u64;
+
     /// Calls `on_view` with each main-world HTML::WindowProxy of the top-level pages of the extension that the
     /// context's document can reach, of the type, in the tab, if it is not negative, and in the window, if it is not
     /// -1, where -2 is the window of the context's page, with its type, its tab or -1, its window or -1, and the
@@ -615,7 +618,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_object(encode_message.upcast::<Object>()));
         let decode_message = NativeFunction::create(
             vm,
-            context,
+            context.clone(),
             decode_message,
             1,
             &PropertyKey::from_utf8("decodeMessage"),
@@ -627,6 +630,20 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         if is_content_script {
             let sites = weak_map_in(vm, realm, &realm_data(vm, realm).extension_request_sites);
             arguments.push(Value::from_object(sites.upcast::<Object>()));
+        } else {
+            arguments.push(Value::UNDEFINED);
+            let current_window_id = NativeFunction::create_anonymous(
+                vm,
+                context,
+                |_, context| {
+                    // SAFETY: The function keeps the context alive.
+                    Ok(Value::from_f64(
+                        unsafe { web_extensions_current_window_id(context.as_ptr()) } as f64,
+                    ))
+                },
+                0,
+            );
+            arguments.push(Value::from_object(current_window_id.upcast::<Object>()));
         }
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });

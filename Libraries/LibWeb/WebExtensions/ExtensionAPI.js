@@ -25,7 +25,8 @@
     controlFilter,
     encodeMessage,
     decodeMessage,
-    requestSites
+    requestSites,
+    currentWindowId
 ) {
     "use strict";
 
@@ -260,17 +261,29 @@
         if (filter == null) return listener;
         if (typeof filter !== "object" || ArrayIsArray(filter))
             throw new TypeErrorConstructor("The filter must be an object");
-        const properties = filter.properties;
-        if (properties == null) return listener;
-        if (!ArrayIsArray(properties)) throw new TypeErrorConstructor("properties is not an array");
-        const wanted = new MapConstructor();
-        for (let i = 0; i < properties.length; ++i) {
-            const property = properties[i];
-            if (!call(ArrayPrototypeIncludes, schemaEnums.tabs.UpdatePropertyName, property))
-                throw new TypeErrorConstructor(`${property} is not a tab update property`);
-            call(MapPrototypeSet, wanted, property, true);
+        const { tabId, windowId, cookieStoreId, properties } = filter;
+        if (tabId != null && !NumberIsInteger(tabId)) throw new TypeErrorConstructor("The tab ID is not an integer");
+        if (windowId != null && !NumberIsInteger(windowId))
+            throw new TypeErrorConstructor("The window ID is not an integer");
+        if (cookieStoreId != null && typeof cookieStoreId !== "string")
+            throw new TypeErrorConstructor("The cookie store ID is not a string");
+        let wanted = null;
+        if (properties != null) {
+            if (!ArrayIsArray(properties)) throw new TypeErrorConstructor("properties is not an array");
+            wanted = new MapConstructor();
+            for (let i = 0; i < properties.length; ++i) {
+                const property = properties[i];
+                if (!call(ArrayPrototypeIncludes, schemaEnums.tabs.UpdatePropertyName, property))
+                    throw new TypeErrorConstructor(`${property} is not a tab update property`);
+                call(MapPrototypeSet, wanted, property, true);
+            }
         }
-        return (tabId, changes, tab) => {
+        return (id, changes, tab) => {
+            if (tabId != null && tabId !== id) return;
+            if (windowId != null && (windowId === windowIdCurrent ? currentWindowId() : windowId) !== tab.windowId)
+                return;
+            if (cookieStoreId != null && cookieStoreId !== tab.cookieStoreId) return;
+            if (wanted === null) return call(listener, undefined, id, changes, tab);
             const keys = ObjectKeys(changes);
             const filtered = {};
             let matched = false;
@@ -280,7 +293,7 @@
                 filtered[key] = changes[key];
                 matched = true;
             }
-            if (matched) call(listener, undefined, tabId, filtered, tab);
+            if (matched) call(listener, undefined, id, filtered, tab);
         };
     }
 
