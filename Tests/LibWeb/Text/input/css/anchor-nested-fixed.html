@@ -40,6 +40,9 @@
         middle.style.left = "45px";
         middle.style.top = "13px";
         check("Moved relative ancestor");
+        middle.style.writingMode = "vertical-rl";
+        check("Moved vertical relative ancestor");
+        middle.style.writingMode = "";
         outer.style.transform = "scale(1)";
         check("Anchor outside the containing block");
     });
