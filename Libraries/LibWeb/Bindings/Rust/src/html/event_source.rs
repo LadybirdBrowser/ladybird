@@ -523,7 +523,7 @@ impl EventSource {
         // 2. Wait a delay equal to the reconnection time of the event source.
         let timer = CppTimer::create_single_shot(
             vm,
-            u64::try_from(remaining_delay.as_millis()).unwrap_or(u64::MAX),
+            u64::try_from(remaining_delay.as_nanos().div_ceil(1_000_000)).unwrap_or(u64::MAX),
             this,
             |vm, this| {
                 // 3. Optionally, wait some more. In particular, if the previous attempt failed, then user agents might introduce
