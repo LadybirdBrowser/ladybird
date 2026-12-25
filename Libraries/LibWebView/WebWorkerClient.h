@@ -143,6 +143,7 @@ private:
     Vector<URL::Origin> m_permission_origins;
 
     OwnPtr<CanonicalWorkerEnvironmentSettingsObject> m_inside_settings;
+    Optional<Web::HTML::EnvironmentId> m_closing_worker_environment_id;
     Optional<URL::Origin> m_top_level_origin;
     bool m_may_read_local_files { false };
     // Keeps the blob URL entry of the worker's script alive until the script is loaded, so that the owner can

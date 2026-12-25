@@ -87,7 +87,7 @@ Web::HTML::WorkerAgentStartRequest worker_start_request(URL::URL url, Web::HTML:
 }
 
 // The first message of the type that the Hub sends a worker over its transport.
-template<typename MessageType>
+template<typename MessageType, typename Endpoint = WebWorkerServerEndpoint>
 NonnullOwnPtr<MessageType> receive_from_hub(IPC::Transport& transport)
 {
     OwnPtr<MessageType> received;
@@ -95,7 +95,7 @@ NonnullOwnPtr<MessageType> receive_from_hub(IPC::Transport& transport)
         (void)transport.read_as_many_messages_as_possible_without_blocking([&](IPC::Transport::Message&& message) {
             if (received)
                 return;
-            auto decoded = WebWorkerServerEndpoint::decode_message(message.bytes.bytes(), message.attachments);
+            auto decoded = Endpoint::decode_message(message.bytes.bytes(), message.attachments);
             if (decoded.is_error() || decoded.value()->message_id() != MessageType::static_message_id())
                 return;
             decoded.value()->set_request_id(IPC::MessageHeader::read(message.bytes.bytes())->request_id);
@@ -320,4 +320,55 @@ TEST_CASE(shared_worker_keeps_its_site_for_cookies_without_owners)
     stub.close_worker_agent(frame_page->id(), started.agent_id(), 1);
     VERIFY(site_for_cookies().has_value());
     EXPECT(site_for_cookies()->is_opaque());
+}
+
+// A closing worker may still ask which service worker controls it, but may not ask for another environment.
+TEST_CASE(closing_worker_asks_for_the_service_worker_of_its_own_environment)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { respond_with_page };
+
+    auto view = Test::create_view();
+    Utf16String title;
+    view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return title == "loaded"sv; }));
+    view->on_title_change = nullptr;
+
+    auto& page = view->page();
+    auto& stub = static_cast<WebContentClientStub&>(page.client());
+    auto page_environment_id = view->traversable().active_document().relevant_global_object().relevant_settings_object().id();
+    auto worker_url = server.url("localhost"sv, "/worker.js"sv);
+
+    auto started = stub.start_worker_agent(page.id(), worker_start_request(worker_url, Web::HTML::AgentType::SharedWorker, forged_window_settings(page_environment_id), 1));
+    VERIFY(started.agent_id() != 0);
+    auto transport = MUST(started.worker_end()->handle().create_transport());
+
+    RefPtr<WebView::WebWorkerClient> worker;
+    Optional<Web::HTML::EnvironmentId> worker_environment_id;
+    WebView::WorkerAgentManager::the().for_each_agent_environment([&](WebView::WebWorkerClient& client, auto const& settings, auto const*, auto) {
+        worker = client;
+        worker_environment_id = settings.id();
+    });
+    VERIFY(worker);
+
+    stub.close_worker_agent(page.id(), started.agent_id(), 1);
+    VERIFY(!worker->inside_settings());
+
+    auto ask_for_match = [&](Web::HTML::EnvironmentId const& environment_id) {
+        auto request = MUST(Messages::WebWorkerClient::DidRequestServiceWorkerMatch::static_encode(environment_id, worker_url));
+        request.set_request_id(1);
+        MUST(request.transfer_message(*transport));
+    };
+
+    ask_for_match(*worker_environment_id);
+    auto response = receive_from_hub<Messages::WebWorkerClient::DidRequestServiceWorkerMatchResponse, WebWorkerClientEndpoint>(*transport);
+    EXPECT(!response->match().has_value());
+    EXPECT(worker->is_open());
+    EXPECT(page.client().is_open());
+
+    ask_for_match(page_environment_id);
+    EXPECT(Test::spin_until([&] { return !page.client().is_open(); }));
+    EXPECT(!worker->is_open());
 }
