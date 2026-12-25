@@ -389,6 +389,8 @@ pub struct Parser<'a, 'k, U: Unit> {
 
     pub has_top_level_await: bool,
     pub first_token_start: u32,
+    /// Where the name in the last sourceURL comment so far starts and ends.
+    pub source_url: Option<(u32, u32)>,
     pub(crate) class_start: u32,
     pub(crate) if_start: u32,
     pub(crate) retain_next_function: bool,
@@ -640,6 +642,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             stamp: 0,
             has_top_level_await: false,
             first_token_start: 0,
+            source_url: None,
             class_start: 0,
             if_start: 0,
             retain_next_function: false,
@@ -725,6 +728,8 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let rows = Ast::with_capacities(self.zone, nodes + nodes / 2, self.ast.extra.len());
         let tree = core::mem::replace(&mut self.ast, rows);
         let private_names = self.eval_referenced_private_names.take();
+        // NB: The names in the comments of functions count, and this skips functions.
+        let source_url = self.source_url;
         let (first_token_start, strict, has_top_level_await) =
             (self.first_token_start, self.strict, self.has_top_level_await);
         self.finish_reparse();
@@ -739,6 +744,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let rows = core::mem::replace(&mut self.ast, tree);
         self.eval_referenced_private_names = private_names;
         self.first_token_start = first_token_start;
+        self.source_url = source_url;
         self.strict = strict;
         self.has_top_level_await = has_top_level_await;
         match error {

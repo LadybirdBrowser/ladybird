@@ -8,6 +8,7 @@ use ak::Utf16String;
 use liballocator::Vector;
 use libgc_api::Trace;
 
+use crate::compile::ParsedDynamicFunction;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::{CompilationType, Vm};
@@ -332,11 +333,12 @@ pub fn compile_dynamic_function(
     body_parse_string: &[u16],
     kind: FunctionKind,
 ) -> Result<Gc<SharedFunctionInstanceData>, ParserError> {
-    let source_code = SourceCode::create(Utf16String::default(), source_text.clone());
-    let result =
-        crate::compile::parse_dynamic_function(&source_code.code(), parameters_string, body_parse_string, kind);
-    let description = match result {
-        Ok(description) => description,
+    let result = crate::compile::parse_dynamic_function(source_text, parameters_string, body_parse_string, kind);
+    let ParsedDynamicFunction {
+        description,
+        source_url,
+    } = match result {
+        Ok(function) => function,
         Err(errors) => {
             let error = errors.first().expect("a failed compilation reports an error");
             return Err(ParserError {
@@ -347,6 +349,7 @@ pub fn compile_dynamic_function(
         }
     };
 
+    let source_code = SourceCode::create_for_dynamic_code(source_url, source_text);
     let function_data = SharedFunctionInstanceData::create(vm, &description, false, Some(&source_code));
     function_data.set_source_text_owner(source_text.clone());
     Ok(function_data)

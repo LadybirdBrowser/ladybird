@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<meta http-equiv="Content-Security-Policy" content="style-src 'none'">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const appendStyle = `document.body.appendChild(document.createElement("style")).textContent = "a {}";`;
+        for (const comment of ["", "//# sourceURL=https://example.com/chosen-by-the-code.js"]) {
+            const violation = new Promise(resolve => {
+                document.addEventListener("securitypolicyviolation", resolve, { once: true });
+            });
+            (0, eval)(`${appendStyle}\n${comment}`);
+            const event = await violation;
+            println(`${comment || "no comment"}: sourceFile="${event.sourceFile}" lineNumber=${event.lineNumber}`);
+        }
+    });
+</script>
