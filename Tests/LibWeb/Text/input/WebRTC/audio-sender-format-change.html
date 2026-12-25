@@ -37,7 +37,10 @@ asyncTest(async done => {
             internals.deliverAudioFrames(track, 4000, resampled, 2);
             return false;
         });
-        println(`sample distances across channel and rate changes: ${distance}`);
+        // A slow machine may drop whole blocks, which take 1440 samples each. Without the discarded half, neighboring
+        // packets would be 960 samples apart.
+        const countsDiscardedHalf = distance.every(samples => samples > 0 && samples % 1440 === 0);
+        println(`time of the discarded samples counts: ${countsDiscardedHalf ? "yes" : `no, distances ${distance}`}`);
     } finally {
         connection.close();
         worker.terminate();
