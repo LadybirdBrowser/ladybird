@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<details><summary data-name="first summary of details"></summary><summary data-name="second summary of details"></summary></details>
+<details><summary data-name="summary with tabindex" tabindex="3"></summary></details>
+<details><div><summary data-name="summary that is no child of details"></summary></div></details>
+<summary data-name="summary without details"></summary>
+<script>
+    test(() => {
+        for (const summary of document.querySelectorAll("summary"))
+            println(`${summary.dataset.name}: ${summary.tabIndex}`);
+    });
+</script>
