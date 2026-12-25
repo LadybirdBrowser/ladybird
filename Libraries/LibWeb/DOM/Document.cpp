@@ -1580,314 +1580,11 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     document().set_needs_repaint();
 }
 
-// Each thing that can stand between what script wrote and the committed layout, or that makes it unsafe for a
-// geometry read to leave work pending. Document::geometry_read_concerns() is the one place that collects them, and
-// concern_stops_read() is the one place that says which read may go on in spite of which.
-enum class GeometryReadConcern : u32 {
-    None = 0,
-    // The document has not completed its first style update.
-    FirstStyleUpdate = 1 << 0,
-    // A style update computed off the main thread isn't applied yet.
-    FlownStyleUpdate = 1 << 1,
-    // The document has no layout node arena, so no layout tree either.
-    NoLayoutNodeArena = 1 << 2,
-    // A frame is still being rendered off the main thread, or a layout round rendered with it isn't taken in yet.
-    FrameInFlight = 1 << 3,
-    // The document reads its layout as a frame in flight left it.
-    ReadsLayoutAsItFlew = 1 << 4,
-    // Layout work is pending in the render state: boxes to lay out, or a layout tree to build.
-    LayoutWork = 1 << 5,
-    // Elements have style or SVG presentation attributes that are not synchronized yet.
-    DirtyStyleAttributes = 1 << 6,
-    // The style engine holds style input that no style update has taken in yet.
-    StyleTransaction = 1 << 7,
-    MediaRuleEvaluation = 1 << 8,
-    AnimatedStyleUpdate = 1 << 9,
-    // Size containers have to be evaluated again after the last layout.
-    SizeContainerEvaluation = 1 << 10,
-    TopLayerMembershipChange = 1 << 11,
-    ScrollContainerResnap = 1 << 12,
-    // CSS transitions may observe the style changes that a read leaves pending.
-    TransitionsMayObserveStyleChanges = 1 << 13,
-    // The root element is a style query container, so pending style may decide other styles.
-    RootIsStyleQueryContainer = 1 << 14,
-    // Scroll state queries make style depend on the scroll state that layout leaves.
-    ScrollStateQueryContainers = 1 << 15,
-    // A size container may decide a style, so style moves with the layout of the container.
-    StylesDecidedBySizeContainers = 1 << 16,
-    // A document up the container chain has a concern of its own that stops a read in a document it embeds.
-    EmbeddingDocument = 1 << 17,
-    // The viewport snaps, so a layout update may scroll it to where a snap area moved.
-    ViewportSnaps = 1 << 18,
-    // The next style update builds the rows of a list box again.
-    ListBoxUpdate = 1 << 19,
-};
-AK_ENUM_BITWISE_OPERATORS(GeometryReadConcern);
-
-// The ways a geometry read can answer without running the pending work.
-enum class GeometryReadPath : u8 {
-    // Nothing is pending, so the committed layout is up to date.
-    TakeUpToDateLayout,
-    // Layout is up to date, and the pending style input cannot move it. The read leaves the style pending.
-    DeferPendingStyle,
-    // Layout work is pending, and layout proves that it cannot move what the read asks for. The read brings the style
-    // up to date and leaves the layout pending.
-    LeavePendingLayout,
-    // Not a read path of its own: the document embeds, directly or not, the document that is read.
-    EmbedReadDocument,
-};
-
-// Whether a geometry read on `path` has to stop for `concern` and take the usual path, which runs the pending work.
-// NB: The switch has no default on purpose. A new concern does not compile until it has an answer here, and the safe
-//     answer is `true`.
-static bool concern_stops_read(GeometryReadConcern concern, GeometryReadPath path)
-{
-    switch (concern) {
-    case GeometryReadConcern::None:
-        return false;
-    case GeometryReadConcern::FirstStyleUpdate:
-    case GeometryReadConcern::FlownStyleUpdate:
-    case GeometryReadConcern::NoLayoutNodeArena:
-    case GeometryReadConcern::FrameInFlight:
-    case GeometryReadConcern::SizeContainerEvaluation:
-    case GeometryReadConcern::TopLayerMembershipChange:
-    case GeometryReadConcern::EmbeddingDocument:
-        return true;
-    case GeometryReadConcern::ReadsLayoutAsItFlew:
-        // NB: The layout as it flew is the up-to-date layout for such a document. No read may go by the marks of
-        //     pending layout work while it reads that layout.
-        return path == GeometryReadPath::LeavePendingLayout;
-    case GeometryReadConcern::LayoutWork:
-        return path != GeometryReadPath::LeavePendingLayout;
-    case GeometryReadConcern::DirtyStyleAttributes:
-    case GeometryReadConcern::StyleTransaction:
-        // NB: One path defers the pending style where it cannot move layout, and the other updates the style.
-        return path != GeometryReadPath::DeferPendingStyle && path != GeometryReadPath::LeavePendingLayout;
-    case GeometryReadConcern::MediaRuleEvaluation:
-    case GeometryReadConcern::AnimatedStyleUpdate:
-    case GeometryReadConcern::ListBoxUpdate:
-        // NB: The style update that this path runs takes these in.
-        return path != GeometryReadPath::LeavePendingLayout;
-    case GeometryReadConcern::ScrollContainerResnap:
-        // NB: A re-snap only scrolls the document it is pending in, so it does not stop the reads of embedded
-        //     documents.
-        return path != GeometryReadPath::EmbedReadDocument;
-    case GeometryReadConcern::TransitionsMayObserveStyleChanges:
-    case GeometryReadConcern::RootIsStyleQueryContainer:
-        return path == GeometryReadPath::DeferPendingStyle;
-    case GeometryReadConcern::ScrollStateQueryContainers:
-    case GeometryReadConcern::StylesDecidedBySizeContainers:
-        return path == GeometryReadPath::LeavePendingLayout;
-    case GeometryReadConcern::ViewportSnaps:
-        // NB: Each layout update re-snaps the viewport after its commit, and script can see where that leaves the
-        //     scroll offset, whatever it reads. Layout proves nothing about the snap areas.
-        return path == GeometryReadPath::LeavePendingLayout;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static bool concerns_stop_read(GeometryReadConcern concerns, GeometryReadPath path)
-{
-    for (auto remaining = to_underlying(concerns); remaining != 0; remaining &= remaining - 1) {
-        if (concern_stops_read(static_cast<GeometryReadConcern>(remaining & -remaining), path))
-            return true;
-    }
-    return false;
-}
-
-// The work this document has pending, without that of the documents that embed it.
-GeometryReadConcern Document::pending_work_concerns(Layout::BegunRead const& read) const
-{
-    auto concerns = GeometryReadConcern::None;
-    auto note = [&](bool holds, GeometryReadConcern concern) {
-        if (holds)
-            concerns |= concern;
-    };
-    auto& style_engine = style_computer().style_engine();
-
-    note(!m_has_completed_style_update, GeometryReadConcern::FirstStyleUpdate);
-    note(m_reads_layout_as_it_flew, GeometryReadConcern::ReadsLayoutAsItFlew);
-    // OPTIMIZATION: Once layout is stale, only the cases the host knows about need distinct concerns.
-    //               All other reasons the render state could give us count as layout work.
-    if (has_flown_style_update()) {
-        concerns |= GeometryReadConcern::FlownStyleUpdate;
-    } else if (!layout_is_up_to_date()) {
-        if (!m_layout_node_arena)
-            concerns |= GeometryReadConcern::NoLayoutNodeArena;
-        else if (m_layout_node_arena->render_document().waits_for_frame())
-            concerns |= GeometryReadConcern::FrameInFlight;
-        else
-            concerns |= GeometryReadConcern::LayoutWork;
-    }
-    note(!m_elements_with_dirty_style_attributes.is_empty() || !m_elements_with_dirty_svg_presentation_attribute_style.is_empty(), GeometryReadConcern::DirtyStyleAttributes);
-    note(style_engine.has_pending_transaction(read), GeometryReadConcern::StyleTransaction);
-    note(m_needs_media_rule_evaluation, GeometryReadConcern::MediaRuleEvaluation);
-    note(m_needs_animated_style_update, GeometryReadConcern::AnimatedStyleUpdate);
-    note(style_engine.has_pending_list_box_updates(), GeometryReadConcern::ListBoxUpdate);
-    note(has_size_containers_needing_evaluation_after_layout(read), GeometryReadConcern::SizeContainerEvaluation);
-    note(!m_elements_with_pending_top_layer_membership_change.is_empty(), GeometryReadConcern::TopLayerMembershipChange);
-    note(has_pending_scroll_container_resnap(), GeometryReadConcern::ScrollContainerResnap);
-    return concerns;
-}
-
-// Everything that may stop a geometry read of this document from answering without the pending work. Each read path
-// asks concerns_stop_read() which of them stop it.
-GeometryReadConcern Document::geometry_read_concerns(Layout::BegunRead const& read) const
-{
-    auto concerns = pending_work_concerns(read);
-    auto stops_every_path = [&] {
-        return concerns_stop_read(concerns, GeometryReadPath::TakeUpToDateLayout)
-            && concerns_stop_read(concerns, GeometryReadPath::DeferPendingStyle)
-            && concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout);
-    };
-    // OPTIMIZATION: Where the concerns so far stop every path already, the rest adds nothing.
-    if (stops_every_path())
-        return concerns;
-
-    auto const* embedded_document = this;
-    while (auto navigable = embedded_document->navigable()) {
-        auto embedding_document = navigable->container_document();
-        if (!embedding_document || embedding_document.ptr() == embedded_document)
-            break;
-        // The embedding document's state is that document's own read.
-        Layout::ForcedReadScope embedding_read { *embedding_document };
-        if (concerns_stop_read(embedding_document->pending_work_concerns(embedding_read), GeometryReadPath::EmbedReadDocument)) {
-            concerns |= GeometryReadConcern::EmbeddingDocument;
-            break;
-        }
-        embedded_document = embedding_document.ptr();
-    }
-
-    // OPTIMIZATION: With nothing pending, every read takes the up-to-date layout. The concerns below only stop a read
-    //               that leaves something pending, so a read that is this common does not pay for them.
-    if (concerns == GeometryReadConcern::None || stops_every_path())
-        return concerns;
-
-    // The features of the document that make it unsafe to leave work pending.
-    auto& style_engine = style_computer().style_engine();
-    auto const* document_element = this->document_element();
-    if (style_engine.css_transitions_may_observe_style_changes())
-        concerns |= GeometryReadConcern::TransitionsMayObserveStyleChanges;
-    if (document_element && document_element->is_style_query_container())
-        concerns |= GeometryReadConcern::RootIsStyleQueryContainer;
-    if (has_scroll_state_query_containers())
-        concerns |= GeometryReadConcern::ScrollStateQueryContainers;
-    if (CSS::StyleEngineFFI::style_engine_may_have_styles_decided_by_size_containers(style_engine.host(), &read))
-        concerns |= GeometryReadConcern::StylesDecidedBySizeContainers;
-    // NB: The viewport takes its snap type from the style of the document element.
-    if (m_may_have_scroll_snap_areas && document_element) {
-        auto const* misc_interaction_values = document_element->style_group<CSS::ComputedValues::MiscInteractionValues>();
-        if (misc_interaction_values && misc_interaction_values->scroll_snap_strictness_value() != CSS::ScrollSnapStrictness::None)
-            concerns |= GeometryReadConcern::ViewportSnaps;
-    }
-    return concerns;
-}
-
-// Whether a geometry read with `concerns` finds layout up to date, with only style input pending that cannot move
-// layout. The read then leaves that input to the next style update.
-bool Document::settle_geometry_read_by_deferring_pending_style(Layout::BegunRead const& read, GeometryReadConcern concerns)
-{
-    if (concerns_stop_read(concerns, GeometryReadPath::DeferPendingStyle))
-        return false;
-    synchronize_dirty_style_attributes();
-    auto& style_engine = style_computer().style_engine();
-    // NB: Asking gives the nodes waiting to arrive their identities, whose layout tree update marks can make the layout
-    //     stale that was up to date above. An element that holds a mark no build answers, as a child of a shadow host
-    //     outside the flat tree does, did not pass the mark of a new child on when the child connected.
-    auto transaction_may_affect_layout_geometry = style_engine.pending_transaction_may_affect_layout_geometry(read);
-    if (transaction_may_affect_layout_geometry || !layout_is_up_to_date())
-        return false;
-    // A later inline transition declaration still needs the pending style as its before-change style, even though this
-    // geometry read can reuse the current layout.
-    if (style_engine.has_pending_transaction(read))
-        style_engine.defer_pending_transaction_for_geometry_read(read);
-    return true;
-}
-
-// How layout stands for a read of the element's geometry, once Document::prepare_geometry_read() brought the style up
-// to date where the read needs it.
-enum class LayoutForGeometryRead : u8 {
-    // The committed layout is up to date, or only style is pending that cannot move it.
-    UpToDate,
-    // Layout work is pending that the read may leave to the next rendering update, if layout proves that the work
-    // cannot move the answer.
-    Pending,
-    // The read has to take the usual path, which runs the pending work.
-    NeedsUpdate,
-    // The read updated the style, and has to run the rest of a layout update whatever is pending.
-    NeedsUpdateAfterStyleUpdate,
-};
-
-// A geometry read that follows a scroll finds the position options that fit where the scroll put their anchors.
-void Document::relayout_position_options_after_scroll()
-{
-    if (auto* arena = layout_node_arena_if_created())
-        Layout::RustFFI::render_state_relayout_position_options_after_scroll(arena->host());
-}
-
 // A style or layout read between two rendering updates creates the animations that wait for the next one.
 void Document::note_style_read_between_rendering_updates()
 {
     if (!HTML::main_thread_event_loop().running_rendering_task())
         Animations::RustFFI::animations_document_note_style_read(m_animations);
-}
-
-LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, Layout::BegunRead const& read)
-{
-    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
-    // NB: The first steps are those of Document::update_layout_if_needed_for_node(), which a read that stops here
-    //     does not call.
-    if (!element.is_connected())
-        return LayoutForGeometryRead::UpToDate;
-    note_style_read_between_rendering_updates();
-    flush_throttled_animation_style_update_for_node(element);
-    relayout_position_options_after_scroll();
-    auto concerns = geometry_read_concerns(read);
-    if (!concerns_stop_read(concerns, GeometryReadPath::TakeUpToDateLayout) || settle_geometry_read_by_deferring_pending_style(read, concerns))
-        return LayoutForGeometryRead::UpToDate;
-    if (concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout))
-        return LayoutForGeometryRead::NeedsUpdate;
-
-    // OPTIMIZATION: A text edit can leave only layout pending. If updating style would do nothing,
-    //               we can use the concerns we just collected instead of walking the embedding chain again.
-    if (concerns == GeometryReadConcern::LayoutWork && m_list_owners_pending_item_renumber.is_empty() && can_keep_style_for_geometry_read(read))
-        return LayoutForGeometryRead::Pending;
-
-    // NB: The pending style may move layout or not. The style update tells which.
-    update_style();
-    process_pending_list_item_renumbers();
-    concerns = geometry_read_concerns(read);
-    // NB: A style update that leaves no layout work can still change what a layout update does after it, such as a
-    //     transform that changes the scrollable overflow and so the range of the scroll offset. Only pending layout
-    //     work that layout proves things about may stay pending.
-    if (concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout)
-        || has_flag(concerns, GeometryReadConcern::StyleTransaction)
-        || !has_flag(concerns, GeometryReadConcern::LayoutWork))
-        return LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate;
-    return LayoutForGeometryRead::Pending;
-}
-
-// Collects two chains of elements, from the element itself up: into `inherited_from`, those it inherits its style
-// through, and into `laid_out_in`, those of them that generate boxes, which its box is laid out in. Answers false where
-// one of them has no style yet or displays nothing.
-static bool collect_elements_box_is_laid_out_in(Element const& element, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in)
-{
-    for (Node const* chain_node = &element; chain_node; chain_node = chain_node->flat_tree_parent()) {
-        auto const* chain_element = as_if<Element>(*chain_node);
-        if (!chain_element)
-            continue;
-        auto style_node = chain_element->style_node_id();
-        auto const& installed = chain_element->installed_style();
-        if (style_node == 0 || !installed || !installed.groups())
-            return false;
-        inherited_from.append(style_node.value());
-        auto display = CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(installed.groups()).display);
-        if (display.is_none())
-            return false;
-        if (!display.is_contents())
-            laid_out_in.append(style_node.value());
-    }
-    return true;
 }
 
 // Whether a pending layout tree build may mark a list whose item counters are stale, in a way that reaches the boxes of
@@ -1923,126 +1620,93 @@ bool Document::pending_tree_build_may_reconcile_stale_list_above(ReadonlySpan<u3
     return false;
 }
 
-// The slot of the box that the committed layout left for the element, where layout work is pending that a read of its
-// geometry may leave to the next rendering update. Otherwise empty, with layout brought up to date for the read as
-// update_layout_if_needed_for_node() does for `reason`. Fills the two chains as collect_elements_box_is_laid_out_in()
-// does. It makes no layout node, so a read leaves the layout nodes as they were.
-Optional<Compositing::RustFFI::NodeSlotId> Document::committed_box_of_element(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in)
+void Document::update_layout(UpdateLayoutReason reason)
 {
-    auto layout = prepare_geometry_read(element, read);
-    if (layout == LayoutForGeometryRead::UpToDate)
-        return {};
-    if (layout == LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate) {
-        // NB: The style is up to date now, so update_layout_if_needed_for_node() may find nothing pending.
-        update_layout(reason, ThrottledAnimationSamplingScope::Element);
-        return {};
-    }
-    if (layout == LayoutForGeometryRead::Pending && collect_elements_box_is_laid_out_in(element, inherited_from, laid_out_in)
-        && !pending_tree_build_may_reconcile_stale_list_above(inherited_from)) {
-        // NB: The layout is not up to date, so this is the box as the committed layout left it. The proof that the
-        //     caller asks for checks that it is still the box of the element.
-        if (auto* arena = layout_node_arena_if_created()) {
-            auto slot = Layout::RustFFI::layout_row_bound_to_style_node(arena->host(), &read, element.style_node_id().value());
-            if (slot.index != Compositing::RustFFI::INVALID_NODE_SLOT_INDEX && Layout::RustFFI::render_state_has_paintable_row(arena->host(), slot))
-                return slot;
-        }
-    }
-    update_layout_if_needed_for_node(element, reason);
-    return {};
-}
-
-// OPTIMIZATION: Layout says which sizes of a box follow from its style and its layout input alone, and which boxes have
-//               a change pending. Where the size of the box of an element holds whatever the pending layout does, the
-//               committed layout answers a read of the size, and the pending layout waits for the next rendering
-//               update.
-Optional<Compositing::RustFFI::NodeSlotId> Document::box_whose_committed_size_answers_read(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read)
-{
-    auto const reads_block_size = reason == UpdateLayoutReason::ElementClientHeight || reason == UpdateLayoutReason::HTMLElementOffsetHeight;
-    VERIFY(reads_block_size || reason == UpdateLayoutReason::ElementClientWidth || reason == UpdateLayoutReason::HTMLElementOffsetWidth);
-    Vector<u32, 32> inherited_from;
-    Vector<u32, 32> laid_out_in;
-    auto slot = committed_box_of_element(element, reason, read, inherited_from, laid_out_in);
-    if (!slot.has_value())
-        return {};
-    auto viewport = viewport_rect();
-    auto navigable = this->navigable();
-    auto viewport_scroll_offset = navigable ? navigable->viewport_scroll_offset() : CSSPixelPoint {};
-    if (!Layout::RustFFI::render_state_committed_box_size_holds(m_layout_node_arena->host(), &read, *slot,
-            laid_out_in.data(), laid_out_in.size(), inherited_from.data(), inherited_from.size(), viewport.width().raw_value(), viewport.height().raw_value(),
-            viewport_scroll_offset.x().raw_value(), viewport_scroll_offset.y().raw_value(), reads_block_size)) {
-        update_layout_if_needed_for_node(element, reason);
-        return {};
-    }
-    return slot;
-}
-
-// OPTIMIZATION: Layout also says which boxes keep their place whatever changes after them or inside them. The committed
-//               layout answers a read of the client rects of an element where its border box holds with its place, the
-//               viewport keeps its scroll offset, and no other box transforms or scrolls it.
-Optional<Compositing::RustFFI::NodeSlotId> Document::box_whose_committed_rect_answers_read(Element const& element, Layout::BegunRead const& read, CSSPixelPoint& viewport_scroll_offset_to_take_off)
-{
-    Vector<u32, 32> inherited_from;
-    Vector<u32, 32> laid_out_in;
-    auto slot = committed_box_of_element(element, UpdateLayoutReason::ElementGetClientRects, read, inherited_from, laid_out_in);
-    if (!slot.has_value())
-        return {};
-    auto navigable = this->navigable();
-    auto viewport_scroll_offset = navigable ? navigable->viewport_scroll_offset() : CSSPixelPoint {};
-    auto viewport = viewport_rect();
-    bool place_is_in_scrolled_document = false;
-    if (!Layout::RustFFI::render_state_committed_box_rect_holds(m_layout_node_arena->host(), &read, *slot,
-            laid_out_in.data(), laid_out_in.size(), inherited_from.data(), inherited_from.size(), viewport.width().raw_value(), viewport.height().raw_value(),
-            viewport_scroll_offset.x().raw_value(), viewport_scroll_offset.y().raw_value(), &place_is_in_scrolled_document)) {
-        update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementGetClientRects);
-        return {};
-    }
-    // NB: The committed rect is the place of the box in the document. A scrolled viewport shows it moved by the offset,
-    //     which the usual mapping snaps to device pixels. So the offset has to be a whole number of those.
-    if (place_is_in_scrolled_document) {
-        auto offset_in_device_pixels = viewport_scroll_offset.y().to_double() * page().client().device_pixels_per_css_pixel();
-        if (offset_in_device_pixels != AK::floor(offset_in_device_pixels)) {
-            update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementGetClientRects);
-            return {};
-        }
-        viewport_scroll_offset_to_take_off = viewport_scroll_offset;
-    }
-    return slot;
+    RustFFI::rust_dom_document_update_layout(this, reason);
 }
 
 void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutReason reason)
 {
-    if (!node.is_connected())
-        return;
+    RustFFI::rust_dom_document_update_layout_if_needed_for_node(&node, reason);
+}
 
-    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
+RustFFI::DocumentPendingWork Document::pending_work()
+{
+    auto* style_computer = style_computer_if_created();
+    return {
+        .has_completed_style_update = m_has_completed_style_update,
+        .has_dirty_style_attributes = !m_elements_with_dirty_style_attributes.is_empty() || !m_elements_with_dirty_svg_presentation_attribute_style.is_empty(),
+        .has_recorded_style_input = style_computer && style_computer->style_engine().has_recorded_input(),
+        .needs_media_rule_evaluation = m_needs_media_rule_evaluation,
+        .needs_animated_style_update = m_needs_animated_style_update,
+        .needs_scroll_container_resnap = m_needs_scroll_container_resnap,
+        .may_have_scroll_snap_areas = m_may_have_scroll_snap_areas,
+        .has_list_items_pending_renumber = !m_list_owners_pending_item_renumber.is_empty(),
+        .css_transitions_may_observe_style_changes = style_computer && style_computer->style_engine().css_transitions_may_observe_style_changes(),
+    };
+}
 
-    // NB: Whether the read finds style or layout pending is asked behind the style update that flew, which lands
-    //     for the read.
-    Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
-    drain_flown_style_update(read);
-
-    if (reason != UpdateLayoutReason::HTMLEventLoopRenderingUpdate) {
+bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
+{
+    auto begun_read = [&] { return Layout::ForcedReadScope { style_computer().style_engine().render_document() }; };
+    switch (step) {
+    case RustFFI::DocumentLayoutStep::ObserveIntersectionsInLayoutInFlight:
+        HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
+        return false;
+    case RustFFI::DocumentLayoutStep::DrainFlownStyleUpdate:
+        drain_flown_style_update(begun_read());
+        return false;
+    case RustFFI::DocumentLayoutStep::NoteStyleReadBetweenRenderingUpdates:
         note_style_read_between_rendering_updates();
-        flush_throttled_animation_style_update_for_node(node);
+        return false;
+    case RustFFI::DocumentLayoutStep::FlushThrottledAnimationStyleUpdate:
+        flush_throttled_animation_style_update();
+        return false;
+    case RustFFI::DocumentLayoutStep::SynchronizeDirtyStyleAttributes:
+        synchronize_dirty_style_attributes();
+        return false;
+    case RustFFI::DocumentLayoutStep::UpdateStyle:
+        update_style();
+        return false;
+    case RustFFI::DocumentLayoutStep::ProcessPendingListItemRenumbers:
+        process_pending_list_item_renumbers();
+        return false;
+    case RustFFI::DocumentLayoutStep::PendingStyleMayAffectLayoutGeometry:
+        return style_computer().style_engine().pending_transaction_may_affect_layout_geometry(begun_read());
+    case RustFFI::DocumentLayoutStep::DeferPendingStyleForGeometryRead:
+        style_computer().style_engine().defer_pending_transaction_for_geometry_read(begun_read());
+        return false;
+    case RustFFI::DocumentLayoutStep::CanKeepStyleForGeometryRead:
+        return can_keep_style_for_geometry_read(begun_read());
+    case RustFFI::DocumentLayoutStep::BeginStyleStabilizationEpoch:
+        begin_style_stabilization_epoch();
+        return false;
+    case RustFFI::DocumentLayoutStep::EndStyleStabilizationEpoch:
+        end_style_stabilization_epoch();
+        return false;
+    case RustFFI::DocumentLayoutStep::BeginStyleRecordViewEpoch:
+        style_computer().begin_style_record_view_epoch();
+        return false;
+    case RustFFI::DocumentLayoutStep::EndStyleRecordViewEpoch:
+        style_computer().end_style_record_view_epoch();
+        return false;
+    case RustFFI::DocumentLayoutStep::RequestWantedFontFaces:
+        if (CSS::web_css_request_wanted_pending_faces())
+            m_requested_wanted_font_faces = true;
+        return false;
+    case RustFFI::DocumentLayoutStep::TakeOwedImageOrFontFace:
+        return exchange(m_owed_image_provider_arrived_with_image, false) || exchange(m_requested_wanted_font_faces, false);
+    case RustFFI::DocumentLayoutStep::HandSvgRootNaturalSizeToContainer:
+        hand_svg_root_natural_size_to_container(begun_read());
+        return false;
+    case RustFFI::DocumentLayoutStep::ReSnapScrollContainers:
+        navigable()->re_snap_scroll_containers_after_layout_change(begun_read());
+        return false;
+    case RustFFI::DocumentLayoutStep::FlushPendingDomMutations:
+        page().client().flush_pending_dom_mutations();
+        return false;
     }
-
-    auto const reads_layout_geometry = reason_reads_layout_geometry(reason);
-    if (reads_layout_geometry)
-        relayout_position_options_after_scroll();
-
-    // Nothing is waiting anywhere, so committed layout already answers the read and the pipeline
-    // would find no work to do. A geometry read also seals the before-change style that a later CSS
-    // transition starts from, but with no style input pending there is nothing left to seal, so a
-    // document that declares transitions does not have to give up its clean reads over it either.
-    if (reads_layout_geometry) {
-        auto concerns = geometry_read_concerns(read);
-        if (!concerns_stop_read(concerns, GeometryReadPath::TakeUpToDateLayout))
-            return;
-        if (settle_geometry_read_by_deferring_pending_style(read, concerns))
-            return;
-    }
-
-    update_layout(reason, ThrottledAnimationSamplingScope::Element);
+    VERIFY_NOT_REACHED();
 }
 
 void Document::flush_deferred_style_change_event()
@@ -2171,57 +1835,27 @@ void Document::clear_devtools_layout_inspection_data()
 
 bool Document::layout_is_up_to_date() const
 {
-    if (!navigable() || navigable()->active_document().ptr() != this)
-        return true;
-    if (m_reads_layout_as_it_flew)
-        return true;
-    // A frame in flight, or a round that flew and is not paid yet, brings layout the host waits for, which the host
-    // knows without reading the render state. So does style that flew, which is pending until a read of the document
-    // drains it: a read of a document it embeds asks here, and lays the document out to drain it.
-    if (has_flown_style_update() || (m_layout_node_arena && m_layout_node_arena->render_document().waits_for_frame()))
-        return false;
-    // Without an arena there is no layout root either, so there is a tree to build.
-    if (!m_layout_node_arena)
-        return false;
-    if (!m_elements_with_pending_top_layer_membership_change.is_empty())
-        return false;
-    return Layout::RustFFI::render_state_layout_is_up_to_date(m_layout_node_arena->host());
+    return RustFFI::rust_dom_document_layout_is_up_to_date(this);
 }
 
-// Whether the document's layout is not up to date, as far as the host knows without reading the render state.
 bool Document::layout_is_known_stale() const
 {
     return known_layout_staleness() != KnownLayoutStaleness::NoneKnown;
 }
 
-// What keeps the document's layout from being up to date, as far as the host knows without reading the render state.
 KnownLayoutStaleness Document::known_layout_staleness() const
 {
-    if (!navigable() || navigable()->active_document().ptr() != this)
-        return KnownLayoutStaleness::NoneKnown;
-    if (m_reads_layout_as_it_flew)
-        return KnownLayoutStaleness::NoneKnown;
-    if (has_flown_style_update())
-        return KnownLayoutStaleness::FlownStyleUpdate;
-    if (!m_layout_node_arena)
-        return KnownLayoutStaleness::NoLayoutNodeArena;
-    if (m_layout_node_arena->render_document().waits_for_frame())
-        return KnownLayoutStaleness::FrameInFlight;
-    // NB: Joining or leaving the top layer rebuilds the element's box. The layout tree gets its marks after
-    //     style update, but we already know that the layout will change.
-    if (!m_elements_with_pending_top_layer_membership_change.is_empty())
-        return KnownLayoutStaleness::TopLayerChangePending;
-    switch (Layout::RustFFI::render_state_known_layout_staleness(m_layout_node_arena->host())) {
-    case Layout::RustFFI::FfiKnownLayoutStaleness::NoneKnown:
-        return KnownLayoutStaleness::NoneKnown;
-    case Layout::RustFFI::FfiKnownLayoutStaleness::FrameInFlight:
-        return KnownLayoutStaleness::FrameInFlight;
-    case Layout::RustFFI::FfiKnownLayoutStaleness::LayoutOutOfDate:
-        return KnownLayoutStaleness::LayoutOutOfDate;
-    case Layout::RustFFI::FfiKnownLayoutStaleness::TreeNeedsBuild:
-        return KnownLayoutStaleness::LayoutTreeNeedsBuild;
-    }
-    VERIFY_NOT_REACHED();
+    return RustFFI::rust_dom_document_known_layout_staleness(this);
+}
+
+RustFFI::DocumentLayoutState Document::layout_state() const
+{
+    return {
+        .reads_layout_as_it_flew = m_reads_layout_as_it_flew,
+        .has_flown_style_update = has_flown_style_update(),
+        .has_layout_node_arena = m_layout_node_arena != nullptr,
+        .has_pending_top_layer_changes = !m_elements_with_pending_top_layer_membership_change.is_empty(),
+    };
 }
 
 void Document::update_style_computer_viewport_rect()
@@ -5149,23 +4783,7 @@ WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)
 // https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
 GC::Ptr<Element const> Document::scrolling_element() const
 {
-    // 1. If the Document is in quirks mode, follow these substeps:
-    if (in_quirks_mode()) {
-        // 1. If the body element exists, and it is not potentially scrollable, return the body element and abort these steps.
-        //    For this purpose, a value of overflow:clip on the the body element’s parent element must be treated as overflow:hidden.
-        if (auto const* body_element = body(); body_element && !body_element->is_potentially_scrollable(Element::TreatOverflowClipOnBodyParentAsOverflowHidden::Yes))
-            return body_element;
-
-        // 2. Return null and abort these steps.
-        return nullptr;
-    }
-
-    // 2. If there is a root element, return the root element and abort these steps.
-    if (auto const* root_element = document_element(); root_element)
-        return root_element;
-
-    // 3. Return null.
-    return nullptr;
+    return static_cast<Element const*>(RustFFI::rust_dom_document_scrolling_element(this));
 }
 
 // NB: The steps of the rendering update that gather and broadcast the resize observations are in
@@ -6224,18 +5842,6 @@ Utf16View to_string(InvalidateLayoutTreeReason reason)
     VERIFY_NOT_REACHED();
 }
 
-Utf16View to_string(UpdateLayoutReason reason)
-{
-    switch (reason) {
-#define ENUMERATE_UPDATE_LAYOUT_REASON(e, reads_layout_geometry) \
-    case UpdateLayoutReason::e:                                  \
-        return #e##sv;
-        ENUMERATE_UPDATE_LAYOUT_REASONS(ENUMERATE_UPDATE_LAYOUT_REASON)
-#undef ENUMERATE_UPDATE_LAYOUT_REASON
-    }
-    VERIFY_NOT_REACHED();
-}
-
 Utf16View to_string(PartialRelayoutEscapeReason reason)
 {
     switch (reason) {
@@ -6449,6 +6055,44 @@ void web_dom_document_run_lifecycle_operation(Node* document, DocumentLifecycleO
 bool web_dom_document_answer_lifecycle_query(Node* document, DocumentLifecycleQuery query)
 {
     return as<Document>(*document).answer_lifecycle_query(query);
+}
+
+void web_dom_document_layout_state(Node* document, DocumentLayoutState* state)
+{
+    *state = as<Document>(*document).layout_state();
+}
+
+void web_dom_document_pending_work(Node* document, DocumentPendingWork* work)
+{
+    *work = as<Document>(*document).pending_work();
+}
+
+bool web_dom_document_layout_step(Node* document, DocumentLayoutStep step)
+{
+    return as<Document>(*document).take_layout_step(step);
+}
+
+void web_dom_document_flush_throttled_animation_style_update_for_node(Node* document, Node* node)
+{
+    as<Document>(*document).flush_throttled_animation_style_update_for_node(*node);
+}
+
+bool web_dom_document_pending_tree_build_may_reconcile_stale_list_above(Node* document, u32 const* inherited_from, size_t inherited_from_length)
+{
+    return as<Document>(*document).pending_tree_build_may_reconcile_stale_list_above({ inherited_from, inherited_from_length });
+}
+
+void web_dom_document_viewport_and_page_facts(Node* node, ViewportAndPageFacts* facts)
+{
+    auto& document = as<Document>(*node);
+    auto& client = document.page().client();
+    facts->device_pixels_per_css_pixel = client.device_pixels_per_css_pixel();
+    facts->zoom_level = client.zoom_level();
+    auto viewport = document.viewport_rect();
+    facts->viewport_x = viewport.x().raw_value();
+    facts->viewport_y = viewport.y().raw_value();
+    facts->viewport_width = viewport.width().raw_value();
+    facts->viewport_height = viewport.height().raw_value();
 }
 
 bool web_dom_document_make_disappear_all_web_sockets(Node* document)

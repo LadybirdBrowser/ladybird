@@ -577,7 +577,7 @@ fn absolute_rect_of_element(vm: &Vm, document: &CppDocument, element: DomNode) -
     //         context's window is in another process when the current one is in an isolated frame.
     let (scroll_x, scroll_y) = document.window().map_or((0.0, 0.0), |window| {
         let window = window.state();
-        (window.scroll_x(), window.scroll_y())
+        (window.scroll_x(cx), window.scroll_y(cx))
     });
 
     // 3. Let x be (scrollX of window + rect’s x coordinate).

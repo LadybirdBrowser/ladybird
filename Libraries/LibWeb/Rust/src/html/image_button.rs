@@ -28,12 +28,12 @@ use super::input_shadow_tree::update_image_button_alt_text_shadow_tree;
 use super::input_state::type_state;
 use super::presentational_hints::attribute;
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
-use crate::dom::document::is_temporary_document_for_fragment_parsing;
+use crate::dom::document::{UpdateLayoutReason, is_temporary_document_for_fragment_parsing};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, GeometryRead, InputStep};
+use crate::dom::hooks::{self, InputStep};
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -220,7 +220,7 @@ pub extern "C" fn rust_html_input_image_fetch_ended(input: EntryNode<'_>, fetch_
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#input-img-dimensions
-fn dimensions(main_thread: &mut MainThread<'_>, input: NodeRef, read: GeometryRead) -> Dimensions {
+fn dimensions(main_thread: &mut MainThread<'_>, input: NodeRef, reason: UpdateLayoutReason) -> Dimensions {
     // 1. If input's type attribute is not in the Image Button state, then return a width of 0 and a height of 0. (In
     //    that case no image is available.)
     if type_state(input) != INPUT_TYPE_STATE_IMAGE_BUTTON {
@@ -239,19 +239,19 @@ fn dimensions(main_thread: &mut MainThread<'_>, input: NodeRef, read: GeometryRe
     }
 
     // 4. Return the result of determining the dimensions of input given naturalDimensions.
-    determine_the_dimensions(main_thread, input, natural_dimensions, read)
+    determine_the_dimensions(main_thread, input, natural_dimensions, reason)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
 pub(crate) fn width(main_thread: &mut MainThread<'_>, input: NodeRef) -> u32 {
     // The width and height getter steps are to return the respective component of the result of determining the
     // dimensions of this.
-    dimensions(main_thread, input, GeometryRead::HTMLInputElementWidth).width as u32
+    dimensions(main_thread, input, UpdateLayoutReason::HTMLInputElementWidth).width as u32
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
 pub(crate) fn height(main_thread: &mut MainThread<'_>, input: NodeRef) -> u32 {
     // The width and height getter steps are to return the respective component of the result of determining the
     // dimensions of this.
-    dimensions(main_thread, input, GeometryRead::HTMLInputElementHeight).height as u32
+    dimensions(main_thread, input, UpdateLayoutReason::HTMLInputElementHeight).height as u32
 }

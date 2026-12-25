@@ -20,9 +20,9 @@ use crate::css::style::scope_sheets::{FfiNonAuthorSheets, FfiScopeSheets, for_ea
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_sheet::NativeStyleSheet;
-use crate::dom::cssom_view::{forced_read, host_of, layout_node};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node, viewport_and_page_facts};
+use crate::dom::document::UpdateLayoutReason;
 use crate::dom::element::Element;
-use crate::dom::hooks::{GeometryRead, prepare_geometry_read};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -50,40 +50,41 @@ fn with_host<R: Default>(cx: impl OnMainThread, document: &NodeCell, ask: impl F
     host_of(&main_thread, document).map_or_else(R::default, ask)
 }
 
-/// Has C++ bring layout up to date for `read`, and answers `ask` of the document of `node`, its host and a read of its
-/// render state, or none where the document has no committed box of its viewport.
+/// Answers `ask` of the document of `node`, its host and a read of its render state, or none where the document has no
+/// committed box of its viewport.
 fn of_rendered_document<R>(
     cx: impl OnMainThread,
     node: &NodeCell,
-    read: GeometryRead,
     ask: impl FnOnce(&mut MainThread<'_>, NodeRef, &DocumentHost, &BegunRead) -> R,
 ) -> Option<R> {
     let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
-    if !prepare_geometry_read(&mut main_thread, node, read).is_rendered {
+    let document = node.document();
+    if !document.cpp_flags().is_rendered() {
         return None;
     }
-    let document = node.document();
     let host = document.document_core().style_engine_host()?;
     let read = host.begun_read_of_script_call(forced_read());
     Some(ask(&mut main_thread, document, host, read))
 }
 
-/// Brings the layout of `document` up to date.
-pub fn update_layout(cx: impl OnMainThread, document: &NodeCell) {
-    of_rendered_document(cx, document, GeometryRead::Internals, |_, _, _, _| ());
+/// Brings the layout of the document of `node` up to date.
+pub fn update_layout(cx: impl OnMainThread, node: &NodeCell) {
+    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    crate::dom::document::update_layout(&mut main_thread, node.document(), UpdateLayoutReason::Debugging);
 }
 
 /// Brings the layout of `document` and then its paint and hit testing properties up to date.
 pub fn update_visual_contexts(cx: impl OnMainThread, document: &NodeCell) {
-    of_rendered_document(cx, document, GeometryRead::Internals, |main_thread, _, host, read| {
+    update_layout(cx, document);
+    of_rendered_document(cx, document, |main_thread, _, host, read| {
         prepare_paint_properties(main_thread, host, read);
     });
 }
 
 /// The device pixels per CSS pixel of the page of `document`.
 fn device_pixels_per_css_pixel(cx: impl OnMainThread, document: &NodeCell) -> f64 {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState).device_pixels_per_css_pixel
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    viewport_and_page_facts(document).device_pixels_per_css_pixel
 }
 
 /// The device pixel at the position in CSS pixels, as the input of a page of `document` names it.
@@ -752,10 +753,10 @@ pub struct StyleRecordsDumpFacts {
 /// in the order the elements hold them, with `facts` of each. Where the facts are those of layout, layout is brought up
 /// to date first.
 pub fn dump_style_records(cx: impl OnMainThread, root: &NodeCell, facts: StyleRecordsDumpFacts) -> ak::Utf16String {
-    let (mut main_thread, root) = crate::dom::bindings::main_thread_and_node(cx, root);
     if facts.layout {
-        prepare_geometry_read(&mut main_thread, root, GeometryRead::Internals);
+        update_layout(cx, root);
     }
+    let (main_thread, root) = crate::dom::bindings::main_thread_and_node(cx, root);
     let main_thread = &main_thread;
     let dump = |layout: Option<(&RowIdentities, &RowSnapshot)>| {
         let mut dump = StyleRecordsDump::new(main_thread, layout, facts.custom_property_environments, facts.groups);
@@ -774,37 +775,32 @@ pub fn dump_style_records(cx: impl OnMainThread, root: &NodeCell, facts: StyleRe
 /// The animations the compositor runs for `document`, one line each in the order of their text, and what is wrong with
 /// them.
 pub fn dump_compositor_animations(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16String {
-    let lines = of_rendered_document(
-        cx,
-        document,
-        GeometryRead::DocumentState,
-        |main_thread, document, host, read| {
-            let Some(animations) = read_arena(host, read, (), |arena, ()| compositor_animations(arena)) else {
-                return Vec::new();
-            };
-            let mut lines: Vec<Vec<u16>> = animations
-                .animations
-                .into_iter()
-                .map(|(property, element)| {
-                    let mut line: Vec<u16> = property.encode_utf16().collect();
-                    line.push(u16::from(b' '));
-                    match element.and_then(|element| element_for_style_node(main_thread, document, element.raw())) {
-                        Some(element) => line.extend(debug_description(main_thread, element)),
-                        None => line.extend("(no element)".encode_utf16()),
-                    }
-                    line
-                })
-                .collect();
-            lines.sort_unstable();
-            if !lines.is_empty() && !animations.share_timing_anchor {
-                lines.push("timing anchors differ".encode_utf16().collect());
-            }
-            if !animations.target_valid_nodes {
-                lines.push("an animation drives no live node".encode_utf16().collect());
-            }
-            lines
-        },
-    );
+    let lines = of_rendered_document(cx, document, |main_thread, document, host, read| {
+        let Some(animations) = read_arena(host, read, (), |arena, ()| compositor_animations(arena)) else {
+            return Vec::new();
+        };
+        let mut lines: Vec<Vec<u16>> = animations
+            .animations
+            .into_iter()
+            .map(|(property, element)| {
+                let mut line: Vec<u16> = property.encode_utf16().collect();
+                line.push(u16::from(b' '));
+                match element.and_then(|element| element_for_style_node(main_thread, document, element.raw())) {
+                    Some(element) => line.extend(debug_description(main_thread, element)),
+                    None => line.extend("(no element)".encode_utf16()),
+                }
+                line
+            })
+            .collect();
+        lines.sort_unstable();
+        if !lines.is_empty() && !animations.share_timing_anchor {
+            lines.push("timing anchors differ".encode_utf16().collect());
+        }
+        if !animations.target_valid_nodes {
+            lines.push("an animation drives no live node".encode_utf16().collect());
+        }
+        lines
+    });
     let mut text = Vec::new();
     for line in lines.unwrap_or_default() {
         text.extend(line);
@@ -815,7 +811,8 @@ pub fn dump_compositor_animations(cx: impl OnMainThread, document: &NodeCell) ->
 
 /// The nodes of the visual context tree that the box of `element` owns, one line each.
 pub fn dump_visual_context_nodes(cx: impl OnMainThread, element: &NodeCell) -> String {
-    of_rendered_document(cx, element, GeometryRead::Internals, |main_thread, _, host, read| {
+    update_layout(cx, element);
+    of_rendered_document(cx, element, |main_thread, _, host, read| {
         let element = NodeRef::from_cell(element, main_thread);
         prepare_paint_properties(main_thread, host, read);
         let row = layout_node(main_thread, host, element)?;
@@ -827,10 +824,10 @@ pub fn dump_visual_context_nodes(cx: impl OnMainThread, element: &NodeCell) -> S
 
 /// The stacking contexts of `document`, one line each.
 pub fn dump_stacking_context_tree(cx: impl OnMainThread, document: &NodeCell) -> String {
+    update_layout(cx, document);
     let dump = of_rendered_document(
         cx,
         document,
-        GeometryRead::Internals,
         crate::painting::stacking_context::dump::dump_stacking_context_tree,
     );
     match dump {
@@ -842,7 +839,8 @@ pub fn dump_stacking_context_tree(cx: impl OnMainThread, document: &NodeCell) ->
 
 /// Where the stacking contexts of `document` differ from what paint preparation recorded.
 pub fn stacking_context_structure_verification_report(cx: impl OnMainThread, document: &NodeCell) -> String {
-    of_rendered_document(cx, document, GeometryRead::Internals, |main_thread, _, host, read| {
+    update_layout(cx, document);
+    of_rendered_document(cx, document, |main_thread, _, host, read| {
         prepare_paint_properties(main_thread, host, read);
         read_arena(host, read, (), |arena, ()| {
             verification_report(arena, arena.bound_viewport_row())

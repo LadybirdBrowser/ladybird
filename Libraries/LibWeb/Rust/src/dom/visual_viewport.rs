@@ -15,11 +15,15 @@ use libgc_api::Trace;
 use libgfx_rust::{AffineTransform, FloatPoint, FloatRect};
 
 use super::bindings::{OnMainThreadByContract, main_thread_and_node};
-use super::cssom_view::{PendingScrollEventType, append_pending_scroll_event_at, forced_read};
+use super::cssom_view::{
+    PendingScrollEventType, append_pending_scroll_event_at, forced_read, viewport_and_page_facts, viewport_rect,
+};
 use super::dispatch;
-use super::document::is_fully_active;
+use super::document::{
+    is_fully_active, update_layout_for_viewport_scroll_offset_of, update_layout_that_sizes_viewport_of,
+};
 use super::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
-use super::hooks::{self, GeometryRead};
+use super::hooks;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::trace::WrappableMember;
@@ -132,13 +136,7 @@ impl DocumentVisualViewport {
 
     /// The viewport of the navigable of the document, where it is scrolled to and its size.
     pub fn viewport_rect(&mut self) -> CssPixelRect {
-        self.viewport_rect_for(GeometryRead::DocumentState)
-    }
-
-    /// The viewport of the navigable of the document, once `read` brought layout up to date.
-    fn viewport_rect_for(&mut self, read: GeometryRead) -> CssPixelRect {
-        let facts = hooks::prepare_geometry_read(&mut self.main_thread, self.document, read);
-        super::cssom_view::viewport_rect(&facts)
+        viewport_rect(self.document)
     }
 
     pub fn offset(&self) -> CssPixelPoint {
@@ -178,7 +176,8 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the offset of the left edge of the visual viewport from the
         //    left edge of the initial containing block of the layout viewport’s document.
-        self.viewport_rect_for(GeometryRead::ViewportScrollOffset).x.to_double() + self.offset().x.to_double()
+        update_layout_for_viewport_scroll_offset_of(&mut self.main_thread, self.document);
+        self.viewport_rect().x.to_double() + self.offset().x.to_double()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-pagetop
@@ -190,7 +189,8 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the offset of the top edge of the visual viewport from the
         //    top edge of the initial containing block of the layout viewport’s document.
-        self.viewport_rect_for(GeometryRead::ViewportScrollOffset).y.to_double() + self.offset().y.to_double()
+        update_layout_for_viewport_scroll_offset_of(&mut self.main_thread, self.document);
+        self.viewport_rect().y.to_double() + self.offset().y.to_double()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-width
@@ -202,7 +202,8 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the width of the visual viewport
         //    FIXME: excluding the width of any rendered vertical classic scrollbar that is fixed to the visual viewport.
-        self.viewport_rect_for(GeometryRead::ViewportSize).width.to_double() / self.scale()
+        update_layout_that_sizes_viewport_of(&mut self.main_thread, self.document);
+        self.viewport_rect().width.to_double() / self.scale()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-height
@@ -214,7 +215,8 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the height of the visual viewport
         //    FIXME: excluding the height of any rendered vertical classic scrollbar that is fixed to the visual viewport.
-        self.viewport_rect_for(GeometryRead::ViewportSize).height.to_double() / self.scale()
+        update_layout_that_sizes_viewport_of(&mut self.main_thread, self.document);
+        self.viewport_rect().height.to_double() / self.scale()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-scale
@@ -237,15 +239,14 @@ impl DocumentVisualViewport {
     // The compositor zooms and pans the visual viewport too, and hears of every change made to it here.
     fn did_change_offset_or_scale(&mut self) {
         if let Some(host) = self.document.document_core().style_engine_host() {
-            let facts = hooks::prepare_geometry_read(&mut self.main_thread, self.document, GeometryRead::DocumentState);
             let read = host.begun_read_of_script_call(forced_read());
-            if facts.is_rendered && render_state_has_visual_context_tree(host, read) {
+            if self.document.cpp_flags().is_rendered() && render_state_has_visual_context_tree(host, read) {
                 let offset = self.offset();
                 update_visual_viewport_transform(
                     host,
                     read,
                     FfiVisualContextTreeInputs {
-                        device_pixels_per_css_pixel: facts.device_pixels_per_css_pixel,
+                        device_pixels_per_css_pixel: viewport_and_page_facts(self.document).device_pixels_per_css_pixel,
                         visual_viewport_offset_x: offset.x.to_double(),
                         visual_viewport_offset_y: offset.y.to_double(),
                         visual_viewport_scale: self.scale(),

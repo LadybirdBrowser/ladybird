@@ -1201,14 +1201,6 @@ pub(crate) fn may_have_styles_decided_by_size_containers(host: &DocumentHost, re
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_may_have_styles_decided_by_size_containers(
-    host: &DocumentHost,
-    read: &BegunRead,
-) -> bool {
-    may_have_styles_decided_by_size_containers(host, read)
-}
-
 /// What the document's style engine holds on the heap, by owner, with the elements the document holds and those of them
 /// holding a style record, past what `sizer` has counted already.
 pub(crate) fn memory_report(

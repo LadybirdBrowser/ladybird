@@ -23,6 +23,7 @@ use crate::css::css_enums::{keyword, white_space_collapse};
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
 use crate::dom::character_data::{grapheme_segmenter, word_segmenter};
+use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::editability;
 use crate::dom::hooks;
 
@@ -297,7 +298,7 @@ impl<'m> Navigator<'_, 'm> {
         {
             return;
         }
-        hooks::update_layout_if_needed_for_node(self.main_thread, node, hooks::LayoutRead::CaretGeometry);
+        update_layout_if_needed_for_node(self.main_thread, node, UpdateLayoutReason::CursorLineNavigation);
         self.layout_updated_for = Some(node);
     }
 

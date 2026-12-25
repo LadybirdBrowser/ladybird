@@ -1144,8 +1144,7 @@ pub extern "C" fn style_engine_has_elements_awaiting_initial_style_work(host: &D
 }
 
 /// Whether the next style update of the document of `host` builds the rows of a list box again.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_pending_list_box_updates(host: &DocumentHost) -> bool {
+pub(crate) fn has_pending_list_box_updates(host: &DocumentHost) -> bool {
     host.engine_memo().initial_features.pending_list_box_updates.get()
 }
 

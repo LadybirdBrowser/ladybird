@@ -25,6 +25,7 @@ use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, Url};
 use libweb_rust::NativeMediaList;
 use libweb_rust::computed_style_read::computed_style_declarations;
+use libweb_rust::dom::bindings::OnMainThread;
 use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherManager, OnMainThreadByContract};
 use libweb_rust::dom::find_in_page;
 use libweb_rust::domurl;
@@ -99,13 +100,6 @@ use crate::selection::selection::Selection;
 use crate::speech::speech_synthesis::SpeechSynthesis;
 use crate::storage_api::storage_area_mirror::StorageEndpointType;
 use crate::storage_api::storage_bottle::{obtain_a_local_storage_bottle_map, obtain_a_session_storage_bottle_map};
-
-unsafe extern "C" {
-    /// Updates the layout that gives the viewport of the window its size.
-    fn web_html_window_update_layout_that_sizes_viewport(window: *mut c_void);
-    /// Updates the layout that the scroll offset of the viewport of the window depends on.
-    fn web_html_window_update_layout_for_viewport_scroll_offset(window: *mut c_void);
-}
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window
 #[derive(Trace)]
@@ -443,9 +437,8 @@ impl Window {
 
     // The viewport of a nested navigable has the size of the box of its container, which the layout of the container
     // document decides. This brings that layout up to date, outermost document first, for a read of the viewport's size.
-    fn update_layout_that_sizes_viewport(&self) {
-        // SAFETY: The window is live.
-        unsafe { web_html_window_update_layout_that_sizes_viewport(self.window.as_ptr()) };
+    fn update_layout_that_sizes_viewport(&self, cx: impl OnMainThread) {
+        libweb_rust::dom::document::update_layout_that_sizes_viewport(cx, self.associated_document().cell());
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#document-tree-child-navigable-target-name-property-set
@@ -518,25 +511,24 @@ impl Window {
             .map_or(0, |navigable| navigable.viewport_rect().height.to_int())
     }
 
-    fn update_layout_for_viewport_scroll_offset(&self) {
-        // SAFETY: The window is live.
-        unsafe { web_html_window_update_layout_for_viewport_scroll_offset(self.window.as_ptr()) };
+    fn update_layout_for_viewport_scroll_offset(&self, cx: impl OnMainThread) {
+        libweb_rust::dom::document::update_layout_for_viewport_scroll_offset(cx, self.associated_document().cell());
     }
 
     // https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-scrollx
-    pub(crate) fn scroll_x(&self) -> f64 {
+    pub(crate) fn scroll_x(&self, cx: impl OnMainThread) -> f64 {
         // The scrollX attribute must return the x-coordinate, relative to the initial containing block origin,
         // of the left of the viewport, or zero if there is no viewport.
-        self.update_layout_for_viewport_scroll_offset();
+        self.update_layout_for_viewport_scroll_offset(cx);
         self.navigable()
             .map_or(0.0, |navigable| navigable.viewport_rect().x.to_double())
     }
 
     // https://w3c.github.io/csswg-drafts/cssom-view/#dom-window-scrolly
-    pub(crate) fn scroll_y(&self) -> f64 {
+    pub(crate) fn scroll_y(&self, cx: impl OnMainThread) -> f64 {
         // The scrollY attribute must return the y-coordinate, relative to the initial containing block origin,
         // of the top of the viewport, or zero if there is no viewport.
-        self.update_layout_for_viewport_scroll_offset();
+        self.update_layout_for_viewport_scroll_offset(cx);
         self.navigable()
             .map_or(0.0, |navigable| navigable.viewport_rect().y.to_double())
     }
@@ -1249,27 +1241,27 @@ fn window_cell(this: &DomEventTarget) -> *mut c_void {
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-innerwidth
-pub(crate) fn inner_width(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+pub(crate) fn inner_width(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     let window = window_state(this);
-    window.update_layout_that_sizes_viewport();
+    window.update_layout_that_sizes_viewport(cx);
     Ok(window.inner_width())
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-innerheight
-pub(crate) fn inner_height(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+pub(crate) fn inner_height(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     let window = window_state(this);
-    window.update_layout_that_sizes_viewport();
+    window.update_layout_that_sizes_viewport(cx);
     Ok(window.inner_height())
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-scrollx
-pub(crate) fn scroll_x(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-    Ok(window_state(this).scroll_x())
+pub(crate) fn scroll_x(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
+    Ok(window_state(this).scroll_x(cx))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-scrolly
-pub(crate) fn scroll_y(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-    Ok(window_state(this).scroll_y())
+pub(crate) fn scroll_y(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
+    Ok(window_state(this).scroll_y(cx))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-screenx

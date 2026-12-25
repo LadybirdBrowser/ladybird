@@ -564,15 +564,10 @@ pub extern "C" fn render_state_record_partial_relayout_escape(host: &DocumentHos
     queue(host, LayoutChange::RecordPartialRelayoutEscape);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_relayout_position_options_after_scroll(host: &DocumentHost) {
-    relayout_position_options_after_scroll(host);
-}
-
 /// Marks the boxes laid out with position options for relayout where the host scrolled a box since the last layout
 /// update. A scroll leaves layout up to date until then, or until a geometry read, as hit testing and painting clamp
 /// scroll offsets after the layout they read.
-pub(super) fn relayout_position_options_after_scroll(host: &DocumentHost) {
+pub(crate) fn relayout_position_options_after_scroll(host: &DocumentHost) {
     if !host.take_scrolled_since_layout_update()
         || host
             .known_arena_facts()

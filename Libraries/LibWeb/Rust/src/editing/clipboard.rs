@@ -7,6 +7,7 @@
 //! What a copied or cut selection becomes on the clipboard: its text/plain representation, which the stringifier of a
 //! selection shares, and its text/html representation, the styled markup of the rendered selection.
 
+use crate::dom::document::{UpdateLayoutReason, update_layout, update_layout_if_needed_for_node};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::EntryRange;
 use std::collections::HashSet;
@@ -22,7 +23,7 @@ use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::editability::{editing_host, is_editing_host};
 use crate::dom::element_core::Attribute;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
-use crate::dom::hooks::{self, GeometryRead, LayoutRead};
+use crate::dom::hooks;
 use crate::dom::html_serialization::html_fragment_serialization;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_IS_HTML_DOCUMENT, NodeType};
@@ -1690,7 +1691,7 @@ pub extern "C" fn rust_editing_serialize_range_as_plain_text_for_clipboard(range
 
 /// The text that is selected in `document`, as it is copied. Updates the layout.
 pub(crate) fn selected_text(main_thread: &mut MainThread<'_>, document: NodeRef) -> Utf16String {
-    hooks::prepare_geometry_read(main_thread, document, GeometryRead::SelectedText);
+    update_layout(main_thread, document, UpdateLayoutReason::NavigableSelectedText);
 
     if active_text_control(document).is_some_and(|control| {
         control.class_id() == NodeClassId::HTMLInputElement
@@ -1729,7 +1730,7 @@ pub(crate) fn selected_html(main_thread: &mut MainThread<'_>, document: NodeRef)
         return Utf16String::default();
     }
     let common_ancestor = NodeRef::from(range_common_ancestor(main_thread, range));
-    hooks::update_layout_if_needed_for_node(main_thread, common_ancestor, LayoutRead::ComputedStyle);
+    update_layout_if_needed_for_node(main_thread, common_ancestor, UpdateLayoutReason::NavigableSelectedText);
     Utf16String::from_utf16(&serialize_styled_markup_for_clipboard(main_thread, range))
 }
 

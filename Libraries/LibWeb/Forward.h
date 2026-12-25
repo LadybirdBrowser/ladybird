@@ -306,6 +306,7 @@ namespace Web::DOM::RustFFI {
 enum class SelectionAlteration : u8;
 enum class SelectionDirection : u8;
 enum class SelectionGranularity : u8;
+enum class UpdateLayoutReason : u8;
 struct PageHoverLink;
 
 }
@@ -347,7 +348,7 @@ class XMLDocument;
 
 enum class QuirksMode;
 enum class SetNeedsLayoutReason;
-enum class UpdateLayoutReason;
+using UpdateLayoutReason = RustFFI::UpdateLayoutReason;
 
 }
 

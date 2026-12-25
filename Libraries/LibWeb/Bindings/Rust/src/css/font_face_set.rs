@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
 use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Set, Trace, Value, Vm};
+use libweb_rust::dom::bindings::OnMainThread;
 use libweb_rust::dom::strings::equals_ignoring_ascii_case;
 use libweb_rust::fonts::font_face_rules_of_document;
 use libweb_rust::typed_om::font_family_names;
@@ -41,7 +42,6 @@ use crate::dom::event::EventInit;
 unsafe extern "C" {
     /// Records with the rendering statistics of `document`, where they are kept, that it waits for `count` fonts.
     fn web_css_record_loading_fonts(document: *mut c_void, count: usize);
-    fn web_css_update_layout_for_fonts(document: *mut c_void, skip_if_running: bool);
 }
 
 /// The enumeration FontFaceSetLoadStatus of CSS/FontFaceSet.idl.
@@ -159,10 +159,9 @@ impl FontFaceSet {
         }
     }
 
-    fn update_layout(&self, skip_if_running: bool) {
+    fn update_layout(&self, cx: impl OnMainThread, skip_if_running: bool) {
         if let Some(document) = self.document() {
-            // SAFETY: The document is live.
-            unsafe { web_css_update_layout_for_fonts(document.as_ptr(), skip_if_running) };
+            libweb_rust::dom::document::update_layout_for_fonts(cx, document.cell(), skip_if_running);
         }
     }
 
@@ -595,7 +594,7 @@ impl FontFaceSet {
         // Pending style or layout changes can start a deferred font load. Flush them before returning an already
         // fulfilled promise so switching the FontFaceSet to loading can replace it with a new pending promise.
         if self.ready_promise_is_resolved.get() {
-            self.update_layout(false);
+            self.update_layout(&*cx, false);
         }
 
         Ok(self.ready_promise().load(cx))
@@ -687,7 +686,7 @@ impl FontFaceSet {
         }
 
         // NB: Pending style or layout changes can depend on a recently loaded font or start another deferred font load.
-        self.update_layout(true);
+        self.update_layout(on_main_thread(vm), true);
         if !self.loading_fonts.borrow().is_empty() {
             return;
         }
@@ -703,7 +702,7 @@ impl FontFaceSet {
             //         then run right here, with the style sheet of the font still in the middle of its removal.
             ReadyPromiseFulfillment::FromTask => queue_a_task(vm, TaskSource::FontLoading, self.this(), |vm, this| {
                 // NB: Pending style or layout changes can start another font load, which this then has to wait for.
-                this.update_layout(true);
+                this.update_layout(on_main_thread(vm), true);
                 if this.status.get() == FontFaceSetLoadStatus::Loaded && !this.ready_promise_is_resolved.get() {
                     this.fulfill_ready_promise(vm);
                 }

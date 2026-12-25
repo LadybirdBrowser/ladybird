@@ -7,9 +7,13 @@
 //! The source of a scroll timeline, and the boxes it follows in the render state of its document.
 
 use super::timeline::{ScrollNodeStableId, ScrollTimelineBoxes, ScrollTimelineSource};
-use crate::css::css_enums::{overflow, positioning, scroller};
+use crate::css::css_enums::{positioning, scroller};
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::cssom_view::{document_and_host, document_element, forced_read, layout_node, principal_box};
+use crate::dom::cssom_view::{
+    document_and_host, document_element, forced_read, layout_node, principal_box,
+    scrolling_element_without_layout_update,
+};
+use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pseudo_element::referenced_element;
 use crate::html::offset_parent::flat_tree_parent_element;
@@ -21,12 +25,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-unsafe extern "C" {
-    /// Updates the layout of the document of the host's `DOM::Element` `target` for a read of the source of a scroll
-    /// timeline, a view timeline's where `is_view`.
-    fn web_animation_update_layout_for_timeline_source(target: NonNull<c_void>, is_view: bool);
-}
 
 /// The node of the host's `DOM::Element` `element`.
 ///
@@ -51,55 +49,6 @@ fn anonymous_target(source: ScrollTimelineSource) -> Option<(NodeRef, Option<u8>
             target, pseudo_element, ..
         } => Some((unsafe { node(target) }, pseudo_element)),
     }
-}
-
-/// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
-/// NB: This is Document::scrolling_element(), but without updating layout, as the source of a timeline is also found
-///     while layout is updated. It reads the box and the style that the document has.
-fn scrolling_element_without_layout_update(main_thread: &MainThread<'_>, document: NodeRef) -> Option<NodeRef> {
-    // 1. If the Document is in quirks mode, follow these substeps:
-    if document.read(main_thread).document_core().in_quirks_mode() {
-        // 1. If the body element exists, and it is not potentially scrollable, return the body element and abort
-        //    these steps. For this purpose, a value of overflow:clip on the the body element's parent element must be
-        //    treated as overflow:hidden.
-        // 2. Return null and abort these steps.
-        let body = crate::html::body::body_element(document)?;
-        return (!is_potentially_scrollable(main_thread, body)).then_some(body);
-    }
-
-    // 2. If there is a root element, return the root element and abort these steps.
-    // 3. Return null.
-    document_element(document)
-}
-
-/// https://drafts.csswg.org/cssom-view/#potentially-scrollable
-/// NB: overflow:clip on the parent element of `body` counts as overflow:hidden, as scrollingElement treats it.
-fn is_potentially_scrollable(main_thread: &MainThread<'_>, body: NodeRef) -> bool {
-    let overflow_of = |element: NodeRef| {
-        let style = element.read(main_thread).as_element()?.installed_style()?;
-        let values = style.computed_values();
-        Some((values.overflow_x(), values.overflow_y()))
-    };
-
-    // - body has an associated box.
-    if !body.cpp_flags().has_layout_box() {
-        return false;
-    }
-
-    // - body's parent element's computed value of the overflow-x or overflow-y properties is neither visible nor clip.
-    let Some((parent_overflow_x, parent_overflow_y)) = body.parent().and_then(overflow_of) else {
-        return false;
-    };
-    if parent_overflow_x == overflow::VISIBLE || parent_overflow_y == overflow::VISIBLE {
-        return false;
-    }
-
-    // - body's computed value of the overflow-x or overflow-y properties is neither visible nor clip.
-    let Some((overflow_x, overflow_y)) = overflow_of(body) else {
-        return false;
-    };
-    let is_visible_or_clip = |value| value == overflow::VISIBLE || value == overflow::CLIP;
-    !is_visible_or_clip(overflow_x) && !is_visible_or_clip(overflow_y)
 }
 
 /// https://drafts.csswg.org/scroll-animations-1/#dom-scrolltimeline-source
@@ -298,18 +247,21 @@ pub(crate) unsafe fn find_scroll_timeline_boxes(source: ScrollTimelineSource, is
 /// # Safety
 /// Must be called on the main thread, with the elements `source` names live.
 pub(crate) unsafe fn source_for_observation(source: ScrollTimelineSource, is_view: bool) -> Option<NonNull<c_void>> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
     if let Some((target, _)) = anonymous_target(source) {
         if is_view {
             // The values of subject, source, and currentTime are all computed when any of them is requested or
             // updated.
-            // SAFETY: The target is live.
-            unsafe { web_animation_update_layout_for_timeline_source(host_element(target), true) };
+            update_layout(
+                &mut main_thread,
+                target.document(),
+                UpdateLayoutReason::ViewTimelineSource,
+            );
 
             // If the source or subject of a ViewTimeline is an element whose principal box does not exist, [...] then
             // the ViewTimeline is inactive.
             // INTEROP: Its source is then null, as other browsers have it.
-            // SAFETY: Guaranteed by the caller.
-            let main_thread = unsafe { main_thread() };
             let mut element = Some(target);
             while let Some(current) = element {
                 let style = current
@@ -330,11 +282,12 @@ pub(crate) unsafe fn source_for_observation(source: ScrollTimelineSource, is_vie
         ) {
             // The nearest scroll container is the nearest one by used overflow, which layout decides. So is whether the
             // body element is the scrollingElement that stands for the viewport in quirks mode.
-            // SAFETY: The target is live.
-            unsafe { web_animation_update_layout_for_timeline_source(host_element(target), false) };
+            update_layout(
+                &mut main_thread,
+                target.document(),
+                UpdateLayoutReason::ScrollTimelineSource,
+            );
         }
     }
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
     scroll_timeline_source(&main_thread, source).map(host_element)
 }

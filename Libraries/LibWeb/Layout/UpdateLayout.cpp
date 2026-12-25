@@ -106,73 +106,6 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
     };
 }
 
-void Document::update_layout(UpdateLayoutReason reason)
-{
-    update_layout(reason, ThrottledAnimationSamplingScope::Document);
-}
-
-}
-
-namespace Web::DOM {
-
-void Document::update_layout(UpdateLayoutReason reason, ThrottledAnimationSamplingScope animation_sampling_scope)
-{
-    // NB: While the document reads as the layout that flew left it, its layout is up to date as of that frame, and the
-    //     writes made since are set aside behind the ones made meanwhile. A style update now would submit the style
-    //     inputs recorded since ahead of the writes they go with, such as an inline style's declarations, and settle
-    //     the elements over what those writes replace. What was written since is the next layout update's.
-    if (m_reads_layout_as_it_flew)
-        return;
-
-    HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
-
-    // The update's waits for the render state are one read, which takes a frame in flight in.
-    Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
-    drain_flown_style_update(read);
-
-    // An image box that owns its image's provider is handed it once the layout update that built the box is over, and
-    // the update lays it out without an image. If the image was already there, the box lays out again with it before
-    // the read goes on. Likewise, a web face a layout reached is requested once the update is over, and the update
-    // runs again in case the face is already there. Only an update that builds another such box or reaches a face no
-    // update reached before can leave one behind again, so this settles.
-    auto update_style_and_layout = [&] {
-        update_style_and_layout_once(read, reason, animation_sampling_scope);
-        while (exchange(m_owed_image_provider_arrived_with_image, false) || exchange(m_requested_wanted_font_faces, false))
-            update_style_and_layout_once(read, reason, animation_sampling_scope);
-    };
-
-    update_style_and_layout();
-
-    // AD-HOC: A scroll-state() query against a container that has not been snapshotted yet reads no state. Like other
-    //         engines, take such a container's first snapshot as soon as its layout is known, so that the style it
-    //         decides is right before the next rendering update. Later changes of its state wait for that update. A
-    //         document no such query asked about has nothing to snapshot, which is known without asking for layout.
-    while (has_scroll_state_query_containers() && layout_is_up_to_date() && RustFFI::rust_css_snapshot_post_layout_state(this, read, true))
-        update_style_and_layout();
-}
-
-void Document::update_layout_that_sizes_viewport()
-{
-    GC::RootVector<GC::Ref<HTML::NavigableContainer>> containers;
-    for (auto navigable = this->navigable(); navigable && navigable->container(); navigable = navigable->container()->document().navigable())
-        containers.append(*navigable->container());
-    for (auto container : containers.in_reverse()) {
-        // NB: A layout update that is running sizes the viewport itself before it is over.
-        if (!container->document().is_running_update_layout())
-            container->document().update_layout_if_needed_for_node(container, UpdateLayoutReason::ViewportSize);
-    }
-}
-
-void Document::update_layout_for_viewport_scroll_offset()
-{
-    // OPTIMIZATION: Layout only ever clamps the offset, so a viewport that is not scrolled stays so.
-    auto navigable = this->navigable();
-    if (!navigable || navigable->viewport_scroll_offset().is_zero() || is_running_update_layout())
-        return;
-    update_layout_that_sizes_viewport();
-    update_layout(UpdateLayoutReason::ViewportScrollOffset);
-}
-
 Layout::RustFFI::FfiLayoutUpdateInputs Document::first_layout_round_inputs() const
 {
     return {
@@ -359,58 +292,6 @@ Document::LayoutAsItFlew::LayoutAsItFlew(Document& document)
 Document::LayoutAsItFlew::~LayoutAsItFlew()
 {
     m_document->m_reads_layout_as_it_flew = false;
-}
-
-void Document::update_style_and_layout_once(Layout::BegunRead const& read, UpdateLayoutReason reason, ThrottledAnimationSamplingScope animation_sampling_scope)
-{
-    auto navigable = this->navigable();
-    if (!navigable || navigable->active_document().ptr() != this)
-        return;
-
-    // Internal layout dependencies do not observe compositor animation values.
-    if (reason != UpdateLayoutReason::HTMLEventLoopRenderingUpdate
-        && reason != UpdateLayoutReason::ChildDocumentStyleUpdate
-        && animation_sampling_scope == ThrottledAnimationSamplingScope::Document)
-        flush_throttled_animation_style_update();
-
-    // The stabilization epoch defers microtask checkpoints. It ends after the cleanup below, so that a checkpoint that a
-    // re-snap's scroll reaches doesn't run script while the update is still going, which could leave its caller reading
-    // layout that the script made stale.
-    begin_style_stabilization_epoch();
-    ScopeGuard end_stabilization_epoch = [&] {
-        end_style_stabilization_epoch();
-    };
-
-    auto& arena = layout_node_arena();
-    ScopeGuard guard = [&] {
-        if (m_needs_scroll_container_resnap) {
-            if (auto navigable = this->navigable(); navigable && navigable->active_document().ptr() == this)
-                navigable->re_snap_scroll_containers_after_layout_change(read);
-        }
-
-        page().client().flush_pending_dom_mutations();
-    };
-
-    // Keep shared style records alive across both style and layout, so temporary views
-    // during layout tree construction and layout do not need individual record pins.
-    style_computer().begin_style_record_view_epoch();
-    ScopeGuard end_style_record_view_epoch = [&] {
-        style_computer().end_style_record_view_epoch();
-    };
-
-    Layout::RustFFI::FfiLayoutUpdateInputs inputs {
-        .reason_is_inspect_devtools_layout_data = reason == UpdateLayoutReason::InspectDevToolsLayoutData,
-        .is_template_contents_document = created_for_appropriate_template_contents(),
-    };
-    Layout::RustFFI::render_state_update_layout(arena.host(), &read, &inputs);
-    // A pass that reached a web face still waiting on its load cannot start the fetch itself: the fetch, the
-    // font-display timer and the load-event delayer are all document state. It leaves the face's number behind instead,
-    // and the request happens here, once the pass has ended and in the same rendering update. A face that resolves as it
-    // is requested, as a local() one does, changes the fonts the pass picked.
-    if (CSS::web_css_request_wanted_pending_faces())
-        m_requested_wanted_font_faces = true;
-
-    hand_svg_root_natural_size_to_container(read);
 }
 
 // An <embed> or <object> showing this document is sized from its <svg> document element, whose natural size only this

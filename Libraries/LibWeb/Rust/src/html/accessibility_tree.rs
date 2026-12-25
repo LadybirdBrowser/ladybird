@@ -14,7 +14,11 @@ use crate::css::css_pixels::CssPixelRect;
 use crate::css::serialize::display_to_string;
 use crate::css::style::PublishedBoxFacts;
 use crate::css::style_value::StyleValueData;
-use crate::dom::cssom_view::{document_and_host, document_element, forced_read, layout_node, principal_box};
+use crate::dom::cssom_view::{
+    document_and_host, document_element, forced_read, layout_node, principal_box, viewport_and_page_facts,
+    viewport_mapping_of,
+};
+use crate::dom::document::{UpdateLayoutReason, layout_is_known_stale, update_layout};
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element::as_element;
 use crate::dom::element_core::{
@@ -24,7 +28,7 @@ use crate::dom::element_core::{
 };
 use crate::dom::entry_node::EntryNode;
 use crate::dom::event_listeners::has_event_listener_of_type_in;
-use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts};
+use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
@@ -46,6 +50,7 @@ use crate::html::document_accessibility::{AccessibleText, DocumentAccessibility,
 use crate::html::form_controls::is_actually_disabled;
 use crate::html::input_state::{INPUT_FACT_SELECTION_APPLIES, facts, type_state};
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
+use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::{is_checked, is_indeterminate};
 use crate::html::text_control::{relevant_value, relevant_value_length, text_control_core, text_node};
@@ -59,7 +64,7 @@ use crate::layout::text_chunker::GraphemeSegmenter;
 use crate::painting::client_rects::{bounding_client_rect, can_compute_client_rects_without_visual_context_update};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::SELECTION_STATE_FULL;
-use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportSpace, resolved_viewport_mapping};
+use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportSpace};
 use crate::render_state::DocumentHost;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
@@ -167,8 +172,6 @@ struct TableModel {
 struct Build<'a, 'b> {
     main_thread: &'a mut MainThread<'b>,
     document: NodeRef,
-    /// The facts of the document as of its latest layout, once read.
-    facts: Option<GeometryReadFacts>,
     /// The mapping of the viewport of the document as of its latest layout, once made.
     viewport_mapping: Option<ResolvedViewportMapping>,
     /// OPTIMIZATION: Every cell and row of a table asks for the model of the table, and the rows of a table can hold
@@ -379,7 +382,6 @@ impl<'a, 'b> Build<'a, 'b> {
         Self {
             main_thread,
             document,
-            facts: None,
             viewport_mapping: None,
             table_models: HashMap::new(),
         }
@@ -389,19 +391,14 @@ impl<'a, 'b> Build<'a, 'b> {
     ///     out of date, and the checks of the next node read it. Only layout known to be stale is updated, as asking
     ///     per node must stay cheap on a large tree.
     fn update_layout_if_known_stale(&mut self) {
-        if hooks::update_known_stale_layout(self.main_thread, self.document) {
-            self.facts = None;
+        if layout_is_known_stale(self.document) {
+            update_layout(
+                self.main_thread,
+                self.document,
+                UpdateLayoutReason::InspectAccessibilityTree,
+            );
             self.viewport_mapping = None;
         }
-    }
-
-    fn facts(&mut self) -> GeometryReadFacts {
-        if let Some(facts) = self.facts {
-            return facts;
-        }
-        let facts = hooks::prepare_geometry_read(self.main_thread, self.document, GeometryRead::DocumentState);
-        self.facts = Some(facts);
-        facts
     }
 
     fn host(&self) -> Option<&'static DocumentHost> {
@@ -412,14 +409,9 @@ impl<'a, 'b> Build<'a, 'b> {
         if self.viewport_mapping.is_some() {
             return;
         }
-        let facts = self.facts();
-        let mapping = match self.host() {
-            Some(host) if facts.is_rendered => {
-                let read = host.begun_read_of_script_call(forced_read());
-                resolved_viewport_mapping(self.main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
-            }
-            _ => ResolvedViewportMapping::unmapped(),
-        };
+        let mapping = self.host().map_or_else(ResolvedViewportMapping::unmapped, |host| {
+            viewport_mapping_of(self.main_thread, host, self.document)
+        });
         self.viewport_mapping = Some(mapping);
     }
 
@@ -804,7 +796,7 @@ struct TextRow {
 impl Build<'_, '_> {
     /// The rect that getBoundingClientRect() answers for `element`, read from the layout as it is.
     fn bounding_client_rect(&mut self, element: NodeRef) -> CssPixelRect {
-        if !self.facts().has_navigable {
+        if node_navigable(self.document).is_none() {
             return CssPixelRect::default();
         }
         self.ensure_viewport_mapping();
@@ -878,8 +870,8 @@ impl Build<'_, '_> {
     /// unions the text frame's in-flow rects). None when the text renders no fragment.
     fn text_bounding_client_rect(&mut self, row: &TextRow) -> Option<CssPixelRect> {
         // NB: The same test as getClientRects() of a range makes for a text node, see cssom_view.rs, for a row.
-        let facts = self.facts();
-        let can_skip_visual_context_update = facts.has_layout_root
+        let facts = viewport_and_page_facts(self.document);
+        let can_skip_visual_context_update = self.document.cpp_flags().has_layout_box()
             && row.host.paint_preparation().visual_contexts_need_update.get()
             && row.host.read_rows(forced_read(), false, |rows| {
                 can_compute_client_rects_without_visual_context_update(

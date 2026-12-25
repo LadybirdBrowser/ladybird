@@ -21,7 +21,6 @@ use super::{
     scrolling_of_document, subtract,
 };
 use crate::bindings::cpp_cell::CppCell;
-use crate::dom::document::web_dom_document_scrolling_element;
 
 const AUTO_SCROLL_INTERVAL_MS: i64 = 16;
 const DEAD_ZONE_RADIUS: f64 = 15.0;
@@ -76,8 +75,7 @@ fn document_of(element: &CppCell) -> CppCell {
 }
 
 fn scrolling_element_of(document: &NodeCell) -> Option<NonNull<NodeCell>> {
-    // SAFETY: The document is live, and LibWeb answers a live element or null.
-    NonNull::new(unsafe { web_dom_document_scrolling_element(core::ptr::from_ref(document).cast_mut().cast()) })
+    cssom_view::scrolling_element(on_main_thread(), document).map(|element| NonNull::from(element.cell()))
 }
 
 /// The element whose scroll container `scrolling_box` is, where the viewport's is the document's scrolling element.

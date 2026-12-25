@@ -481,7 +481,7 @@ impl NavigableRef {
 
 impl LocalNavigableRef {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
-    pub(super) fn active_document(self) -> Option<NodeRef> {
+    pub(crate) fn active_document(self) -> Option<NodeRef> {
         // SAFETY: The navigable is live, and keeps its active document alive.
         unsafe { web_html_local_navigable_active_document(self) }.into()
     }

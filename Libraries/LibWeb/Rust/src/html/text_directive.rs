@@ -21,9 +21,10 @@ use crate::css::display::FfiDisplay;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::attributes::HTML_NAMESPACE;
 use crate::dom::cssom_view::{forced_read, host_of};
+use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::element::Element;
 use crate::dom::find_in_page::FoundRange;
-use crate::dom::hooks::{self, GeometryRead};
+use crate::dom::hooks;
 use crate::dom::html_serialization::serializes_as_void;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
@@ -32,6 +33,7 @@ use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::XML_NAMESPACE;
 use crate::dom::range::{RangeCell, range_boundary_points};
+use crate::dom::slots::assign_slottables_of_document_if_needed;
 use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
@@ -1582,7 +1584,8 @@ pub(super) fn invoke_text_directives(
     text_directives: &[TextDirective],
     document: NodeRef,
 ) -> Vec<FoundRange> {
-    hooks::prepare_geometry_read(main_thread, document, GeometryRead::FindMatchingText);
+    update_layout(main_thread, document, UpdateLayoutReason::DocumentFindMatchingText);
+    assign_slottables_of_document_if_needed(main_thread, document);
     let document_language = document_language(document);
 
     // 1. Let ranges be a list of ranges, initially empty.

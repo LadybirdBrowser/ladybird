@@ -14,12 +14,12 @@ use ak::Utf16StringUnits;
 use crate::css::css_enums::{content_visibility, visibility};
 use crate::dom::collection::for_each_label;
 use crate::dom::cssom_view::{document_and_host, forced_read, layout_node};
+use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
-use crate::dom::hooks::{self, LayoutRead};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
@@ -120,7 +120,7 @@ impl Computation<'_, '_> {
 
     /// The layout of the document of `node`, once it is up to date for `node`.
     fn updated_layout(&mut self, node: NodeRef) -> Option<&'static DocumentHost> {
-        hooks::update_layout_if_needed_for_node(self.main_thread, node, LayoutRead::ComputedStyle);
+        update_layout_if_needed_for_node(self.main_thread, node, UpdateLayoutReason::NavigableSelectedText);
         document_and_host(self.main_thread, node.document())
     }
 

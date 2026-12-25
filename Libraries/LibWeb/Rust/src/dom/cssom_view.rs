@@ -1,4 +1,7 @@
 /*
+ * Copyright (c) 2018-2024, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2022-2023, Sam Atkins <atkinssj@serenityos.org>
+ * Copyright (c) 2025, Simon Farre <simon.farre.cx@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -8,13 +11,13 @@
 //! scrolling area, its client and offset sizes, and its offset position and parent.
 //! https://drafts.csswg.org/cssom-view/
 //!
-//! C++ brings layout up to date for a read and answers the facts of the element's document and its navigable, see
-//! [`hooks::prepare_geometry_read`]. Each algorithm then reads the rows of the document's layout itself.
+//! Each algorithm brings layout up to date for what it reads, and then reads the rows of the document's layout itself.
 
 use core::cell::{Cell, UnsafeCell};
 
 use libgc_api::Trace;
 
+use crate::css::css_enums::overflow;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use core::ffi::c_void;
@@ -27,16 +30,22 @@ use libcompositing_rust::scrolling::{SnapDestination, SnappedAreas};
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::box_description::FfiAsyncScrollNodeStableId;
 use crate::dom::dispatch::{self, EVENT_INIT_BUBBLES};
+use crate::dom::document::{
+    UpdateLayoutReason, box_whose_committed_rect_answers_read, box_whose_committed_size_answers_read, is_active,
+    is_running_update_layout, layout_is_up_to_date, update_layout, update_layout_if_needed_for_node,
+    update_layout_that_sizes_viewport_of,
+};
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
-use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::html::input_shadow_tree;
 pub use crate::html::key_input::KeyScroll;
+use crate::html::navigable_container::node_navigable;
 use crate::html::scroll_into_view::ScrollIntoViewAlignment;
 use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
@@ -88,6 +97,177 @@ pub enum LayoutMetric {
     HTMLImageElementY,
 }
 
+unsafe extern "C" {
+    fn web_dom_document_viewport_and_page_facts(document: RawNodeRef, facts: &mut ViewportAndPageFacts);
+}
+
+/// The viewport of the navigable of a document, or zero without a navigable, and the scales of its page.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ViewportAndPageFacts {
+    /// Where the viewport is scrolled to and its size, as raw CSS pixels.
+    pub viewport_x: i32,
+    pub viewport_y: i32,
+    pub viewport_width: i32,
+    pub viewport_height: i32,
+    pub device_pixels_per_css_pixel: f64,
+    pub zoom_level: f64,
+}
+
+/// The facts of `document` as they are, without bringing layout up to date.
+pub(crate) fn viewport_and_page_facts(document: NodeRef) -> ViewportAndPageFacts {
+    let mut facts = ViewportAndPageFacts::default();
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_viewport_and_page_facts(document, &mut facts) };
+    facts
+}
+
+/// The viewport of the navigable of `document`: where it is scrolled to and its size.
+pub(crate) fn viewport_rect(document: NodeRef) -> CssPixelRect {
+    let facts = viewport_and_page_facts(document);
+    CssPixelRect::new(
+        CssPixels::from_raw(facts.viewport_x),
+        CssPixels::from_raw(facts.viewport_y),
+        CssPixels::from_raw(facts.viewport_width),
+        CssPixels::from_raw(facts.viewport_height),
+    )
+}
+
+/// The mapping from the boxes of `document` in `host` to its viewport, which maps nothing where it is not rendered.
+pub(crate) fn viewport_mapping_of(
+    main_thread: &MainThread<'_>,
+    host: &DocumentHost,
+    document: NodeRef,
+) -> ResolvedViewportMapping {
+    if !document.cpp_flags().is_rendered() {
+        return ResolvedViewportMapping::unmapped();
+    }
+    let read = host.begun_read_of_script_call(forced_read());
+    let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+    resolved_viewport_mapping(main_thread, host, read, device_pixels_per_css_pixel as f32)
+}
+
+/// The scrollingElement of `document`, as of layout that is up to date.
+pub fn scrolling_element(cx: impl OnMainThread, document: &NodeCell) -> Option<NodeRef> {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    // NB: Whether the body element is potentially scrollable is read from up-to-date layout.
+    if document.document_core().in_quirks_mode() && crate::html::body::body_element(document).is_some() {
+        update_layout(
+            &mut main_thread,
+            document,
+            UpdateLayoutReason::ElementIsPotentiallyScrollable,
+        );
+    }
+    scrolling_element_without_layout_update(&main_thread, document)
+}
+
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_scrolling_element(document: &NodeCell) -> *const NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    scrolling_element(unsafe { OnMainThreadByContract::new() }, document)
+        .map_or(core::ptr::null(), |element| core::ptr::from_ref(element.cell()))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
+/// NB: The source of a timeline is also found while layout is updated, so this reads the box and the style that the
+///     document has.
+pub(crate) fn scrolling_element_without_layout_update(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+) -> Option<NodeRef> {
+    // 1. If the Document is in quirks mode, follow these substeps:
+    if document.read(main_thread).document_core().in_quirks_mode() {
+        // 1. If the body element exists, and it is not potentially scrollable, return the body element and abort
+        //    these steps. For this purpose, a value of overflow:clip on the the body element's parent element must be
+        //    treated as overflow:hidden.
+        // 2. Return null and abort these steps.
+        let body = crate::html::body::body_element(document)?;
+        return (!is_potentially_scrollable_without_layout_update(
+            main_thread,
+            body,
+            TreatOverflowClipOnBodyParentAsOverflowHidden::Yes,
+        ))
+        .then_some(body);
+    }
+
+    // 2. If there is a root element, return the root element and abort these steps.
+    // 3. Return null.
+    document_element(document)
+}
+
+/// Whether the body element `body` is potentially scrollable, as of layout that is up to date.
+fn is_potentially_scrollable(main_thread: &mut MainThread<'_>, body: NodeRef) -> bool {
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    update_layout(
+        main_thread,
+        body.document(),
+        UpdateLayoutReason::ElementIsPotentiallyScrollable,
+    );
+    is_potentially_scrollable_without_layout_update(
+        main_thread,
+        body,
+        TreatOverflowClipOnBodyParentAsOverflowHidden::No,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TreatOverflowClipOnBodyParentAsOverflowHidden {
+    No,
+    Yes,
+}
+
+/// https://drafts.csswg.org/cssom-view/#potentially-scrollable
+fn is_potentially_scrollable_without_layout_update(
+    main_thread: &MainThread<'_>,
+    body: NodeRef,
+    treat_overflow_clip_on_body_parent_as_overflow_hidden: TreatOverflowClipOnBodyParentAsOverflowHidden,
+) -> bool {
+    // NB: The body element is always the child of an html element.
+    let parent = body
+        .parent()
+        .filter(|parent| parent.is_element())
+        .expect("the body element has a parent element");
+    let overflow_of = |element: NodeRef| {
+        let style = element.read(main_thread).as_element()?.installed_style()?;
+        let values = style.computed_values();
+        Some((values.overflow_x(), values.overflow_y()))
+    };
+
+    // An element body (which will be the body element) is potentially scrollable if all of the following conditions are
+    // true:
+    let class_id = body.class_id();
+    assert!(class_id.is_a(NodeClassId::HTMLBodyElement) || class_id.is_a(NodeClassId::HTMLFrameSetElement));
+
+    // - body has an associated box.
+    if !body.cpp_flags().has_layout_box() {
+        return false;
+    }
+
+    // - body's parent element's computed value of the overflow-x or overflow-y properties is neither visible nor clip.
+    let Some((parent_overflow_x, parent_overflow_y)) = overflow_of(parent) else {
+        return false;
+    };
+    if parent_overflow_x == overflow::VISIBLE || parent_overflow_y == overflow::VISIBLE {
+        return false;
+    }
+    // NB: When treating 'overflow:clip' as 'overflow:hidden', we can never fail this condition.
+    if treat_overflow_clip_on_body_parent_as_overflow_hidden == TreatOverflowClipOnBodyParentAsOverflowHidden::No
+        && (parent_overflow_x == overflow::CLIP || parent_overflow_y == overflow::CLIP)
+    {
+        return false;
+    }
+
+    // - body's computed value of the overflow-x or overflow-y properties is neither visible nor clip.
+    let Some((overflow_x, overflow_y)) = overflow_of(body) else {
+        return false;
+    };
+    let is_visible_or_clip = |value| value == overflow::VISIBLE || value == overflow::CLIP;
+    !is_visible_or_clip(overflow_x) && !is_visible_or_clip(overflow_y)
+}
+
 /// https://drafts.csswg.org/css-viewport/#unscaled
 /// The unscaled value of a CSS length relative to an element is the scaled value divided by the element's effective
 /// zoom.
@@ -102,24 +282,6 @@ pub(crate) fn unscaled(value: CssPixels, effective_zoom: f64) -> CssPixels {
 pub(crate) fn effective_zoom(rows: &impl PaintRead, slot: NodeSlotId) -> f64 {
     rows.node_style_if_live(slot)
         .map_or(1.0, |style| f64::from(style.effective_zoom()))
-}
-
-/// The viewport of the navigable of the document, as C++ answered it: where it is scrolled to and its size.
-pub(super) fn viewport_rect(facts: &GeometryReadFacts) -> CssPixelRect {
-    CssPixelRect::new(
-        CssPixels::from_raw(facts.viewport_x),
-        CssPixels::from_raw(facts.viewport_y),
-        CssPixels::from_raw(facts.viewport_width),
-        CssPixels::from_raw(facts.viewport_height),
-    )
-}
-
-/// The box whose committed size C++ found to answer a read, if any.
-fn committed_box(facts: &GeometryReadFacts) -> Option<NodeSlotId> {
-    let slot = NodeSlotId {
-        index: facts.committed_box,
-    };
-    (slot != NodeSlotId::INVALID).then_some(slot)
 }
 
 /// https://dom.spec.whatwg.org/#document-element
@@ -187,7 +349,7 @@ pub(crate) fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef
     let document = element.document();
 
     // 2. If document is not the active document, return zero and terminate these steps.
-    if !hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState).is_active {
+    if !is_active(document) {
         return 0.0;
     }
 
@@ -207,14 +369,14 @@ pub(crate) fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef
     }
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let read = if is_top {
-        GeometryRead::ScrollTop
+    let reason = if is_top {
+        UpdateLayoutReason::ElementScrollTop
     } else {
-        GeometryRead::ScrollLeft
+        UpdateLayoutReason::ElementScrollLeft
     };
-    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    update_layout_if_needed_for_node(main_thread, element, reason);
     let window_scroll_position = || {
-        let viewport = viewport_rect(&facts);
+        let viewport = viewport_rect(document);
         if is_top { viewport.y } else { viewport.x }.to_double()
     };
 
@@ -228,10 +390,8 @@ pub(crate) fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef
     if is_body && in_quirks_mode {
         // NB: Finding out whether the element is potentially scrollable can update layout, which can scroll the
         //     viewport, so the scroll position of the window is read after it.
-        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable);
-        if !facts.is_potentially_scrollable {
-            let viewport = viewport_rect(&facts);
-            return if is_top { viewport.y } else { viewport.x }.to_double();
+        if !is_potentially_scrollable(main_thread, element) {
+            return window_scroll_position();
         }
     }
 
@@ -258,17 +418,17 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
     let document = element.document();
 
     // 2. If document is not the active document, return zero and terminate these steps.
-    if !hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState).is_active {
+    if !is_active(document) {
         return 0;
     }
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let read = if is_width {
-        GeometryRead::ScrollWidth
+    let reason = if is_width {
+        UpdateLayoutReason::ElementScrollWidth
     } else {
-        GeometryRead::ScrollHeight
+        UpdateLayoutReason::ElementScrollHeight
     };
-    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    update_layout(main_thread, document, reason);
     let scrolling_element = element_for_scrolling(main_thread, element);
     let host = host_of(main_thread, element).expect("an active document has a render state");
     let viewport_slot = host
@@ -317,7 +477,7 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
 
     // 3. Let viewport width be the width of the viewport excluding the width of the scroll bar, if any, or zero if
     //    there is no viewport.
-    let viewport_size = size_of(viewport_rect(&facts)).to_int();
+    let viewport_size = size_of(viewport_rect(document)).to_int();
     // INTEROP: The scrolling area width is rounded to the nearest integer rather than truncated, as browsers do.
     let viewport_scrolling_area_size = size_of(viewport_scrollable_overflow_rect).round().to_int();
 
@@ -331,11 +491,7 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
 
     // 5. If the element is the body element, document is in quirks mode and the element is not potentially
     //    scrollable, return max(viewport scrolling area width, viewport width).
-    if is_body
-        && in_quirks_mode
-        && !hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable)
-            .is_potentially_scrollable
-    {
+    if is_body && in_quirks_mode && !is_potentially_scrollable(main_thread, element) {
         return viewport_scrolling_area_size.max(viewport_size);
     }
 
@@ -356,26 +512,27 @@ fn client_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
     // 2. If the element is the root element and the element’s node document is not in quirks mode, or if the element
     //    is the HTML body element and the element’s node document is in quirks mode, return the viewport width
     //    excluding the size of a rendered scroll bar (if any).
-    let in_quirks_mode = element.document().read(main_thread).document_core().in_quirks_mode();
+    let document = element.document();
+    let in_quirks_mode = document.read(main_thread).document_core().in_quirks_mode();
     let class_id = element.class_id();
     if (class_id.is_a(NodeClassId::HTMLHtmlElement) && !in_quirks_mode)
         || (class_id.is_a(NodeClassId::HTMLBodyElement) && in_quirks_mode)
     {
-        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::ViewportSize);
-        return size_of(viewport_rect(&facts)).to_int();
+        update_layout_that_sizes_viewport_of(main_thread, document);
+        return size_of(viewport_rect(document)).to_int();
     }
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let read = if is_width {
-        GeometryRead::ClientWidth
+    let reason = if is_width {
+        UpdateLayoutReason::ElementClientWidth
     } else {
-        GeometryRead::ClientHeight
+        UpdateLayoutReason::ElementClientHeight
     };
-    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let committed = box_whose_committed_size_answers_read(main_thread, element, reason);
     let Some(host) = host_of(main_thread, element) else {
         return 0;
     };
-    let Some(slot) = committed_box(&facts).or_else(|| layout_node(main_thread, host, element)) else {
+    let Some(slot) = committed.or_else(|| layout_node(main_thread, host, element)) else {
         return 0;
     };
 
@@ -401,16 +558,15 @@ pub(crate) fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, me
     let is_width = metric == LayoutMetric::OffsetWidth;
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let read = if is_width {
-        GeometryRead::OffsetWidth
+    let reason = if is_width {
+        UpdateLayoutReason::HTMLElementOffsetWidth
     } else {
-        GeometryRead::OffsetHeight
+        UpdateLayoutReason::HTMLElementOffsetHeight
     };
-    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let committed = box_whose_committed_size_answers_read(main_thread, element, reason);
     let Some(host) = host_of(main_thread, element) else {
         return 0;
     };
-    let committed = committed_box(&facts);
     let layout_node = if committed.is_none() {
         layout_node(main_thread, host, element)
     } else {
@@ -441,7 +597,7 @@ pub(crate) fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, me
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
 fn offset_parent(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NodeRef> {
     // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
-    hooks::prepare_geometry_read(main_thread, element, GeometryRead::OffsetParent);
+    update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::HTMLElementOffsetParent);
     offset_parent_in_up_to_date_layout(main_thread, element)
 }
 
@@ -465,12 +621,12 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
     }
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let read = if is_top {
-        GeometryRead::OffsetTop
+    let reason = if is_top {
+        UpdateLayoutReason::HTMLElementOffsetTop
     } else {
-        GeometryRead::OffsetLeft
+        UpdateLayoutReason::HTMLElementOffsetLeft
     };
-    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    update_layout_if_needed_for_node(main_thread, element, reason);
     let Some(host) = host_of(main_thread, element) else {
         return 0;
     };
@@ -506,13 +662,8 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
                     && has_sticky_or_anchor_scroll_shifted_inclusive_ancestor(rows, slot)
             })
     });
-    let viewport_mapping = needs_scroll_dependent_offsets.then(|| {
-        if !facts.is_rendered {
-            return ResolvedViewportMapping::unmapped();
-        }
-        let read = host.begun_read_of_script_call(forced_read());
-        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
-    });
+    let viewport_mapping =
+        needs_scroll_dependent_offsets.then(|| viewport_mapping_of(main_thread, host, element.document()));
 
     host.read_rows(forced_read(), false, |rows| {
         let scroll_dependent_offset_of = |slot| {
@@ -594,7 +745,7 @@ fn element_for_scrolling(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
         return element;
     }
     // NB: A field makes the box its text is in as layout is brought up to date for it.
-    hooks::prepare_geometry_read(main_thread, element, GeometryRead::ScrollLeft);
+    update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::ElementScrollLeft);
     input_shadow_tree::inner_text_element(element).unwrap_or(element)
 }
 
@@ -650,8 +801,7 @@ pub(crate) fn set_scroll_position(
     let document = element.document();
 
     // 4. If document is not the active document, terminate these steps.
-    let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState);
-    if !facts.is_active {
+    if !is_active(document) {
         return;
     }
 
@@ -671,8 +821,8 @@ pub(crate) fn set_scroll_position(
     }
 
     // NB: The other coordinate that scroll() on window is invoked with is scrollX or scrollY on window.
-    let scroll_window_to = |main_thread: &mut MainThread<'_>, facts: &GeometryReadFacts| {
-        let viewport = viewport_rect(facts);
+    let scroll_window_to = |main_thread: &mut MainThread<'_>| {
+        let viewport = viewport_rect(document);
         let (x, y) = if is_top {
             (viewport.x.to_double(), value)
         } else {
@@ -684,17 +834,17 @@ pub(crate) fn set_scroll_position(
     // 8. If the element is the root element invoke scroll() on window with scrollX on window as first argument and y
     //    as second argument, and terminate these steps.
     if is_root {
-        scroll_window_to(main_thread, &facts);
+        scroll_window_to(main_thread);
         return;
     }
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics or scrolling the page.
-    let read = if is_top {
-        GeometryRead::ElementSetScrollTop
+    let reason = if is_top {
+        UpdateLayoutReason::ElementSetScrollTop
     } else {
-        GeometryRead::ElementSetScrollLeft
+        UpdateLayoutReason::ElementSetScrollLeft
     };
-    hooks::prepare_geometry_read(main_thread, element, read);
+    update_layout(main_thread, document, reason);
 
     // 9. If the element is the body element, document is in quirks mode, and the element is not potentially
     //    scrollable, invoke scroll() on window with scrollX as first argument and y as second argument, and terminate
@@ -702,9 +852,8 @@ pub(crate) fn set_scroll_position(
     if is_body && in_quirks_mode {
         // NB: Finding out whether the element is potentially scrollable can update layout, which can scroll the
         //     viewport, so the scroll position of the window is read after it.
-        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable);
-        if !facts.is_potentially_scrollable {
-            scroll_window_to(main_thread, &facts);
+        if !is_potentially_scrollable(main_thread, element) {
+            scroll_window_to(main_thread);
             return;
         }
     }
@@ -776,7 +925,7 @@ fn scroll(
     let document = element.document();
 
     // 4. If document is not the active document, return a resolved Promise and abort the remaining steps.
-    if !hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState).is_active {
+    if !is_active(document) {
         resolve_promise(main_thread, element, promise);
         return;
     }
@@ -813,19 +962,14 @@ fn scroll(
     }
 
     // NB: Ensure that layout is up-to-date before looking at metrics.
-    hooks::prepare_geometry_read(main_thread, element, GeometryRead::ElementScroll);
+    update_layout(main_thread, document, UpdateLayoutReason::ElementScroll);
 
     // 8. If the element is the root element, return the Promise returned by scroll() on window after the method is
     //    invoked with scrollX on window as first argument and y as second argument, and abort the remaining steps.
     // 9. If the element is the body element, document is in quirks mode, and the element is not potentially
     //    scrollable, return the Promise returned by scroll() on window after the method is invoked with options as the
     //    only argument, and abort the remaining steps.
-    if is_root
-        || (is_body
-            && in_quirks_mode
-            && !hooks::prepare_geometry_read(main_thread, element, GeometryRead::IsPotentiallyScrollable)
-                .is_potentially_scrollable)
-    {
+    if is_root || (is_body && in_quirks_mode && !is_potentially_scrollable(main_thread, element)) {
         scroll_window(main_thread, element, x, y, relative_displacement, promise);
         return;
     }
@@ -966,12 +1110,12 @@ fn image_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: La
     // The y attribute, on getting, must return the scaled y-coordinate of the top border edge of the first box
     // associated with the element, relative to the initial containing block origin, ignoring any transforms that apply
     // to the element and its ancestors, or zero if there is no box.
-    let read = if is_x {
-        GeometryRead::HTMLImageElementX
+    let reason = if is_x {
+        UpdateLayoutReason::HTMLImageElementX
     } else {
-        GeometryRead::HTMLImageElementY
+        UpdateLayoutReason::HTMLImageElementY
     };
-    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    update_layout_if_needed_for_node(main_thread, element, reason);
     let Some(host) = host_of(main_thread, element) else {
         return 0;
     };
@@ -982,9 +1126,11 @@ fn image_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: La
     };
     // INTEROP: Scrolling the document moves the result like scrolling any other scroll container does, rather than
     //          leaving it relative to the initial containing block origin.
-    let mapping = facts.has_navigable.then(|| {
+    let document = element.document();
+    let mapping = node_navigable(document).is_some().then(|| {
         let read = host.begun_read_of_script_call(forced_read());
-        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
+        let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+        resolved_viewport_mapping(main_thread, host, read, device_pixels_per_css_pixel as f32)
     });
     host.read_rows(forced_read(), false, |rows| {
         let offset = mapping.as_ref().map_or_else(CssPixelPoint::default, |mapping| {
@@ -1028,19 +1174,18 @@ fn query_client_rects<R: Default>(
     element: NodeRef,
     query: impl Fn(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
 ) -> R {
-    // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::ClientRects);
-    if !facts.has_navigable {
+    let document = element.document();
+    if node_navigable(document).is_none() {
         return R::default();
     }
+    // NOTE: Ensure that layout is up-to-date before looking at metrics.
+    let committed = box_whose_committed_rect_answers_read(main_thread, element);
     let Some(host) = host_of(main_thread, element) else {
         return R::default();
     };
-    if let Some(slot) = committed_box(&facts) {
-        let take_off = CssPixelPoint::new(
-            CssPixels::from_raw(facts.committed_rect_scroll_offset_x),
-            CssPixels::from_raw(facts.committed_rect_scroll_offset_y),
-        );
+    // NB: No box but the viewport transforms or scrolls a box whose committed rect holds, so its rects need no visual
+    //     context.
+    if let Some((slot, take_off)) = committed {
         return host.read_rows(forced_read(), false, |rows| {
             query(rows, slot, &ViewportMapping::default(), take_off)
         });
@@ -1053,13 +1198,14 @@ fn query_client_rects<R: Default>(
     let Some(element_box) = layout_node(main_thread, host, element) else {
         return R::default();
     };
+    let facts = viewport_and_page_facts(document);
     let viewport_scroll_offset_is_zero = facts.viewport_x == 0 && facts.viewport_y == 0;
     let visual_contexts_need_update =
-        facts.has_layout_root && host.paint_preparation().visual_contexts_need_update.get();
+        document.cpp_flags().has_layout_box() && host.paint_preparation().visual_contexts_need_update.get();
     // OPTIMIZATION: If the rects need no mapping, read them from the rows we already have.
     let principal = match host.read_rows(forced_read(), false, |rows| {
         let principal = principal_box(rows, element_box);
-        if !facts.is_rendered
+        if !document.cpp_flags().is_rendered()
             || (visual_contexts_need_update
                 && client_rects::can_compute_client_rects_without_visual_context_update(
                     rows,
@@ -1124,8 +1270,7 @@ pub fn element_bounding_client_rect(cx: impl OnMainThread, element: &NodeCell) -
 /// How far the padding box of `element` is from its border box at the left and the top, as of layout that is up to date,
 /// or nothing where its box was not laid out.
 pub fn element_border_offset(cx: impl OnMainThread, element: &NodeCell) -> CssPixelPoint {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
-    hooks::prepare_geometry_read(&mut main_thread, element.document(), GeometryRead::DocumentState);
+    let (main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     let host = host_of(&main_thread, element);
     let Some((host, slot)) = host.and_then(|host| Some((host, layout_node(&main_thread, host, element)?))) else {
         return CssPixelPoint::default();
@@ -1242,10 +1387,11 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
     let start_container = NodeRef::from(range_boundary_points(main_thread, range).0.0);
 
     // 1. return an empty DOMRectList object if the range is not in the document
-    let facts = hooks::prepare_geometry_read(main_thread, start_container, GeometryRead::RangeClientRects);
-    if !facts.has_navigable {
+    let document = start_container.document();
+    if node_navigable(document).is_none() {
         return Vec::new();
     }
+    update_layout(main_thread, document, UpdateLayoutReason::RangeGetClientRects);
     let ((start_container, start_offset), (end_container, end_offset)) = range_boundary_points(main_thread, range);
     let (start_container, end_container) = (NodeRef::from(start_container), NodeRef::from(end_container));
     let mut rects = Vec::new();
@@ -1315,7 +1461,8 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
 
             if viewport_mapping.is_none() {
                 let visual_contexts_need_update =
-                    facts.has_layout_root && host.paint_preparation().visual_contexts_need_update.get();
+                    document.cpp_flags().has_layout_box() && host.paint_preparation().visual_contexts_need_update.get();
+                let facts = viewport_and_page_facts(document);
                 let viewport_scroll_offset_is_zero = facts.viewport_x == 0 && facts.viewport_y == 0;
                 let needs_no_visual_context_update = visual_contexts_need_update
                     && host.read_rows(forced_read(), false, |rows| {
@@ -1326,12 +1473,7 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
                         )
                     });
                 if !needs_no_visual_context_update {
-                    viewport_mapping = Some(if facts.is_rendered {
-                        let read = host.begun_read_of_script_call(forced_read());
-                        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
-                    } else {
-                        ResolvedViewportMapping::unmapped()
-                    });
+                    viewport_mapping = Some(viewport_mapping_of(main_thread, host, document));
                 }
             }
 
@@ -2308,19 +2450,13 @@ impl<'a> ScrollBox<'a> {
     /// What an auto scroll of a selection drag over the scrollport of the box does with the pointer at `mouse`, in the
     /// coordinates of the viewport, which is `viewport_size` large.
     pub fn auto_scroll_step(self, viewport_size: FfiCssPixelSize, mouse: CssPixelPoint) -> Option<AutoScrollStep> {
-        let (mut main_thread, document, host) = self.main_thread_document_and_host();
-        let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
-        let viewport_mapping = if facts.is_rendered {
-            let read = host.begun_read_of_script_call(forced_read());
-            resolved_viewport_mapping(&main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
-        } else {
-            ResolvedViewportMapping::unmapped()
-        };
+        let (main_thread, document, host) = self.main_thread_document_and_host();
+        let viewport_mapping = viewport_mapping_of(&main_thread, host, document);
         crate::layout::script_entries::auto_scroll_step(host, self.slot, &viewport_mapping, &viewport_size, mouse)
     }
 
     pub fn page_scroll_distance(self) -> CssPixels {
-        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let (_, document, host) = self.main_thread_document_and_host();
         let step = host.read_rows(forced_read(), true, |rows| {
             if !rows.paintable_row_is_populated(self.slot) {
                 return None;
@@ -2332,8 +2468,7 @@ impl<'a> ScrollBox<'a> {
             return step;
         }
         let height = if self.is_viewport() {
-            let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
-            viewport_rect(&facts).height
+            viewport_rect(document).height
         } else {
             CssPixels::default()
         };
@@ -2355,26 +2490,20 @@ pub struct MouseEventGeometry<'a> {
 }
 
 impl<'a> MouseEventGeometry<'a> {
-    /// The geometry of `document` with `facts`, which were just read.
-    pub(crate) fn of_document(main_thread: &'a MainThread<'a>, document: NodeRef, facts: &GeometryReadFacts) -> Self {
+    /// The geometry of `document`, as of the layout it has.
+    pub(crate) fn of_document(main_thread: &'a MainThread<'a>, document: NodeRef) -> Self {
         let host = document_and_host(main_thread, document);
         // NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and
         //     move a box's visual context to other nodes, so the visual contexts of the boxes are read after it.
-        let viewport_mapping = match host {
-            Some(host) if facts.is_rendered => {
-                let read = host.begun_read_of_script_call(forced_read());
-                resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
-            }
-            _ => ResolvedViewportMapping::unmapped(),
-        };
+        let viewport_mapping = host.map_or_else(ResolvedViewportMapping::unmapped, |host| {
+            viewport_mapping_of(main_thread, host, document)
+        });
+        let viewport = viewport_rect(document);
         Self {
             main_thread,
             host,
             viewport_mapping,
-            scroll_offset: CssPixelPoint::new(
-                CssPixels::from_raw(facts.viewport_x),
-                CssPixels::from_raw(facts.viewport_y),
-            ),
+            scroll_offset: CssPixelPoint::new(viewport.x, viewport.y),
         }
     }
 
@@ -2438,9 +2567,8 @@ pub fn with_mouse_event_geometry<R>(
     document: &NodeCell,
     body: impl FnOnce(&MouseEventGeometry<'_>) -> R,
 ) -> R {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
-    body(&MouseEventGeometry::of_document(&main_thread, document, &facts))
+    let (main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    body(&MouseEventGeometry::of_document(&main_thread, document))
 }
 
 /// The offsetX and offsetY of a mouse event at `viewport_position` whose target has the box in `slot`, or none if that
@@ -2573,19 +2701,23 @@ pub enum ScrollLayoutUpdate {
     WindowScroll,
 }
 
-/// Brings the layout of `document` up to date for a scroll of one of its boxes.
-pub fn update_layout_for_scroll(cx: impl OnMainThread, document: &NodeCell, update: ScrollLayoutUpdate) {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    let read = match update {
-        ScrollLayoutUpdate::ElementScroll => GeometryRead::ElementScroll,
-        ScrollLayoutUpdate::ViewportScroll => GeometryRead::NavigableViewportScroll,
-        ScrollLayoutUpdate::KeyScroll => GeometryRead::KeyScroll,
-        ScrollLayoutUpdate::AutoScroll => GeometryRead::AutoScroll,
-        ScrollLayoutUpdate::MiddleButtonPress => GeometryRead::MouseSelection,
-        ScrollLayoutUpdate::ScrollIntoView => GeometryRead::ElementScrollIntoView,
-        ScrollLayoutUpdate::WindowScroll => GeometryRead::WindowScroll,
+/// Brings the layout of the document of `node` up to date for a scroll of one of its boxes.
+pub fn update_layout_for_scroll(cx: impl OnMainThread, node: &NodeCell, update: ScrollLayoutUpdate) {
+    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    let document = node.document();
+    let reason = match update {
+        ScrollLayoutUpdate::ElementScroll => UpdateLayoutReason::ElementScroll,
+        ScrollLayoutUpdate::ViewportScroll => UpdateLayoutReason::NavigableViewportScroll,
+        ScrollLayoutUpdate::KeyScroll => UpdateLayoutReason::EventHandlerHandleKeyDown,
+        ScrollLayoutUpdate::AutoScroll => UpdateLayoutReason::AutoScrollSelection,
+        ScrollLayoutUpdate::MiddleButtonPress => UpdateLayoutReason::EventHandlerHandleMouseDown,
+        ScrollLayoutUpdate::ScrollIntoView => UpdateLayoutReason::ElementScrollIntoView,
+        ScrollLayoutUpdate::WindowScroll => {
+            update_layout_that_sizes_viewport_of(&mut main_thread, document);
+            UpdateLayoutReason::WindowScroll
+        }
     };
-    hooks::prepare_geometry_read(&mut main_thread, document, read);
+    update_layout(&mut main_thread, document, reason);
 }
 
 /// Whether `node` has a layout box, as DOM::Node::has_layout_box() reads it.
@@ -2633,14 +2765,14 @@ pub(crate) fn snap_align_positions(
 
 /// Whether the layout of `document` is up to date and not being updated, so that a snap position can be selected.
 pub fn layout_is_usable(cx: impl OnMainThread, document: &NodeCell) -> bool {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::LayoutIsUsable).layout_is_usable
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    layout_is_up_to_date(document) && !is_running_update_layout(document)
 }
 
 /// Brings the layout of `document` up to date, for the media queries of a document in a frame of it.
 pub fn update_layout_for_media_queries_of_a_frame(cx: impl OnMainThread, document: &NodeCell) {
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::MediaQueryListMatches);
+    update_layout(&mut main_thread, document, UpdateLayoutReason::MediaQueryListMatches);
 }
 
 /// The cell of the media query lists of `document`, or none where script made none.

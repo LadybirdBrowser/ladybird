@@ -35,8 +35,6 @@ size_t web_html_event_loop_termination_nesting_level();
 void web_html_window_page_did_request_alert(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_confirm(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
-void web_html_window_update_layout_that_sizes_viewport(DOM::EventTarget*);
-void web_html_window_update_layout_for_viewport_scroll_offset(DOM::EventTarget*);
 WindowProxy* web_html_remote_window_window(RemoteWindow const&);
 Location* web_html_remote_window_location(RemoteWindow*);
 void web_html_remote_window_close(RemoteWindow&);
@@ -90,16 +88,6 @@ bool web_html_window_page_did_request_prompt(DOM::EventTarget* target, FlatPtr m
 Location* web_html_remote_window_location(RemoteWindow* remote_window)
 {
     return remote_window->location().ptr();
-}
-
-void web_html_window_update_layout_that_sizes_viewport(DOM::EventTarget* window)
-{
-    as_window(window).associated_document().update_layout_that_sizes_viewport();
-}
-
-void web_html_window_update_layout_for_viewport_scroll_offset(DOM::EventTarget* window)
-{
-    as_window(window).associated_document().update_layout_for_viewport_scroll_offset();
 }
 
 WindowProxy* web_html_remote_window_window(RemoteWindow const& remote_window)
