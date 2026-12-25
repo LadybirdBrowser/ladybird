@@ -746,13 +746,13 @@ mod tests {
 
     #[test]
     fn media_evaluation_visits_every_import_and_propagates_changes() {
-        let source = sheet("@import 'one.css'; @layer 層; @import 'two.css'; @media all {}");
+        let source = sheet("@layer 層; @import 'one.css'; @import 'two.css'; @media all {}");
         assert_eq!(source.rules().materialized_rules().len(), 4);
         let children = [
             sheet("@media (min-width: 100px) {}"),
             sheet("@media (min-width: 100px) {}"),
         ];
-        let imports = [source.rules().rule_at(0).identity, source.rules().rule_at(2).identity];
+        let imports = [source.rules().rule_at(1).identity, source.rules().rule_at(2).identity];
         for (identity, child) in imports.iter().zip(&children) {
             source.set_import(*identity, Some(child.clone()));
         }
@@ -779,9 +779,9 @@ mod tests {
             assert_eq!(
                 visited,
                 [
+                    source.rules().rule_at(0).identity,
                     imports[0],
                     children[0].rules().rule_at(0).identity,
-                    source.rules().rule_at(1).identity,
                     imports[1],
                     children[1].rules().rule_at(0).identity,
                     source.rules().rule_at(3).identity

@@ -1,4 +1,4 @@
-Rules: CSSLayerStatementRule, CSSImportRule, CSSLayerStatementRule, CSSImportRule, CSSFontFaceRule
+Rules: CSSLayerStatementRule, CSSLayerStatementRule, CSSImportRule, CSSImportRule, CSSFontFaceRule
 Fonts: First, Second, Own
 Fonts without the sheet: (none)
 Fonts after changing an imported sheet: (none)

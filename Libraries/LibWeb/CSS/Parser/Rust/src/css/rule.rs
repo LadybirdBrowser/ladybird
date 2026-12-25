@@ -490,6 +490,18 @@ impl NativeRule {
     }
 }
 
+fn are_import_and_namespace_rules_in_order(types: impl Iterator<Item = NativeRuleType>) -> bool {
+    // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
+    // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
+    // previous @import rules, or else the @import rule is invalid."
+    // https://drafts.csswg.org/css-cascade-5/#at-import
+    !types
+        .skip_while(|kind| *kind == NativeRuleType::LayerStatement)
+        .skip_while(|kind| *kind == NativeRuleType::Import)
+        .skip_while(|kind| *kind == NativeRuleType::Namespace)
+        .any(|kind| matches!(kind, NativeRuleType::Import | NativeRuleType::Namespace))
+}
+
 #[cfg(any(test, feature = "test-support"))]
 impl NativeRuleList {
     pub fn is_materialized(&self) -> bool {
@@ -608,29 +620,35 @@ impl NativeRuleList {
             if index > rules.len() {
                 return RuleInsertionResult::IndexSizeError;
             }
-            let before = &rules[..index];
-            let after = &rules[index..];
-            let import_after = after.iter().any(|rule| rule.rule_type == NativeRuleType::Import);
-            let disallowed = match rule_type {
-                NativeRuleType::LayerStatement => false,
-                NativeRuleType::Import => before
+            let is_import_or_namespace = matches!(rule_type, NativeRuleType::Import | NativeRuleType::Namespace);
+            let is_out_of_order = || {
+                // NB: No @import or @namespace rule comes after the first rule of any other type but an @layer
+                //     statement.
+                let leading = rules
                     .iter()
-                    .any(|rule| !matches!(rule.rule_type, NativeRuleType::Import | NativeRuleType::LayerStatement)),
-                NativeRuleType::Namespace => {
-                    import_after
-                        || before.iter().any(|rule| {
-                            !matches!(
-                                rule.rule_type,
-                                NativeRuleType::Import | NativeRuleType::Namespace | NativeRuleType::LayerStatement
-                            )
-                        })
+                    .position(|rule| {
+                        !matches!(
+                            rule.rule_type,
+                            NativeRuleType::Import | NativeRuleType::Namespace | NativeRuleType::LayerStatement
+                        )
+                    })
+                    .unwrap_or(rules.len());
+                if index > leading {
+                    return is_import_or_namespace;
                 }
-                _ => import_after || after.iter().any(|rule| rule.rule_type == NativeRuleType::Namespace),
+                let order = rules[..index]
+                    .iter()
+                    .map(|rule| rule.rule_type)
+                    .chain(std::iter::once(rule_type))
+                    .chain(rules[index..leading].iter().map(|rule| rule.rule_type));
+                !are_import_and_namespace_rules_in_order(order)
             };
+            // OPTIMIZATION: At the end, only an @import or @namespace rule can be out of order.
+            let disallowed = (index < rules.len() || is_import_or_namespace) && is_out_of_order();
             // If new rule cannot be inserted into list at the zero-indexed position index due to
             // constraints specified by CSS, then throw a HierarchyRequestError exception.
             if disallowed
-                || (nested && matches!(rule_type, NativeRuleType::Import | NativeRuleType::Namespace))
+                || (nested && is_import_or_namespace)
                 || (self.is_in_style_rule() && !rule_type_is_allowed_in_style_rules(rule_type))
             {
                 return RuleInsertionResult::HierarchyRequestError;
