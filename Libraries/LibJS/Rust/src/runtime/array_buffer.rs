@@ -48,6 +48,7 @@ use crate::runtime::value::same_value;
 use crate::runtime::value_conversions;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use ak::waiter_list::{self, AgentWaiter, AtomicWaitResult, WaitWord};
+use smallvec::SmallVec;
 
 pub use crate::gc::primitive_storage::cage_base as primitive_storage_cage_base;
 pub use crate::gc::primitive_storage::{OutOfMemory, ZeroFillNewBytes};
@@ -718,6 +719,10 @@ fn allocate_or_retry_after_gc<T>(heap: &Heap, allocate: impl Fn() -> Result<T, O
     result
 }
 
+/// The views that cache the data offset of a buffer. Most buffers have one view, which needs no storage of its own.
+type CachedViews = SmallVec<[GcWeak<Object>; 1]>;
+const _: () = assert!(size_of::<CachedViews>() == size_of::<Vec<GcWeak<Object>>>());
+
 #[repr(C)]
 #[derive(Trace)]
 pub struct ArrayBuffer {
@@ -735,7 +740,7 @@ pub struct ArrayBuffer {
     /// The views that cache the offset of this buffer's data in the cage, which has to be invalidated once the data
     /// moves or goes away.
     #[gc(untraced)]
-    cached_views: RefCell<Vec<GcWeak<Object>>>,
+    cached_views: RefCell<CachedViews>,
 }
 
 impl ViewWindow {
@@ -849,7 +854,7 @@ impl ArrayBuffer {
             max_byte_length: Cell::new(None),
             shared_store_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
             detach_key: RecordedCell::new(Value::UNDEFINED),
-            cached_views: RefCell::new(Vec::new()),
+            cached_views: RefCell::new(CachedViews::new()),
         }
     }
 
@@ -866,7 +871,7 @@ impl ArrayBuffer {
             max_byte_length: Cell::new(None),
             shared_store_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
             detach_key: RecordedCell::new(Value::UNDEFINED),
-            cached_views: RefCell::new(Vec::new()),
+            cached_views: RefCell::new(CachedViews::new()),
         }
     }
 
@@ -1344,7 +1349,7 @@ impl ArrayBuffer {
 
     #[inline(never)]
     fn invalidate_cached_typed_array_view_offsets_of_views(&self, vm: &Vm) {
-        let cached_views = self.cached_views.replace(Vec::new());
+        let cached_views = self.cached_views.replace(CachedViews::new());
         for view in cached_views.iter().filter_map(GcWeak::get) {
             // NB: A typed array may view another buffer by now, with which it registered then.
             if let Some((window, buffer)) = ViewWindow::of_view(&view)
