@@ -30,7 +30,7 @@ use crate::dom::slots;
 use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::editing::algorithms::is_text;
 use crate::html::aria_attributes::{append_elements_referred_to, value_or_default_semantics};
-use crate::html::aria_role::{AriaRole, NameCheck, element_default_role, role_with_name_check};
+use crate::html::aria_role::{AriaRole, NameCheck, RoleLookup, element_default_role, look_up_role};
 use crate::html::attr_associated::ReflectedElementsAttribute;
 use crate::html::document_accessibility::is_referenced_from_aria;
 use crate::html::input_state::{self, type_state};
@@ -108,6 +108,7 @@ fn first_child_of_class(parent: NodeRef, class_id: NodeClassId) -> Option<NodeRe
 struct Computation<'a, 'b> {
     main_thread: &'a mut MainThread<'b>,
     visited_nodes: HashSet<NodePointer>,
+    role_lookup: RoleLookup,
     /// Whether to go by the default role of the element being named, rather than by its role attribute.
     ignore_role_attribute: bool,
 }
@@ -276,12 +277,12 @@ impl Computation<'_, '_> {
     }
 
     fn role(&mut self, element: NodeRef) -> Option<AriaRole> {
-        role_with_name_check(self.main_thread, element, NameCheck::NamingAttributes)
+        look_up_role(self.main_thread, element, &mut self.role_lookup)
     }
 
     fn role_of_named_element(&mut self, element: NodeRef) -> Option<AriaRole> {
         if self.ignore_role_attribute {
-            return element_default_role(self.main_thread, element, NameCheck::NamingAttributes);
+            return element_default_role(self.main_thread, element, &mut self.role_lookup);
         }
         self.role(element)
     }
@@ -787,6 +788,7 @@ fn compute_accessible_name(
     let mut computation = Computation {
         main_thread,
         visited_nodes: HashSet::new(),
+        role_lookup: RoleLookup::new(NameCheck::NamingAttributes),
         ignore_role_attribute,
     };
     // User agents MUST compute an accessible name using the rules outlined below in the section titled Accessible Name and Description Computation.
@@ -811,6 +813,7 @@ pub(crate) fn accessible_description(
     let mut computation = Computation {
         main_thread,
         visited_nodes: HashSet::new(),
+        role_lookup: RoleLookup::new(NameCheck::NamingAttributes),
         ignore_role_attribute: false,
     };
     // SAFETY: The call is made on the main thread.
