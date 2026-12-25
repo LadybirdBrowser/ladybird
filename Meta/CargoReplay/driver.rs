@@ -17,7 +17,7 @@
 //! Both run in the environment of the recording, which the command line they're run from sets, and show what the
 //! command printed only when it fails, as a build with cargo does. With $CARGO_REPLAY_DISTRIBUTOR set, the rustc of a
 //! lib is handed to it instead (see distribution_command()), along with the dependencies file, which lists what rustc
-//! reads of the dependencies.
+//! reads of the dependencies. Any other rustc runs here, through the build's RUSTC_WRAPPER (see rustc_wrapper()).
 
 use std::collections::{BTreeMap, HashMap};
 use std::env;
@@ -462,6 +462,14 @@ fn print_output(stdout: &[u8], stderr: &str) {
     out.write_all(stderr.as_bytes()).ok();
 }
 
+/// The program the build runs rustc through, as cargo does through RUSTC_WRAPPER, such as sccache: what generate.py
+/// wrote beside the driver, where a change of it alone doesn't build anything again, as it doesn't with cargo.
+fn rustc_wrapper() -> Option<String> {
+    let file = env::current_exe().ok()?.with_file_name("rustc-wrapper");
+    let wrapper = fs::read_to_string(file).ok()?.trim().to_string();
+    (!wrapper.is_empty()).then_some(wrapper)
+}
+
 fn run_rustc(args: &[String]) -> Result<i32, String> {
     let arguments = split_arguments(args, 2)?;
     let depfile = &arguments.fixed[0];
@@ -475,17 +483,29 @@ fn run_rustc(args: &[String]) -> Result<i32, String> {
             (command, None, Some(job_file))
         }
         _ => {
-            let mut command = Command::new(&argv[0]);
-            command.args(&argv[1..]).env_clear().envs(environment);
+            let mut command = match rustc_wrapper() {
+                Some(wrapper) => {
+                    let mut command = Command::new(wrapper);
+                    command.args(&argv);
+                    command
+                }
+                None => {
+                    let mut command = Command::new(&argv[0]);
+                    command.args(&argv[1..]);
+                    command
+                }
+            };
+            command.env_clear().envs(environment);
             (command, Some(local_slot()?), None)
         }
     };
+    let program = command.get_program().to_string_lossy().into_owned();
     let result = command.output();
     drop(slot);
     if let Some(job_file) = job_file {
         fs::remove_file(&job_file).ok();
     }
-    let result = result.map_err(|e| format!("{}: {e}", argv[0]))?;
+    let result = result.map_err(|e| format!("{program}: {e}"))?;
     let code = result.status.code().unwrap_or(1);
     if code != 0 {
         print_output(
