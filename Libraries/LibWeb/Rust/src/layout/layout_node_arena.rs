@@ -1974,7 +1974,8 @@ impl LayoutNodeArena {
             let mut freed: Vec<u32> = (0..freed_since_last_build)
                 .filter_map(|_| self.free_list.pop())
                 .collect();
-            freed.sort_unstable_by_key(|entry| std::cmp::Reverse(free_slot_index(*entry)));
+            // OPTIMIZATION: The slots of each removed subtree are mostly in order, and the stable sort merges such runs.
+            freed.sort_by_key(|entry| std::cmp::Reverse(free_slot_index(*entry)));
             self.free_list.extend_from_slice(&freed);
         }
         self.free_slots_in_order = 0;
