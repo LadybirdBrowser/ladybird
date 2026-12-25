@@ -1,0 +1,18 @@
+catch(): fulfilled with resolved
+then() without handlers: fulfilled with resolved
+finally(): fulfilled with resolved
+rejection without a handler: rejected with reason
+async function: fulfilled with resolved
+module script: fulfilled with resolved in a module
+promise that no script resolves: fulfilled with resolved
+promise that no script rejects: rejected with TypeError
+then method that throws: rejected with RangeError: thrown by then
+getter that throws: rejected with RangeError: thrown by a getter
+source of a message from a getter: this window
+source of a message with a promise of a frame: this window
+navigation by a getter: about:srcdoc#fragment
+promise of a frame: fulfilled with resolved
+promise of a removed frame: fulfilled with resolved
+then method of a removed frame: fulfilled with resolved in a frame
+resolve function that throws: the page still runs
+reject function that throws: the page still runs
