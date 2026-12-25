@@ -956,8 +956,9 @@ void Tab::update_tab_icon()
 
 void Tab::open_file()
 {
-    if (auto url = Application::choose_file_to_open(this, view().is_private()); url.has_value())
-        navigate(url.release_value());
+    Application::choose_file_to_open(this, view().is_private(), [this](URL::URL url) {
+        navigate(url);
+    });
 }
 
 int Tab::tab_index()

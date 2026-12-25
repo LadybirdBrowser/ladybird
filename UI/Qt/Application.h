@@ -32,6 +32,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QUrl>
 
 class QAction;
 class QActionGroup;
@@ -156,7 +157,9 @@ public:
     // Reopens the given closed tab or window, or else the one closed most recently, and gives the tab that it activated.
     Tab* reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> = {}, ReopenClosedWindow = ReopenClosedWindow::InNewWindow);
     void open_file();
-    static Optional<URL::URL> choose_file_to_open(QWidget*, WebView::IsPrivate);
+    static void choose_file_to_open(QWidget*, WebView::IsPrivate, Function<void(URL::URL)> on_chosen);
+    // A picker goes away with its parent, unanswered.
+    static void show_open_file_picker(QWidget* parent, QString const& title, QString const& name_filter, WebView::IsPrivate, Function<void(QUrl const&)> on_chosen);
     static void remember_open_file(QString const& path, WebView::IsPrivate);
 
     void restart_private_browsing_session();
