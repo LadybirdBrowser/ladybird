@@ -363,6 +363,41 @@ fn extract_trailing_literal(program: &Program, assert_end_pc: usize) -> Option<V
     Some(suffix)
 }
 
+/// The ASCII characters that can be last in the input if a match has to end with a character there, as a bitmap. Any other
+/// character can be last too.
+fn trailing_characters(program: &Program) -> Option<u128> {
+    let instructions = &program.instructions;
+    let [
+        before_end @ ..,
+        Instruction::AssertEnd { multiline: false },
+        Instruction::Save(1),
+        Instruction::Match,
+    ] = instructions.as_slice()
+    else {
+        return None;
+    };
+    let last = before_end
+        .iter()
+        .rposition(|instruction| !matches!(instruction, Instruction::Save(_)))?;
+    let matches_one_set = matches!(
+        instructions[last],
+        Instruction::Char(_)
+            | Instruction::CharNoCase(..)
+            | Instruction::CharClass { .. }
+            | Instruction::BuiltinClass(_)
+            | Instruction::UnicodeProperty(_)
+            | Instruction::SimpleMatch(_)
+            | Instruction::GreedyLoop { .. }
+            | Instruction::LazyLoop(_)
+    );
+    if program.multiline || !matches_one_set || !suffix_has_linear_tail(instructions, last) {
+        return None;
+    }
+    // NB: A loop that can be empty gives None here, as the match might not continue with a character.
+    let characters = CharactersAt::instructions(program, vec![last])?;
+    (characters.ascii != u128::MAX).then_some(characters.ascii)
+}
+
 fn suffix_has_linear_tail(instructions: &[Instruction], suffix_start: usize) -> bool {
     if suffix_start + 1 >= instructions.len() {
         return false;
@@ -419,11 +454,18 @@ fn for_each_successor(instruction: &Instruction, pc: usize, instruction_count: u
 }
 
 #[inline(always)]
-fn fails_trailing_literal_hint<I: Input>(input: I, hints: &PatternHints) -> bool {
-    let Some(suffix) = hints.trailing_literal.as_deref() else {
-        return false;
-    };
-    !input.ends_with_u16(suffix)
+fn fails_trailing_text_hints<I: Input>(input: I, hints: &PatternHints) -> bool {
+    if let Some(suffix) = hints.trailing_literal.as_deref()
+        && !input.ends_with_u16(suffix)
+    {
+        return true;
+    }
+    hints.trailing_characters.is_some_and(|ascii| {
+        input.is_empty() || {
+            let last = input.code_unit(input.len() - 1);
+            last < 0x80 && ascii & (1 << last) == 0
+        }
+    })
 }
 
 #[inline(always)]
@@ -669,7 +711,7 @@ pub fn execute_into_with_scratch<I: Input>(
     out: &mut [i32],
     scratch: &mut VmScratch,
 ) -> VmResult {
-    if fails_trailing_literal_hint(input, hints) {
+    if fails_trailing_text_hints(input, hints) {
         return VmResult::NoMatch;
     }
     if fails_required_literal_hint(input, start_pos, hints) {
@@ -696,7 +738,7 @@ pub fn execute_anchored_into_with_scratch<I: Input>(
     out: &mut [i32],
     scratch: &mut VmScratch,
 ) -> VmResult {
-    if fails_trailing_literal_hint(input, hints) {
+    if fails_trailing_text_hints(input, hints) {
         return VmResult::NoMatch;
     }
     let mut vm = Vm::new(program, input, start_pos, scratch);
@@ -716,7 +758,7 @@ pub(crate) fn find_all_with_scratch<I: Input>(
     sink: &mut impl MatchSink,
     scratch: &mut VmScratch,
 ) -> Result<(), LimitExceeded> {
-    if fails_trailing_literal_hint(input, hints) {
+    if fails_trailing_text_hints(input, hints) {
         return Ok(());
     }
     if fails_required_literal_hint(input, start_pos, hints) {
@@ -1208,6 +1250,8 @@ pub struct PatternHints {
     anchor_multiline: bool,
     /// Literal suffix immediately before a non-multiline end anchor.
     trailing_literal: Option<Vec<u16>>,
+    /// The ASCII characters that the input can end with if a match has to end with a character at its end.
+    trailing_characters: Option<u128>,
     /// Literal substring that every match must contain.
     required_literal: Option<RequiredLiteralHint>,
     /// Simple pattern: just a single matcher (Save(0) + matcher + Save(1) + Match).
@@ -1317,7 +1361,8 @@ impl PatternHints {
     }
 
     /// Not a part of `analyze_pattern()`, whose unit tests are not linked with the C++ LibUnicode that this calls.
-    pub(crate) fn find_start_characters_if_no_other_start_hint(&mut self, program: &Program) {
+    pub(crate) fn find_start_and_trailing_characters(&mut self, program: &Program) {
+        self.trailing_characters = trailing_characters(program);
         let has_start_hint = self.first_char.is_some()
             || self.first_filter.is_some()
             || self.start_position_hint.is_some()
@@ -1766,6 +1811,7 @@ pub(crate) fn analyze_pattern(
         starts_with_anchor,
         anchor_multiline,
         trailing_literal,
+        trailing_characters: None,
         required_literal,
         simple_scan,
     }

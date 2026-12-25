@@ -193,7 +193,7 @@ impl Regex {
             literal_fast_path.is_none().then_some(&parsed),
         );
         if literal_fast_path.is_none() {
-            hints.find_start_characters_if_no_other_start_hint(&program);
+            hints.find_start_and_trailing_characters(&program);
         }
         // NB: The analysis above looks at the splits that this replaces.
         if literal_fast_path.is_none() || flags.sticky {
