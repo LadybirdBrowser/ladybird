@@ -35,6 +35,7 @@ use super::navigable::RawLocalNavigableRef;
 use super::navigable::navigate;
 use super::navigable_container::node_navigable;
 use super::speculative_html_parser::document_url;
+use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
@@ -42,7 +43,6 @@ use crate::dom::node_ref::RawNodeRef;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    fn web_dom_document_active_sandboxing_flag_set(document: RawNodeRef) -> u32;
     /// Creates the active refresh timer of `document`, which passes `url_record`, a URL::FFI::RustUrl, and
     /// `meta_is_given` to rust_html_declarative_refresh_came_due().
     fn web_dom_document_create_active_refresh_timer(
@@ -269,10 +269,9 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
         document,
         TaskSource::DOMManipulation,
         move |main_thread, document| {
-            // SAFETY: The document is live.
-            let sandboxing_flags =
-                SandboxingFlagSet::from_bits(unsafe { web_dom_document_active_sandboxing_flag_set(document) });
-            if meta_is_given && sandboxing_flags.contains(SandboxingFlagSet::SANDBOXED_AUTOMATIC_FEATURES) {
+            if meta_is_given
+                && active_sandboxing_flag_set(document).contains(SandboxingFlagSet::SANDBOXED_AUTOMATIC_FEATURES)
+            {
                 return;
             }
 

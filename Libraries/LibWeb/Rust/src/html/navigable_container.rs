@@ -205,7 +205,7 @@ pub(super) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
-pub(super) fn node_navigable(node: NodeRef) -> Option<LocalNavigableRef> {
+pub(crate) fn node_navigable(node: NodeRef) -> Option<LocalNavigableRef> {
     // SAFETY: The document is live.
     Option::<NavigableRef>::from(unsafe { web_html_node_navigable(node.document()) })?.as_local()
 }
