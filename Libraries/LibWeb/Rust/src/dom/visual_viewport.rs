@@ -131,7 +131,12 @@ impl DocumentVisualViewport {
 
     /// The viewport of the navigable of the document, where it is scrolled to and its size.
     pub fn viewport_rect(&mut self) -> CssPixelRect {
-        let facts = hooks::prepare_geometry_read(&mut self.main_thread, self.document, GeometryRead::DocumentState);
+        self.viewport_rect_for(GeometryRead::DocumentState)
+    }
+
+    /// The viewport of the navigable of the document, once `read` brought layout up to date.
+    fn viewport_rect_for(&mut self, read: GeometryRead) -> CssPixelRect {
+        let facts = hooks::prepare_geometry_read(&mut self.main_thread, self.document, read);
         super::cssom_view::viewport_rect(&facts)
     }
 
@@ -172,7 +177,7 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the offset of the left edge of the visual viewport from the
         //    left edge of the initial containing block of the layout viewport’s document.
-        self.viewport_rect().x.to_double() + self.offset().x.to_double()
+        self.viewport_rect_for(GeometryRead::ViewportScrollOffset).x.to_double() + self.offset().x.to_double()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-pagetop
@@ -184,7 +189,7 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the offset of the top edge of the visual viewport from the
         //    top edge of the initial containing block of the layout viewport’s document.
-        self.viewport_rect().y.to_double() + self.offset().y.to_double()
+        self.viewport_rect_for(GeometryRead::ViewportScrollOffset).y.to_double() + self.offset().y.to_double()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-width
@@ -196,7 +201,7 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the width of the visual viewport
         //    FIXME: excluding the width of any rendered vertical classic scrollbar that is fixed to the visual viewport.
-        self.viewport_rect().width.to_double() / self.scale()
+        self.viewport_rect_for(GeometryRead::ViewportSize).width.to_double() / self.scale()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-height
@@ -208,7 +213,7 @@ impl DocumentVisualViewport {
 
         // 2. Otherwise, return the height of the visual viewport
         //    FIXME: excluding the height of any rendered vertical classic scrollbar that is fixed to the visual viewport.
-        self.viewport_rect().height.to_double() / self.scale()
+        self.viewport_rect_for(GeometryRead::ViewportSize).height.to_double() / self.scale()
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-visualviewport-scale
@@ -341,10 +346,16 @@ impl DocumentVisualViewport {
     }
 
     fn sizes(&mut self) -> Sizes {
+        // NB: The resize steps run ahead of the layout of their rendering update, which this must not bring forward.
         let viewport = self.viewport_rect();
+        let scale = self.scale();
         Sizes {
             viewport: (viewport.width.to_int(), viewport.height.to_int()),
-            visual_viewport: (self.scale(), self.width(), self.height()),
+            visual_viewport: (
+                scale,
+                viewport.width.to_double() / scale,
+                viewport.height.to_double() / scale,
+            ),
         }
     }
 
@@ -456,11 +467,14 @@ pub unsafe extern "C" fn rust_dom_map_rect_from_layout_viewport(document: &NodeC
 pub unsafe extern "C" fn rust_dom_visual_viewport_metrics(document: &NodeCell) -> VisualViewportMetrics {
     // SAFETY: Guaranteed by the caller.
     let mut visual_viewport = unsafe { visual_viewport_of(document) };
+    let viewport = visual_viewport.viewport_rect();
+    let offset = visual_viewport.offset();
+    let scale = visual_viewport.scale();
     VisualViewportMetrics {
-        page_left: visual_viewport.page_left(),
-        page_top: visual_viewport.page_top(),
-        width: visual_viewport.width(),
-        height: visual_viewport.height(),
+        page_left: viewport.x.to_double() + offset.x.to_double(),
+        page_top: viewport.y.to_double() + offset.y.to_double(),
+        width: viewport.width.to_double() / scale,
+        height: viewport.height.to_double() / scale,
     }
 }
 

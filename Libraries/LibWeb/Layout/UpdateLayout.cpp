@@ -151,6 +151,28 @@ void Document::update_layout(UpdateLayoutReason reason, ThrottledAnimationSampli
         update_style_and_layout();
 }
 
+void Document::update_layout_that_sizes_viewport()
+{
+    GC::RootVector<GC::Ref<HTML::NavigableContainer>> containers;
+    for (auto navigable = this->navigable(); navigable && navigable->container(); navigable = navigable->container()->document().navigable())
+        containers.append(*navigable->container());
+    for (auto container : containers.in_reverse()) {
+        // NB: A layout update that is running sizes the viewport itself before it is over.
+        if (!container->document().is_running_update_layout())
+            container->document().update_layout_if_needed_for_node(container, UpdateLayoutReason::ViewportSize);
+    }
+}
+
+void Document::update_layout_for_viewport_scroll_offset()
+{
+    // OPTIMIZATION: Layout only ever clamps the offset, so a viewport that is not scrolled stays so.
+    auto navigable = this->navigable();
+    if (!navigable || navigable->viewport_scroll_offset().is_zero() || is_running_update_layout())
+        return;
+    update_layout_that_sizes_viewport();
+    update_layout(UpdateLayoutReason::ViewportScrollOffset);
+}
+
 Layout::RustFFI::FfiLayoutUpdateInputs Document::first_layout_round_inputs() const
 {
     return {

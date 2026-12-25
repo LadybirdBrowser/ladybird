@@ -1871,6 +1871,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     switch (read) {
     case RustFFI::GeometryRead::DocumentState:
         break;
+    case RustFFI::GeometryRead::ViewportSize:
+        document.update_layout_that_sizes_viewport();
+        break;
+    case RustFFI::GeometryRead::ViewportScrollOffset:
+        document.update_layout_for_viewport_scroll_offset();
+        break;
     case RustFFI::GeometryRead::ScrollTop:
         document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::ElementScrollTop);
         break;
@@ -1884,7 +1890,7 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         document.update_layout(UpdateLayoutReason::ElementScrollHeight);
         break;
     // OPTIMIZATION: Client and offset sizes only need the box index. Client sizes that use the viewport
-    //               request DocumentState separately.
+    //               request ViewportSize separately.
     case RustFFI::GeometryRead::ClientWidth:
         answer_committed_box(UpdateLayoutReason::ElementClientWidth);
         return;
@@ -1959,12 +1965,15 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         document.update_layout(UpdateLayoutReason::EventHandlerHandleMouseDown);
         break;
     case RustFFI::GeometryRead::CaretPositionFromPoint:
+        document.update_layout_that_sizes_viewport();
         document.update_layout(UpdateLayoutReason::DocumentCaretPositionFromPoint);
         break;
     case RustFFI::GeometryRead::ElementFromPoint:
+        document.update_layout_that_sizes_viewport();
         document.update_layout(UpdateLayoutReason::DocumentElementFromPoint);
         break;
     case RustFFI::GeometryRead::ElementsFromPoint:
+        document.update_layout_that_sizes_viewport();
         document.update_layout(UpdateLayoutReason::DocumentElementsFromPoint);
         break;
     case RustFFI::GeometryRead::NavigableViewportScroll:
@@ -1980,6 +1989,7 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         document.update_layout(UpdateLayoutReason::ElementScrollIntoView);
         break;
     case RustFFI::GeometryRead::WindowScroll:
+        document.update_layout_that_sizes_viewport();
         document.update_layout(UpdateLayoutReason::WindowScroll);
         break;
     case RustFFI::GeometryRead::ComputedStyleProperty:

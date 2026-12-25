@@ -1809,10 +1809,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // 2. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll
         //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
         //    return null.
-        let position = self.point_in_viewport(x, y)?;
-
-        // Ensure the layout tree exists prior to hit testing.
+        // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
         self.prepare(GeometryRead::CaretPositionFromPoint);
+        let position = self.point_in_viewport(x, y)?;
 
         // 3. If at the coordinates x,y in the viewport no text insertion point indicator would have been inserted when
         //    applying the transforms that apply to the descendants of the viewport, return null.
@@ -2015,10 +2014,9 @@ pub unsafe fn element_from_point(
     // 1. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll
     //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any), or
     //    there is no viewport associated with the document, return null and terminate these steps.
-    let position = selector.point_in_viewport(x, y)?;
-
-    // NB: Ensure the layout tree exists prior to hit testing.
+    // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
     selector.prepare(GeometryRead::ElementFromPoint);
+    let position = selector.point_in_viewport(x, y)?;
 
     // 2. If there is a box in the viewport that would be a target for hit testing at coordinates x,y, when applying the transforms
     //    that apply to the descendants of the viewport, return the associated element and terminate these steps.
@@ -2056,12 +2054,11 @@ pub fn point_is_in_viewport_outside_other_shadow_trees(
     //    * y is negative
     //    * x is greater than the viewport width excluding the size of a rendered scroll bar (if any)
     //    * y is greater than the viewport height excluding the size of a rendered scroll bar (if any)
+    // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
+    selector.prepare(GeometryRead::ElementFromPoint);
     let Some(position) = selector.point_in_viewport(x, y) else {
         return false;
     };
-
-    // NB: Ensure the layout tree exists prior to hit testing.
-    selector.prepare(GeometryRead::ElementFromPoint);
 
     //    * The topmost box in the viewport in paint order that would be a target for hit testing at coordinates x,y
     //      when applying the transforms that apply to the descendants of the viewport, has an element associated to
@@ -2099,12 +2096,11 @@ pub fn elements_from_point(
     // 2. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll bar (if any),
     //    or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
     //    or there is no viewport associated with the document, return sequence and terminate these steps.
+    // NB: Ensure the layout tree exists prior to hit testing, and that the viewport has its size.
+    selector.prepare(GeometryRead::ElementsFromPoint);
     let Some(position) = selector.point_in_viewport(x, y) else {
         return;
     };
-
-    // NB: Ensure the layout tree exists prior to hit testing.
-    selector.prepare(GeometryRead::ElementsFromPoint);
 
     // 3. For each box in the viewport, in paint order, starting with the topmost box, that would be a target for
     //    hit testing at coordinates x,y even if nothing would be overlapping it, when applying the transforms that

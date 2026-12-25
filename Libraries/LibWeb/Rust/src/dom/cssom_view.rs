@@ -361,7 +361,7 @@ fn client_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
     if (class_id.is_a(NodeClassId::HTMLHtmlElement) && !in_quirks_mode)
         || (class_id.is_a(NodeClassId::HTMLBodyElement) && in_quirks_mode)
     {
-        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::DocumentState);
+        let facts = hooks::prepare_geometry_read(main_thread, element, GeometryRead::ViewportSize);
         return size_of(viewport_rect(&facts)).to_int();
     }
 
