@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div { display: table; }
+    p { display: table-caption; margin: 0; aspect-ratio: 1; height: 200px; padding: 0 10px; border: solid; border-width: 0 5px; }
+</style>
+<div><p style="box-sizing: border-box"></p></div>
+<div><p style="box-sizing: content-box"></p></div>
+<script>
+    // The table is as wide as the caption, whose ratio applies to its border box or its content box.
+    test(() => {
+        for (const caption of document.querySelectorAll("p"))
+            println(`${caption.style.boxSizing}: caption ${caption.offsetWidth}, table ${caption.parentNode.offsetWidth}`);
+    });
+</script>
