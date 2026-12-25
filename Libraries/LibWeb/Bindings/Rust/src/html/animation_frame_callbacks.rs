@@ -16,7 +16,6 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::interface::report_an_exception;
 use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::{Exception, WebIdlResult};
@@ -94,13 +93,9 @@ impl AnimationFrameCallbacks {
                 continue;
             };
 
-            // FIXME: 3. Invoke callback with « now » and "report".
+            // 3. Invoke callback with « now » and "report".
             match callback {
-                AnimationFrameCallback::Script(callback) => {
-                    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (now,)) {
-                        report_an_exception(callback.callback_realm(), error.value());
-                    }
-                }
+                AnimationFrameCallback::Script(callback) => callback.invoke_and_report(vm, (), (now,)),
                 // SAFETY: The callback keeps the steps alive for the call.
                 AnimationFrameCallback::Steps(steps) => unsafe {
                     web_html_run_animation_frame_steps(steps.as_ptr(), now);
