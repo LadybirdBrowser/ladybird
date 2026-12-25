@@ -1,0 +1,2 @@
+border-box: caption 200, table 200
+content-box: caption 230, table 230

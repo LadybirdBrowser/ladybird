@@ -1922,14 +1922,36 @@ impl<'pass> TableFormattingContext<'pass> {
         }
     }
 
+    /// The cells of `caption` as its style alone sizes it, since the table's width is computed ahead of its layout.
+    fn cells_of_caption_before_sizing(&self, caption: Node) -> used_values::RootInputCells {
+        let mut cells = used_values::cells_before_sizing(&self.run.pass, caption, self.participant_constraints);
+        let style = self.style(caption);
+        let basis = self.participant_constraints.inline_basis();
+        cells.padding_top = style.padding_top().to_px(basis);
+        cells.padding_bottom = style.padding_bottom().to_px(basis);
+        cells.padding_left = style.padding_left().to_px(basis);
+        cells.padding_right = style.padding_right().to_px(basis);
+        cells.border_top = style.border_top_width();
+        cells.border_bottom = style.border_bottom_width();
+        cells.border_left = style.border_left_width();
+        cells.border_right = style.border_right_width();
+        cells
+    }
+
     fn calculate_min_content_inline_size_of_caption(&self, caption: Node) -> CssPixels {
-        self.sizing()
-            .calculate_min_content_inline_size(sizing_context::SizedBox::unheld(caption), self.participant_constraints)
+        let cells = self.cells_of_caption_before_sizing(caption);
+        self.sizing().calculate_min_content_inline_size(
+            sizing_context::SizedBox::new(caption, &cells),
+            self.participant_constraints,
+        )
     }
 
     fn calculate_max_content_inline_size_of_caption(&self, caption: Node) -> CssPixels {
-        self.sizing()
-            .calculate_max_content_inline_size(sizing_context::SizedBox::unheld(caption), self.participant_constraints)
+        let cells = self.cells_of_caption_before_sizing(caption);
+        self.sizing().calculate_max_content_inline_size(
+            sizing_context::SizedBox::new(caption, &cells),
+            self.participant_constraints,
+        )
     }
 
     /// The box of the cell at `cell_index`, sized in the cells this table keeps of it.
